@@ -55,3 +55,40 @@ export fn divide[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixEr
 
 export fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
     return product[T]('matrix.matmul', a, b)
+
+# In these functions a number stands for a matrix without an axis, so it goes with every element.
+export fn minimum[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T]:
+    return pair[T]('matrix.minimum', 4, a, b)
+
+export fn maximum[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T]:
+    return pair[T]('matrix.maximum', 5, a, b)
+
+export fn atan2[T](y: Matrix[T], x: Matrix[T]) -> Matrix[T]:
+    return pair[T]('matrix.atan2', 6, y, x)
+
+export fn equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]:
+    return compare[T]('matrix.equal', 7, a, b)
+
+export fn not_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]:
+    return compare[T]('matrix.not_equal', 8, a, b)
+
+export fn less[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]:
+    return compare[T]('matrix.less', 9, a, b)
+
+export fn less_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]:
+    return compare[T]('matrix.less_equal', 10, a, b)
+
+export fn greater[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]:
+    return compare[T]('matrix.greater', 11, a, b)
+
+export fn greater_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]:
+    return compare[T]('matrix.greater_equal', 12, a, b)
+
+export fn where[T](mask: Matrix[bool], when_true: Matrix[T], when_false: Matrix[T]) -> Matrix[T]:
+    return choose[T](mask, when_true, when_false)
+
+export fn is_nan[T](m: Matrix[T]) -> Matrix[bool]:
+    return test[T]('matrix.is_nan', false, m)
+
+export fn is_finite[T](m: Matrix[T]) -> Matrix[bool]:
+    return test[T]('matrix.is_finite', true, m)

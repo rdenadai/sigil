@@ -692,6 +692,7 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
             ASTType.EXTERN_DECLARATION,
             ASTType.CLASS_DECLARATION,
             ASTType.RECORD_DECLARATION,
+            ASTType.REFINEMENT_DECLARATION,
             ASTType.ENUM_DECLARATION,
             ASTType.PROTOCOL_DECLARATION,
             ASTType.VARIABLE_DECLARATION,
@@ -780,8 +781,8 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
             return self._protocol_statement()
         if token.type == TokenKeyword.RECORD:
             return self._record_statement()
-        if token.type == TokenKeyword.ENUM:
-            return self._enum_statement()
+        if token.type in {TokenKeyword.ENUM, TokenKeyword.TYPE}:
+            return self._enum_statement() if token.type == TokenKeyword.ENUM else self._refinement_declaration()
 
         # Consume layout tokens silently before falling back to expression.
         if token.type in {

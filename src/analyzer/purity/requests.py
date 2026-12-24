@@ -83,6 +83,8 @@ class PureWitness:
 
 def without_promise(kind: SemanticType) -> SemanticType:
     """The type with the `& {}` of the function values that it holds removed."""
+    if kind.wide is not None:
+        return kind
     if isinstance(kind, FunctionType):
         return replace(kind, pure=False)
     if isinstance(kind, OptionType):

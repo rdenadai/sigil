@@ -52,8 +52,11 @@ COLLECTION_ANNOTATIONS = {
 TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
 # `set` is a type, and also the method that changes one element of a list, an array, or a map.
 METHOD_NAMES: set[str] = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.SET}
-# After a dot no type and no junction can start, so these words are names there: `mask.all()`.
-MEMBER_NAMES: set[str] = METHOD_NAMES | TYPE_ANNOTATIONS | {TokenKeyword.ALL, TokenKeyword.ANY}
+# After a dot no type, junction or declaration can start, so these words are names there: `mask.all()`, `m.var()`, or
+# `Port.from(x)` of a refinement type.
+MEMBER_NAMES: set[str] = (
+    METHOD_NAMES | TYPE_ANNOTATIONS | {TokenKeyword.ALL, TokenKeyword.ANY, TokenKeyword.VAR, TokenKeyword.FROM}
+)
 TYPE_DEFAULT_FACTORIES = {
     TokenAnnotationTypes.BOOL: lambda: ASTNode(type=ASTType.BOOLEAN_LITERAL, value="false", token=None),
     TokenAnnotationTypes.BYTE: lambda: ASTNode(type=ASTType.BYTE_LITERAL, value="0b0", token=None),

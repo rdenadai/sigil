@@ -11,9 +11,17 @@ from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
 from src.analyzer.core_methods import core_methods
 from src.analyzer.purity.check import purity_errors
 from src.analyzer.purity.program import ModulePurity, PurityAnalysis
+from src.analyzer.refinements.erasure import erase_refinements
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions, standard_types
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    HandleSymbol,
+    ModuleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+)
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -74,6 +82,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         analyses[name]["purity"] = ModulePurity(purity, analyzer)
     _validate_c_symbols(analyzers)
     _validate_unset_fields(analyzers)
+    erase_refinements(analyses)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()

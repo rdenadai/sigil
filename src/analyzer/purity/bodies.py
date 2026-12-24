@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
+from src.analyzer.expressions.ordering import ORDER_OPERATORS
 from src.analyzer.purity.bindings import BindingScannerMixin
 from src.analyzer.purity.calls import CallScannerMixin
 from src.analyzer.purity.cells import (
@@ -33,7 +34,7 @@ from src.analyzer.purity.facts import (
 from src.analyzer.purity.frames import Frame, FrameMixin, Specialized, ValueCall
 from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.purity.statements import StatementScannerMixin
-from src.analyzer.purity.texts import EQUALS, TextScannerMixin
+from src.analyzer.purity.texts import COMPARE, EQUALS, TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     STRING,
@@ -49,6 +50,7 @@ from src.analyzer.types import (
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
+_COMPARISONS = {"==", "!="} | ORDER_OPERATORS
 # The value of these nodes is a value of their children.
 TRANSPARENT = frozenset(
     {
@@ -62,7 +64,6 @@ TRANSPARENT = frozenset(
 HOLDERS = frozenset(
     {
         ASTType.BINARY_EXPRESSION,
-        ASTType.CHAINED_COMPARISON_EXPRESSION,
         ASTType.TYPE_TEST,
         ASTType.RANGE_EXPRESSION,
         ASTType.ASSERT_STATEMENT,
@@ -99,6 +100,7 @@ SEPARATE = frozenset(
         ASTType.CLASS_DECLARATION,
         ASTType.ENUM_DECLARATION,
         ASTType.RECORD_DECLARATION,
+        ASTType.REFINEMENT_DECLARATION,
         ASTType.PROTOCOL_DECLARATION,
         ASTType.EFFECT_DECLARATION,
         ASTType.LITERAL_DECLARATION,
@@ -239,6 +241,8 @@ class BodyScanner(
         value = self.parameter(self.frame, "self", kind)
         if name == EQUALS:
             self.compare(value, value, kind, node)
+        elif name == COMPARE:
+            self.order(value, value, kind, node)
         else:
             self.operate(name, (value,), kind, node)
         self.frames.append(self.frame)
@@ -525,12 +529,13 @@ class BodyScanner(
                 return self.lookup(name)[1] if self.can_change(self.type_of(node)) else None
         return self.named(node.metadata.get("resolved_symbol") or self.home.current_scope.lookup(name), node)
 
-    def held(self, node: ASTNode) -> Cell | None:
+    def held(self, node: ASTNode, values: list[Cell | None] | None = None) -> Cell | None:
         """The values of the parts of a node: the node is one of them, or is new and holds them."""
         parts = [node.value] if isinstance(node.value, ASTNode) else []
         if isinstance(node.value, (list, tuple)):
             parts = [part for part in node.value if isinstance(part, ASTNode)]
-        values = [self.expression(part) for part in (*parts, *node.children)]
+        if values is None:
+            values = [self.expression(part) for part in (*parts, *node.children)]
         result: Cell | None = None
         if node.type in TRANSPARENT:
             for value in values[-2:] if node.type == ASTType.TERNARY_EXPRESSION else values:
@@ -549,25 +554,38 @@ class BodyScanner(
         return result
 
     def _logical_expression(self, node: ASTNode) -> Cell | None:
-        result = self.held(node)
         operator = _operator(node)
         left, right = node.children
-        if operator in {"==", "!="}:
-            self.compare_operands(left, right, node)
-        elif operator in {"in", "not in"}:
+        if operator in {"in", "not in"}:
+            result = self.held(node)
             self.search(left, right, node)
-        return result
+            return result
+        values = [self.expression(child) for child in node.children]
+        self.compare_operands(operator, node.children, values, node)
+        return self.held(node, values)
 
-    def compare_operands(self, left: ASTNode, right: ASTNode, node: ASTNode) -> None:
-        """Add what `==` of two operands does. One of them can have a wider type, whose parts are others."""
-        kinds, values = (self.type_of(left), self.type_of(right)), (self.expression(left), self.expression(right))
+    def _chained_comparison_expression(self, node: ASTNode) -> Cell | None:
+        values = [self.expression(child) for child in node.children]
+        for index, operator in enumerate(node.value):
+            pair = slice(index, index + 2)
+            self.compare_operands(operator.value, node.children[pair], values[pair], node)
+        return self.held(node, values)
+
+    def compare_operands(
+        self, operator: str, operands: list[ASTNode], values: Sequence[Cell | None], node: ASTNode
+    ) -> None:
+        """Add what a comparison does. An operand can have a wider type than the other, whose parts are others."""
+        if operator not in _COMPARISONS:
+            return
+        run: Callable[..., None] = self.order if operator in ORDER_OPERATORS else self.compare
+        kinds = [self.type_of(operand) for operand in operands]
         if kinds[0] == kinds[1]:
-            self.compare(*values, kinds[0], node)
+            run(*values, kinds[0], node)
             return
         for kind in kinds:
             if any(True for _ in self.text_objects(kind)):
                 first, second = (value.collapse() if value is not None else None for value in values)
-                self.compare(first, second, kind, node)
+                run(first, second, kind, node)
 
     def search(self, value: ASTNode, container: ASTNode, node: ASTNode) -> None:
         """Add what `value in container` does."""

@@ -77,10 +77,9 @@ function. A handler without a perform returns its computation's ordinary
 result. A `handle` used as a statement discards that result.
 The result converts as a call result does: a `handle` that ends in an `int32`
 may be returned as `Option[int32]`, stored in a wider number, or passed as a
-union, protocol or base class. One gap is left: a function with effects of its
-own cannot yet return a value as a union, protocol, base class or a `Result`
-with another success type, or declare a local of a union or protocol type from
-a call or a `handle` with effects.
+union, protocol or base class. A function with effects converts a value where it
+returns, stores, or passes it, or resumes with it, exactly as any other function.
+[`20e-effect-values.sl`](../examples/04-expert/20e-effect-values.sl) shows it.
 
 ## Semantics
 
@@ -347,27 +346,26 @@ A method call may suspend in its receiver, in an argument, in an omitted
 default, and in the method itself, each with effects of its own. It may stand
 wherever an expression may: `(perform E.read()).len()`,
 `self.store.save(perform E.read())`, and `resume t.get()` in a clause, or the
-guard of a `match` arm. A receiver that suspends, or that constructs an object,
-runs before the arguments, as in code without effects.
-A `handle` may also be a statement of its own, which drops its value.
+guard of a `match` arm. The receiver, or the variable with the closure to call,
+is read before the arguments, as in code without effects: a handler that
+replaces it while an argument waits does not change the call.
+A `handle` may also be a statement of its own, which drops its value. A call
+may be one too, also of a variable that holds a closure or behind `?.`. A chained
+comparison, a map literal, the bounds of a range and both sides of `??` may
+perform, and the value of `??` converts to the type that its place expects.
 
-Some forms are not lowered yet:
+Two forms are not lowered yet:
 
 - `resume` or `try` inside a computation that is more than one call or
   `perform`, such as `handle f(resume k):` or
-  `handle f(try parse(perform E.read())):`;
-- named arguments of a method that is reached through a field, as in
-  `self.store.save(text=perform E.read())`;
-- a template that performs as a named argument, or in the list that a `for`
-  reads;
-- a nested ternary of lambdas that performs, or one that a function returns;
-- a method of a protocol value or bound with an argument that performs, in a
-  generic function.
+  `handle f(try parse(perform E.read())):`.
+- Keeping the result of `o?.m()` when `m` has effects and returns `None`, as in
+  `let x = o?.m()`. As a statement, `o?.m()` works.
 
 The compiler rejects them when it generates code, so `--check` does not report
-them. A `let` before the statement avoids them. The compiler also checks that each effect that leaves a function is
-one that the function declares, so a form that the lowering gets wrong is an
-error with a line, not a program that stops.
+them. For the first form, a `let` before the statement avoids it. The compiler also checks that each effect
+that leaves a function is one that the function declares, so a form that the
+lowering gets wrong is an error with a line, not a program that stops.
 
 A clause that runs code after its `resume` stays suspended until the rest of the
 computation ends. When such a clause also performs an operation of an outer

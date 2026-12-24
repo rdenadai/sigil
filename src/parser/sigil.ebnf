@@ -86,6 +86,7 @@ declaration = variable_declaration
             | enum_declaration
             | literal_declaration
             | protocol_declaration
+            | type_declaration
             | import_statement
             | decorator_statement
             | struct_declaration      (* reserved *)
@@ -165,8 +166,9 @@ member_modifier = "override" | "static" | "pub" | "const";
 class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
 (* `set` is a type name, and also the name of a method, as in `values.set(0, 1)`. *)
 method_name = identifier | "set";
-(* After a dot no junction can start, so `mask.all()` and `mask.any()` are calls of methods. *)
-member_name = method_name | "all" | "any";
+(* `from` follows a dot in `Port.from(x)`, a conversion of a refinement type. *)
+(* After a dot no junction or declaration can start, so `mask.all()` and `m.var()` are calls of methods. *)
+member_name = method_name | "from" | "all" | "any" | "var";
 method_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,
                       method_name, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
@@ -184,6 +186,10 @@ record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;
 record_block = indent, { record_field }, { invariant_clause }, dedent;
 record_field = record_field_inline, newline;
+(* A refinement type (SEP-048), only at the top level of a file. `where` is a
+   contextual keyword after the base type, and `value` names the tested value
+   in the condition; both are ordinary identifiers everywhere else. *)
+type_declaration = "type", identifier, equal, type, "where", expression, newline;
 (* The parents of a protocol are protocols whose members it also requires. *)
 protocol_declaration = "protocol", identifier, [ type_parameters ], [ protocol_parents ], colon,
                       protocol_block;
@@ -217,6 +223,7 @@ export_declaration = "export", ( exportable_declaration
 exportable_declaration = variable_declaration | function_declaration
                        | class_declaration | record_declaration | enum_declaration
                        | protocol_declaration | literal_declaration
+                       | type_declaration
                        | extern_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration
                     | finishing_function;

@@ -11,7 +11,8 @@ superseded-by:
 
 > **Status:** partial. Tests with parameters, builtin and explicit generators,
 > shrinking, reports, and saved counterexamples work on Linux. Generators for
-> refinement types wait for [SEP-048](048-refinement-types.md). Extends the test
+> refinement types ([SEP-048](048-refinement-types.md)) are not written yet: a parameter
+> of such a type names its own, or is error `E0396`. Extends the test
 > runner of [SEP-037](037-test-runner.md).
 
 **Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.testing`](../lang/std/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
@@ -327,7 +328,7 @@ Partial, 2026-12-23. Implemented on Linux:
 `tests/properties/` holds property tests of the builtin types and the standard
 library, written in Sigil.
 
-Missing: generators for refinement types, which need SEP-048, and seeding from
+Missing: generators for refinement types (SEP-048), and seeding from
 SEP-055 counterexamples. A builtin generator for enums
 ([SEP-049](049-sum-types.md)) is not written yet; a test names its own.
 

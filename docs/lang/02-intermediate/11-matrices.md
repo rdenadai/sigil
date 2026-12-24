@@ -1,7 +1,7 @@
 # Matrices
 
 **Status: partial.** Matrices can be created, read, changed, printed, compared, and
-converted, and have arithmetic, `matmul`, and sums. Comparisons are not implemented yet; see
+converted, and have arithmetic, comparisons, `matmul`, sums, and sorting. Some functions are not implemented yet; see
 [SEP-059](../../proposals/059-numeric-matrices.md).
 
 A matrix holds numbers of one type in one block of memory, with a shape. Write one
@@ -58,6 +58,9 @@ go into a `Matrix[float64]`, because a large one would be rounded.
 | `transpose()` | a new matrix with the dimensions in reverse order |
 | `matmul(other)` | the [matrix product](#matrix-product) |
 | `sum()`, `mean()`, ... | see [Sums and other reductions](#sums-and-other-reductions) |
+| `both(other)`, `either(other)`, `negated()` | see [Comparisons and masks](#comparisons-and-masks) |
+| `sqrt()`, `clip(lower, upper)`, `convert[T]()`, ... | see [Mathematics](#mathematics) |
+| `reshape(shape)`, `sort(axis)`, ... | see [Shape and order](#shape-and-order) |
 
 `get` and `set` take one index for each dimension. A wrong index stops the program:
 
@@ -185,6 +188,95 @@ This prints:
 - The sum of nothing is 0 and the product 1. The smallest element or the mean of nothing
   stops the program, so check `m.size()` first.
 
+The variance and the standard deviation are `var()` and `std()`, with the same optional
+axis. They divide by the number of elements; `std(ddof=1)` divides by one less, as for a
+sample. `cumsum(axis)` and `cumprod(axis)` keep every step, so the shape stays.
+
+## Comparisons and masks
+
+`==` compares two matrices as a whole and gives one `bool`. To compare each element, use
+a function of [`std.matrix`](../std/matrix.md#comparisons-and-choices). It gives a *mask*,
+a `Matrix[bool]`:
+
+```sigil
+import std.matrix as matrix
+
+fn main() -> None:
+    let readings = m![[1.5, -2, 4], [9, 0.25, 16]]
+    let high = matrix.greater(readings, 1)
+    print(high)
+    print(high.both(matrix.less(readings, 10)))
+    print(high.any())
+    print(matrix.where(high, readings, 0))
+```
+
+This prints:
+
+```text
+[[true, false, true],
+ [true, false, true]]
+[[true, false, true],
+ [true, false, false]]
+true
+[[1.5, 0, 4],
+ [9, 0, 16]]
+```
+
+`both`, `either` and `negated` combine masks; `and`, `or` and `not` are for one `bool`.
+`matrix.where` takes each element from its second or third argument.
+
+## Mathematics
+
+`sqrt`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`,
+`acos`, `atan`, `floor`, `ceil`, `trunc`, `round` and `pow(exponent)` are methods of a
+matrix of floats, and work as in [`std.math`](../std/math.md). `m.clip(lower, upper)`
+keeps the elements between two numbers.
+
+`convert` changes the element type. It returns a `Result`, because a value may not fit:
+
+```sigil
+from std.matrix import MatrixError
+
+fn main() -> Result[None, MatrixError]:
+    let readings = m![1.5, 2.25]
+    print(try readings.round().convert[int32]())
+    print(readings.convert[int32]())
+    return Ok(None)
+```
+
+This prints:
+
+```text
+[2, 2]
+Err(MatrixError { code: conversion, message: matrix.convert: the value 1.5 at [0] has no exact int32 })
+```
+
+## Shape and order
+
+```sigil
+fn main() -> None:
+    let m = m![[3, 1, 2], [6, 5, 4]]
+    print(m.reshape([3, 2]))
+    print(m.sort(axis=1))
+    print(m.argsort(axis=1))
+```
+
+This prints:
+
+```text
+[[3, 1],
+ [2, 6],
+ [5, 4]]
+[[1, 2, 3],
+ [4, 5, 6]]
+[[1, 2, 0],
+ [2, 1, 0]]
+```
+
+`sort` and `argsort` return a new matrix and need an axis; NaN comes last. `reshape` needs
+the same number of elements, and `permute_axes([1, 0])` puts the dimensions in another
+order. None of them changes `m`.
+
 ## Create a matrix with a shape
 
 [`std.matrix`](../std/matrix.md) has the functions that take a shape or values:
@@ -226,8 +318,9 @@ The last line prints an `Err`, because the second row is shorter. `to_array` and
 
 The programs are
 [`24-matrices.sl`](../../examples/02-intermediate/24-matrices.sl),
-[`24b-matrix-arithmetic.sl`](../../examples/02-intermediate/24b-matrix-arithmetic.sl) and
-[`24c-matrix-products.sl`](../../examples/02-intermediate/24c-matrix-products.sl).
+[`24b-matrix-arithmetic.sl`](../../examples/02-intermediate/24b-matrix-arithmetic.sl),
+[`24c-matrix-products.sl`](../../examples/02-intermediate/24c-matrix-products.sl) and
+[`24d-matrix-masks.sl`](../../examples/02-intermediate/24d-matrix-masks.sl).
 
 [Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
 

@@ -28,7 +28,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0322", "Type is not a member of the subject", "043-union-type-patterns.md"),
     ("E0323", "Type test on a subject that is not a union or `Option`", "043-union-type-patterns.md"),
     ("E0324", "Ambiguous union member pattern", "043-union-type-patterns.md"),
-    ("E0325", "Union with class members related by inheritance", "043-union-type-patterns.md"),
+    ("E0325", "Union with members that a test cannot tell apart", "043-union-type-patterns.md"),
     (
         "E0326",
         "`yield` outside a generator body (top level, lambda, `finally`, `async fn`), a generator without an "
@@ -139,6 +139,11 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "059-numeric-matrices.md",
     ),
     ("E0398", "Matrix operands with shapes that do not fit together", "059-numeric-matrices.md"),
-    ("E0400", "Contract clause in a place, or with a meaning, that is not allowed", "047-design-by-contract.md"),
-    ("E0401", "Call or record literal whose constant values break a contract", "047-design-by-contract.md"),
+    ("E0400", "Contract clause or refinement type that is not allowed", "047-design-by-contract.md"),
+    (
+        "E0401",
+        "Constant value that breaks a contract or the condition of a refinement type",
+        "047-design-by-contract.md",
+    ),
+    ("E0415", "Source nests too deeply", "034-structured-diagnostics.md#nesting-limit"),
 )

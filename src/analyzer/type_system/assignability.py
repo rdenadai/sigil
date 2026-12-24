@@ -29,6 +29,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     can_assign,
+    keeps_refinement,
     same_type_argument,
 )
 from src.parser.schema import ASTNode
@@ -38,6 +39,10 @@ class AssignabilityMixin:
     """Check assignability and hashable map keys."""
 
     def _is_assignable(self: Any, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
+        if target.wide is not None:
+            return can_assign(target, value)
+        if value.wide is not None and not isinstance(target, (OptionType, UnionType)):
+            value = value.wide
         if isinstance(target, MapType):
             self._validate_hashable_key(target.key, node)
         if isinstance(value, TypeParameterType) and (
@@ -127,14 +132,23 @@ class AssignabilityMixin:
             self._reject_handle_protocol_value(target, value, node)
             return True
         if isinstance(target, CollectionType) and isinstance(value, CollectionType):
-            return target.name.split("[", 1)[0] == value.name.split("[", 1)[0] and self._is_assignable(
-                target.element, value.element, node
+            return (
+                target.name.split("[", 1)[0] == value.name.split("[", 1)[0]
+                and self._is_assignable(target.element, value.element, node)
+                and keeps_refinement(target.element, value.element)
             )
         if isinstance(target, ArrayType) and isinstance(value, ArrayType):
-            return target.length == value.length and self._is_assignable(target.element, value.element, node)
+            return (
+                target.length == value.length
+                and self._is_assignable(target.element, value.element, node)
+                and keeps_refinement(target.element, value.element)
+            )
         if isinstance(target, MapType) and isinstance(value, MapType):
-            return self._is_assignable(target.key, value.key, node) and self._is_assignable(
-                target.value, value.value, node
+            return (
+                self._is_assignable(target.key, value.key, node)
+                and self._is_assignable(target.value, value.value, node)
+                and keeps_refinement(target.key, value.key)
+                and keeps_refinement(target.value, value.value)
             )
         if isinstance(target, OptionType) and isinstance(value, OptionType):
             return self._is_assignable(target.inner, value.inner, node)
@@ -184,7 +198,8 @@ class AssignabilityMixin:
             isinstance(target, OptionType)
             and value != NONE
             and isinstance(
-                target.inner.base if isinstance(target.inner, GenericType) else target.inner, (ClassType, ProtocolType)
+                target.inner.base if isinstance(target.inner, GenericType) else target.inner,
+                (ArrayType, ClassType, CollectionType, MapType, ProtocolType, TupleType),
             )
             and not isinstance(value, UnionType)
         ):
@@ -202,6 +217,7 @@ class AssignabilityMixin:
         seen: set[SemanticType] | None = None,
     ) -> None:
         seen = set() if seen is None else seen
+        semantic_type = semantic_type.wide or semantic_type
         if semantic_type in seen:
             return  # The first problem raises an error, so one search needs each type once.
         seen.add(semantic_type)

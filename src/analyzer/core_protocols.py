@@ -26,7 +26,7 @@ def _core_declarations() -> tuple[ASTNode, ...]:
     return tuple(node.children[0] for node in body if node.type == ASTType.EXPORT_DECLARATION)
 
 
-def _named_by_module(body: list[ASTNode]) -> set[str]:
+def named_by_module(body: list[ASTNode]) -> set[str]:
     """Return the names that a module declares or imports; they hide the core protocols."""
     names = set()
     for node in body:
@@ -47,7 +47,7 @@ class CoreProtocolMixin:
     def _declare_core_protocols(self: Any) -> None:
         self.current_scope.fallback = {}
         declared: dict[str, ProtocolSymbol] = {}
-        hidden = _named_by_module(self._ast.get("body", []))
+        hidden = named_by_module(self._ast.get("body", []))
         for node in _core_declarations():
             name = node.value.name
             qualified = qualified_codegen_name(CORE_MODULE, name)

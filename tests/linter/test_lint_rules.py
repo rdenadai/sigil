@@ -337,6 +337,17 @@ def test_a_contract_uses_names_and_is_no_pure_candidate(tmp_path: Path) -> None:
     ]
 
 
+def test_a_refinement_type_uses_names(tmp_path: Path) -> None:
+    # docs/examples/04-expert/31-refinement-types.sl
+    (tmp_path / "limits.sl").write_text(
+        "export const LOW: int32 = 1\nexport const HIGH: int32 = 9\nexport type Low = int32 where value > 0\n"
+    )
+    source = "from limits import LOW, HIGH, Low\ntype Small = Low where value > LOW\n"
+    assert [str(finding) for finding in lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig())] == [
+        "unused import `HIGH`"
+    ]
+
+
 def test_a_bare_variant_is_not_an_unused_name(tmp_path: Path) -> None:
     # docs/examples/03-advanced/15g-enums.sl
     source = (

@@ -240,6 +240,12 @@ fn main() -> None:
     print(number)
     print(labels)
 """,
+    "assertions": """\
+fn main() -> None:
+    assert_eq([1, 2], [1, 2])
+    assert_eq('a', 'a')
+    assert_matches('b', 'b')
+""",
     "branch_closure_releases": """\
 fn main() -> None:
     let base: int32 = 1

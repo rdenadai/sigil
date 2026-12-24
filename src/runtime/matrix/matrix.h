@@ -77,9 +77,14 @@ const char *sigil_matrix_broadcast(const sigil_matrix *left, int64_t left_rank, 
  * of them moves by `unit` elements, and an axis that is broadcast by 0. */
 void sigil_matrix_steps(const sigil_matrix *matrix, int64_t axes, int64_t unit, int64_t rank, int64_t *steps);
 
+/* Stops the program when the matrix does not have the axis. */
+void sigil_matrix_check_axis(const char *operation, const sigil_matrix *matrix, int64_t axis);
+
 /* Whether a float with `bits` bits of precision holds the integer. */
 int sigil_matrix_is_exact(int64_t value, int bits);
 int64_t sigil_matrix_read_integer(const uint8_t *data, int64_t index, int dtype);
+/* Stores an integer as another numeric type. Returns 0 when the type cannot hold it exactly. */
+int sigil_matrix_store_integer(uint8_t *place, sigil_matrix_dtype kind, int64_t value);
 
 extern const uint8_t sigil_matrix_element_sizes[];
 extern const char *const sigil_matrix_dtype_names[];

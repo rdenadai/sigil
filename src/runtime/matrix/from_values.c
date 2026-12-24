@@ -47,26 +47,6 @@ static int check_lengths(reader *state, const void *values, int64_t level) {
     return 1;
 }
 
-static int store_integer(uint8_t *place, sigil_matrix_dtype kind, int64_t value) {
-    switch (kind) {
-        case SIGIL_MATRIX_INT8:
-            *(int8_t *)place = (int8_t)value;
-            return value >= INT8_MIN && value <= INT8_MAX;
-        case SIGIL_MATRIX_INT32:
-            *(int32_t *)place = (int32_t)value;
-            return value >= INT32_MIN && value <= INT32_MAX;
-        case SIGIL_MATRIX_FLOAT32:
-            *(float *)place = (float)value;
-            return sigil_matrix_is_exact(value, 24);
-        case SIGIL_MATRIX_FLOAT64:
-            *(double *)place = (double)value;
-            return sigil_matrix_is_exact(value, 53);
-        default:
-            *(int64_t *)place = value;
-            return 1;
-    }
-}
-
 static int store_values(reader *state, const uint8_t *data, int64_t length) {
     size_t step = sigil_matrix_element_sizes[state->target];
     if (state->source == state->target) {
@@ -80,7 +60,7 @@ static int store_values(reader *state, const uint8_t *data, int64_t length) {
             continue;
         }
         int64_t value = sigil_matrix_read_integer(data, index, state->source);
-        if (!store_integer(state->next, state->target, value)) {
+        if (!sigil_matrix_store_integer(state->next, state->target, value)) {
             sigil_matrix_note note = {0};
             state->path[state->depth - 1] = index;
             sigil_matrix_write(&note, "the value %" PRId64 " at ", value);

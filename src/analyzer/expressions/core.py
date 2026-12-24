@@ -22,8 +22,10 @@ from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
+from src.analyzer.expressions.pipes import outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
+from src.analyzer.expressions.ordering import ORDER_OPERATORS, OrderAnalyzerMixin
 from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP
@@ -37,11 +39,11 @@ from src.analyzer.symbols import (
     ProtocolSymbol,
     EnumSymbol,
     RecordSymbol,
+    RefinementSymbol,
     VariableSymbol,
 )
 from src.analyzer.open_types import close_type, is_open
 from src.analyzer.types import (
-    ORDERED_TYPES,
     BOOL,
     ArrayType,
     BYTE,
@@ -53,6 +55,7 @@ from src.analyzer.types import (
     INT64,
     NONE,
     STRING,
+    TO_BASE,
     UNKNOWN,
     CollectionType,
     FunctionType,
@@ -72,6 +75,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
     can_assign,
+    substitute_type,
     is_printable,
     promote_numeric,
 )
@@ -92,6 +96,7 @@ class ExpressionAnalyzerMixin(
     FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
     EqualityAnalyzerMixin,
+    OrderAnalyzerMixin,
     TextAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
@@ -123,7 +128,7 @@ class ExpressionAnalyzerMixin(
     def _visit_NamedArgument(self, node: ASTNode) -> ASTNode:
         """Analyze and record the type of a named argument."""
         value = self._safe_visit(node.children[0])
-        self._record_type(node, self._node_type(value))
+        self._record_type(node, self._value_type(value))
         return node
 
     def _visit_literal(self, node: ASTNode) -> ASTNode:
@@ -196,7 +201,12 @@ class ExpressionAnalyzerMixin(
     _visit_CallableLiteral = _visit_literal
 
     def _reject_type_value(self, symbol: object, name: str, node: ASTNode) -> NoReturn:
-        construction = {ClassSymbol: "(...)", RecordSymbol: " { ... }", EnumSymbol: ".Variant"}.get(type(symbol))
+        construction = {
+            ClassSymbol: "(...)",
+            RecordSymbol: " { ... }",
+            EnumSymbol: ".Variant",
+            RefinementSymbol: "(...)",
+        }.get(type(symbol))
         self._raise_error(
             f"'{name}' names a type, not a value",
             node,
@@ -377,6 +387,8 @@ class ExpressionAnalyzerMixin(
                     self._node_type(child) if child.type == ASTType.MATRIX_LITERAL else kind
                     for child, kind in zip(node.children, (left, right), strict=True)
                 )
+        if left != right and operator in {"==", "!="} | MEMBERSHIP_OPERATORS:
+            left, right = substitute_type(left, TO_BASE), substitute_type(right, TO_BASE)
         integers = {BYTE, INT8, INT32, INT64}
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
         if operator in {"and", "or"}:
@@ -423,9 +435,11 @@ class ExpressionAnalyzerMixin(
             return BOOL
         if isinstance(left, MatrixType) or isinstance(right, MatrixType):
             return self._matrix_operation(operator, left, right, node)  # type: ignore[attr-defined]
-        if operator in {"<", "<=", ">", ">="}:
-            if left != right or left not in ORDERED_TYPES:
-                self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
+        if operator in ORDER_OPERATORS:
+            message = f"Cannot compare {left} with {right}"
+            if left != right:
+                self._raise_error(message, node, TypeMismatchError, code="E0300")
+            self._require_order(left, node, message)
             return BOOL
         if operator in {"+", "-", "*", "/"} and (
             left == COMPLEX and right in numeric or right == COMPLEX and left in numeric
@@ -512,7 +526,7 @@ class ExpressionAnalyzerMixin(
             self._checking_assignment_target = previous_target
             if id(left) in self._error_nodes:
                 # The target already reported its error; checking it again would repeat it.
-                self._record_type(node, self._node_type(left))
+                self._record_type(node, self._value_type(left))
                 return node
             if left.metadata.get("module_member"):
                 symbol = left.metadata.get("resolved_symbol")
@@ -534,6 +548,8 @@ class ExpressionAnalyzerMixin(
                     self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")
                 if assignment_operator == ":=" and not symbol.is_initialized:
                     self._raise_error("Cannot reassign an uninitialized variable with ':='", node, code="E0367")
+                if assignment_operator in {"=", ":="}:
+                    right_type = self._placed_type(right, symbol.type)  # type: ignore[attr-defined]
                 assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
                 if not self._is_assignable(symbol.type, assigned_type, node):
                     self._raise_error(
@@ -703,6 +719,8 @@ class ExpressionAnalyzerMixin(
                 if self.node_types.get(node_id) is original_type:
                     self.node_types[node_id] = symbol.type
         self._record_type(left, symbol.type)
+        if assignment_operator in {"=", ":="}:
+            right_type = self._placed_type(right, symbol.type)  # type: ignore[attr-defined]
         assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
         constant_narrowing = False
         if symbol.type in {INT8, INT32, INT64} and right_type in {INT8, INT32, INT64}:
@@ -729,6 +747,7 @@ class ExpressionAnalyzerMixin(
         """Give a literal assigned to a field the field's numeric type, as an argument gets its parameter's."""
         if operator in {"=", ":="}:
             self._contextualize_literal(value, target)  # type: ignore[attr-defined]
+            return self._placed_type(value, target)  # type: ignore[attr-defined]
         return self._node_type(value)
 
     def _compound_assignment_type(
@@ -739,10 +758,12 @@ class ExpressionAnalyzerMixin(
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
         for operand_type in (payload_type, value_type):
             self._require_known(operand_type)
+        refined = payload_type.wide
+        payload_type = refined or payload_type
         result = self._binary_result(operator[:-1], payload_type, value_type, node)
         if result != payload_type and (result == COMPLEX or isinstance(result, MatrixType)):
             self._raise_error(f"Cannot assign {result} to {target_type}", node, TypeMismatchError, code="E0300")
-        return target_type
+        return refined or target_type  # The result of an operation has no refinement.
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
         from src.analyzer.types import can_cast
@@ -883,7 +904,7 @@ class ExpressionAnalyzerMixin(
         try:
             self._safe_visit(node.children[0])
             if infers_return:
-                return_type = self._node_type(node.children[0])
+                return_type = self._value_type(node.children[0])
             else:
                 self._check_lambda_body(node.children[0], return_type)
         finally:
@@ -919,9 +940,9 @@ class ExpressionAnalyzerMixin(
         if expected == NONE:
             return  # The body runs for its effects and its value is dropped.
         self._contextualize_literal(body, expected)  # type: ignore[attr-defined]
-        actual = self._node_type(body)
         if body.type == ASTType.TRY_EXPRESSION and isinstance(expected, ResultType):
             expected = expected.success  # A successful `try` is wrapped in Ok again.
+        actual = self._placed_type(body, expected)  # type: ignore[attr-defined]
         if not self._is_assignable(expected, actual, body):
             self._raise_error(
                 f"Cannot return {actual} from lambda returning {expected}",
@@ -974,9 +995,7 @@ class ExpressionAnalyzerMixin(
             return
         if name in {"min", "max"} and types:
             for value in types:
-                if value not in ORDERED_TYPES:
-                    message = f"{name} expects numbers, characters, or strings, got {value}"
-                    self._raise_error(message, node, code="E0307")
+                self._require_order(value, node, f"{name} expects values that have an order, got {value}", "E0307")
             if len(types) == 2 and types[0] != types[1]:
                 self._raise_error(f"{name} expects arguments with the same type", node, code="E0307")
 
@@ -1004,13 +1023,13 @@ class ExpressionAnalyzerMixin(
         # Visiting an expression can return a copy, but code generation emits the node in the tree.
         left, rhs = node.children
         self._safe_visit(left)
-        if left.type == ASTType.PIPE_EXPRESSION:
-            # The lowered stage visits its piped value again, which would double the work at every stage.
-            self._analyzed_pipes.add(id(left))
+        # The lowered stage visits its piped value again, which would double the work at every pipe in it.
+        analyzed = {id(pipe) for pipe in outer_pipes(left)} - self._analyzed_pipes
+        self._analyzed_pipes |= analyzed
         try:
             return self._visit_pipe_stage(node, left, rhs)
         finally:
-            self._analyzed_pipes.discard(id(left))
+            self._analyzed_pipes -= analyzed
 
     def _visit_pipe_stage(self, node: ASTNode, left: ASTNode, rhs: ASTNode) -> ASTNode:
         """Analyze one stage of a pipe, whose piped value ``left`` is already analyzed."""
@@ -1047,8 +1066,8 @@ class ExpressionAnalyzerMixin(
             lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value=rhs.value, children=[left], token=node.token)
             result = self._visit_CallExpression(lowered)
             node.metadata.update(lowered.metadata)
-            self._record_type(rhs, self._node_type(result))
-            self._record_type(node, self._node_type(result))
+            self._record_type(rhs, self._value_type(result))
+            self._record_type(node, self._value_type(result))
             return result
         if rhs.type == ASTType.CALL_EXPRESSION:
             lowered = ASTNode(
@@ -1063,8 +1082,8 @@ class ExpressionAnalyzerMixin(
             result = self._visit_CallExpression(lowered)
             rhs.value = lowered.value
             node.metadata.update(lowered.metadata)
-            self._record_type(rhs, self._node_type(result))
-            self._record_type(node, self._node_type(result))
+            self._record_type(rhs, self._value_type(result))
+            self._record_type(node, self._value_type(result))
             return result
         if rhs.type == ASTType.CLASS_MEMBER_ACCESS:
             lowered = self._pipe_member_call(rhs, left)
@@ -1078,7 +1097,7 @@ class ExpressionAnalyzerMixin(
                 if not original.children or original.type == ASTType.CALL_EXPRESSION:
                     break
                 original, analyzed = original.children[0], analyzed.children[0]
-            self._record_type(node, self._node_type(result))
+            self._record_type(node, self._value_type(result))
             return result
         lowered_rhs = self._replace_placeholder(rhs, left)
         result = self._safe_visit(lowered_rhs)
@@ -1092,7 +1111,7 @@ class ExpressionAnalyzerMixin(
         if placeholders == {FLOAT64}:
             # The placeholders are copies of the piped value, so a literal takes the type they found.
             self._widen_literals(left, FLOAT64)
-        self._record_type(node, self._node_type(result))
+        self._record_type(node, self._value_type(result))
         return result
 
     def _pipe_member_call(self, member: ASTNode, value: ASTNode) -> ASTNode:
@@ -1123,13 +1142,14 @@ class ExpressionAnalyzerMixin(
 
     def _replace_placeholder(self, node: ASTNode, value: ASTNode) -> ASTNode:
         if node.type == ASTType.IDENTIFIER and node.value == "_":
-            if id(value) not in self._analyzed_pipes:
-                return deepcopy(value)
             # A conversion rewrites its operand in place, so each placeholder needs a node of its own.
-            piped = ASTNode(value.type, value.value, value.children, value.token, dict(value.metadata))
-            self._record_copied_type(piped, self._node_type(value))
-            self._analyzed_pipes.add(id(piped))
-            return piped
+            copies = {}
+            for pipe in outer_pipes(value):
+                piped = ASTNode(pipe.type, pipe.value, pipe.children, pipe.token, dict(pipe.metadata))
+                self._record_copied_type(piped, self._node_type(pipe))
+                self._analyzed_pipes.add(id(piped))
+                copies[id(pipe)] = piped
+            return deepcopy(value, copies)
         clone = deepcopy(node)
         clone.children = [self._replace_placeholder(child, value) for child in node.children]
         return clone
@@ -1285,14 +1305,14 @@ class ExpressionAnalyzerMixin(
                         self._pending_callable_default_checks.append((node, callable_symbol))
                 bound_arguments[index] = default
             argument = bound_arguments[index]
-            argument_type = self._node_type(argument)
+            argument_type = self._value_type(argument)  # type: ignore[arg-type]
             if not supplied[index]:
                 argument_type = self._substitute_type(
                     argument_type, node.metadata.get("default_type_substitutions", {})
                 )
             elif argument is not None:
                 self._close_literal(argument, expected)  # type: ignore[attr-defined]
-                argument_type = self._node_type(argument)
+                argument_type = self._placed_type(argument, expected)  # type: ignore[attr-defined]
             if not self._is_assignable(expected, argument_type, argument):
                 self._raise_error(
                     f"Argument {index + 1} expects {expected}, got {argument_type}",

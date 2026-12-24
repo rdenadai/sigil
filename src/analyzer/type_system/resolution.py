@@ -5,7 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.matrix.elements import matrix_element_problem
-from src.analyzer.symbols import ClassSymbol, EnumSymbol, FunctionSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    EnumSymbol,
+    FunctionSymbol,
+    HandleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    RefinementSymbol,
+)
 from src.analyzer.types import (
     ArrayType,
     AssociatedType,
@@ -118,7 +126,7 @@ class TypeResolutionMixin:
                 )
             return (
                 symbol.type
-                if isinstance(symbol, (ClassSymbol, EnumSymbol, HandleSymbol, RecordSymbol))
+                if isinstance(symbol, (ClassSymbol, EnumSymbol, HandleSymbol, RecordSymbol, RefinementSymbol))
                 else ClassType(type_name)
             )
         if annotation in ANNOTATION_TYPES:

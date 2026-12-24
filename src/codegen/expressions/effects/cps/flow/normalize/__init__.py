@@ -13,13 +13,18 @@ _COMPOUND_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 
 
 class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenMixin, SurfaceCPSCodegenMixin):
-    def _cps_stage_assignment_target(self, statement, position):
+    def _cps_stage_assignment_target(self, statement):
         """Read what an assignment needs from its target before a value that suspends, as other functions do."""
-        if statement.type != ASTType.ASSIGNMENT_EXPRESSION or self._handle_computation_is_pure(statement.children[1]):
+        if (
+            statement.type != ASTType.ASSIGNMENT_EXPRESSION
+            or "cps_target_read" in statement.metadata
+            or self._handle_computation_is_pure(statement.children[1])
+        ):
             return [statement]
         staged = []
         target, value = statement.children
-        metadata = dict(statement.metadata)
+        metadata = {**statement.metadata, "cps_target_read": True}
+        position = self._cps_surface_number()
 
         def stage(name, expression):
             name = f".sigil.effect.target.{name}.{position}"
@@ -54,12 +59,10 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
         changed = False
         for index, statement in enumerate(statements):
             position = f"{path}.{index}" if path else str(index)
-            *staged, statement = self._cps_stage_assignment_target(statement, position)
+            *staged, statement = self._cps_stage_assignment_target(statement)
             body.extend(staged)
             changed |= bool(staged)
-            replacement = self._cps_normalize_statement(statement, position)
-            if replacement is None and statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                replacement = self._cps_normalize_call_statement(statement, position)
+            replacement = self._cps_normalize_rest(statement, position)
             if replacement is not None:
                 body.extend(replacement)
                 changed = True

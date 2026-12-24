@@ -7,13 +7,14 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.matrix.elements import split_nested
-from src.analyzer.matrix.methods import MATRIX_REDUCTIONS, matrix_reduction_element
-from src.analyzer.types import BOOL, INT64, ArrayType, CollectionType, MatrixType, SemanticType
+from src.analyzer.matrix.methods import MATRIX_FUNCTIONS, MATRIX_REDUCTIONS, MATRIX_SPREADS, matrix_reduction_element
+from src.analyzer.types import BOOL, FLOAT32, INT64, ArrayType, CollectionType, MatrixType, SemanticType
 from src.codegen.matrix.layout import DATA, FLAG, FROZEN, INDEX, KIND, POINTER, RANK, SIZE
-from src.codegen.matrix.layout import call_runtime, load_dimension, load_field
+from src.codegen.matrix.layout import call_runtime, dtype_code, load_dimension, load_field
 from src.parser.schema import ASTNode, ASTType
 
 _INDICES = CollectionType("list", INT64)
+_OPERAND_METHODS = {"matmul", "both", "either", "reshape", "permute_axes"}
 
 
 def _written_indices(argument: ASTNode) -> bool:
@@ -37,15 +38,33 @@ class MatrixMemberCodegenMixin:
             return self._emit_matrix_access(matrix, kind, arguments)
         if name in MATRIX_REDUCTIONS:
             return self._emit_matrix_reduction(node, name, matrix, element, arguments)
-        if name == "matmul":
-            other = self._emit_expression(arguments[0], kind)
-            result = call_runtime(self.module, self._builder, "sigil_matrix_matmul", POINTER, (matrix, other))
-            self._release_collection_operand(arguments[0], other, kind)
-            return self._mark_owned_typeops_result(node, result)
-        if name not in {"shape", "copy", "negate", "abs", "transpose"}:
+        if name in MATRIX_SPREADS:
+            return self._emit_matrix_spread(node, member, matrix, element, arguments)
+        if name in _OPERAND_METHODS:
+            return self._emit_matrix_operand_method(node, name, matrix, kind, arguments[0])
+        if name == "convert":
+            target = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
+            slot = self._entry_alloca(self._llvm_type(target), "matrix_result")
+            destination = (dtype_code(target.success.element), self._builder.bitcast(slot, POINTER))
+            call_runtime(self.module, self._builder, "sigil_matrix_convert", ir.VoidType(), (matrix, *destination))
+            return self._mark_owned_typeops_result(node, self._builder.load(slot, name="converted"))
+        if name.startswith("to_"):
             return self._emit_matrix_conversion(node, name, matrix)
-        descriptors = (self._void_pointer(self._type_ops_descriptor(INT64)),) if name == "shape" else ()
-        operands = (matrix, *descriptors)
+        operands = [matrix]
+        if name in MATRIX_FUNCTIONS:
+            operands.insert(0, KIND(MATRIX_FUNCTIONS.index(name)))
+            name = "map"
+        elif name == "shape":
+            operands.append(self._void_pointer(self._type_ops_descriptor(INT64)))
+        elif name == "clip":
+            for argument in arguments:
+                bound = self._store_member_operand(self._emit_expression(argument, element), element, "matrix_bound")
+                operands.append(self._void_pointer(bound))
+        elif name == "pow":
+            exponent = self._emit_expression(arguments[0], element)
+            operands.append(self._builder.fpext(exponent, ir.DoubleType()) if element == FLOAT32 else exponent)
+        elif arguments:  # an axis
+            operands.append(self._emit_member_index(arguments[0]))
         result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, operands)
         return self._mark_owned_typeops_result(node, result)
 
@@ -62,6 +81,37 @@ class MatrixMemberCodegenMixin:
         slot = self._entry_alloca(self._collection_element_llvm_type(element), "matrix_reduced")
         operands = (reduction, matrix, self._builder.bitcast(slot, POINTER))
         call_runtime(self.module, self._builder, "sigil_matrix_reduce", ir.VoidType(), operands)
+        return self._load_member_element(slot, element)
+
+    def _emit_matrix_operand_method(
+        self: Any, node: ASTNode, name: str, matrix: ir.Value, kind: MatrixType, argument: ASTNode
+    ) -> ir.Value:
+        """Call a method whose argument is another matrix, or a list of axes or lengths."""
+        expected = _INDICES if name in {"reshape", "permute_axes"} else kind
+        other = self._emit_expression(argument, expected)
+        result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, (matrix, other))
+        self._release_collection_operand(argument, other, expected)
+        return self._mark_owned_typeops_result(node, result)
+
+    def _emit_matrix_spread(
+        self: Any, node: ASTNode, member: ASTNode, matrix: ir.Value, element: SemanticType, arguments: list[ASTNode]
+    ) -> ir.Value:
+        """Compute `var` or `std` of one axis as a matrix, or of everything as one element."""
+        values = [self._emit_member_index(argument) for argument in arguments]
+        given = dict(zip(member.metadata.get("matrix_spread", ()), values, strict=True))
+        element = matrix_reduction_element("mean", element)
+        slot = self._entry_alloca(self._collection_element_llvm_type(element), "matrix_spread")
+        operands = (
+            matrix,
+            FLAG(int("axis" not in given)),
+            given.get("axis", INDEX(0)),
+            given.get("ddof", INDEX(0)),
+            FLAG(int(member.value == "std")),
+            self._builder.bitcast(slot, POINTER),
+        )
+        result = call_runtime(self.module, self._builder, "sigil_matrix_spread", POINTER, operands)
+        if "axis" in given:
+            return self._mark_owned_typeops_result(node, result)
         return self._load_member_element(slot, element)
 
     def _emit_matrix_conversion(self: Any, node: ASTNode, name: str, matrix: ir.Value) -> ir.Value:

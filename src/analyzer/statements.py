@@ -116,6 +116,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._expected_expression_type = (
             declared_hint
             if isinstance(declared_hint, FunctionType)
+            or declared_hint is not None
+            and declared_hint.wide is not None
             or isinstance(declared_hint, ResultType)
             or isinstance(declared_hint, OptionType)
             or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
@@ -134,7 +136,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         finally:
             self._expected_expression_type = previous_expected
         node.children[0] = value
-        value_type = self._node_type(value)
+        value_type = self._value_type(value)
         declared = self._declared_type(node.value)
         if node.value.type_name and node.value.declared_type is None:
             declared = self._validate_named_type(node.value.type_name, node)
@@ -168,7 +170,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ASTType.MATRIX_LITERAL,
         }:
             self._contextualize_literal(value, declared)  # type: ignore[attr-defined]
-            value_type = self._node_type(value)
+        if declared.wide is not None and value.type == ASTType.OBJECT_LITERAL and value.token is None:
+            self._raise_error(
+                f"'{node.value.name}' needs a value: {declared} has no default",
+                node,
+                code="E0300",
+                help="Write a value that satisfies its condition",
+            )
+        value_type = self._placed_type(value, declared)  # type: ignore[attr-defined]
         if isinstance(declared, OptionType) and value.type == ASTType.NONE_LITERAL:
             self._record_type(value, declared)
         if (
@@ -192,7 +201,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                     f"Array literal has length {len(value.children)}, expected {declared.length}", node, code="E0380"
                 )
             for element in value.children:
-                element_type = self._node_type(element)
+                element_type = self._placed_type(element, declared.element)  # type: ignore[attr-defined]
                 constant_narrowing = False
                 if declared.element in INTEGER_LIMITS and element_type in {INT8, INT32, INT64}:
                     number = self._constant_integer(element)
@@ -474,7 +483,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._collecting_default_effects = previous_collecting
             effects = frozenset(self._inferred_effects.pop())
         self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
-        if not self._is_assignable(parameter_type, self._node_type(default), param.default):
+        if not self._is_assignable(parameter_type, self._placed_type(default, parameter_type), param.default):  # type: ignore[attr-defined]
             self._raise_error(
                 f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
                 param.default,
@@ -977,7 +986,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if node.children:
             value = self._visit_expecting(node.children[0], expected)
             self._contextualize_literal(value, expected)  # type: ignore[attr-defined]
-            actual = self._node_type(value)
+            actual = self._placed_type(value, expected)  # type: ignore[attr-defined]
         if self._current_function_name == "main" and not self._main_returns_status:
             valid_return = actual == NONE
         else:

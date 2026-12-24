@@ -2,17 +2,24 @@
 
 from llvmlite import ir
 
+from src.analyzer.type_parts import direct_parts
 from src.analyzer.types import (
     COMPLEX,
     INT8,
     INT32,
+    ArrayType,
     ClassType,
+    CollectionType,
     GenericType,
+    IteratorType,
+    MapType,
     OptionType,
     RecordType,
+    ResultType,
     SemanticType,
     TupleType,
     UnionType,
+    can_assign,
     union_member_for_value,
 )
 
@@ -54,7 +61,36 @@ class UnionTypeOpsCodegenMixin:
                 member = GenericType(base.type, parameters) if parameters else base.type
                 if member in union.members:
                     return member
-        return union_member_for_value(source, union)
+        known = union_member_for_value(source, union)
+        return known or next((member for member in union.members if self._protocol_fits(source, member)), None)
+
+    def _protocol_fits(self, source, target):
+        """Tell whether a value converts when a class or record in it becomes a protocol value that it conforms to."""
+        if can_assign(target, source):
+            return True
+        if self._protocol_value_type(target):
+            if self._protocol_value_type(source):
+                return target in self._protocol_ancestors(source)
+            if isinstance(source.base if isinstance(source, GenericType) else source, RecordType):
+                key = (self._protocol_global_name(target), self._record_layout_name(source))
+                return (*key, self._protocol_instance_key(target)) in self._protocol_witness_globals
+            return self._junction_retype_supported(source, target)
+        if isinstance(source, UnionType):
+            return all(self._protocol_fits(member, target) for member in source.members)
+        if isinstance(target, UnionType):
+            return any(self._protocol_fits(source, member) for member in target.members)
+        if type(source) is not type(target) or not isinstance(
+            source, (ArrayType, CollectionType, IteratorType, MapType, OptionType, ResultType, TupleType)
+        ):
+            return False
+        if isinstance(source, CollectionType) and source.name.split("[", 1)[0] != target.name.split("[", 1)[0]:
+            return False
+        if isinstance(source, ArrayType) and source.length != target.length:
+            return False
+        parts, wanted = tuple(direct_parts(source)), tuple(direct_parts(target))
+        if isinstance(source, TupleType) and target.variadic:
+            wanted *= len(parts)
+        return len(parts) == len(wanted) and all(map(self._protocol_fits, parts, wanted))
 
     def _union_inline_llvm_type(self, member):
         """Return the stored type of an inline member; complex keeps its two parts, not a pointer."""

@@ -124,7 +124,7 @@ class JunctionOperatorAnalyzerMixin:
         if operand_node.type == ASTType.CLASS_MEMBER_ACCESS:
             operand = self._safe_visit(operand_node)
             if not isinstance(self._node_type(operand), JunctionType):
-                return super()._visit_UnaryExpression(node)  # type: ignore[misc]
+                return self._analyze_unary_operand(node, operand)
         else:
             if not self._is_junction_expression(operand_node):
                 return super()._visit_UnaryExpression(node)  # type: ignore[misc]
