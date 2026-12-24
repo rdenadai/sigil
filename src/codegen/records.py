@@ -24,12 +24,14 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
 )
+from src.codegen.statements.shared_ownership import memoized_by_type
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.types import type_arguments_key
 
 
 class RecordCodegenMixin:
     def _declare_record_types(self) -> None:
+        self._layout_types: dict[int, SemanticType] = {}
         layouts: dict[str, tuple[ASTNode, tuple[SemanticType, ...]]] = {}
         for node in self._ast.get("body", []):
             if node.type != ASTType.RECORD_DECLARATION:
@@ -131,7 +133,12 @@ class RecordCodegenMixin:
         layouts: dict[str, tuple[ASTNode, tuple[SemanticType, ...]]],
         pending: list[tuple[ASTNode, tuple[SemanticType, ...]]],
     ) -> None:
-        semantic_type = self._substitute_type(semantic_type, substitutions)
+        if substitutions:
+            semantic_type = self._substitute_type(semantic_type, substitutions)
+        if id(semantic_type) in self._layout_types:
+            return
+        # Kept by identity: a deep literal holds the type of each part once, and the types of its parts share it.
+        self._layout_types[id(semantic_type)] = semantic_type
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
             if self._has_type_parameter(semantic_type.arguments):  # type: ignore[attr-defined]
                 return
@@ -570,6 +577,7 @@ class RecordCodegenMixin:
             return copied
         return copied
 
+    @memoized_by_type
     def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnionType):
             return any(self._record_field_requires_copy(member) for member in semantic_type.members)
