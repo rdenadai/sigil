@@ -24,6 +24,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     ResultType,
@@ -52,6 +53,7 @@ def _owned_equality_type(kind: object) -> bool:
             ArrayType,
             CollectionType,
             MapType,
+            MatrixType,
             ProtocolType,
         ),
     ) or (isinstance(kind, GenericType) and isinstance(kind.base, (RecordType, ClassType, ProtocolType)))

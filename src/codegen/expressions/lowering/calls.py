@@ -8,6 +8,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import FunctionSymbol, Symbol, VariableSymbol
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
+from src.codegen.matrix import emit_matrix_native
 from src.analyzer.types import NONE, FunctionType, ResultType
 from src.parser.schema import ASTNode, ASTType
 
@@ -356,8 +357,11 @@ def emit_named_call(
     ):
         builder = codegen._builder
         if native_intrinsic is not None:
-            type_argument = resolved_type_arguments[0] if resolved_type_arguments else None
-            result = emit_native_intrinsic(codegen, builder, symbol, arguments, type_argument)
+            if native_intrinsic.startswith("sigil_matrix_"):
+                result = emit_matrix_native(codegen, symbol, arguments, resolved_type_arguments or ())
+            else:
+                type_argument = resolved_type_arguments[0] if resolved_type_arguments else None
+                result = emit_native_intrinsic(codegen, builder, symbol, arguments, type_argument)
         elif symbol.c_function is not None and symbol.c_function.variadic:
             result = codegen._emit_c_call(symbol, arguments, node.metadata["bound_argument_types"])  # type: ignore[attr-defined]
         else:

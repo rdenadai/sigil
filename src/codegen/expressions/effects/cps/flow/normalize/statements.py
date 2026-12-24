@@ -147,6 +147,7 @@ class StatementCPSCodegenMixin:
             ASTType.LIST_LITERAL,
             ASTType.TUPLE_LITERAL,
             ASTType.ARRAY_LITERAL,
+            ASTType.MATRIX_LITERAL,
             ASTType.SET_LITERAL,
             ASTType.MAP_LITERAL,
             ASTType.CALL_EXPRESSION,

@@ -31,6 +31,7 @@ from src.codegen.union_typeops import union_inline_index, union_member_inline
 # Expressions that a statement evaluates only to drop their value.
 DISCARDED_EXPRESSIONS = {
     ASTType.ARRAY_LITERAL,
+    ASTType.MATRIX_LITERAL,
     ASTType.AWAIT_EXPRESSION,
     ASTType.BINARY_EXPRESSION,
     ASTType.BOOLEAN_LITERAL,

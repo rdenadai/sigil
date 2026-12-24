@@ -1,0 +1,103 @@
+"""Lowering of the methods of a matrix. Reads and writes of one element are emitted in place."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from llvmlite import ir  # type: ignore[import-untyped]
+
+from src.analyzer.types import BOOL, INT64, CollectionType, MatrixType
+from src.codegen.matrix.layout import DATA, FLAG, FROZEN, INDEX, KIND, POINTER, RANK, SIZE
+from src.codegen.matrix.layout import call_runtime, load_dimension, load_field
+from src.parser.schema import ASTNode, ASTType
+
+_INDICES = CollectionType("list", INT64)
+
+
+def _written_indices(argument: ASTNode) -> bool:
+    """Tell whether the index list is written in place, so it never has to exist."""
+    return argument.type == ASTType.LIST_LITERAL and all(
+        child.type != ASTType.SPREAD_EXPRESSION for child in argument.children
+    )
+
+
+class MatrixMemberCodegenMixin:
+    def _emit_matrix_member(
+        self: Any, node: ASTNode, member: ASTNode, matrix: ir.Value, kind: MatrixType, arguments: list[ASTNode]
+    ) -> ir.Value:
+        name = str(member.value)
+        element = kind.element
+        if name in {"rank", "size"}:
+            return load_field(self._builder, matrix, RANK if name == "rank" else SIZE, name)
+        if name == "dtype":
+            return self._emit_string_value(str(element))
+        if name in {"get", "set"}:
+            return self._emit_matrix_access(matrix, kind, arguments)
+        descriptors = {
+            "shape": (INT64,),
+            "copy": (),
+            "to_list": (element,),
+            "to_rows": (CollectionType("list", element), element),
+        }[name]
+        operands = (matrix, *(self._void_pointer(self._type_ops_descriptor(part)) for part in descriptors))
+        result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, operands)
+        return self._mark_owned_typeops_result(node, result)
+
+    def _emit_matrix_access(self: Any, matrix: ir.Value, kind: MatrixType, arguments: list[ASTNode]) -> ir.Value:
+        """Read one element, or write the second argument to it."""
+        indices, *values = arguments
+        element = kind.element
+        written = _written_indices(indices)
+        if written:
+            positions = [self._emit_member_index(child) for child in indices.children]
+        else:
+            positions = self._emit_expression(indices, _INDICES)
+        value = self._emit_expression(values[0], element) if values else None
+        if written:
+            data, offset = self._emit_matrix_offset(matrix, positions, write=bool(values))
+        else:
+            operands = (matrix, positions, FLAG(len(values)))
+            data = call_runtime(self.module, self._builder, "sigil_matrix_element", POINTER, operands)
+            offset = INDEX(0)
+        place = self._builder.bitcast(data, self._collection_element_llvm_type(element).as_pointer())
+        place = self._builder.gep(place, (offset,), inbounds=True)
+        if value is None:
+            result = self._load_member_element(place, element)
+        else:
+            self._builder.store(self._builder.zext(value, FLAG, name="bool_value") if element == BOOL else value, place)
+            result = ir.Constant(ir.IntType(1), 0)
+        if not written:
+            self._release_collection_operand(indices, positions, _INDICES)
+        return result
+
+    def _emit_matrix_offset(
+        self: Any, matrix: ir.Value, positions: list[ir.Value], *, write: bool
+    ) -> tuple[ir.Value, ir.Value]:
+        """Check the indices and return the elements and the offset of the chosen one. Only a wrong index costs a call."""
+        builder = self._builder
+        count = INDEX(len(positions))
+        invalid = builder.append_basic_block("matrix_invalid")
+        ranked = builder.append_basic_block("matrix_ranked")
+        # The shape has as many entries as the rank says, so the rank comes first.
+        builder.cbranch(builder.icmp_unsigned("==", load_field(builder, matrix, RANK, "rank"), count), ranked, invalid)
+        builder.position_at_end(ranked)
+        valid = ir.Constant(ir.IntType(1), 1)
+        if write:
+            valid = builder.icmp_unsigned("==", load_field(builder, matrix, FROZEN, "frozen"), FLAG(0))
+        offset = INDEX(0)
+        for axis, position in enumerate(positions):
+            dimension = load_dimension(builder, matrix, axis)
+            # An index below zero is above every length when it is read as unsigned.
+            valid = builder.and_(valid, builder.icmp_unsigned("<", position, dimension))
+            offset = builder.add(builder.mul(offset, dimension), position) if axis else position
+        found = builder.append_basic_block("matrix_element")
+        builder.cbranch(valid, found, invalid)
+        builder.position_at_end(invalid)
+        slot = self._entry_alloca(ir.ArrayType(INDEX, len(positions)), "matrix_indices")
+        for axis, position in enumerate(positions):
+            builder.store(position, builder.gep(slot, (KIND(0), KIND(axis)), inbounds=True))
+        arguments = (matrix, builder.bitcast(slot, POINTER), count, FLAG(int(write)))
+        call_runtime(self.module, builder, "sigil_matrix_access_error", ir.VoidType(), arguments)
+        builder.unreachable()
+        builder.position_at_end(found)
+        return load_field(builder, matrix, DATA, "data"), offset

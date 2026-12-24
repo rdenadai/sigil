@@ -22,6 +22,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     RecordType,
@@ -178,6 +179,8 @@ class TextCodegenMixin:
         base = base_type(kind)
         if kind in {CHAR, STRING}:
             return self._printing_runtime(f"sigil_print_{kind}_item", 1)
+        if isinstance(kind, MatrixType):
+            return self._printing_runtime("sigil_matrix_print_item", 1)
         write = (
             self._write_record_text
             if isinstance(base, RecordType)

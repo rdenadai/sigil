@@ -24,6 +24,7 @@ from src.main import (
     file_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
+    matrix_runtime_inputs,
     shared_memory_inputs,
 )
 from tests.e2e.native_harness import ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
@@ -344,6 +345,7 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *file_runtime_inputs(),
         *env_runtime_inputs(),
         *shared_memory_inputs(),
+        *matrix_runtime_inputs(),
         *property_runtime_inputs(),
         *async_runtime_inputs(),
         *event_loop_inputs(),
