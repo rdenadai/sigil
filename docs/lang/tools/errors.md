@@ -48,6 +48,7 @@ read.
 | `E0387` | a module that cannot be found or imported | [Modules](../02-intermediate/05-modules.md) |
 | `E0388` | text after the end of a statement | [Layout](../01-basics/01-layout.md) |
 | `E0389` | indented lines where no block can start | [Layout](../01-basics/01-layout.md) |
+| `E0397` | a matrix literal whose rows differ in shape | [Matrices](../02-intermediate/11-matrices.md) |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.
 Codes that start with `L` come from [`sigil lint`](linting.md).
