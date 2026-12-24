@@ -126,6 +126,8 @@ external frozen protocol value remains protected from writes.
 Snapshotting a cyclic class graph fails with `Cyclic class snapshot` rather
 than recursing indefinitely.
 Junction-valued right-hand expressions and indexed writes are rejected.
+A junction in a field of another object works as one in a variable:
+`d.each.n`, `d.each.run()` and `d.each.n := 0` use each member of `d.each`.
 Chained writes through class fields, such as `boxes.inner.value := 0`, traverse
 the original members without materializing an intermediate junction. The
 receiver may expose a class-valued field through a protocol witness, and class

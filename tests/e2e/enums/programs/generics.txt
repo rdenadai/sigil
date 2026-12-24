@@ -1,0 +1,19 @@
+Node { left: Node { left: Node { left: Leaf, value: 1, right: Leaf }, value: 2, right: Leaf }, value: 5, right: Node { left: Leaf, value: 8, right: Node { left: Leaf, value: 9, right: Leaf } } }
+5
+1
+1
+Node { left: Leaf, value: Node { left: Leaf, value: z, right: Leaf }, right: Leaf }
+[Leaf, Node { left: Leaf, value: 3, right: Leaf }, Leaf]
+true
+false
+Right { value: 3 }
+true
+Box { tree: Node { left: Leaf, value: b, right: Leaf } }
+999999
+999999
+one
+leaf
+?
+0
+false
+Node { left: Leaf, value: 1, right: Leaf }

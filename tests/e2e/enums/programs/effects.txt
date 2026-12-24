@@ -1,0 +1,17 @@
+Text { body: hi1 }
+Data { numbers: [1, 2], at: 2.5 }
+Text { body: hi1 }
+[[data [1, 2]/data [1, 2]|data [1, 2]/data [1, 2]]|[hi1/data [1, 2]|hi1/hi1]]
+[[d[7] data [7]|d[7] y2|d[7] stop]|[y2 data [7]|y2 y2|y2 stop]|s]
+[[data [7]|y2|stop]|[y2data [7]|y2y2|y2stop]|s]
+y2
+[Stop, Text { body: from stop 1 }]
+Data { numbers: [11], at: 1 }
+Data { numbers: [1], at: 1.5 }
+Data { numbers: [1], at: 1.5 }
+Data { numbers: [1], at: 1.5 }
+Text { body: q1 }
+Data { numbers: [1], at: 1.5 }
+Data { numbers: [1], at: 1.5 }
+Data { numbers: [1], at: 1.5 }
+Text { body: q1 }

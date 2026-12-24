@@ -200,7 +200,7 @@ def test_native_none_bindings_run_initializers_once(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """let G: None = print(9)
-let (GA, GB) = (3, None)
+let (GA, GB) = (3, print(8))
 
 fn take(value: None) -> int32:
     return 5
@@ -214,7 +214,7 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == ["9", "1", "20"]
+    assert result.stdout.splitlines() == ["9", "8", "1", "20"]
 
 
 def test_fields_store_classes_as_optional_and_listed_protocols(tmp_path: Path) -> None:
@@ -466,4 +466,21 @@ fn main() -> None:
     print(c)
 """,
         "1+1i\n1+1i\n1+1i\n1+1i\n1+1i\n1+1i\nfailed 1\nfailed 1\nfailed 1\n5 1\n0+6i\n0+1i\n7 1\n0+1i\n0+6i\n",
+    )
+
+
+def test_branch_assigns_a_pipe_in_a_ternary_to_a_module_variable(tmp_path: Path) -> None:
+    # Coverage: docs/examples/02-intermediate/10-pipe-operator.sl
+    run_with_asan(
+        tmp_path,
+        """let name: string = 'a'
+fn join(a: string, b: string) -> string:
+    return `{a}{b}`
+fn main() -> None:
+    for i in 0..2:
+        if i == i:
+            name := i == 1 ? (name |> join('c')) : join(name, 'b')
+    print(name)
+""",
+        "abc\n",
     )

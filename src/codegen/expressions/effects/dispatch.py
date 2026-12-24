@@ -1,7 +1,7 @@
 """Statically bounded dispatch for effectful callable values."""
 
 from src.analyzer.symbols import ClassSymbol, EffectSymbol, RecordSymbol
-from src.analyzer.types import ClassType, FunctionType, GenericType, RecordType
+from src.analyzer.types import ClassType, EnumType, FunctionType, GenericType, RecordType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -50,7 +50,11 @@ class EffectDispatchCodegenMixin:
                     if isinstance(kind, RecordType)
                     else None
                 )
-                record = self._analysis["symbols"].get(name)
+                record = (
+                    kind.symbol.variants[str(child.value).rpartition(".")[2]]
+                    if isinstance(kind, EnumType)
+                    else self._analysis["symbols"].get(name)
+                )
                 supplied = {str(field.value) for field in child.children}
                 if isinstance(record, RecordSymbol) and any(
                     field.initializer_effects - {"Blocking"}
