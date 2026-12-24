@@ -249,7 +249,7 @@ class DeriveAnalyzerMixin:
 
     def _layout_fields(self: Any, kind: SemanticType) -> Iterator[SemanticType]:
         if isinstance(kind, EnumType):
-            for name in kind.symbol.variants:
+            for name in kind.variants():
                 yield from kind.fields(name).values()
         else:
             yield from self._record_field_types(kind)

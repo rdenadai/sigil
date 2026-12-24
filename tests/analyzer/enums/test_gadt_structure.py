@@ -264,3 +264,24 @@ def test_a_pure_function_sees_the_methods_of_a_part(
     found = errors(tmp_path, source + call("Noisy", "Noisy()"))
     assert [item[0] for item in found] == ["E0393"], found
     assert "to_string' is not" in found[0][2]
+
+
+@pytest.mark.parametrize(("kind", "accepted"), [("int64", True), ("string", True), ("bool", False)])
+def test_a_copy_and_an_order_look_only_at_the_variants_of_the_type_argument(
+    tmp_path: Path, kind: str, accepted: bool
+) -> None:
+    source = (
+        "import std.worker as worker\n"
+        "enum Expr[T]:\n    Num { value: T }\n    Wait { of: worker.Worker[int64] } -> Expr[bool]\n"
+        f"fn copy(e: Expr[{kind}]) -> Expr[{kind}]:\n    return e.clone()\n"
+    )
+    assert [item[0] for item in errors(tmp_path, source)] == ([] if accepted else ["E0305"])
+
+
+@pytest.mark.parametrize(("kind", "accepted"), [("int64", True), ("list[int64]", False)])
+def test_the_derived_order_of_an_enum_with_result_types(tmp_path: Path, kind: str, accepted: bool) -> None:
+    source = (
+        "@derive(Comparable)\nenum Expr[T]:\n    Num { value: int64 } -> Expr[int64]\n    Some { value: T }\n"
+        f"    Two {{ one: T, two: T }} -> Expr[tuple[T, T]]\nfn low(a: Expr[{kind}]) -> bool:\n    return a < a\n"
+    )
+    assert [item[0] for item in errors(tmp_path, source)] == ([] if accepted else ["E0300"])

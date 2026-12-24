@@ -1,0 +1,22 @@
+true
+true
+[N { value: 4 }, F { value: 1.5, text: x }, End]
+1
+true
+Many { items: [1, 2] }
+Many { items: [3, 4] }
+[3, 4, 9]
+[Table { keys: {a: 1} }, One { value: {b: 2} }, Nil]
+Kind { small: 4 }
+true
+Big1 { big: Big { a1: 1, a2: 2, a3: 3, a4: 4, a5: 5, a6: 6, a7: 7, a8: 8, a9: 9, b1: One { value: v }, b2: Many { items: [w] }, b3: b3, b4: b4, b5: b5, b6: b6, b7: N { value: 4 }, b8: W { inner: F { value: 1.5, text: x }, more: m }, b9: 9 }, more: [q] }
+[v, q]
+[z, z]
+true
+true
+W { inner: F { value: 1.5, text: x }, more: m }
+202
+Many { items: [99, 1] }
+One { value: [98] }
+Kind { small: 9 }
+false

@@ -64,7 +64,7 @@ class CloneAnalyzerMixin:
         if parts is None and isinstance(base, (ClassType, ProtocolType, TypeParameterType)):
             return None if frozen else self._method_clone_problem(kind)
         if isinstance(kind, EnumType):
-            parts = [field for name in kind.symbol.variants for field in kind.fields(name).values()]
+            parts = [field for name in kind.variants() for field in kind.fields(name).values()]
         elif isinstance(base, RecordType):
             parts = self._record_field_types(kind)
         parts = text_parts(kind) if parts is None else parts
