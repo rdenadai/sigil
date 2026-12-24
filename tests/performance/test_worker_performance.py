@@ -145,7 +145,11 @@ async fn main() -> Result[None, WorkerError]:
 
 
 @pytest.mark.skipif(len(os.sched_getaffinity(0)) < 4, reason="needs four processors")
-def test_four_workers_are_faster_than_one(tmp_path: Path) -> None:
+def test_four_workers_run_at_the_same_time(tmp_path: Path) -> None:
+    """Four workers take about as long as four processes that do the same work at the same time.
+
+    Other jobs on the machine slow both down alike. Workers that wait for each other would take four times as long.
+    """
     source = """fn spin(steps: int64) -> int64:
     let state: int64 = 1
     let left = steps
@@ -165,13 +169,15 @@ async fn main() -> Result[None, WorkerError]:
     return Ok(None)
 """
 
-    def run(workers: int, steps: int) -> float:
-        text = source.replace("WORKERS", str(workers)).replace("STEPS", str(steps // workers))
-        return seconds(tmp_path, f"spin{workers}", text, "0\n", runs=2)
+    def run(workers: int, processes: int) -> float:
+        binary = str(tmp_path / "build" / f"spin{workers}")
+        started = time.perf_counter()
+        running = [subprocess.Popen([binary], stdout=subprocess.PIPE, text=True) for _ in range(processes)]
+        assert [process.communicate(timeout=60)[0] for process in running] == ["0\n"] * processes
+        return time.perf_counter() - started
 
-    steps = 40_000_000
-    alone = run(1, steps)
-    if alone < 1.0:
-        steps = int(steps / alone * 1.2)
-        alone = run(1, steps)
-    assert alone / run(4, steps) > 2.5
+    for workers in (1, 4):
+        text = source.replace("WORKERS", str(workers)).replace("STEPS", "40000000")
+        seconds(tmp_path, f"spin{workers}", text, "0\n")
+    times = [(run(4, 1), run(1, 4)) for _ in range(3)]
+    assert min(four for four, _ in times) < 2 * min(alone for _, alone in times), times

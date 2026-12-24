@@ -414,6 +414,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             for parent, left in reversed(spine):
                 fallback = self._rewrite_default_call_children(parent, parent.value, [left, fallback])
             return fallback
+        if "module_member_call" in node.metadata:
+            node = self._cps_module_default_call(node) or node
         if node.type == ASTType.PIPE_EXPRESSION:
             terminal = self._emit_effectful_terminal_call(self._cps_expand_pipe(node))
             if terminal is not None:
@@ -449,6 +451,24 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         else:
             value = node.value
         return self._rewrite_default_call_children(node, value, children)
+
+    def _cps_module_default_call(self, access):
+        """Return the call of `module.function(...)` alone when it uses a default that performs, or None.
+
+        The lowering of such a default replaces the call, which leaves nothing to find in the module.
+        """
+        call = access
+        while call.type == ASTType.CLASS_MEMBER_ACCESS and len(call.children) == 1:
+            call = call.children[0]
+        if call.type != ASTType.CALL_EXPRESSION or not self._cps_staged_default(call):
+            return None
+        symbol = call.metadata.get("resolved_symbol")
+        if not isinstance(getattr(symbol, "type", None), FunctionType):
+            return None
+        metadata = {"codegen_name": access.metadata["codegen_name"], **call.metadata}
+        plain = ASTNode(call.type, call.value, call.children, call.token, metadata)
+        self._cps_surface_type(plain, self._node_semantic_type(access))
+        return plain
 
     def _rewrite_default_call_children(self, node, value, children):
         if value is node.value and all(

@@ -1,7 +1,7 @@
 # `std.matrix`: Create and Convert Matrices
 
-**Status: partial.** Constructors, conversions, arithmetic, and `matmul` work.
-Comparisons are not implemented yet; see
+**Status: partial.** The functions on this page work. Others, such as `linspace` and
+`concatenate`, are not implemented yet; see
 [SEP-059](../../proposals/059-numeric-matrices.md).
 
 [Matrices](../02-intermediate/11-matrices.md) explains the type `Matrix[T]` and its
@@ -57,7 +57,31 @@ fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 ```
 
 `T` is the element type of `a` and `b`. `Q` is `T` for floats and `float64` for integers;
-the compiler fills it in, so `matrix.divide[int32](a, b)` names only `T`. For a number, use `matrix.scalar(2.0)`, which fits every shape.
+the compiler fills it in, so `matrix.divide[int32](a, b)` names only `T`. All but `matmul`
+take a number in place of a matrix, as in `matrix.add(m, 1)`.
+
+## Comparisons and choices
+
+```text
+fn equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn not_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn less[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn less_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn greater[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn greater_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn is_nan[T](m: Matrix[T]) -> Matrix[bool]
+fn is_finite[T](m: Matrix[T]) -> Matrix[bool]
+
+fn minimum[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T]
+fn maximum[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T]
+fn where[T](mask: Matrix[bool], when_true: Matrix[T], when_false: Matrix[T]) -> Matrix[T]
+fn atan2[T](y: Matrix[T], x: Matrix[T]) -> Matrix[T]
+```
+
+- They broadcast, and take a number in place of a matrix: `matrix.greater(m, 0)`.
+- Shapes that do not fit stop the program. There is no form that returns a `Result`.
+- `equal` and `not_equal` also compare masks. `is_nan`, `is_finite` and `atan2` need floats.
+- `minimum` and `maximum` give NaN when one of the two elements is NaN.
 
 ## Conversions
 

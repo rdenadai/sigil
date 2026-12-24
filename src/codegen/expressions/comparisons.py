@@ -60,17 +60,23 @@ def emit_union_equality(codegen: CodeGenerator, node: ASTNode, operator: str, un
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
 
 
-def emit_string_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
-    """Order two strings by their Unicode scalar values, as `list.sort` does."""
-    values, _, temporaries = emit_owned_operands(codegen, node)
-    result = compare_strings(codegen, values[0], values[1], operator)
+def emit_owned_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
+    """Order two strings, tuples or objects as `list.sort` does."""
+    values, types, temporaries = emit_owned_operands(codegen, node)
+    result = compare_order(codegen, values[0], values[1], types[0], operator)
     codegen._release_expression_temporaries(temporaries)
     return result
 
 
-def compare_strings(codegen: CodeGenerator, left: ir.Value, right: ir.Value, operator: str) -> ir.Value:
+def compare_order(
+    codegen: CodeGenerator, left: ir.Value, right: ir.Value, kind: SemanticType, operator: str
+) -> ir.Value:
+    """Compare two values that the caller holds, of a type that `orders_by_call`. A string compares by its characters."""
     order_type = ir.IntType(32)
     pointer = ir.IntType(8).as_pointer()
+    if kind != STRING:
+        order = codegen._emit_order(left, right, kind)
+        return codegen._builder.icmp_signed(operator, order, ir.Constant(order_type, 0), name="comparison")
     runtime = codegen.module.globals.get("sigil_string_compare") or ir.Function(
         codegen.module, ir.FunctionType(order_type, (pointer, pointer)), name="sigil_string_compare"
     )

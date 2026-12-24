@@ -170,14 +170,15 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0398` | Matrix operands with shapes that do not fit together ([SEP-059](059-numeric-matrices.md)) |
 | `E0400` | Contract clause or refinement type that is not allowed ([SEP-047](047-design-by-contract.md)) |
 | `E0401` | Constant value that breaks a contract or the condition of a refinement type ([SEP-047](047-design-by-contract.md)) |
+| `E0415` | Source nests too deeply ([SEP-034](034-structured-diagnostics.md#nesting-limit)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
 and help text must be actionable without requiring users to infer the
 compiler's intent. Analyzer errors receive codes at their source: the analyzer's
 error helper requires one, and a test checks every call. Among lexer and parser
-errors only `E0388`, `E0389` and `E0397` have a code; the others keep the one-line
-`Error: ...` text form.
+errors only `E0388`, `E0389`, `E0397` and `E0415` have a code; the others keep the
+one-line `Error: ...` text form.
 
 Row types use `E0301` for a value that is not a record, `E0302` and `E0303`
 for missing and mismatched fields, `E0308` for reading a field the row does
@@ -187,6 +188,18 @@ Effect errors use `E0375`. `linear` and `affine` variables use `E0394` for a
 path that leaves the value open, and `E0395` for every other misuse. The note
 names the declaration and the place that finished the variable, and the help
 names the methods and functions that can finish it.
+
+### Nesting limit
+
+The syntax tree of a statement can be 2000 nodes deep. Beyond that the parser
+reports `E0415` at the node that is too deep, so no later stage runs out of
+stack and the editor always gets its envelope. The limit covers expressions,
+types, patterns and blocks. One level of a construct takes from one to four
+nodes, so 500 levels of any construct fit.
+
+A chain such as `a + b + c` is as deep as it is long, because each operator
+holds the ones before it: 1900 terms fit. Elements, arguments, statements and
+`else if` branches stand side by side and have no limit.
 
 ## Alternatives considered
 
@@ -253,6 +266,7 @@ Coded errors include:
 - E0397 for a matrix literal without one shape, and E0398 for two shapes that do
   not fit together (SEP 059).
 - E0400 and E0401 for contracts (SEP 047) and refinement types (SEP 048).
+- E0415 for source that nests too deeply, from the parser.
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

@@ -346,8 +346,9 @@ to mutate nested collections.
 `index` is an `int64`. Every element type that a list can store is supported,
 with two exceptions. `contains` accepts primitive, record, and class elements,
 but not `Option`. `sort`
-accepts `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`, and
-`string`; other element types are an analyzer error. `char` and `string` sort by
+accepts `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`,
+`string`, tuples of them, and classes with `compare`
+([SEP-058](058-core-protocols.md#order)); other element types are an analyzer error. `char` and `string` sort by
 code point. In a floating-point list, NaN values come after all numbers.
 
 The methods that change a list trap when the list is frozen, which is the case

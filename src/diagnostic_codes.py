@@ -145,4 +145,5 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "Constant value that breaks a contract or the condition of a refinement type",
         "047-design-by-contract.md",
     ),
+    ("E0415", "Source nests too deeply", "034-structured-diagnostics.md#nesting-limit"),
 )

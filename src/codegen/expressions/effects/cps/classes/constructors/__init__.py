@@ -305,8 +305,12 @@ class ConstructorCPSCodegenMixin:
                         ASTType.ASSERT_STATEMENT,
                         ASTType.VARIABLE_DECLARATION,
                         ASTType.CONSTANT_DECLARATION,
+                        ASTType.CALL_EXPRESSION,
+                        ASTType.CLASS_MEMBER_ACCESS,
+                        ASTType.SAFE_MEMBER_EXPRESSION,
                     }
-                    and not (statement.type == ASTType.CALL_EXPRESSION and self._handle_computation_is_pure(statement))
+                    or statement.type == ASTType.CALL_EXPRESSION
+                    and statement.value == "super"
                     for statement in owner_body
                 ):
                     return False

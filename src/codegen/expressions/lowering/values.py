@@ -117,7 +117,8 @@ def _boxes_record_payload(codegen: CoreCodegenMixin, source_type: OptionType, ta
 
 def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionType, llvm_type: ir.Type) -> ir.Value:
     source_type = codegen._node_semantic_type(node)
-    if isinstance(source_type, UnionType):
+    actual_type = None if isinstance(source_type, UnionType) else codegen._union_member_for(source_type, semantic_type)  # type: ignore[attr-defined]
+    if isinstance(source_type, UnionType) or codegen._value_conversion_allocates(source_type, actual_type):  # type: ignore[attr-defined]
         # The conversion returns its own reference, so release an owned source.
         source = codegen._emit_expression(node)
         result = codegen._prepare_destructuring_assignment_value(source, source_type, semantic_type)  # type: ignore[attr-defined]
@@ -128,7 +129,6 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
         node.metadata["owned_typeops_result"] = True
         codegen._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
         return result
-    actual_type = codegen._union_member_for(source_type, semantic_type)  # type: ignore[attr-defined]
     if actual_type is None:
         raise codegen._error("Union literal does not match any member")
     tag = semantic_type.members.index(actual_type)

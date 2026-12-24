@@ -1,6 +1,6 @@
 """Stage statement values in source order across effect suspensions."""
 
-from src.analyzer.types import BOOL, INT32, IteratorType, MapType
+from src.analyzer.types import BOOL, IteratorType, MapType
 from src.analyzer.walk import assigns
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -57,21 +57,13 @@ class StatementCPSCodegenMixin:
             stages = []
             bounds = []
             for index, bound in enumerate(iterable.children):
-                if self._node_semantic_type(bound) != INT32:
-                    return None
+                kind = self._node_semantic_type(bound)
                 name = f".sigil.effect.range.{position}.{index}"
                 identifier = ASTNode(ASTType.IDENTIFIER, name, token=bound.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [bound])
                 for item in (identifier, binding):
-                    self._synthetic_node_types[self._keep_synthetic_node(item)] = INT32
-                    self._analysis["node_types"][self._keep_synthetic_node(item)] = INT32
-                if self._cps_normalized_prefix(bound):
-                    stages.append(binding)
-                else:
-                    normalized = self._cps_normalize_statement(binding, f"{position}.range.{index}")
-                    if normalized is None:
-                        return None
-                    stages.extend(normalized)
+                    self._cps_surface_type(item, kind)
+                stages.extend(self._cps_stage_binding(binding, f"{position}.range.{index}"))
                 bounds.append(identifier)
             value = ASTNode(iterable.type, iterable.value, bounds, iterable.token, dict(iterable.metadata))
             self._synthetic_node_types[self._keep_synthetic_node(value)] = semantic_type
@@ -86,10 +78,8 @@ class StatementCPSCodegenMixin:
             stages = (
                 [binding]
                 if iterable.type == ASTType.IDENTIFIER or self._cps_normalized_prefix(iterable)
-                else self._cps_normalize_statement(binding, f"{position}.iterable")
+                else self._cps_stage_binding(binding, f"{position}.iterable")
             )
-            if stages is None:
-                return None
         else:
             return None
         loop = ASTNode(
@@ -116,7 +106,8 @@ class StatementCPSCodegenMixin:
         stages = self._cps_normalize_statement(binding, f"{position}.chain.{index}")
         return (stages, identifier) if stages is not None else None
 
-    def _cps_late_chained_perform(self, expression, position):
+    def _cps_late_chained_perform(self, expression, position, name=None):
+        """Lower a chained comparison to nested branches, which return the result or assign it to the local `name`."""
         if expression.type != ASTType.CHAINED_COMPARISON_EXPRESSION or not any(
             not self._handle_computation_is_pure(operand) for operand in expression.children
         ):
@@ -124,6 +115,16 @@ class StatementCPSCodegenMixin:
         initial = self._cps_chained_binding(expression.children[0], position, 0)
         if initial is None:
             return None
+
+        def result(value):
+            if name is None:
+                return ASTNode(ASTType.RETURN_STATEMENT, children=[value])
+            target = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
+            assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[target, value])
+            for item in (target, assignment):
+                self._cps_surface_type(item, BOOL)
+            return assignment
+
         operators = expression.value
         tokens = expression.metadata["operator_tokens"]
 
@@ -138,7 +139,7 @@ class StatementCPSCodegenMixin:
             self._synthetic_node_types[self._keep_synthetic_node(condition)] = BOOL
             self._analysis["node_types"][self._keep_synthetic_node(condition)] = BOOL
             if index == len(expression.children) - 1:
-                return [*bindings, ASTNode(ASTType.RETURN_STATEMENT, children=[condition])]
+                return [*bindings, result(condition)]
             later = compare(index + 1, current)
             if later is None:
                 return None
@@ -149,7 +150,7 @@ class StatementCPSCodegenMixin:
                 ASTType.CONDITIONAL_STATEMENT,
                 children=[
                     ASTNode(ASTType.IF_STATEMENT, condition, later),
-                    ASTNode(ASTType.ELSE_STATEMENT, children=[ASTNode(ASTType.RETURN_STATEMENT, children=[missing])]),
+                    ASTNode(ASTType.ELSE_STATEMENT, children=[result(missing)]),
                 ],
             )
             return [*bindings, branch]
@@ -264,6 +265,16 @@ class StatementCPSCodegenMixin:
             chained = self._cps_late_chained_perform(expression, position)
             if chained is not None:
                 return chained
+        elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+            name = f".sigil.effect.chained.{position}"
+            chained = self._cps_late_chained_perform(expression, position, name)
+            if chained is not None:
+                unset = ASTNode(ASTType.BOOLEAN_LITERAL, "false", token=expression.token)
+                declared = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [unset], expression.token)
+                chosen = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
+                for item in (unset, declared, chosen):
+                    self._cps_surface_type(item, BOOL)
+                return [declared, *chained, self._cps_rebuild(statement, children=[chosen])]
         if (
             statement.type == ASTType.RETURN_STATEMENT
             and expression.type == ASTType.TERNARY_EXPRESSION
@@ -297,12 +308,13 @@ class StatementCPSCodegenMixin:
         return [], child, []
 
     def _cps_normalize_control_statement(self, statement, position):
-        if statement.type == ASTType.TRY_EXPRESSION and not self._handle_computation_is_pure(statement):
-            name = f".sigil.effect.try.discard.{position}"
+        pure = self._handle_computation_is_pure(statement)
+        if statement.type == ASTType.SAFE_MEMBER_EXPRESSION or statement.type == ASTType.TRY_EXPRESSION and not pure:
+            name = f".sigil.effect.discard.{position}"
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [statement], statement.token)
             self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._node_semantic_type(statement)
             self._analysis["node_types"][self._keep_synthetic_node(binding)] = self._node_semantic_type(statement)
-            return self._cps_normalize_statement(binding, position)
+            return self._cps_normalize_statement(binding, position) or [binding]
         if statement.type != ASTType.ASSERT_STATEMENT or not statement.children:
             return None
         condition = statement.children[0]
@@ -351,10 +363,7 @@ class StatementCPSCodegenMixin:
                     bindings.append(binding)
                     suspended |= not self._handle_computation_is_pure(child)
                 else:
-                    staged = self._cps_normalize_statement(binding, f"{position}.{index}.{part_index}")
-                    if staged is None:
-                        return None
-                    bindings.extend(staged)
+                    bindings.extend(self._cps_stage_binding(binding, f"{position}.{index}.{part_index}"))
                     suspended = True
                 parts.append(identifier)
             entries.append(ASTNode(ASTType.MAP_ENTRY, children=parts, token=entry.token))
