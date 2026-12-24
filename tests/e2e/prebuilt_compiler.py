@@ -73,7 +73,7 @@ def use_objects(objects: Path) -> None:
     ]
     # The harness builds this library for a program that needs it; a compiler without it builds its own.
     if (library := objects / COMPTIME_RUNTIME).is_file():
-        Runner.runtime = lambda self: library  # type: ignore[method-assign]
+        Runner.runtime = lambda self, *, matrices=False: library  # type: ignore[method-assign]
 
 
 def use_limits(case_seconds: float, attempt_seconds: float) -> None:

@@ -149,9 +149,9 @@ def link_program(
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env;
-    `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties` adds those of property
-    tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
+    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
+    std.time and std.random; `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties`
+    adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
     Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
@@ -323,7 +323,7 @@ def shared_library(
     )
     link = link.extended(libraries)
     try:
-        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=[*cflags, "-fPIC"])
+        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return False
@@ -663,7 +663,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         try:
             if module_graph is None:
                 raise RuntimeError("Module graph is missing after successful parsing")
-            comptime = Runner(build_dir, check=args.check)
+            comptime = Runner(build_dir, check=args.check, optimize=args.optimize)
             module_analyses = analyze_module_graph(
                 module_graph, comptime, check=args.check, optimize=args.optimize and not args.check
             )

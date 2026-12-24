@@ -209,6 +209,13 @@ EXPECTED_OUTPUTS = {
         "notes/today.md\nold.md\ntoday.md\nnotes/today.md\nmilk\n9\n"
     ),
     "02-intermediate/22d-program-arguments.sl": "no arguments\nhi\ntrue\n",
+    "02-intermediate/25-time.sl": (
+        "6150s\n102.5\n-250ms\n100ms\n200ms\n400ms\n500ms\na minute\ntrue\n1766534400s\nfalse\ntrue\ntrue\n"
+    ),
+    "02-intermediate/26-random.sl": (
+        "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
+        "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\n"
+    ),
     "02-intermediate/22b-open-files.sl": "- milk\n- bread\n- coffee\ntrue\n- milk\n4\n- MILK\n- bread\n- coffee\n- tea\n\n",
     "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nnot_found\n",
     "02-intermediate/23-persistent-collections.sl": (

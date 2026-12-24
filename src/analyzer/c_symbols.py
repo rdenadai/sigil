@@ -37,7 +37,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write", "write",
         "access", "isatty", "kill", "sprintf", "uv_pipe_init", "uv_process_get_pid", "uv_process_kill", "uv_spawn",
         "newlocale", "strtod_l", "strtof_l", "geteuid", "posix_fallocate", "shm_open", "shm_unlink", "fopen",
-        "pwrite", "strtoull", "getppid", "prctl", "dup", "flockfile", "freelocale", "funlockfile", "getc_unlocked",
+        "pwrite", "strtoull", "getppid", "getrandom", "prctl", "dup", "flockfile", "freelocale", "funlockfile", "getc_unlocked",
         "pthread_attr_destroy", "pthread_attr_init", "pthread_attr_setdetachstate", "pthread_attr_setstacksize",
         "pthread_cond_destroy", "pthread_cond_init", "pthread_cond_signal", "pthread_cond_wait", "pthread_create",
         "pthread_mutex_destroy", "pthread_mutex_init", "pthread_mutex_lock", "pthread_mutex_unlock",

@@ -86,9 +86,9 @@ A `match` on a `Result` may leave out the final `_` when its arms cover every `O
 every `Err`, and may also keep it: see
 [SEP-043](043-union-type-patterns.md#coverage-of-parts).
 
-**Standard error records (SEP-040, SEP-044, SEP-045, SEP-056, SEP-059):** `main` may return
-`Result[None, IoError]`, `Result[None, SharedError]`, `Result[None, WorkerError]`, or
-`Result[None, MatrixError]`, and `async fn main`
+**Standard error records (SEP-040, SEP-044, SEP-045, SEP-056, SEP-059, SEP-060):** `main` may return
+`Result[None, IoError]`, `Result[None, SharedError]`, `Result[None, WorkerError]`,
+`Result[None, MatrixError]`, or `Result[None, RandomError]`, and `async fn main`
 also `Result[None, NetError]` or `Result[None, ProcessError]`, after explicitly
 importing the error type from its `std` module.
 `Ok(None)` exits successfully; `Err` prints that record's stable `code` and `message` and exits nonzero. An async main using
