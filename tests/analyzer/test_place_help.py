@@ -70,3 +70,23 @@ def test_the_other_literal_is_suggested_and_compiles(source: str, written: str, 
 )
 def test_a_value_that_is_no_matching_literal(source: str, help: str) -> None:
     assert helps(source) == [help]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "let a: tuple[int32, ...] = ()",
+        "record Other:\n    a: tuple[int32, ...] = ()",
+        "class Other:\n    pub a: tuple[int32, ...] = ()",
+        "fn go() -> tuple[int32, ...]:\n    return ()",
+        "fn go(a: tuple[int32, ...]) -> None:\n    print(a)\nlet b = go(())",
+    ],
+)
+def test_a_tuple_of_any_length_has_an_element(source: str) -> None:
+    # `(head, ...tail)` always matches such a tuple, so it cannot be empty.
+    kind = "tuple[int32, ...]"
+    assert helps(source) == [f"A {kind} has one element or more: use Option[{kind}] and `None`, or a list"]
+
+
+def test_a_tuple_of_any_length_can_be_absent() -> None:
+    assert helps("record Other:\n    a: Option[tuple[int32, ...]] = None\nlet b = Other { }") == []

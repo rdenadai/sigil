@@ -12,6 +12,7 @@ from src.analyzer.types import (
     CollectionType,
     OptionType,
     SemanticType,
+    TupleType,
     UnionType,
     can_assign,
 )
@@ -30,6 +31,8 @@ def place_help(value: ASTNode | None, source: SemanticType, target: SemanticType
 def _sequence_help(value: ASTNode | None, source: SemanticType, target: SemanticType) -> str | None:
     while isinstance(target, OptionType):
         target = target.inner
+    if isinstance(target, TupleType) and target.variadic and source == TupleType(()):
+        return f"A {target} has one element or more: use Option[{target}] and `None`, or a list"
     if isinstance(target, ArrayType) and isinstance(source, CollectionType) and source.name.startswith("list["):
         if value is None or value.type != ASTType.LIST_LITERAL:
             return f"A list has no fixed length. Declare the place as {source}, or write an array literal: `![...]`"

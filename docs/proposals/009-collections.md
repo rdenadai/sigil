@@ -152,7 +152,9 @@ let entry: tuple[string, int32, bool] = ('Ana', 30, true)
 
 `tuple[int32]` is a fixed one-element tuple. `tuple[]` is the fixed empty tuple;
 their literals are `(1,)` and `()` respectively. The empty tuple cannot
-initialize a homogeneous variadic `tuple[T, ...]`.
+initialize a homogeneous variadic `tuple[T, ...]`: write
+`Option[tuple[T, ...]]` for a place that can have no elements, as in the record
+field `scores: Option[tuple[int32, ...]] = None`.
 Destructuring a variadic tuple with `(head, ...tail)` binds `tail` as
 `Option[tuple[T, ...]]`: it is `None` when no elements remain and a frozen
 tuple otherwise. See [SEP-033](033-surface-ergonomics.md).
