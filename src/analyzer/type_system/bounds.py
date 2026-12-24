@@ -92,6 +92,15 @@ def _member_kind(member: object) -> str:
     return "static method" if member.is_static else "method"
 
 
+def _narrows(protocol: SemanticType, target: SemanticType) -> bool:
+    """Tell whether `protocol` is `target` with more associated types given: `Source[Item=int32]` is a `Source`."""
+    if not isinstance(protocol, GenericType) or protocol_base(protocol) != protocol_base(target):
+        return False
+    arguments = target.arguments if isinstance(target, GenericType) else ()
+    given = target.associated_bindings if isinstance(target, GenericType) else ()
+    return protocol.arguments == arguments and set(given) <= set(protocol.associated_bindings)
+
+
 class ProtocolBoundMixin:
     """Resolve the parents of protocols and the bounds of type parameters."""
 
@@ -334,4 +343,7 @@ class ProtocolBoundMixin:
         if source is None or protocol_base(source) is None:
             return False
         provided = self._protocol_closure(source)
-        return all(required in provided for required in self._required_protocols(target))
+        return all(
+            required in provided or any(_narrows(protocol, required) for protocol in provided)
+            for required in self._required_protocols(target)
+        )

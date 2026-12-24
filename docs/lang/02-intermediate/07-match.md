@@ -152,6 +152,20 @@ A union field can be matched inside a record pattern,
 `Shape { at: p: Point } => ...`. In `catch`, a type pattern needs parentheses:
 `catch (e: ParseError):`.
 
+## Match an Enum
+
+An [enum](../03-advanced/08-enums.md) lists its own cases, called variants. A match
+on one names the variants, reads their fields, and needs no final `_` when every
+variant has an arm:
+
+```sigil
+fn area(shape: Shape) -> float64:
+    return match shape:
+        Circle { radius } => 3.0 * radius * radius
+        Rect { width, height } => width * height
+        Empty => 0.0
+```
+
 ## Test a Member With `is`
 
 `value is T` is true when a union holds a `T`, and `value is not T` is its

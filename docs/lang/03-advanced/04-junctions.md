@@ -58,6 +58,7 @@ or junction arguments and omitted defaults independent of parameters and
 `self`. Free calls, local closures, and constructors distribute too. Nested
 results preserve their levels; multiple junction arguments form a Cartesian
 product.
+A junction can be in a field: `d.each.n` reads `n` of each member of `d.each`.
 Junction field access supports classes, records, protocols, and map iterator
 entries (`.key` and `.value`). Method calls support classes, protocols, and
 read-only collection operations, including calls after a field read. Direct

@@ -53,6 +53,7 @@ class JunctionAssignmentAnalyzerMixin:
                     "Junction field writes require field access", field_node, TypeMismatchError, code="E0365"
                 )
             field_node = field_node.children[0]
+        self._replaced_names.add(field_path[-1])
         operator = node.token.value if node.token is not None else "="
         compound = operator != ":="
 

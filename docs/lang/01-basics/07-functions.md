@@ -117,6 +117,31 @@ The [temperature monitor](../temperature-monitor.md#1-check-one-reading)
 uses a named function to keep a comparison separate from the message it
 triggers.
 
+## Order of evaluation
+
+**Status: implemented.** The parts of an expression run from left to right.
+Each part gives the value that its variable holds at that moment, also when a
+later part replaces the variable:
+
+```sigil
+let current: string = 'draft'
+
+fn publish(version: int32) -> string:
+    current := `version {version}`
+    return current
+
+fn change(before: string, after: string) -> string:
+    return `{before} -> {after}`
+
+print(change(current, publish(1)))  # draft -> version 1
+print(change(publish(2), current))  # version 2 -> version 2
+```
+
+The same rule applies to the object of a method call, the parts of a
+collection, a template and an operator, and across `await`. An omitted
+argument runs its default after the written arguments. See
+[`07d-evaluation-order.sl`](../../examples/01-basics/07d-evaluation-order.sl).
+
 ## Fixed tuple spread
 
 **Status: implemented.** See [SEP-033](../../proposals/033-surface-ergonomics.md).

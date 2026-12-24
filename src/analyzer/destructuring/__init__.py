@@ -15,6 +15,7 @@ from src.analyzer.types import (
     UNKNOWN,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     OptionType,
@@ -251,6 +252,7 @@ class DestructuringAnalyzerMixin:
         self._check_constructor_pattern_reads(pattern, value)
         constants = self._destructuring_constant_values(pattern, value)
         sources = self._destructuring_sources(pattern, value)
+        self._reject_names_of_none(sources)
         for name, (binding_type, leaf) in bindings.items():
             if self.current_scope.contains_local(name):
                 existing = self.current_scope.lookup(name)
@@ -367,6 +369,7 @@ class DestructuringAnalyzerMixin:
         self._track_destructured_receivers(targets, pattern, value)
         for name, symbol in targets:
             symbol.reassigned = True
+            self._note_replaced(symbol)
             self._set_compile_time_integer(symbol, constants.get(name))
 
     def _contextualize_assignment_literals(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> None:  # type: ignore[misc]
@@ -523,7 +526,14 @@ class DestructuringAnalyzerMixin:
                     )
                 return
             if not isinstance(record, RecordSymbol) or not isinstance(base, RecordType) or record.type != base:
-                self._raise_error("Record pattern does not match subject", pattern, code="E0376")
+                self._raise_error(
+                    "Record pattern does not match subject",
+                    pattern,
+                    code="E0376",
+                    help="Use `match`: the value may hold another variant"
+                    if isinstance(subject_type, EnumType)
+                    else None,
+                )
                 return
             substitutions = (
                 dict(zip(record.type_parameters, subject_type.arguments, strict=True))

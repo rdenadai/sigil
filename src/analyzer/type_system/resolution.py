@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, EnumSymbol, FunctionSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
     AssociatedType,
@@ -68,6 +68,14 @@ def spelled(parameter: str) -> str:
     return parameter.rstrip("'")
 
 
+class TypeParameterScope(dict[str, TypeParameterType]):
+    """The type parameters that a declaration makes visible, and their bounds."""
+
+    def __init__(self, names: tuple[str, ...], bounds: tuple[ASTNode | str | None, ...]) -> None:
+        super().__init__({spelled(name): TypeParameterType(name) for name in names})
+        self.bounds = dict(zip(names, bounds))
+
+
 class TypeResolutionMixin:
     """Turn declared types into semantic types."""
 
@@ -96,21 +104,26 @@ class TypeResolutionMixin:
                         code="E0372",
                     )
                 return symbol.type
-            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+            if isinstance(symbol, RecordSymbol) and symbol.enum:
+                return UnknownType("variant")  # The declaration of the name reports it, where its place is known.
+            if isinstance(symbol, (EnumSymbol, RecordSymbol)) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
                     node=None,
                     code="E0372",
                 )
             return (
-                symbol.type if isinstance(symbol, (ClassSymbol, HandleSymbol, RecordSymbol)) else ClassType(type_name)
+                symbol.type
+                if isinstance(symbol, (ClassSymbol, EnumSymbol, HandleSymbol, RecordSymbol))
+                else ClassType(type_name)
             )
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
 
-    def _push_type_parameters(self: Any, names: tuple[str, ...]) -> None:
-        self._type_parameters.append({spelled(name): TypeParameterType(name) for name in names})
+    def _push_type_parameters(self: Any, names: tuple[str, ...], bounds: tuple[ASTNode | str | None, ...] = ()) -> None:
+        """Make type parameters visible, with the `bounds` of a declaration that no scope can name yet."""
+        self._type_parameters.append(TypeParameterScope(names, bounds))
 
     def _pop_type_parameters(self: Any) -> None:
         self._type_parameters.pop()
@@ -150,7 +163,12 @@ class TypeResolutionMixin:
     def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
         """Resolve the full protocol bound, including its type arguments."""
         found = self._bound_declaration(name)
-        return self._bound_type(found[0]) if found is not None else None
+        bound = found[0] if found is not None else None
+        if bound is None:
+            bound = next(
+                (scope.bounds[name] for scope in reversed(self._type_parameters) if name in scope.bounds), None
+            )
+        return self._bound_type(bound) if bound is not None else None
 
     def _declared_bound(self: Any, name: str) -> ASTNode | str | None:
         found = self._bound_declaration(name)
@@ -207,6 +225,7 @@ class TypeResolutionMixin:
             self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node, code="E0361")
+        self._reject_variant_type(symbol, node)
         self._reject_static_protocol_value(symbol, node)
         return symbol.type
 
@@ -248,7 +267,8 @@ class TypeResolutionMixin:
             if str(value) in self._protocol_associated_types:
                 return AssociatedType(str(value))
             symbol = self.current_scope.lookup(str(value))
-            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+            self._reject_variant_type(symbol, node)
+            if isinstance(symbol, (EnumSymbol, RecordSymbol)) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0",
                     node,
@@ -343,7 +363,8 @@ class TypeResolutionMixin:
                 "callable", args[:-1], args[-1], effects=self._canonical_effects(node.metadata.get("effects", ()))
             )
         symbol = self.current_scope.lookup(str(value))
-        if isinstance(symbol, RecordSymbol):
+        self._reject_variant_type(symbol, node)
+        if isinstance(symbol, (EnumSymbol, RecordSymbol)):
             expected = len(symbol.type_parameters)
             if len(args) != expected:
                 self._raise_error(
@@ -353,7 +374,7 @@ class TypeResolutionMixin:
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
                     self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
             self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
-            result = GenericType(symbol.type, args)
+            result = symbol.applied(args) if isinstance(symbol, EnumSymbol) else GenericType(symbol.type, args)
             self._validate_record_application_type(result, node)
             return result
         if isinstance(symbol, ClassSymbol) and symbol.type_parameters:

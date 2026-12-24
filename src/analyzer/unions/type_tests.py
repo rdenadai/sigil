@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from src.analyzer.symbols import ClassSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import BOOL, OptionType, SemanticType, UnionType, UnknownType
 from src.analyzer.unions.members import UnionMemberMixin, remaining_type
 from src.parser.schema import ASTNode, ASTType
 
-_TYPE_SYMBOLS = (ClassSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol)
+_TYPE_SYMBOLS = (ClassSymbol, EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol)
 
 
 def logical_operator(node: ASTNode) -> str:

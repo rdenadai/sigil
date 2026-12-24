@@ -11,12 +11,14 @@ from src.analyzer.symbols import (
     FunctionSymbol,
     ModuleSymbol,
     ProtocolSymbol,
+    EnumSymbol,
     RecordSymbol,
     VariableSymbol,
     qualified_codegen_name,
 )
 from src.analyzer.types import (
     EntryType,
+    EnumType,
     GenericType,
     JunctionType,
     ProtocolType,
@@ -98,6 +100,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             node.metadata[key] = receiver
         if isinstance(receiver, ModuleSymbol):
             return self._visit_module_member_access(node, receiver)
+        if isinstance(receiver, EnumSymbol) and node.children:
+            return self._visit_variant_access(node, receiver, node.children[0], str(node.value))  # type: ignore[attr-defined]
         if isinstance(receiver, ClassSymbol) and node.value != "self" and node.children:
             namespace = self._static_field_namespace(receiver, node.children[0])  # type: ignore[attr-defined]
             if namespace is not None:
@@ -180,6 +184,10 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if symbol is None:
             self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member, code="E0362")
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
+        if isinstance(symbol, EnumSymbol) and member.children:
+            if "type_arguments" in member.metadata:
+                node.metadata["type_arguments"] = member.metadata["type_arguments"]
+            return self._visit_variant_access(node, symbol, member.children[0], f"{node.value}.{member_name}")  # type: ignore[attr-defined]
         if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             if isinstance(symbol, ClassSymbol):
                 namespace = self._static_field_namespace(symbol, member.children[0])  # type: ignore[attr-defined]
@@ -282,6 +290,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 target.metadata["specialized_signature"] = result_type
             self._record_type(member, result_type)
         else:
+            if isinstance(symbol, (ClassSymbol, EnumSymbol, RecordSymbol)):
+                self._reject_type_value(symbol, f"{node.value}.{member_name}", member)  # type: ignore[attr-defined]
             self._reject_variadic_c_value(symbol, member)  # type: ignore[attr-defined]
             result_type = symbol.type
         self._record_type(node, result_type)
@@ -474,7 +484,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         )
         if not isinstance(class_symbol, ClassSymbol):
             self._require_known(receiver_type)  # type: ignore[attr-defined]
-            self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
+            self._raise_error(
+                f"Type '{receiver_type}' has no members",
+                node,
+                code="E0362",
+                help="Use `match` to read the fields of a variant" if isinstance(receiver_type, EnumType) else None,
+            )
         assert isinstance(class_symbol, ClassSymbol)
         if not node.children:
             self._record_type(node, receiver_type)

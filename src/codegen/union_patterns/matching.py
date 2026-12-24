@@ -88,8 +88,12 @@ class UnionMatchCodegenMixin(UnionMemberCodegenMixin):
         return super()._match_binding_type(pattern, name, selected)  # type: ignore[misc]
 
     def _contains_branching_pattern(self: Any, pattern: ASTNode) -> bool:
-        # A member read is valid only once its tag matched, so OR bindings branch per alternative.
-        if "union_select" in pattern.metadata or pattern.metadata.get("option_absent"):
+        # A member or a field of a variant is valid only once its tag matched, so OR bindings branch per alternative.
+        if (
+            "union_select" in pattern.metadata
+            or "enum_variant" in pattern.metadata
+            or pattern.metadata.get("option_absent")
+        ):
             return True
         return any(self._contains_branching_pattern(child) for child in pattern.children) or super(  # type: ignore[misc]
             UnionMatchCodegenMixin, self

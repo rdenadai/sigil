@@ -1,0 +1,12 @@
+N
+1
+7
+[N, V { v: B { x: 2 } }]
+N
+N
+D { w: N }
+N
+N
+N
+N
+false
