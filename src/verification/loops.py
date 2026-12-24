@@ -76,6 +76,8 @@ class LoopsMixin:
     cells: dict[int, Term]
 
     def _loop(self: Any, node: ASTNode) -> None:
+        if self._unrun:
+            raise NotModelled("a loop of a function without a contract in the call of a lemma", node)
         source = self._source(node) if node.type == ASTType.FOR_STATEMENT else None
         values = source if isinstance(source, _Range) else None
         self._loop_checks(node, values and values.first, starts=True)
@@ -182,7 +184,9 @@ class LoopsMixin:
         self.frame.scopes.append({})
         if variable is not None:
             self._declare(str(node.value[0].value), variable)
-        use(self._boolean(check.children[0]), check)
+        with self._specification():
+            holds = self._boolean(check.children[0])
+        use(holds, check)
         self.frame.scopes.pop()
 
     def _measure_check(self: Any, node: ASTNode) -> None:
