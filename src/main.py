@@ -113,6 +113,8 @@ SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILIN
 MATRIX_RUNTIME_SOURCES = (
     "matrix/matrix.c",
     "matrix/elementwise.c",
+    "matrix/reduce.c",
+    "matrix/product.c",
     "matrix/from_values.c",
     "matrix/to_values.c",
     "matrix/render.c",

@@ -1,13 +1,5 @@
 /* Arithmetic on every element, with broadcasting. */
-#if defined(__GNUC__) && !defined(__clang__)
-/* A build without --optimize compiles the runtime without optimizations, and these loops would then be slower than the
- * same loops in Sigil. The results stay the same: every operation is rounded on its own, on every processor. */
-#pragma GCC optimize("O3", "no-strict-aliasing", "fp-contract=off")
-#endif
-
-#include "matrix.h"
-
-#include <inttypes.h>
+#include "kernels.h"
 
 /* In the order of MATRIX_OPERATIONS in src/analyzer/matrix/operators.py. */
 typedef enum { ADD, SUBTRACT, MULTIPLY, DIVIDE } operation;
