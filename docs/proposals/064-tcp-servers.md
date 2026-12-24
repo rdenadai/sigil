@@ -41,13 +41,14 @@ async fn main() -> Result[None, NetError]:
 
 | Function | Result |
 |---|---|
-| `listen(host: string, port: int32, shared: bool = false)` | `Task[Result[TcpListener, NetError]]` |
+| `listen(host: string, port: int32)` | `Task[Result[TcpListener, NetError]]` |
 | `accept(listener: TcpListener)` | `Task[Result[TcpStream, NetError]]` |
 | `port(listener: TcpListener)` | `int32` |
 | `stop(listener: TcpListener)` | `None`, at once |
 
-`accept` gives the `TcpStream` that `connect` gives, so `read`, `write`, and `close` work on
-it unchanged. `TcpListener` is an opaque handle like it: no fields, no `==`, no text.
+These four functions are the whole API. `accept` gives the `TcpStream` that `connect` gives,
+so `read`, `write`, and `close` work on it unchanged. `TcpListener` is an opaque handle like
+it: no fields, no `==`, no text.
 
 ### `listen`
 
@@ -117,31 +118,9 @@ At most 100 clients are served at once, and the others wait in the queue of the 
 waits for the Tasks that it spawned. Note that `serve` handles the errors itself: a `try` in
 the loop would end the server when one client fails.
 
-**With workers.** A Task that computes stops all the others of its thread. A `TcpStream` and a
-`TcpListener` belong to the loop of one worker and do not go to another
-([SEP-045](045-workers-and-isolates.md)). To use every core, each worker listens for itself,
-with `shared=true`:
-
-```sigil
-async fn work(port: int32) -> Result[None, NetError]:
-    let server = try await net.listen('0.0.0.0', port, shared=true)
-    await serve(server)
-    return Ok(None)
-
-async fn main() -> Result[None, WorkerError]:
-    for _ in 1..worker.cpu_count():
-        let _ = try worker.spawn(work, 8080)
-    print(await work(8080))
-    return Ok(None)
-```
-
-The system shares the clients out (`SO_REUSEPORT`). Every listener of the port has to say
-`shared=true`, and has to belong to the same user; otherwise `listen` gives `AddressInUse`. A
-server whose clients need one common state keeps the sockets in one worker, and sends the work
-to others through a channel.
-
-**With processes.** The same `shared=true` works between programs of one user, which helps to
-start a new version before the old one stops.
+**With workers.** A `TcpListener` and a `TcpStream` belong to one worker
+([SEP-045](045-workers-and-isolates.md)). A server whose clients need much computing keeps the
+sockets in one worker, and sends the work to the others through a channel.
 
 ## Time limits
 
@@ -161,17 +140,14 @@ each function of `std.net`; it should be the next proposal.
 ## Implementation notes
 
 - libuv: `uv_tcp_bind`, `uv_listen`, `uv_accept`, in a new file `src/runtime/std/listener.c`.
-  Streams come from `streams.c` and do not change. `SO_REUSEPORT` is set on the socket before
-  `bind`, so that it works with every version of libuv.
+  Streams come from `streams.c` and do not change.
 - libuv takes a client from the system before anyone calls `accept`. The runtime keeps at most
   one, for the next `accept`, and stops asking until then, so clients wait in the queue of the
   system and not in memory.
-- Stages: `listen`, `accept`, `port`, `stop`; then `shared`.
 - Tests on the loopback device, with port 0: an echo, 200 clients at once, a busy port, cancel
   and `stop` with Tasks that wait, a client that leaves early, no free descriptors, IPv6 when
-  the machine has it, `shared` with two workers, and all of it under ASan. With a server in
-  the language, `std.net` gets its first example program, and its tests need no server in
-  Python.
+  the machine has it, and all of it under ASan. With a server in the language, `std.net` gets
+  its first example program, and its tests need no server in Python.
 
 ## Alternatives considered
 
@@ -181,7 +157,10 @@ each function of `std.net`; it should be the next proposal.
 - **`listen` without a host.** Shorter, and either open to the whole network by surprise or
   closed by surprise.
 - **Sending a `TcpStream` to a worker.** The descriptor could move, but reads that wait and
-  bytes that are buffered belong to the old loop. `shared` needs none of it.
+  bytes that are buffered belong to the old loop.
+- **Several workers that listen at one port** (`SO_REUSEPORT`), with `shared=true` in `listen`.
+  It lets a server accept on every core. An optional parameter can add it later without a change
+  to any program, when a server needs it.
 - **`accept` as an iterator** for `for client in server`. There is no async iteration.
 
 ## Open questions
@@ -189,7 +168,6 @@ each function of `std.net`; it should be the next proposal.
 | Question | Recommendation |
 |---|---|
 | `stop(listener)`, or `close_listener`? | `stop` |
-| `shared` from the start? | in the second stage, before the feature counts as implemented: without it a server uses one core |
 | Is `listen` a Task? | yes: it can look up a name, and everything that can fail in `std.net` is awaited |
 
 ## Not included
