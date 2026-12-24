@@ -22,6 +22,22 @@ fn main() -> None:
 
 Run [`27-json-values.sl`](../../examples/02-intermediate/27-json-values.sl) for a complete program.
 
+## Reading and changing a field
+
+`get` and `set` are those of every map. `get(key)` gives `None` for a field that is missing:
+
+```sigil
+from std.json import Json
+
+fn main() -> None:
+    let person: map[string, Json] = {'name': 'Ana', 'age': 41}
+    print(`Hello, {person.get('name')}!`)
+    let age = person.get('age')
+    if age is int64:
+        person.set('age', age + 1)
+    print(person.get('email', 'no email'))
+```
+
 ## The type `Json`
 
 `Json` is equal to `Option[Union[bool, int64, float64, string, list[Json], map[string, Json]]]`:
@@ -54,6 +70,13 @@ fn describe(value: Json) -> string:
 
 A value whose type fits a part of the union becomes a `Json` where one is expected: an
 `int32`, a `list[string]`, a `map[string, int64]`, an `Option[string]`.
+
+Two `Json` can be compared with `==`. To compare one with a plain value, take the value out
+first, as `describe` does. A `Json` has no order and cannot be a map key.
+
+A map or a list can hold itself, as after `order.set('self', order)`. Printing, copying, or
+comparing such a value ends the program with `Runtime error: stack overflow`. So does a value of
+many thousands of levels; 10,000 fit.
 
 [Standard library](README.md)
 

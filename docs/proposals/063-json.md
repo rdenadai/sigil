@@ -9,7 +9,7 @@ superseded-by:
 
 # JSON
 
-> **Status:** partial: the type `Json` works. Answers #200 in two stages. The first gives maps and needs one small
+> **Status:** partial: the type `Json` and `get(key)` work. Answers #200 in two stages. The first gives maps and needs one small
 > addition to the language: a union that contains itself. The second gives records and extends
 > `@derive` ([SEP-058](058-core-protocols.md)).
 
@@ -105,8 +105,27 @@ Everything above works today, up to a fixed depth, with two exceptions.
    memory than a union of today, because a list and a map are references. A program still cannot
    declare such a name itself: `type Name = B` without `where` stays an error
    ([SEP-048](048-refinement-types.md)). If other types need it, a SEP of its own can open it.
-2. **`get` with one argument.** Today `map.get` always needs a fallback. For every map whose
+2. **`get` with one argument.** `map.get` always needed a fallback. For every map whose
    values are an `Option`, not only for JSON, the fallback becomes `None` when it is left out.
+   `get(key)` of any other map stays error E0306.
+
+The rules that follow from the first point:
+
+- **Conversion.** Everything that converts to a part of the union becomes a `Json` where one is
+  expected: an `int32`, a `list[string]`, a `map[string, int64]`, a union with fewer members, an
+  `Option[string]`. An integer becomes an `int64`, and a `float32` a `float64`. No value fits two
+  parts, so no literal is ambiguous. A tuple, a `set`, a `char`, and an object do not convert.
+- **Comparison.** Two `Json` are compared, as two values of any other `Option`. `order.get('id') == 7`
+  is E0300, as for an `Option[int64]`; `7 in items` works for a `list[Json]`.
+- **No order and no hash.** A list and a map can change, so a `Json` is no map key and no set element.
+- **Depth.** A copy, a text, `==`, and the release of a value call themselves for each level.
+  10,000 levels fit in the stack of `main`. A value that is too deep, or a copy in a `Task` or a
+  worker, whose stack is smaller, ends the program with `Runtime error: stack overflow`.
+- **A value that contains itself**, as after `order.set('self', order)`, is allowed, as for an
+  object ([SEP-009](009-collections.md)). Its memory is not released before the program ends, and a
+  copy, a text, or `==` of it ends the program with `Runtime error: stack overflow`.
+- **`comptime`.** A `comptime` function can use a `Json`, but its result cannot be one (E0407), as
+  for any other union.
 
 ### Reading
 
