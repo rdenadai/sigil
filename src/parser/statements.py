@@ -27,6 +27,7 @@ from src.parser.constants import (
 )
 from src.parser.contracts import ContractParserMixin
 from src.parser.declarations import DeclarationStatementParserMixin, ExternParserMixin
+from src.parser.loops import LoopParserMixin
 from src.parser.matching import MatchParserMixin
 from src.parser.properties import generator_function
 from src.parser.schema import (
@@ -39,7 +40,9 @@ from src.parser.schema import (
 )
 
 
-class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin, ExternParserMixin, MatchParserMixin):
+class StatementParserMixin(
+    ContractParserMixin, DeclarationStatementParserMixin, ExternParserMixin, LoopParserMixin, MatchParserMixin
+):
     """Statement-level grammar: declarations, control flow, and classes."""
 
     def _assignment(self) -> ASTNode:
@@ -298,40 +301,10 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
             return self._match_statement()
 
         if token.type == TokenKeyword.LOOP:
-            outer_depth = self._indentation_depth()
-            try:
-                self._match({TokenKeyword.LOOP})
-                current = self._current_token()
-                loop_condition = self._expression() if current and current.type != TokenDelimiter.COLON else None
-                self._match({TokenDelimiter.COLON})
-                body = self._get_wrapped_block()
-            except ParserError:
-                self._synchronize_nested_block(outer_depth)
-                raise
-            return ASTNode(type=ASTType.LOOP_STATEMENT, value=loop_condition, children=body, token=token)
+            return self._loop_statement()
 
         if token.type == TokenKeyword.FOR:
-            outer_depth = self._indentation_depth()
-            try:
-                self._match({TokenKeyword.FOR})
-                iterator = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
-                iterators = [ASTNode(type=ASTType.IDENTIFIER, value=iterator.value, token=iterator)]
-                if self._accept({TokenDelimiter.COMMA}):
-                    item = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
-                    iterators.append(ASTNode(type=ASTType.IDENTIFIER, value=item.value, token=item))
-                self._match({TokenKeyword.IN})
-                iterable = self._expression()
-                self._match({TokenDelimiter.COLON})
-                body = self._get_wrapped_block()
-            except ParserError:
-                self._synchronize_nested_block(outer_depth)
-                raise
-            return ASTNode(
-                type=ASTType.FOR_STATEMENT,
-                value=iterators,
-                children=iterators + [iterable] + body,
-                token=token,
-            )
+            return self._for_statement()
 
         raise ParserError("Unexpected token in conditional", token.type, token.value, token.line, token.column)
 
