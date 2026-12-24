@@ -168,8 +168,16 @@ rounding and length behavior; use `linspace` when an exact count matters.
   axis count, element count, and element type.
 - `m.get(indices)` and `m.set(indices, value)` read or write a scalar using
   exactly one index per axis. `set` is an explicit mutation.
-- `m.to_nested()` returns an independent nested representation;
-  `matrix.from_nested` performs the reverse conversion.
+- Proposed amendment — `matrix.from_list(values)` and
+  `matrix.from_array(values)` construct a rank-one matrix from a Sigil list
+  or fixed array, with checked conversion.
+- `m.to_list()` returns an independent list for a rank-one matrix.
+  `m.to_array()` targets a fixed-size array whose length is known at compile
+  time; both operations report a shape error on mismatch.
+- `m.to_nested()` and `matrix.from_nested(values)` convert nested collections
+  with an explicitly known target depth; see the proposed amendment below.
+- `m.to_flat_list()` and `matrix.from_flat(values, shape)` provide a lossless
+  shape-aware path for arrays of any rank.
 - `m.copy()` returns independent storage. `m.convert[T](policy)` explicitly
   converts element type and returns an error on values the selected policy
   cannot represent.
@@ -177,6 +185,72 @@ rounding and length behavior; use `linspace` when an exact count matters.
 The shape/index sequence types, exact generic syntax, conversion policies,
 and whether direct `m[i, j]` syntax is introduced are open decisions. Default
 conversions cannot silently lose precision. Access failures must be visible.
+
+### Proposed amendment — conversions with Sigil collections
+
+This section is a proposed amendment to the accepted SEP. It needs review;
+it does not claim that these operations exist in the current compiler.
+`list[T]`, fixed-length `array[T, N]`, and `Matrix[T]` remain distinct types.
+Conversions are explicit and copy elements into independent storage. There is
+no implicit reinterpretation or shared mutable view.
+
+- `matrix.from_list(values)` accepts `list[T]` and produces a rank-one matrix.
+  `matrix.from_array(values)` accepts `array[T, N]` and produces shape `(N,)`.
+  Both return `Result` so conversion, size, and allocation errors are visible.
+- A context explicitly expecting `Matrix[T]` or an explicit typed constructor
+  selects `T`; without an element type the result is `Matrix[float64]`. Existing
+  explicit-conversion rules still apply, including the prohibition on silent
+  precision loss. A fixed array containing unsupported element types is rejected.
+- `matrix.from_rows(rows)` accepts supported two-dimensional nested lists or
+  arrays and returns `Result` after checking rectangularity. `from_nested`
+  extends the same rule to a statically known nesting depth. Mixed collection
+  forms are supported only where the compiler can type them and verify a
+  consistent element type. A ragged input is an error.
+- `m.to_list()` returns `Result[list[T], MatrixError]` for rank one. For
+  rank two, `m.to_rows()` returns `Result[list[list[T]], MatrixError]`.
+  A requested rank that does not match is an error; neither operation flattens
+  implicitly. For an arbitrary rank, `m.to_flat_list()` returns a row-major
+  `Result[list[T], MatrixError]` and `m.shape()` provides the shape separately.
+- `matrix.from_flat(values, shape)` checks nonnegative dimensions, element
+  count, numeric conversion, and size overflow. It preserves zero-sized and
+  rank-zero shapes. A rank-zero shape requires one element. Shape and flat
+  data together can round-trip shapes such as `(0, 3)` and `(2, 0, 4)`.
+- `m.to_array()` targets `array[T, N]` where `N` is known at compile time.
+  It returns a `Result` and requires rank one and runtime length equal to `N`.
+  Exact call syntax and how the target supplies `N` are open. Nested fixed
+  arrays require each dimension in the target type to be known and checked.
+
+The current [SEP-009](009-collections.md) specifies no conversion from a
+runtime iterable to `array[T, N]`. A checked `to_array()` therefore requires
+compiler support and an amendment to that rule, not just a library function.
+The amendment does not permit runtime values as array type lengths or change
+existing `![...]` literal behavior. An implementation must provide the
+compiler support and native tests before advertising this conversion.
+
+A nested list cannot encode dimensions after its first empty dimension. For
+example, both shapes `(0, 3)` and `(0, 5)` produce empty outer rows. `to_rows`
+can return an empty list, but reconstructing the same shape requires the shape
+separately. `from_flat` with explicit shape provides the unambiguous round trip.
+Rank-zero arrays do not become rank-one lists implicitly; use the scalar
+accessor or explicitly flatten when that is intended.
+
+Illustrative pseudocode, subject to final call and generic syntax:
+
+```text
+source: list[int32] = [1, 2, 3]
+vector: Matrix[int32] = try matrix.from_list(source)
+copy: list[int32] = try vector.to_list()
+fixed: array[int32, 3] = try vector.to_array()
+flat: list[int32] = try vector.to_flat_list()
+restored: Matrix[int32] = try matrix.from_flat(flat, vector.shape())
+```
+
+Tests must cover both directions for lists and fixed arrays, element types,
+empty inputs, rank and fixed-length mismatches, ragged rows, size overflow,
+precision-loss rejection, shapes with zero axes, and independent storage after
+mutation. Test rank-zero and higher-rank `from_flat` round trips. Confirm that
+ordinary list and array behavior stays unchanged. Integrate these checks into
+implementation stages 1 and 2 before promoting the amendment as implemented.
 
 ### Shape and arrangement
 
@@ -507,7 +581,8 @@ specified arithmetic, error, and ownership behavior.
 ## Open questions
 
 - What is the final construction syntax for typed `zeros`, `ones`,
-  `from_nested`, and scalar arrays, and should `Matrix` require an import?
+  `from_nested`, collection conversions, and scalar arrays? Should `Matrix`
+  require an import, and how does the target array type supply its static `N`?
 - How should the lexer and parser recognize adjacent `m![` tokens and report
   malformed prefixes while preserving an ordinary identifier named `m`?
 - What are the final names and error types for the checked functional forms
