@@ -101,7 +101,8 @@ Because a version never changes, iteration never reports `source_mutated`.
 
 ### Structural sharing and ownership
 
-Nodes are immutable once published. An update copies the path from the root
+Nodes are immutable once published. Only a constructor fills nodes in place, before
+anything else can refer to them. An update copies the path from the root
 to the changed leaf (about log32 n nodes) and shares every other node with
 the old version. Nodes are reference counted by the existing ownership
 runtime; a node is freed when no version refers to it. Since a node never
@@ -286,7 +287,8 @@ Phases 1, 2, and 4 are complete, in `src/std/collections.sl` and
 Sharing of nodes relies on lists that hold objects themselves, not copies
 (SEP-009).
 
-Remaining: transient building (phase 3), if benchmarks need it.
+Remaining: transient building (phase 3) for a run of updates, if benchmarks need
+it. The constructors already build in place.
 
 ## See also
 

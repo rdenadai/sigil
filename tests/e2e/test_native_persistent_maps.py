@@ -184,3 +184,69 @@ def test_managed_keys_and_values_are_released_once(
     source = IMPORT + MANAGED.format(key=key, make_key=make_key, value=value, make_value=make_value, show=show)
     shown = "1" if show == "len(item)" else "text 290"
     run_with_asan(tmp_path, source, f"300 20 20 300 20\n{shown}\n")
+
+
+# `Same` has one hash for groups of keys, so they share a node at the last level.
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [
+        ("int64", "next % 900 - 450"),
+        ("int64", "(next % 900) * 1048576"),
+        ("string", "`key {next % 900}`"),
+        ("float64", "float64(next % 900) / 8.0"),
+        ("Same", "Same(next % 300)"),
+    ],
+)
+def test_a_built_collection_is_the_one_that_updates_give(tmp_path: Path, kind: str, key: str) -> None:
+    source = f"""{IMPORT}class Same:
+    pub value: int64
+
+    fn new(value: int64):
+        self.value = value
+
+    pub fn equals(self, other: Same) -> bool:
+        return self.value == other.value
+
+    pub fn hash(self) -> int64:
+        return self.value % 40
+
+fn main() -> Result[None, PipelineError]:
+    let model: map[{kind}, int64] = {{}}
+    let members: set[{kind}] = {{}}
+    let grown = PersistentMap[{kind}, int64](model)
+    let seen = PersistentSet[{kind}](members)
+    let seed: int64 = 4242
+    for step in range(int64(1200)):
+        seed := (seed * 1103515245 + 12345) % 2147483648
+        let next = seed // 65536
+        let key: {kind} = {key}
+        if model.contains(key):
+            continue
+        model.set(key, step)
+        members.add(key)
+        grown := grown.set(key, step)
+        seen := seen.add(key)
+        if model.len() % 97 != 0:
+            continue
+        let built = PersistentMap[{kind}, int64](model)
+        let unique = PersistentSet[{kind}](members)
+        assert built.len() == model.len() and unique.len() == model.len()
+        assert built == grown and hash(built) == hash(grown) and built.to_map() == model
+        assert unique == seen and hash(unique) == hash(seen) and unique.to_set() == members
+        let steps: list[int64] = []
+        for entry in grown.iter():
+            steps.append(entry.value)
+        let position: int64 = 0
+        for entry in built.iter():
+            assert steps.get(position) == entry.value
+            position += 1
+        assert position == model.len()
+        for known in model.keys():
+            assert built.get(known, -1) == model.get(known, -1) and unique.contains(known)
+        # Updates of the built tree leave it as it was.
+        let changed = built.remove(key).set(key, -5)
+        assert changed.get(key, 0) == -5 and built.get(key, 0) == step and changed != built
+    print(model.len() > 200)
+    return Ok(None)
+"""
+    run_with_asan(tmp_path, source, "true\n")

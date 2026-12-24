@@ -1,7 +1,7 @@
 module std.collections
 
 # The trees below have up to 32 children per node, so five bits of an index choose a child at each level.
-# A node never changes after it is built: an update builds the nodes on one path and refers to all the others.
+# A node never changes after its collection is built: an update builds the nodes on one path and refers to all the others.
 # So no code here may change a list that a node holds. `list.set` is avoided even on a new list: it compares the
 # old value with the new one, which can read two whole lists when the elements are lists.
 
@@ -236,6 +236,30 @@ class MapNode[K, V]:
         node.children := children
         return node
 
+    # Add a key that is not here, and change the nodes themselves: only for a tree that nothing else refers to yet.
+    pub fn fill(self, key: K, value: V, hash: int64) -> None:
+        let node = self.holder(hash)
+        loop true:
+            if node.level == LAST_LEVEL:
+                node.keys.append(key)
+                node.values.append(value)
+                return
+            let bit = node.bit(hash)
+            let index = popcount(node.entry_bits & (bit - 1))
+            if node.entry_bits & bit == 0:
+                node.entry_bits := node.entry_bits | bit
+                node.keys.insert(index, key)
+                node.values.insert(index, value)
+                return
+            # Another key has the slot, so both move to a new child.
+            let other = node.keys.remove(index)
+            let child = MapNode[K, V](node.level + 1)
+            child.fill(other, node.values.remove(index), hash_of(other))
+            node.entry_bits := node.entry_bits ^ bit
+            node.children.insert(popcount(node.child_bits & (bit - 1)), child)
+            node.child_bits := node.child_bits | bit
+            node := child
+
     pub fn put(self, key: K, value: V, hash: int64) -> MapNode[K, V]:
         let found = self.find(key, hash)
         if found >= 0:
@@ -283,7 +307,7 @@ export class PersistentMap[K, V]:
         let values = items.values()
         for index in range(keys.len()):
             let key = keys.get(index)
-            self.root := self.root.put(key, values.get(index), hash_of(key))
+            self.root.fill(key, values.get(index), hash_of(key))
         self.size := keys.len()
 
     fn version(self, size: int64, root: MapNode[K, V]) -> PersistentMap[K, V]:
@@ -364,8 +388,10 @@ export class PersistentSet[T]:
     entries: PersistentMap[T, bool] = PersistentMap[T, bool]({})
 
     fn new(items: set[T]):
+        let entries: map[T, bool] = {}
         for item in items:
-            self.entries := self.entries.set(item, true)
+            entries.set(item, true)
+        self.entries := PersistentMap[T, bool](entries)
 
     fn version(self, entries: PersistentMap[T, bool]) -> PersistentSet[T]:
         let next = PersistentSet[T]({})
