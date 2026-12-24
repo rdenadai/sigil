@@ -40,11 +40,12 @@ from src.analyzer.types import (
 from src.analyzer.base import INSTANCE_MARK
 from src.analyzer.open_types import close_type
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.type_system.bound_inference import BoundInferenceMixin
 from src.analyzer.type_system.bounds import bound_text, protocol_base
 from src.analyzer.type_system.rows import ROW_KIND
 
 
-class GenericAnalyzerMixin:
+class GenericAnalyzerMixin(BoundInferenceMixin):
     def _bound_protocol_symbol(self, name: str, owner: object):
         for module in self.modules.values():
             symbols = (*module.members.values(), *module.codegen_symbols.values())
@@ -270,11 +271,13 @@ class GenericAnalyzerMixin:
                 if argument is not None
             ]
             self._infer_from_present_values(values, own.values(), inferred, node)  # type: ignore[attr-defined]
+            self._infer_from_bounds(symbol, own, inferred, node)
             bindings = {name: inferred[unique] for name, unique in own.items() if unique in inferred}
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType) or self._is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
-                self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
+                note = self._bound_note(symbol, name, bindings)
+                self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373", note=note)
         self._validate_type_parameter_bounds(symbol, {**(receiver_bindings or {}), **bindings}, node)
         specialized = self._substitute_type(signature, {own[name]: kind for name, kind in bindings.items()})
         for parameter in specialized.parameters:
@@ -352,13 +355,15 @@ class GenericAnalyzerMixin:
         if not explicit_nodes:
             inferred.update(selected)
             self._infer_from_present_values(values, type_parameters, inferred, node)  # type: ignore[attr-defined]
+            self._infer_from_bounds(symbol, {name: name for name in type_parameters}, inferred, node)
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         resolved: tuple[Any, ...] = tuple(bindings.get(name) for name in type_parameters)
         for name, bound in zip(type_parameters, resolved, strict=True):
             # A type parameter of the enclosing body is a type: each specialized body asks for the class that it uses.
             if bound is None or isinstance(bound, UnknownType) or self._is_open(bound):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
-                self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
+                note = self._bound_note(symbol, name, bindings)
+                self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373", note=note)
         self._validate_type_parameter_bounds(symbol, bindings, node)
         class_bindings = dict(zip(type_parameters, resolved, strict=True))
         self._deferred_generic_class_checks.append((symbol, class_bindings, node))
@@ -474,7 +479,9 @@ class GenericAnalyzerMixin:
                 position += 1
         return values
 
-    def _visit_call_arguments(self, node: ASTNode, signature: FunctionType) -> list[ASTNode]:
+    def _visit_call_arguments(
+        self, node: ASTNode, signature: FunctionType, symbol: object = None, own: dict[str, str] | None = None
+    ) -> list[ASTNode]:
         """Visit arguments with parameter types available as expected context."""
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
         names = (
@@ -529,6 +536,7 @@ class GenericAnalyzerMixin:
                 part.name for kind, _ in seen for part in component_types(kind) if isinstance(part, TypeParameterType)
             }
             self._infer_hints_from_present_values(seen, open_names, hints, node)  # type: ignore[attr-defined]
+            self._infer_from_bounds(symbol, own or {}, hints, node)
         for slot, value, generic in lambdas:
             result[slot] = self._visit_expecting(value, self._substitute_type(generic, hints))  # type: ignore[attr-defined]
         return result
@@ -654,6 +662,8 @@ class GenericAnalyzerMixin:
         ):
             for left, right in zip(expected.arguments, actual.arguments, strict=True):
                 self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
+        elif isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType):
+            self._infer_from_protocol(expected, actual, bindings, node)
         elif isinstance(expected, FunctionType) and isinstance(actual, FunctionType):
             for left, right in zip(expected.parameters, actual.parameters, strict=False):
                 self._infer_type_arguments(left, right, bindings, node, error_code=error_code)

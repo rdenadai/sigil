@@ -227,7 +227,7 @@ class CallableAnalyzerMixin:
             signature, own = self._call_instance(signature, symbol)  # type: ignore[attr-defined]
             visited = self._c_callback_view(signature) if callbacks else signature  # type: ignore[attr-defined]
             constructor = self._begin_matrix_call(node, symbol)  # type: ignore[attr-defined]
-            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, own))
+            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, own), symbol, own)
             if constructor is not None:
                 self._end_matrix_call(node, constructor)  # type: ignore[attr-defined]
             if callbacks:
