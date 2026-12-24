@@ -100,6 +100,13 @@ class Slice:
                     return item.declared[0]
         return None
 
+    def c_function(self) -> str | None:
+        """A C function among the declarations."""
+        items = (item for items in self.items.values() for item in items.values())
+        return next(
+            (item.declared[0] for item in items if declaration_of(item.node).type == ASTType.EXTERN_DECLARATION), None
+        )
+
     def program(self, graph: ModuleGraph, sites: Sequence[Site]) -> ModuleGraph:
         """The slice as a module graph that holds the value of site `n` in the constant `$comptime.n`."""
         units = {}

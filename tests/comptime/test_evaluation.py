@@ -62,13 +62,15 @@ const TABLE = comptime ![ratio(0.0, 0.0), ratio(1.0, 3.0), ratio(-1.0, 0.0)]
             "fn inside(z: int64) -> int64:\n        return z\n    return comptime inside(1)",
             "the value of 'inside' is not known at compile time",
         ),
+        (
+            "return comptime int64(abs(1))",
+            "`comptime` cannot call 'abs', because the compiler does not have the C function",
+        ),
         ("return comptime f(1)", "the value of this `comptime` expression needs the value itself"),
     ],
 )
 def test_an_operand_reads_only_what_is_known(tmp_path: Path, runner: Runner, body: str, message: str) -> None:
-    source = (
-        f"let COUNT: int64 = 3\n{SQUARE}fn reads() -> int64:\n    return COUNT\nfn f(x: int64) -> int64:\n    {body}\n"
-    )
+    source = f"extern 'C' fn abs(x: int32) -> int32 & {{}}\nlet COUNT: int64 = 3\n{SQUARE}fn reads() -> int64:\n    return COUNT\nfn f(x: int64) -> int64:\n    {body}\n"
     found = reported(tmp_path, runner, source + MAIN)
     assert [(code, text) for code, _, text in found] == [("E0405", message)]
 

@@ -173,6 +173,8 @@ class Evaluator:
                 f"`comptime` cannot read '{variable}', because a `let` of a module can change",
                 help=f"Make '{variable}' a `const`, or pass its value as an argument",
             )
+        if (function := part.c_function()) is not None:
+            raise Problem(f"`comptime` cannot call '{function}', because the compiler does not have the C function")
         return part
 
     def values(self, module: str, sites: Sequence[Site]) -> list[tuple[Site, Shape, Any]]:
