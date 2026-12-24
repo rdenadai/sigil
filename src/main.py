@@ -491,6 +491,7 @@ def build_parser() -> ArgumentParser:
         help="Optimize the generated LLVM IR",
     )
     parser.add_argument("--check", action="store_true", help="Stop after semantic analysis; do not codegen")
+    parser.add_argument("--verify", action="store_true", help="Prove contracts and refinements with z3; warn otherwise")
     parser.add_argument(
         "--format",
         choices=["text", "json"],
@@ -545,8 +546,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.test:
-        if args.check or args.run or args.emit:
-            print("Error: --test cannot be combined with --check, --run, --emit", file=sys.stderr)
+        if args.check or args.run or args.emit or args.verify:
+            print("Error: --test cannot be combined with --check, --run, --emit, --verify", file=sys.stderr)
             return 1
         from src.test_runner import run_tests
 
@@ -773,7 +774,15 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
 
     build_cache = BuildCache(build_dir)
     key = None
-    if not args.check and not errors and nothing_to_run is None and emit == {"exe"} and not args.verbose:
+    must_verify = getattr(args, "verify", False)
+    if (
+        not must_verify
+        and not args.check
+        and not errors
+        and nothing_to_run is None
+        and emit == {"exe"}
+        and not args.verbose
+    ):
         assert module_graph is not None
         key = cache_key(module_graph, optimize=args.optimize, has_c_main=has_c_main)
     cached = build_cache.load(key)
@@ -799,16 +808,26 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             print("-" * 20)
             print(dump(analysis, pretty=True))
 
+    failed = bool(errors)
+    if must_verify and module_graph is not None and module_analyses is not None and not failed:
+        from src.verification import verify
+
+        report = verify(module_graph, module_analyses)
+        errors, failed = report.findings, report.failed
+        if args.format != "json" and not failed:
+            print(report.summary, file=sys.stderr)
+
     if args.check:
         if args.format == "json":
             # The editor reads the result from the envelope, so a completed check exits 0.
             diagnostics.emit(errors, file=filename, out=sys.stdout)
             return 0
         sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
-        return 1 if errors else 0
+        return 1 if failed else 0
 
     if errors:
         sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
+    if failed:
         return 1
 
     if nothing_to_run is not None:

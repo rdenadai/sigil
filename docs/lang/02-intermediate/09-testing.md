@@ -185,7 +185,8 @@ test 'a throw is never 0'(first: int32 from dice(), second: int32 from dice()):
     assert first * second > 0
 ```
 
-The generator of an `Option[T]` or `Union[T, ...]` parameter must return that type, not `T`.
+A literal takes the type of the parameter: `size: int8 from 3`. A function that makes an
+`Option[T]` or a `Union[T, ...]` must return that type, not `T`.
 
 A refinement type is the shortest way to say which values a test needs:
 

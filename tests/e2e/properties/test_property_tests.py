@@ -368,6 +368,28 @@ def test_every_type_and_kind_of_test_works(tmp_path: Path) -> None:
     assert counterexample(found["async"]) == {"items": "[500000]"}
 
 
+LITERALS = """\
+from std.testing import Draw
+type Port = int32 where value > 0
+fn port() -> Port:
+    return 3
+fn dice() -> int8 & {Draw}:
+    return int8(perform Draw.int32(1, 6))
+test 'values'(a: int8 from 3, b: list[Port] from [port()], c: Port from 5, d: list[int8] from [dice()], e: float32 from 0.5, f: float64 from 1, g: int64 from -4):
+    assert false
+test 'options and unions'(a: Option[int8] from 3, b: Union[list[int8], string] from [4], c: Option[string] from None, d: Union[Port, string] from 'x', e: Option[Port] from 4, f: Option[string] from 's', h: Union[list[int8], string] from [dice()], i: map[string, int64] from {'a': 1}, j: Option[list[int8]] from [dice()], k: set[int32] from {}, l: list[int32] from [], m: tuple[int8, Port] from (1, 2)):
+    assert false
+"""
+
+
+def test_a_literal_after_from_takes_the_type_of_the_parameter(tmp_path: Path) -> None:
+    found = results(tmp_path, LITERALS)
+    assert " ".join(counterexample(found["values"]).values()) == "3 [3] 5 [1] 0.5 1.0 -4"
+    assert " ".join(counterexample(found["options and unions"]).values()) == (
+        "3 [4] None 'x' 4 's' [1] {'a': 1} [1] {} [] (1, 2)"
+    )
+
+
 def test_generated_values_are_released(tmp_path: Path) -> None:
     require_asan()
     # Only cases that pass, in a loop, so that every value a case made must be gone at the end.
