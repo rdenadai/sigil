@@ -28,7 +28,7 @@ and error rules.
 
 This proposal defines homogeneous N-dimensional numeric arrays and their
 foundational operations. Rank, the number of axes, is a runtime property.
-Vectors, matrices, and higher-rank tensors use the same `Matriz[T]` type.
+Vectors, matrices, and higher-rank tensors use the same `Matrix[T]` type.
 Scalar-shaped arrays of rank zero can be created with an explicit constructor;
 ordinary numeric scalars remain distinct values. Sparse arrays, automatic
 differentiation, GPU execution, and machine-learning models are outside v1.
@@ -38,26 +38,26 @@ proposal.
 
 ## Syntax and construction
 
-`Matriz[T]` is a homogeneous N-dimensional numeric array whose elements have
+`Matrix[T]` is a homogeneous N-dimensional numeric array whose elements have
 type `T`. The type name covers arrays of any rank, including vectors and
 tensors. In this document, "array" means this type unless stated otherwise.
-The proposed public name is `Matriz`, matching the requested spelling. It is
-case-sensitive. The final module location and whether an English alias is
-needed remain open questions.
+The public name is `Matrix`, consistent with the English names of Sigil
+collections and types. It is case-sensitive. The final module location and
+import mechanics remain open questions.
 
 ```sigil
 # Explicit element type.
-let x: Matriz[int32] = m![[1, 2], [3, 4]]
+let x: Matrix[int32] = m![[1, 2], [3, 4]]
 
-# Matriz without an element type defaults to Matriz[float64].
-let y: Matriz = m![[1, 2], [3, 4]]
+# Matrix without an element type defaults to Matrix[float64].
+let y: Matrix = m![[1, 2], [3, 4]]
 
 # A vector and a tensor with three axes.
-let vector = m![1, 2, 3]  # Matriz[float64], shape (3,)
+let vector = m![1, 2, 3]  # Matrix[float64], shape (3,)
 let tensor = m![[[1, 2], [3, 4]], [[5, 6], [7, 8]]]  # shape (2, 2, 2)
 
 # Explicit floating precision.
-let z: Matriz[float32] = m![[1.0, 2.0], [3.0, 4.0]]
+let z: Matrix[float32] = m![[1.0, 2.0], [3.0, 4.0]]
 ```
 
 These examples are proposal syntax, not runnable programs. Supported v1
@@ -74,23 +74,29 @@ including when nested; they do not become matrices based on context. The
 prefix is distinct from the proposed macro call syntax `name!(...)` in
 [SEP-027](027-macros.md). A variable named `m` is not read by `m![...]`.
 
-An unannotated `m![...]` is a `Matriz[float64]`. When an array
-literal appears in a context expecting `Matriz[T]`, including a binding,
-argument, return, or field, its elements use `T`. A bare `Matriz` expectation
+An unannotated `m![...]` is a `Matrix[float64]`. A bare `Matrix` also means
+`Matrix[float64]`. This is a specific exception to
+[SEP-021](021-generics.md), which otherwise does not allow default type
+arguments. It does not introduce default type arguments for other generic
+types or user-defined generics. Type checking, signatures, and diagnostics
+treat bare `Matrix` as `Matrix[float64]`.
+
+When an array literal appears in a context expecting `Matrix[T]`, including
+a binding, argument, return, or field, its elements use `T`. A bare `Matrix` expectation
 uses `float64`. If the expected type is not a matrix, ordinary type checking
 applies; the literal is not silently converted into an array or list.
 
 ```sigil
 let m = 7                         # ordinary identifier remains valid
 let values = ![[1, 2], [3, 4]]   # existing array literal semantics
-let matrix = m![[1, 2], [3, 4]]   # proposed Matriz[float64]
+let matrix = m![[1, 2], [3, 4]]   # proposed Matrix[float64]
 ```
 
 A construction API also creates an array from nested values available at runtime.
 Its spelling and accepted collection types must be finalized with the module API.
 
 ```text
-m = matrix.from_nested([[1, 2], [3, 4]])  # proposed Matriz[float64]
+m = matrix.from_nested([[1, 2], [3, 4]])  # proposed Matrix[float64]
 ```
 
 Nested literals must be rectangular at every depth. Siblings have the same
@@ -114,32 +120,207 @@ requires an explicit conversion. Defaulting the element type to `float64` does
 not silently round arbitrary `int64` values. Out-of-range literals and
 conversions are diagnosed under the existing numeric rules.
 
-## API sketch
+## API proposal
 
-The following names are candidates for a small `std.matrix` API. They are
-illustrative and must be settled before acceptance.
+This section proposes a broad, consistent vocabulary informed by NumPy and
+the Array API standard. Names and syntax are subject to review. The groups
+identify the intended complete scope, not an assertion that every function is
+already implemented or must land in a single change. Functions with domain,
+shape, index, allocation, or conversion failures need checked forms as
+specified below.
 
-- `matrix.from_nested(values)` creates `Matriz[float64]`, checking
-  rectangularity. `matrix.scalar(value)` explicitly creates a rank-zero array.
-- `matrix.zeros(shape)` and `matrix.ones(shape)` create `float64` arrays of
-  any rank. Typed forms explicitly select `T`.
-- `m.shape()` returns an immutable sequence of dimensions and `m.rank()`
-  returns their count. The concrete shape sequence type is a design decision.
-- `m.get(indices)` and `m.set(indices, value)` use an index for each axis;
-  direct indexing syntax is an open question.
-- `m.copy()` creates independent storage. `m.reshape(shape)` checks element
-  counts and `m.transpose()` reverses axes; an explicit permutation can be
-  considered. Both return copies in v1.
-- `m.sum()`, `m.min()`, `m.max()`, and `m.mean()` reduce the whole array.
-  Explicit axis variants reduce a selected dimension.
-- `a.matmul(b)` performs matrix multiplication over the last two axes and
-  handles vector inputs as described below. Ordinary `a * b` is element-wise.
+`Matrix` and constructors without an explicit type use `float64`. An
+operation on an existing typed array follows its element-type rules; a
+`*_like` constructor preserves the source element type and shape unless the
+caller explicitly specifies a different type. This is not an implicit
+promotion of all existing matrices to `float64`.
 
-Runtime construction, indexing, shape-sensitive operations, and reductions on
-empty inputs must have checked `Result`-returning forms. Whether operators use
-traps, diagnostics, or another existing convention for dynamic failures is an
-open question. An implementation must not silently truncate an operand or
-return a partial result after an error.
+### Creation
+
+- `matrix.from_nested(values)` validates and copies rectangular nested data,
+  returning `Result[Matrix, MatrixError]`. `matrix.from_rows(rows)` is a
+  two-dimensional convenience form with the same checked contract.
+- `matrix.scalar(value)` creates an explicit rank-zero array.
+- `matrix.zeros(shape)`, `matrix.ones(shape)`, and `matrix.full(shape, value)`
+  create arrays of the requested shape.
+- `matrix.zeros_like(m)`, `matrix.ones_like(m)`, and
+  `matrix.full_like(m, value)` use the shape and element type of `m`.
+- `matrix.arange(start, stop, step)` creates a one-dimensional half-open
+  sequence. `step` is nonzero and its sign must agree with the desired order.
+- `matrix.linspace(start, stop, count)` creates `count` evenly spaced values,
+  including both endpoints when `count > 1`. With `count == 1` it contains
+  `start`; with `count == 0` it is empty. Negative counts are errors.
+- `matrix.eye(rows, columns)` creates a two-dimensional identity-shaped array.
+  `matrix.diag(values)` creates a diagonal matrix from a vector.
+- `matrix.meshgrid(vectors)` constructs coordinate grids; its indexing order
+  and output allocation must be explicit.
+
+Typed constructors explicitly select the element type. The precise generic
+call syntax and defaults for `eye` and `arange` are open. No uninitialized
+`empty` constructor is exposed in v1. Floating-point `arange` must document its
+rounding and length behavior; use `linspace` when an exact count matters.
+
+### Inspection and conversion
+
+- `m.shape()`, `m.rank()`, `m.size()`, and `m.dtype()` report the dimensions,
+  axis count, element count, and element type.
+- `m.get(indices)` and `m.set(indices, value)` read or write a scalar using
+  exactly one index per axis. `set` is an explicit mutation.
+- `m.to_nested()` returns an independent nested representation;
+  `matrix.from_nested` performs the reverse conversion.
+- `m.copy()` returns independent storage. `m.convert[T](policy)` explicitly
+  converts element type and returns an error on values the selected policy
+  cannot represent.
+
+The shape/index sequence types, exact generic syntax, conversion policies,
+and whether direct `m[i, j]` syntax is introduced are open decisions. Default
+conversions cannot silently lose precision. Access failures must be visible.
+
+### Shape and arrangement
+
+- `m.reshape(shape)` returns a copy with the same elements and a new shape.
+- `m.transpose()` returns a copy with axes reversed; `m.permute_axes(axes)`
+  returns a copy with an explicitly specified axis permutation.
+- `matrix.concatenate(arrays, axis)` joins along an existing axis, while
+  `matrix.stack(arrays, axis)` creates a new axis.
+- `m.squeeze(axis)` removes an explicitly selected axis of length one;
+  `m.expand_dims(axis)` inserts a new axis of length one.
+- `m.flatten()` returns a rank-one copy in row-major order.
+- `m.flip(axis)` returns a copy with the selected axis reversed.
+- `m.broadcast_to(shape)` returns an independent array with values expanded
+  under the broadcasting rules; it fails for an incompatible target shape.
+- `m.repeat(count, axis)` and `matrix.tile(m, repetitions)` repeat data with
+  explicit parameters and checked output sizes.
+
+Shape products, permutations, axis bounds, and allocations are validated.
+Except for explicit `set`, these operations return independent storage in v1.
+This may use more memory than NumPy views; the ownership is predictable.
+Advanced slicing and mutable views remain separate decisions.
+
+### Element-wise arithmetic and mathematics
+
+- `+`, `-`, `*`, and `/` apply element by element, as do their named checked
+  counterparts. `m.negate()` and `m.abs()` operate element-wise.
+- `matrix.minimum(a, b)`, `matrix.maximum(a, b)`, and
+  `m.clip(lower, upper)` select or bound values element by element.
+- `m.sqrt()`, `m.exp()`, `m.expm1()`, `m.log()`, `m.log1p()`, `m.log2()`,
+  and `m.log10()` provide common numerical functions; `m.pow(exponent)` is an
+  element-wise power.
+- `m.sin()`, `m.cos()`, `m.tan()`, `m.asin()`, `m.acos()`, and `m.atan()`
+  operate in radians. Evaluate `atan2` with two broadcast-compatible inputs.
+- `m.floor()`, `m.ceil()`, `m.trunc()`, and `m.round()` apply documented
+  rounding semantics. Coordinate scalar numeric conversions with #216.
+
+Element-wise binary operations use the broadcasting and element-type rules
+below. Integer overflow follows Sigil's checked semantics. Floating-point
+operations follow documented scalar behavior; domains and NaN handling must
+be specified for each function before acceptance. In particular, this list
+does not silently define a real-valued square root of a negative number.
+
+### Comparisons, masks, and selection
+
+- `matrix.equal`, `not_equal`, `less`, `less_equal`, `greater`, and
+  `greater_equal` compare broadcast-compatible arrays element by element.
+- Comparisons return a `Mask`, a shaped boolean array. It has a shape and rank,
+  boolean `and`, `or`, `not`, and reductions `all()` and `any()` with an
+  optional axis. The syntax for boolean operations is a design decision.
+- `matrix.where(mask, when_true, when_false)` selects between explicitly
+  supplied values using broadcasting. Both value operands follow the element
+  type rules below.
+- `matrix.is_nan(m)`, `is_finite(m)`, and `is_infinite(m)` return masks for
+  supported floating-point arrays.
+- `matrix.array_equal(a, b)` compares shape and values exactly;
+  `matrix.isclose(a, b, rtol, atol)` returns a mask and
+  `matrix.allclose(a, b, rtol, atol)` reduces that comparison to a boolean.
+  Tolerance and broadcasting semantics are explicitly documented.
+
+`Mask` is a separate candidate type, not `Matrix[bool]`; this proposal does not
+silently extend numeric element types. Its storage, ownership, shape, and
+broadcasting follow the corresponding array contracts. Exact equality and
+`allclose` need explicit NaN, infinity, signed-zero and empty-shape policies.
+Mask-based indexing is not part of v1; `where` constructs a new result.
+
+### Reductions and cumulative operations
+
+- `m.sum(axis)`, `prod(axis)`, `min(axis)`, `max(axis)`, and `mean(axis)`
+  reduce all elements when `axis` is omitted or the specified axis otherwise.
+  Axis reductions keep that axis with size `1` and return a `Matrix`.
+- `m.argmin(axis)` and `m.argmax(axis)` return indices of extrema with a
+  documented tie rule and index type.
+- `m.cumsum(axis)` and `m.cumprod(axis)` return arrays of the same shape.
+- `m.var(axis, ddof)` and `m.std(axis, ddof)` provide variance and standard
+  deviation, coordinated with the statistics design in #372.
+
+Shape and axis rules are defined below. Each operation needs explicit empty,
+NaN, accumulation, overflow, and insufficient-sample behavior. `ddof` is an
+explicit degrees-of-freedom adjustment; its default must be documented.
+
+### Searching and ordering
+
+- `m.sort(axis)` returns a sorted copy; `m.argsort(axis)` returns indices for
+  the chosen axis. Stability, NaN ordering, and index type need a decision.
+- `m.unique()` returns distinct values in a documented order.
+- `m.nonzero()` returns coordinates of nonzero elements in a documented shape.
+- `m.searchsorted(values)` finds insertion positions in a sorted rank-one
+  array; ordering, tie behavior and preconditions must be explicit.
+
+No operation mutates its input unless its name and contract explicitly say so.
+Avoid implementing duplicate generic collection algorithms where the existing
+iterator and collection APIs suffice; coordinate with #346.
+
+### Linear algebra
+
+- `a.matmul(b)` is matrix multiplication over the last axes, with batched and
+  vector rules below. `matrix.dot(a, b)` may be supplied only with a precisely
+  documented contract that is not ambiguous with element-wise multiplication.
+- `matrix.outer(a, b)` constructs an outer product of rank-one arrays. A
+  cross product can be evaluated separately with explicit dimension rules.
+- `m.trace()` sums the diagonal of a two-dimensional matrix. Generalized
+  batched trace requires an explicit axis contract.
+- `m.diagonal()` returns a copy of a diagonal; its axis and offset parameters
+  need a decision.
+- `linalg.norm(m, ...)` computes a norm with explicit norm and axis semantics.
+- `linalg.solve(a, b)`, `linalg.lstsq(a, b)`, determinant and decompositions
+  are covered by #373. Their API may use `Matrix`, but numerical algorithms,
+  rank-deficiency handling, backend selection, and delivery are scoped there.
+
+### Numeric pipeline example
+
+The following is illustrative pseudocode. It is not runnable Sigil yet.
+
+```text
+samples = m![[1.0, 2.0], [3.0, 4.0]]
+weights = m![0.5, 1.0]
+scaled = samples * weights       # shape (2, 2), broadcasts along rows
+scores = samples.matmul(weights) # shape (2,)
+average = scores.mean()          # scalar
+mask = matrix.greater(samples, 2.0)
+filtered = matrix.where(mask, samples, 0.0)  # new array, shape (2, 2)
+
+left = m![[[1, 2], [3, 4]], [[2, 0], [0, 2]]]
+right = m![[1], [1]]
+products = left.matmul(right)   # shape (2, 2, 1)
+```
+
+### Shared error and mutation contract
+
+Construction from external or runtime data, including `matrix.from_rows` and
+`matrix.from_nested`, returns `Result` for invalid shape or conversion. The
+constructor must identify a ragged input rather than returning partial data.
+
+An operator such as `a + b` stops the program on incompatible shapes with a
+clear runtime error identifying the operation and the operand shapes. This is
+the same program-stopping convention used for integer overflow. A shape mismatch provable at compile time is a diagnostic. Checked
+function forms for shape-sensitive operations return `Result`, so a caller can
+handle incompatible external data without invoking an operator that stops the
+program. For example, a proposed `matrix.add(a, b)` returns a `Result`, while
+`a + b` stops the program on a shape mismatch. The final checked-function names
+and error type are open. Other checked forms cover indexing, conversion, and
+invalid reductions. No failure may silently
+truncate an operand or return a partial result.
+
+Operations producing a new array or mask own independent storage in v1; only
+explicitly mutating operations such as `set` change an existing value.
 
 ## Semantics
 
@@ -148,9 +329,8 @@ return a partial result after an error.
 Elements use contiguous row-major storage in v1, with the final axis varying
 fastest. A scalar access supplies exactly one index per axis; rank-zero arrays
 use an empty index sequence. Indices start at zero. Negative indices and
-out-of-bounds indices are errors. Size and offset
-arithmetic are checked before allocation or access. A shape whose element
-count or allocation size cannot be represented is an error.
+out-of-bounds indices are errors. Size and offset arithmetic are checked
+before allocation or access. A shape whose element count or allocation size cannot be represented is an error.
 
 The dimensions are runtime values in v1. The compiler may diagnose a
 statically known mismatch, but a successful check does not replace runtime
@@ -159,13 +339,13 @@ proposal.
 
 ### Element types and results
 
-`Matriz` means `Matriz[float64]`, not an inference from the first element.
-An explicit `Matriz[T]` selects `T` for all elements. Constructors without an
+`Matrix` means `Matrix[float64]`, not an inference from the first element.
+An explicit `Matrix[T]` selects `T` for all elements. Constructors without an
 explicit element type also use `float64`. This rule is local to matrices and
 does not change `float` as the existing alias for `float32`.
 
-An element-wise operation on two arrays of the same element type preserves that type,
-except division and mean as described below. For mixed element types, v1
+An element-wise operation on two arrays of the same element type preserves
+that type, except division and mean as described below. For mixed element types, v1
 requires an explicit conversion to a common type. Scalar operands use the
 same rule, except a numeric literal can take the array element type when it is
 representable. Explicit conversions must state the target type and report or
@@ -173,7 +353,7 @@ trap on invalid conversion according to the chosen checked API.
 
 Integer addition, subtraction, multiplication, and integer matrix products
 follow Sigil's checked integer overflow rules. Integer `/` produces
-`Matriz[float64]`; mean returns `float64` for integer inputs. Conversion of an
+`Matrix[float64]`; mean returns `float64` for integer inputs. Conversion of an
 integer that cannot be represented exactly in `float64` is an error in these
 operations. For `float32` and `float64`, arithmetic follows the corresponding
 scalar rules, including NaN, infinity, signed zero, and division by zero.
@@ -211,7 +391,7 @@ the same result-type and ownership rules as higher-rank arrays.
 Broadcasting must not copy expanded operands merely to repeat them. The
 result still requires storage unless the language later offers an explicit
 output operation. Ordinary lists and arrays are not implicitly converted into
-`Matriz`; conversion requires an explicit constructor.
+`Matrix`; conversion requires an explicit constructor.
 
 ### Matrix multiplication
 
@@ -237,26 +417,41 @@ returns shape `(2, 2, 4)`.
 An array has a fixed shape and owns its contiguous element storage. Passing
 or assigning the value follows Sigil's ordinary managed collection rules.
 Aliases observe mutation of the same array. `copy()` creates independent
-storage. Arithmetic, `reshape()`, and `transpose()` create new arrays in v1. This avoids
-implicitly exposing a mutable view.
+storage. Arithmetic, `reshape()`, and `transpose()` create new arrays in v1.
+This avoids implicitly exposing a mutable view.
 
 Indexing and slicing are separate decisions. `get` returns a scalar value;
-no slice or partial-index view is introduced in v1. If views are added later, their
-aliasing, lifetime, mutation, and interaction with frozen records, effects,
-workers, and foreign calls require an explicit contract. Matrices placed in
+no implicit slice or partial-index view is introduced in v1. If views are added
+later, their aliasing, lifetime, mutation, and interaction with frozen records,
+effects, workers, and foreign calls require an explicit contract. Matrices placed in
 records or captured by closures must obey the existing ownership and freezing
 rules. Native tests must verify these interactions before marking support
 implemented.
 
 ### Reductions and axes
 
-An axis names the dimension being reduced. In a two-dimensional array, axis
-`0` reduces rows and returns shape `(columns,)`; axis `1` reduces columns and
-returns shape `(rows,)`. In an N-dimensional array, reducing axis `i` removes
-that axis and preserves the order of the other axes. Reducing the sole axis
-returns a rank-zero `Matriz`. A reduction without an axis returns a scalar
-numeric value. An invalid or negative axis is an error. The representation of
-the axis argument and any `keepdims` option remain open.
+An axis names the dimension being reduced. A reduction with an explicit axis
+returns a `Matrix` and keeps the reduced axis with length `1`. In a
+two-dimensional array of shape `(rows, columns)`, reducing axis `0` returns
+shape `(1, columns)` and reducing axis `1` returns `(rows, 1)`. In an
+N-dimensional array, reducing axis `i` replaces that dimension with `1` and
+leaves every other dimension in place. Reducing the sole axis of a rank-one
+array returns shape `(1,)`. A reduction without an axis returns a scalar
+numeric value. Invalid or negative axes are errors. The existing explicit
+`m.squeeze(axis)` operation can remove a length-one axis when desired.
+
+```text
+m = m![[1.0, 2.0], [3.0, 4.0]]
+column_means = m.mean(axis=0)  # Matrix with shape (1, 2): [[2.0, 3.0]]
+centered = m - column_means    # shape (2, 2), broadcasts along rows
+row_means = m.mean(axis=1)     # Matrix with shape (2, 1)
+```
+
+Axis-based mask reductions follow the same shape rule and return a `Mask`;
+without an axis they return a scalar `bool`. Axis-based `argmin` and `argmax`
+return a `Matrix` of the selected index type with the same kept-axis shape;
+without an axis they return a scalar index. The concrete index type remains
+an open decision.
 
 ## Errors and diagnostics
 
@@ -277,15 +472,19 @@ Each stage has tests and can be reviewed independently.
    lexer/parser/analyzer tests and grammar updates where needed.
 2. Implement checked storage, constructors, rank, arbitrary shape, indexing,
    mutation, and cleanup. Cover rank zero, empty shapes, aliasing, records,
-   closures, and allocation
-   failures with native and AddressSanitizer tests.
+   closures, and allocation failures with native and AddressSanitizer tests.
 3. Implement element-wise operations, scalar operations, broadcasting, and
    checked integer arithmetic. Compare small reference vectors with NumPy.
 4. Add `matmul`, transposition, and reductions with explicit axis and empty
    input rules. Measure realistic workloads and verify optimized builds.
-5. Publish runnable examples and user-guide documentation. Add property tests
-   for shape, arithmetic, copying, and error invariants. Future `distance` and
-   `fuzzy` modules integrate through separate proposals.
+5. Add creation and conversion helpers, then shape/arrangement operations,
+   masks and selection, common mathematical functions, cumulative operations,
+   searching and ordering as independently reviewable groups. Define the
+   unresolved contracts above before implementing each group.
+6. Publish runnable examples and user-guide documentation for each delivered
+   group. Add property tests for shape, arithmetic, copying, masking, and error
+   invariants. Future `distance` and `fuzzy` modules integrate through separate
+   proposals.
 
 Performance work must compare a contiguous matrix against equivalent nested
 collections on fixed workloads. BLAS, SIMD, parallel execution, and GPU
@@ -306,24 +505,25 @@ specified arithmetic, error, and ownership behavior.
 
 ## Open questions
 
-- Should the public type be `Matriz`, `Matrix`, or should one be an alias?
-  This draft uses the requested `Matriz` spelling.
 - What is the final construction syntax for typed `zeros`, `ones`,
-  `from_nested`, and scalar arrays, and should `Matriz` require an import?
+  `from_nested`, and scalar arrays, and should `Matrix` require an import?
 - How should the lexer and parser recognize adjacent `m![` tokens and report
   malformed prefixes while preserving an ordinary identifier named `m`?
-- Which error forms should operators and constructors use when shape is only
-  known at runtime?
+- What are the final names and error types for the checked functional forms
+  of operators and constructors? Operators stop on dynamic shape errors.
 - What shape-sequence and index-sequence types should the API expose, and what
   are the empty-input and NaN policies for every reduction?
 - Should `int64` to `float64` conversion check exactness at runtime or require
   explicit user-selected rounding? This draft rejects silent loss.
-- Should v1 support axis permutations and `keepdims`, or introduce those in
-  a later stage? Broadcasting and N-dimensional shape semantics are in scope.
+- Which API groups should be included in the first implementation stage?
+  Broadcasting and N-dimensional shape semantics are in scope, while the
+  candidate function groups can land in separately reviewed stages.
 
 ## References
 
 - [NumPy array objects](https://numpy.org/doc/stable/reference/arrays.html)
+- [NumPy routines](https://numpy.org/doc/stable/reference/routines.html)
+- [Python Array API specification](https://data-apis.org/array-api/latest/API_specification/)
 - [NumPy broadcasting](https://numpy.org/doc/stable/user/basics.broadcasting.html)
 - [NumPy copies and views](https://numpy.org/doc/stable/user/basics.copies.html)
 - [Python Array API matrix multiplication](https://data-apis.org/array-api/latest/API_specification/generated/array_api.matmul.html)
@@ -331,4 +531,5 @@ specified arithmetic, error, and ownership behavior.
 - [SEP-004 — Operators and Assignment](004-operators.md)
 - [SEP-009 — Collections](009-collections.md)
 - [SEP-016 — Records](016-records.md)
+- [SEP-021 — Generics](021-generics.md)
 - [SEP-052 — SIMD and Vector Types](052-simd-vector-types.md)
