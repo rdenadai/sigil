@@ -15,10 +15,30 @@ OPERATION_NAMES = {TokenIdentifier.IDENTIFIER, *TokenAnnotationTypes}
 
 
 class EffectsParserMixin:
-    def _effect_clause(self) -> tuple[str, ...]:
+    def _starts_pure_function(self) -> bool:
+        """`pure` is a keyword only directly before `fn` or `async fn`, so it stays usable as a name."""
+        token = self._current_token()
+        following = getattr(self._next_token(), "type", None)  # type: ignore[attr-defined]
+        return (
+            token is not None
+            and token.type == TokenIdentifier.IDENTIFIER
+            and token.value == "pure"
+            and following in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}
+        )
+
+    def _accept_pure(self) -> bool:
+        if not self._starts_pure_function():
+            return False
+        self._advance()
+        return True
+
+    def _effect_clause(self) -> tuple[str, ...] | None:
+        """Parse `& {E, ...}`. The empty clause `& {}` gives an empty tuple, and no clause gives None."""
         if not self._accept({TokenOperator.AMPERSAND}):
-            return ()
+            return None
         self._match({TokenDelimiter.LBRACE})
+        if self._accept({TokenDelimiter.RBRACE}):  # type: ignore[attr-defined]
+            return ()
         names = [self._match({TokenIdentifier.IDENTIFIER}).value]
         while self._accept({TokenDelimiter.COMMA}):
             names.append(self._match({TokenIdentifier.IDENTIFIER}).value)

@@ -898,6 +898,7 @@ class ExpressionAnalyzerMixin(
                 tuple(param.default for param in declaration.params),
                 self._canonical_effects(declaration.effects) | inferred_effects,
                 tuple(default_effects),
+                declaration.is_pure,
             ),
         )
         return node

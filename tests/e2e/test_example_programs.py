@@ -178,6 +178,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/28-c-ffi.sl": "5\n42\nSigil has 5 letters; pi is 3.14\n31\ntrue\ntrue\n70\n65\n",
     "04-expert/28b-c-callbacks.sl": "aabcckll\nllkccbaa\n",
     "04-expert/28c-c-structs.sl": "player 2: 9.25\nplayer 1: 7.5\nplayer 3: 3\ntrue\n",
+    "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
 }
 
 
