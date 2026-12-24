@@ -64,6 +64,7 @@ MAX_INPUT_BYTES = 10 * 1024 * 1024
 # C runtime files linked into every program
 RUNTIME_SOURCES = (
     "ownership.c",
+    "contracts.c",
     "enums.c",
     "junctions.c",
     "effects.c",

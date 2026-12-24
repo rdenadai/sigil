@@ -160,6 +160,7 @@ class CallsCodegenMixin:
                 argument_types=call.metadata.get("bound_argument_types"),
                 source_indices=call.metadata.get("bound_argument_source_indices"),
                 default_type_substitutions=call.metadata.get("default_type_substitutions"),
+                call=call,
             )
             result = self._builder.call(function, arguments, name="module_static_call")
             self._release_call_temporaries(temporaries)
@@ -197,6 +198,7 @@ class CallsCodegenMixin:
                         argument_types=member.metadata.get("bound_argument_types"),
                         source_indices=member.metadata.get("bound_argument_source_indices"),
                         default_type_substitutions=member.metadata.get("default_type_substitutions"),
+                        call=member,
                     )
                     result = self._builder.call(constructor, arguments, name="module_constructor")
                     self._release_call_temporaries(temporaries)
@@ -223,6 +225,7 @@ class CallsCodegenMixin:
                     argument_types=member.metadata.get("bound_argument_types"),
                     source_indices=member.metadata.get("bound_argument_source_indices"),
                     default_type_substitutions=member.metadata.get("default_type_substitutions"),
+                    call=member,
                 )
                 function_type = self._callable_function_type(symbol.type)
                 callable_function = self._builder.bitcast(function, function_type.as_pointer())
@@ -244,6 +247,7 @@ class CallsCodegenMixin:
                 argument_types=member.metadata.get("bound_argument_types"),
                 source_indices=member.metadata.get("bound_argument_source_indices"),
                 default_type_substitutions=member.metadata.get("default_type_substitutions"),
+                call=member,
             )
             if native_intrinsic is not None:
                 result = emit_native_intrinsic(self, self._builder, symbol, arguments)
@@ -303,6 +307,7 @@ class CallsCodegenMixin:
                     argument_types=member.metadata.get("bound_argument_types"),
                     source_indices=member.metadata.get("bound_argument_source_indices"),
                     default_type_substitutions=member.metadata.get("default_type_substitutions"),
+                    call=member,
                 )
                 result = self._builder.call(function, arguments, name="static_call")
                 self._release_call_temporaries(temporaries)
@@ -367,6 +372,7 @@ class CallsCodegenMixin:
                 argument_types=member.metadata.get("bound_argument_types"),
                 source_indices=member.metadata.get("bound_argument_source_indices"),
                 default_type_substitutions=member.metadata.get("default_type_substitutions"),
+                call=member,
             )
             types = member.metadata["bound_argument_types"]
             synthetic = []
@@ -457,6 +463,7 @@ class CallsCodegenMixin:
                 argument_types=argument_types,
                 source_indices=member.metadata.get("bound_argument_source_indices"),
                 default_type_substitutions=member.metadata.get("default_type_substitutions"),
+                call=member,
             )
             slot = self._protocol_slots[protocol_name][str(member.value)]
             slot_pointer = self._builder.gep(
@@ -665,6 +672,7 @@ class CallsCodegenMixin:
             argument_types=parameter_types,
             source_indices=member.metadata.get("bound_argument_source_indices"),
             default_type_substitutions=member.metadata.get("default_type_substitutions"),
+            call=member,
         )
         # A bound names the type of the argument `Self`, and an inherited method takes the base class.
         arguments = [
@@ -886,6 +894,7 @@ class CallsCodegenMixin:
         argument_types: tuple[SemanticType, ...] | None = None,
         source_indices: list[int] | None = None,
         default_type_substitutions: dict | None = None,
+        call: ASTNode | None = None,
     ) -> tuple[list[ir.Value], list[tuple[ir.Value, SemanticType]]]:
         """Emit call arguments in their bound parameter order."""
         if argument_types is not None and self._type_substitutions:
@@ -1225,6 +1234,8 @@ class CallsCodegenMixin:
             arguments = [value for value in evaluated if value is not None]
         self._default_values = previous_defaults
         self._default_types = previous_default_types
+        if call is not None and "contract_call" in call.metadata:
+            self._emit_contract_call(call)  # type: ignore[attr-defined]
         return arguments, temporaries
 
     def _release_call_temporaries(self, temporaries: list[tuple[ir.Value, SemanticType]]) -> None:

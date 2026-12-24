@@ -1,15 +1,17 @@
 ---
 sep: 047
-status: accepted
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Design by Contract
 
-> **Status:** accepted. The design is approved; nothing is implemented yet. Builds on [SEP-046](046-pure-functions.md).
+> **Status:** implemented. Builds on [SEP-046](046-pure-functions.md).
+
+**Guide:** [Contracts](../lang/04-expert/14-contracts.md). **Example:** [`30-contracts.sl`](../examples/04-expert/30-contracts.sl).
 
 ## Motivation
 
@@ -71,9 +73,9 @@ they are ordinary identifiers.
 
 `result` is a contextual name inside `ensures` only. It is the returned
 value. Everywhere else `result` stays an ordinary identifier; the examples
-corpus uses it as a local name. A parameter or local named `result` is
-shadowed inside `ensures`; the analyzer reports a warning when that happens.
-`ensures` on a function returning `None` cannot use `result`.
+corpus uses it as a local name. `ensures` on a function returning `None`
+cannot use `result`. A function that has an `ensures` cannot have a parameter
+named `result`: a reader could not tell which of the two a clause means.
 
 Each clause takes one boolean expression. Several clauses of the same kind
 are joined with `and`, in source order. Chained comparisons
@@ -85,14 +87,9 @@ An optional message follows a comma:
 requires amount > 0, 'amount must be positive'
 ```
 
-Grammar additions in `src/parser/sigil.ebnf`:
-
-```ebnf
-contract_clause = ( "requires" | "ensures" ), expression, [ comma, string ], newline;
-block_with_contracts = indent, { contract_clause }, { statement }, dedent;
-record_block = indent, { record_field }, { invariant_clause }, dedent;
-invariant_clause = "invariant", expression, [ comma, string ], newline;
-```
+The grammar is in `src/parser/sigil.ebnf` (`contract_clause` and
+`invariant_clause`). A function needs a statement after its clauses. An
+abstract method has its clauses before `pass` or `...`.
 
 ## Semantics
 
@@ -105,15 +102,24 @@ operator. It cannot print, write module state, perform a user effect, or
 call `input()`.
 
 A clause that traps while it is evaluated (for example, division by zero in
-the predicate) traps as the program would; the message says the trap
-happened inside a contract.
+the predicate) traps as the program would. The message then ends with the
+clause that was being checked:
+
+```text
+inside contract: requires total // people > 0
+  --> main.sl:2:5
+```
+
+Purity is absolute: no marker makes a clause accept an impure function.
 
 ### When clauses run
 
 - `requires` runs after the arguments are bound, including defaults, and
   before the body.
-- `ensures` runs on every normal return, after the return value is computed
-  and before the frame's `finally` blocks run. A `try` that returns an `Err`
+- Clauses of one kind run in source order, and the first false one stops the
+  program. The clauses of a base method run before those of its override.
+- `ensures` runs on every normal return, after the frame's `finally` blocks,
+  because it checks what the caller gets. A `try` that returns an `Err`
   early is a normal return: `result` is that `Err`.
 - A trap, a failed `assert`, or a handler `abort` that discards the frame
   ([SEP-022](022-effects.md)) is not a return; `ensures` does not run.
@@ -125,10 +131,14 @@ happened inside a contract.
   ([SEP-016](016-records.md)), so construction is the only point at which a
   record value can come into existence; no later check is needed.
 
-In `ensures`, a parameter names its value at return. Because a pure
-function's parameters are read-only (SEP-046), this equals the value at
-entry for pure functions. For impure functions that mutate a parameter, the
-difference matters; `old(...)` is an open question.
+In `ensures`, a parameter names the value that the caller gave, also when the
+body assigns another value to the parameter. An object, list, or map that the
+body changed in place shows its new state, since the parameter still names that
+same object. The value at entry of such an object is not available; `old(...)`
+is future work.
+
+A clause does not narrow types: a `requires` that is only true for one member of
+a union leaves the parameter a union in the body.
 
 ### Violations
 
@@ -142,29 +152,66 @@ contract violated: requires low <= high
   blame: caller
 ```
 
-`requires` blames the call site, `ensures` and `invariant` blame the
-function or construction site. The test runner reports a contract violation
+`requires` blames the caller, and `ensures` blames the function (`blame:
+function`, without a `caller` line). An `invariant` shows the literal:
+
+```text
+contract violated: invariant balance >= 0: an account has no debt
+  --> bank.sl:4:5
+  literal: main.sl:9:12
+  blame: record literal
+```
+
+The `caller` line is left out when the call does not name the function: a call
+of a function value, a call through a protocol, a call from C, or a constructor
+that a derived class runs without `super(...)`. The program ends with
+`abort()`, like a failed `assert`.
+
+The test runner reports a contract violation
 in a test exactly like an assertion failure.
 
 ### Classes, methods, and protocols
 
-- Methods of classes may use `requires` and `ensures`.
+- Methods of classes may use `requires` and `ensures`. So may static, abstract,
+  and generic methods.
 - An override keeps the base method's contract. It may add `ensures`
   clauses (a stronger promise) but not `requires` clauses: a caller that
   holds a base reference cannot know about a stronger precondition. This is
   the usual substitution rule, and the analyzer enforces it.
-- `invariant` is allowed on records only in v1. A class invariant is
+- With several bases, the ones that declare the method must have the same
+  `requires`. A class that takes the method of one base unchanged must not lose
+  an `ensures` of another; it then has to override the method.
+- A constructor takes `requires`, which runs before `super(...)`. Each
+  constructor of a chain checks its own. It takes no `ensures`, which would be a
+  class invariant for one moment only.
+- `invariant` is allowed on records only. A class invariant is
   routinely broken in the middle of a method that updates two fields, so it
   needs a rule for when it must hold (method boundaries, public methods only,
-  reentrant calls). That design is deferred.
+  reentrant calls). That design is deferred. The variants of an `enum` and a
+  [`@repr(C)`](038-ffi.md) record take none either: C code can build such a
+  record without a check.
 - Protocol method contracts are deferred; a witness would have to satisfy
   them, which needs the same substitution rule across structural conformance.
+  A call through a protocol still checks the contract of the method that runs.
+
+### Function values, lambdas, `main`, and C
+
+The function checks its own contract, so the check also runs when the function
+is called through a value, through a decorator, or from C (`export extern 'C'`).
+The type of a function value does not mention the contract. A lambda takes no
+clauses, because it has no block. `main` takes none, because it has no caller.
+
+### Linear and affine values
+
+A clause only reads, so it never finishes a [linear](025-linear-types.md) value.
+In the `ensures` of a `@finishes` function the parameter is the finished object,
+which a clause can still read.
 
 ### Async functions and generators
 
 `async fn` and generators ([SEP-041](041-generators-and-yield.md)) may use
 `requires`, checked when the call creates the Task or iterator. `ensures` on
-them is rejected in v1: their result is produced later, in pieces or on
+them is rejected: their result is produced later, in pieces or on
 another branch.
 
 ### Cost
@@ -178,7 +225,16 @@ are on in every build mode, including `--optimize`. Only a proof
 Even without SEP-055, the analyzer reports a clause that it can decide with
 constant folding: `requires` violated at a call with literal arguments is a
 compile error, and a clause that is constant `true` is dropped. This uses the
-existing constant folder only, not a general evaluator.
+existing constant folder only, not a general evaluator: literals, comparisons,
+`and`, `or`, `not`, a minus sign, and `%` and `//` of numbers that are not
+negative. The same holds for the `invariant` of a record literal.
+
+| Code | Reported for |
+|---|---|
+| `E0400` | a clause in a place, or with a meaning, that is not allowed |
+| `E0401` | constant values in a call or a record literal that break a contract |
+| `E0300` | a clause that is not a `bool` |
+| `E0390` to `E0392` | a clause that is not pure, with the codes of SEP-046 |
 
 With SEP-055, each clause becomes a proof obligation:
 
@@ -209,14 +265,23 @@ prerequisite of this SEP.
 Depended on by [SEP-048](048-refinement-types.md), which reuses the check,
 trap, and message machinery.
 
-## Phasing
+## How it is compiled
 
-1. **MVP:** `requires` and `ensures` on functions and methods, `result`,
-   record `invariant`, runtime checks with blame messages, purity check of
-   clauses, override rule.
-2. Constant-folding discharge of literal call sites.
-3. `old(...)` for impure functions, if wanted (open question).
-4. Class invariants and protocol contracts, each in its own SEP.
+The analyzer turns each contract into ordinary functions before it checks
+types, so generics, imports, effects, and purity need no rules of their own. A
+function with an `ensures` keeps its name and becomes a wrapper: it runs the
+`requires` checks, calls a hidden function that has the body, and checks the
+result. That is why early returns, `finally`, and every resumed copy of a
+handler are covered. A function with only `requires` gets the checks as its first
+statements. A record with invariants gets one hidden function that takes the new
+value, checks it, and returns it.
+
+## Future work
+
+1. `old(expr)` in `ensures`, to read the value of a changed object at entry.
+2. Class invariants and protocol contracts, each in its own SEP.
+3. A constructor that performs an effect and has a `requires` cannot be the base
+   of a class that calls it with `super(...)`; the compiler refuses it.
 
 ## Alternatives considered
 
@@ -231,17 +296,22 @@ trap, and message machinery.
   tools or the solver to read.
 - **Class invariants in v1.** Rejected for now; see above.
 
-## Open questions
+## Decisions
 
-- Add `old(expr)` in `ensures` to read a value at entry, for impure
-  functions that mutate parameters?
-- Should a clause be allowed to call an impure function under a "trusted"
-  marker, or is purity absolute?
-- Diagnostic codes for violations caught at compile time.
+- No `old(expr)` now: records are immutable and the parameters of a pure function
+  are read-only, so most contracts do not need it.
+- Purity is absolute; there is no "trusted" marker.
+- `ensures` runs after `finally`. An earlier text of this SEP ran it before. A
+  `finally` can still change an object that the clause reads, and the caller
+  sees that change; also, the cleanup is done when a false `ensures` stops the
+  program.
+- A parameter named `result` together with `ensures` is an error, not a warning.
 
 ## Status
 
-Accepted. No compiler stage implements contract clauses.
+Implemented: `requires` and `ensures` on functions, methods, and constructors,
+`invariant` on records, runtime checks with blame, and the compile-time errors
+for constant values.
 
 ## See also
 

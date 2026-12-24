@@ -65,6 +65,7 @@ from src.analyzer.types import (
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.core_protocols import CoreProtocolMixin
+from src.analyzer.contracts import ContractLoweringMixin
 from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
@@ -97,6 +98,7 @@ CALLS = {
 
 class SemanticAnalyzer(
     PurityRequestMixin,
+    ContractLoweringMixin,
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
@@ -589,10 +591,12 @@ class SemanticAnalyzer(
         self._predeclare_records()
         self._predeclare_enums()
         self._predeclare_classes()
+        self._lower_contracts()
         self._lower_row_tails()
         self._predeclare_effects()
         self._predeclare_compile_time_values()
         self._predeclare_effect_functions()
+        self._bind_record_checks()
         self._predeclare_numeric_literals()
         if self.diagnostics:
             return self._finish()

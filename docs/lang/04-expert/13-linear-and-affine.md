@@ -140,6 +140,6 @@ itself.
 The check follows the variable inside one function. It does not see other names that
 the value already had, or what an ordinary function does with it.
 
-[Previous: Pure functions](12-pure-functions.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Pure functions](12-pure-functions.md) | [Expert](README.md) | Next: [Contracts](14-contracts.md)
 
 Designed in: [SEP-025: Linear and Affine Values](../../proposals/025-linear-types.md).

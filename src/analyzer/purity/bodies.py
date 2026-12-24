@@ -138,6 +138,7 @@ PARTS = frozenset(
         ASTType.PROTOCOL_ASSOCIATED_TYPE,
         ASTType.PROTOCOL_FIELD,
         ASTType.EFFECT_OPERATION,
+        ASTType.CONTRACT_CLAUSE,
         ASTType.GENERIC_TYPE,
         ASTType.JUNCTION_TYPE,
         ASTType.BOUND_LIST,
