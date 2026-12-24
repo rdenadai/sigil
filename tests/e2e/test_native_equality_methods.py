@@ -372,6 +372,90 @@ fn main() -> None:
     assert result.stdout == "true true true false\ntrue true false\ntrue\n4\n", result.stderr
 
 
+def test_a_generic_module_finds_the_methods_of_a_subclass(tmp_path: Path) -> None:
+    """A type argument can be a base class whose subclass, which another module declares, has the methods."""
+    (tmp_path / "items.sl").write_text("""module items
+export class Item:
+    pub id: int32
+    pub fn new(id: int32):
+        self.id = id
+export class Pair[T](Item):
+    pub value: T
+    pub fn new(id: int32, value: T):
+        super(id)
+        self.value = value
+    pub fn equals(self, other: Self) -> bool:
+        return self.value == other.value
+    pub fn hash(self) -> int64:
+        return hash(self.value)
+    pub fn to_string(self) -> string:
+        return `pair {self.value}`
+""")
+    (tmp_path / "inner.sl").write_text("""module inner
+export fn has[T](values: list[T], value: T) -> bool:
+    return value in values
+""")
+    (tmp_path / "tools.sl").write_text("""module tools
+import inner
+export fn same[T](a: T, b: T) -> bool:
+    return a == b
+export fn count[T](a: T, b: T) -> int64:
+    return {(a, 1), (b, 1)}.len()
+export fn text[T](a: T) -> string:
+    return string([a])
+export fn has[T](values: list[T], value: T) -> bool:
+    return inner.has(values, value)
+export class Box[T]:
+    pub value: T
+    pub fn new(value: T):
+        self.value = value
+    pub fn same(self, other: Box[T]) -> bool:
+        return self.value == other.value
+    pub fn text(self) -> string:
+        return string([self.value])
+    pub fn one_of(self, values: set[T]) -> bool:
+        return values.contains(self.value)
+""")
+    classes = """from std.collections import PersistentMap, PersistentSet, PersistentVector
+from items import Item, Pair
+from tools import Box
+import tools
+class Key(Item):
+    pub fn equals(self, other: Self) -> bool:
+        return self.id == other.id
+    pub fn hash(self) -> int64:
+        return int64(self.id)
+    pub fn to_string(self) -> string:
+        return `key {self.id}`
+"""
+    before = """    let a: Item = Key(1)
+    let b: Item = Key(1)
+    let c: Item = Pair(1, 'x')
+    let d: Item = Pair(2, 'x')
+    let table = PersistentMap[Item, int32]({a: 7}).set(c, 8)
+"""
+    body = [
+        ("tools.same(a, b)", "true"),
+        ("tools.same(c, d)", "true"),
+        ("tools.same(a, c)", "false"),
+        ("tools.same(Item(1), Item(1))", "false"),
+        ("tools.count(a, b)", "1"),
+        ("tools.count(c, d)", "1"),
+        ("tools.text(a)", "[key 1]"),
+        ("tools.text(c)", "[pair x]"),
+        ("tools.has([a], b)", "true"),
+        ("Box[Item](a).same(Box[Item](b))", "true"),
+        ("Box[Item](a).text()", "[key 1]"),
+        ("Box[Item](a).one_of({b})", "true"),
+        ("table.contains(b)", "true"),
+        ("table.get(d, 0)", "8"),
+        ("table == PersistentMap[Item, int32]({d: 8, b: 7})", "true"),
+        ("PersistentSet[Item]({a}).add(b).len()", "1"),
+        ("PersistentVector[Item]([a]) == PersistentVector[Item]([b])", "true"),
+    ]
+    check(tmp_path, classes, body, before)
+
+
 @pytest.mark.parametrize(
     ("body", "expected"),
     [

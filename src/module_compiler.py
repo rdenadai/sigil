@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Set
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
@@ -103,8 +104,9 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
     }
     displaced = displaced_fields(class_symbols.values())
     methods = core_methods(class_symbols.values())
-    for analysis in analyses.values():
-        local_class_names = {
+    local_classes = {}
+    for module_name, analysis in analyses.items():
+        local_class_names = local_classes[module_name] = {
             getattr(analysis["symbols"].get(node.value), "codegen_name", None) or str(node.value)
             for node in analysis["body"]
             if node.type == ASTType.CLASS_DECLARATION
@@ -114,24 +116,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for semantic_type in analysis["node_types"].values()
             for class_name in _class_type_names(semantic_type)
         }
-        while True:
-            descendants = {
-                name
-                for name, symbol in class_symbols.items()
-                if any(
-                    (base.codegen_name or base.name) in referenced_class_names for base in symbol.base_symbols.values()
-                )
-            }
-            # Copying or comparing an object reads its fields, so their classes are needed even when they are private.
-            field_classes = {
-                name
-                for referenced in referenced_class_names & class_symbols.keys()
-                for field in class_symbols[referenced].attributes.values()
-                for name in _class_type_names(field.type)
-            }
-            if descendants | field_classes <= referenced_class_names:
-                break
-            referenced_class_names |= descendants | field_classes
+        referenced_class_names = _with_related_classes(referenced_class_names, class_symbols)
         analysis["displaced_fields"] = displaced
         analysis["core_methods"] = methods
         analysis["module_record_symbols"] = record_symbols
@@ -142,7 +127,15 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for name, symbol in class_symbols.items()
             if name in referenced_class_names and name not in local_class_names
         }
+    shown = {name: set(analysis["module_class_symbols"]) for name, analysis in analyses.items()}
     propagate_module_specializations(graph, analyses)
+    for name, analysis in analyses.items():
+        visible = analysis["module_class_symbols"]
+        if added := visible.keys() - shown[name]:
+            # A type argument brings the subclasses that its objects can have, whose methods the operations call.
+            for related in _with_related_classes(added, class_symbols) - local_classes[name]:
+                if related in class_symbols:
+                    visible.setdefault(related, class_symbols[related])
     class_specializations = {
         symbol.codegen_name: analysis.get("module_class_specializations", {}).get(symbol.name, set())
         for analysis in analyses.values()
@@ -156,6 +149,27 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         for codegen_name, specializations in class_specializations.items():
             known.setdefault(codegen_name, set()).update(specializations)
     return analyses
+
+
+def _with_related_classes(names: Set[str], class_symbols: dict[str, ClassSymbol]) -> set[str]:
+    """Add the subclasses of some classes, and the classes of the fields that a copy or a comparison reads."""
+    found = set(names)
+    while True:
+        descendants = {
+            name
+            for name, symbol in class_symbols.items()
+            if any((base.codegen_name or base.name) in found for base in symbol.base_symbols.values())
+        }
+        # Copying or comparing an object reads its fields, so their classes are needed even when they are private.
+        field_classes = {
+            name
+            for referenced in found & class_symbols.keys()
+            for field in class_symbols[referenced].attributes.values()
+            for name in _class_type_names(field.type)
+        }
+        if descendants | field_classes <= found:
+            return found
+        found |= descendants | field_classes
 
 
 def _class_type_names(semantic_type: SemanticType) -> set[str]:
