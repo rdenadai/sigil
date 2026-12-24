@@ -165,6 +165,7 @@ fn main() -> None:
     print(doors.same(any(`a{n}`, `b{n}`)))
     print(doors.Door(any(`a{n}`, `b{n}`)).t)
     print(doors.next(any(1, 2)))
+    print(doors.Door.new(any(`a{n}`, `b{n}`)).t)
     print(math.sqrt(any(1.0, 4.0)))
 """
     expected = """any('n1', 'sa1')
@@ -174,6 +175,36 @@ any('n1', 'n2')
 any('a1', 'b1')
 any('a1', 'b1')
 any(2, 3)
+any('a1', 'b1')
 any(1, 2)
 """
     run_with_asan(tmp_path, source, expected)
+
+
+def test_new_on_a_class_is_a_call_of_the_class(tmp_path: Path) -> None:
+    source = """class Named:
+    pub t: string
+    pub size: int32
+    fn new(self, t: string, size: int32 = 2) -> None:
+        self.t = t
+        self.size = size
+    pub static fn twin(t: string) -> Self:
+        return Self.new(t, 9)
+class Sub(Named):
+    pub static fn one() -> int32:
+        return 1
+fn boxed[T](x: T) -> T:
+    return Box[T].new(x).v
+fn main() -> None:
+    let n = 1
+    print(Named.new(`a{n}`).t)
+    print(Named.new(any(`a{n}`, 'b')).t)
+    print(Named.new(size=any(1, 2), t='c').size)
+    print(Named.new(any(all(`a{n}`, 'b'), all('c'))).t)
+    print(Sub.new(any(`s{n}`, 'b')).t)
+    print(Named.twin(`t{n}`).size)
+    print(Box[string].new(any(`x{n}`, 'y')).v)
+    print(boxed(`z{n}`))
+"""
+    expected = "a1\nany('a1', 'b')\nany(1, 2)\nany(all('a1', 'b'), all('c'))\nany('s1', 'b')\n9\nany('x1', 'y')\nz1\n"
+    run_with_asan(tmp_path, HEAD + source, expected)
