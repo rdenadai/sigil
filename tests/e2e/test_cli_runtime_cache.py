@@ -82,16 +82,16 @@ def test_runtime_cache_reuses_objects_and_invalidates_inputs(
     check("8\n", 2)
     check("8\n", 2)
     (runtime / "a.c").write_text("int helper(void) { return 1; }\n")
-    check("9\n", 4)
+    check("9\n", 3)  # only the source that changed
     (runtime / "helper.h").write_text("#define VALUE 3\n")
-    check("11\n", 6)
+    check("11\n", 4)
     (tmp_path / "include/external.h").write_text("#define EXTERNAL 4\n")
-    check("15\n", 8)
+    check("15\n", 5)
     with wrapper.open("a") as handle:
         handle.write("# compiler wrapper changed at the same path\n")
-    check("15\n", 10)
+    check("15\n", 7)
     monkeypatch.setenv("SIGIL_TEST_RUNTIME_FLAG", "2")
-    check("17\n", 12)
+    check("17\n", 9)
 
 
 def test_unchanged_runtime_is_not_preprocessed_again(tmp_path: Path, runtime_fixture) -> None:
@@ -121,7 +121,7 @@ def test_unchanged_runtime_is_not_preprocessed_again(tmp_path: Path, runtime_fix
     manifest.write_text("{")
     assert build("13\n") == 1
     assert build("13\n") == 0
-    assert log.read_text().splitlines() == ["compile"] * 4
+    assert log.read_text().splitlines() == ["compile"] * 3
 
 
 def test_runtime_cache_retries_failure_and_shares_concurrent_build(tmp_path: Path, runtime_fixture) -> None:
@@ -157,3 +157,5 @@ def test_programs_with_different_runtime_sources_share_a_build_folder(tmp_path: 
         command = [sys.executable, "-m", "src.main", str(tmp_path / f"{name}.sl"), "--run"]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
         assert (result.returncode, result.stdout) == (0, output), result.stderr
+    objects = [path.name.partition("-")[2] for path in (tmp_path / "build/.sigil-runtime").glob("*.o")]
+    assert len(objects) == len(set(objects)), "a source of both programs was compiled twice"
