@@ -150,6 +150,7 @@ class CodegenBase:
         self._record_types: dict[str, ir.IdentifiedStructType] = {}
         self._record_fields: dict[str, dict[str, int]] = {}
         self._record_field_types: dict[str, dict[str, object]] = {}
+        self._record_arguments: dict[str, tuple[SemanticType, ...]] = {}
         self._record_defaults: dict[str, dict[str, ASTNode]] = {}
         self._record_box_types: dict[str, ir.IdentifiedStructType] = {}
         self._record_box_vtables: dict[str, ir.GlobalVariable] = {}
