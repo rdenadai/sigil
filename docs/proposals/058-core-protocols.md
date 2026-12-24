@@ -242,8 +242,44 @@ fn sum[T: Addable & Default](values: list[T]) -> T:
     return total
 ```
 
-The numbers have all three, `bool`, `char`, and `string` have `Default` and
-`Parsable`, and collections and `Option` have `Default` (empty, `None`).
+The type that a call gives back is not in its arguments here, so the type argument is
+written, `sum[int32]([])`, unless the place of the call already gives it by the rules of
+[SEP-021](021-generics.md).
+
+The methods also work on a type that the program names: `int32.default()`,
+`list[int32].default()`, `Port.parse(text)`.
+
+**`default`** gives:
+
+| Type | Value |
+|---|---|
+| numbers, `byte`, `complex` | `0` |
+| `bool`, `char`, `string` | `false`, the character U+0000, `''` |
+| `list`, `set`, `map`, `Option` | empty, `None` |
+| tuples, fixed arrays | the default of each element, when all have one |
+| a refinement | the default of its base, when the condition holds for it |
+| a record or class with `@derive(Default)` | see [Deriving](#deriving) |
+| a class with `static fn default() -> Self` | what the method gives |
+
+A refinement such as `int32 where value > 0` has no default: the compiler knows that `0`
+does not meet the condition. A condition that only a run can decide gives none either.
+`Result`, enums, unions, `Matrix` (which needs a shape), ranges, functions, iterators, and
+handles have none.
+
+**`parse`** accepts exactly what the conversion from a text accepts, such as `int32(text)`,
+and gives `Err` where the conversion stops the program, with the same message:
+`Err(cannot parse 'x1' as int32)`. There is one difference: `bool.parse` takes only `true`
+and `false`. The integers, `byte`, the floats, `bool`, `char`, and `string` have it, and a
+refinement of one of these, which also checks its condition: `Err(Port requires value > 0)`.
+
+**`lowest` and `highest`** give the ends of the range of an integer type or a `byte`,
+U+0000 and U+10FFFF for `char`, and the two infinities for a float, so that every number
+is between them. `string` and `complex` have no ends, and a refinement has none.
+
+A refinement as a type argument satisfies `Default` when it has one. It satisfies neither
+`Parsable` nor `Bounded` (E0304): the code of a generic function for `Port` is the code for
+`int32`, and would not check the condition. `Port.parse(text)` is written where the type is
+known.
 
 The names are ordinary protocols. A program can use them as bounds and as types,
 and extend them. A program that declares a protocol or class of the same name
@@ -450,8 +486,17 @@ a class that has them: an override keeps the signature, which gives the base cla
 operation does not run `new`, and checks what a new value must hold: the condition of
 each refined field, and the invariants of a record. A result that breaks one traps.
 
-**Records and enums** have everything except an order and arithmetic. Both accept
-`Comparable`, and a record also `Addable`, `Subtractable`, and `Negatable`. A record
+**Default.** The derived `static fn default() -> Self` gives each field the default that
+its declaration has, and otherwise the default of its type. A field whose type has none is
+an error at the field. It does not call `new`, whose parameters need not be the fields. The
+rules for abstract classes and subclasses are those of arithmetic, and the invariants of a
+record are checked in the same way. A class whose fields without a declared default lead
+back to the class has no end, and is an error.
+
+**Records and enums** have everything except an order, arithmetic, and a default. Both
+accept `Comparable`, and a record also `Addable`, `Subtractable`, `Negatable`, and
+`Default`. An enum has no variant that is the natural default, so it cannot derive
+`Default`. A record
 compares its fields in order. An enum compares the variants in the order of their
 declaration, and then the fields of the variant.
 
@@ -862,6 +907,34 @@ compare values.
   signature, or a covariant result, which overrides do not have.
 - **`a += b` on an `Option` of an object is an error**, as `a + b` is. Adding to the value
   when there is one was the alternative, and it hides the missing case.
+- **A derived `default` uses the declared default of a field first.** The default of the type
+  for every field, as in Rust, was the alternative: `A()` and `A.default()` would then
+  differ for the fields that the author gave a value.
+- **It does not call `new`.** Calling it for a class whose parameters all have defaults
+  was the alternative. A `new` can perform effects, and then the derived method could too.
+- **A refinement has a default only when the condition is known to hold.** Taking the
+  value nearest to zero was the alternative, and `1` as the default of `value > 0` is a
+  guess. A check in the run was another: `default` would stop the program.
+- **`Result` and enums have no default.** The first variant, as in C, was the alternative.
+  The author can write a function, and a class can hold the enum with a declared default.
+- **`Matrix` has no default.** One of 0 rows was the alternative, and it adds to nothing.
+- **`parse` gives `Result[Self, string]`.** An `Option`, as `Int("1")` in Swift, loses the
+  message. An own error type would be one more name for a text.
+- **`parse` shares the code of the conversion.** A stricter grammar was the alternative, and
+  a text that `int32(text)` accepts would then be an error in `int32.parse(text)`.
+- **`bool.parse` takes only `true` and `false`.** `bool(text)` also takes `1`, `0`, an empty
+  text, and capital letters. A reader of files wants to know that a word is no `bool`.
+- **`complex` has no `parse`**, because it has no conversion from a text.
+- **Floats have infinity as bounds.** The largest finite number, as in Rust and Java, was
+  the alternative: the search for a minimum that starts with it is wrong for infinity.
+- **A `string` has no bounds.** The empty text is the lowest, and there is no highest.
+- **The methods work on every type that a program can name**, and not only on a type
+  parameter. `int32.lowest()` replaces the constants of other languages.
+- **A refinement conforms to `Default`, but not to `Parsable` and `Bounded`.** Making other
+  code for `Port` than for `int32` was the alternative, and it would double every generic
+  function that a refinement uses. The default is the same value for both.
+- **A subclass of a class with `default` neither derives nor declares it again**, by the rule
+  for every static method: an override keeps the signature, which gives the base class.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.
