@@ -231,7 +231,7 @@ class ExpressionAnalyzerMixin(
     def _visit_Identifier(self, node: ASTNode) -> ASTNode:
         symbol = self.current_scope.lookup(node.value)
         if symbol is None:
-            self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
+            self._raise_undefined(node)
         node.metadata["resolved_symbol"] = symbol
         if isinstance(symbol, FunctionSymbol):
             self._reject_call_only_value(symbol, node)  # type: ignore[attr-defined]
@@ -727,7 +727,7 @@ class ExpressionAnalyzerMixin(
             return node
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
-            self._raise_error(f"Undefined variable '{left.value}'", left, code="E0361")
+            self._raise_undefined(left)
         if not isinstance(symbol, VariableSymbol):
             self._raise_error(f"Cannot assign to non-variable '{left.value}'", left, code="E0365")
         left.metadata["resolved_symbol"] = symbol

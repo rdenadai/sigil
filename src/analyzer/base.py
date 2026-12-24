@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
 from src.analyzer.contracts.names import shown
@@ -70,6 +72,10 @@ from src.parser.schema import ASTNode, ASTType
 
 INSTANCE_MARK = "\x1f"  # Before the number of a call, in the name of a type parameter that the call infers.
 _CALL_INSTANCE = re.compile(rf"{INSTANCE_MARK}\d+")
+STATIC_HELP = "A static method has no object: remove `static`, or take the object as a parameter"
+BEFORE_OBJECT_HELP = (
+    "The object does not exist yet: use a static method or the other parameters, or `self` in the body of `new`"
+)
 COLLECTION_LITERALS = {
     ASTType.LIST_LITERAL,
     ASTType.SET_LITERAL,
@@ -156,6 +162,8 @@ class AnalyzerBase(
         self._constructor_assigned_fields: set[str] | None = None
         self._constructor_explicit_fields: set[str] | None = None
         self._receiver_aliases: dict[int, VariableSymbol] = {}
+        # What to do instead of `self`, in code of a class that has no object.
+        self._no_object_help: str | None = None
         # The source name of each local that a try, catch or finally block renamed.
         self._call_instances = 0
         self._renamed_locals: dict[str, str] = {}
@@ -261,6 +269,27 @@ class AnalyzerBase(
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()
         self._reported_callable_default_checks: set[int] = set()
+
+    @contextmanager
+    def _without_object(self, help: str) -> Iterator[None]:
+        """Analyze code of a class that runs without an object, so `self` has no meaning in it."""
+        hidden = []
+        scope: SymbolTable | None = self.current_scope
+        while scope is not None:
+            if "self" in scope.symbols:
+                hidden.append((scope.symbols, scope.symbols.pop("self")))
+            scope = scope.enclosing_scope
+        previous, self._no_object_help = self._no_object_help, help
+        try:
+            yield
+        finally:
+            self._no_object_help = previous
+            for symbols, symbol in hidden:
+                symbols["self"] = symbol
+
+    def _raise_undefined(self, node: ASTNode) -> NoReturn:
+        help = self._no_object_help if node.value in {"self", "super"} else None
+        self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361", help=help)
 
     def _raise_error(
         self,

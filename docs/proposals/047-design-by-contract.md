@@ -188,8 +188,8 @@ in a test exactly like an assertion failure.
 - With several bases, the ones that declare the method must have the same
   `requires`. A class that takes the method of one base unchanged must not lose
   an `ensures` of another; it then has to override the method.
-- A constructor takes `requires`, which runs before `super(...)`. Each
-  constructor of a chain checks its own. It takes no `ensures`, which would be a
+- A constructor takes `requires`, which runs before `super(...)` and cannot use
+  `self`. Each constructor of a chain checks its own. It takes no `ensures`, which would be a
   class invariant for one moment only.
 - `invariant` is allowed on records only. A class invariant is
   routinely broken in the middle of a method that updates two fields, so it

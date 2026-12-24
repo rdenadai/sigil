@@ -54,6 +54,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
     def _visit_ClassMemberAccess(self, node: ASTNode) -> ASTNode:
         """Analyze member access, calls, and super dispatch."""
         if node.value == "super" and self._class_stack:
+            if self.current_scope.lookup("self") is None:
+                self._raise_undefined(node)  # type: ignore[attr-defined]
             current = self._class_stack[-1]
             member = node.children[0] if node.children else None
             if not current.bases or member is None:
@@ -101,8 +103,6 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return self._visit_static_requirement(node)
         if receiver is None and "receiver_type" not in node.metadata and (kind := self._named_type(node)) is not None:  # type: ignore[attr-defined]
             return self._visit_static_value(node, node.children[0], kind)  # type: ignore[attr-defined]
-        if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
-            receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
             if node.value == "ptr" and "type_arguments" in node.metadata:
                 self._raise_error(
@@ -111,7 +111,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0362",
                     help="Write `ptr[T]()` for a null pointer and `pointer.is_null()` to test one",
                 )
-            self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
+            self._raise_undefined(node)  # type: ignore[attr-defined]
         if isinstance(receiver, VariableSymbol):
             key = "resolved_receiver_symbol" if receiver.codegen_name else "resolved_local_receiver"
             node.metadata[key] = receiver
