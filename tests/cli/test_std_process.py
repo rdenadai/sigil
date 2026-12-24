@@ -16,7 +16,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.process as process\nfrom std.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult\n\n"
+IMPORTS = "import std.process as process\nfrom std.process import Child, ExitStatus, Pipe, ProcessError, ProcessReason, ProcessResult\n\n"
 SYNC = "fn main() -> None:\n    print(1)\n"
 
 
@@ -112,11 +112,11 @@ def test_the_stdio_literals_and_defaults_pass(tmp_path: Path) -> None:
     )
 
 
-MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ code: 'c', message: 'm' }})\n"
+MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ reason: {reason}, message: 'm' }})\n"
 
 
 def test_async_main_reports_the_error_record_of_std_process(tmp_path: Path) -> None:
-    graph, analyses = analyze(tmp_path, IMPORTS + MAIN.format(error="ProcessError"))
+    graph, analyses = analyze(tmp_path, IMPORTS + MAIN.format(error="ProcessError", reason="ProcessReason.Closed"))
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     assert "call void @sigil_std_error_report(" in str(llvm_module.get_function("main"))
@@ -124,8 +124,8 @@ def test_async_main_reports_the_error_record_of_std_process(tmp_path: Path) -> N
 
 
 def test_a_local_record_named_process_error_is_not_the_std_one(tmp_path: Path) -> None:
-    local = "record ProcessError:\n    code: string\n    message: string\n\n"
-    assert "async main must return" in errors(tmp_path, local + MAIN.format(error="ProcessError"))
+    local = "record ProcessError:\n    reason: string\n    message: string\n\n"
+    assert "async main must return" in errors(tmp_path, local + MAIN.format(error="ProcessError", reason="'r'"))
 
 
 def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:

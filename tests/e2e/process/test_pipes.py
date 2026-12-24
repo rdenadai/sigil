@@ -50,9 +50,7 @@ def test_pipes_carry_bytes_both_ways_and_check_their_direction(tmp_path: Path) -
         "print(shown(try await process.wait(child)))",
         prelude=READ_ALL,
     )
-    run_with_asan(
-        tmp_path, source, "true false\ninvalid_argument\nclosed\ninvalid_argument\nhello, child\nok\nexit 0\n"
-    )
+    run_with_asan(tmp_path, source, "true false\nInvalidArgument\nClosed\nInvalidArgument\nhello, child\nok\nexit 0\n")
 
 
 def test_run_captures_large_output_on_both_streams_and_feeds_input(tmp_path: Path) -> None:

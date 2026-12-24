@@ -34,9 +34,9 @@ structured data to a child, use its [pipes](10-processes.md) instead.
 | `shared.allocate(size)` | a buffer without a name, for the [workers](16-workers.md) of this program |
 | `shared.size(buffer)` | its size in bytes, an `int64` |
 
-The first four return a `Result` with a `SharedError`, whose `code` is
-`invalid_argument`, `not_found`, `already_exists`, `permission_denied`, or
-`shared_failure`.
+The first four return a `Result` with a `SharedError`, whose `reason` is
+`InvalidArgument`, `NotFound`, `AlreadyExists`, `PermissionDenied`, or
+`Other { errno }`, with the number that the system gives.
 
 A name has 1 to 30 characters from `A-Z`, `a-z`, `0-9`, `_`, `.`, and `-`. Names
 are common to every program on the machine, so put something of your own in

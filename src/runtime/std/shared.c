@@ -56,26 +56,19 @@ typedef struct {
 
 /* Errors */
 
-static std_error shared_error(int error, const char *operation, const sigil_string *name) {
-    const char *code;
+static cause shared_cause(int error) {
     switch (error) {
-        case EINVAL:
-            code = "invalid_argument";
-            break;
-        case ENOENT:
-            code = "not_found";
-            break;
-        case EEXIST:
-            code = "already_exists";
-            break;
+        case EINVAL: return because(SHARED_INVALID_ARGUMENT);
+        case ENOENT: return because(SHARED_NOT_FOUND);
+        case EEXIST: return because(SHARED_ALREADY_EXISTS);
         case EACCES:
-        case EPERM:
-            code = "permission_denied";
-            break;
-        default:
-            code = "shared_failure";
+        case EPERM: return because(SHARED_PERMISSION_DENIED);
+        default: return because_other(SHARED_OTHER, error);
     }
-    return sigil_file_path_error(code, operation, name, strerror(error));
+}
+
+static std_error shared_error(int error, const char *operation, const sigil_string *name) {
+    return sigil_file_path_error(shared_cause(error), operation, name, strerror(error));
 }
 
 /* A process can only map an object that is there, so memory that goes away later raises SIGBUS at the
@@ -190,7 +183,7 @@ static uint8_t object_name(const sigil_string *name, char object[LONGEST_NAME + 
         valid = strspn(object + 1, allowed) == length && strcmp(object, "/.") != 0 && strcmp(object, "/..") != 0;
     }
     if (!valid) {
-        *error = sigil_file_path_error("invalid_argument", operation, name,
+        *error = sigil_file_path_error(because(SHARED_INVALID_ARGUMENT), operation, name,
                                        "a name has 1 to 30 characters from A-Z, a-z, 0-9, '_', '.' and '-'");
     }
     return valid;
@@ -216,7 +209,7 @@ static void *map(int descriptor, int64_t size, int flags) {
 
 static uint8_t size_is_valid(int64_t size, const char *operation, const sigil_string *name, std_error *error) {
     if (size >= 1) return 1;
-    *error = sigil_file_path_error("invalid_argument", operation, name, "the size must be at least 1");
+    *error = sigil_file_path_error(because(SHARED_INVALID_ARGUMENT), operation, name, "the size must be at least 1");
     return 0;
 }
 
@@ -261,10 +254,11 @@ void sigil_shared_open(const sigil_string *name, buffer_result *result) {
     }
     /* Names are common to all users, so another one may have taken this name to feed us its own bytes. */
     if (details.st_uid != geteuid()) {
-        result->error = sigil_file_path_error("permission_denied", "open", name, "it belongs to another user");
+        result->error = sigil_file_path_error(because(SHARED_PERMISSION_DENIED), "open", name,
+                                              "it belongs to another user");
     } else if (details.st_size < 1) {
         /* The creator has made the name but not yet the memory. */
-        result->error = sigil_file_path_error("not_found", "open", name, "the buffer has no memory yet");
+        result->error = sigil_file_path_error(because(SHARED_NOT_FOUND), "open", name, "the buffer has no memory yet");
     } else {
         void *bytes = map(descriptor, (int64_t)details.st_size, 0);
         if (bytes == MAP_FAILED) {

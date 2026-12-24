@@ -103,7 +103,7 @@ open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
   type: `n == 1 ? 1 : 'a'` is a `Union[int32, string]`. Their order does not
   matter; [SEP-009](009-collections.md) has the rule, which literals share.
 - Unions support `==`, hashing, map keys, set elements, record fields, copies,
-  and conversion to a wider union.
+  and conversion to a type that takes each member ([Conversion](#conversion)).
 - `match` has literal, range, list, tuple, record (with rest), class, `Ok` and
   `Err`, OR, binding, and identifier patterns. Literal and record patterns
   require the subject's exact type, so none of them accepts a union subject.
@@ -356,9 +356,9 @@ member of the subject member set. Coverage is per member, not per value:
   all names or `_`, an irrefutable tuple or rest-only list pattern of that
   member, a bare name, and `_`. An OR pattern covers what its alternatives
   cover.
-- Literal, range, and guarded arms never cover a member, with one exception:
-  on an `Option` subject, `None` covers absence, its only value. `true` and
-  `false` arms do not cover `bool`; write `b: bool` or `_`.
+- Literal, range, and guarded arms never cover a member, with two exceptions:
+  on an `Option` subject, `None` covers absence, its only value, and `true` and
+  `false` together cover a `bool`.
 - A missing member is error `E0320`, which lists every missing member. A
   final `_` arm covers all remaining members.
 - An arm that cannot match because earlier arms cover every member it could
@@ -367,8 +367,54 @@ member of the subject member set. Coverage is per member, not per value:
   error.
 - A `match` statement and a `match` expression follow the same rule.
 
-For every other subject type, the existing rule stays: the final arm must be
-a catch-all.
+For a `bool`, a `Result`, a tuple, a record, or a class, the arms can cover every
+value [together](#coverage-of-parts). For every other subject type, the existing rule
+stays: the final arm must be a catch-all.
+
+### Coverage of parts
+
+Arms that look inside a value cover it together when their inner patterns do. The
+rule holds for the payload of `Ok` and `Err`, for the value of an `Option`, and for
+the fields of a variant, a record, or a class and the items of a tuple, at any depth:
+
+```sigil
+match read(path):                                # Result[string, Why]
+    Ok(text) => text
+    Err(Missing { name }) => `no {name}`         # These two cover `Err`.
+    Err(Broke { code }) => `error {code}`
+
+match (light, waiting):                          # tuple[Light, bool]
+    (Red, _) => 'stop'
+    (Green, true) => 'go'
+    (Green, false) => 'nobody waits'
+```
+
+- Such a match may leave out the final `_`, and may also keep it: `_` stays the usual
+  end of a match on a `Result`, a tuple, a record, or a class. `E0321` keeps its rule,
+  which is per member: an arm is dead after an arm that matches everything, or when
+  earlier arms each cover the whole member or variant that it selects. Coverage of
+  parts reports no dead arm.
+- A pattern for a member of a union, or for a type that a protocol value can hold,
+  covers only that: `(Dog { name }, _)` leaves out the cats of a
+  `tuple[Union[Dog, Cat], int32]`, and the other values of a protocol need a name or `_`.
+- `true` and `false` together cover a `bool`, alone and as a part. The pair
+  `(true, _)`, `(false, true)` leaves out `(false, false)`.
+- Other literals, ranges, guards, and list patterns other than `[...rest]` cover
+  nothing, at any depth. Two equal literals are the matter of the
+  [linter](036-linter.md), not of this rule.
+- A variant that the type cannot have needs no arm, also inside a part: `Err(Num)`
+  covers the error of a `Result[string, Val[int32]]` when the other variants of
+  `Val` build other types. A variant in one part also says what the other parts can
+  be. For a `tuple[Val[T], Val[T]]`, `(Num, Num)` and `(Truth, Truth)` are enough
+  when no other pair has one `T`. See [SEP-050](050-gadts.md#impossible-variants).
+- An incomplete match is error `E0320`, and the error writes a missing case as a
+  pattern: `Err(Broke)` or `(Green, false)`. A match that ends with no `_` is `E0376`
+  only when no pattern can name what is missing: on a number, a string, a list, a
+  protocol value, or a tuple, record, or class where such parts alone are open.
+- The analyzer splits the arms by the choices that they name, and all the choices
+  that no arm names count as one. The work can still double with each column of a
+  wide tuple. After a fixed number of steps the analyzer stops, and only arms that
+  cover a member alone count: such a match can need a final `_`.
 
 ### Overlapping members
 
@@ -399,6 +445,53 @@ member it could also fit. So:
 - **Generic members.** `Union[Box[int32], Box[string]]` has two members. The
   pattern `Box { value }` is ambiguous there (`E0324`); write
   `Box { value }: Box[int32]`.
+
+### Conversion
+
+A union value converts to a type when each of its members converts to that type
+by itself. The compiler tests each member as it tests a single value, so the
+result can be:
+
+- the base class of all members: a `Union[Cat, Dog]` is accepted as an `Animal`;
+- a protocol that each member satisfies, also a generic protocol such as
+  `Boxed[int32]` and a protocol of the language such as `Stringable`;
+- a wider number: a `Union[int32, float32]` is accepted as a `float64`, but a
+  `Union[int64, float32]` is not accepted as a `float32`;
+- a union that takes each member, so a `Union[Cat, Dog]` is accepted as a
+  `Union[Animal, string]`;
+- an `Option` of any of these.
+
+The rule is the same for a stored union and for a ternary or a `match` whose
+arms have different types, and it applies in every place that takes a value of a
+declared type. An arm can also hold a protocol value there, although a protocol is
+not a member of a union: `let who: Named = first ? named : Dog('rex')`. When a member does not convert, the program is rejected, and the
+note of the error names that member:
+
+```text
+error[E0300]: Cannot assign Union[Cat, Rock] to Animal
+  = note: The declaration requires Animal. Rock, a member of Union[Cat, Rock], does not convert to Animal
+```
+
+The conversion reads the tag once. The result has no tag, or has the tag of the
+new union, and it holds its own reference to the object: a change through the new
+name is visible in the object that the union holds. A record becomes a protocol
+value as a copy, as it does without a union. The object keeps its class, so a
+method that `Dog` overrides runs from an `Animal`. In a wider union, `is` and
+`match` see the member that took the value: a `Dog` in a `Union[Animal, string]`
+is an `Animal`.
+
+Three places keep their own rule. A row type takes only records, so it rejects a
+union ([SEP-030](030-row-polymorphism.md)). A type argument with a bound, as in
+`fn show[T: Named](value: T)`, must be a type that has the methods, and a union has
+none: write `show[Named](found)`. The fallback of `??` has the type of the `Option`
+payload.
+
+A junction does not hold a union. `any[Animal]` takes a `Union[Cat, Dog]` as a
+member, which it holds as an `Animal`.
+
+A collection of unions follows [SEP-009](009-collections.md#implicit-conversion),
+as any other collection does. A `list[Union[Cat, Dog]]` in a place for a
+`list[Animal]` gives a new list that holds the same objects.
 
 ### Bindings and ownership
 
@@ -439,7 +532,8 @@ released when the arm ends, on every exit: fallthrough, `return`, `break`,
   and testing `o` inside the arm. On other types they keep their SEP-004
   meaning.
 - A junction subject is error `E0323` (see [Junctions](#junctions)).
-- A subject whose static type is not a union or an `Option` is error `E0323`.
+- A subject whose static type is not a union, an `Option`, or a protocol is error `E0323`.
+  [SEP-017](017-protocols.md#type-tests) has the rules for a protocol value.
   The answer would be known at compile time, and inside a generic body the
   answer would differ between specializations.
 
@@ -575,10 +669,10 @@ a free block so that other work on `E0309` and later does not collide.
 
 | Code | Meaning |
 |---|---|
-| `E0320` | `match` does not cover every member of a union or `Option` subject |
+| `E0320` | `match` does not cover every member of a union or `Option`, every variant of an enum, or every case of another subject |
 | `E0321` | Arm can never match: earlier arms cover every member it selects |
 | `E0322` | Type is not a member of the subject; also `is None`, `is not None`, and a `None` pattern on a union subject |
-| `E0323` | Type test on a subject that is not a union or `Option` (includes junctions and type parameters) |
+| `E0323` | Type test on a subject that is not a union, `Option`, or protocol value (includes junctions and type parameters) |
 | `E0324` | Ambiguous member: annotate the tuple, list, or generic record pattern |
 | `E0325` | Union has two class members related by inheritance, or a refinement type and a type that converts with its base ([SEP-048](048-refinement-types.md)), wherever the type is written or inferred |
 
@@ -691,10 +785,10 @@ No program that compiles and runs today changes meaning:
   `enum Shape: Circle {...}`. An enum names variants instead of types,
   so two variants can carry the same payload type, but it is a separate
   nominal feature. It reuses the coverage checks of this SEP.
-- **Value-level exhaustiveness** (a full usefulness algorithm, so `true` and
-  `false` cover `bool`). Rejected for now: member-level coverage is simple,
-  predictable, and enough for unions. It can be added later without breaking
-  programs, because it only accepts more.
+- **Value-level exhaustiveness** for numbers and strings, so that `0..=9` and the
+  ranges around it cover an `int32`. Rejected for now: such a match reads better with
+  a last `_`. It can be added later without breaking programs, because it only accepts
+  more. Coverage by value holds for `bool`, whose two values have names.
 - **Dynamic class tests** through an ancestry table in each vtable, so that
   `d: Derived` matches a `Derived` object stored as `Base`. Rejected for this
   SEP: it changes the vtable layout of every class, and it is a downcast,

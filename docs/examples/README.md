@@ -77,6 +77,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/24c-matrix-products.sl`](02-intermediate/24c-matrix-products.sl) | `matmul`, `transpose`, and reductions such as `sum` and `mean` | passing |
 | [`02-intermediate/24d-matrix-masks.sl`](02-intermediate/24d-matrix-masks.sl) | comparisons, `where`, `convert`, `sort`, and `reshape` | passing |
 | [`02-intermediate/24e-matrix-shapes.sl`](02-intermediate/24e-matrix-shapes.sl) | `arange`, `concatenate`, `stack`, `diagonal`, `unique`, and `isclose` | passing |
+| [`02-intermediate/25-time.sl`](02-intermediate/25-time.sl) | `std.time`: durations, measuring, the date, and waiting | passing |
+| [`02-intermediate/26-random.sl`](02-intermediate/26-random.sl) | `std.random`: numbers that a seed repeats, and secure bytes | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -96,6 +98,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16i-clone-and-derive.sl`](03-advanced/16i-clone-and-derive.sl) | `clone` of objects and collections, `@derive` for classes, records, and enums; `Cloneable` bounds | passing |
 | [`03-advanced/16j-arithmetic-protocols.sl`](03-advanced/16j-arithmetic-protocols.sl) | `add`, `subtract`, and `negate` of a class in `+`, `-`, and `+=`; derived arithmetic of records; `Addable` bounds | passing |
 | [`03-advanced/16k-default-parse-bounds.sl`](03-advanced/16k-default-parse-bounds.sl) | `default`, `parse`, `lowest`, and `highest` on types and type parameters; derived `Default` | passing |
+| [`03-advanced/16l-errors-of-several-types.sl`](03-advanced/16l-errors-of-several-types.sl) | `Error` and `Closeable`; `try` to a protocol, type tests on a protocol value, `Self` before a static member | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
@@ -110,7 +113,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.io` timers | passing |
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |
-| [`04-expert/21c-async-files.sl`](04-expert/21c-async-files.sl) | `io.read_file` and `io.write_file` in async code | passing |
+| [`04-expert/21c-async-files.sl`](04-expert/21c-async-files.sl) | `io.read_text`, `io.write_bytes`, and the others in async code | passing |
 | [`04-expert/21d-child-processes.sl`](04-expert/21d-child-processes.sl) | `std.process`: run a program, talk to a child through pipes, and stop it with a signal | passing |
 | [`04-expert/21e-shared-memory.sl`](04-expert/21e-shared-memory.sl) | `std.shared`: two child processes read one buffer and add to one total | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |
@@ -127,6 +130,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/29-pure-functions.sl`](04-expert/29-pure-functions.sl) | `pure fn`, read-only parameters, `& {}` on a callable type, and a pure protocol method | passing |
 | [`04-expert/30-contracts.sl`](04-expert/30-contracts.sl) | `requires`, `ensures`, and `invariant`, a contract that an override keeps, and `ensures` on a `Result` | passing |
 | [`04-expert/30b-loop-contracts.sl`](04-expert/30b-loop-contracts.sl) | `invariant` and `decreases` of `loop` and `for` | passing |
+| [`04-expert/30c-recursion-contracts.sl`](04-expert/30c-recursion-contracts.sl) | `decreases` of functions that call themselves or each other | passing |
 | [`04-expert/31-refinement-types.sl`](04-expert/31-refinement-types.sl) | Types with a condition over a number, a string, a record, and another such type; `Name.from` with `try`; a property test with valid values | passing |
 | [`04-expert/32-static-verification.sl`](04-expert/32-static-verification.sl) | Contracts and a refinement that `--verify` proves with z3 | passing |
 | [`04-expert/33-comptime.sl`](04-expert/33-comptime.sl) | `comptime`: values, tables and records that the compiler computes, an array length from a function, and a fact that the build proves | passing |

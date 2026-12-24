@@ -228,14 +228,15 @@ static int create_unique(const char *directory, size_t length, mode_t mode, char
 }
 
 /* Write a new file beside `name` and give it that name in one step. */
-static int replace_file(const char *name, const struct stat *old, const uint8_t *bytes, size_t length) {
+static int replace_file(const char *name, const struct stat *old, const atomic_bool *stop, const uint8_t *bytes,
+                        size_t length) {
     const char *slash = strrchr(name, '/');
     size_t directory = slash != NULL ? (size_t)(slash - name) + 1 : 0;
     char *staged;
     /* Until it has the permissions of the old file, nobody else may read it. */
     int descriptor = create_unique(name, directory, old != NULL ? 0600 : 0666, &staged);
     if (descriptor < 0) return errno;
-    int error = sigil_file_write_all(descriptor, NULL, bytes, length);
+    int error = sigil_file_write_all(descriptor, stop, bytes, length);
     if (error == 0 && old != NULL) error = keep_access(descriptor, old);
     if (error == 0) error = sync_retrying(descriptor);
     error = close_written(descriptor, error);
@@ -255,20 +256,26 @@ static int replace_file(const char *name, const struct stat *old, const uint8_t 
     return 0;
 }
 
-static int replace_contents(const sigil_string *path, const uint8_t *bytes, size_t length) {
-    char *name = system_path(path);
-    if (name == NULL) return EINVAL;
+int sigil_file_replace(const char *name, const atomic_bool *stop, const uint8_t *bytes, size_t length) {
     struct stat old;
+    char *target = NULL;
     uint8_t exists = lstat(name, &old) == 0;
     int error = exists || errno == ENOENT ? 0 : errno;
     if (exists && S_ISLNK(old.st_mode)) {
-        char *target = realpath(name, NULL);
+        target = realpath(name, NULL);
         if (target == NULL || stat(target, &old) != 0) error = errno;
-        free(name);
         name = target;
     }
     if (error == 0 && exists && !S_ISREG(old.st_mode)) error = S_ISDIR(old.st_mode) ? EISDIR : EINVAL;
-    if (error == 0) error = replace_file(name, exists ? &old : NULL, bytes, length);
+    if (error == 0) error = replace_file(name, exists ? &old : NULL, stop, bytes, length);
+    free(target);
+    return error;
+}
+
+static int replace_contents(const sigil_string *path, const uint8_t *bytes, size_t length) {
+    char *name = system_path(path);
+    if (name == NULL) return EINVAL;
+    int error = sigil_file_replace(name, NULL, bytes, length);
     free(name);
     return error;
 }
@@ -404,7 +411,9 @@ static sigil_string *temporary_root(const char *operation, std_error *error) {
     while (length > 1 && root[length - 1] == '/') --length;
     uint64_t bad_offset;
     sigil_string *name = sigil_string_from_utf8((const uint8_t *)root, length, &bad_offset);
-    if (name == NULL) *error = sigil_file_path_error("invalid_data", operation, NULL, "TMPDIR is not valid UTF-8");
+    if (name == NULL) {
+        *error = sigil_file_path_error(because(IO_INVALID_DATA), operation, NULL, "TMPDIR is not valid UTF-8");
+    }
     return name;
 }
 
@@ -478,7 +487,9 @@ static void finish_path(text_result *result, const char *value, const char *oper
     uint64_t bad_offset;
     result->text = sigil_string_from_utf8((const uint8_t *)value, strlen(value), &bad_offset);
     result->ok = result->text != NULL;
-    if (!result->ok) result->error = sigil_file_path_error("invalid_data", operation, path, "the path is not valid UTF-8");
+    if (!result->ok) {
+        result->error = sigil_file_path_error(because(IO_INVALID_DATA), operation, path, "the path is not valid UTF-8");
+    }
 }
 
 void sigil_fs_make_link(const sigil_string *target, const sigil_string *path, none_result *result) {
@@ -587,7 +598,8 @@ void sigil_fs_list_dir(const sigil_string *path, const sigil_type_ops *string_op
     if (error != 0) {
         result->error = sigil_file_system_error(error, "list_dir", path);
     } else if (!valid) {
-        result->error = sigil_file_path_error("invalid_data", "list_dir", path, "a name in the directory is not valid UTF-8");
+        result->error = sigil_file_path_error(because(IO_INVALID_DATA), "list_dir", path,
+                                              "a name in the directory is not valid UTF-8");
     } else {
         result->ok = 1;
         if (found.count > 1) qsort(found.items, found.count, sizeof(*found.items), compare_names);

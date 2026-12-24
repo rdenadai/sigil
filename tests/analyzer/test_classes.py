@@ -7,6 +7,7 @@ from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
 from src.lexer import Lexer
 from src.parser import ASTType, Parser
+from tests.analyzer.purity.programs import analyze, errors
 
 
 def test_documented_classes_example_analyzes() -> None:
@@ -350,3 +351,15 @@ fn main() -> None:
     ast = Parser(Lexer("distant.sl", source.splitlines()).tokenize()).parse()
 
     assert SemanticAnalyzer(ast).analyze()["diagnostics"] == []
+
+
+# docs/examples/02-intermediate/11-classes.sl
+@pytest.mark.parametrize("second", ["pub tag: string", "tag: int32"])
+def test_a_class_declares_a_field_once(tmp_path: Path, second: str) -> None:
+    fields = f"class Item:\n    pub tag: string\n    {second}\n"
+    source = f"{fields}    fn new(self, tag: string) -> None:\n        self.tag = tag\n"
+    assert errors(tmp_path, source) == [("E0360", 3, "Field 'tag' already declared")]
+
+
+def test_a_subclass_declares_the_field_of_its_parent_again(tmp_path: Path) -> None:
+    analyze(tmp_path, "class Item:\n    pub tag: int32 = 1\n\nclass Child(Item):\n    pub tag: int32 = 2\n")

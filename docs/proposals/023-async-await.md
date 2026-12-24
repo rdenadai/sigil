@@ -170,10 +170,10 @@ If every Task is waiting and nothing can wake one, the runtime aborts with
 `async fn main() -> None` starts the executor automatically. It may also
 return `int32`, `Result[None, PipelineError]`, `Result[None, IoError]`,
 `Result[None, NetError]`, `Result[None, ProcessError]`,
-`Result[None, SharedError]`, `Result[None, WorkerError]`, or `Result[None, MatrixError]`, with the same
+`Result[None, SharedError]`, `Result[None, WorkerError]`, `Result[None, MatrixError]`, or `Result[None, RandomError]`, with the same
 process-facing success/error behavior as synchronous `main`. `IoError`, `NetError`, `ProcessError`,
-`SharedError`, `WorkerError`, and `MatrixError` must be the records exported by `std.io`,
-`std.net`, `std.process`, `std.shared`, `std.worker`, and `std.matrix`: the analyzer matches them by standard-module
+`SharedError`, `WorkerError`, `MatrixError`, and `RandomError` must be the records exported by `std.io`,
+`std.net`, `std.process`, `std.shared`, `std.worker`, `std.matrix`, and `std.random`: the analyzer matches them by standard-module
 nominal identity, so a local record named `IoError` does not qualify. An
 entry point must not silently leave spawned Tasks running after it returns:
 the executor waits for children started by that entry point, including

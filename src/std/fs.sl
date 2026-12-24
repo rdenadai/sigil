@@ -1,6 +1,6 @@
 module std.fs
 
-from std.io import File, IoError
+from std.io import File, IoError, IoReason
 from std.path import is_absolute, join, matches
 
 export File
@@ -83,7 +83,7 @@ fn names_in(path: string) -> Result[list[string], IoError]:
         _ => found
 
 fn gone(error: IoError) -> bool:
-    return error.code == 'not_found' or error.code == 'not_directory'
+    return error.reason == IoReason.NotFound or error.reason == IoReason.NotDirectory
 
 fn none_if_gone(error: IoError) -> Result[list[string], IoError]:
     if gone(error):

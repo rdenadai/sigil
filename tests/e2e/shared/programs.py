@@ -13,7 +13,7 @@ PRELUDE = (
     "import std.shared as shared\nfrom std.shared import SharedBuffer, SharedError\n\n"
     # One word for the outcome of an operation.
     "fn word[T](result: Result[T, SharedError]) -> string:\n"
-    "    return match result:\n        Err(e) => e.code\n        _ => 'ok'\n\n"
+    "    return match result:\n        Err(e) => `{e.reason}`\n        _ => 'ok'\n\n"
 )
 # Where Linux shows named shared memory as files.
 SHM = Path("/dev/shm")

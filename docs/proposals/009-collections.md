@@ -95,7 +95,7 @@ Static arrays support these operations:
 | `len()` | `int64` | returns the declared element count |
 | `get(index)` | `T` | returns an element; invalid indexes trap |
 | `set(index, value)` | `None` | replaces an element; requires a mutable array |
-| `contains(value)` | `bool` | performs scalar value equality |
+| `contains(value)` | `bool` | `value in values`: accepts every element type that has `==` |
 
 Arrays can also be iterated directly, with either `for value in values` or
 `for index, value in values`, and through `iter(values)`. Array length is fixed;
@@ -350,9 +350,10 @@ to mutate nested collections.
 | `clear()` | `None` | removes every element |
 
 `index` is an `int64`. Every element type that a list can store is supported,
-with two exceptions. `contains` accepts primitive, record, and class elements,
-but not `Option`. `sort`
-accepts `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`,
+with two exceptions. `contains` needs elements with `==`, so it rejects the handles
+of tasks, files and connections. It accepts what `value in items` accepts, also
+tuples, `Option` values and other collections. `sort` accepts
+`byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`,
 `string`, tuples of them, and classes with `compare`
 ([SEP-058](058-core-protocols.md#order)); other element types are an analyzer error. `char` and `string` sort by
 code point. In a floating-point list, NaN values come after all numbers.
@@ -393,7 +394,11 @@ print(values.len())          # 2
 
 `keys` and `values` copy the entries that exist when they run, so a later change
 of the map does not change the lists, and a loop over `keys()` can change the
-map. `remove` keeps the order of the other entries.
+map. `remove` keeps the order of the other entries. Its time does not grow with the
+map, also when a program removes the first entry again and again: it leaves a hole,
+and the holes close together, when they are more than half of the storage or when
+an operation reads every entry, such as `keys`. A loop steps over them, and closes
+them when it passed so many positions that closing costs no more. A set does the same.
 
 `contains` takes a second parameter, `by`, of type `string`. Its argument must
 be the literal `'key'` (the default) or `'value'`, given by name or by

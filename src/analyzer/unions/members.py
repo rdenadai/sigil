@@ -28,6 +28,7 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_parts import subject_members
 from src.analyzer.type_system.rows import is_row_type
+from src.analyzer.unions.protocol_tests import ProtocolTestMixin, hides_type
 
 
 def selected_members(selected: SemanticType) -> tuple[SemanticType, ...]:
@@ -57,14 +58,14 @@ def display_member(member: SemanticType) -> str:
     return "None" if member == NONE else str(member)
 
 
-class UnionMemberMixin(AnalyzerBase):
+class UnionMemberMixin(ProtocolTestMixin, AnalyzerBase):
     """Resolve the type in ``n: T`` and ``e is T`` against the subject's members."""
 
     def _require_member_subject(self, subject: SemanticType, node: ASTNode) -> tuple[SemanticType, ...]:
         members = subject_members(subject)
         if isinstance(subject, JunctionType):
             self._raise_error(
-                f"Type test requires a union or Option subject, got junction {subject}",
+                f"Type test requires a union, Option or protocol subject, got junction {subject}",
                 node,
                 TypeMismatchError,
                 code="E0323",
@@ -82,7 +83,7 @@ class UnionMemberMixin(AnalyzerBase):
             )
         if members is None:
             self._raise_error(
-                f"Type test requires a union or Option subject, got {subject}",
+                f"Type test requires a union, Option or protocol subject, got {subject}",
                 node,
                 TypeMismatchError,
                 code="E0323",
@@ -91,14 +92,16 @@ class UnionMemberMixin(AnalyzerBase):
                 else "A type parameter is not a union; its answer would differ between specializations",
                 help="Compare with `==`, or use `match`, to test the variant"
                 if isinstance(subject, EnumType)
-                else "Test a value whose type is Union[...] or Option[...]",
+                else "Test a value whose type is Union[...], Option[...] or a protocol",
             )
         return members  # type: ignore[return-value]
 
     def _resolve_member_type(self, type_node: ASTNode, subject: SemanticType, node: ASTNode) -> SemanticType:
         """Return the selected member, or the narrower union of several members."""
+        if hides_type(subject):
+            return self._resolve_held_type(type_node, subject, node)
         members = self._require_member_subject(subject, node)
-        selected = self._type_from_ast(type_node)
+        selected = self._pattern_type(type_node, subject)  # type: ignore[attr-defined]
         present = tuple(member for member in members if member != NONE)
         wanted = selected_members(selected)
         if isinstance(selected, UnknownType) or selected == NONE or any(member not in present for member in wanted):

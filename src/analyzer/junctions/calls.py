@@ -337,4 +337,16 @@ class JunctionCallAnalyzerMixin:
             return not semantic_type.variadic and all(
                 member != NONE and cls._junction_printable(member) for member in semantic_type.elements
             )
-        return semantic_type in {NONE, BOOL, BYTE, CHAR, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING}
+        return (semantic_type.wide or semantic_type) in {
+            NONE,
+            BOOL,
+            BYTE,
+            CHAR,
+            COMPLEX,
+            FLOAT32,
+            FLOAT64,
+            INT8,
+            INT32,
+            INT64,
+            STRING,
+        }

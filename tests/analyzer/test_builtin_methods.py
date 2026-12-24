@@ -67,7 +67,7 @@ def errors(body: str, generic: str = "values.len()") -> str:
         ("flags.sort()", "list.sort does not support element type bool"),
         ("entries.sort()", "list.sort does not support element type Entry"),
         ("nested.sort()", "list.sort does not support element type list"),
-        ("nested.contains([1])", "list.contains does not support element type list"),
+        ("nested.contains(1)", "Argument 1 expects list[int32], got int32"),
         ("numbers.missing()", "Unknown collection member 'missing'"),
     ],
 )
@@ -75,8 +75,10 @@ def test_invalid_list_calls_are_rejected(body: str, message: str) -> None:
     assert message in errors(body)
 
 
-@pytest.mark.parametrize("body", ["entries.contains(Entry { count: 1 })", "any_order(entries)"])
-def test_list_contains_accepts_record_elements(body: str) -> None:
+@pytest.mark.parametrize(
+    "body", ["entries.contains(Entry { count: 1 })", "any_order(entries)", "nested.contains([1])", "any_order(nested)"]
+)
+def test_list_contains_accepts_every_element_with_equality(body: str) -> None:
     # Coverage program: docs/examples/02-intermediate/08e-list-methods.sl
     analyze(body, generic="values.contains(values.get(0))")
 
@@ -174,17 +176,10 @@ def test_set_keys_reject_conversions_that_merge_values() -> None:
     assert "int64" in errors(body + "precise.remove(large)")
 
 
-@pytest.mark.parametrize(
-    ("call", "argument", "element"),
-    [
-        ("values.sort()", "entries", "Entry"),
-        ("values.contains(values.get(0))", "nested", "list[int32]"),
-        ("if values.contains(values.get(0)):\n        print('yes')", "nested", "list[int32]"),
-    ],
-)
-def test_generic_methods_check_the_element_of_each_call(call: str, argument: str, element: str) -> None:
+@pytest.mark.parametrize("call", ["values.sort()", "if values.len() > 1:\n        values.sort()"])
+def test_generic_sort_checks_the_element_of_each_call(call: str) -> None:
     analyze("any_order(numbers)", generic=call)
-    assert f"does not support element type {element}" in errors(f"any_order({argument})", generic=call)
+    assert "list.sort does not support element type Entry" in errors("any_order(entries)", generic=call)
 
 
 def test_generic_call_inside_a_generic_function_is_checked_once_concrete() -> None:

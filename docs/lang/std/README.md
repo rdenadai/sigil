@@ -12,6 +12,8 @@ with their signatures, their errors, and a small program.
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
 | [`std.env`](env.md) | read program arguments and environment variables | |
+| [`std.time`](time.md) | measure time, read the clock, and wait | |
+| [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -40,8 +42,11 @@ cannot be imported.
 ## Errors
 
 A call that can fail returns a [`Result`](../03-advanced/03-result.md). Its error
-is a record with a `code` for the program and a `message` for people. Compare the
-`code`; the text of a `message` can change.
+is a record with a `reason` for the program and a `message` for people. The `reason` is a value
+of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
+Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
+type in place of a reason. [Errors of files](../02-intermediate/08-files.md#errors) has an
+example.
 
 | Error | Modules |
 |---|---|
@@ -51,13 +56,14 @@ is a record with a `code` for the program and a `message` for people. Compare th
 | `SharedError` | `std.shared` |
 | `WorkerError` | `std.worker` |
 | `MatrixError` | `std.matrix` |
+| `RandomError` | `std.random` |
 | `RefinementError` | `std.refinement` |
 
-When `main` returns an `IoError`, the program prints `io error [code]: message`
-to stderr and exits with status 1. It can also return a `SharedError`, a
-`WorkerError`, or a `MatrixError`, and an `async main` a `NetError` or a
-`ProcessError`; the message then starts with `shared`, `worker`, `matrix`, `net`,
-or `process`.
+When `main` returns an `IoError`, the program prints `io error [NotFound]: message`,
+with the name of the reason, to stderr and exits with status 1. It can also return a
+`SharedError`, a `WorkerError`, a `MatrixError`, or a `RandomError`, and an `async main` a
+`NetError` or a `ProcessError`; the message then starts with `shared`, `worker`, `matrix`,
+`random`, `net`, or `process`.
 
 ## Reading a signature
 
@@ -66,4 +72,4 @@ A parameter with `=` has a default, and any argument can be named.
 
 [Language guide](../README.md)
 
-Designed in: [SEP-042: Standard Library Modules](../../proposals/042-standard-library-modules.md).
+Designed in: [SEP-042: Standard Library Modules](../../proposals/042-standard-library-modules.md), [SEP-061: Errors of the Standard Library](../../proposals/061-errors-of-the-standard-library.md).

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, compile_program, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
 
 
 pytestmark = E2E_SKIP
@@ -100,3 +100,78 @@ fn main() -> None:
 """,
         "7\n8\ntrue\n",
     )
+
+
+def test_a_literal_has_the_element_type_of_the_container(tmp_path: Path) -> None:
+    source = """effect Step:
+    fn next() -> int64:
+        ...
+class Tag:
+    pub text: string
+    fn new(self, text: string) -> None:
+        self.text = text
+    fn equals(self, other: Tag) -> bool:
+        return self.text == other.text
+class Child(Tag):
+    pub n: int32
+    fn new(self, text: string, n: int32) -> None:
+        super(text)
+        self.n = n
+fn asked(xs: list[list[int64]]) -> bool & {Step}:
+    let first = [1] in xs
+    let n = perform Step.next()
+    return first and [n] in xs
+fn has[T](xs: list[Result[list[T], string]], v: T) -> bool:
+    return Ok([v]) in xs
+fn main() -> None:
+    let xs: list[list[int64]] = [[1], [2]]
+    print(`{[1] in xs} {[3] not in xs} {[] in xs}`)
+    let small: list[int32] = [2]
+    print(`{small in xs} {small}`)
+    let others: list[list[int64]] = [[5]]
+    print([1] in any(xs, others))
+    let results: list[Result[int32, string]] = [Ok(1), Err('a')]
+    print(`{Ok(1) in results} {Err('a') in results} {Ok(2) in results}`)
+    let deep: list[Result[list[int64], string]] = [Ok([1])]
+    print(`{Ok([1]) in deep} {Err('q') not in deep} {has([Ok([1])], 1)}`)
+    let pairs: tuple[tuple[int64, Option[string]], ...] = ((1, 'a'), (2, None))
+    print(`{(1, 'a') in pairs} {(2, None) in pairs}`)
+    let keys: map[tuple[int64, int64], string] = {(1, 2): 'a'}
+    print((1, 2) in keys)
+    let maybe: list[Option[list[int64]]] = [[1], None]
+    print(`{[1] in maybe} {None in maybe}`)
+    let either: list[Union[list[int64], string]] = [[1], 'a']
+    print(`{[1] in either} {'a' in either}`)
+    let tags: list[Tag] = [Tag('a')]
+    let groups: list[Result[Tag, string]] = [Ok(Tag('a'))]
+    print(`{Child('a', 1) in tags} {Ok(Tag('a')) in groups} {[Tag('b')] in [tags]}`)
+    let n = 1
+    print(`{[n] in [[n++]]} {n}`)
+    print(handle asked(xs):
+        effect Step.next():
+            let once = resume 9
+            print(once)
+            return resume 2
+    )
+"""
+    expected = """true true false
+true [2]
+any(true, false)
+true true false
+true true true
+true true
+true
+true true
+true true
+true true false
+true 2
+false
+true
+"""
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize("needle", ["['a']", "Ok(1)", "(1, 2)", "1"])
+def test_a_literal_that_is_no_element_is_rejected(tmp_path: Path, needle: str) -> None:
+    source = f"fn main() -> None:\n    let xs: list[list[int64]] = [[1]]\n    print({needle} in xs)\n"
+    assert "error[E0300]: Cannot check membership of " in run_program(tmp_path, source).stderr

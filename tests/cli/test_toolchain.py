@@ -65,12 +65,13 @@ def test_runtime_cache_leaves_msvc_inputs_alone(tmp_path: Path) -> None:
     assert cached_runtime_inputs(["rt.c"], tmp_path, "cl.exe", refuse) == ["rt.c"]
 
 
-def test_runtime_cache_compiles_with_the_requested_flags(tmp_path: Path) -> None:
+def test_runtime_cache_compiles_with_the_requested_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     source = tmp_path / "rt.c"
     source.write_text("int value;\n")
     compiles: list[list[str]] = []
 
-    def fake_run(command: list[str]) -> subprocess.CompletedProcess[str]:
+    def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if "-o" in command:
             compiles.append(command)
             Path(command[command.index("-o") + 1]).write_text("")
@@ -79,7 +80,7 @@ def test_runtime_cache_compiles_with_the_requested_flags(tmp_path: Path) -> None
     first = cached_runtime_inputs([str(source)], tmp_path, "cc", fake_run, cflags=["-I/uv"])
     second = cached_runtime_inputs([str(source)], tmp_path, "cc", fake_run)
 
-    assert [command[1:3] for command in compiles] == [["-I/uv", "-c"], ["-c", str(source)]]
+    assert [command[1:-3] for command in compiles] == [["-I/uv", "-fPIC", "-c"], ["-fPIC", "-c"]]
     assert first != second
 
 

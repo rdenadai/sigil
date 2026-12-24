@@ -63,7 +63,9 @@ error[E0320]: match does not cover every variant of Shape
 
 This is the reason to prefer an arm for each variant over `_`: when somebody adds a
 variant, each `match` that must change becomes an error. An arm that can never run,
-such as a `_` after all the variants, is the error `E0321`.
+such as a `_` after all the variants, is the error `E0321`. Arms also cover
+the parts of other values: `Ok(shape)`, `Err(Missing)`, and `Err(Broke)` cover a `Result`
+whose error is an enum with these two variants. A match on a `Result` can still end with `_`.
 
 These forms work in a pattern:
 
@@ -151,11 +153,12 @@ pure fn eval[T](expr: Expr[T]) -> T:
 
 `eval` returns an `int64` for one tree and a `bool` for another, with no cast and no
 check at run time. In the `IntLit` arm, every `T` is `int64`: also in the type of another
-parameter, such as `extra: T` or `items: list[T]`. After the arm, `T` is unknown again.
+parameter, such as `extra: T` or `items: list[T]`, and in the pattern itself, as in
+`(IntLit, other: Expr[T])`. After the arm, `T` is unknown again.
 
 - When the type of the subject is known, only the variants that can build it need an arm.
   A `match` on an `Expr[bool]` has none for `IntLit` and `Add`; an arm for one is the
-  error `E0321`.
+  error `E0321`. The same holds for an `Expr[bool]` inside a `Result`, a tuple, or a record.
 - Each arm is compared with the type that the `match` must have. Return the `match`, or
   give the variable a type: `let result: T = match expr:`. Without one, arms of different
   types are the error `E0373`.

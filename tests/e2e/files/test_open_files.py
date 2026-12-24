@@ -24,7 +24,7 @@ TWO_LINES = "one\ntwo\n"
 # `say` prints the code of an error; `print_lines` ends with a pipeline error.
 FUNCTIONS = """fn say[T](result: Result[T, IoError]) -> None:
     match result:
-        Err(error) => print(`{error.code}: {error.message}`)
+        Err(error) => print(`{error.reason}: {error.message}`)
         _ => print('ok')
 
 fn print_lines(source: Iterator[string]) -> Result[None, PipelineError]:
@@ -67,7 +67,7 @@ def test_each_way_to_open(tmp_path: Path) -> None:
         check=check,
         functions=FUNCTIONS,
     )
-    assert out == "0\n1\nalready_exists: create_new 'BOX/new': File exists\nONE\ntwo\nthree\n\n"
+    assert out == "0\n1\nAlreadyExists: create_new 'BOX/new': File exists\nONE\ntwo\nthree\n\n"
 
 
 def test_reading_in_pieces(tmp_path: Path) -> None:
@@ -90,7 +90,7 @@ def test_reading_in_pieces(tmp_path: Path) -> None:
     )
     assert out == (
         "[111, 110]\n[]\ne\n4\n[116, 119, 111, 10]\ntrue\ntrue\n0\n4\n"
-        "invalid_argument: read 'BOX/file': the count must not be negative\n"
+        "InvalidArgument: read 'BOX/file': the count must not be negative\n"
     )
 
 
@@ -160,15 +160,15 @@ def test_closed_files_and_wrong_directions_are_errors(tmp_path: Path) -> None:
     )
     lines = out.splitlines()
     assert [line.split(":")[0] for line in lines] == (
-        ["invalid_argument"] * 3
+        ["InvalidArgument"] * 3
         + ["ok"] * 3
-        + ["closed"] * 7
-        + ["invalid_argument"] * 2
-        + ["is_directory", "not_found", "not_found", "not_found"]
+        + ["Closed"] * 7
+        + ["InvalidArgument"] * 2
+        + ["IsDirectory", "NotFound", "NotFound", "NotFound"]
     )
-    assert lines[0] == "invalid_argument: write 'BOX/file': not open for writing"
-    assert lines[6] == "closed: read_line 'BOX/file': the file is closed"
-    assert lines[13] == "invalid_argument: read 'BOX/w': not open for reading"
+    assert lines[0] == "InvalidArgument: write 'BOX/file': not open for writing"
+    assert lines[6] == "Closed: read_line 'BOX/file': the file is closed"
+    assert lines[13] == "InvalidArgument: read 'BOX/w': not open for reading"
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /dev/full")
@@ -188,7 +188,7 @@ def test_a_failed_write_is_reported_by_flush_and_close(tmp_path: Path) -> None:
         functions=FUNCTIONS,
     )
     codes = [line.split(":")[0] for line in out.splitlines()]
-    assert codes == ["ok", "no_space", "no_space", "no_space", "ok", "no_space", "ok"]
+    assert codes == ["ok", "NoSpace", "NoSpace", "NoSpace", "ok", "NoSpace", "ok"]
 
 
 def test_files_are_flushed_and_closed_with_their_last_copy(tmp_path: Path) -> None:
@@ -234,8 +234,8 @@ def test_text_must_be_utf8_line_by_line(tmp_path: Path) -> None:
         functions=FUNCTIONS,
     )
     assert out == (
-        "ok\ninvalid_data: read_line 'BOX/bad': not valid UTF-8 at byte 1\nafter\n"
-        "invalid_data: read_text 'BOX/bad': not valid UTF-8 at byte 4\n"
+        "ok\nInvalidData: read_line 'BOX/bad': not valid UTF-8 at byte 1\nafter\n"
+        "InvalidData: read_text 'BOX/bad': not valid UTF-8 at byte 4\n"
     )
 
 
@@ -307,8 +307,8 @@ def test_a_buffer_is_a_file_in_memory(tmp_path: Path) -> None:
     )
     assert out == (
         "0\ntrue\n9\né one\n[50]\n\nthree\ntrue\né one\n2\nthree\n14\n0\n"
-        "invalid_data: text: not valid UTF-8 at byte 0\n"
-        "invalid_argument: read: the count must not be negative\n"
+        "InvalidData: text: not valid UTF-8 at byte 0\n"
+        "InvalidArgument: read: the count must not be negative\n"
         "[x]\n[y]\n4\n"
     )
 
@@ -354,8 +354,8 @@ def test_standard_streams_share_their_buffers(tmp_path: Path) -> None:
         input_data="1\n2\n3\n4\n5",
     )
     assert out == (
-        "printed\nwritten\nagain\nclosed: write '<stdout>': the file is closed\nstill open\n"
-        "1\n2\n3\n4\n5\ntrue\ninvalid_argument: write '<stdin>': not open for writing\n"
+        "printed\nwritten\nagain\nClosed: write '<stdout>': the file is closed\nstill open\n"
+        "1\n2\n3\n4\n5\ntrue\nInvalidArgument: write '<stdin>': not open for writing\n"
     )
     assert err == "problem"
 
@@ -381,7 +381,7 @@ def test_a_pipe_has_no_position_or_size(tmp_path: Path) -> None:
         functions=FUNCTIONS,
         input_data="data",
     )
-    assert [line.split(":")[0] for line in out.splitlines()] == ["invalid_argument"] * 3 + ["data"]
+    assert [line.split(":")[0] for line in out.splitlines()] == ["InvalidArgument"] * 3 + ["data"]
 
 
 def test_an_open_file_is_flushed_when_the_program_returns_early(tmp_path: Path) -> None:
@@ -394,7 +394,7 @@ def test_an_open_file_is_flushed_when_the_program_returns_early(tmp_path: Path) 
         check=check,
         status=1,
     )
-    assert err.startswith("io error [not_found]: remove 'BOX/none'")
+    assert err.startswith("io error [NotFound]: remove 'BOX/none'")
 
 
 def test_opened_descriptors_are_not_inherited(tmp_path: Path) -> None:
@@ -420,7 +420,7 @@ def test_close_reports_a_write_that_failed_before_a_read(tmp_path: Path) -> None
         "let file = try fs.edit('/dev/full')\nsay(file.write('abc'))\nsay(file.read(1))\nsay(file.close())",
         functions=FUNCTIONS,
     )
-    full = "no_space: {} '/dev/full': No space left on device"
+    full = "NoSpace: {} '/dev/full': No space left on device"
     assert out.splitlines() == ["ok", full.format("read"), full.format("close")]
 
 
@@ -433,7 +433,7 @@ def test_a_dropped_standard_stream_keeps_its_buffer_and_its_errors(tmp_path: Pat
         with open("/dev/full", "w") as full:
             result = subprocess.run([str(binary)], stdout=full, stderr=subprocess.PIPE, text=True, timeout=30)
         assert result.returncode == 1
-        assert result.stderr == "io error [no_space]: flush '<stdout>': No space left on device\n"
+        assert result.stderr == "io error [NoSpace]: flush '<stdout>': No space left on device\n"
 
 
 def test_a_terminal_is_written_and_read_in_turn(tmp_path: Path) -> None:
@@ -475,7 +475,7 @@ def test_a_failure_inside_a_line_is_not_a_line(tmp_path: Path) -> None:
             assert process.stdout is not None
             threading.Timer(0.5, os.close, [master]).start()
             out, _ = process.communicate(timeout=30)
-        assert out == "ok\nio_failure: read_line '<stdin>': Input/output error\n"
+        assert out == "ok\nOther { errno: 5 }: read_line '<stdin>': Input/output error\n"
 
 
 def test_a_failure_inside_a_line_gives_input_nothing(tmp_path: Path) -> None:
@@ -499,7 +499,7 @@ def test_a_failed_input_leaves_the_error_to_the_next_reader(tmp_path: Path, clos
         "    print(`[{input()}]`)\n    say(source.read_text())\n"
         "    print(`[{input()}]`)\n    return print_lines(source.lines())\n"
     )
-    code, reason = ("io_failure", "Bad file descriptor") if closed else ("is_directory", "Is a directory")
+    code, reason = ("Other { errno: 9 }", "Bad file descriptor") if closed else ("IsDirectory", "Is a directory")
     for binary in binaries(tmp_path, source):
         command = ["sh", "-c", 'exec "$0" <&-' if closed else 'exec "$0" <.', str(binary)]
         result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
@@ -536,8 +536,8 @@ def test_a_pipe_without_a_reader_is_an_error(tmp_path: Path) -> None:
         tmp_path,
         "let file = try fs.create(`{box}/pipe`)\nlet failed = false\nloop not failed:\n"
         "    match file.write_line('text'):\n"
-        "        Err(error) => print(`{error.code}: {error.message}`)\n        _ => None\n"
+        "        Err(error) => print(`{error.reason}: {error.message}`)\n        _ => None\n"
         "    match file.flush():\n        Err(error) => failed := true\n        _ => None",
         setup=setup,
     )
-    assert out in ("", "io_failure: write_line 'BOX/pipe': Broken pipe\n")
+    assert out in ("", "Other { errno: 32 }: write_line 'BOX/pipe': Broken pipe\n")

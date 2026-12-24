@@ -83,6 +83,8 @@ These protocols need no declaration and no import:
 | `Default` | `static default() -> Self` | `T.default()` |
 | `Parsable` | `static parse(text: string) -> Result[Self, string]` | `T.parse(text)` |
 | `Bounded` | `static lowest() -> Self`, `static highest() -> Self` | `T.lowest()`, `T.highest()` |
+| `Error` | the field `message: string` | `Result[T, Error]` |
+| `Closeable[E]` | `close(self) -> Result[None, E] & {Blocking}` | generic code |
 | `Iterable[T]` | `iter(self) -> Iterator[T]` | `for`, `iter(x)`, pipelines, `[...x]` |
 | `Reversible[T]` | `reversed(self) -> Iterator[T]` | `reversed(x)` |
 | `Container[T]` | `contains(self, value: T) -> bool` | `value in x` |
@@ -327,6 +329,67 @@ fn main() -> None:
 
 [`16k-default-parse-bounds.sl`](../../examples/03-advanced/16k-default-parse-bounds.sl) reads
 prices and settings with these methods.
+
+## Errors and resources
+
+`Error` is the protocol of everything with a `message: string`: your records, your classes,
+and the errors of `std`. A function that can fail in several ways returns
+`Result[T, Error]`, and `try` converts each error to it:
+
+```sigil
+import std.fs as fs
+from std.io import IoError
+
+record SizeError:
+    message: string
+    found: int32
+
+fn parse_size(text: string) -> Result[int32, SizeError]:
+    if text.len() > 3:
+        return Err(SizeError { message: 'the size is too large', found: int32(text.len()) })
+    return Ok(int32(text.len()))
+
+fn load(path: string) -> Result[int32, Error]:
+    let text = try fs.read_text(path)     # IoError
+    return Ok(try parse_size(text))       # SizeError
+
+fn describe(error: Error) -> string:
+    if error is IoError:
+        return `check the path: {error.reason}`
+    return match error:
+        SizeError { found } => `{found} digits`
+        _ => error.message
+
+fn main() -> Result[None, Error]:
+    print(try load('size.txt'))
+    return Ok(None)
+```
+
+- `is`, `is not`, and the type and record patterns of `match` find the type of the value
+  again. They work on a value of every protocol, not only of `Error`. The type must conform
+  to the protocol, and `match` needs a `_`, because any type can come.
+- An object also has the type of its base classes: test for the subclass first.
+- A generic type needs its arguments: `error is Box[int32]`, or the pattern
+  `Box { value }: Box[int32]`.
+- An enum is no `Error`. Put it in a field of a record, `reason: Reason`, and match on
+  `SizeError { reason: Reason.Missing }`.
+- When `main` returns an `Err`, the program prints `error: ` and the message on stderr and
+  ends with status 1.
+- When the callers have to handle every kind of error, use a
+  [`Union`](../02-intermediate/07-match.md#match-a-union-member) of the errors. Its `match` is exhaustive.
+
+`Closeable[E]` is for generic code that ends the use of a value. A `File` has it, with the
+error `IoError`. Nothing closes a value by itself.
+
+```sigil
+fn finish[E: Error, C: Closeable[E]](resource: C) -> string:
+    return match resource.close():
+        Ok(_) => 'closed'
+        Err(error) => error.message
+```
+
+[`16l-errors-of-several-types.sl`](../../examples/03-advanced/16l-errors-of-several-types.sl)
+loads a setting that can fail with three types of error.
 
 ## Copies
 

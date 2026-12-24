@@ -128,6 +128,7 @@ class ContractLoweringMixin:
         for symbol in sorted(classes, key=lambda symbol: len(symbol.mro)):
             self._lower_class(symbol)
         top_level = {id(self._decorated_declaration(node)) for node in self._ast["body"]}
+        self._bind_measures(declared)
         made: list[ASTNode] = []
         for node in declared:
             if "contract" not in node.metadata:
@@ -292,38 +293,45 @@ class ContractLoweringMixin:
         """Give a function its checks, and return the functions that they call."""
         function = node.value
         body = body_name(function.name)
+        measure = self._take_measure(node)
         entries, helpers = self._clauses(node, function.name, function)
+
+        def call(name: str, arguments: list[ASTNode]) -> ASTNode:
+            return call_node(name, arguments, function.type_parameters, node.token)
+
+        if measure is not None:
+            helpers += self._lower_measured_function(node, measure, entries, call)
+            node.metadata["requires"] = tuple(entry for entry in entries if entry.value == "requires")
+            return helpers
         if not entries:
             return []
         moved = {"finishes": node.metadata["finishes"]} if "finishes" in node.metadata else {}
         helpers.append(
             ASTNode(ASTType.FUNCTION_DECLARATION, self._body_function(function, body), node.children, node.token, moved)
         )
-        node.children = self._checked_body(
-            node,
-            function,
-            entries,
-            body,
-            lambda name, items: call_node(name, items, function.type_parameters, node.token),
-        )
+        run = call(body, self._own_names(function, node.token))
+        node.children = self._checked_body(node, function, entries, run, call)
         node.metadata["requires"] = tuple(entry for entry in entries if entry.value == "requires")
         return helpers
 
+    @staticmethod
+    def _own_names(function: ASTFunctionDeclaration, token: Any) -> list[ASTNode]:
+        """The parameters of a function as the arguments of a call that it makes."""
+        return [identifier_node(parameter.name, token) for parameter in function.params if parameter.name != "self"]
+
     def _checked_body(
-        self: Any, node: ASTNode, function: ASTFunctionDeclaration, entries: list[ASTNode], body: str, call: Any
+        self: Any, node: ASTNode, function: ASTFunctionDeclaration, entries: list[ASTNode], run: ASTNode, call: Any
     ) -> list[ASTNode]:
-        """The statements that check the clauses around a call of the body."""
+        """The statements that check the clauses around `run`, a call of the body."""
         token = node.token
-        names = [parameter.name for parameter in function.params if parameter.name != "self"]
 
         def check(entry: ASTNode) -> ASTNode:
-            arguments = [identifier_node(name, entry.token) for name in names]
+            arguments = self._own_names(function, entry.token)
             if entry.metadata["takes_result"]:
                 arguments.insert(0, identifier_node(RESULT, entry.token))
             target = call(entry.metadata["check"], arguments)
             return ASTNode(ASTType.ASSERT_STATEMENT, "assert", [target], entry.token, {"contract": entry})
 
-        run = call(body, [identifier_node(name, token) for name in names])
         before = [check(entry) for entry in entries if entry.value == "requires"]
         if before:
             before[0].metadata["takes_call"] = True
@@ -356,6 +364,7 @@ class ContractLoweringMixin:
             inherited = self._inherited_contract(symbol, function.name, member) if virtual else []
             if "contract" not in member.metadata and not inherited:
                 continue
+            self._reject_measure(member, "A method")
             for clause in member.metadata.get("contract", ()):
                 if function.name == "new" and clause.value == "ensures":
                     self._contract_error(
@@ -419,9 +428,10 @@ class ContractLoweringMixin:
             return access
 
         body = body_name(self._clause_owner(symbol, function.name))
+        run = call(body, self._own_names(function, member.token))
         if constructor:
             # Only a constructor can set the fields, so its body stays; `requires` runs before `super(...)`.
-            member.children[:0] = self._checked_body(member, function, entries, body, call)[:-1]
+            member.children[:0] = self._checked_body(member, function, entries, run, call)[:-1]
             return
         moved = {"finishes": member.metadata["finishes"]} if "finishes" in member.metadata else {}
         helper = ASTNode(
@@ -431,7 +441,7 @@ class ContractLoweringMixin:
             member.token,
             moved,
         )
-        member.children = self._checked_body(member, function, entries, body, call)
+        member.children = self._checked_body(member, function, entries, run, call)
         node.children.append(helper)
 
     @staticmethod

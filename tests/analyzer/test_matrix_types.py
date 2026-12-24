@@ -155,7 +155,7 @@ def test_conversion_inside_a_generic_function_is_checked_for_each_type(tmp_path:
 def test_conversions_need_no_import_of_the_error(tmp_path: Path) -> None:
     source = (
         "fn show(m: Matrix[int32]) -> None:\n    match m.to_list():\n        Ok(values) => print(values)\n"
-        "        Err(error) => print(error.code)\n"
+        "        Err(error) => print(error.reason)\n"
     )
     graph, _ = analyze(tmp_path, source)
     assert "std.matrix" in graph.modules

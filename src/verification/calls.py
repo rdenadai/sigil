@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from functools import reduce
 from typing import Any
 
-from src.analyzer.contracts.names import body_name, checked_name, is_clause
+from src.analyzer.contracts.names import body_name, checked_name, is_again, is_check, is_clause
 from src.analyzer.symbols import source_names
 from src.analyzer.types import BOOL, BYTE, NONE
 from src.parser.schema import ASTNode, ASTType
-from src.verification.program import NotModelled
+from src.verification.program import NotModelled, contract_code
 from src.verification.script import Term, constant
 
 
@@ -29,9 +29,20 @@ def is_contract(node: ASTNode, *kinds: str) -> bool:
     return clause is not None and clause.value in kinds
 
 
+def is_measure(node: ASTNode) -> bool:
+    """Whether a statement keeps the value of the `decreases` of a function."""
+    return node.type == ASTType.VARIABLE_DECLARATION and str(node.value.name).startswith(".contract.measure.")
+
+
 def written(function: str) -> str:
     """The name of a function, or of the type that it checks, as the source has it."""
     return checked_name(source_names(function))
+
+
+def effects_of(symbol: Any) -> str:
+    """The effects of a function in the words of a message, or nothing when it has none."""
+    names = sorted(source_names(name) for name in symbol.type.effects)
+    return f"the effect{'s' if len(names) > 1 else ''} {', '.join(names)}" if names else ""
 
 
 BEFORE = ("requires", "where", "invariant")
@@ -57,7 +68,9 @@ class CallsMixin:
             raise NotModelled(f"the call of '{name}'", node)
         declaration = symbol.declaration
         function = declaration.value
-        if function.is_async or function.type_parameters or function.effects:
+        if effects := effects_of(symbol):
+            raise NotModelled(f"the call of '{name}', which has {effects}", node)
+        if function.is_async or function.type_parameters:
             raise NotModelled(f"the call of '{name}'", node)
         arguments = []
         defaults = node.metadata["bound_argument_defaults"]
@@ -67,10 +80,12 @@ class CallsMixin:
                 raise NotModelled(f"the call of '{name}' without an argument that has a default", node)
             arguments.append(self._convert(argument, self._modelled(kind, argument)))
         site = self._site
-        if site is None and not self._is_own(declaration):
+        is_part = self._is_own(declaration) and not self._calls_again(declaration)
+        if site is None and not is_part:
             self._site = node
         try:
-            if any("contract" in child.metadata for child in declaration.children):
+            has_contract = any("contract" in child.metadata for child in contract_code(declaration))
+            if has_contract or not is_part and self.program.calls_itself(declaration):
                 result = self._by_contract(node, declaration, symbol, arguments)
             else:
                 result = self._inline(declaration, symbol, arguments)
@@ -82,6 +97,10 @@ class CallsMixin:
             raise NotModelled(reason, node) from None
         self._site = site
         return result
+
+    def _calls_again(self: Any, declaration: ASTNode) -> bool:
+        """Whether a call starts the verified function again, or another one of its recursion."""
+        return is_again(declaration.value.name) or bool(self._open) and declaration is self._open[0]
 
     def _is_own(self: Any, declaration: ASTNode) -> bool:
         """Whether a function was made from the verified one: its body, or a clause of its contract."""
@@ -165,20 +184,38 @@ class CallsMixin:
             if in_clause:
                 raise NotModelled(f"'{name}' in a condition, which may not end", node)
             self.partial = True
+        if not is_check(declaration.value.name):  # The conditions of a type are followed at each conversion.
+            source = self.program.source_of(declaration)
+            for check in self._watching:
+                check.uses.add(source)
+            self.uses.add(source)
         frame = self.frame
         site = self._site or node
+        is_direct = self._site is node and self._is_code_of_function()
         self._enter(declaration, symbol, arguments)
         self._open.append(declaration)
-        body = body_name(declaration.value.name)
+        body = body_name(checked_name(declaration.value.name))
         returned: Term | None = None
         asked = len(self.script.lines)
-        for child in declaration.children:
+        code = contract_code(declaration)
+        if not any("contract" in child.metadata for child in code):
+            code, returned = [], self._result(symbol, declaration, arguments)
+        for child in code:
             if is_contract(child, *BEFORE):
-                self._clause(child, site)
+                with self._watch(node, can_go=is_direct):
+                    self._clause(child, site)
                 asked = len(self.script.lines)
-            elif is_contract(child, "ensures"):
+            elif "smaller" in child.metadata:
+                # The function itself shows that its measure does not stop the program.
+                text = f"the value of `{child.metadata['contract'].metadata['source_text']}` gets smaller in this call"
+                with self._watch(node, can_go=is_direct):
+                    self._oblige(self._trusted(child.children[0]), text, site)
+                asked = len(self.script.lines)
+            elif is_contract(child, "ensures", "decreases"):
+                self._assume(self._trusted(child.children[0]))
+            elif is_measure(child):
                 trusting, self._trusting = self._trusting, True
-                self._assume(self._boolean(child.children[0]))
+                self._statement(child)
                 self._trusting = trusting
             elif child.type == ASTType.VARIABLE_DECLARATION or child.type == ASTType.RETURN_STATEMENT:
                 source = child.children[0]
@@ -195,12 +232,21 @@ class CallsMixin:
         self._check_consistency(f"the contract of '{name}'", site, asked)
         return returned
 
+    def _trusted(self: Any, condition: ASTNode) -> str:
+        """A condition whose own checks are the business of another function."""
+        trusting, self._trusting = self._trusting, True
+        holds = self._boolean(condition)
+        self._trusting = trusting
+        return holds
+
     def _result(self: Any, symbol: Any, declaration: ASTNode, arguments: list[Term]) -> Term | None:
         """A value of which only the contract is known. A pure function gives the same one for the same arguments."""
         returns = symbol.type.returns
         if (returns.wide or returns) == NONE:
             return None
-        key = (id(declaration), tuple(arguments))
+        if is_again(declaration.value.name):
+            arguments = arguments[1:]  # Not the measure of the caller.
+        key = self.program.source_of(declaration), tuple(arguments)
         result = self._results.get(key) if declaration.value.is_pure else None
         if result is None:
             self._modelled(returns, declaration)
@@ -213,4 +259,4 @@ class CallsMixin:
         return result
 
 
-__all__ = ["BEFORE", "CallShown", "CallsMixin", "is_contract", "written"]
+__all__ = ["BEFORE", "CallShown", "CallsMixin", "effects_of", "is_contract", "written"]

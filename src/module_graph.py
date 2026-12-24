@@ -273,12 +273,14 @@ def load_module_graph(
     entry_filename: str | None = None,
     display: Callable[[Path], str] | None = None,
     packages: Resolution | None = None,
+    paths_by_name: dict[str, Path] | None = None,
 ) -> ModuleGraph:
     """Load imports and return modules in dependency initialization order.
 
     Local imports resolve from `root`: the entry's folder by default, or the folder of a project's `sigil.toml`.
     A local module is named by its path from `root`, or by `display(path)` when it is given.
     The first part of an import that names one of `packages` resolves in that package's folder instead.
+    `paths_by_name` gets the file of every name, also when the loading fails, for the source lines of errors.
     """
     max_bytes = min(max_bytes, MAX_MODULE_BYTES)
     max_graph_bytes = min(max_graph_bytes, MAX_MODULE_GRAPH_BYTES)
@@ -321,11 +323,15 @@ def load_module_graph(
         return STD_MODULE_ROOT if name.startswith("std.") else root
 
     def relative_name(name: str, path: Path) -> str:
-        relative = path.relative_to(source_root(name)).as_posix()
+        shown = path.relative_to(source_root(name)).as_posix()
         prefix = "std" if name.startswith("std.") else package_of(name)
         if prefix is not None and not (packages is not None and prefix == packages.program):
-            return f"<{prefix}>/{relative}"
-        return display(path) if display is not None else relative
+            shown = f"<{prefix}>/{shown}"
+        elif display is not None:
+            shown = display(path)
+        if paths_by_name is not None:
+            paths_by_name[shown] = path
+        return shown
 
     def check_package_import(module_name: str, importer: ModuleUnit, node: ASTNode | None) -> str | None:
         """Apply the import rules of packages; return the package that holds `module_name`, or None."""

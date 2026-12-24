@@ -871,3 +871,30 @@ def test_generator_runtime_links_only_into_programs_with_generators(
 
     assert run_main(monkeypatch, str(program), "--build-dir", str(tmp_path / "build")) == 0
     assert ("generator.o" in calls[-1]) is linked
+
+
+def test_an_error_in_an_imported_module_shows_its_source_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Coverage program: docs/examples/02-intermediate/12-modules-and-imports.sl
+    source, elsewhere = tmp_path / "source", tmp_path / "elsewhere"
+    (source / "parts").mkdir(parents=True)
+    # The working directory has another file of that name, which the error must not show.
+    (elsewhere / "parts").mkdir(parents=True)
+    (elsewhere / "parts/wrong.sl").write_text("# one\n# two\n")
+    (source / "parts/wrong.sl").write_text("fn f() -> int32:\n    return missing\n")
+    (source / "parts/loader.sl").write_text("import nowhere\n")
+    (source / "main.sl").write_text("import parts.wrong as wrong\n\nfn main() -> None:\n    print(wrong.f())\n")
+    (source / "broken.sl").write_text("import parts.loader as loader\n\nfn main() -> None:\n    pass\n")
+    (source / "main_test.sl").write_text("import parts.wrong as wrong\n\ntest 'x':\n    assert wrong.f() == 1\n")
+    monkeypatch.chdir(elsewhere)
+
+    assert run_main(monkeypatch, str(source / "main.sl"), "--check") == 1
+    expected = " 2 |     return missing\n   |            ^^^^^^^\n"
+    assert "--> parts/wrong.sl:2:12\n" in (shown := capsys.readouterr().err) and expected in shown
+
+    assert run_main(monkeypatch, str(source / "broken.sl"), "--check") == 1
+    assert "--> parts/loader.sl:1:1\n   |\n 1 | import nowhere\n" in capsys.readouterr().err
+
+    assert run_main(monkeypatch, str(source / "main_test.sl"), "--test") == 1
+    assert expected in capsys.readouterr().err

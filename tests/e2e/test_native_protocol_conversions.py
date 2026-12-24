@@ -390,3 +390,18 @@ fn main() -> None:
 """,
         "3\nt1\nt1\n2.5\n2\n2\nt1\n7\nt1\n[t1]\n[3]\n",
     )
+
+
+def test_error_of_std_that_the_program_does_not_name(tmp_path: Path) -> None:
+    source = """
+    import std.fs as fs
+    protocol Failure:
+        message: string
+    fn read() -> Result[string, Failure]:
+        return fs.read_text('/no/such/file')
+    fn main() -> None:
+        match read():
+            Err(failure) => print(failure.message)
+            Ok(text) => print(text)
+    """
+    run_with_asan(tmp_path, source, "read_text '/no/such/file': No such file or directory\n")

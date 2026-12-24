@@ -92,10 +92,14 @@ class ContractCodegenMixin:
 
     def _emit_measure(self: Any, node: ASTNode) -> ir.Value:
         """Emit the value of a `decreases` that the loop keeps."""
+        if "proven_check" in node.metadata:
+            return ir.Constant(ir.IntType(64), 0)  # Nothing reads it.
         clause = node.metadata["measures"]
         return self._emit_in_clause(clause, self._loop_check_can_stop(node), lambda: self._emit_cast_expression(node))
 
     def _emit_contract_check(self: Any, node: ASTNode) -> None:
+        if "proven_check" in node.metadata:
+            return
         clause = node.metadata["contract"]
         function = self._builder.function
         # In a function with a `requires`, the place of the call that runs it.
@@ -124,7 +128,9 @@ class ContractCodegenMixin:
             fail,
             (
                 self._emit_string(f"{text}\n  --> {place_of(clause)}"),
-                self._emit_string({"requires": "caller", "where": "value"}.get(clause.value, "literal")),
+                self._emit_string(
+                    {"requires": "caller", "decreases": "caller", "where": "value"}.get(clause.value, "literal")
+                ),
                 place if place is not None else ir.Constant(TEXT, None),
                 self._emit_string(blame),
             ),

@@ -154,3 +154,13 @@ def test_calling_a_field_says_that_it_is_one(parse) -> None:
         "'n' is a field, not a method",
         "'f' is a field, not a method. To call its function, name it first: `let f = ...`",
     ]
+
+
+def test_calling_a_field_of_a_protocol_says_that_it_is_one(parse) -> None:
+    protocol = "protocol H:\n    run: Callable[int32, int32]\n"
+    source = f"{protocol}fn f(h: H) -> int32:\n    return h.run(1)\nfn g[T: H](h: T) -> int32:\n    return h.run(1)\n"
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(parse(source)).analyze()
+
+    advice = "'run' is a field, not a method. To call its function, name it first: `let run = ...`"
+    assert [item.help for item in error.value.exceptions] == [advice, advice]

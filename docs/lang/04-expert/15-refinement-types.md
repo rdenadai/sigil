@@ -121,10 +121,15 @@ open.append(0)
 ```
 
 A `list[Port]` is not a `list[int32]`, because someone could add a 0 to the second. Copy
-it: `let numbers: list[int32] = [...open]`.
+it: `let numbers: list[int32] = [...open]`. A new collection takes the values that you write
+in it as the declared type says, so `let found: list[Option[int32]] = [port_of(name)]` works
+when `port_of` returns an `Option[Port]`.
 
 `[port, other]` without a declared type is a `list[int32]`. Write the type to keep the
-refinement: `let ports: list[Port] = [port, other]`.
+refinement: `let ports: list[Port] = [port, other]`. A
+[junction](../03-advanced/04-junctions.md) works in the same way: `any(port, other)` is an
+`any[int32]`, and a place of type `any[Port]` checks each member. With a function
+`fn open(port: Port)`, the call `open(any(port, 443))` checks both members.
 
 A `Union` can hold a refinement when no other member has its base type:
 `Union[Port, string]` works, and `Union[Port, int32]` is error `E0325`, because nothing in
