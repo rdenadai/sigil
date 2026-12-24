@@ -335,6 +335,11 @@ def emit_named_call(
             node.metadata.get("specialized_signature", symbol.type), codegen._type_substitutions
         )
         function = ir.Function(codegen.module, codegen._callable_function_type(signature), name=function_name)
+    if native_intrinsic is not None and native_intrinsic.endswith("_held_once"):
+        # These read a reference count, so nothing may take a reference to their argument, as a call does.
+        operands = [codegen._emit_expression(child) for child in node.children]
+        operands[0] = codegen._void_pointer(operands[0])  # type: ignore[attr-defined]
+        return emit_native_intrinsic(codegen, codegen._builder, symbol, operands)
     closure = _keep_callee(codegen, node) if REPLACED_CALLEE in node.metadata else None
     arguments, temporaries = codegen._emit_call_arguments(
         node.children,

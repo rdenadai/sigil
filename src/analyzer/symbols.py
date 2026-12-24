@@ -59,7 +59,7 @@ def qualified_codegen_name(module_name: str | None, name: str) -> str:
 
 
 def is_persistent_class(codegen_name: str) -> bool:
-    """Tell whether a class is one whose objects never change once they are built, as all of std.collections are.
+    """Tell whether a class is one whose objects never change while two holders can reach them, as all of std.collections.
 
     A frozen copy can then share an object when the type arguments of its class cannot change either.
     """

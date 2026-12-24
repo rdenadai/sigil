@@ -185,8 +185,21 @@ SHA-256 of everything that decides the object file:
 Sources are always read and parsed, since an added file or an edited manifest
 can change what an import means; errors are never cached. The link always runs
 too: its result depends on C libraries, linker scripts, and variables that no
-key covers. It takes about 0.1 seconds. The objects of the C runtime have a
-cache of their own, keyed by the C compiler and the preprocessed sources.
+key covers. It takes about 0.1 seconds.
+
+The objects of the C runtime are the same for every program, so they are kept for
+the user, in `$XDG_CACHE_HOME/sigil/runtime` (by default `~/.cache/sigil/runtime`).
+The key of an object is a hash of the C compiler (its path, file state, version, and
+search paths), the flags, and the preprocessed source. A build that finds every object
+takes no lock. Another one compiles what is missing under a lock, and an object appears
+only when it is complete. What no build used for 30 days is dropped.
+
+The linker reads these objects, so another user must not be able to place one. The
+folder is created for the owner only, and it is used only when it belongs to the user
+and no other user can write to it or to a folder above it (a folder with the sticky bit,
+such as `/tmp`, is accepted). When it is not safe or cannot be written, the build folder
+of the program keeps the objects, in `.sigil-runtime`. `--check` does not use the
+cache.
 
 Every build writes its files in a private folder inside the build folder, saves
 the entry from there, and then moves the files to their public names. The
