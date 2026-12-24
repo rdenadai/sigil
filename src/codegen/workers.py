@@ -291,6 +291,9 @@ def _offset(layout: ir.Type, index: int) -> ir.Constant:
 
 _GLOBAL = re.compile(r'^@("?)([^"\n]+?)\1 = ((?:(?!global |constant )\S+ )*)(?=global )', re.MULTILINE)
 
+# The calls and the declaration, but not a string of the program with this text.
+_TRAP = re.compile(r"^(declare void |  (?:tail |notail |musttail )?call void )@llvm\.trap\(\)", re.MULTILINE)
+
 
 def isolate_workers(llvm_ir: str, variables: frozenset[str], *, library: bool) -> str:
     """Give each worker its own variables, and let a trap end only the worker.
@@ -302,7 +305,7 @@ def isolate_workers(llvm_ir: str, variables: frozenset[str], *, library: bool) -
     def replace(match: re.Match[str]) -> str:
         return f"{match[0]}{storage} " if match[2] in variables else match[0]
 
-    return _GLOBAL.sub(replace, llvm_ir).replace("@llvm.trap()", f"@{WORKER_TRAP}()")
+    return _TRAP.sub(rf"\1@{WORKER_TRAP}()", _GLOBAL.sub(replace, llvm_ir))
 
 
 __all__ = ["WorkerCodegenMixin", "isolate_workers"]
