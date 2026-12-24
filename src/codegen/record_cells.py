@@ -17,7 +17,7 @@ from typing import Any, ClassVar
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import CRecordType, HandleType, SemanticType
-from src.codegen.statements.shared_ownership import MAX_INLINE_PARTS, memoized_by_type
+from src.codegen.statements.ownership.shared import MAX_INLINE_PARTS, memoized_by_type
 
 _POINTER = ir.IntType(8).as_pointer()
 _BOOL = ir.IntType(1)

@@ -44,6 +44,39 @@ class TrapsCodegenMixin:
         self._builder.cbranch(condition, self._trap_target(reason), continue_block)
         self._builder.position_at_end(continue_block)
 
+    def _trap_on_runtime_failure(self, result, name: str, error_args=None) -> None:
+        """Trap when the status or the pointer in `result` is zero.
+
+        `error_args` has the first arguments of `sigil_runtime_error`. As a function, it computes them after the failure,
+        and also returns the condition of that message, or None.
+        """
+        success = self._builder.icmp_unsigned("!=", result, ir.Constant(result.type, 0), name=f"{name}_ok")
+        continue_block = self._builder.function.append_basic_block(f"{name}_continue")
+        if error_args is None:
+            self._builder.cbranch(success, continue_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
+            self._builder.position_at_end(continue_block)
+            return
+        failure_block = self._builder.function.append_basic_block(f"{name}_failure")
+        self._builder.cbranch(success, continue_block, failure_block)
+        self._builder.position_at_end(failure_block)
+        error_condition = None
+        if callable(error_args):
+            error_args, error_condition = error_args()
+        if error_condition is not None:
+            message_block = self._builder.function.append_basic_block(f"{name}_invalid_index")
+            self._builder.cbranch(error_condition, message_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
+            self._builder.position_at_end(message_block)
+        pointer = ir.IntType(8).as_pointer()
+        i64 = ir.IntType(64)
+        runtime = self.module.globals.get("sigil_runtime_error") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (pointer, i64, i64, ir.IntType(32), pointer, i64)),
+            name="sigil_runtime_error",
+        )
+        self._builder.call(runtime, (*error_args, *self._source_place_arguments()))  # type: ignore[attr-defined]
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)
+
     def _trap_target(self: Any, reason: str, builder: ir.IRBuilder | None = None) -> ir.Block:
         """Return the block that reports `reason` and traps, for a branch from the current block.
 
