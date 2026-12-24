@@ -189,9 +189,12 @@ def _compiler() -> subprocess.Popen[str]:
 
 
 def compile_program(
-    program: Path, build_dir: Path, *options: str, input_data: str = ""
+    program: Path, build_dir: Path, *options: str, input_data: str = "", limits: tuple[float, float] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Compile a Sigil file in its own process, linking the shared runtime objects."""
+    """Compile a Sigil file in its own process, linking the shared runtime objects.
+
+    `limits` replaces the seconds that a case of a property test, and an attempt to shrink it, may take.
+    """
     arguments = [str(program), "--build-dir", str(build_dir), *options]
     with tempfile.TemporaryDirectory(prefix="sigil-compile-") as directory:
         streams = [Path(directory, name) for name in ("stdin", "stdout", "stderr")]
@@ -201,7 +204,7 @@ def compile_program(
         assert compiler.stdin is not None and compiler.stdout is not None
         # `--optimize` also optimizes the runtime, so these programs test it.
         objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
-        print(json.dumps([str(objects), arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
+        print(json.dumps([str(objects), limits, arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
         result = subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.

@@ -118,9 +118,14 @@ def test_the_choices_of_an_endless_generator_have_a_limit(tmp_path: Path) -> Non
     binary = property_binary(tmp_path, ENDLESS_GENERATOR)
     process, folder = property_process(binary, 0)
     with folder:
-        ending = process.run_cases(1, 0, 1, 1)
-        assert ending.exit is None
-        assert process.status_file.stat().st_size == 8 * ((1 << 16) + 1)
+        full = 8 * ((1 << 16) + 1)
+        # A second is enough for that many choices, except on a busy machine.
+        for seconds in (1, 9):
+            ending = process.run_cases(1, 0, 1, seconds)
+            assert ending.exit is None
+            if process.status_file.stat().st_size >= full:
+                break
+        assert process.status_file.stat().st_size == full
 
 
 def test_a_case_with_too_many_choices_is_reported_as_it_is(tmp_path: Path) -> None:

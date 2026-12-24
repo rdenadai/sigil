@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from src.properties.runner import ATTEMPT_SECONDS, CASE_SECONDS
 from tests.e2e.native_harness import (
     ASAN_OPTIONS,
     E2E_SKIP,
@@ -177,10 +178,6 @@ test 'exits'(number: int32):
     if number > 3:
         process.exit(0)
 
-test 'endless'(number: int32):
-    loop number > 10:
-        continue
-
 test 'overflows the stack'(number: int32):
     assert deep(number) >= 0
 
@@ -211,11 +208,6 @@ def test_every_way_to_end_a_case_is_reported(tmp_path: Path) -> None:
         0,
         "the program ended with exit status 0 in the middle of a case",
     )
-    assert counterexample(found["endless"]) == {"number": "11"}
-    assert (found["endless"]["exit"], found["endless"]["message"]) == (
-        None,
-        "timed out: the case takes more than 10s",
-    )
     assert counterexample(found["overflows the stack"]) == {"number": "101"}
     assert found["overflows the stack"]["message"] == "killed by signal SIGSEGV"
     flaky = found["depends on earlier cases"]
@@ -240,6 +232,19 @@ def test_every_way_to_end_a_case_is_reported(tmp_path: Path) -> None:
         "stderr": "",
         "message": None,
     }
+
+
+def test_an_endless_case_is_found_and_shrunk(tmp_path: Path) -> None:
+    source = "test 'endless'(number: int32):\n    loop number > 10:\n        continue\n"
+    shipped = (CASE_SECONDS, ATTEMPT_SECONDS)
+    assert shipped == (10, 1)
+    # The limits that users get cost 45 s of waiting. They run only when the machine was too slow for the short ones.
+    for limits in ((1, 0.25), shipped):
+        found = results(tmp_path, source, limits=limits)["endless"]
+        if found["property"]["counterexample"] == {"number": "11"}:
+            break
+    assert counterexample(found) == {"number": "11"}
+    assert (found["exit"], found["message"]) == (None, f"timed out: the case takes more than {limits[0]}s")
 
 
 def test_a_saved_counterexample_runs_first(tmp_path: Path) -> None:
