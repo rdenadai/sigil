@@ -64,8 +64,8 @@ The reader accepts TOML 1.0, the version of `sigil.toml`, and nothing more.
 
 - An integer that does not fit in an `int64` is an error, as the standard asks.
 - A key or a table that is defined twice is an error, also through dotted keys.
-- Dates and times are checked, and come as text: `'2026-12-24T10:00:00Z'`. Sigil has no type for
-  them yet (#208).
+- Dates and times are checked, and come as text: `'2026-12-24T10:00:00Z'`. `date.parse`
+  reads them, and a record can have a field of the type `Date` (SEP-067, #208).
 - At most 128 levels, as in JSON. The keys keep the order of the file.
 
 `TomlError` has `message`, `line`, and `column`, with the rules of `JsonError`.
@@ -122,7 +122,7 @@ a table; any other is an error.
 
 | Question | Recommendation |
 |---|---|
-| Dates and times: text, or an error until Sigil has a type? | text; when #208 gives a type, this SEP decides again |
+| Dates and times in the map: text, or a `Date`? | text, as in JSON: the values stay the same type `Json`, and `dump` then writes them in quotes |
 | A field that is `None` in `dump`: left out, or an error? | left out |
 
 ## Not included
