@@ -11,22 +11,26 @@ from tests.e2e.native_harness import compile_program
 
 
 def property_binary(tmp_path: Path, source: str) -> Path:
-    """Compile the tests of a program, and run one case of each."""
-    ran = run(tmp_path, source, "--cases", "1")
+    """Compile the tests of a program without running them."""
+    ran = run(tmp_path, source, "--filter", "no test has this name")
     assert ran.stdout, ran.stderr
     return tmp_path / "build/program.test"
 
 
-def run(tmp_path: Path, source: str, *options: str, seed: int | None = 42) -> subprocess.CompletedProcess[str]:
+def run(
+    tmp_path: Path, source: str, *options: str, seed: int | None = 42, limits: tuple[float, float] | None = None
+) -> subprocess.CompletedProcess[str]:
     program = tmp_path / "program.sl"
     program.write_text(source)
     seeded = () if seed is None else ("--seed", str(seed))
-    return compile_program(program, tmp_path / "build", "--test", *seeded, *options)
+    return compile_program(program, tmp_path / "build", "--test", *seeded, *options, limits=limits)
 
 
-def results(tmp_path: Path, source: str, *options: str, seed: int | None = 42) -> dict[str, dict[str, Any]]:
+def results(
+    tmp_path: Path, source: str, *options: str, seed: int | None = 42, limits: tuple[float, float] | None = None
+) -> dict[str, dict[str, Any]]:
     """The JSON result of each test by name."""
-    ran = run(tmp_path, source, "--format=json", *options, seed=seed)
+    ran = run(tmp_path, source, "--format=json", *options, seed=seed, limits=limits)
     assert ran.stdout, ran.stderr
     envelope = json.loads(ran.stdout)
     assert envelope["schema"] == "sigilc.tests/1"

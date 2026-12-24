@@ -1,14 +1,27 @@
+import os
+import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from src.comptime.runner import Runner
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
 
 
 NATIVE_TESTS = Path(__file__).parent / "tests/e2e"
+# The folder where the native tests of one session keep the compiled C runtime. All xdist workers share it.
+SESSION_RUNTIME_ENV = "SIGIL_TEST_RUNTIME"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Create the folder in the process that starts the workers; they inherit its environment."""
+    if not hasattr(config, "workerinput"):
+        folder = os.environ[SESSION_RUNTIME_ENV] = tempfile.mkdtemp(prefix="sigil-runtime-")
+        config.add_cleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -101,3 +114,18 @@ def find_all(node: Any, target: ASTType) -> list[ASTNode]:
 
     walk(node)
     return results
+
+
+@pytest.fixture(scope="session")
+def comptime_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A build folder with the C runtime library. The processes of a test run share it, so it is built once."""
+    base = tmp_path_factory.getbasetemp()
+    folder = (base.parent if "PYTEST_XDIST_WORKER" in os.environ else base) / "comptime"
+    folder.mkdir(exist_ok=True)
+    assert Runner(folder, check=False).runtime() is not None
+    return folder
+
+
+@pytest.fixture
+def runner(comptime_folder: Path) -> Runner:
+    return Runner(comptime_folder, check=False)

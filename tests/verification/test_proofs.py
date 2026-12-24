@@ -1,0 +1,216 @@
+"""What the real solver proves and refutes of Sigil functions.
+
+Coverage program: docs/examples/04-expert/32-static-verification.sl
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from src.verification import Report, verify
+from tests.verification.programs import analyze
+from tests.verification.solver import needs_z3
+
+pytestmark = needs_z3
+
+HALF = """pure fn half(x: int32) -> int32:
+    requires x >= 0
+    ensures 0 <= result <= x
+    return x // 2
+
+"""
+PORT = "type Port = int32 where 1 <= value <= 65535\n\n"
+
+
+def _verify(tmp_path: Path, source: str) -> Report:
+    return verify(*analyze(tmp_path, source))
+
+
+def _found(report: Report) -> list[tuple[str, str, int, str | None]]:
+    return [(item.code, item.message, item.line, item.note) for item in report.findings]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        HALF,
+        HALF
+        + "pure fn quarter(x: int32) -> int32:\n    requires x >= 0\n    ensures result <= x\n    return half(half(x))\n",
+        # A branch is an assumption, also after a function returned from the other one.
+        "pure fn divide(a: int32, b: int32) -> int32:\n    if b == 0 or b == -1:\n        return 0\n    return a // b\n",
+        "pure fn size(x: int32) -> int32:\n    requires x > -100\n    ensures result >= 0\n    if x < 0:\n"
+        "        return -x\n    return x\n",
+        PORT + "pure fn port(n: int32) -> Port:\n    if n < 1 or n > 65535:\n        return 80\n    return Port(n)\n",
+        PORT + "pure fn double(p: Port) -> int32:\n    ensures 2 <= result <= 131070\n    return p * 2\n",
+        # The refinement of a result is known to its caller.
+        PORT + "fn read() -> Port:\n    requires true\n    return 80\n\n"
+        "fn user() -> int32:\n    ensures result >= 1\n    return read()\n",
+        # A pure function gives the same result for the same arguments.
+        "pure fn pick(x: int32) -> int32:\n    requires x > 0\n    return x\n\n"
+        "pure fn same(x: int32) -> int32:\n    requires x > 0\n    ensures result == 0\n    return pick(x) ^ pick(x)\n",
+        "pure fn square(x: int32) -> int64:\n    return int64(x) * int64(x)\n",
+        "pure fn low(x: int64) -> byte:\n    requires 0 <= x < 256\n    ensures int64(result) == x\n    return byte(x)\n",
+        "pure fn negate(x: int8) -> int8:\n    requires x != -128\n    ensures -result == x\n    return -x\n",
+    ],
+)
+def test_proven(tmp_path: Path, source: str) -> None:
+    report = _verify(tmp_path, source)
+    assert _found(report) == []
+    assert report.proven > 0
+
+
+def test_the_example_is_proven(tmp_path: Path) -> None:
+    source = (Path(__file__).parents[2] / "docs/examples/04-expert/32-static-verification.sl").read_text()
+    report = _verify(tmp_path, source)
+    assert _found(report) == []
+    assert report.summary == "verified 5 function(s), 0 not proven, 0 not verified"
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        (
+            "pure fn next(x: int32) -> int32:\n    ensures result > x\n    return x + 1\n",
+            ("E0425", "cannot prove that this sum fits int32", 3, "counterexample: x = 2147483647"),
+        ),
+        (
+            "pure fn negate(x: int8) -> int8:\n    return -x\n",
+            ("E0425", "cannot prove that this negated value fits int8", 2, "counterexample: x = -128"),
+        ),
+        (
+            "pure fn quotient(x: int8) -> int8:\n    return x // -1\n",
+            ("E0425", "cannot prove that this quotient fits int8", 2, "counterexample: x = -128"),
+        ),
+        (
+            "pure fn rest(x: byte) -> int32:\n    return 10 % int32(x)\n",
+            ("E0425", "cannot prove that this divisor is not 0", 2, "counterexample: x = 0"),
+        ),
+        (
+            "pure fn low(x: int32) -> byte:\n    requires 0 <= x <= 256\n    return byte(x)\n",
+            ("E0425", "cannot prove that this value fits byte", 3, "counterexample: x = 256"),
+        ),
+        (
+            "pure fn shifted(x: int32) -> int32:\n    requires 0 <= x <= 32\n    return 1 << x\n",
+            ("E0425", "cannot prove that this shift count is from 0 to 31", 3, "counterexample: x = 32"),
+        ),
+        (
+            "pure fn same(flag: bool) -> bool:\n    ensures result\n    return flag\n",
+            ("E0425", "cannot prove that `ensures result` holds", 2, "counterexample: flag = false"),
+        ),
+        (
+            "pure fn checked(x: int8) -> int8:\n    requires x < 1, 'too large'\n    assert x != 0\n    return x\n",
+            ("E0425", "cannot prove that `assert x != 0` holds", 3, "counterexample: x = 0"),
+        ),
+        (
+            PORT + "pure fn after(p: Port) -> Port:\n    return Port(p + 1)\n",
+            (
+                "E0425",
+                "cannot prove that `Port requires 1 <= value <= 65535` holds",
+                4,
+                "counterexample: p = 65535",
+            ),
+        ),
+        # Code of a function without a contract is followed, and named, from the call.
+        (
+            "fn inner(x: int8) -> int8:\n    return abs(x)\n\npure fn outer(x: int8) -> int8:\n    return inner(x)\n",
+            (
+                "E0425",
+                "cannot prove that the absolute value fits int8",
+                5,
+                "counterexample: x = -128; in 'inner', at program.sl:2",
+            ),
+        ),
+        (
+            HALF + "fn caller(x: int32) -> int32:\n    if x > -2:\n        return half(x)\n    return 0\n",
+            ("E0425", "cannot prove that `requires x >= 0` holds", 8, "counterexample: x = -1"),
+        ),
+    ],
+)
+def test_refuted(tmp_path: Path, source: str, found: tuple[str, str, int, str]) -> None:
+    report = _verify(tmp_path, source)
+    assert _found(report) == [found]
+    assert report.unproven == 1
+
+
+def test_a_counterexample_shows_the_calls_that_only_their_contract_describes(tmp_path: Path) -> None:
+    report = _verify(tmp_path, HALF + "fn main() -> None:\n    assert half(8) == 4\n")
+    (finding,) = report.findings
+    assert finding.message == "cannot prove that `assert half(8) == 4` holds"
+    assert finding.note.startswith("counterexample: half(8) = ")
+    assert finding.help == "Only the contract of a called function is known here; a stronger `ensures` can help"
+
+
+@pytest.mark.parametrize("clauses", ["requires false", "requires x > 3\n    requires x < 2"])
+def test_a_contradiction_proves_nothing(tmp_path: Path, clauses: str) -> None:
+    source = f"pure fn never(x: int32) -> int32:\n    {clauses}\n    ensures result == 1\n    return 0\n"
+    report = _verify(tmp_path, source)
+    assert _found(report) == [
+        ("E0428", "the assumptions of 'never' can never hold together, so everything would follow from them", 2, None)
+    ]
+    assert (report.proven, report.unproven) == (0, 1)
+
+
+def test_a_contract_that_no_result_can_keep_is_reported_where_it_is_used(tmp_path: Path) -> None:
+    source = """pure fn odd(x: int32) -> int32:
+    requires x > 0
+    ensures result > x
+    ensures result < x
+    return x
+
+pure fn user(x: int32) -> int32:
+    requires x > 0
+    ensures result == 7
+    return odd(x)
+"""
+    codes = [(item.code, item.line) for item in _verify(tmp_path, source).findings]
+    assert codes == [("E0425", 3), ("E0428", 10)]
+
+
+def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
+    source = (
+        HALF
+        + """pure fn dead(x: int32) -> int32:
+    requires x > 0
+    if x < 0:
+        return half(x)
+    return half(x)
+"""
+    )
+    assert _found(_verify(tmp_path, source)) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        (
+            "pure fn fact(n: int32) -> int32:\n    if n < 1:\n        return 1\n    return n * fact(n - 1)\n",
+            ("'fact' is not verified: it calls itself", 1),
+        ),
+        (
+            "pure fn length(s: string) -> int64:\n    return len(s)\n",
+            ("'length' is not verified: it uses a value of type string", 1),
+        ),
+        (
+            HALF + "class Box:\n    x: int32\n\n    fn get(self) -> int32:\n        return half(self.x)\n",
+            ("'Box.get' is not verified: it is a method", 9),
+        ),
+        (HALF + "let first = half(4)\n", ("this code is not verified: only functions are", 6)),
+    ],
+)
+def test_what_is_not_modelled_is_not_called_proven(tmp_path: Path, source: str, found: tuple[str, int]) -> None:
+    report = _verify(tmp_path, source)
+    assert [(item.code, item.message, item.line) for item in report.findings] == [("E0427", *found)]
+    assert report.skipped == 1
+
+
+def test_a_hard_fact_reaches_the_limit_of_the_solver(tmp_path: Path) -> None:
+    source = """pure fn prime(a: int64, b: int64) -> bool:
+    requires 2 < a < 3000000000
+    requires 2 < b < 3000000000
+    ensures not result
+    return a * b == 2305843009213693951
+"""
+    report = _verify(tmp_path, source)
+    assert [(item.code, item.note) for item in report.findings] == [("E0426", "it reached its resource limit")]

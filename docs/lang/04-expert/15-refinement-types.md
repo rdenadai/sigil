@@ -104,8 +104,9 @@ When every value of a record must satisfy the condition, write an
 [`invariant`](14-contracts.md) in the record instead.
 
 The condition is one expression of type `bool`. It can read constants of the module and call
-[pure functions](12-pure-functions.md). When it does either, a literal is checked when the
-program runs, and not by the compiler.
+[pure functions](12-pure-functions.md). For a literal, the compiler runs the condition itself,
+as [`comptime`](18-comptime.md) does. When it cannot, because the condition takes too long,
+the program checks the literal when it runs.
 
 ## In collections and other types
 

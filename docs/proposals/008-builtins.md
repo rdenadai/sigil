@@ -34,6 +34,7 @@ Builtins take their arguments by position. A named argument, as in
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
 | `len(value)` | `(sized value) -> int64` | Unicode scalar-value count for strings; element count for arrays, `list`, `set`, `map`, and tuples; byte count for a `std.io` `Buffer`; for a class or protocol value, the result of its method `len(self) -> int64`. Any other argument is rejected with `E0307`. Before issue #171 the result was `int32`; that is a breaking change. |
 | `hash(value)` | `(T) -> int64` | The number that sets and maps use to find `value`; equal values have equal hashes. A class gives it with `hash(self) -> int64` ([SEP-058](058-core-protocols.md)). A value that cannot be a map key is rejected with `E0305`. |
+| `reversed(value)` | `(T) -> Iterator[U]` | Reads a list, array, variadic tuple, string, or range from its end, without a copy. A class gives it with `reversed(self) -> Iterator[U]` ([SEP-058](058-core-protocols.md#iteration)). Any other argument is rejected with `E0307`. |
 | `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
 | `min(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, `llvm.minnum` for floats, and the order of scalar values for `char` and `string` ([SEP-005](005-strings.md)). Tuples and classes use `compare` ([SEP-058](058-core-protocols.md#order)); the first value wins a tie. |
 | `max(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, `llvm.maxnum` for floats, and the order of scalar values for `char` and `string`. Tuples and classes as for `min`. |
@@ -46,7 +47,7 @@ and SEP 029, using the Result contract from SEP 018:
 
 | Builtin | Signature | Notes |
 |---|---|---|
-| `iter(source)` | `source -> Iterator[T]` | Creates a lazy single-pass cursor. |
+| `iter(source)` | `source -> Iterator[T]` | Creates a lazy single-pass cursor. An object gives the one of its method `iter`; an iterator gives itself. |
 | `next(iterator)` | `Iterator[T] -> Result[Option[T], PipelineError]` | Consumes one value; accepts only an Iterator. |
 | `transform(source, f)` | `(source, T -> U) -> Iterator[U]` | Lazy element transformation. |
 | `filter(source, p)` | `(source, T -> bool) -> Iterator[T]` | Lazy selection. |

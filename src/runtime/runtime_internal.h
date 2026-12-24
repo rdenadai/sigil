@@ -123,6 +123,8 @@ char *sigil_string_to_cstr(const sigil_string *value);
 uint64_t sigil_string_scalar_length(const sigil_string *value);
 /* Start at byte offset 0; a return value of 0 means no scalar was decoded. */
 uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar);
+/* Read the scalar that ends at byte_offset, from the byte length down, and return where it starts. */
+uint64_t sigil_string_previous_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar);
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar);
 uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right);
 int32_t sigil_string_compare(const sigil_string *left, const sigil_string *right);
@@ -359,6 +361,10 @@ void *sigil_range_iterator_new_byte(int32_t start, int32_t stop, int32_t step, u
 void sigil_range_retain(void *value);
 void sigil_range_release(void *value);
 uint8_t sigil_iterator_next(void *value, void *output);
+/* Turn a new iterator over a list, tuple, array, string or range, so that it starts at the last element. */
+void sigil_iterator_reverse(void *value);
+/* Collect a new iterator of a built-in value, which cannot fail, and release it. */
+sigil_list *sigil_iterator_to_list(void *value, const sigil_type_ops *ops);
 void sigil_iterator_retain(void *value);
 void sigil_iterator_release(void *value);
 /* An iterator over a source that produces its own values, such as a generator.

@@ -144,6 +144,29 @@ def test_an_option_follows_the_help() -> None:
     assert messages(source) == []
 
 
+@pytest.mark.parametrize(
+    ("kind", "body", "expected"),
+    [
+        (
+            "Option[Child]",
+            "match a:\n        b: Child => print(1)\n        None => print(0)",
+            "Call `?.end`. Or use a plain `let`, and a `match` that passes the value to a function which declares it "
+            "`{word}`",
+        ),
+        (
+            "Union[Child, int32]",
+            "match a:\n        b: Child => print(1)\n        _ => print(0)",
+            "Use a plain `let`, and a `match` that passes the value to a function which declares it `{word}`",
+        ),
+        ("Child", "let b = a", "Use `a` itself: this value has one name"),
+    ],
+)
+@pytest.mark.parametrize("word", ["linear", "affine"])
+def test_the_help_for_a_second_name(word: str, kind: str, body: str, expected: str) -> None:
+    (error,) = errors(f"{CLASSES}fn f(given: {kind}) -> None:\n    {word} let a = given\n    {body}\n")
+    assert (error.message, error.help) == (f"`a` is {word} and cannot have a second name", expected.format(word=word))
+
+
 def test_a_class_gets_the_value_from_a_function() -> None:
     source = (
         f"{CLASSES}class Log:\n    child: Child\n\n    fn new(child: Child):\n        self.child = child\n\n"

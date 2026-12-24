@@ -28,6 +28,9 @@ def _known_shape(node: ASTNode) -> tuple[int, ...] | None:
     return tuple(node.value) if node.type == ASTType.MATRIX_LITERAL else node.metadata.get(_SHAPE)
 
 
+_COMPARISONS = {"<": "less", "<=": "less_equal", ">": "greater", ">=": "greater_equal"}
+
+
 def _broadcast(left: tuple[int, ...], right: tuple[int, ...]) -> tuple[int, ...] | None:
     """Return the shape that two shapes have together, or None when they do not fit."""
     rank = max(len(left), len(right))
@@ -47,6 +50,9 @@ class MatrixOperatorAnalyzerMixin:
             self._reject_matrix_operation(
                 operator, left, right, node, "Compute each value before the junction holds it"
             )
+        if operator in _COMPARISONS:
+            help_text = f"`{_COMPARISONS[operator]}` of `std.matrix` compares the elements and returns a mask"
+            self._reject_matrix_operation(operator, left, right, node, help_text)
         if operator not in MATRIX_OPERATIONS:
             self._reject_matrix_operation(
                 operator, left, right, node, "The operators of a matrix are `+`, `-`, `*`, `/`, `==` and `!=`"

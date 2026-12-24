@@ -10,6 +10,7 @@ from src.analyzer.types import (
     ArrayType,
     BOOL,
     BYTE,
+    SemanticType,
     CHAR,
     COMPLEX,
     INT32,
@@ -30,6 +31,7 @@ from src.analyzer.types import (
     builtin_print_suffix,
     is_printable,
 )
+from src.analyzer.iterables import iterated_element
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.expressions.numeric import NumericBuiltinsCodegenMixin
 from src.codegen.expressions.pipelines import PipelineTerminalsCodegenMixin
@@ -41,31 +43,9 @@ class BuiltinsCodegenMixin(
     TextCodegenMixin, CollectionPrintingCodegenMixin, NumericBuiltinsCodegenMixin, PipelineTerminalsCodegenMixin
 ):
     def _emit_builtin_iter(self, node: ASTNode) -> ir.Value:
+        """Lower `iter(source)` of a built-in type."""
         source_type = self._analysis["node_types"].get(id(node.children[0]))
-        valid_array = isinstance(source_type, ArrayType)
-        valid_tuple = isinstance(source_type, TupleType) and source_type.variadic
-        valid_collection = isinstance(source_type, CollectionType) and source_type.name.startswith(("list[", "set["))
         valid_range = isinstance(source_type, RangeType)
-        valid_string = source_type == STRING
-        valid_map = isinstance(source_type, MapType)
-        if (
-            not valid_tuple
-            and not valid_collection
-            and not valid_array
-            and not valid_range
-            and not valid_string
-            and not valid_map
-        ):
-            raise self._error("iter codegen currently supports only variadic tuples, lists, sets, and ranges")
-        element_type = (
-            CHAR
-            if valid_string
-            else EntryType(source_type.key, source_type.value)
-            if valid_map
-            else source_type.elements[0]
-            if valid_tuple
-            else source_type.element
-        )
         source_node = node.children[0]
         if valid_range and source_node.type == ASTType.RANGE_EXPRESSION:
             wide_range = source_type.element == INT64
@@ -105,7 +85,15 @@ class BuiltinsCodegenMixin(
             source_value = range_slot
         else:
             source_value = self._emit_expression(source_node, source_type)
-        if valid_range:
+        iterator = self._new_iterator(source_type, source_value)
+        borrowed = self._operand_is_borrowed if valid_range else self._junction_expression_is_borrowed  # type: ignore[attr-defined]
+        if source_node.type != ASTType.RANGE_EXPRESSION and not borrowed(source_node):
+            self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
+        return iterator
+
+    def _new_iterator(self, source_type: SemanticType, source_value: ir.Value) -> ir.Value:
+        """Create an iterator over a value of a built-in type, which it keeps alive."""
+        if isinstance(source_type, RangeType):
             range_value = self._builder.load(source_value, name="range_value")
             wide_range = source_type.element == INT64
             runtime_name = (
@@ -126,7 +114,7 @@ class BuiltinsCodegenMixin(
                 ),
                 name=runtime_name,
             )
-            result = self._builder.call(
+            return self._builder.call(
                 runtime,
                 (
                     self._builder.extract_value(range_value, 0),
@@ -136,10 +124,8 @@ class BuiltinsCodegenMixin(
                 ),
                 name="range_iterator",
             )
-            if source_node.type != ASTType.RANGE_EXPRESSION and not self._operand_is_borrowed(source_node):  # type: ignore[attr-defined]
-                self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
-            return result
-        if valid_map:
+        element_type = iterated_element(source_type)
+        if isinstance(source_type, MapType):
             key_size = self._type_ops_size(source_type.key)
             value_offset = (
                 (key_size + self._type_ops_alignment(source_type.value) - 1)
@@ -154,7 +140,7 @@ class BuiltinsCodegenMixin(
                 ),
                 name="sigil_map_iterator_new",
             )
-            iterator = self._builder.call(
+            return self._builder.call(
                 runtime,
                 (
                     source_value,
@@ -164,15 +150,11 @@ class BuiltinsCodegenMixin(
                 ),
                 name="map_iterator",
             )
-            if not self._junction_expression_is_borrowed(source_node):
-                self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
-            return iterator
-        tuple_value = source_value
-        if valid_tuple:
+        if isinstance(source_type, TupleType):
             runtime_name = "sigil_tuple_iterator_new"
-        elif valid_string:
+        elif source_type == STRING:
             runtime_name = "sigil_string_iterator_new"
-        elif valid_array:
+        elif isinstance(source_type, ArrayType):
             runtime_name = "sigil_array_iterator_new"
         elif source_type.name.startswith("list["):
             runtime_name = "sigil_list_iterator_new"
@@ -183,13 +165,24 @@ class BuiltinsCodegenMixin(
             ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())),
             name=runtime_name,
         )
-        iterator = self._builder.call(
+        return self._builder.call(
             runtime,
-            (tuple_value, self._void_pointer(self._type_ops_descriptor(element_type))),
+            (source_value, self._void_pointer(self._type_ops_descriptor(element_type))),
             name="tuple_iterator",
         )
-        if not self._junction_expression_is_borrowed(node.children[0]):
-            self._release_expression_temporary(tuple_value, source_type)  # type: ignore[attr-defined]
+
+    def _emit_provided_iterator(self, method: str, value: ir.Value, kind: SemanticType) -> ir.Value:
+        """Lower `x.iter()` and `x.reversed()` of a built-in type. The iterator belongs to the caller."""
+        if isinstance(kind, IteratorType):
+            self._retain_managed(value, kind)  # type: ignore[attr-defined]
+            return value
+        iterator = self._new_iterator(kind, value)
+        if method == "reversed":
+            pointer = ir.IntType(8).as_pointer()
+            runtime = self.module.globals.get("sigil_iterator_reverse") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_iterator_reverse"
+            )
+            self._builder.call(runtime, (iterator,))
         return iterator
 
     def _emit_builtin_next(self, node: ASTNode) -> ir.Value:

@@ -9,12 +9,12 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 4 of the [phasing](#phasing) are implemented:
+> **Status:** partial. Phases 1 to 5 of the [phasing](#phasing) are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
-> every value, and `Stringable`, `Sized`, `Equatable`, `Hashable`, and `Comparable`.
-> The other core protocols are not.
+> every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, and the
+> protocols of collections. The other core protocols are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl).
 
 ## Overview
 
@@ -139,6 +139,7 @@ which can overflow.
 
 `Iterable` alone gives a class every pipeline stage: `items |> filter(...)`,
 `transform`, `reduce`, `to_list`. A class does not need methods for them.
+[Iteration](#iteration) has the rules.
 
 ### Arithmetic
 
@@ -212,6 +213,11 @@ hides the core one in its module.
 | records, enums | fields | fields | fields | no | | | | yes |
 | classes, by default | name | identity | identity | no | no | no | no | no |
 
+Lists, arrays, and variadic tuples are `Reversible` and `Indexable` too, so they are
+a `Sequence`. A set is a `Collection`. Strings and ranges are `Reversible`. A string
+gives `char` values and contains strings, and a map gives entries and contains keys,
+so neither is a `Collection[T]` of one `T`. Ranges and iterators are `Iterable`.
+
 "Elements", "fields", and so on mean: when every one of them has it. The
 equality and hashing of built-in types are those of today.
 
@@ -262,6 +268,38 @@ equality and hashing of built-in types are those of today.
   a type parameter does not accept them for the same reason. `a.compare(b)`
   compiles for them and traps when the types differ, as every `Self` argument does.
 - An `Option` has no order: nothing says where `None` belongs.
+
+### Iteration
+
+- An operation on an object is the call of its method. `for x in shelf`,
+  `iter(shelf)`, `shelf |> take(2)`, and `[...shelf]` read `shelf.iter()`, and
+  `reversed(shelf)` is `shelf.reversed()`. Effects, `async`, contracts, purity, and
+  the end of a `linear` object follow the call as if the program had written it.
+- A loop over an object is a loop over an iterator
+  ([SEP-028](028-iterator-values-and-consumption.md#for-consumption)). It can fail,
+  so the function returns `Result[..., PipelineError]`, and the loop cannot be in a
+  `finally`. A loop that ends early releases the iterator, and a generator then runs
+  its `finally` blocks.
+- A direct loop over a list, set, array, range, string, or tuple does not change. It
+  does not use an iterator and cannot fail. A map still needs `iter(m)` in a direct
+  loop; as `T: Iterable[Entry[K, V]]` it is iterable.
+- An iterator is `Iterable`, and its `iter()` is the same cursor, not a new one.
+- When a collection changes while an iterator reads it, the next step gives
+  `source_mutated`. This also holds for `reversed`.
+- `x in shelf` is `shelf.contains(x)`, after both operands were evaluated, from left
+  to right. A class with `iter` and no `contains` has no `in`: the error shows the
+  method to declare. `contains` cannot perform an effect or end the object. Inside a
+  list, set, array, or tuple, `in` compares with `equals`, as before.
+- `[...x]` takes every `Iterable` and iterator. For a built-in collection it is a copy
+  of the elements. For an object, a value of a type parameter, or an iterator, it is
+  `[...try to_list(x)]`, so the function returns a `Result`. A map is spread as
+  `[...iter(m)]`.
+- `Indexable` is the method `get`. There is no index syntax for a list or an object.
+- A `Matrix` has none of these protocols ([SEP-059](059-numeric-matrices.md)). The
+  error names `to_flat_list()` and `to_rows()`.
+- A bound gives the types that it names. `fn first[E, T: Iterable[E]](values: T) -> E`
+  is called as `first(shelf)`, without the type `E`
+  ([SEP-021](021-generics.md)).
 
 ### Which rule an operator follows
 
@@ -408,7 +446,7 @@ generate the same code as today.
 
 ## Current state
 
-Phases 1 to 4 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+Phases 1 to 5 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -442,6 +480,21 @@ Of phase 4:
 - `sort` holds its list, and `<`, `min`, and `max` hold their operands, while a method
   runs.
 
+Of phase 5:
+
+- The six protocols are in `src/std/core.sl`.
+- The analyzer writes the call (`src/analyzer/expressions/iteration.py`): the source of
+  the loop, of the stage, or of the spread becomes the node of `source.iter()`. Later
+  passes and code generation have no rule for objects.
+- The built-in types have the methods `iter()` and `reversed()`, so that a specialized
+  body has them. `reversed` is one flag of the iterator of `src/runtime/iterator.c`,
+  which reads from the end and copies nothing.
+- `x in shelf` keeps its node, with the call of `contains` on two names for the
+  operands.
+- `PersistentVector` is a `Sequence`, `PersistentSet` a `Collection`, and
+  `PersistentMap` an `Iterable` of entries and a `Container` of keys
+  ([SEP-053](053-persistent-collections.md)).
+
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
 
@@ -465,6 +518,7 @@ compare values.
 3. `Equatable` and `Hashable`, with `hash(x)`. **Implemented.**
 4. `Comparable`: operators, `min`, `max`, and a stable `sort`. **Implemented.**
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
+   **Implemented.**
 6. `Cloneable`, `clone(x)`, and `@derive`.
 7. Arithmetic, `Default`, `Parsable`, and `Bounded`.
 8. `Closeable`, `Error`, the types of `std`, and enums.
@@ -579,6 +633,27 @@ compare values.
   parent. Conformance is by structure everywhere else.
 - **A list cannot change while it is sorted.** The rule for `equals` holds for
   `compare`: a change traps, and replacing the variable is allowed.
+- **A loop over an object can fail, as a loop over an iterator does.** Letting a loop
+  stop the program when its iterator fails was the alternative, so that a `main`
+  without a `Result` could use it. [SEP-028](028-iterator-values-and-consumption.md)
+  rejects that, and one rule for all iterators is easier to know.
+- **`in` never reads an iterator.** Python tries `__iter__` when a class has no
+  `__contains__`. Here it would hide a loop that can fail behind an operator that gives
+  a `bool`. `to_list` or a loop says it.
+- **`contains` performs no effects through `in`**, as `equals` and `compare` do not
+  through their operators. `shelf.contains(x)` can perform them.
+- **A spread of an object, and of an iterator, returns its error to the caller.** An
+  explicit `...try to_list(x)` was the alternative, and it still works. The literal has
+  the same rule as the loop.
+- **A string and a map are not a `Collection`.** Their `in` takes another type than the
+  one that they give. A `Collection[char]` for strings would make `'ab' in text` and
+  `text.contains` disagree inside generic code.
+- **A set and a map are not `Reversible`.** They keep the order of insertion, but
+  removing an element compacts them, and no other use needs the reverse.
+- **`reversed` is a name that a program can use again**, as every built-in function.
+- **A pure function cannot loop over a value of a type parameter.** Its `iter` can give
+  an iterator that already exists, and reading one changes it. A pure function takes the
+  list.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.

@@ -111,15 +111,15 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [048](048-refinement-types.md) | Refinement Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [050](050-gadts.md) | GADTs | partial | 2026-12-19 | 2026-12-23 |  | |
-| [051](051-compile-time-execution.md) | Compile-Time Execution | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [051](051-compile-time-execution.md) | Compile-Time Execution | partial | 2026-12-19 | 2026-12-23 |  | |
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
 | [053](053-persistent-collections.md) | Persistent Collections | partial | 2026-12-19 | 2026-12-23 |  | |
 | [054](054-property-based-testing.md) | Property-Based Testing | partial | 2026-12-19 | 2026-12-23 |  | |
-| [055](055-static-verification.md) | Static Verification | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [055](055-static-verification.md) | Static Verification | partial | 2026-12-19 | 2026-12-23 |  | |
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
 | [058](058-core-protocols.md) | Core Protocols | partial | 2026-12-23 | 2026-12-23 |  | |
-| [059](059-numeric-matrices.md) | Numeric Arrays and Matrices | partial | 2026-12-23 | 2026-12-23 |  | |
+| [059](059-numeric-matrices.md) | Numeric Arrays and Matrices | implemented | 2026-12-23 | 2026-12-23 | 2026-12-24 | |
 
 ## Platforms
 
@@ -145,12 +145,12 @@ Recommended order:
    arrives with SEP-055 and is not a prerequisite.
 2. [047](047-design-by-contract.md) contracts, with runtime checks (implemented); then
    [055](055-static-verification.md), the optional verification track
-   (runtime mode first, then the SMT solver).
+   (partial: `--verify` proves integer code without loops).
 3. [049](049-sum-types.md) sum types: implemented.
 4. [048](048-refinement-types.md) refinement types (implemented).
 5. [054](054-property-based-testing.md) property-based testing; it needs no
    type-system change. Only the seeding from SEP-055 is left.
-6. [051](051-compile-time-execution.md) compile-time execution.
+6. [051](051-compile-time-execution.md) compile-time execution (partial).
 7. [050](050-gadts.md) GADTs: the first phase is implemented.
 8. [053](053-persistent-collections.md) persistent collections and
    [052](052-simd-vector-types.md) SIMD, in parallel.

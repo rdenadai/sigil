@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.comptime import merged_integer
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.types import BOOL, NONE, JunctionType, SemanticType, UnionType, UnknownType
 from src.parser.schema import ASTNode, ASTType
@@ -24,8 +25,8 @@ class JunctionStatementAnalyzerMixin:
         for symbol, original in zip(symbols, before, strict=True):
             if literal == "false":
                 self._set_compile_time_integer(symbol, original)  # type: ignore[attr-defined]
-            elif literal != "true" and symbol.compile_time_integer != original:
-                self._set_compile_time_integer(symbol, None)  # type: ignore[attr-defined]
+            elif literal != "true":
+                self._set_compile_time_integer(symbol, merged_integer(symbol.compile_time_integer, original))  # type: ignore[attr-defined]
 
     _visit_ElseIfStatement = _visit_IfStatement
 

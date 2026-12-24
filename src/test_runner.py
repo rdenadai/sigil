@@ -27,6 +27,7 @@ from src.build_cache import BuildCache, CachedBuild, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project, source_files
 from src.cli.toolchain import LinkOptions
+from src.comptime.runner import Runner
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
@@ -145,7 +146,7 @@ def _build(
         key = cache_key(graph, optimize=optimize, test_mode=True)
         cached = build_cache.load(key)
         if cached is None:
-            analyses = analyze_module_graph(graph)
+            analyses = analyze_module_graph(graph, Runner(build_dir, check=False), optimize=optimize)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
     if errors:

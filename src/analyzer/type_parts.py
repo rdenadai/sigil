@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from src.analyzer.types import TO_BASE, SemanticType, substitute_type
+from src.analyzer.types import NONE, TO_BASE, OptionType, SemanticType, UnionType, substitute_type
 from src.parser.schema import ASTNode, ASTType
 
 _PARTS = (
@@ -80,3 +80,13 @@ def too_deep_to_specialize(semantic_type: SemanticType) -> bool:
             return True
         pending.extend((part, depth + 1) for part in direct_parts(value))
     return False
+
+
+def subject_members(subject: SemanticType) -> tuple[SemanticType, ...] | None:
+    """Return the members a type pattern or type test selects from; ``NONE`` stands for absence."""
+    if isinstance(subject, UnionType):
+        return subject.members
+    if isinstance(subject, OptionType):
+        inner = subject.inner
+        return (NONE, *(inner.members if isinstance(inner, UnionType) else (inner,)))
+    return None

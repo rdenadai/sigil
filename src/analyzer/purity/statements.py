@@ -42,7 +42,7 @@ class StatementScannerMixin:
         source = node.children[count]
         value = self.expression(source)
         self.consume(value, source, source)
-        element = self.element(value, source)
+        element = self.element(value, self.type_of(source))
         names = {str(target.value): element for target in node.value}
         if count == 2 and not isinstance(self.type_of(source), MapType):
             names[str(node.value[0].value)] = None

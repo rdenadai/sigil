@@ -81,6 +81,7 @@ suppression comments; the `L` code is the diagnostic code.
 | `L0004` | `shadowed-variable` | warning | no |
 | `L0005` | `duplicate-match-arm` | warning | no |
 | `L0201` | `pure-candidate` | allowed | no |
+| `L0401` | `comptime-candidate` | warning | yes |
 
 Common to the name rules: a name that starts with `_`, including `_` itself,
 is never reported. Function, method, lambda, and effect handler parameters are
@@ -128,6 +129,10 @@ not checked, and neither are names declared with `export` or re-exported with
   reported, nor is a generic function whose bound does not promise a pure method.
   The answer comes from the analyzer and not from the parsed tree. The rule is
   off unless `[lint]` lists it, because most programs have many such functions.
+- **`comptime-candidate` (L0401).** A call that an optimized build would evaluate
+  ([SEP-051](051-compile-time-execution.md#automatic-evaluation)), in the
+  initializer of a module `const` or in the body of a loop. The rule runs no code,
+  so the evaluation that it suggests can still fail.
 
 ### Levels and exit status
 
@@ -178,7 +183,9 @@ that wants them runs `sigil lint --format=json <file>`.
 
 ### Fixes
 
-`--fix` applies one fix: it removes the unused names of a
+`--fix` writes `comptime` before the calls of `comptime-candidate`, with
+parentheses where the call goes on, as in `(comptime f(2)).member`. It also removes
+the unused names of a
 `from x import a, b` that keeps at least one used name. It never removes a
 whole import, because import order is module initialization order. The fix
 deletes only each removed name, its `as` alias, and one separator; every other

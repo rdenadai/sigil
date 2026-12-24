@@ -47,6 +47,11 @@ fn number() -> int32:
             "    let y = matrix.where(matrix.less(x, 5), x, 0)\n    y.set([0], 5)\n    return y.clip(0, 3)\n",
             [],
         ),
+        (
+            "pure fn f(x: Matrix[int32]) -> Matrix[int32]:\n"
+            "    let y = matrix.concatenate([x, x.flip(0)], 0)\n    y.set([0], 5)\n    return y.unique()\n",
+            [],
+        ),
         ("pure fn f(x: Option[Matrix[int32]]) -> None:\n    x += 1\n    x?.set([0], 5)\n", []),
         ("pure fn f(x: Option[Matrix[int32]]) -> None:\n    x?.set([0], 5)\n", ["E0391"]),
         ("pure fn f() -> None:\n    shared += 1\n", ["E0390"]),

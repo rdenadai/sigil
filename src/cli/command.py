@@ -32,6 +32,10 @@ def _add_build_options(parser: ArgumentParser) -> None:
     add_link_arguments(parser)
 
 
+def _add_verify_argument(parser: ArgumentParser) -> None:
+    parser.add_argument("--verify", action="store_true", help="Prove contracts and refinements with z3; warn otherwise")
+
+
 def _parser() -> ArgumentParser:
     parser = ArgumentParser(prog="sigil", description="Compile, run, check, test, format, and lint Sigil programs.")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
@@ -46,9 +50,11 @@ def _parser() -> ArgumentParser:
     _add_build_options(build)
     build.add_argument("--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR")
     add_emit_argument(build)
+    _add_verify_argument(build)
     build.add_argument("file", type=Path, help="Program to compile")
 
     check = commands.add_parser("check", help="Stop after semantic analysis; write nothing")
+    _add_verify_argument(check)
     check.add_argument("--format", choices=["text", "json"], default="text", help="Diagnostic output format")
     check.add_argument("file", type=Path, help="Program to check")
 
@@ -118,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         format=getattr(args, "format", "text"),
         optimize=getattr(args, "optimize", False),
         verbose=getattr(args, "verbose", False),
+        verify=getattr(args, "verify", False),
         build_dir=getattr(args, "build_dir", Path("build")),
         link_lib=getattr(args, "link_lib", []),
         link_search=getattr(args, "link_search", []),

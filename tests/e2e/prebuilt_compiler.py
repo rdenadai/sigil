@@ -1,8 +1,9 @@
 """Compile Sigil programs for the native tests with prebuilt runtime objects.
 
 Run as ``python -m tests.e2e.prebuilt_compiler``. Each input line is a JSON list
-with the folder of the runtime objects, the compiler arguments, and the files for
-stdin, stdout and stderr. The answer is the exit status of the compiler.
+with the folder of the runtime objects, the limits for a property test, the
+compiler arguments, and the files for stdin, stdout and stderr. The answer is the
+exit status of the compiler.
 
 Starting Python and compiling the C runtime took most of the time of a native
 test. This process does both once, and forks for each program, so a compilation
@@ -19,11 +20,14 @@ import traceback
 from pathlib import Path
 
 import src.codegen  # noqa: F401 (the compiler imports it on demand, which would repeat in each fork)
-from src import main
+from src import main, test_runner
+from src.comptime.runner import Runner
+from src.properties import process, runner
 
 COMPILE_TIMEOUT = 60
 # A property test starts hundreds of processes, which takes several times longer on a busy machine.
 PROPERTY_TIMEOUT = 240
+COMPTIME_RUNTIME = "comptime-runtime.so"
 
 
 def compile_in_child(arguments: list[str], *streams: str) -> None:
@@ -67,14 +71,25 @@ def use_objects(objects: Path) -> None:
     main.generator_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.GENERATOR_RUNTIME_SOURCES
     ]
+    # The harness builds this library for a program that needs it; a compiler without it builds its own.
+    if (library := objects / COMPTIME_RUNTIME).is_file():
+        Runner.runtime = lambda self: library  # type: ignore[method-assign]
+
+
+def use_limits(case_seconds: float, attempt_seconds: float) -> None:
+    """Give an endless case less time than a user gets, for a test that would only wait."""
+    process.CASE_SECONDS = runner.CASE_SECONDS = test_runner.CASE_SECONDS = case_seconds
+    runner.ATTEMPT_SECONDS = attempt_seconds
 
 
 if __name__ == "__main__":
     gc.freeze()
     for request in sys.stdin:
-        objects, *rest = json.loads(request)
+        objects, limits, *rest = json.loads(request)
         child = os.fork()
         if child == 0:
             use_objects(Path(objects))
+            if limits:
+                use_limits(*limits)
             compile_in_child(*rest)
         print(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), flush=True)

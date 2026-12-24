@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.comptime import merged_integer
 from src.analyzer.symbols import ClassSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -78,7 +79,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                         fallthrough = guarded
                     else:
                         fallthrough = [
-                            original if original == changed else None
+                            merged_integer(original, changed)
                             for original, changed in zip(fallthrough, guarded, strict=True)
                         ]
                 result = self._visit_arm_value(node, arm)  # type: ignore[attr-defined]
@@ -89,9 +90,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         self._mark_direct_elements(subject, [arm.children[0] for arm in node.children])  # type: ignore[attr-defined]
         for index, symbol in enumerate(written):
             values = [outcome[index] for outcome in outcomes]
-            self._set_compile_time_integer(
-                symbol, values[0] if values and all(value == values[0] for value in values) else None
-            )
+            self._set_compile_time_integer(symbol, merged_integer(*values))
         if coverage is not None:
             self._finish_member_coverage(coverage, node, subject_type)  # type: ignore[attr-defined]
         elif not isinstance(subject_type, UnknownType):
