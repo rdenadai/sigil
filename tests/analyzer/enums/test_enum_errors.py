@@ -231,6 +231,30 @@ def test_a_field_and_a_variant_with_one_name() -> None:
     assert_error(source, "E0324", *texts)
 
 
+@pytest.mark.parametrize(
+    ("subject", "arms", "code", "text"),
+    [
+        ("Q", ["Alpha => 1", "Bta => 2", "_ => 3"], "E0321", "`Bta` is not a variant"),
+        ("Q", ["Alpha or Bta => 1", "_ => 3"], "E0376", "`Bta` is not a variant"),
+        ("W[Q]", ["V { v: Bta } => 1", "V { v: Beta } => 2", "N => 3"], "E0321", "`Bta` is not a variant"),
+        ("W[Q]", ["V { v: Alpha or beta } => 1", "_ => 2"], "E0376", "`beta` is not a variant"),
+        ("tuple[Q, Q]", ["(Q.Alpha, _) => 0", "(Bta, _) => 1", "_ => 2"], "E0321", "`Bta` is not a variant"),
+        ("Union[Q, int32]", ["Bta => 1", "_ => 2"], "E0321", "`Bta` is not a variant"),
+    ],
+)
+def test_a_misspelled_variant(subject: str, arms: list[str], code: str, text: str) -> None:
+    source = (
+        "enum Q:\n    Alpha\n    Beta { n: int32 }\nenum W[T]:\n    N\n    V { v: T }\n"
+        f"fn f(q: {subject}) -> int32:\n    return match q:\n" + "".join(f"        {arm}\n" for arm in arms)
+    )
+    assert_error(source, code, text, "did you mean `Beta`?")
+
+
+def test_a_name_unlike_a_variant_gets_no_spelling_help() -> None:
+    source = matching("Shape = Shape.Empty", "other => 1", "_ => 2")
+    assert_error(source, "E0321", "Remove the arm")
+
+
 @pytest.mark.parametrize("name", ["First", "Second", "Third"])
 def test_a_problem_is_found_from_every_enum_of_a_cycle(name: str) -> None:
     # Only the last field of the last enum has the problem, and every enum is reached on several paths.

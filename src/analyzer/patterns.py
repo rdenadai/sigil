@@ -45,14 +45,19 @@ class PatternAnalyzerMixin(AnalyzerBase):
         fallthrough = before.copy()
         outcomes = []
         coverage = self._start_member_coverage(subject_type)  # type: ignore[attr-defined]
-        for arm in node.children:
+        for index, arm in enumerate(node.children):
             for symbol, value in zip(written, fallthrough, strict=True):
                 self._set_compile_time_integer(symbol, value)
             previous_scope = self.current_scope
             self._enter_scope()
             pattern = arm.children[0]
             if previous_irrefutable and coverage is None:
-                self._raise_error("Match arm is unreachable after an irrefutable pattern", pattern, code="E0321")
+                self._raise_error(
+                    "Match arm is unreachable after an irrefutable pattern",
+                    pattern,
+                    code="E0321",
+                    help=self._spelling_help([earlier.children[0] for earlier in node.children[:index]]),  # type: ignore[attr-defined]
+                )
             bindings = self._analyze_pattern(pattern, subject_type)
             if coverage is not None:
                 self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
@@ -158,7 +163,12 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 alternatives.append(self._analyze_pattern(alternative, subject_type))
             first = alternatives[0]
             if any(candidate != first for candidate in alternatives[1:]):
-                self._raise_error("OR pattern alternatives must define the same bindings", pattern, code="E0376")
+                self._raise_error(
+                    "OR pattern alternatives must define the same bindings",
+                    pattern,
+                    code="E0376",
+                    help=self._spelling_help(pattern.children),  # type: ignore[attr-defined]
+                )
             return first
         if pattern.type == ASTType.LIST_PATTERN:
             if not isinstance(subject_type, CollectionType) or not subject_type.name.startswith("list["):

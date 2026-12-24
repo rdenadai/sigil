@@ -228,28 +228,30 @@ class UnionPatternAnalyzerMixin(UnionMemberMixin):
                 return None
             members = (subject_type,)
         labels = unit_labels(members, qualified=members[0] != subject_type)
-        return {"members": coverage_units(members), "covered": frozenset(), "labels": labels}
+        return {"members": coverage_units(members), "covered": frozenset(), "labels": labels, "patterns": []}
 
     def _cover_match_arm(self, coverage: dict, arm: ASTNode) -> None:
         pattern = arm.children[0]
         selects, covers = self._pattern_coverage(pattern, coverage["members"])
         if selects and selects <= coverage["covered"]:
             kind = "variant" if selects <= coverage["labels"].keys() else "member"
+            advice = self._spelling_help(coverage["patterns"])  # type: ignore[attr-defined]
+            if advice is None and "name" in coverage and "enum_variant" in pattern.metadata:
+                advice = f"`{coverage['name']}` is not a variant, so it names every value: check its spelling"
             try:
                 self._raise_error(
                     f"Match arm can never match: earlier arms cover every {kind} it selects",
                     pattern,
                     TypeMismatchError,
                     code="E0321",
-                    help=f"`{coverage['name']}` is not a variant, so it names every value: check its spelling"
-                    if "name" in coverage and "enum_variant" in pattern.metadata
-                    else f"Remove the arm, or move it before the arms that cover its {kind}s",
+                    help=advice or f"Remove the arm, or move it before the arms that cover its {kind}s",
                 )
             except SemanticError as error:
                 # Keep analyzing the arm so its own errors are reported too.
                 self._record_semantic_error(pattern, error)
         if len(arm.children) == 2:
             coverage["covered"] = coverage["covered"] | covers
+            coverage["patterns"].append(pattern)
             if pattern.type == ASTType.IDENTIFIER_PATTERN:
                 coverage["name"] = pattern.value
 

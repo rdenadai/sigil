@@ -130,8 +130,9 @@ Two names are ambiguous instead, and are the error `E0324`:
 A bare or qualified name also matches a variant that has fields, whatever they
 hold: `Circle => ...` is `Circle { ..._ } => ...`. A name that is no variant is
 a binding, as in every match, so a misspelled variant covers everything. When
-that makes a later arm unreachable, the error names the misspelled one, and
-`sigil lint` reports the unused binding.
+that makes a later arm unreachable, a final `_` included, or gives the
+alternatives of an `or` different bindings, the error names the misspelled one
+and the variant that is close to it. `sigil lint` reports the unused binding.
 
 Grammar in `src/parser/sigil.ebnf`:
 

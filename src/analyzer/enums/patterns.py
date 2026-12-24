@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from difflib import get_close_matches
+
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.enums.declarations import has_fields
 from src.analyzer.schema import TypeMismatchError
@@ -64,6 +66,27 @@ class EnumPatternAnalyzerMixin(AnalyzerBase):
             pattern.metadata["union_select"] = enum
         self._record_type(pattern, enum)
         return self._analyze_record_pattern(pattern, enum.variant(name), variant)  # type: ignore[attr-defined]
+
+    def _spelling_help(self, patterns: list[ASTNode]) -> str | None:
+        """Explain the first name in ``patterns`` that binds a value of an enum and looks like a variant."""
+        pending = patterns[::-1]
+        while pending:
+            pattern = pending.pop()
+            pending.extend(reversed(pattern.children))
+            if pattern.type != ASTType.IDENTIFIER_PATTERN or pattern.metadata.get("shorthand"):
+                continue
+            kind = self._node_type(pattern)
+            variants = {
+                name.lower(): name
+                for member in subject_members(kind) or (kind,)
+                if isinstance(member, EnumType)
+                for name in member.symbol.variants
+            }
+            if close := get_close_matches(str(pattern.value).lower(), variants, 1):
+                return (
+                    f"`{pattern.value}` is not a variant, so it names every value: did you mean `{variants[close[0]]}`?"
+                )
+        return None
 
     def _pattern_variant(
         self, pattern: ASTNode, enums: list[EnumType], subject_type: SemanticType
