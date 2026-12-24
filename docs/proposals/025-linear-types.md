@@ -287,6 +287,9 @@ one of their values on, so `let b = c ? tx : other` is a second name too.
 
 - The arguments of a call are all ready before it starts. So `work(tx, tx.commit())`
   and `tx.add(tx.commit())` use `tx` after its end.
+- The default of an omitted argument counts as if the call had that argument written.
+  With `fn commit(self, at: int32 = now())`, where `now` performs a user effect,
+  `tx.commit()` is the same error as `tx.commit(now())`.
 - A guard of a `match` may not run, unless its pattern matches everything:
   `0 if tx.commit() > 5` is a path where `tx` stays open.
 - The right side of `and`, `or`, and `??`, and the later parts of a chained

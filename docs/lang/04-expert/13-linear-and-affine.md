@@ -134,7 +134,8 @@ itself.
 - Be a module variable, a parameter, or a field. The words go only on `let` and
   `const`.
 - Be used after a call that performs an [effect](01-effects.md): a handler may run
-  the rest of the function twice. A handler that performs an effect itself counts too.
+  the rest of the function twice. A handler that performs an effect itself counts too,
+  and so does a parameter default that performs, when the call leaves it out.
 - End in an `async` call that has no `await` or `spawn`, since that call has not run.
 
 The check follows the variable inside one function. It does not see other names that

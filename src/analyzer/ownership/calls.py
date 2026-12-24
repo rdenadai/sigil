@@ -34,6 +34,16 @@ _SAME_PARTS = frozenset(
 )
 
 
+class _CalleeNames(dict[str, Variable | None]):
+    """The names that a default reads: the parameters, and names of the module, which hide those of the caller."""
+
+    def __contains__(self, name: object) -> bool:
+        return True
+
+    def __missing__(self, name: str) -> None:
+        return None
+
+
 class CallMixin(PathMixin):
     # The call under an `await` or `spawn`, whose Task runs.
     running: ASTNode | None = None
@@ -56,7 +66,7 @@ class CallMixin(PathMixin):
                 self.running = children[0] if children else None
             self.together(children, given)
             return
-        self.together(children)
+        self.together(children, call=node)
         if isinstance(symbol, ClassSymbol):
             for variable in (variable for child in children for variable in self.passed(child)):
                 variable.given_to = symbol.name
@@ -66,10 +76,17 @@ class CallMixin(PathMixin):
         if isinstance(symbol, FunctionSymbol) and symbol.native_intrinsic == _EXIT:
             self.state = None  # The program stops here.
 
-    def together(self: Any, values: Sequence[ASTNode], position: Position = USE, first: Variable | None = None) -> None:
+    def together(
+        self: Any,
+        values: Sequence[ASTNode],
+        position: Position = USE,
+        first: Variable | None = None,
+        call: ASTNode | None = None,
+    ) -> None:
         """Follow values that the code around them uses together, after the last one is ready.
 
-        So a later value must not end one that comes before it, nor `first`, the object of a method.
+        So a later value must not end one that comes before it, nor `first`, the object of a method. The defaults
+        that a `call` uses come after the values that it gives.
         """
         ready: list[tuple[Variable, object, ASTNode | None]]
         ready = [] if first is None or self.state is None else [(first, self.state.get(first), None)]
@@ -77,9 +94,37 @@ class CallMixin(PathMixin):
             self.expression(value, position)
             if self.state is not None:
                 ready.extend((variable, self.state.get(variable), value) for variable in self.passed(value))
+        if call is not None and any(call.metadata.get("bound_argument_defaults") or ()):
+            ready.extend(self.defaults(call, first))
         for variable, mark, place in ready:
             if self.state is not None and self.state.get(variable) is not mark:
-                self.use(variable, place or values[-1])
+                self.use(variable, place or (values[-1] if values else call))
+
+    def defaults(self: Any, call: ASTNode, receiver: Variable | None) -> list[tuple[Variable, object, ASTNode | None]]:
+        """Follow the defaults that a call uses, as if they were written in it, and return what they give."""
+        data = call.metadata
+        arguments = list(
+            zip(data["bound_argument_names"], data["bound_arguments"], data["bound_argument_defaults"], strict=False)
+        )
+        names = _CalleeNames(self=receiver)
+        for name, value, omitted in arguments:
+            if not omitted:
+                names[name] = next(iter(self.passed(value)), None)
+        if not any(names.values()):
+            return []  # A default can then only perform effects, which the call reports.
+        ready = []
+        site, self.site = self.site, self.site or call
+        self.scopes.append(names)
+        for name, value, omitted in arguments:
+            if omitted:
+                self.expression(value)
+                given = self.passed(value)
+                names[name] = next(iter(given), None)
+                if self.state is not None:
+                    ready.extend((variable, self.state.get(variable), call) for variable in given)
+        self.scopes.pop()
+        self.site = site
+        return ready
 
     def arguments_of(
         self: Any, node: ASTNode, children: Sequence[ASTNode], symbol: FunctionSymbol, parameter: str
@@ -158,7 +203,7 @@ class CallMixin(PathMixin):
             if "module_member_call" in data:
                 self.call(member, position)
             else:
-                self.together(member.children)
+                self.together(member.children, call=member)
             self.performed(member)
             return
         variable = self.receiver(node)
@@ -168,7 +213,7 @@ class CallMixin(PathMixin):
                 return
             member, direct = member.children[0], False
         storing = member.metadata.get("builtin_member") in _STORING_METHODS
-        self.together(member.children, STORE if storing else USE, variable)
+        self.together(member.children, STORE if storing else USE, variable, member)
         if direct and "builtin_member" not in member.metadata and self.ends_object(member):
             if running:
                 self.running = member
