@@ -42,6 +42,17 @@ run deferred cleanup in reverse registration order. `errdefer` should run only
 when control exits through an error path. Heap or region conversion should
 reject values that still contain shorter-lived references.
 
+### Linear variables
+
+The check of `linear` and `affine` variables ([SEP-025](025-linear-types.md)) must
+know both words, as part of this SEP:
+
+- `defer tx.close()` finishes `tx` on every path that leaves the block, so none of
+  them needs to end it again.
+- `errdefer tx.rollback()` finishes `tx` on the paths that leave with an error. `try`
+  with an open `tx` is then allowed, and the other paths still have to end it.
+- After either line, another call that ends `tx` on the same path is an error.
+
 ## Status
 
 Region ownership, escape checking, cleanup semantics, and parser support are

@@ -30,7 +30,8 @@ decorator = '@', expression, newline, declaration
 A decorator expression may be a call or another expression accepted by the
 normal expression parser. The decorated target is a module-level function or
 class, or a local function. `main`, class-member methods, local classes, and
-other statements are rejected.
+other statements are rejected. A method takes only `@finishes`, an attribute of the
+compiler ([SEP-025](025-linear-types.md)); a decorator cannot have that name.
 
 ## Semantics
 
