@@ -41,7 +41,7 @@ read.
 | `E0320` | a `match` misses a member of a union or an `Option` | [Match](../02-intermediate/07-match.md#match-a-union-member) |
 | `E0361` | an unknown name | [Modules](../02-intermediate/05-modules.md) |
 | `E0366` | a write to a constant | [Bindings](../01-basics/02-bindings.md) |
-| `E0367` | `=` where `:=` is needed, or the reverse | [Bindings](../01-basics/02-bindings.md) |
+| `E0367` | `=` where `:=` is needed, or the reverse; a constructor uses a field without a value | [Bindings](../01-basics/02-bindings.md), [Classes](../02-intermediate/04-classes.md) |
 | `E0374` | a blocking or misplaced call in async code | [Async](../04-expert/02-async.md#names-and-blocking-calls) |
 | `E0376` | a pattern that does not fit, or a `match` without a last `_` arm | [Match](../02-intermediate/07-match.md) |
 | `E0381` | a construct the compiler does not support | the message says which |
