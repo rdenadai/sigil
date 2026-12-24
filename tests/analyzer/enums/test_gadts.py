@@ -49,7 +49,8 @@ GENERIC = "[T](a: Expr[T], x: T)"
     [
         ("X { value: T } -> E[int32]", "Field 'value' of 'E.X' uses T, which its result type leaves out"),
         ("X { value: list[T] } -> E[int32]", "Use int32 in the field, or T in the result type"),
-        ("X -> E[list[T]]", "has list[T] in the place of T"),
+        ("X -> E[Union[T, bool]]", "has Union[T, bool], which does not say what its type parameters are"),
+        ("X -> E[list[Callable[T, T]]]", "has a function type, which does not say what its type parameters are"),
         ("X -> Other[T]", "Variant 'E.X' must build its own enum"),
         ("X -> E", "Write `-> E[T]`"),
         ("X -> int32", "Write `-> E[T]`"),
@@ -59,9 +60,13 @@ def test_a_result_type_that_is_not_allowed(variants: str, text: str) -> None:
     assert_errors(f"enum Other[T]:\n    Y\nenum E[T]:\n    {variants}\n", ("E0435", text))
 
 
-def test_an_argument_of_a_result_type_is_the_parameter_of_its_place() -> None:
-    assert errors_of("enum P[A, B]:\n    X { b: B } -> P[int64, B]\n    Y { a: A } -> P[A, B]\n") == []
-    assert_errors("enum P[A, B]:\n    X { a: A } -> P[B, A]\n", ("E0435", "has B in the place of A"))
+def test_an_argument_of_a_result_type_can_be_any_type() -> None:
+    source = (
+        "enum P[A, B]:\n    X { b: B } -> P[int64, B]\n    Y { a: A } -> P[B, A]\n    Z { a: A } -> P[A, A]\n"
+        "    V { a: A, b: B } -> P[map[B, A], list[tuple[A, B]]]\n"
+    )
+    assert errors_of(source) == []
+    assert_errors("enum P[A, B]:\n    X { a: A } -> P[B, list[B]]\n", ("E0435", "Field 'a' of 'P.X' uses A"))
 
 
 def test_an_enum_without_type_parameters_takes_no_result_type() -> None:
