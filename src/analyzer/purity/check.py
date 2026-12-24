@@ -34,6 +34,7 @@ _CHANGES = {PARAMETER_WRITE, CAPTURE_WRITE, HANDLER_WRITE}
 class PurityCheck:
     def __init__(self, program: PurityAnalysis, filenames: Sequence[str]) -> None:
         self.program = program
+        self.program.index()
         self.homes = program.homes
         self.filenames = {id(home): filename for home, filename in zip(self.homes, filenames, strict=True)}
         self.program.checks = {id(value.node): value for home in self.homes for value in home._pure_values}

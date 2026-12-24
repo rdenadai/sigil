@@ -111,7 +111,7 @@ class PurityAnalysis:
 
     def function_impurity(self, symbol: FunctionSymbol) -> Impurity | None:
         """Why a function can have an effect, or None. A type parameter with an unpromised method counts as one."""
-        self._index()
+        self.index()
         if signature_of(symbol).pure:
             return None
         unit = self.unit(symbol)
@@ -136,7 +136,7 @@ class PurityAnalysis:
 
     def call_impurity(self, call: ASTNode, home: Any) -> Impurity | None:
         """Why a call of an analyzed module can have an effect of any kind, or None when it has none at all."""
-        self._index()
+        self.index()
         if (around := self._code_around(call)) is not None:
             # Only the function around the call knows which local functions it can reach.
             self.solved(around)
@@ -228,7 +228,7 @@ class PurityAnalysis:
         return self._facts[key]
 
     def solved(self, unit: Any) -> Facts:
-        self._index()
+        self.index()
         self.facts(unit)
         while self._pending:
             key, current = self._pending.popitem()
@@ -264,7 +264,7 @@ class PurityAnalysis:
 
     # What is where. Built for the first question.
 
-    def _index(self) -> None:
+    def index(self) -> None:
         if self._indexed:
             return
         self._indexed = True
@@ -379,7 +379,7 @@ class PurityAnalysis:
         return getattr(unit, "is_pure", False) or isinstance(unit, FunctionSymbol) and signature_of(unit).pure
 
     def has_unit(self, function: Any) -> bool:
-        self._index()
+        self.index()
         return id(function) in self._functions
 
     def home_of(self, function: Any) -> Any:
@@ -579,7 +579,7 @@ class PurityAnalysis:
         ]
 
     def solve_everything(self) -> None:
-        self._index()
+        self.index()
         for unit in (*self._units_of_modules(), *self._all_functions()):
             self.solved(unit)
 
@@ -638,7 +638,7 @@ class PurityAnalysis:
 
     def scanners(self, home: Any, owner: Any) -> Iterator[BodyScanner]:
         """The scanned code that can contain a value of a function, or of a module outside of its functions."""
-        self._index()
+        self.index()
         units: list[Any] = [owner] if owner is not None else []
         if owner is None:
             units += [self._module_units[id(home)], *self._class_units.values()]
@@ -650,7 +650,7 @@ class PurityAnalysis:
             yield self._scanners[id(unit)]
 
     def classes(self, home: Any) -> list[ClassSymbol]:
-        self._index()
+        self.index()
         return [
             symbol
             for node in home._ast.get("body", [])
@@ -659,7 +659,7 @@ class PurityAnalysis:
         ]
 
     def has_open_promise(self, function: Any) -> bool:
-        self._index()
+        self.index()
         return self.has_unit(function) and any(fact[0] in {BOUND_CALL, PROMISE} for fact in self.solved(function).found)
 
 

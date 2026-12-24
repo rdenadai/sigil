@@ -544,3 +544,19 @@ def test_protocol_with_an_effect_is_not_pure(tmp_path: Path, program: str) -> No
 @pytest.mark.parametrize("program", GOOD.values(), ids=GOOD)
 def test_protocol_without_an_effect_is_pure(tmp_path: Path, program: str) -> None:
     assert errors(tmp_path, TYPES + program) == []
+
+
+@pytest.mark.parametrize(("effect", "codes"), [("", []), ("seen.append(1)\n        ", ["E0393"])])
+def test_a_program_without_a_pure_function_checks_its_protocols(tmp_path: Path, effect: str, codes: list[str]) -> None:
+    source = f"""let seen: list[int32] = []
+protocol Shape:
+    pure fn area(self) -> int32
+class Square:
+    pub fn area(self) -> int32:
+        {effect}return 4
+fn show(shape: Shape) -> None:
+    print(shape.area())
+show(Square())
+"""
+
+    assert [code for code, *_ in errors(tmp_path, source)] == codes
