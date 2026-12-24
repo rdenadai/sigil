@@ -15,6 +15,8 @@ struct sigil_task {
     /* Started by a spawn, which promises that the operation runs even when the handle is dropped. */
     uint8_t spawned;
     uint8_t eager;
+    /* An await gave the result to its Task. */
+    uint8_t received;
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -132,6 +134,10 @@ void sigil_task_release(sigil_task *task) {
     release_env(task);
     if (task->result != NULL && task->release_result != NULL) task->release_result(task->result);
     free(task);
+}
+
+uint8_t sigil_task_was_received(const sigil_task *task) {
+    return task->received;
 }
 
 uint8_t sigil_task_status(const sigil_task *task) {
@@ -310,7 +316,10 @@ uint8_t sigil_task_await(sigil_task *task, void **result) {
         sigil_fiber_suspend();
     }
     uint8_t cancelled = self->cancel_requested || task->state == SIGIL_TASK_CANCELLED;
-    if (!cancelled) *result = task->result;
+    if (!cancelled) {
+        *result = task->result;
+        task->received = 1;
+    }
     sigil_task_release(task);
     if (!cancelled) return 0;
     self->cancel_requested = 1;

@@ -9,6 +9,8 @@ export enum NetReason:
     TimedOut
     Closed
     Backpressure
+    AddressInUse
+    PermissionDenied
     Other { errno: int32 }
 
 export record NetError:

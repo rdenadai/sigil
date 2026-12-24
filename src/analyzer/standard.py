@@ -27,6 +27,7 @@ from src.analyzer.types import (
     SenderType,
     SharedBufferType,
     TaskType,
+    TcpListenerType,
     TcpStreamType,
     TupleType,
     TypeParameterType,
@@ -57,6 +58,7 @@ STD_ERRORS: dict[SemanticType, str] = {
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
+TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
 PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
 SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
@@ -184,6 +186,10 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
         "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
+        "listen": ({"host": STRING, "port": INT32}, _net_task(TCP_LISTENER), "sigil_net_listen"),
+        "accept": ({"listener": TCP_LISTENER}, _net_task(TCP_STREAM), "sigil_listener_accept"),
+        "port": ({"listener": TCP_LISTENER}, INT32, "sigil_listener_port"),
+        "stop": ({"listener": TCP_LISTENER}, NONE, "sigil_listener_stop"),
         "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
         "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_stream_write"),
         "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_stream_close"),
@@ -392,7 +398,7 @@ _PRIVATE_NATIVES = frozenset(
 
 
 # Natives that end the value of a `linear` or `affine` variable, which is their first argument.
-FINISHING_NATIVES = frozenset({"sigil_stream_close"})
+FINISHING_NATIVES = frozenset({"sigil_stream_close", "sigil_listener_stop"})
 
 # Natives whose result depends only on their arguments. A buffer of std.io is memory, so it counts as a value.
 PURE_NATIVES = frozenset(
@@ -464,7 +470,9 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
     if module_name == "std.io":
         return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
     if module_name == "std.net":
-        return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
+        return tuple(
+            HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (TCP_STREAM, TCP_LISTENER)
+        )
     if module_name == "std.process":
         return tuple(HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (CHILD, PIPE))
     if module_name == "std.worker":

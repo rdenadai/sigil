@@ -102,6 +102,8 @@ cause sigil_net_cause(int status) {
         case UV_ENETUNREACH:
         case UV_EHOSTUNREACH: return because(NET_NETWORK_UNREACHABLE);
         case UV_ETIMEDOUT: return because(NET_TIMED_OUT);
+        case UV_EADDRINUSE: return because(NET_ADDRESS_IN_USE);
+        case UV_EACCES: return because(NET_PERMISSION_DENIED);
         default: return because_other(NET_OTHER, system_number(status));
     }
 }
@@ -270,6 +272,13 @@ void sigil_stream_release(sigil_stream *stream) {
     if (stream == NULL || --stream->aliases != 0) return;
     if (stream->state == OPEN) sigil_stream_abandon(stream);
     if (stream->holds == 0) free(stream);
+}
+
+void sigil_stream_release_result(void *value) {
+    stream_result *result = value;
+    sigil_stream_release(result->stream);
+    release_error(&result->error);
+    free(result);
 }
 
 /* read */

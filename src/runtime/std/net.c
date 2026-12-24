@@ -1,11 +1,12 @@
 #define _DEFAULT_SOURCE
+#include "listener.h"
 #include "streams.h"
 
 #include "../lists_internal.h"
 #include "../tasks/tasks.h"
 
-/* Natives of std.net: DNS lookups and the TCP client (SEP-040). streams.c reads, writes and closes the
- * connections.
+/* Natives of std.net: DNS lookups, and what starts with one: a connection (SEP-040) or a listener
+ * (SEP-064). streams.c reads, writes and closes the connections, and listener.c accepts them.
  *
  * Everything here runs on the loop thread. libuv resolves names on its workers, which only see the
  * C buffers of a `lookup`, never a Sigil value. */
@@ -17,20 +18,23 @@ typedef struct {
     std_error error;
 } addresses_result;
 
-/* Result[TcpStream, NetError] */
+/* Result[TcpListener, NetError] */
 typedef struct {
     uint8_t ok;
-    sigil_stream *stream;
+    sigil_listener *listener;
     std_error error;
-} stream_result;
+} listener_result;
 
-/* resolve and connect */
+/* resolve, connect and listen */
+
+typedef enum { RESOLVE, CONNECT, LISTEN } purpose;
 
 typedef struct {
     sigil_task *task;  /* NULL once cancelled */
     char *host;        /* NULL when it is not a usable name */
     int32_t port;
-    const sigil_type_ops *string_ops; /* NULL for connect */
+    purpose purpose;
+    const sigil_type_ops *string_ops; /* for the list of resolve */
     uint8_t busy;                     /* a native callback will still use this */
     struct addrinfo *addresses;
     struct addrinfo *next;
@@ -54,14 +58,19 @@ static void release_lookup(void *env) {
 static void fail_lookup(lookup *search, cause why, const char *reason) {
     char operation[280];
     const char *host = search->host != NULL ? search->host : "";
-    if (search->string_ops != NULL) {
+    if (search->purpose == RESOLVE) {
         snprintf(operation, sizeof(operation), "resolve '%s'", host);
     } else {
-        snprintf(operation, sizeof(operation), "connect '%s' port %d", host, (int)search->port);
+        const char *verb = search->purpose == CONNECT ? "connect" : "listen";
+        snprintf(operation, sizeof(operation), "%s '%s' port %d", verb, host, (int)search->port);
     }
     failure error = failed(why, operation, reason);
-    if (search->string_ops != NULL) {
+    if (search->purpose == RESOLVE) {
         addresses_result *result = allocate(sizeof(*result));
+        result->error = failure_error(&error);
+        sigil_task_complete(search->task, result);
+    } else if (search->purpose == LISTEN) {
+        listener_result *result = allocate(sizeof(*result));
         result->error = failure_error(&error);
         sigil_task_complete(search->task, result);
     } else {
@@ -109,6 +118,14 @@ static uint8_t is_unreachable(int status) {
            status == UV_EAFNOSUPPORT;
 }
 
+static void set_port(const struct addrinfo *address, int32_t port) {
+    if (address->ai_family == AF_INET) {
+        ((struct sockaddr_in *)address->ai_addr)->sin_port = htons((uint16_t)port);
+    } else {
+        ((struct sockaddr_in6 *)address->ai_addr)->sin6_port = htons((uint16_t)port);
+    }
+}
+
 static void connect_next(lookup *search);
 
 static void connection_failed(lookup *search, int status) {
@@ -140,11 +157,7 @@ static void connect_next(lookup *search) {
         struct addrinfo *item = search->next;
         search->next = item->ai_next;
         if (!usable(item)) continue;
-        if (item->ai_family == AF_INET) {
-            ((struct sockaddr_in *)item->ai_addr)->sin_port = htons((uint16_t)search->port);
-        } else {
-            ((struct sockaddr_in6 *)item->ai_addr)->sin6_port = htons((uint16_t)search->port);
-        }
+        set_port(item, search->port);
         search->stream = sigil_stream_new_tcp();
         search->connection.data = search;
         uv_tcp_t *socket = (uv_tcp_t *)sigil_stream_handle(search->stream);
@@ -162,6 +175,27 @@ static void connect_next(lookup *search) {
     }
 }
 
+/* A listener has one address: the first of the resolver. */
+static void finish_listen(lookup *search) {
+    struct addrinfo *address = search->addresses;
+    while (address != NULL && !usable(address)) address = address->ai_next;
+    if (address == NULL) {
+        fail_lookup(search, because(NET_DNS_FAILED), "no usable address");
+        return;
+    }
+    set_port(address, search->port);
+    int status;
+    sigil_listener *listener = sigil_listener_open(address->ai_addr, &status);
+    if (listener == NULL) {
+        fail_lookup(search, sigil_net_cause(status), uv_strerror(status));
+        return;
+    }
+    listener_result *result = allocate(sizeof(*result));
+    result->ok = 1;
+    result->listener = listener;
+    sigil_task_complete(search->task, result);
+}
+
 static void looked_up(uv_getaddrinfo_t *request, int status, struct addrinfo *addresses) {
     lookup *search = request->data;
     search->busy = 0;
@@ -170,8 +204,10 @@ static void looked_up(uv_getaddrinfo_t *request, int status, struct addrinfo *ad
         free_lookup(search);
     } else if (status != 0) {
         fail_lookup(search, because(NET_DNS_FAILED), uv_strerror(status));
-    } else if (search->string_ops != NULL) {
+    } else if (search->purpose == RESOLVE) {
         finish_resolve(search);
+    } else if (search->purpose == LISTEN) {
+        finish_listen(search);
     } else {
         connect_next(search);
     }
@@ -184,8 +220,10 @@ static void start_lookup(sigil_task *task, void *env) {
         fail_lookup(search, because(NET_INVALID_ARGUMENT), "the host must be a name without NUL characters");
         return;
     }
-    if (search->string_ops == NULL && (search->port < 1 || search->port > 65535)) {
-        fail_lookup(search, because(NET_INVALID_ARGUMENT), "the port must be between 1 and 65535");
+    int32_t lowest = search->purpose == CONNECT; /* port 0 lets the system choose one to listen at */
+    if (search->port < lowest || search->port > 65535) {
+        fail_lookup(search, because(NET_INVALID_ARGUMENT),
+                    lowest == 0 ? "the port must be between 0 and 65535" : "the port must be between 1 and 65535");
         return;
     }
     search->request.data = search;
@@ -210,8 +248,10 @@ static void stop_lookup(void *env) {
     }
 }
 
-static lookup *new_lookup(const sigil_string *host) {
+static lookup *new_lookup(purpose why, const sigil_string *host, int32_t port) {
     lookup *search = allocate(sizeof(*search));
+    search->purpose = why;
+    search->port = port;
     size_t length = (size_t)sigil_string_byte_length(host);
     const uint8_t *bytes = sigil_string_bytes(host);
     if (length == 0 || memchr(bytes, 0, length) != NULL) return search;
@@ -227,21 +267,25 @@ static void release_addresses(void *value) {
     free(result);
 }
 
-static void release_stream(void *value) {
-    stream_result *result = value;
-    sigil_stream_release(result->stream);
+static void release_listener(void *value) {
+    listener_result *result = value;
+    sigil_listener_release(result->listener);
     release_error(&result->error);
     free(result);
 }
 
 sigil_task *sigil_net_resolve(const sigil_string *host, const sigil_type_ops *string_ops) {
-    lookup *search = new_lookup(host);
+    lookup *search = new_lookup(RESOLVE, host, 0);
     search->string_ops = string_ops;
     return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, release_addresses);
 }
 
 sigil_task *sigil_net_connect(const sigil_string *host, int32_t port) {
-    lookup *search = new_lookup(host);
-    search->port = port;
-    return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, release_stream);
+    lookup *search = new_lookup(CONNECT, host, port);
+    return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, sigil_stream_release_result);
+}
+
+sigil_task *sigil_net_listen(const sigil_string *host, int32_t port) {
+    lookup *search = new_lookup(LISTEN, host, port);
+    return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, release_listener);
 }

@@ -20,6 +20,7 @@ SCENARIOS = r"""
 #include "containers_internal.h"
 #include "std/streams.c"
 #include "std/net.c"
+int32_t sigil_listener_port(const sigil_listener *listener);
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
@@ -115,7 +116,9 @@ static void note_error(const std_error *error) {
         [NET_INVALID_ARGUMENT] = "InvalidArgument", [NET_DNS_FAILED] = "DnsFailed",
         [NET_CONNECTION_REFUSED] = "ConnectionRefused", [NET_CONNECTION_RESET] = "ConnectionReset",
         [NET_NETWORK_UNREACHABLE] = "NetworkUnreachable", [NET_TIMED_OUT] = "TimedOut",
-        [NET_CLOSED] = "Closed", [NET_BACKPRESSURE] = "Backpressure", [NET_OTHER] = "Other",
+        [NET_CLOSED] = "Closed", [NET_BACKPRESSURE] = "Backpressure",
+        [NET_ADDRESS_IN_USE] = "AddressInUse", [NET_PERMISSION_DENIED] = "PermissionDenied",
+        [NET_OTHER] = "Other",
     };
     note(reasons[((const sigil_enum *)error->reason)->tag]);
 }
@@ -132,6 +135,23 @@ static void *connect_main(void *env) {
         note_error(&outcome->error);
     }
     sigil_task_release(connecting);
+    return NULL;
+}
+
+static void *listen_main(void *env) {
+    (void)env;
+    sigil_string *host = text("name");
+    sigil_task *listening = sigil_net_listen(host, 0);
+    sigil_string_release(host);
+    void *result;
+    assert(sigil_task_await(listening, &result) == 0);
+    listener_result *outcome = result;
+    if (outcome->ok) {
+        note(sigil_listener_port(outcome->listener) > 0 ? "listens" : "no port");
+    } else {
+        note_error(&outcome->error);
+    }
+    sigil_task_release(listening);
     return NULL;
 }
 
@@ -240,6 +260,7 @@ int main(int argc, char **argv) {
     listen_here();
     for (int index = 2; index < argc; ++index) answers[index - 2] = argv[index];
     if (strcmp(argv[1], "connect") == 0) return run_main(connect_main);
+    if (strcmp(argv[1], "listen") == 0) return run_main(listen_main);
     if (strcmp(argv[1], "resolve") == 0) return run_main(resolve_main);
     if (strcmp(argv[1], "writes") == 0) return run_main(cancel_writes_main);
     if (strcmp(argv[1], "cancel-connect") == 0) return run_main(cancel_connect_main);
@@ -255,7 +276,7 @@ int main(int argc, char **argv) {
 @pytest.fixture(scope="module", params=MODES)
 def binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("lookups")
-    sources = [FIBER, EXECUTOR, UV_BACKEND, *sorted(RUNTIME.glob("*.c"))]
+    sources = [FIBER, EXECUTOR, UV_BACKEND, RUNTIME / "std/listener.c", *sorted(RUNTIME.glob("*.c"))]
     return build_c(directory, PRELUDE + SCENARIOS, sources, asan=request.param, libuv=True)
 
 
@@ -273,9 +294,14 @@ def binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFact
         ("connect", ["!"], "unknown node or service DnsFailed"),
         ("resolve", ["-"], "no usable address DnsFailed"),
         ("resolve", ["!"], "unknown node or service DnsFailed"),
+        # A listener has one address, the first. The second of these is not on this machine.
+        ("listen", ["-", "127.0.0.1", "192.0.2.1"], "listens"),
+        ("listen", ["192.0.2.1", "127.0.0.1"], "address not available Other"),
+        ("listen", ["-"], "no usable address DnsFailed"),
+        ("listen", ["!"], "unknown node or service DnsFailed"),
     ],
 )
-def test_connect_tries_each_address_and_reports_the_best_refusal(
+def test_the_addresses_of_a_name_and_the_error_when_none_works(
     binary: Path, operation: str, answers: list[str], outcome: str
 ) -> None:
     result = run_binary(binary, operation, *answers)

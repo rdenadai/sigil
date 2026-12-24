@@ -12,6 +12,13 @@
 
 typedef struct sigil_stream sigil_stream;
 
+/* Result[TcpStream, NetError] */
+typedef struct {
+    uint8_t ok;
+    sigil_stream *stream;
+    std_error error;
+} stream_result;
+
 enum { STREAM_READS = 1, STREAM_WRITES = 2 };
 
 /* An error that is not a Sigil value yet, or a zeroed one when nothing failed. */
@@ -48,5 +55,7 @@ uv_stream_t *sigil_stream_handle(sigil_stream *stream);
 void sigil_stream_abandon(sigil_stream *stream);
 void sigil_stream_retain(sigil_stream *stream);
 void sigil_stream_release(sigil_stream *stream);
+/* Free a stream_result of a Task. */
+void sigil_stream_release_result(void *value);
 
 #endif
