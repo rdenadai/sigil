@@ -23,6 +23,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
 )
+from src.codegen.statements.shared_ownership import memoized_by_type
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.types import type_arguments_key
 
@@ -561,6 +562,7 @@ class RecordCodegenMixin:
             return copied
         return copied
 
+    @memoized_by_type
     def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnionType):
             return any(self._record_field_requires_copy(member) for member in semantic_type.members)

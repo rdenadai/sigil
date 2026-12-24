@@ -68,6 +68,10 @@ for an absent value. `Union[...]` needs no parentheses as a return type.
 A union stores a `complex` member by value, so such a union can also be a
 list element, set element, or map key.
 
+A record contains the values of its record fields, so records that hold several
+records at each of many levels become large and slow to compile. Put the inner
+records in a list, or use classes instead, when the nesting is deep.
+
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)
 
 Designed in: [SEP-016: Records](../../proposals/016-records.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

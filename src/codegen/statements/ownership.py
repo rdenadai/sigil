@@ -27,6 +27,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.expressions.lifetimes import KeptValue, release_kept_value
+from src.codegen.statements.shared_ownership import SharedOwnershipCodegenMixin, memoized_by_type
 from src.codegen.union_typeops import union_inline_index, union_member_inline
 
 # Expressions that a statement evaluates only to drop their value.
@@ -68,7 +69,7 @@ DISCARDED_EXPRESSIONS = {
 }
 
 
-class OwnershipCodegenMixin:
+class OwnershipCodegenMixin(SharedOwnershipCodegenMixin):
     _handler_scopes: tuple = ()
 
     def _emit_discarded_expression(self, statement):
@@ -82,7 +83,9 @@ class OwnershipCodegenMixin:
     def _acquire_value(self, value, semantic_type, builder=None, *, track: bool = False):
         """Acquire an owner without snapshotting already-frozen handles."""
         builder = builder or self._builder
-        if isinstance(semantic_type, (OptionType, ResultType)):
+        if self._shares_ownership_code(semantic_type):
+            result = self._call_ownership(value, semantic_type, "acquire", builder)
+        elif isinstance(semantic_type, (OptionType, ResultType)):
             tag = builder.extract_value(value, 0)
             present = (
                 tag
@@ -384,11 +387,7 @@ class OwnershipCodegenMixin:
             if clear:
                 self._builder.store(ir.Constant(slot.type.pointee, None), slot)
         for slot, semantic_type in self._option_locals[option_count:]:
-            value = self._builder.load(slot, name="branch_option_to_release")
-            if self._type_ops_contains_complex(semantic_type):
-                self._release_typeops_value(value, semantic_type)
-            else:
-                self._release_managed(value, semantic_type)
+            self._release_slot(slot, semantic_type, "branch_option_to_release")
             if clear:
                 self._builder.store(ir.Constant(slot.type.pointee, None), slot)
         for name in [name for name in self._closure_locals if name not in closure_names]:
@@ -415,12 +414,8 @@ class OwnershipCodegenMixin:
         for slot, semantic_type, is_closure in resources:
             if is_closure:
                 self._release_closure_slot(slot)
-            elif self._type_ops_contains_complex(semantic_type):
-                self._release_typeops_value(
-                    self._builder.load(slot, name="terminal_resource_to_release"), semantic_type
-                )
             else:
-                self._release_managed(self._builder.load(slot, name="terminal_resource_to_release"), semantic_type)
+                self._release_slot(slot, semantic_type, "terminal_resource_to_release")
 
     def _track_saved_resources(self, resources) -> None:
         for index, (slot, semantic_type, is_closure) in enumerate(resources):
@@ -554,6 +549,9 @@ class OwnershipCodegenMixin:
         if isinstance(semantic_type, UnionType):
             self._dispatch_union_managed(value, semantic_type, "retain", builder)
             return
+        if self._shares_ownership_code(semantic_type):
+            self._call_ownership(value, semantic_type, "retain", builder)
+            return
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 runtime = self._managed_runtime(semantic_type, "retain")
@@ -643,6 +641,9 @@ class OwnershipCodegenMixin:
         if isinstance(semantic_type, UnionType):
             self._dispatch_union_managed(value, semantic_type, "release", self._builder)
             return
+        if self._shares_ownership_code(semantic_type):
+            self._call_ownership(value, semantic_type, "release")
+            return
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 runtime = self._managed_runtime(semantic_type, "release")
@@ -725,6 +726,7 @@ class OwnershipCodegenMixin:
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_release")
         self._builder.call(runtime, (value,))
 
+    @memoized_by_type
     def _managed_value_needs_traversal(self, semantic_type) -> bool:
         if isinstance(semantic_type, UnionType):
             return any(self._union_member_owned(member) for member in semantic_type.members)
