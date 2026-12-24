@@ -579,7 +579,8 @@ block = newline, indent, { statement, statement_end }, dedent;
    after the header's colon, deeper than the line of its keyword, and ends at a
    line that starts left of it, or at the bracket that closes around it.
    Outside brackets, the block of a `match` or `handle` that is a value also ends
-   its statement: the lexer emits a NEWLINE after the DEDENT. *)
+   its statement: the lexer emits a NEWLINE after the DEDENT, unless the next
+   line starts with the `:` of the header that contains the value. *)
 (* A blank or comment-only line adds a NEWLINE, which the parser skips wherever
    the next line of a block or a file may start, and after a decorator. *)
 newline = "<NEWLINE>";
