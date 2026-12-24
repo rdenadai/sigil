@@ -44,6 +44,7 @@ _RECURSION_LIMIT = 50_000
 
 # The values of nodes that are not nodes, but hold types and defaults.
 _NODE_HOLDERS = frozenset(kind for name, kind in vars(schema).items() if name.startswith("AST") and is_dataclass(kind))
+_LEAVES = frozenset({str, bool, int, type(None)})
 
 
 def _too_deep(token: Token | None) -> ParserError:
@@ -69,15 +70,17 @@ def _reject_deep_tree(body: list[ASTNode]) -> None:
             token = value.token or token
             if depth > _MAX_DEPTH:
                 raise _too_deep(token)
-            pending.append((value.value, depth + 1, token))
-            pending.extend((item, depth + 1, token) for item in value.metadata.values())
+            if type(value.value) not in _LEAVES:
+                pending.append((value.value, depth + 1, token))
+            if value.metadata:
+                pending += [(item, depth + 1, token) for item in value.metadata.values() if type(item) not in _LEAVES]
             value = value.children
         elif isinstance(value, dict):
             value = value.values()
         elif type(value) in _NODE_HOLDERS:
             value = [getattr(value, name) for name in type(value).__slots__]
-        if isinstance(value, (list, tuple, type({}.values()))):
-            pending.extend((item, depth + 1, token) for item in value)
+        if value and isinstance(value, (list, tuple, type({}.values()))):
+            pending += [(item, depth + 1, token) for item in value if type(item) not in _LEAVES]
 
 
 def _describe_expected(expected: set[Any]) -> str:
