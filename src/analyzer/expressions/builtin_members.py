@@ -186,7 +186,7 @@ class BuiltinMemberAnalyzerMixin:
     def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
         record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
         supported = (
-            element in ORDERED_TYPES
+            (element.wide or element) in ORDERED_TYPES
             if method == "list.sort"
             else isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)
         )

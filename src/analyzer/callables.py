@@ -7,7 +7,7 @@ from typing import Any
 
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.standard import LITERAL_CHOICES
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RefinementSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
     ArrayType,
@@ -76,6 +76,8 @@ class CallableAnalyzerMixin:
         symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
         if symbol is not None:
             node.metadata["resolved_symbol"] = symbol
+        if isinstance(symbol, RefinementSymbol):
+            return self._visit_refinement_call(node, node, symbol)  # type: ignore[attr-defined]
         is_builtin_call = isinstance(symbol, FunctionSymbol) and symbol.is_builtin
         if isinstance(symbol, ClassSymbol):
             if symbol.codegen_name is not None:
@@ -411,7 +413,7 @@ class CallableAnalyzerMixin:
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
             result_type = expected_result
             expected_payload = result_type.success if node.value == "Ok" else result_type.error
-            actual_payload = self._node_type(arguments[0])
+            actual_payload = self._placed_type(arguments[0], expected_payload)  # type: ignore[attr-defined]
             if not self._is_assignable(expected_payload, actual_payload, arguments[0]):
                 self._raise_error(
                     f"{node.value} payload {actual_payload} is not assignable to {expected_payload}",

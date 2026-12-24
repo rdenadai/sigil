@@ -431,7 +431,7 @@ class JunctionMemberAnalyzerMixin:
 
     def _copy_analyzed_node(self: Any, node: ASTNode, analyzed: ASTNode) -> None:
         node.metadata.update(analyzed.metadata)
-        self._record_type(node, self._node_type(analyzed))
+        self._record_type(node, self._value_type(analyzed))
         for child, analyzed_child in zip(node.children, analyzed.children, strict=False):
             self._copy_analyzed_node(child, analyzed_child)
 

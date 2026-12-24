@@ -61,6 +61,8 @@ def _named_records(node: ASTNode, records: dict[str, ASTNode]) -> list[str]:
             pending.extend(item.children)
         elif isinstance(item, (list, tuple)):
             pending.extend(item)
+        elif isinstance(item, SemanticType) and item.wide is not None:
+            pending.append(item.wide)  # A refined type leads to its declaration, and that leads back to the type.
         elif hasattr(item, "__dataclass_fields__"):
             pending.extend(getattr(item, name) for name in item.__dataclass_fields__)
     return found
@@ -259,9 +261,10 @@ class RecordAnalyzerMixin:
                         and declaration.type_name is None
                         and declaration.attr_type == TokenAnnotationTypes.NONE
                     ):
-                        field_type = self._node_type(value)
+                        field_type = self._value_type(value)  # type: ignore[attr-defined]
+                    value_type = self._placed_type(value, field_type)  # type: ignore[attr-defined]
                     if not isinstance(field_type, TypeParameterType) and not self._is_assignable(
-                        field_type, self._node_type(value), member
+                        field_type, value_type, member
                     ):
                         self._raise_error(
                             f"Cannot assign {self._node_type(value)} to {field_type}",
@@ -480,7 +483,7 @@ class RecordAnalyzerMixin:
             expected = self._substitute_type(field.type, bindings)
             self._close_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             self._contextualize_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
-            actual = self._node_type(field_node.children[0])
+            actual = self._placed_type(field_node.children[0], expected)  # type: ignore[attr-defined]
             if not self._is_assignable(expected, actual, field_node):
                 self._raise_error(
                     f"Cannot assign {actual} to {expected}",

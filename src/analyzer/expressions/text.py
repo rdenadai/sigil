@@ -97,6 +97,7 @@ class TextAnalyzerMixin:
         The first problem ends the search, so a type that was seen has none, or its search continues above.
         """
         seen = set() if seen is None else seen
+        kind = kind.wide or kind
         if kind == NONE or is_printable(kind) or isinstance(kind, UnknownType) or kind in seen:
             return None
         base = base_type(kind)

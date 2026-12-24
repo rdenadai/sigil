@@ -57,12 +57,14 @@ class ContractCodegenMixin:
             text = f"{text}: {message}"
         place = calls.get(function) if clause.value != "ensures" else None
         fail = self._contract_runtime("sigil_contract_fail", ir.VoidType(), TEXT, TEXT, TEXT, TEXT)
-        blame = {"requires": "caller", "ensures": "function", "invariant": "record literal"}[clause.value]
+        blame = {"requires": "caller", "ensures": "function", "invariant": "record literal", "where": "conversion"}[
+            clause.value
+        ]
         self._builder.call(
             fail,
             (
                 self._emit_string(f"{text}\n  --> {place_of(clause)}"),
-                self._emit_string("caller" if clause.value == "requires" else "literal"),
+                self._emit_string({"requires": "caller", "where": "value"}.get(clause.value, "literal")),
                 place if place is not None else ir.Constant(TEXT, None),
                 self._emit_string(blame),
             ),
