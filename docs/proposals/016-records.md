@@ -91,6 +91,12 @@ protocol witnesses with methods, and recursive layouts remain deferred.
   controls the field value.
 - Empty records are not represented by a special grammar production; a record
   block still requires declaration layout.
+- A record holds its record fields inline, also inside an `Option`, a `Result`,
+  or a tuple. Three fields of the next record at each level make 3^n parts at n
+  levels. The code that keeps and releases a large value is one function for
+  each type, but LLVM still copies each part, so six such levels can take more
+  than its 60 second limit. A list field, or classes instead of records, end the
+  growth.
 - `record`, `struct`, and `union` are distinct declaration forms in the grammar.
 
 ## See also

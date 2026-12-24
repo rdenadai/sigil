@@ -33,6 +33,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.codegen.statements.shared_ownership import memoized_by_type
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
 from src.codegen.typeops.persistent import PersistentTypeOpsCodegenMixin
@@ -125,15 +126,21 @@ class TypeOpsCodegenMixin(
         layout_name = self._record_layout_name(semantic_type)
         if layout_name in seen:
             return False
+        if layout_name in self._supported_records:  # type: ignore[attr-defined]
+            return True
         seen.add(layout_name)
         try:
-            return all(
+            supported = all(
                 self._type_ops_supported(field_type, seen)
                 for field_type in self._record_field_types[layout_name].values()
             )
         finally:
             seen.remove(layout_name)
+        if supported:
+            self._supported_records.add(layout_name)  # type: ignore[attr-defined]
+        return supported
 
+    @memoized_by_type
     def _type_ops_copy_owns(self, semantic_type: SemanticType) -> bool:
         if semantic_type in {COMPLEX, STRING} or self._protocol_value_type(semantic_type):
             return True
@@ -318,6 +325,7 @@ class TypeOpsCodegenMixin(
             return existing
         return ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
 
+    @memoized_by_type
     def _type_ops_size(self, semantic_type: SemanticType) -> int:
         if isinstance(semantic_type, UnionType):
             offset = 16
@@ -367,6 +375,7 @@ class TypeOpsCodegenMixin(
             return 4
         return 8
 
+    @memoized_by_type
     def _type_ops_alignment(self, semantic_type: SemanticType) -> int:
         if self._protocol_value_type(semantic_type):
             return 8
