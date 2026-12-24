@@ -169,6 +169,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ASTType.LIST_LITERAL,
             ASTType.MAP_LITERAL,
             ASTType.MATRIX_LITERAL,
+            ASTType.TERNARY_EXPRESSION,
+            ASTType.MATCH_EXPRESSION,
         }:
             self._contextualize_literal(value, declared)  # type: ignore[attr-defined]
         if declared.wide is not None and value.type == ASTType.OBJECT_LITERAL and value.token is None:

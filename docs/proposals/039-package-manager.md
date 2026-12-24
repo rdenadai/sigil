@@ -23,7 +23,7 @@ syntax.
 
 Project metadata lives in one `sigil.toml`, found by walking up from the
 target path. Its sections are `[package]`, `[dependencies]`, `[registries]`,
-`[workspace]`, and `[lint]` (SEP-036); there is no `[fmt]` section.
+`[workspace]`, `[lint]` (SEP-036), and `[verify]` (SEP-055); there is no `[fmt]` section.
 
 ```toml
 [package]
@@ -265,7 +265,7 @@ members = ["app", "libs/text"]
   and a member that is itself a workspace are errors (E0343). `members` is the
   only key.
 - A member stays a project: its folder is the module root of its files, and its
-  own `[dependencies]`, `[registries]`, and `[lint]` apply, never the root's. A
+  own `[dependencies]`, `[registries]`, `[lint]`, and `[verify]` apply, never the root's. A
   member uses another member with an ordinary path dependency.
 - `sigil.lock` is in the root folder, and its paths start there. Resolution
   takes the dependencies of the root and of every member together, so a

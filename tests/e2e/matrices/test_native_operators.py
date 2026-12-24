@@ -197,7 +197,7 @@ fn main() -> None:
         ("wide / 2", "matrix /: the value 9007199254740993 at [1] has no exact float64"),
         ("1 / wide", "matrix /: the value 9007199254740993 at [1] has no exact float64"),
         (
-            "matrix.zeros([4294967296, 1, 0]) + matrix.zeros([4294967296, 1])",
+            "matrix.zeros([4294967296, 1, 0]) + matrix.zeros([1, 4294967296, 0])",
             "matrix +: too many elements for the shape [4294967296, 4294967296, 0]",
         ),
     ],
