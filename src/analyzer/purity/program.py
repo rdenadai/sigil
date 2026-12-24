@@ -10,6 +10,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from src.analyzer.contracts.names import is_made
 from src.analyzer.ownership.marks import finishes_object
 from src.analyzer.purity.bodies import BodyScanner
 from src.analyzer.purity.cells import MODULE, Cell
@@ -716,6 +717,7 @@ class ModulePurity:
             if (
                 own
                 and symbol.name != "main"
+                and not is_made(symbol.name)
                 and id(unit) not in self.program.decorated
                 and not signature_of(symbol).pure
             ):

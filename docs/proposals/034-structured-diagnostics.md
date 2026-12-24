@@ -166,6 +166,8 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0394` | A `linear` variable is not finished on a path ([SEP-025](025-linear-types.md)) |
 | `E0395` | Wrong use of a `linear` or `affine` variable: after its end, by a second name, or where no path can be followed ([SEP-025](025-linear-types.md)) |
 | `E0396` | Test parameter without a builtin generator ([SEP-054](054-property-based-testing.md#generators)) |
+| `E0400` | Contract clause in a place, or with a meaning, that is not allowed ([SEP-047](047-design-by-contract.md)) |
+| `E0401` | Call or record literal whose constant values break a contract ([SEP-047](047-design-by-contract.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -246,6 +248,7 @@ Coded errors include:
 - E0390-E0393 for `pure` functions and `& {}` types (SEP 046).
 - E0394 and E0395 for `linear` and `affine` variables (SEP 025).
 - E0396 for a test parameter without a builtin generator (SEP 054).
+- E0400 and E0401 for contracts (SEP 047).
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

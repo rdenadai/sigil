@@ -313,6 +313,8 @@ class RecordAnalyzerMixin:
             self._reject_handle_type_value(record, node)  # type: ignore[attr-defined]
             self._reject_record_literal_name(record, node)  # type: ignore[attr-defined]
             self._raise_error(f"Unknown record '{node.value}'", node, code="E0361")
+        if "contract_checked" in node.metadata and id(node) in self.node_types:  # type: ignore[attr-defined]
+            return node  # The call of its check visits it again, as an argument.
         enum = record.enum
         if enum:
             self._check_variant_literal(record, node)  # type: ignore[attr-defined]
@@ -483,3 +485,4 @@ class RecordAnalyzerMixin:
         if not record.enum:  # the type of an enum has them
             node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in record.type_parameters)
         self._record_type(node, result)
+        self._check_new_record(record, node, result)  # type: ignore[attr-defined]

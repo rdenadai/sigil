@@ -133,4 +133,6 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "025-linear-types.md",
     ),
     ("E0396", "Test parameter without a builtin generator", "054-property-based-testing.md#generators"),
+    ("E0400", "Contract clause in a place, or with a meaning, that is not allowed", "047-design-by-contract.md"),
+    ("E0401", "Call or record literal whose constant values break a contract", "047-design-by-contract.md"),
 )

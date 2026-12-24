@@ -558,7 +558,9 @@ class ClassMethodMixin:
                 if default is None and not isinstance(field_type, OptionType):
                     continue
                 self._store_field_default(function.args[0], layout_name, field_name, field_type)
-            effective = [child for child in node.children if child.type != ASTType.NEWLINE]
+            effective = [
+                child for child in node.children if child.type != ASTType.NEWLINE and "contract" not in child.metadata
+            ]
             has_explicit_super = bool(
                 effective and effective[0].type == ASTType.CALL_EXPRESSION and effective[0].value == "super"
             )

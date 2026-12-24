@@ -645,7 +645,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True),
             )
         if self._class_stack and node.value.name == "new" and self._class_stack[-1].bases:
-            effective = [child for child in node.children if child.type != ASTType.NEWLINE]
+            effective = [
+                child for child in node.children if child.type != ASTType.NEWLINE and "contract" not in child.metadata
+            ]
             super_calls = []
 
             def collect_super_calls(current: ASTNode) -> None:
@@ -980,6 +982,13 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 actual == expected
                 if self._class_stack and self._current_function_name == "new"
                 else self._is_assignable(expected, actual, node)
+            )
+        if not valid_return and "contract_clause" in node.metadata:
+            self._raise_error(
+                f"`{node.metadata['contract_clause']}` takes a bool, not {actual}",
+                node.children[0],
+                TypeMismatchError,
+                code="E0300",
             )
         if not valid_return:
             self._raise_error(

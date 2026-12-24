@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
+from src.analyzer.contracts.names import shown
 from src.analyzer.records import record_dependency_order
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
@@ -247,12 +248,12 @@ class AnalyzerBase(
             message = message.replace(unique, name)
             note, help = (text and text.replace(unique, name) for text in (note, help))
         raise error_class(
-            message,
+            shown(message),
             line=token.line if token else None,
             column=token.column if token else None,
             code=code,
-            note=note,
-            help=help,
+            note=note and shown(note),
+            help=help and shown(help),
             end_line=token.line if token and token.end_column is not None else None,
             end_column=token.end_column if token else None,
         )
