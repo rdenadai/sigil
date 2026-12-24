@@ -196,6 +196,8 @@ and other existing `for` forms are unrelated to protocol conformance.
   was considered and rejected for now: it would need union conversion,
   equality, hashing, printing and type tests for protocol payloads, and
   `Union[Display, Box]` would make member selection ambiguous for a `Box`.
+- A union becomes a protocol value where each of its members satisfies the
+  protocol ([SEP-043](043-union-type-patterns.md#conversion)).
 
 ## See also
 

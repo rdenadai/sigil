@@ -1,0 +1,153 @@
+"""A union in each place that takes a type to which all of its members convert.
+
+Coverage program: docs/examples/03-advanced/15f-union-patterns.sl.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+DECLARATIONS = """protocol Named:
+    fn name(self) -> string:
+        ...
+protocol Tagged:
+    tag: string
+protocol Boxed[T]:
+    fn value(self) -> T:
+        ...
+class Base:
+    pub tag: string
+    fn new(self, tag: string) -> None:
+        self.tag = tag
+    fn name(self) -> string:
+        return `n{self.tag}`
+class A(Base):
+    fn new(self, tag: string) -> None:
+        super(tag)
+    override fn name(self) -> string:
+        return `a{self.tag}`
+    fn value(self) -> int32:
+        return 1
+    fn to_string(self) -> string:
+        return `A({self.tag})`
+class B(Base):
+    fn new(self, tag: string) -> None:
+        super(tag)
+    fn value(self) -> int32:
+        return 2
+    fn to_string(self) -> string:
+        return `B({self.tag})`
+record Row:
+    tag: string
+effect Step:
+    fn next() -> None:
+        ...
+fn small(n: int32) -> int32:
+    return n
+fn half(n: int32) -> float32:
+    return float32(n) / 2.0
+fn row(s: string) -> Row:
+    return Row { tag: `{s}!` }
+fn same[T](v: T) -> T:
+    return v
+"""
+# For each target: the value for the text `q`, the value for another text, their types, what shows a value of the
+# target, and what it shows for each text.
+TARGETS = {
+    "Base": ("A(s)", "B(s)", "A, B", "v.name()", "aq", "nz"),
+    "Named": ("A(s)", "B(s)", "A, B", "v.name()", "aq", "nz"),
+    "Boxed[int32]": ("A(s)", "B(s)", "A, B", "`{v.value()}`", "1", "2"),
+    "Stringable": ("A(s)", "B(s)", "A, B", "v.to_string()", "A(q)", "B(z)"),
+    "Tagged": ("A(s)", "row(s)", "A, Row", "v.tag", "q", "z!"),
+    "Option[Named]": ("A(s)", "B(s)", "A, B", "(v?.name() ?? 'no')", "aq", "nz"),
+    "Union[Base, string]": ("A(s)", "B(s)", "A, B", "(v is Base ? v.name() : 'no')", "aq", "nz"),
+    "Union[A, B, string]": ("A(s)", "B(s)", "A, B", "(v is A ? v.name() : v is B ? 'b' : 'no')", "aq", "b"),
+    "float64": ("small(7)", "half(3)", "int32, float32", "`{v}`", "7", "1.5"),
+    "complex": ("small(7)", "half(3)", "int32, float32", "`{v}`", "7+0i", "1.5+0i"),
+    "Union[complex, string]": ("small(7)", "row(s).tag", "int32, string", "`{v}`", "7+0i", "z!"),
+    "list[Named]": ("[A(s)]", "[B(s)]", "list[A], list[B]", "v.get(0).name()", "aq", "nz"),
+}
+# A stored union, a union from a call, and choices of values and of unions.
+VALUES = (
+    "u",
+    "make{n}(s)",
+    "(s == 'q' ? {0} : {1})",
+    "(match s:\n            'q' => {0}\n            _ => {1}\n        )",
+    "(s == 'q' ? u : make{n}(s))",
+)
+# The function that performs makes its value in each of these places, and its handler resumes two times.
+PLACES = {
+    "return": "return {e}",
+    "let": "let k: {t} = {e}\n    return k",
+    "assign": "let k: {t} = {e}\n    k := {e}\n    return k",
+    "argument": "return same[{t}]({e})",
+    "default": "return other{n}(s)",
+    "field": "let host = Host{n}({e})\n    host.v := {e}\n    return host.v",
+    "option": "let k: Option[{t}] = {e}\n    return k ?? {e}",
+    "result": "let k: Result[{t}, string] = Ok({e})\n    return match k:\n        Ok(v) => v\n        _ => {e}",
+    "tuple": "let k: tuple[{t}, int32] = ({e}, 1)\n    let (v, _) = k\n    return v",
+    "list": "let k: list[{t}] = [{e}]\n    k.append({e})\n    return k.get(1)",
+    "map": "let k: map[string, {t}] = {{'k': {e}}}\n    return k.get('k', {e})",
+    "lambda": "let f = lambda x: string -> {t} => {e}\n    return f(s)",
+    "finally": "let k: {t} = {e}\n    try:\n        let n = 1\n    finally:\n        k := {e}\n    return k",
+}
+EFFECTS = {
+    "after perform": "perform Step.next()\n    return {e}",
+    "captured": "let k: {t} = {e}\n    perform Step.next()\n    return k",
+    "assigned": "let k: {t} = {e}\n    perform Step.next()\n    k := {e}\n    perform Step.next()\n    return k",
+    "performed": "return perform Give{n}.give({e})",
+    "effect finally": "let k: {t} = {e}\n    try:\n        perform Step.next()\n    finally:\n        k := {e}\n"
+    "    return k",
+}
+CLAUSES = {
+    "resume": "return resume {e}",
+    "two resumes": "let first = resume {e}\n    return resume {e}",
+    "abort": "abort {e}",
+    "clause": "let k = resume v\n    return {e}",
+}
+
+
+@pytest.mark.parametrize("places", [PLACES, EFFECTS, CLAUSES], ids=["plain", "effects", "clauses"])
+def test_a_union_converts_in_each_place(tmp_path: Path, places: dict[str, str]) -> None:
+    source, main, expected = DECLARATIONS, "", ""
+    number = 0
+    for n, (kind, (first, other, members, shown, for_q, for_z)) in enumerate(TARGETS.items()):
+        source += f"effect Give{n}:\n    fn give(v: {kind}) -> {kind}:\n        ...\n"
+        source += f"fn make{n}(s: string) -> Union[{members}]:\n    return s == 'q' ? {first} : {other}\n"
+        source += f"fn show{n}(v: {kind}) -> string:\n    return {shown}\n"
+        source += f"fn other{n}(s: string, v: {kind} = make{n}('q')) -> {kind}:\n"
+        source += f"    let w: {kind} = make{n}(s)\n    return s == 'q' ? v : w\n"
+        source += f"fn work{n}(s: string) -> {kind} & {{Give{n}}}:\n    return perform Give{n}.give(make{n}(s))\n"
+        source += f"class Host{n}:\n    pub v: {kind}\n    fn new(self, v: {kind}) -> None:\n        self.v = v\n"
+        for index, (place, body) in enumerate({**PLACES, **EFFECTS, **CLAUSES}.items()):
+            if place not in places or kind == "complex" and place in {"list", "map"}:
+                continue  # A list or a map does not hold a complex value.
+            if n > 1 and (n + index) % 2:
+                continue  # Two targets meet each place, and the others share them.
+            number += 1
+            # Each place meets each form of the value.
+            value = VALUES[(n + index) % len(VALUES)].replace("{n}", str(n)).replace("{0}", first).replace("{1}", other)
+            body = body.replace("{n}", str(n)).format(e=value, t=kind)
+            head = f"fn run{number}(s: string) -> {kind}:\n"
+            if place in PLACES:
+                source += f"{head}    let u = make{n}(s)\n    {body}\n"
+            elif place in EFFECTS:
+                source += (
+                    f"fn do{number}(s: string) -> {kind} & {{Step, Give{n}}}:\n    let u = make{n}(s)\n    {body}\n"
+                )
+                source += f"{head}    return handle do{number}(s):\n        effect Step.next():\n"
+                source += f"            let once = resume None\n            return resume None\n        effect Give{n}.give(v) => resume v\n"
+            else:
+                clause = f"let u = make{n}(s)\n    {body}".replace("\n", "\n        ")
+                source += (
+                    f"{head}    return handle work{n}(s):\n        effect Give{n}.give(v):\n            {clause}\n"
+                )
+            main += f"    print(`{kind} {place}: {{show{n}(run{number}('q'))}} {{show{n}(run{number}('z'))}}`)\n"
+            expected += f"{kind} {place}: {for_q} {for_z}\n"
+    run_with_asan(tmp_path, source + "fn main() -> None:\n" + main, expected)

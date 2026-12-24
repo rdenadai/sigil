@@ -158,6 +158,7 @@ class AnalyzerBase(
         # The source name of each local that a try, catch or finally block renamed.
         self._call_instances = 0
         self._renamed_locals: dict[str, str] = {}
+        self._union_misfit = None
         self._checking_assignment_target = False
         self._field_target_count = 0
         self._loop_depth = 0
@@ -271,6 +272,11 @@ class AnalyzerBase(
         help: str | None = None,
     ) -> NoReturn:
         token = node.token if node else None
+        if self._union_misfit is not None:
+            target, union, member = self._union_misfit
+            if str(union) in message and str(target) in message:
+                misfit = f"{member}, a member of {union}, does not convert to {target}"
+                note = f"{note}. {misfit}" if note else misfit
         if INSTANCE_MARK in f"{message}{note}{help}":
             message = _CALL_INSTANCE.sub("", message)
             note, help = (text and _CALL_INSTANCE.sub("", text) for text in (note, help))

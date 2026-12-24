@@ -152,6 +152,38 @@ A union field can be matched inside a record pattern,
 `Shape { at: p: Point } => ...`. In `catch`, a type pattern needs parentheses:
 `catch (e: ParseError):`.
 
+## Convert a Union
+
+**Status: implemented.** See
+[SEP-043](../../proposals/043-union-type-patterns.md#conversion).
+
+A union can be used without a `match` where every member fits. A
+`Union[Cat, Dog]` is an `Animal` when both classes extend it, and a `Named` when
+both satisfy that protocol. Numbers widen in the same way:
+
+```sigil
+fn find(name: string) -> Union[Cat, Dog]:
+    return name == 'tom' ? Cat(name) : Dog(name)
+
+fn greet(who: Named) -> string:
+    return `hello {who.name()}`
+
+fn main() -> None:
+    let found = find('rex')
+    let pet: Animal = found          # both classes extend Animal
+    print(greet(found))              # both have the method of Named
+    let named: Named = pet.name() == 'tom' ? Cat('a') : Dog('b')
+```
+
+`pet` and `found` hold the same object, and `pet.name()` runs the method of its
+own class. If one member does not fit, the error names it: `Rock, a member of
+Union[Cat, Rock], does not convert to Animal`. Use a `match` to handle that
+member first.
+
+A list is a new list after a conversion, as in
+[Conversion](01-collections.md#conversion). A `list[Union[Cat, Dog]]` becomes a
+`list[Animal]` with the same objects.
+
 ## Match an Enum
 
 An [enum](../03-advanced/08-enums.md) lists its own cases, called variants. A match

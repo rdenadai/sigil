@@ -186,7 +186,7 @@ def requires_storage_conversion(target: SemanticType, source: SemanticType) -> b
         # Each member carries its own type, so only a member of another type must change.
         return any(member not in target.members for member in source.members)
     if isinstance(source, UnionType):
-        return any(requires_storage_conversion(target, member) for member in source.members)
+        return True  # The value is behind a tag, which another type does not have or numbers in another way.
     if isinstance(target, UnionType):
         member = _union_member(target, source)
         return member is not None and requires_storage_conversion(member, source)
@@ -431,7 +431,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             self._record_type(node, target)
             return
         # An int64 arm beside a float32 one has to become a float32 before a union can hold it.
-        whole = in_union and not all(can_assign(target, self._node_type(arm)) for arm in arms)
+        whole = in_union and not all(self._conforms(target, self._node_type(arm), arm) for arm in arms)  # type: ignore[attr-defined]
         by_arm = in_union and not whole and node.type == ASTType.TERNARY_EXPRESSION
         if (
             not by_arm
