@@ -590,10 +590,17 @@ class _Follower(SumsMixin):
         site = self._site
         if site is None and not self._is_own(declaration):
             self._site = node
-        if any("contract" in child.metadata for child in declaration.children):
-            result = self._by_contract(node, declaration, symbol, arguments)
-        else:
-            result = self._inline(declaration, symbol, arguments)
+        try:
+            if any("contract" in child.metadata for child in declaration.children):
+                result = self._by_contract(node, declaration, symbol, arguments)
+            else:
+                result = self._inline(declaration, symbol, arguments)
+        except NotModelled as gap:
+            if self._site is not node or gap.node is node:
+                raise
+            # The verified function has only the call; the code that has no translation is in another function.
+            reason = gap.reason if name in gap.reason else f"{gap.reason}, in '{name}'"
+            raise NotModelled(reason, node) from None
         self._site = site
         return result
 
