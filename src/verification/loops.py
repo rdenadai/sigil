@@ -1,0 +1,226 @@
+"""Loops: one iteration stands for all of them.
+
+The variables that a loop changes get values of which nothing is known but the invariant. From that state the test and
+the body are followed once. What the body leaves has to keep the invariant, and whatever leaves the loop, by its test or
+by a `break`, goes on from there. So the state is the one before any test of the loop, also the last one.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from src.analyzer.contracts.loops import body_of, checks_of, has_measure
+from src.analyzer.types import BOOL, RangeType
+from src.lexer import TokenOperator
+from src.parser.schema import ASTNode, ASTType
+from src.verification.program import NotModelled, nodes_of
+from src.verification.script import WIDTHS, Script, Term, Value, constant, limits, number
+
+State = tuple[str, dict[int, Term]]
+
+
+@dataclass(slots=True)
+class Loop:
+    """A loop whose body is followed: the states that go back to its test, and the ones that leave it."""
+
+    again: list[State] = field(default_factory=list)
+    leaves: list[State] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class _Range:
+    """`first..last`, which counts down when it starts above its end."""
+
+    first: Value
+    last: Value
+    down: str
+    inclusive: bool
+
+
+def _changed(loop: ASTNode) -> set[str]:
+    """The names that the test or the body of a loop gives a new value."""
+    return {
+        str(node.children[0].value)
+        for node in nodes_of(loop)
+        if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER
+    }
+
+
+class LoopsMixin:
+    script: Script
+    path: str
+    cells: dict[int, Term]
+
+    def _loop(self: Any, node: ASTNode) -> None:
+        values = self._range(node) if node.type == ASTType.FOR_STATEMENT else None
+        if values is None and not has_measure(node):
+            self.partial = True
+        self._loop_checks(node, values and values.first, starts=True)
+        for name in sorted(_changed(node)):
+            if (cell := self._find(name)) is not None:
+                self.cells[cell] = self._declared(self.kinds.get(cell, self.cells[cell].kind))
+                if self._site is None and not name.startswith("."):
+                    self.states[name] = self.cells[cell]
+        cursor = values and self._cursor(values, node)
+        trusting, self._trusting = self._trusting, True  # The same check ran right before.
+        for check in checks_of(node):
+            self._read_check(node, check, cursor, lambda goal, _: self._assume(goal))
+        self._trusting = trusting
+        loop = Loop()
+        self.frame.loops.append(loop)
+        self.loops += 1
+        self.inside += 1
+        if values is not None:
+            self._branch(
+                self._takes(values, cursor),
+                lambda: self._iteration(node, cursor),
+                lambda: self._leave(loop.leaves),
+            )
+        elif node.value is None:
+            self._statements(body_of(node))
+        else:
+            self._branch(
+                self._boolean(node.value),
+                lambda: self._statements(body_of(node)),
+                lambda: self._leave(loop.leaves),
+            )
+        if self.path != "false":
+            self._leave(loop.again)
+        self.frame.loops.pop()
+        if self._merge(loop.again):
+            following = None
+            if values is not None:
+                following = self._following(node, values, cursor, loop)
+            self._loop_checks(node, following, starts=False)
+        self.inside -= 1
+        self._merge(loop.leaves)
+
+    def _leave(self, states: list[State]) -> None:
+        """End the way that is followed, whose state goes on in another place."""
+        states.append((self.path, dict(self.cells)))
+        self.path = "false"
+
+    def _merge(self, states: list[State]) -> bool:
+        """Go on from states of which only one can be the real one."""
+        if not states:
+            self.path = "false"
+            return False
+        (self.path, self.cells), *others = states
+        for path, cells in others:
+            self.cells = {
+                cell: self.script.choose(path, cells[cell], value)
+                for cell, value in self.cells.items()
+                if cell in cells
+            }
+            self.path = self.script.either(path, self.path)
+        return True
+
+    def _jump(self: Any, node: ASTNode) -> None:
+        loop = self.frame.loops[-1]
+        self._leave(loop.leaves if node.type == ASTType.BREAK_STATEMENT else loop.again)
+
+    # The contract.
+
+    def _loop_checks(self: Any, node: ASTNode, variable: Value | None, *, starts: bool, named: bool = True) -> None:
+        """What has to hold before the first test of a loop, or before the next one."""
+
+        def oblige(goal: str, check: ASTNode) -> None:
+            clause = check.metadata["contract"]
+            source = f"`{clause.metadata['source_text']}`"
+            if clause.value == "decreases":
+                self._oblige(goal, f"the value of {source} gets smaller in each iteration", check)
+            else:
+                when = "before the loop" if starts else "after each iteration"
+                self._oblige(goal, f"{source} holds {when}", check, clause.metadata.get("message"))
+
+        for check in checks_of(node):
+            if starts and check.metadata["contract"].value == "decreases":
+                continue  # There is no value to compare with.
+            if named or not check.metadata["names_variable"]:
+                self._read_check(node, check, variable, oblige)
+
+    def _read_check(self: Any, node: ASTNode, check: ASTNode, variable: Value | None, use: Any) -> None:
+        """Read a clause with the names around the loop, and the variable of a range."""
+        self.frame.scopes.append({})
+        if variable is not None:
+            self._declare(str(node.value[0].value), variable)
+        use(self._boolean(check.children[0]), check)
+        self.frame.scopes.pop()
+
+    def _measure_check(self: Any, node: ASTNode) -> None:
+        source = node.metadata["contract"].metadata["source_text"]
+        text = f"the value of `{source}` is at least 0 when an iteration starts"
+        self._oblige(self._boolean(node.children[0]), text, node)
+
+    # Ranges.
+
+    def _range(self: Any, node: ASTNode) -> _Range:
+        source = node.children[len(node.value)]
+        kind = self.frame.types.get(id(source))
+        if source.type != ASTType.RANGE_EXPRESSION or not isinstance(kind, RangeType) or kind.element not in WIDTHS:
+            raise NotModelled("a loop over something other than a range like `0..n`", node)
+        first, last = (self._plain(self._convert(bound, kind.element), bound) for bound in source.children)
+        down = self.script.compare(">", first, last).term
+        return _Range(first, last, down, source.value == TokenOperator.RANGE_INCLUSIVE)
+
+    def _either_way(self, values: _Range, up: str, down: str) -> str:
+        return f"(ite {values.down} {down} {up})"
+
+    def _cursor(self: Any, values: _Range, node: ASTNode) -> Value:
+        """The next value of a range before some test, from its first value to the first one that it does not take."""
+        cursor = self.script.declare(values.first.kind)
+        name = str(node.value[0].value)
+        if self._site is None and name != "_":
+            self.states[name] = cursor
+
+        def compare(operator: str, left: Value, right: Value) -> str:
+            return self.script.compare(operator, left, right).term
+
+        ends = []
+        for operator, step in (("<=", 1), (">=", -1)):
+            end = compare(operator, cursor, values.last)
+            if values.inclusive:
+                after = self.script.step(values.last, step)
+                past = f"(and {compare('==', cursor, after)} (not {compare(operator, after, values.last)}))"
+                end = f"(or {end} {past})"
+            ends.append(end)
+        started = self._either_way(values, compare(">=", cursor, values.first), compare("<=", cursor, values.first))
+        self._assume(f"(and {started} {self._either_way(values, *ends)})")
+        return cursor
+
+    def _takes(self: Any, values: _Range, cursor: Value) -> str:
+        """The test of a range."""
+        same = "=" if values.inclusive else ""
+        up, down = (self.script.compare(f"{side}{same}", cursor, values.last).term for side in "<>")
+        return self.script.define(BOOL, self._either_way(values, up, down)).term
+
+    def _iteration(self: Any, node: ASTNode, cursor: Value) -> None:
+        self.frame.scopes.append({})
+        self._declare(str(node.value[0].value), cursor)
+        self._statements(body_of(node))
+        self.frame.scopes.pop()
+
+    def _following(self: Any, node: ASTNode, values: _Range, cursor: Value, loop: Loop) -> Value:
+        """The value of the next iteration. A loop ends without a test when its type does not have that value."""
+        kind = cursor.kind
+        up, down = self.script.step(cursor, 1), self.script.step(cursor, -1)
+        following = self.script.choose(values.down, down, up)
+        lowest, highest = (constant(limit, kind) for limit in limits(kind))
+        if values.inclusive and number(values.last) in {None, *limits(kind)}:
+            at_end = self._either_way(
+                values,
+                self.script.compare("==", cursor, highest).term,
+                self.script.compare("==", cursor, lowest).term,
+            )
+            stops = self.script.define(BOOL, at_end).term
+
+            def end() -> None:
+                self._loop_checks(node, None, starts=False, named=False)
+                self._leave(loop.leaves)
+
+            self._branch(stops, end, lambda: None)
+        return following
+
+
+__all__ = ["Loop", "LoopsMixin"]

@@ -84,7 +84,7 @@ def test_the_example_is_proven(tmp_path: Path) -> None:
     source = (Path(__file__).parents[2] / "docs/examples/04-expert/32-static-verification.sl").read_text()
     report = _verify(tmp_path, source)
     assert _found(report) == []
-    assert report.summary == "verified 6 function(s), 0 not proven, 0 not verified"
+    assert report.summary == "verified 7 function(s), 0 not proven, 0 not verified"
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ from __future__ import annotations
 from ast import literal_eval
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import reduce
 from typing import Any
 
 from src.analyzer.contracts.names import body_name, shown
@@ -18,6 +19,7 @@ from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, OptionType,
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
+from src.verification.loops import Loop, LoopsMixin
 from src.verification.program import NotModelled, Program, Subject
 from src.verification.script import (
     COMPARISONS,
@@ -36,8 +38,6 @@ from src.verification.sums import SumsMixin, is_sum
 # Enough for a long function, and a bound for calls that repeat their work in each other.
 MOST_STEPS = 20_000
 _NAMES: dict[object, str] = {
-    ASTType.LOOP_STATEMENT: "a loop",
-    ASTType.FOR_STATEMENT: "a loop",
     ASTType.FUNCTION_DECLARATION: "a function inside another one",
     ASTType.LAMBDA_EXPRESSION: "a lambda",
     ASTType.DESTRUCTURING_DECLARATION: "destructuring",
@@ -84,6 +84,9 @@ class Obligation:
     before: int = 0
     place: str | None = None
     message: str | None = None
+    # The variables of the loops before it, and whether it is inside of one.
+    states: tuple[tuple[str, Term], ...] = ()
+    in_loop: bool = False
 
 
 @dataclass(slots=True)
@@ -92,6 +95,7 @@ class Conditions:
     obligations: list[Obligation]
     parameters: list[tuple[str, Term]]
     calls: list[CallShown]
+    partial: bool
 
 
 @dataclass(slots=True)
@@ -102,6 +106,7 @@ class _Frame:
     returns: SemanticType
     scopes: list[dict[str, int]] = field(default_factory=lambda: [{}])
     results: list[tuple[str, Term | None]] = field(default_factory=list)
+    loops: list[Loop] = field(default_factory=list)
 
 
 def _is_contract(node: ASTNode, *kinds: str) -> bool:
@@ -112,7 +117,7 @@ def _is_contract(node: ASTNode, *kinds: str) -> bool:
 _BEFORE = ("requires", "where", "invariant")
 
 
-class _Follower(SumsMixin):
+class _Follower(LoopsMixin, SumsMixin):
     def __init__(self, program: Program) -> None:
         self.program = program
         self.script = Script()
@@ -121,6 +126,15 @@ class _Follower(SumsMixin):
         self.calls: list[CallShown] = []
         self.path = "true"
         self.cells: dict[int, Term] = {}
+        # The declared type of a cell whose type has a condition.
+        self.kinds: dict[int, SemanticType] = {}
+        # What the variables of the loops so far had before the test that was followed, by their names.
+        self.states: dict[str, Term] = {}
+        # How many loops were followed, and how many are around the followed code.
+        self.loops = 0
+        self.inside = 0
+        # Whether a loop has nothing that shows that it ends.
+        self.partial = False
         self.frame: _Frame
         self._cell = 0
         self._steps = 0
@@ -154,6 +168,8 @@ class _Follower(SumsMixin):
                     len(self.calls),
                     place=place,
                     message=message,
+                    states=tuple(self.states.items()),
+                    in_loop=self.inside > 0,
                 )
             )
         self._assume(goal)
@@ -218,8 +234,8 @@ class _Follower(SumsMixin):
     def _enter(self, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> None:
         returns = symbol.type.returns
         self.frame = _Frame(self.program.types(declaration), returns.wide or returns)
-        for parameter, value in zip(declaration.value.params, arguments, strict=True):
-            self._declare(parameter.name, value)
+        for parameter, value, kind in zip(declaration.value.params, arguments, symbol.type.parameters, strict=True):
+            self._declare(parameter.name, value, kind)
 
     def _clause(self, node: ASTNode, site: ASTNode) -> None:
         clause = node.metadata["contract"]
@@ -241,8 +257,10 @@ class _Follower(SumsMixin):
 
     # Names.
 
-    def _declare(self, name: str, value: Term) -> None:
+    def _declare(self, name: str, value: Term, kind: SemanticType | None = None) -> None:
         self._cell += 1
+        if kind is not None and kind.wide is not None:
+            self.kinds[self._cell] = kind
         self.cells[self._cell] = value
         self.frame.scopes[-1][name] = self._cell
 
@@ -280,8 +298,9 @@ class _Follower(SumsMixin):
         if node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
             if len(node.children) != 1:
                 raise NotModelled("a declaration without a value", node)
-            kind = self._modelled(node.metadata["declared_symbol"].type, node)
-            self._declare(node.value.name, self._convert(node.children[0], kind))
+            declared = node.metadata["declared_symbol"].type
+            kind = self._modelled(declared, node)
+            self._declare(node.value.name, self._convert(node.children[0], kind), declared)
         elif node.type == ASTType.RETURN_STATEMENT:
             if self.frame.returns == NONE:
                 if node.children and node.children[0].type != ASTType.NONE_LITERAL:
@@ -296,6 +315,12 @@ class _Follower(SumsMixin):
             self._oblige(self._boolean(node.children[0]), f"`{node.metadata['source_text']}`", node)
         elif node.type == ASTType.CONDITIONAL_STATEMENT:
             self._conditional(node.children)
+        elif node.type in {ASTType.LOOP_STATEMENT, ASTType.FOR_STATEMENT}:
+            self._loop(node)
+        elif node.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
+            self._jump(node)
+        elif node.type == ASTType.ASSERT_STATEMENT and "loop" in node.metadata:
+            self._measure_check(node)
         else:
             self._expression(node)
 
@@ -647,6 +672,7 @@ class _Follower(SumsMixin):
         """Follow the body of a function in place of its call."""
         if any(declaration is item for item in self._open):
             raise NotModelled(f"'{shown(declaration.value.name)}', which calls itself", self._site or declaration)
+        looped = self.loops
         frame, path = self.frame if hasattr(self, "frame") else None, self.path
         self._open.append(declaration)
         self._enter(declaration, symbol, arguments)
@@ -656,8 +682,17 @@ class _Follower(SumsMixin):
         self._open.pop()
         if frame is not None:
             self.frame = frame
+        ways = [taken for taken, _ in results]
+        if returns == NONE:
+            ways.append(self.path)
         # A check that fails stops the program, so whoever gets here took one of the ways out.
         self.path = path
+        if looped != self.loops:
+            left = reduce(self.script.either, ways, "false")
+            self._assume(left)
+            if left == "false":  # It only loops, so the call does not come back.
+                self.path = "false"
+                return None if returns == NONE else self._declared(returns)
         if returns == NONE:
             return None
         if not results or results[0][1] is None:
@@ -729,7 +764,7 @@ def conditions(program: Program, module: str, subject: Subject) -> Conditions:
         follower.follow(module, subject)
     except RecursionError:
         raise NotModelled("an expression that nests too deeply", subject.node) from None
-    return Conditions(follower.script, follower.obligations, follower.parameters, follower.calls)
+    return Conditions(follower.script, follower.obligations, follower.parameters, follower.calls, follower.partial)
 
 
 __all__ = ["Conditions", "Obligation", "conditions"]

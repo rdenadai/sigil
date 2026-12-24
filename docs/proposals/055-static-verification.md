@@ -9,7 +9,7 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** partial. `--verify` proves integer code without loops and recursion;
+> **Status:** partial. `--verify` proves integer code without recursion;
 > see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
@@ -113,7 +113,8 @@ pure fn sum_to(n: int32) -> int64:
 `invariant` and `decreases` are contextual keywords as the first lines of a
 loop body, in every function, in `for`, and in `loop` without a condition. Their
 expressions are pure, as in `requires`. A loop without an invariant gets only the facts
-that hold before it; it is verified only if that is enough.
+about what it does not change, and the types of what it does; it is verified only if that
+is enough.
 
 They are contracts, so a program checks them also without `--verify`, and the report of a
 failure ends with `blame: loop`:
@@ -133,6 +134,16 @@ failure ends with `blame: loop`:
   variable. For another iterable a clause cannot name it (`E0400`), because it has no value
   before the first iteration and after the last one.
 
+For the solver one iteration stands for all of them. The variables that the loop changes
+get values of which it knows only their types and the invariant. From there the test and
+the body run once, and whatever goes back to the test has to keep the invariant. So a
+counterexample can start in a state that no run reaches, and its note says so:
+
+```text
+   = note: counterexample: n = 0; in the loop i = 8; it is from a state in the middle of the
+     loop, which may never occur; a stronger invariant can exclude it
+```
+
 Calls are modular: a call uses the callee's contract, not its body. A pure,
 total function used in a specification is also unfolded a bounded number of
 times, so `len(xs) > 0` style facts work without lemmas.
@@ -147,7 +158,9 @@ The solver must reason about the same values the program computes:
   "no overflow" obligation; once proven, the operation behaves as
   mathematical integer arithmetic in that range. Encoding choice (bit-vector
   theory or bounded integers) is per obligation and an implementation
-  detail, as long as the result is exact.
+  detail, as long as the result is exact. Today an obligation with a product of two
+  variables before it goes to the solver with the integers of mathematics first, and with
+  bits when that cannot decide. The others go with bits only.
 - **Floats** are outside the v1 fragment. A specification that mentions a
   float is checked at run time only. IEEE floating-point theory exists in
   SMT-LIB, but its solvers are slow and its results surprise users.
@@ -346,6 +359,8 @@ Settled by the first version of `--verify` (2026-12-24):
   build, only the saved answers.
 - **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
   that is about 1 and 10 seconds.
+- **A loop without `decreases` is only proven partially**: the summary counts such
+  functions apart, and a condition cannot call them.
 - **Dependencies are not verified**, with or without strict mode: only their authors
   can change them. Their contracts still count at each call.
 
@@ -370,6 +385,7 @@ the wider types):
 | builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
 | code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
 | values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
+| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, with `break`, `continue`, `return`, `invariant`, and `decreases` |
 | calls | by contract when the function has one; otherwise the body is followed |
 
 A value with cases is a tag and the fields of each case. A field whose type has no
@@ -379,8 +395,8 @@ never taken for the same one. An arm of a `match` runs only if no earlier one ma
 that one of them does match is an obligation too, so nothing rests on the check of the
 analyzer.
 
-Not modelled, and so `E0427`: loops, recursion, tuples, `Union`, `try`, a variant with
-omitted or reordered fields, `**`, `/`, floats, strings,
+Not modelled, and so `E0427`: `for` over anything else, such as `range(0, 9, 2)` or a
+list, recursion, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
 collections, records, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
@@ -388,8 +404,8 @@ assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven checks, cvc5, and phases 3 to 5, except for strict mode and the facts of enums,
-`Option`, and `Result`. The default mode, runtime checking, is
+Missing: removal of proven checks, cvc5, recursion with `decreases`, and phases 4 and 5,
+except for the facts of enums, `Option`, and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

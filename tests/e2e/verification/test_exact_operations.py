@@ -23,7 +23,7 @@ from src.verification.program import Program
 from src.verification.script import WIDTHS, constant, limits, sort
 from tests.e2e.native_harness import E2E_SKIP, compile_program
 from tests.verification.programs import analyze
-from tests.verification.smt import compile_terms
+from tests.verification.smt import compile_terms, compile_whole_terms
 from tests.verification.solver import needs_z3
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -303,6 +303,8 @@ class _Model:
         self.fine = f"(and true {' '.join(f'(=> {item.path} {item.goal})' for item in follower.obligations)})"
         # Without the facts: they say that no check failed, which is what this has to find out.
         self.lines = [line for line in follower.script.lines if line.startswith("(define-fun")]
+        self.whole_lines = [line for line in follower.script.whole_lines if line.startswith("(define-fun")]
+        self.is_whole = follower.script.first_unknown is None
         self.parameters = [value.term for _, value in follower.parameters]
 
     def differences(self, native: list[int | None]) -> str:
@@ -315,6 +317,22 @@ class _Model:
             wanted = None if expected is None else _encoded(expected, self.result)
             if (value if fine else None) != wanted:
                 found.append((row, value if fine else None, wanted))
+        return _shown(found)
+
+    def whole_differences(self, native: list[int | None]) -> str:
+        """Compare the model with integers of mathematics with the compiled program for all arguments."""
+        if not self.is_whole:
+            return ""
+        run = compile_whole_terms(self.parameters, self.whole_lines, self.fine, self.value)
+        found = []
+        for row, expected in zip(_rows(self.kinds, _all), native, strict=True):
+            fine, value = run(*row)
+            if (
+                fine != (expected is not None)
+                or fine
+                and _encoded(value, self.result) != _encoded(expected, self.result)
+            ):
+                found.append((row, value if fine else None, expected))
         return _shown(found)
 
     def solver_differences(self, native: list[int | None]) -> str:
@@ -361,6 +379,17 @@ def test_the_model_agrees_with_the_compiled_program_for_all_arguments(tables: An
     assert {name: text for name, text in found.items() if text} == {}
     # The table is worth something only when both ways of ending are in it.
     assert native["add_int8"].count(None) == 16384
+
+
+def test_integers_of_mathematics_agree_with_the_compiled_program_for_all_arguments(tables: Any) -> None:
+    program, native = tables
+    models = {name: _Model(program, name) for name in FUNCTIONS}
+    found = {name: model.whole_differences(native[name]) for name, model in models.items()}
+    assert {name: text for name, text in found.items() if text} == {}
+    # Only bits have these.
+    unknown = {name.partition("_")[0] for name, model in models.items() if not model.is_whole}
+    assert unknown == {"and", "or", "xor", "shl", "shr", "mixed"}
+    assert models["mixed_add"].is_whole
 
 
 @needs_z3

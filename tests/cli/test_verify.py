@@ -61,8 +61,8 @@ def test_a_proven_function_has_no_diagnostic(tmp_path, program, monkeypatch, cap
     text = asked.read_text()
     assert text.startswith("(set-option :produce-models true)\n(set-option :rlimit 1000000)\n(set-logic QF_BV)\n")
     assert text.endswith(
-        "(assert (not (= ((_ sign_extend 1) t2) (bvadd ((_ sign_extend 1) v1) "
-        "((_ sign_extend 1) (_ bv1 32))))))\n(check-sat)\n(get-value (v1))\n"
+        "(define-fun t3 () Bool (= ((_ sign_extend 1) t2) (bvadd ((_ sign_extend 1) v1) "
+        "((_ sign_extend 1) (_ bv1 32)))))\n(assert (not t3))\n(check-sat)\n(get-value (v1))\n"
     )
     assert not (program.parent / "build").exists()
 

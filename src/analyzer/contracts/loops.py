@@ -46,6 +46,11 @@ def checks_of(loop: ASTNode) -> list[ASTNode]:
     return loop.children[start : start + loop.metadata.get(CHECKS, 0)]
 
 
+def has_measure(loop: ASTNode) -> bool:
+    """Whether a loop has a `decreases`, so that it ends."""
+    return any(check.metadata["contract"].value == "decreases" for check in checks_of(loop))
+
+
 def body_of(loop: ASTNode) -> list[ASTNode]:
     """What an iteration of a loop runs."""
     return loop.children[body_start(loop) + loop.metadata.get(CHECKS, 0) :]
@@ -172,4 +177,4 @@ class LoopContractMixin:
             self._raise_error(f"`decreases` needs an integer, got {kind}", node, TypeMismatchError, code="E0300")
 
 
-__all__ = ["EARLY_CHECKS", "LoopContractMixin", "body_of", "body_start", "checks_of"]
+__all__ = ["EARLY_CHECKS", "LoopContractMixin", "body_of", "body_start", "checks_of", "has_measure"]

@@ -302,7 +302,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/30b-loop-contracts.sl": "5050\n9\n35\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
-    "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n",
+    "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n5050\n",
 }
 
 

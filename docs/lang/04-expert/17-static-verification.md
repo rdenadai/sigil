@@ -1,7 +1,7 @@
 # Static Verification
 
 **Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
-`Result`, and enums, without loops and recursion.
+`Result`, and enums, without recursion.
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -71,6 +71,43 @@ because of that, make its `ensures` say more.
 | `E0428` | clauses that contradict each other, such as `requires false`: everything follows from them, so nothing is proven |
 | `E0429` | z3 is missing or failed; this one is an error |
 
+## Loops
+
+The solver knows nothing of the earlier iterations of a loop, except what an
+[`invariant`](14-contracts.md#loops) says. It proves that the invariant holds before the
+loop, and that an iteration keeps it. After the loop it knows the invariant, and that the
+test is false:
+
+```sigil
+pure fn sum_to(n: int32) -> int64:
+    requires n >= 0
+    ensures result == int64(n) * (int64(n) + 1) // 2
+    let total: int64 = 0
+    let i = 0
+    loop i < n:
+        invariant 0 <= i <= n
+        invariant total == int64(i) * (int64(i) + 1) // 2
+        decreases n - i
+        i += 1
+        total += int64(i)
+    return total
+```
+
+Without the first `invariant`, `i` could be anything after the loop, and `ensures` fails:
+
+```text
+warning[E0425]: cannot prove that `ensures result == int64(n) * (int64(n) + 1) // 2` holds
+   = note: counterexample: n = 2147483643; in the loop i = 2147483644, total = 2305843001697501190;
+     it is from a state after a loop, which may never occur; a stronger invariant can exclude it
+```
+
+Such a counterexample can start in the middle of the loop, with values that the program
+never has. The loop is right then, but the invariant says too little.
+
+`decreases` proves that the loop ends. Without it the rest still counts, but only if the
+loop ends, and the summary says so: `verified 1 function(s) (1 only if the loops end)`. A
+`for` always ends.
+
 ## Code that needs a proof
 
 `@verify(strict)` before a function makes each of these an error, so the program does not
@@ -108,8 +145,8 @@ what is new.
 
 Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
 `Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
-calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
-except `**` and `/`. Everything else gives `E0427`: loops, recursion, floats, strings,
+`loop`, `for` over a range like `0..n`, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
+except `**` and `/`. Everything else gives `E0427`: a `for` over something else, recursion, floats, strings,
 records, tuples, classes, methods, and generic functions.
 
 An enum may still have a field of another type, such as a `string`. A function can test
