@@ -183,6 +183,7 @@ class AnalyzerBase(
         self._c_callbacks: dict[int, tuple[ASTNode, FunctionSymbol]] = {}
         # How many `unsafe:` blocks enclose the statement being analyzed.
         self._unsafe_depth = 0
+        self._finite_copies: set[SemanticType] = set()
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_annotations: dict[
@@ -521,7 +522,9 @@ class AnalyzerBase(
                     continue
             body_type = body_types.get(id(body_node), self.node_types.get(id(body_node)))
             if body_type is not None:
-                self._validate_complex_collection_types(self._substitute_type(body_type, bindings), call_node)
+                body_type = self._substitute_type(body_type, bindings)
+                self._validate_complex_collection_types(body_type, call_node)
+                self._check_copies_end(body_type, body_node, call_node)  # type: ignore[attr-defined]
             if (check := body_node.metadata.get("deferred_element_check")) is not None:
                 method, element = check
                 element = self._substitute_type(element, bindings)  # type: ignore[attr-defined]
