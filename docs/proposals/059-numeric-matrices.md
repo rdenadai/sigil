@@ -1,21 +1,18 @@
 ---
 sep: 059
-status: partial
+status: implemented
 proposed: 2026-12-23
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Numeric Arrays and Matrices
 
-> **Status:** partial. The type, the literal, storage, element access, text, `==`,
-> the constructors with a shape, the conversions with lists and arrays, arithmetic
-> with broadcasting, `matmul`, `transpose`, the reductions, comparisons, masks,
-> `where`, mathematical functions, running totals, sorting, and `convert` are
-> implemented. [Implementation stages](#implementation-stages) names what is left.
+> **Status:** implemented. [Left out](#left-out) names the functions that this proposal
+> does not add, and what to write instead. Solvers and decompositions are not part of it.
 
-**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl).
+**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl).
 
 ## Motivation
 
@@ -137,13 +134,10 @@ must be exact in the element type. The same rule holds for the value of `set`,
 `scalar`, `full`, and `full_like`. A `bool` element only takes a `bool`, so a mask
 needs its type: `let mask: Matrix[bool] = m![true, false]`.
 
-## API proposal
+## API
 
-This section proposes a broad, consistent vocabulary informed by NumPy and
-the Array API standard. The groups identify the intended complete scope, not an assertion that every function is
-already implemented or must land in a single change. Functions with domain,
-shape, index, allocation, or conversion failures need checked forms as
-specified below.
+The vocabulary is informed by NumPy and the Array API standard, and is smaller: a
+function that is one short expression of the others is [left out](#left-out).
 
 `Matrix` and constructors without an explicit type use `float64`. An
 operation on an existing typed array follows its element-type rules; a
@@ -162,14 +156,12 @@ promotion of all existing matrices to `float64`.
 - `matrix.zeros_like(m)`, `matrix.ones_like(m)`, and
   `matrix.full_like(m, value)` use the shape and element type of `m`.
 - `matrix.arange(start, stop, step)` creates a one-dimensional half-open
-  sequence. `step` is nonzero and its sign must agree with the desired order.
-- `matrix.linspace(start, stop, count)` creates `count` evenly spaced values,
+  sequence.
+- `matrix.linspace(start, stop, count)` creates `count` evenly spaced floats,
   including both endpoints when `count > 1`. With `count == 1` it contains
   `start`; with `count == 0` it is empty. Negative counts are errors.
-- `matrix.eye(rows, columns)` creates a two-dimensional identity-shaped array.
-  `matrix.diag(values)` creates a diagonal matrix from a vector.
-- `matrix.meshgrid(vectors)` constructs coordinate grids; its indexing order
-  and output allocation must be explicit.
+- `matrix.eye(size)` creates an identity matrix, which is square. `matrix.eye[bool](n)`
+  is a mask of its diagonal.
 
 A typed constructor writes the element type in brackets:
 `matrix.zeros[int32]([2, 3])`. Without it, the expected type decides, and without
@@ -177,9 +169,15 @@ one the element type is `float64`. It never comes from the values:
 `matrix.full([2], 1)` is a `Matrix[float64]`, as `m![1, 1]` is. The `*_like` forms
 take the element type of `m`. Of this group only `from_nested`
 and `from_rows` return a `Result`; the others return the matrix, and stop the program
-for a negative dimension, too many elements, or a failed allocation. The defaults for `eye` and `arange` are open. No uninitialized
-`empty` constructor is exposed in v1. Floating-point `arange` must document its
-rounding and length behavior; use `linspace` when an exact count matters.
+for a negative dimension, too many elements, or a failed allocation. No uninitialized
+`empty` constructor is exposed in v1.
+
+The elements of `arange` are `start + i * step`, for as long as they are before `stop`. All
+three arguments are required. As with `range`, a step in the wrong direction gives an
+empty matrix, and a step of 0 stops the program, as do an infinity and NaN. For floats
+each element is computed from `start` and rounded once, and the test uses the rounded
+value, so `stop` is never an element: `arange(1, 1.3, 0.1)` has three elements, and four in
+NumPy. Use `linspace` when an exact count matters.
 
 ### Inspection and conversion
 
@@ -320,16 +318,21 @@ accessor or explicitly flatten when that is intended.
   must have the same number of elements, and no length is computed from the others.
 - `m.transpose()` returns a copy with axes reversed; `m.permute_axes(axes)`
   returns a copy with an explicitly specified axis permutation.
-- `matrix.concatenate(arrays, axis)` joins along an existing axis, while
-  `matrix.stack(arrays, axis)` creates a new axis.
+- `matrix.concatenate(matrices, axis)` joins a list of matrices along an existing axis,
+  while `matrix.stack(matrices, axis)` creates a new axis.
 - `m.squeeze(axis)` removes an explicitly selected axis of length one;
-  `m.expand_dims(axis)` inserts a new axis of length one.
-- `m.flatten()` returns a rank-one copy in row-major order.
+  `m.expand_dims(axis)` inserts a new axis of length one before the axis with that number,
+  or after the last one.
 - `m.flip(axis)` returns a copy with the selected axis reversed.
-- `m.broadcast_to(shape)` returns an independent array with values expanded
-  under the broadcasting rules; it fails for an incompatible target shape.
-- `m.repeat(count, axis)` and `matrix.tile(m, repetitions)` repeat data with
-  explicit parameters and checked output sizes.
+- `m.repeat(count, axis)` repeats each entry along the axis: `[1, 2]` twice is
+  `[1, 1, 2, 2]`.
+- `m.diagonal()` returns the elements `[0, 0]`, `[1, 1]`, and so on of a matrix with two
+  axes, as a rank-one copy.
+
+The matrices of `concatenate` have equal shapes except at the axis, and those of `stack`
+have equal shapes. Nothing broadcasts. An empty list has no element type and no shape, so
+it stops the program, as every shape does that does not fit. A literal `m![...]` in a
+written list takes the element type of a matrix variable next to it, or the expected one.
 
 Shape products, permutations, axis bounds, and allocations are validated.
 Except for explicit `set`, these operations return independent storage in v1.
@@ -388,13 +391,16 @@ literal takes the element type of the matrix. `matmul` takes two matrices.
   expected one, or `float64`.
 - `matrix.is_nan(m)` and `matrix.is_finite(m)` return a mask for a matrix of floats,
   as the functions of `std.math` do for a number.
-- `matrix.isclose(a, b, rtol, atol)` returns a mask with documented tolerance and
-  broadcasting semantics, and `all()` reduces it to one `bool`. An exact comparison of
-  two matrices is `a == b`.
+- `matrix.isclose(a, b, rtol=1e-5, atol=1e-8)` returns a mask for floats, and `all()`
+  reduces it to one `bool`. An exact comparison of two matrices is `a == b`.
+
+Two elements are close when their distance is at most `rtol` times the larger magnitude, or
+at most `atol`. So `isclose(a, b)` is `isclose(b, a)`, which NumPy does not promise. Equal
+infinities are close, an infinity is close to nothing else, and NaN is close to nothing. A
+negative or NaN tolerance stops the program.
 
 `Matrix[bool]` uses the same storage, ownership, shape, and broadcasting
-contracts. Numeric arithmetic on booleans is not defined. `isclose` needs explicit
-NaN, infinity, and signed-zero policies.
+contracts. Numeric arithmetic on booleans is not defined.
 Mask-based indexing is not part of v1; `where` constructs a new result.
 
 ### Reductions and cumulative operations
@@ -421,10 +427,14 @@ The work is done in `float64`, and rounded once for a `float32` matrix.
 - `m.sort(axis)` returns a sorted copy; `m.argsort(axis)` returns indices for
   the chosen axis as `int64`. Both are stable, and put NaN last. The axis is
   required. Unlike `sort` of a list, neither changes the matrix.
-- `m.unique()` returns distinct values in a documented order.
-- `m.nonzero()` returns coordinates of nonzero elements in a documented shape.
-- `m.searchsorted(values)` finds insertion positions in a sorted rank-one
-  array; ordering, tie behavior and preconditions must be explicit.
+- `m.unique()` returns the distinct numbers as a rank-one matrix, from the smallest to the
+  largest. All NaN count as one, which comes last, and `-0.0` equals `0.0`.
+- `m.nonzero()` returns a `Matrix[int64]` with one row of indices for each element that is
+  not zero, or is true, in row-major order. Its shape is `(count, rank)`.
+- `m.searchsorted(values)` returns, for each element of the matrix `values`, how many
+  elements of `m` come before it, in the order of `sort`. That is the first position where
+  the value can go. `m` has one axis and must be sorted; the program does not check that,
+  because it would cost more than the search.
 
 No operation mutates its input unless its name and contract explicitly say so.
 Avoid implementing duplicate generic collection algorithms where the existing
@@ -434,33 +444,45 @@ iterator and collection APIs suffice; coordinate with #346.
 
 - `a.matmul(b)` is matrix multiplication over the last axes, with batched and
   vector rules below. `matrix.matmul(a, b)` returns a `Result`.
-- `matrix.outer(a, b)` constructs an outer product of rank-one arrays. A
-  cross product can be evaluated separately with explicit dimension rules.
-- `m.trace()` sums the diagonal of a two-dimensional matrix. Generalized
-  batched trace requires an explicit axis contract.
-- `m.diagonal()` returns a copy of a diagonal; its axis and offset parameters
-  need a decision.
-- `linalg.norm(m, ...)` computes a norm with explicit norm and axis semantics.
-- `linalg.solve(a, b)`, `linalg.lstsq(a, b)`, determinant and decompositions
-  are covered by #373. Their API may use `Matrix`, but numerical algorithms,
-  rank-deficiency handling, backend selection, and delivery are scoped there.
+- Norms, `solve`, `lstsq`, determinants, and decompositions are outside this proposal.
+  Issue #373 discusses them, and is not approved.
+
+### Left out
+
+Each of these is a short expression, so it has no name of its own:
+
+| NumPy | Sigil |
+|---|---|
+| `flatten(m)` | `m.reshape([m.size()])` |
+| `outer(a, b)` | `a.expand_dims(1) * b` |
+| `trace(m)` | `m.diagonal().sum()` |
+| `diag(v)` | `matrix.where(matrix.eye[bool](v.size()), v, 0)` |
+| `tile(m, 3)` along an axis | `matrix.concatenate([m, m, m], axis)` |
+| `broadcast_to(m, [2, 3])` | `m * matrix.ones([2, 3])` |
+| `allclose(a, b)` | `matrix.isclose(a, b).all()` |
+
+`broadcast_to` is rarely needed, because every operation with two matrices broadcasts.
+`meshgrid` is left out too: with broadcasting, `x + y.expand_dims(1)` computes a function of
+two axes without the grids.
 
 ### Numeric pipeline example
 
-The following is illustrative pseudocode. It is not runnable Sigil yet.
+```sigil
+import std.matrix as matrix
 
-```text
-samples = m![[1.0, 2.0], [3.0, 4.0]]
-weights = m![0.5, 1.0]
-scaled = samples * weights       # shape (2, 2), broadcasts along rows
-scores = samples.matmul(weights) # shape (2,)
-average = scores.mean()          # scalar
-mask = matrix.greater(samples, 2.0)
-filtered = matrix.where(mask, samples, 0.0)  # new array, shape (2, 2)
+fn main() -> None:
+    let samples = m![[1.0, 2.0], [3.0, 4.0]]
+    let weights = m![0.5, 1.0]
+    let scaled = samples * weights        # shape (2, 2), broadcasts along rows
+    let scores = samples.matmul(weights)  # shape (2,)
+    let average = scores.mean()           # a number
+    let mask = matrix.greater(samples, 2.0)
+    let filtered = matrix.where(mask, samples, 0.0)  # a new matrix, shape (2, 2)
 
-left = m![[[1, 2], [3, 4]], [[2, 0], [0, 2]]]
-right = m![[1], [1]]
-products = left.matmul(right)   # shape (2, 2, 1)
+    let left = m![[[1, 2], [3, 4]], [[2, 0], [0, 2]]]
+    let right = m![[1], [1]]
+    let products = left.matmul(right)     # shape (2, 2, 1)
+    print(`{scaled} {average} {filtered} {products}`)
 ```
 
 ### Shared error and mutation contract
@@ -678,13 +700,7 @@ storage.
 
 ## Implementation stages
 
-Each stage has tests and can be reviewed independently. Stages 1 to 4 are
-implemented, and of stage 5 the groups that the status above names.
-
-Still to do: `arange`, `linspace`, `eye`, `diag`, and `meshgrid`; `concatenate`, `stack`,
-`squeeze`, `expand_dims`, `flatten`, `flip`, `broadcast_to`, `repeat`, and `tile`;
-`isclose`; `unique`, `nonzero`, and `searchsorted`; `outer`, `trace`, `diagonal`, and
-`linalg`.
+All stages are implemented.
 
 1. Specify type resolution and the contextual `m![` prefix without changing
    existing `array` behavior. Cover adjacency, variables named `m`, ragged
@@ -714,7 +730,9 @@ seconds, and 0.11 seconds with `--optimize`. The same loops over a
 seconds. The operators run in compiled loops over whole rows: `(a + b) * row - 1` over
 the same shape, a hundred times, took 0.4 seconds, and the same sums written with `get`
 and `set` 2.0, or 0.45 and 0.85 with `--optimize`. Memory is the limit there. `matmul` of two matrices with 400 rows and columns takes 0.06 seconds, and
-three loops with `get` 0.7. BLAS, SIMD, parallel execution, and GPU
+three loops with `get` 0.7. Sorting each row of the 1000 x 1000 matrix takes 0.10 seconds, and copying
+each row to a list, `list.sort`, and copying it back 0.36, or 0.24 with `--optimize`. For one vector
+with a million elements that is 0.18 against 0.63 or 0.44, and `argsort` takes 0.26. BLAS, SIMD, parallel execution, and GPU
 backends are optional future work. An optimized backend must preserve the
 specified arithmetic, error, and ownership behavior.
 
@@ -729,12 +747,6 @@ specified arithmetic, error, and ownership behavior.
   that requires an explicit ownership design in Sigil.
 - Automatically converting every numeric operand to `float64` is convenient
   but can silently lose integer precision and ignores an explicit element type.
-
-## Open questions
-
-- What are the defaults of `eye` and `arange`, and the rounding of `arange`?
-- What are the axis and offset parameters of `diagonal`, and the shape that
-  `nonzero` returns?
 
 ## References
 

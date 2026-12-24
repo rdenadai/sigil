@@ -81,7 +81,7 @@ Control over when and how a program runs.
 ### [Standard library](std/README.md)
 
 - [`std.math`](std/math.md): roots, powers, logarithms, and angles
-- [`std.matrix`](std/matrix.md): create, compare, and convert matrices
+- [`std.matrix`](std/matrix.md): create, join, compare, and convert matrices
 - [`std.collections`](std/collections.md): vectors, maps, and sets that keep their old versions
 - [`std.fs`](std/fs.md): files and directories
 - [`std.path`](std/path.md): paths as text
