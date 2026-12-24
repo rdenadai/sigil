@@ -28,6 +28,7 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
         "    let first: list[byte] = try encoding.from_hex(text=one)\n"
         "    let second: list[byte] = try encoding.from_base64(text=two)\n"
         "    let third: Result[list[byte], EncodingError] = encoding.from_base64_url(text=three)\n"
+        "    let text: Result[string, EncodingError] = encoding.from_utf8(data=first)\n"
         "    return third\n\n"
         "fn place(error: EncodingError) -> int64:\n    let message: string = error.message\n"
         f"    return error.position\n{MAIN}",
@@ -41,7 +42,7 @@ def test_main_can_return_the_error(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("name", ["hex_bytes", "base64_text", "base64_bytes"])
+@pytest.mark.parametrize("name", ["hex_bytes", "base64_text", "base64_bytes", "utf8_text"])
 def test_the_natives_that_the_module_uses_are_private(tmp_path: Path, name: str) -> None:
     assert f"'{name}'" in errors(tmp_path, f"{IMPORTS}fn main() -> None:\n    encoding.{name}\n")
 

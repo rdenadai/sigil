@@ -223,11 +223,84 @@ def test_the_message_says_what_is_wrong(tmp_path: Path, call: str, message: str)
     assert result.returncode == 1 and result.stderr.rstrip().endswith(message)
 
 
+def utf8_model(data: bytes) -> str:
+    try:
+        return f"ok {data.decode()}"
+    except UnicodeDecodeError as error:
+        return str(error.start)
+
+
+# The tables 3-8 to 3-11 of the Unicode standard, version 15.0: overlong forms, surrogates, other wrong bytes, and
+# characters that are cut. Then the first and last characters of each length, and what is next to them.
+MALFORMED = [
+    *["C0AFE080BFF0818241", "EDA080EDBFBFEDAF41", "F4919293FF4180BF42", "E180E2F09192F1BF41"],
+    *["C0AF", "E080BF", "F0818241", "EDA080", "EDBFBF", "F4919293", "FF", "80", "E180", "E2", "F09192", "F1BF"],
+    *["41C3", "C3A941E282", "6FCC81F09F98", "", "00", "7F", "C280", "DFBF", "C1BF", "E0A080", "E09FBF", "ED9FBF"],
+    *["EE8080", "EFBFBF", "F0908080", "F08FBFBF", "F48FBFBF", "F4908080", "F5808080", "F8888080", "EFBBBF41"],
+]
+SHOW_TEXT = """fn show_text(found: Result[string, EncodingError]) -> None:
+    match found:
+        Ok(text) => print(`ok {text}`)
+        Err(error) => print(error.position)
+
+fn bytes(text: string) -> list[byte]:
+    return match encoding.from_hex(text):
+        Ok(data) => data
+        _ => []
+
+"""
+
+
+def test_malformed_utf8_of_the_unicode_standard(tmp_path: Path) -> None:
+    source = f"""{HEADER}{SHOW_TEXT}fn main() -> None:
+    for text in {MALFORMED}:
+        show_text(encoding.from_utf8(bytes(text)))
+"""
+    run_asan(tmp_path, source, "".join(f"{utf8_model(bytes.fromhex(text))}\n" for text in MALFORMED))
+
+
+def test_every_start_of_a_character(tmp_path: Path) -> None:
+    second = [0x00, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF]
+    source = f"""{HEADER}{SHOW_TEXT}fn main() -> None:
+    for first in 0..256:
+        for second in {second}:
+            let data = [byte(65), byte(first), byte(second)]
+            for _ in 0..3:
+                match encoding.from_utf8(data):
+                    Ok(text) => print(encoding.hex(data))
+                    Err(error) => print(error.position)
+                data.append(byte(128))
+"""
+    expected = []
+    for first, other, rest in product(range(256), second, range(3)):
+        data = bytes([65, first, other]) + b"\x80" * rest
+        expected.append(data.hex() if utf8_model(data).startswith("ok") else utf8_model(data))
+    result = run_program(tmp_path, source)
+    assert result.stdout.splitlines() == expected, result.stderr
+
+
+@pytest.mark.parametrize("optimize", [False, True])
+def test_the_message_of_from_utf8_has_the_byte(tmp_path: Path, optimize: bool) -> None:
+    source = f"""{HEADER}fn main() -> Result[None, Error]:
+    print(try encoding.from_utf8([byte(195), byte(169)]))
+    print(try encoding.from_utf8([byte(65), byte(195)]))
+    return Ok(None)
+"""
+    result = run_program(tmp_path, source, optimize=optimize)
+    assert (result.returncode, result.stdout) == (1, "é\n")
+    assert result.stderr.rstrip().endswith("from_utf8: expected a character at position 1 but got the byte 0xc3")
+
+
 def test_it_works_at_compile_time(tmp_path: Path) -> None:
     source = f"""{HEADER}pure fn first(text: string) -> int64:
     return match encoding.from_base64(text):
         Ok(data) => int64(data.get(0))
         Err(error) => -error.position
+
+pure fn wrong(data: list[byte]) -> int64:
+    return match encoding.from_utf8(data):
+        Ok(text) => -1
+        Err(error) => error.position
 
 const MARK = comptime encoding.hex([byte(1), byte(255)])
 
@@ -237,6 +310,7 @@ fn main() -> None:
     print(comptime encoding.base64_url([byte(251)]))
     print(comptime first('+w=='))
     print(comptime first('+w='))
+    print(comptime wrong([byte(65), byte(255)]))
 """
     result = run_program(tmp_path, source)
-    assert result.stdout == "01ff\n+w==\n-w\n251\n-3\n", result.stderr
+    assert result.stdout == "01ff\n+w==\n-w\n251\n-3\n1\n", result.stderr

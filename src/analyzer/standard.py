@@ -337,6 +337,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "hex_bytes": ({"text": STRING}, ResultType(_BYTES, INT64), "sigil_encoding_from_hex"),
         "base64_text": ({"data": _BYTES, "url": BOOL}, STRING, "sigil_encoding_base64"),
         "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
+        "utf8_text": ({"data": _BYTES}, ResultType(STRING, INT64), "sigil_encoding_from_utf8"),
     },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
@@ -391,7 +392,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.path", "working_dir")}
     | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
     | {("std.random", "system_seed")}
-    | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes")}
+    | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}

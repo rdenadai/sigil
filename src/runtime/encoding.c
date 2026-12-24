@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The loops of std.encoding. The same loops in Sigil read and write less than 50 MB in a second.
+/* The natives of std.encoding. For hex and base64, the same loops in Sigil read and write less than 50 MB in a second.
  *
  * A text with a wrong digit gives its position, and encoding.sl writes the message. The characters before a wrong
  * one are digits, so this position in bytes is also the one in characters. */
@@ -138,4 +138,19 @@ void sigil_encoding_from_base64(const sigil_string *text, uint8_t url, const sig
         return;
     }
     free(bytes);
+}
+
+/* Result[string, int64], where the position is the first byte of what is not UTF-8 */
+typedef struct {
+    uint8_t ok;
+    sigil_string *text;
+    int64_t position;
+} decoded_text;
+
+void sigil_encoding_from_utf8(const sigil_list *data, decoded_text *result) {
+    uint64_t bad_offset = 0;
+    *result = (decoded_text){0};
+    result->text = sigil_string_from_utf8(data->data, data->length, &bad_offset);
+    result->ok = result->text != NULL;
+    result->position = (int64_t)bad_offset;
 }

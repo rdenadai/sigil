@@ -1,6 +1,7 @@
 module std.encoding
 
-# A damaged text. `position` counts from 0, and is the length of a text that is too short.
+# Damaged input. `position` counts from 0: characters of a text, or bytes for `from_utf8`. It is the length of a text
+# that is too short.
 export record EncodingError:
     message: string
     position: int64
@@ -29,6 +30,15 @@ export pure fn from_base64_url(text: string) -> Result[list[byte], EncodingError
     return match base64_bytes(text, true):
         Ok(data) => Ok(data)
         Err(position) => Err(damaged('from_base64_url', wanted(text, position, '-_'), text, position))
+
+export pure fn from_utf8(data: list[byte]) -> Result[string, EncodingError]:
+    return match utf8_text(data):
+        Ok(text) => Ok(text)
+        Err(position) => Err(not_utf8(position, data.get(position)))
+
+pure fn not_utf8(position: int64, found: byte) -> EncodingError:
+    let message = `from_utf8: expected a character at position {position} but got the byte 0x{hex([found])}`
+    return EncodingError { message: message, position: position }
 
 # What base64 has at the position, where the text has something else
 pure fn wanted(text: string, position: int64, other_digits: string) -> string:
