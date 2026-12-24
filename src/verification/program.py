@@ -87,6 +87,8 @@ class Program:
             for node in map(_exported, analyses[name]["body"]):
                 if node.type == ASTType.FUNCTION_DECLARATION:
                     self._owners[id(node)] = name
+                elif node.type == ASTType.TEST_DECLARATION:
+                    self._owners[id(node.children[0])] = name
         self._endless: dict[int, bool] = {}
 
     def types(self, declaration: ASTNode) -> dict[int, SemanticType]:
@@ -108,6 +110,8 @@ class Program:
                 if node.type == ASTType.FUNCTION_DECLARATION:
                     if not is_made(node.value.name) and _has_obligation(node):
                         yield module, self._function(node, symbols.get(node.value.name))
+                elif node.type == ASTType.TEST_DECLARATION:
+                    continue  # It runs in no build, and `tests` gives those that `sigil test` can use.
                 elif node.type == ASTType.MAIN_DECLARATION and _has_obligation(node):
                     yield module, Subject("main", node, None)
                 elif node.type == ASTType.DECORATOR:
@@ -126,6 +130,15 @@ class Program:
                             yield module, Subject("", member, None)
                 elif _has_obligation(node):
                     yield module, Subject("", node, None)
+
+    def tests(self, module: str) -> Iterator[tuple[int, Subject]]:
+        """The tests that get all their arguments from the builtin generators, by their index in the file."""
+        body = self._analyses[module]["body"]
+        tests = [node for node in body if node.type == ASTType.TEST_DECLARATION]
+        for index, node in enumerate(tests):
+            function, *generators = node.children
+            if function.value.params and not generators:
+                yield index, self._function(function, self._analyses[module]["symbols"].get(function.value.name))
 
     @staticmethod
     def _function(node: ASTNode, symbol: Any) -> Subject:

@@ -519,6 +519,10 @@ class _Follower:
     # Calls.
 
     def _call(self, node: ASTNode) -> Value | None:
+        if "assert_comparison" in node.metadata:
+            holds = self._boolean(node.metadata["assert_comparison"])
+            self._oblige(holds, f"`{node.metadata['source_text']}`", node)
+            return None
         symbol: Any = node.metadata.get("resolved_symbol")
         if any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children):
             raise NotModelled("a call with a named or a spread argument", node)

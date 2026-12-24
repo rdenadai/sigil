@@ -192,7 +192,8 @@ define.
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
 have. A plain `--check` does not verify strict code, so an editor never waits for a
-solver. `sigil test` does not verify either.
+solver. `sigil test` proves nothing either: there `--verify` only looks for
+counterexamples of property tests.
 
 ## Solver
 
@@ -238,8 +239,9 @@ warning[E0425]: cannot prove that `requires x >= 0` holds
    = note: counterexample: x = -1
 ```
 
-A counterexample can be replayed as a property test
-([SEP-054](054-property-based-testing.md)).
+`sigil test --verify` looks for counterexamples of property tests and runs them
+([SEP-054](054-property-based-testing.md)). A `test` is not verified otherwise,
+because no build has it.
 
 ## Soundness boundaries
 

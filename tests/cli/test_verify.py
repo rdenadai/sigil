@@ -152,9 +152,21 @@ def test_the_check_command_verifies(tmp_path, program, monkeypatch, capsys) -> N
     assert capsys.readouterr().err == "verified 1 function(s), 0 not proven, 0 not verified\n"
 
 
-def test_tests_are_not_verified(program, capsys) -> None:
-    assert main([str(program), "--test", "--verify"]) == 1
-    assert "--test cannot be combined with" in capsys.readouterr().err
+def test_a_check_leaves_tests_out(program, monkeypatch, capsys, tmp_path) -> None:
+    _use_solver(tmp_path, monkeypatch, "echo unsat")
+    program.write_text(SOURCE + "\ntest 'more'(x: int32):\n    assert next(x) > x\n")
+    assert main([str(program), "--check", "--verify"]) == 0
+    assert capsys.readouterr().err == "verified 1 function(s), 0 not proven, 0 not verified\n"
+
+
+@pytest.mark.parametrize("options", [[], ["--format=json"]])
+def test_testing_with_verify_needs_a_solver(program, monkeypatch, capsys, tmp_path, options) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
+    program.write_text("test 'more'(x: int32):\n    assert x + 1 > x\n")
+    assert main([str(program), "--test", "--verify", *options]) == 1
+    captured = capsys.readouterr()
+    assert "verification needs the solver `z3`" in (captured.out if options else captured.err)
+    assert "E0429" in (captured.out if options else captured.err)
 
 
 def test_a_check_without_verify_does_not_load_the_verifier(program) -> None:

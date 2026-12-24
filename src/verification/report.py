@@ -83,14 +83,19 @@ class Report:
         return f"verified {self.proven} function(s), {self.unproven} not proven, {self.skipped} not verified"
 
 
+def _number(value: int, kind: SemanticType) -> int:
+    """The number that these bits mean."""
+    width = WIDTHS.get(kind, 0)
+    return value - 2**width if kind not in {BOOL, BYTE} and value >= 2 ** (width - 1) else value
+
+
 def _shown(value: int, kind: SemanticType) -> str:
     if kind == BOOL:
         return "true" if value else "false"
-    width = WIDTHS[kind]
-    return str(value - 2**width if kind != BYTE and value >= 2 ** (width - 1) else value)
+    return str(_number(value, kind))
 
 
-class _Questions:
+class Questions:
     """Asks the solver, unless an earlier run saved the answer."""
 
     def __init__(self, request: Request) -> None:
@@ -108,8 +113,8 @@ class _Questions:
         return answer
 
 
-class _Verifier:
-    def __init__(self, questions: _Questions, found: Conditions) -> None:
+class Verifier:
+    def __init__(self, questions: Questions, found: Conditions) -> None:
         self._questions = questions
         self._found = found
 
@@ -161,6 +166,20 @@ class _Verifier:
             help=help_text,
         )
 
+    def refuting_arguments(self) -> list[list[int]]:
+        """The arguments of each counterexample, as numbers in the order of the parameters."""
+        found = []
+        for obligation in self._found.obligations:
+            if obligation.is_consistency:
+                continue
+            kinds = {value.term: value.kind for _, value in self._found.parameters}
+            answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=list(kinds))
+            if answer.state == "sat" and answer.values.keys() >= kinds.keys():
+                arguments = [_number(answer.values[name], kind) for name, kind in kinds.items()]
+                if arguments not in found:
+                    found.append(arguments)
+        return found
+
     @staticmethod
     def _holds(obligation: Obligation) -> str:
         return f"{obligation.text} holds" if obligation.text.startswith("`") else obligation.text
@@ -188,7 +207,7 @@ class _Verifier:
 
 
 def _verify_function(
-    questions: _Questions, program: Program, module: str, subject: Subject, report: Report
+    questions: Questions, program: Program, module: str, subject: Subject, report: Report
 ) -> list[Finding]:
     try:
         found = conditions(program, module, subject)
@@ -199,7 +218,7 @@ def _verify_function(
             return [Finding("E0427", "this code is not verified: only functions are", node)]
         reason = gap.reason if gap.reason.startswith("it ") else f"it uses {gap.reason}"
         return [Finding("E0427", f"'{subject.name}' is not verified: {reason}", node)]
-    verifier = _Verifier(questions, found)
+    verifier = Verifier(questions, found)
     findings: list[Finding] = []
     for obligation in found.obligations:
         finding = verifier.check(obligation)
@@ -212,6 +231,10 @@ def _verify_function(
     else:
         report.proven += 1
     return findings
+
+
+def solver_finding(error: SolverError) -> Finding:
+    return Finding("E0429", str(error), severity="error", help=error.help)
 
 
 def _accepts(wanted: str | None, version: str) -> bool:
@@ -229,7 +252,7 @@ def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Requ
         for module, subject in program.subjects()
     ]
     try:
-        questions = _Questions(request)
+        questions = Questions(request)
         if any(strict for *_, strict in subjects) and not _accepts(request.solver, questions.version):
             raise SolverError(
                 f"sigil.toml asks for the solver {request.solver}, and this is z3 {questions.version}",
@@ -246,8 +269,8 @@ def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Requ
                 report.findings.append(finding)
         questions.cache.save()
     except SolverError as error:
-        report.findings.append(Finding("E0429", str(error), severity="error", help=error.help))
+        report.findings.append(solver_finding(error))
     return report
 
 
-__all__ = ["Report", "Request", "verify"]
+__all__ = ["Questions", "Report", "Request", "Verifier", "solver_finding", "verify"]

@@ -114,7 +114,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [051](051-compile-time-execution.md) | Compile-Time Execution | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
 | [053](053-persistent-collections.md) | Persistent Collections | partial | 2026-12-19 | 2026-12-23 |  | |
-| [054](054-property-based-testing.md) | Property-Based Testing | partial | 2026-12-19 | 2026-12-23 |  | |
+| [054](054-property-based-testing.md) | Property-Based Testing | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [055](055-static-verification.md) | Static Verification | partial | 2026-12-19 | 2026-12-23 |  | |
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |

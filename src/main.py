@@ -402,8 +402,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.test:
-        if args.check or args.run or args.emit or args.verify:
-            print("Error: --test cannot be combined with --check, --run, --emit, --verify", file=sys.stderr)
+        if args.check or args.run or args.emit:
+            print("Error: --test cannot be combined with --check, --run, --emit", file=sys.stderr)
             return 1
         from src.test_runner import run_tests
 
@@ -417,6 +417,7 @@ def main(argv: list[str] | None = None) -> int:
             fail_fast=args.fail_fast,
             json_output=args.format == "json",
             properties=property_settings(args),
+            verify=args.verify,
         )
     if args.filter is not None or args.no_capture or args.fail_fast:
         print("Error: --filter, --no-capture, and --fail-fast require --test", file=sys.stderr)

@@ -85,7 +85,8 @@ pure fn middle(low: int32, high: int32) -> int32:
 ```
 
 A build or a run verifies strict functions also without `--verify`, so it needs z3.
-`sigil check` and your editor do so only with `--verify`, and `sigil test` does not.
+`sigil check` and your editor do so only with `--verify`. `sigil test` never needs a proof: there
+`--verify` looks for arguments that make [property tests](../02-intermediate/09-testing.md#property-tests) fail.
 
 For a whole project, use `sigil.toml`:
 

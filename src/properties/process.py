@@ -119,6 +119,11 @@ class PropertyProcess:
         self.choices_file.write_bytes(b"".join(choice.to_bytes(8, "little") for choice in choices))
         return self._start("replay", [str(self.choices_file)], seconds, show=show)
 
+    def try_arguments(self, arguments: list[int], seconds: float) -> Ending:
+        """Run a case with these numbers as its arguments; it ends with the choices that draw them."""
+        self.choices_file.write_bytes(b"".join((number % 2**64).to_bytes(8, "little") for number in arguments))
+        return self._start("try", [str(self.choices_file)], seconds, show=False)
+
     def _start(self, mode: str, arguments: list[str], seconds: float, *, capture: bool = True, show: bool) -> Ending:
         files = [str(self.shown_file) if show else "", str(self.status_file)]
         command = [*self.command, mode, str(os.getpid()), *files, *arguments]

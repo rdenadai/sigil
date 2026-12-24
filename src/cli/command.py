@@ -32,8 +32,10 @@ def _add_build_options(parser: ArgumentParser) -> None:
     add_link_arguments(parser)
 
 
-def _add_verify_argument(parser: ArgumentParser) -> None:
-    parser.add_argument("--verify", action="store_true", help="Prove contracts and refinements with z3; warn otherwise")
+def _add_verify_argument(
+    parser: ArgumentParser, help: str = "Prove contracts and refinements with z3; warn otherwise"
+) -> None:
+    parser.add_argument("--verify", action="store_true", help=help)
 
 
 def _parser() -> ArgumentParser:
@@ -64,6 +66,7 @@ def _parser() -> ArgumentParser:
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
     test.add_argument("--fail-fast", action="store_true", help="Stop after the first failing test")
     add_property_arguments(test)
+    _add_verify_argument(test, "Also let z3 look for arguments that make a test with parameters fail")
     test.add_argument("--format", choices=["text", "json"], default="text", help="Test result output format")
     test.add_argument("file", type=Path, help="Test file or directory")
 
@@ -116,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
             fail_fast=args.fail_fast,
             json_output=args.format == "json",
             properties=property_settings(args),
+            verify=args.verify,
         )
     pipeline = Namespace(
         file=args.file,
