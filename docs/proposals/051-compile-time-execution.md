@@ -130,6 +130,9 @@ type of its declaration.
 A value can have at most 1 MiB, and 64 values inside each other, as the nodes of a chain
 that an enum builds. A part that is reached twice counts twice. A collection of scalars,
 and a map from scalars to scalars, is data of the program, so a large table costs no code.
+Any other literal of 64 elements or more, written or computed, keeps its constants as data
+too, and one loop builds its elements in order. This needs elements of at most 32 forms:
+`'a'` and `None` are two, and an element that calls a function has none.
 
 ### Where results are used
 

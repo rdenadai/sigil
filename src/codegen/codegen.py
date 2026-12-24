@@ -7,6 +7,7 @@ from src.codegen.classes import ClassCodegenMixin
 from src.codegen.decorators import DecoratorCodegenMixin
 from src.codegen.ffi import ForeignFunctionCodegenMixin
 from src.codegen.junctions import JunctionCallsCodegenMixin, JunctionCodegenMixin
+from src.codegen.literal_rows import LiteralRowsMixin
 from src.codegen.records import RecordCodegenMixin
 from src.codegen.enums import EnumCodegenMixin
 from src.codegen.protocols import ProtocolCodegenMixin
@@ -33,6 +34,7 @@ class CodeGenerator(
     StatementCodegenMixin,
     ExpressionCodegenMixin,
     CollectionCodegenMixin,
+    LiteralRowsMixin,
     TypeOpsCodegenMixin,
     CastCodegenMixin,
     ContractCodegenMixin,
