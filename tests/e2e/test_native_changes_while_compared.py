@@ -140,3 +140,52 @@ def test_a_collection_cannot_change_under_its_own_operation(
         checked = run_asan_binary(binaries(folder, source)[1])
         assert checked.returncode < 0, (operation, checked.stdout, checked.stderr)
         assert checked.stderr == f"cannot change a {kind} while a method of its elements runs\n", operation
+
+
+def test_a_method_replaces_an_earlier_operand(tmp_path: Path) -> None:
+    """An operand that names a variable keeps its value while a later one compares or hashes."""
+    operations = [
+        ("show(text, hash(k))", "[first 0] 1"),
+        ("show(text, k.hash())", "[first 0] 1"),
+        ("flag(text, k == key(1))", "[first 0] true"),
+        ("flag(text, k != key(1))", "[first 0] false"),
+        ("flag(text, k in keys)", "[first 0] true"),
+        ("flag(text, keys.contains(k))", "[first 0] true"),
+        ("flag(text, (k, 1) == (k, 1))", "[first 0] true"),
+        ("elements(text, {k, k})", "[first 0] 1"),
+        ("entries(text, {k: 1, k: 2})", "[first 0] 1"),
+    ]
+    source = """let armed: bool = false
+let text: list[string] = []
+class Key:
+    pub id: int32
+    pub fn new(id: int32):
+        self.id = id
+    pub fn equals(self, other: Self) -> bool:
+        change()
+        return self.id == other.id
+    pub fn hash(self) -> int64:
+        change()
+        return int64(self.id)
+fn key(id: int32) -> Key:
+    return Key(id)
+fn change() -> None:
+    if armed:
+        text := [`gone {1}`]
+fn show(a: list[string], n: int64) -> string:
+    return `{a} {n}`
+fn flag(a: list[string], n: bool) -> string:
+    return `{a} {n}`
+fn elements(a: list[string], n: set[Key]) -> string:
+    return `{a} {n.len()}`
+fn entries(a: list[string], n: map[Key, int32]) -> string:
+    return `{a} {n.len()}`
+fn set_up() -> None:
+    text := [`first {0}`]
+    armed := true
+fn main() -> None:
+    let k = key(1)
+    let keys = [key(1)]
+"""
+    source += "".join(f"    set_up()\n    print({operation})\n" for operation, _ in operations)
+    run_with_asan(tmp_path, source, "".join(f"{value}\n" for _, value in operations))
