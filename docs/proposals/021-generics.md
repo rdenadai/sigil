@@ -105,6 +105,9 @@ remain unrestricted. This form works for functions and classes, with multiple
 parameters allowed:
 
 ```sigil
+protocol Container[T]:
+    fn get(self, index: int32) -> T
+
 fn length_of[T: Sized, U](value: T, fallback: U) -> int32:
     return 0
 

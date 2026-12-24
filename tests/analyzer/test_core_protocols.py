@@ -305,3 +305,9 @@ fn work() -> None & {{Log}}:
 """
     )
     assert (error.code, error.note) == (code, "'Loud.to_string' performs Log: call it and show its result")
+
+
+@pytest.mark.parametrize("name", ["Sized", "Stringable"])
+def test_a_generic_class_alone_names_a_core_protocol(parse, name: str) -> None:
+    source = f"class Holder[T: {name}]:\n    value: T\n\n    fn new(value: T):\n        self.value = value\n"
+    SemanticAnalyzer(parse(source)).analyze()

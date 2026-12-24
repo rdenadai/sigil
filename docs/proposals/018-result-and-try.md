@@ -55,13 +55,13 @@ including the compiler-owned unit representation for `Result[None, E]`.
 
 ## Syntax
 
-The intended value shape is commonly written as `Ok(value)` or `Err(error)`.
-The grammar supports ordinary calls and custom type names, so these are valid
-expression shapes and are typed by the analyzer:
+A result is written `Ok(value)` or `Err(error)`. Each names only one of the two
+types, so the other comes from the declared type, the parameter or the return
+type. Without one the variable has no concrete type (`E0373`):
 
 ```sigil
-let success = Ok(42)
-let failure = Err('bad input')
+let success: Result[int32, string] = Ok(42)
+let failure: Result[int32, string] = Err('bad input')
 ```
 
 Application code can propagate a pipeline error with `try` from a compatible
@@ -100,17 +100,21 @@ fn compute(input: string) -> Result[int32, string]:
     return Ok(parsed)
 ```
 
-A grammar-shaped `try` statement has handlers and an optional `finally` block:
+A `try` statement has handlers and an optional `finally` block. There is no
+`raise`: a function fails by returning an `Err`.
 
 ```sigil
-let started = now()
-try:
-  let value = parse('42')
-  return value
-catch error:
-  raise error
-finally:
-  log(started)
+fn parse(input: string) -> Result[int32, string]:
+  return input == '' ? Err('empty') : Ok(42)
+
+fn load(input: string) -> Result[int32, string]:
+  try:
+    let value = try parse(input)
+    return Ok(value)
+  catch error:
+    return Err(`cannot load: {error}`)
+  finally:
+    print('done')
 ```
 
 ## Semantics
