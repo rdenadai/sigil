@@ -126,9 +126,10 @@ fn main() -> None:
     print(geometry.Tree.Node { left: geometry.Tree[int32].Leaf, value: 1, right: g.Tree.Leaf })
     print(geometry.Tree[string].Node { left: g.Tree.Leaf, value: 'q', right: g.Tree.Leaf })
     print(geometry.size(g.Tree[int32].Leaf))
+    print(g.Tree[g.Shape].Leaf == geometry.Tree[geometry.Shape].Leaf)
 """,
         capture_native_output=True,
     )
     assert result.stdout == (
-        "3\n2\nNode { left: Leaf, value: 1, right: Leaf }\nNode { left: Leaf, value: q, right: Leaf }\n0\n"
+        "3\n2\nNode { left: Leaf, value: 1, right: Leaf }\nNode { left: Leaf, value: q, right: Leaf }\n0\ntrue\n"
     ), result.stderr

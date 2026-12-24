@@ -88,7 +88,15 @@ let t: Tree[int32] = Tree.Node { left: Tree.Leaf, value: 1, right: Tree.Leaf }
 Generic arguments are inferred from fields and from the expected type, as
 for generic records ([SEP-021](021-generics.md)). `Tree.Leaf` alone needs an
 expected type, or explicit arguments: `Tree[int32].Leaf`. Without either it is
-the error `E0373`.
+the error `E0373`. The arguments may be any types, as in `Tree[Shape].Leaf`,
+`Tree[Option[Shape]].Leaf`, or `Tree[T].Leaf` in a generic body. The parser reads
+one name in brackets as an index, and the analyzer takes it as a type argument,
+as in `Box[Item].make()` ([SEP-021](021-generics.md)).
+
+A field default is evaluated each time a value is built without that field. A
+default that needs itself this way, such as `N { next: T = T.N {} }`, directly or
+through other variants and records, is the error `E0379`. A default that recurs
+through a function call is not detected.
 
 A field variant without braces (`Shape.Circle`), a call (`Shape.Circle(1.0)`),
 and a spread (`Shape.Circle { ...other }`) are errors. A spread would need to

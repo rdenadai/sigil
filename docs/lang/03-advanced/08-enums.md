@@ -98,7 +98,8 @@ let tree = Tree.Node { left: Tree.Leaf, value: 'a', right: Tree.Leaf }
 
 `T` is `string` here, from the field `value`. A variant without that information needs
 a type from its place: `let empty: Tree[int32] = Tree.Leaf`, or `Tree[int32].Leaf`.
-See [generics](06-generics.md).
+Any type can stand in the brackets: `Tree[Shape].Leaf`, or `Tree[T].Leaf` in a
+generic function. See [generics](06-generics.md).
 
 ## Values Never Change
 

@@ -7,6 +7,7 @@ from typing import Any
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
+    EnumSymbol,
     FunctionSymbol,
     ModuleSymbol,
     ProtocolSymbol,
@@ -226,7 +227,7 @@ class JunctionOperatorAnalyzerMixin:
         return self._record_type(node, JunctionType(source_type.mode, source_type.members)) and node
 
     def _apply_class_argument(self: Any, node: ASTNode) -> None:
-        """Read `Box[Item].make()` as a type argument when Box is a class; the parser cannot tell it from an index."""
+        """Read `Box[Item].make()` as a type argument when Box is a class or an enum; the parser cannot tell it from an index."""
         index = node.metadata.get("junction_receiver_expression")
         if index is None or index.type != ASTType.INDEX_EXPRESSION:
             return
@@ -238,7 +239,7 @@ class JunctionOperatorAnalyzerMixin:
         while isinstance(symbol, ModuleSymbol) and owner.children:
             owner = owner.children[0]
             symbol = symbol.members.get(str(owner.value))
-        names_type = isinstance(symbol, ClassSymbol) or symbol is None and reference.value == "ptr"
+        names_type = isinstance(symbol, (ClassSymbol, EnumSymbol)) or symbol is None and reference.value == "ptr"
         argument = self._ambiguous_type_argument(raw_argument) if names_type and not owner.children else None
         if argument is None:
             return

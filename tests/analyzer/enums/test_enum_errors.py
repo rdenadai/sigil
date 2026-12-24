@@ -200,3 +200,10 @@ def test_a_bound_holds_for_a_variant_without_fields() -> None:
 )
 def test_accepted(source: str) -> None:
     analyze(source)
+
+
+@pytest.mark.parametrize("source", ["W[P, P].N", "W[n].N", "W[P].Z"])
+def test_type_arguments_before_a_variant(source: str) -> None:
+    declarations = "enum P:\n    A\nenum W[T]:\n    N\n    V { v: T }\nfn main() -> None:\n    let n = 1\n"
+    code = "E0362" if source.endswith("Z") else "E0372"
+    assert_error(f"{declarations}    print({source})\n", code)
