@@ -212,8 +212,9 @@ As in a loop, a program checks it also without `--verify`, and a failure ends wi
   their names. Each of them needs a `decreases` (`E0432`), and their values are compared
   with each other. In a function outside of a recursion the clause has no use, and is an
   error (`E0433`).
-- A call through a value, a method, a pipe, or a clause of the same contract is not in that group. It is
-  not compared at run time, and for a proof the function then may not end.
+- A call through a value, a method, a pipe, or a clause of the same contract is not in that
+  group. It is not compared at run time, and for a proof the function then may not end. The name
+  after a `.` is never the function, so `names.get(key, 0)` in a function `get` is no recursion.
 - A method, a local function, and a function with a decorator take no `decreases` (`E0400`):
   which code such a call runs, or what it can see, is not known at that place.
 

@@ -152,3 +152,34 @@ fn main() -> None:
     print(first(['x'], 2))
 """
     run_with_asan(tmp_path, source, "a;b;c;\n[x, x, x, x]\n", optimize=optimize)
+
+
+@pytest.mark.parametrize("optimize", [False, True])
+def test_a_member_with_the_name_of_the_function_is_another_call(tmp_path: Path, optimize: bool) -> None:
+    source = """import std.env as env
+
+class Tree:
+    pub fn total(self, n: int32) -> int32:
+        return n + 1
+    pub fn maybe(self, n: int32) -> int32:
+        return n
+
+fn get(names: map[int32, int32], key: int32) -> int32:
+    decreases key
+    return key < 1 ? names.get(key, 0) : get(names, key - 1)
+
+fn total(tree: Tree, n: int32) -> int32:
+    decreases n
+    return n < 1 ? tree.total(50) : total(tree, n - 1)
+
+fn maybe(names: Option[Tree], n: int32) -> int32:
+    decreases n
+    return n < 1 ? (names?.maybe(9) ?? 0) : maybe(names, n - 1)
+
+fn main() -> None:
+    let n = 3 + int32(env.args().len())
+    print(get({0: 7}, n))
+    print(total(Tree(), n))
+    print(maybe(Tree(), n))
+"""
+    assert run(tmp_path, source, optimize=optimize) == (0, ["7", "51", "9"], [])

@@ -176,8 +176,8 @@ contract violated: decreases b: the value did not get smaller
 Functions that call each other compare their values, so each of them needs a `decreases`
 (`E0432`). A function without a recursion cannot have one (`E0433`).
 
-Only a call that names the function counts. A call through a value, a method, or a pipe is
-not compared. A method, a local function, and a function with a decorator take no
+Only a call that names the function counts. A call through a value, a method, a pipe, or a
+function of another module is not compared. A method, a local function, and a function with a decorator take no
 `decreases`.
 
 ## Where no contract goes
