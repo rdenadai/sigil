@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from src.parser.schema import ASTType
 from src.verification import Request, verify
 from src.verification.program import nodes_of
 from tests.verification.programs import analyze
@@ -28,6 +29,9 @@ def _removed(tmp_path: Path, source: str) -> dict[int, set[str]]:
             for trap in node.metadata.get("proven_traps", ()):
                 found.setdefault(node.token.line, set()).add(trap)
                 marked += 1
+            # The clauses go too, and tests/verification/test_removed_contracts.py is about them.
+            marked += "proven_check" in node.metadata and node.type == ASTType.ASSERT_STATEMENT
+            marked += str(node.value).endswith("$contract$proven") and node.type == ASTType.CALL_EXPRESSION
     assert report.removed == marked
     return found
 

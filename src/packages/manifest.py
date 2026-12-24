@@ -22,7 +22,7 @@ _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[
 _URL_SCHEMES = {"https", "ssh", "file"}
 _INSECURE_SCHEMES = {"http", "git"}
 _DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version", "registry"}
-_SOLVER = re.compile(r"z3( [0-9]+(\.[0-9]+)*)?")
+_SOLVER = re.compile(r"(z3|cvc5)( [0-9]+(\.[0-9]+)*)?")
 _TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
 SCRIPT_START = "# /// sigil"
 SCRIPT_END = "# ///"
@@ -97,7 +97,7 @@ def _verify(table: object, display: str, lines: dict[str, int]) -> VerifySetting
         elif key == "mode" and value != "strict":
             problem = '[verify] mode can only be "strict"'
         elif key == "solver" and not (isinstance(value, str) and _SOLVER.fullmatch(value)):
-            problem = '[verify] solver must be "z3", with a version if you like, as in "z3 4.13"'
+            problem = '[verify] solver must be "z3" or "cvc5", with a version if you like, as in "z3 4.13"'
         if problem is not None:
             raise PackageError(problem, display, line=lines.get(key), code=None)
     return VerifySettings("mode" in table, table.get("solver"))

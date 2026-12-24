@@ -55,7 +55,7 @@ class Dependency:
 
 @dataclass(frozen=True, slots=True)
 class VerifySettings:
-    """`[verify]`: whether a build needs a proof of every check, and the solver version that such a build accepts."""
+    """`[verify]`: whether a build needs every proof, and the solver, with the version that such a build accepts."""
 
     strict: bool = False
     solver: str | None = None

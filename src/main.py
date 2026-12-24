@@ -351,7 +351,9 @@ def build_parser() -> ArgumentParser:
         help="Optimize the generated LLVM IR",
     )
     parser.add_argument("--check", action="store_true", help="Stop after semantic analysis; do not codegen")
-    parser.add_argument("--verify", action="store_true", help="Prove contracts and refinements with z3; warn otherwise")
+    parser.add_argument(
+        "--verify", action="store_true", help="Prove contracts and refinements with a solver; warn otherwise"
+    )
     add_removal_argument(parser)
     parser.add_argument(
         "--format",

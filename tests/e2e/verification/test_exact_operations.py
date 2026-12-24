@@ -227,7 +227,7 @@ PROVEN: dict[str, tuple[list[str], str, str, str, int]] = {
         "0 <= a <= 100",
         "let t = 0\n    for i in 0..int32(a):\n        invariant 0 <= t <= 128 * i\n        if i == int32(b):\n"
         "            continue\n        t += abs(int32(b))\n    return t",
-        3,
+        4,
     ),
     "in_a_backward_loop": (
         ["byte", "byte"],
@@ -236,7 +236,7 @@ PROVEN: dict[str, tuple[list[str], str, str, str, int]] = {
         "let t = 1\n    for i in a..=b:\n"
         "        invariant a <= b ? t - 1 == int32(i) - int32(a) : t - 1 == int32(a) - int32(i)\n"
         "        t += 1\n    return t",
-        5,
+        6,
     ),
     "in_an_endless_loop": (
         ["int8", "int8"],
@@ -244,7 +244,7 @@ PROVEN: dict[str, tuple[list[str], str, str, str, int]] = {
         "a >= 0 and b > 0",
         "let c = a\n    loop:\n        invariant 0 <= c <= a\n        decreases c\n        if c < b:\n            break\n"
         "        c -= b\n    return c",
-        1,
+        4,
     ),
 }
 
@@ -298,8 +298,8 @@ static void put(int64_t trapped, int64_t value) {
 Functions = dict[str, tuple[list[str], str, str]]
 
 
-def _program(functions: Functions) -> str:
-    parts = [SOURCE]
+def _program(functions: Functions, others: str = SOURCE) -> str:
+    parts = [others]
     for name, (kinds, result, body) in functions.items():
         parameters = ", ".join(f"{letter}: {kind}" for letter, kind in zip("ab", kinds, strict=False))
         arguments = ", ".join("ab"[: len(kinds)])
@@ -308,10 +308,15 @@ def _program(functions: Functions) -> str:
     return "\n".join(parts)
 
 
-def _run_natively(tmp_path: Path, functions: Functions, *options: str) -> tuple[dict[str, list[int | None]], str]:
-    """Return the results of each function for all its arguments, None where it stopped, and what the compiler said."""
+def _run_natively(
+    tmp_path: Path, functions: Functions, *options: str, others: str = SOURCE
+) -> tuple[dict[str, list[int | None]], str]:
+    """Return the results of each function for all its arguments, None where it stopped, and what the compiler said.
+
+    `stops.txt` has the reasons of the stops.
+    """
     source = tmp_path / "operations.sl"
-    source.write_text(_program(functions))
+    source.write_text(_program(functions, others))
     built = compile_program(source, tmp_path, "--emit=staticlib", *options)
     assert built.returncode == 0, built.stderr
     code = [DRIVER]
@@ -336,8 +341,8 @@ def _run_natively(tmp_path: Path, functions: Functions, *options: str) -> tuple[
     driver.write_text("\n".join(code))
     library = str(tmp_path / "liboperations.a")
     subprocess.run(["cc", "-w", "-o", str(binary), str(driver), library, "-lm", "-lpthread"], check=True)
-    # Each stop writes its reason to stderr.
-    done = subprocess.run([str(binary)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=120)
+    with (tmp_path / "stops.txt").open("wb") as stops:
+        done = subprocess.run([str(binary)], stdout=subprocess.PIPE, stderr=stops, check=True, timeout=120)
     numbers = array("q", done.stdout)
     results, at = {}, 0
     for name, (kinds, _, _) in functions.items():
