@@ -22,7 +22,7 @@ from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
-from src.analyzer.expressions.pipes import outer_pipes
+from src.analyzer.expressions.pipes import keep_call, outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.ordering import ORDER_OPERATORS, OrderAnalyzerMixin
@@ -1065,7 +1065,7 @@ class ExpressionAnalyzerMixin(
         if rhs.type == ASTType.IDENTIFIER:
             lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value=rhs.value, children=[left], token=node.token)
             result = self._visit_CallExpression(lowered)
-            node.metadata.update(lowered.metadata)
+            keep_call(node, lowered)
             self._record_type(rhs, self._value_type(result))
             self._record_type(node, self._value_type(result))
             return result
@@ -1080,8 +1080,9 @@ class ExpressionAnalyzerMixin(
                 if key in rhs.metadata:
                     lowered.metadata[key] = rhs.metadata[key]
             result = self._visit_CallExpression(lowered)
-            rhs.value = lowered.value
-            node.metadata.update(lowered.metadata)
+            if lowered.type == ASTType.CALL_EXPRESSION:
+                rhs.value = lowered.value
+            keep_call(node, lowered)
             self._record_type(rhs, self._value_type(result))
             self._record_type(node, self._value_type(result))
             return result
