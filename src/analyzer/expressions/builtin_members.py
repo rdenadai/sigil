@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.expressions.comparisons import is_protocol_value
-from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, TARGETED, matrix_methods
+from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, matrix_methods
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -156,8 +156,8 @@ class BuiltinMemberAnalyzerMixin:
             signature = self._map_contains_signature(member, receiver_type)
         if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
             self._check_pointer_access(member, receiver_type)
-        if owner == "matrix" and member.value in TARGETED:
-            signature = self._matrix_target_signature(member, receiver_type)
+        if isinstance(receiver_type, MatrixType):
+            signature = self._matrix_signature(member, receiver_type, signature)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
         if isinstance(receiver_type, MatrixType) and signature.name == "matrix.set":
             self._check_matrix_value(member, 1, "value", receiver_type.element)

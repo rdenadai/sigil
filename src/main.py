@@ -115,7 +115,15 @@ WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/chann
 WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:worker|sender|receiver)_", re.MULTILINE)
 
 # The storage, kernels and text of Matrix, linked only into programs that use one.
-MATRIX_RUNTIME_SOURCES = ("matrix/matrix.c", "matrix/from_values.c", "matrix/to_values.c", "matrix/render.c")
+MATRIX_RUNTIME_SOURCES = (
+    "matrix/matrix.c",
+    "matrix/elementwise.c",
+    "matrix/reduce.c",
+    "matrix/product.c",
+    "matrix/from_values.c",
+    "matrix/to_values.c",
+    "matrix/render.c",
+)
 MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.

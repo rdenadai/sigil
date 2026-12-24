@@ -8,6 +8,7 @@ from typing import Any
 from src.analyzer.purity.cells import ELEMENT, Cell, join
 from src.analyzer.purity.facts import CAPTURE_WRITE, GLOBAL_WRITE
 from src.analyzer.symbols import VariableSymbol
+from src.analyzer.types import MatrixType
 from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
@@ -100,6 +101,9 @@ class BindingScannerMixin:
         value = None
         for child in values:
             value = join(value, self.expression(child))
+        operator = node.token.value if node.token is not None else "="
+        if operator not in {"=", ":="} and isinstance(self.type_of(node), MatrixType):
+            value = self.new()  # The target gets a new matrix, which shares nothing with the value.
         if target.type == ASTType.IDENTIFIER:
             symbol = target.metadata.get("resolved_symbol")
             self.assign_name(str(target.value), value, node, symbol, always=statement)

@@ -73,6 +73,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/22d-program-arguments.sl`](02-intermediate/22d-program-arguments.sl) | `std.env`: program arguments and environment variables | passing |
 | [`02-intermediate/23-persistent-collections.sl`](02-intermediate/23-persistent-collections.sl) | `std.collections`: an undo history with `PersistentVector`, versions of a map and a set, and a state in a record | passing |
 | [`02-intermediate/24-matrices.sl`](02-intermediate/24-matrices.sl) | `Matrix[T]`, `m![...]`, and conversions with `std.matrix` | passing |
+| [`02-intermediate/24b-matrix-arithmetic.sl`](02-intermediate/24b-matrix-arithmetic.sl) | `+`, `-`, `*` and `/` on matrices, and broadcasting | passing |
+| [`02-intermediate/24c-matrix-products.sl`](02-intermediate/24c-matrix-products.sl) | `matmul`, `transpose`, and reductions such as `sum` and `mean` | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
