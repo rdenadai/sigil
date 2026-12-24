@@ -9,6 +9,7 @@ import pytest
 from tests.analyzer.purity.programs import errors
 from tests.e2e.native_harness import E2E_SKIP, run_program
 from tests.e2e.pure_programs.heap import HeapGenerator
+from tests.e2e.pure_programs.members import MemberGenerator
 from tests.e2e.pure_programs.text import TextGenerator
 from tests.e2e.pure_programs.calls import Generator, settle, violation
 
@@ -22,6 +23,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
         *((Generator, seed) for seed in (13, 24, 38)),
         *((HeapGenerator, seed) for seed in (0, 12, 35, 64)),
         *((TextGenerator, seed) for seed in (13, 29, 33)),
+        *((MemberGenerator, seed) for seed in (0, 5, 16, 44)),
     ],
 )
 def test_a_function_that_stays_pure_leaves_no_trace(generator: type, seed: int, tmp_path: Path) -> None:

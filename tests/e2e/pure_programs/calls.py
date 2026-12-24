@@ -127,6 +127,8 @@ class Program:
     lines: list[str] = field(default_factory=list)
     instead: dict[int, str] = field(default_factory=dict)
     candidates: dict[str, tuple[list[str], str]] = field(default_factory=dict)
+    # Lines that get their other text when a function that they call does not keep its promise.
+    instead_first: set[int] = field(default_factory=set)
 
     def text(self) -> str:
         return "\n".join(self.lines) + "\n"
@@ -676,6 +678,8 @@ def settle(program: Program, errors: Callable[[str], list[tuple[str | None, int 
                 continue
             named = re.match(r"'([\w.]+)' is declared pure but", message)
             owner = named.group(1) if named else None
+            if owner not in pure and line in program.instead_first and line in program.instead:
+                owner, text = None, ""
             if owner is not None or code == "E0393" and "pure fn" in text:
                 name = (owner or "").rsplit(".")[-1]
                 heads = [
