@@ -39,8 +39,6 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
     return aligned_alloc((size_t)alignment, aligned_bytes);
 }
 
-char *sigil_string_alloc(size_t size);
-char *sigil_string_realloc(char *value, size_t size);
 extern const uint8_t sigil_vtable_marker;
 void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index);
 /* Where the class of `object` keeps a field that its static base class has at `base_offset`. */
