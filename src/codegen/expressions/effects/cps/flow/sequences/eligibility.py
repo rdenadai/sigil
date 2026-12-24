@@ -122,6 +122,7 @@ def _cps_sequence_supported(
                         or isinstance(result_type, JunctionType)
                     )
                     and can_assign(result_type, expression_type)
+                    and self._cps_converts_in_place(result_type, expression_type)
                 )
                 and (
                     self._cps_sequence_pure_expression(expression, types)
@@ -435,7 +436,10 @@ def _cps_sequence_supported(
                 return False
         elif (
             not self._cps_sequence_pure_expression(initializer, types)
-            and self._cps_effectful_call(initializer) is None
+            and (
+                self._cps_effectful_call(initializer) is None
+                or not self._cps_converts_in_place(semantic_type, self._cps_value_type(initializer))
+            )
             and not (initializer.type == ASTType.RECORD_LITERAL and initializer.metadata.get("cps_pure_record"))
         ):
             return False

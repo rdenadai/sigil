@@ -512,6 +512,14 @@ class MatchCPSCodegenMixin:
             )
         ):
             return False
+        # The value of an arm goes to the match, whose value may stay in this function.
+        returns, self._cps_normalizing_return_type = self._cps_normalizing_return_type, result_type
+        try:
+            return self._cps_match_arms_supported(node, names, result_type)
+        finally:
+            self._cps_normalizing_return_type = returns
+
+    def _cps_match_arms_supported(self, node, names, result_type):
         for index, arm in enumerate(node.children):
             pattern = arm.children[0]
             if not self._handle_computation_is_pure(pattern):

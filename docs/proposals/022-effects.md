@@ -77,10 +77,8 @@ function. A handler without a perform returns its computation's ordinary
 result. A `handle` used as a statement discards that result.
 The result converts as a call result does: a `handle` that ends in an `int32`
 may be returned as `Option[int32]`, stored in a wider number, or passed as a
-union, protocol or base class. One gap is left: a function with effects of its
-own cannot yet return a value as a union, protocol, base class or a `Result`
-with another success type, or declare a local of a union or protocol type from
-a call or a `handle` with effects.
+union, protocol or base class. A function with effects converts a value where it
+returns, stores, or passes it, or resumes with it, exactly as any other function.
 
 ## Semantics
 

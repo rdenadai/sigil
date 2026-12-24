@@ -167,7 +167,7 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[fallback], token=template.token)
             statements = self._cps_normalize_statement(returned, position)
             return statements is not None, statements
-        return True, None
+        return True, self._cps_stage_conversion(self._cps_rebuild(template, children=[fallback]), position)
     if (
         _nests_operations(self, fallback)
         or fallback.type == ASTType.MATCH_EXPRESSION

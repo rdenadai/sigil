@@ -4,11 +4,12 @@ from src.analyzer.types import BOOL, NONE
 from src.lexer.token import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
+from .conversions import ConversionCPSCodegenMixin
 from .members import MemberCPSCodegenMixin
 from .operands import OperandCPSCodegenMixin
 
 
-class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixin):
+class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixin, ConversionCPSCodegenMixin):
     def _cps_specialize_method_default(self, node, substitutions):
         copies = {}
 
@@ -178,9 +179,10 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
 
     def _cps_normalize_statement(self, statement, position):
         """Split a statement where it suspends, or return None when nothing in it needs a stage of its own."""
-        members = self._cps_stage_members(statement, position)
-        if members is not None:
-            return members
+        for stage in (self._cps_stage_conversion, self._cps_stage_members):
+            stages = stage(statement, position)
+            if stages is not None:
+                return stages
         staged = self._cps_stage_statement(statement, position)
         last = staged[-1] if staged else statement
         if (
@@ -191,7 +193,11 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
         ):
             # Staging the arguments left a call that suspends too.
             staged[-1:] = self._cps_stage_statement(last, f"{position}.last") or [last]
-        return staged
+        return staged and [
+            converted
+            for index, stage in enumerate(staged)
+            for converted in self._cps_stage_conversion(stage, f"{position}.{index}") or [stage]
+        ]
 
     def _cps_stage_statement(self, statement, position):
         aborted = self._cps_aborted_value(statement)
