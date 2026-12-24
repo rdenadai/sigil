@@ -76,7 +76,12 @@ def emit_logical(codegen: CoreCodegenMixin, node: ASTNode) -> ir.Value:
     if operator in {"<", "<=", ">", ">="} and codegen._node_semantic_type(node.children[0]) == STRING:
         return emit_string_order(cast("CodeGenerator", codegen), node, operator)
     left = codegen._emit_expression(node.children[0])
-    if node.children[0].type == ASTType.STRING_LITERAL:
+    if node.children[0].type == ASTType.STRING_LITERAL or (
+        operator in {"==", "!="}
+        and codegen._node_semantic_type(node.children[0]) == STRING
+        and not node.children[0].metadata.get("owned_typeops_result")
+        and not codegen._effect_value_is_borrowed(node.children[0])  # type: ignore[attr-defined]
+    ):
         codegen._track_expression_temporary(left, STRING)  # type: ignore[attr-defined]
     for _, owner, owner_type in getattr(codegen, "_pending_tuple_owners", {}).pop(id(node.children[0]), []):
         codegen._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]

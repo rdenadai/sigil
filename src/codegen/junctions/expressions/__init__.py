@@ -96,6 +96,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         self._locals[name] = slot
         self._local_semantic_types[name] = source_type
         node.value = name
+        owned = self._track_owned_receiver(source_node, source, source_type)
         try:
             result = self._emit_junction_callable_call(node)
         finally:
@@ -106,8 +107,8 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
             else:
                 self._locals[name] = previous_slot
                 self._local_semantic_types[name] = previous_type
-        if not self._junction_expression_is_borrowed(source_node):
-            self._release_managed(source, source_type)
+        if owned:
+            self._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
         return result
 
     def _emits_member_unconverted(self: Any, node: ASTNode, expected_type: object) -> bool:
@@ -137,11 +138,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         self._builder.store(source, slot)
         self._locals[name] = slot
         self._local_semantic_types[name] = source_type
-        if node.metadata.get("junction_scalar_receiver_distributed") and not self._junction_expression_is_borrowed(
-            source_node
-        ):
-            if not any(value is source for value, _ in getattr(self, "_expression_temporaries", ())):
-                self._track_expression_temporary(source, source_type)
+        self._track_owned_receiver(source_node, source, source_type)
         try:
             result = (
                 self._emit_scalar_receiver_distributed_method(node)
@@ -155,9 +152,6 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
             else:
                 self._locals[name] = previous_slot
                 self._local_semantic_types[name] = previous_type
-        if not self._junction_expression_is_borrowed(source_node):
-            if not any(value is source for value, _ in getattr(self, "_expression_temporaries", ())):
-                self._track_expression_temporary(source, source_type)
         if self._member_access_returns_call(node):
             # The result has its own reference, so the receiver does not have to live until the statement ends.
             for value, kind in reversed(getattr(self, "_expression_temporaries", [])[temporary_start:]):
@@ -165,15 +159,24 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
                     self._release_expression_temporary(value, kind)  # type: ignore[attr-defined]
         return result
 
+    def _track_owned_receiver(self: Any, node: ASTNode, value: ir.Value, semantic_type: SemanticType) -> bool:
+        """Let an argument that leaves the expression, as `try` can, release a receiver that no variable holds."""
+        if self._junction_expression_is_borrowed(node):
+            return False
+        if not any(tracked is value for tracked, _ in getattr(self, "_expression_temporaries", ())):
+            self._track_expression_temporary(value, semantic_type)
+        return True
+
     def _emit_temporary_junction_member_access(self, node: ASTNode) -> ir.Value:
         source_node = node.metadata["junction_receiver_expression"]
         source_type = self._node_semantic_type(source_node)
         if not isinstance(source_type, JunctionType):
             raise self._error("Temporary member receiver has no junction type")
         source = self._emit_expression(source_node, source_type)
+        owned = self._track_owned_receiver(source_node, source, source_type)
         result = self._emit_junction_member_of(node, source, source_type)
-        if not self._junction_expression_is_borrowed(source_node):
-            self._release_managed(source, source_type)
+        if owned:
+            self._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
         return result
 
     def _emit_member_access(self, node, receiver_override=None, receiver_type_override=None, *args, **kwargs):  # type: ignore[no-untyped-def]
@@ -209,6 +212,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         source = self._emit_expression(source_node, source_type)
         if self._junction_expression_is_borrowed(source_node):
             self._retain_managed(source, source_type)
+        self._track_expression_temporary(source, source_type)  # type: ignore[attr-defined]
         index_type = self._node_semantic_type(index_node)
         index = self._emit_expression(index_node, index_type)
         if index.type != ir.IntType(64):
@@ -222,7 +226,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
             self.module, ir.FunctionType(pointer, (pointer, ir.IntType(64))), name="sigil_junction_single"
         )
         result = self._builder.call(runtime, (source, index), name="junction_index_view")
-        self._release_managed(source, source_type)
+        self._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
         return result
 
     def _emit_junction_literal(self, node: ASTNode) -> ir.Value:
@@ -270,6 +274,16 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
                     value = self._coerce_junction_argument(self._builder, value, actual_type, member_type)
             if self._junction_expression_is_borrowed(child) and not retyped:
                 self._retain_managed(value, member_type)
+            if (
+                not self._type_ops_contains_complex(member_type)  # type: ignore[attr-defined]
+                and (
+                    self._managed_runtime(member_type, "release") is not None
+                    or self._managed_value_needs_traversal(member_type)
+                )
+                and not any(tracked is value for tracked, _ in getattr(self, "_expression_temporaries", ()))
+            ):
+                # A later member may leave the expression, as `try` can.
+                self._track_expression_temporary(value, member_type)
             members.append((value, member_type, True))
         return self._emit_junction_values(junction_type.mode, members)
 
