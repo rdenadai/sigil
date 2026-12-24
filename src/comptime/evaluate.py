@@ -317,9 +317,13 @@ def without_unused(code: str, kept: Iterable[str]) -> str:
     for value in [*module.functions, *module.global_variables]:
         if not value.is_declaration and value.name not in names and not value.name.startswith("llvm."):
             value.linkage = binding.Linkage.internal
-    passes = binding.create_module_pass_manager()
-    passes.add_global_dce_pass()
-    passes.run(module)
+    binding.initialize_native_target()
+    passes = binding.create_new_module_pass_manager()
+    passes.add_global_dead_code_eliminate_pass()
+    target = binding.Target.from_default_triple().create_target_machine()
+    tuning = binding.create_pipeline_tuning_options()
+    builder = binding.create_pass_builder(target, tuning)
+    passes.run(module, builder)
     return str(module)
 
 

@@ -412,9 +412,12 @@ def compile_module_graph(
         # Drop the callable forms of unused natives, so the program only refers to the C code it needs.
         for symbol in native_functions:
             linked_module.get_function(symbol.codegen_name).linkage = binding.Linkage.internal
-        passes = binding.create_module_pass_manager()
-        passes.add_global_dce_pass()
-        passes.run(linked_module)
+        passes = binding.create_new_module_pass_manager()
+        passes.add_global_dead_code_eliminate_pass()
+        target = binding.Target.from_default_triple().create_target_machine()
+        tuning = binding.create_pipeline_tuning_options()
+        builder = binding.create_pass_builder(target, tuning)
+        passes.run(linked_module, builder)
     if library:
         public = {symbol.c_function.symbol for symbol in c_exports(graph, analyses) if symbol.c_function is not None}
         for value in [*linked_module.functions, *linked_module.global_variables]:
