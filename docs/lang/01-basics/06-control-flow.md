@@ -57,6 +57,23 @@ branch decrements `x` to 1 before `continue` skips the rest of that iteration.
 Without that decrement, the program would keep seeing 2. At 1, `break` exits
 before another decrement, so the final value is still 1.
 
+Without a condition, `loop:` repeats until a `break` or a `return`. A loop that
+has no `break` never reaches the code after it, so a function needs no `return`
+there:
+
+```sigil
+fn next_multiple(number: int32, of: int32) -> int32:
+    loop:
+        number++
+        if number % of == 0:
+            return number
+
+fn main() -> None:
+    print(next_multiple(15, 7))
+```
+
+This prints `21`.
+
 Use `for` instead when each value comes from a collection or range:
 
 ```sigil
@@ -67,7 +84,7 @@ fn main() -> None:
 
 This prints `0`, `1`, and `2` on separate lines; `..` excludes the upper bound.
 Run [`06-control-flow.sl`](../../examples/01-basics/06-control-flow.sl) for
-all three examples in one program.
+these examples in one program.
 
 `for` consumes ranges, arrays, lists, sets, `tuple[T, ...]` values, iterators,
 [objects with `iter`](../03-advanced/02-protocols.md#iteration),

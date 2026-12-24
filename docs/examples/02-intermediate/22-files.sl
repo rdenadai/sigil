@@ -3,9 +3,16 @@
 import std.fs as fs
 from std.io import IoError
 
+# Name the reasons that the program handles, and leave the others to `_`.
+fn explain(error: IoError) -> string:
+    return match error.reason:
+        NotFound => 'no such file'
+        Other { errno } => `the system gave the error {errno}`
+        _ => error.message
+
 fn report(path: string) -> string:
     return match fs.read_text(path):
-        Err(error) => error.code
+        Err(error) => explain(error)
         _ => 'readable'
 
 fn main() -> Result[None, IoError]:

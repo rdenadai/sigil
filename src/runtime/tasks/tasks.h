@@ -88,8 +88,8 @@ void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(v
 
 /* libuv backend (uv_backend.c, linked only into async programs). */
 struct uv_loop_s *sigil_uv_loop(void);
-/* Open the loop of this thread if it has none. Return NULL, or why the system refuses. */
-const char *sigil_uv_open(void);
+/* Open the loop of this thread if it has none. Return 0, or the libuv status when the system refuses. */
+int sigil_uv_open(void);
 /* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
  * Registering the same function again changes nothing; the runtime registers at most three. */
 void sigil_uv_before_close(void (*close_handles)(void));

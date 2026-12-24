@@ -1,7 +1,15 @@
 module std.process
 
+export enum ProcessReason:
+    InvalidArgument
+    NotFound
+    PermissionDenied
+    Closed
+    Backpressure
+    Other { errno: int32 }
+
 export record ProcessError:
-    code: string
+    reason: ProcessReason
     message: string
 
 # Exactly one field is set: `code` when the child exited, `signal` when a signal ended it.

@@ -15,8 +15,8 @@ superseded-by:
 
 ## Motivation
 
-A Sigil program cannot read or write a file. SEP-040 plans `io.read_file` and
-`io.write_file` for async code, but a script that reads a configuration file
+A Sigil program cannot read or write a file. SEP-040 has functions for whole
+files in async code, but a script that reads a configuration file
 should not need an async `main`. Programs also need open files, directories,
 path handling, and a buffer in memory that behaves like a file.
 
@@ -59,13 +59,13 @@ block the calling thread. They carry the compiler-owned `Blocking` effect
 
 - synchronous code calls them with no annotation;
 - an `async fn` that reaches one of them is a check error, whose help names
-  `io.read_file` and `io.write_file`.
+  `io.read_text` and `io.write_text`.
 
 `std.path`, `fs.current_dir`, and the UTF-8 helpers do not block and work
 everywhere.
 
-The async functions stay whole-file only: `io.read_file` and `io.write_file`
-of SEP-040. An async `File` is outside this SEP.
+The async functions stay whole-file only: `read_bytes`, `read_text`,
+`write_bytes`, and `write_text` of `std.io` (SEP-040). An async `File` is outside this SEP.
 
 ## `std.fs`: whole files
 
@@ -86,14 +86,14 @@ its owner and group too when the system allows it; only root can give a file
 to another user. When the owner or the group cannot be kept, the bits that
 would go to the wrong one are dropped: set-user-ID, or set-group-ID and the
 group bits. If the target is a symbolic link, the
-file it points to is replaced, not the link; a link to nothing is `not_found`.
+file it points to is replaced, not the link; a link to nothing is `NotFound`.
 Only a regular file can be replaced this way: a pipe or a device is
-`invalid_argument`. A program killed while it writes can leave the temporary
+`InvalidArgument`. A program killed while it writes can leave the temporary
 file, whose name starts with `.sigil-`.
 
 ### Text
 
-- Text is UTF-8. Invalid UTF-8 is `Err` with code `invalid_data`, unlike
+- Text is UTF-8. Invalid UTF-8 is `Err` with the reason `InvalidData`, unlike
   `input()`, which replaces it: reading a file, changing it, and writing it
   back must not damage it silently. For a lenient read, pass the result of
   `fs.read_bytes` to `io.decode_utf8`.
@@ -106,11 +106,11 @@ file, whose name starts with `.sigil-`.
 
 | Call | Opens | When the file exists | When it does not |
 |---|---|---|---|
-| `fs.open(path)` | to read | starts at the beginning | `not_found` |
+| `fs.open(path)` | to read | starts at the beginning | `NotFound` |
 | `fs.create(path)` | to write | empties it | creates it |
-| `fs.create_new(path)` | to write | `already_exists` | creates it |
+| `fs.create_new(path)` | to write | `AlreadyExists` | creates it |
 | `fs.append(path)` | to write at the end | keeps it | creates it |
-| `fs.edit(path)` | to read and write | keeps it, starts at the beginning | `not_found` |
+| `fs.edit(path)` | to read and write | keeps it, starts at the beginning | `NotFound` |
 
 Each returns `Result[File, IoError]`. A function per purpose replaces mode
 strings: a typo is a check error, and the call says what it does.
@@ -133,15 +133,15 @@ strings: a typo is a check error, and the call says what it does.
 | `truncate(size: int64)` | `Result[None, IoError]` |
 | `close()` | `Result[None, IoError]` |
 
-A count of 0 gives an empty list, and a negative count is `invalid_argument`.
+A count of 0 gives an empty list, and a negative count is `InvalidArgument`.
 Unlike `net.read`, `read` waits for the whole count on a pipe or a terminal. A
 method that the file was not opened for, such as `write` after `fs.open`, is
-`Err(invalid_argument)`.
+an `Err` with the reason `InvalidArgument`.
 
 `seek` takes only an absolute position. The end is `try file.size()`.
 Seeking past the end is allowed; a later write fills the gap with zeros.
 `seek`, `position`, `size`, `truncate` and `sync` on a pipe or a terminal are
-`Err(invalid_argument)`.
+an `Err` with the reason `InvalidArgument`.
 
 ### Buffering and closing
 
@@ -163,7 +163,7 @@ fn save(path: string, rows: list[string]) -> Result[None, IoError]:
 
 An implicit close cannot report an error. Call `close()` when you need to know
 that the last bytes were written. A second `close()` returns the result of the
-first; any other method returns `Err(closed)`. After a failed write, the file
+first; any other method returns `Err(Closed)`. After a failed write, the file
 may hold any part of the buffered bytes, and `close()` returns that first error
 too.
 
@@ -224,11 +224,11 @@ export record FileInfo:
 ```
 
 - With `parents=true`, `make_dir` creates missing parents, and an existing
-  directory is success. Without it, an existing path is `already_exists`.
-- `remove_dir` without `recursive` fails with `not_empty`. With it, links are
+  directory is success. Without it, an existing path is `AlreadyExists`.
+- `remove_dir` without `recursive` fails with `NotEmpty`. With it, links are
   removed and never followed, also when another process changes the tree
   meanwhile. An empty path, the root directory, and a path that ends in `.` or
-  `..` are `invalid_argument` then.
+  `..` are `InvalidArgument` then.
 - `walk` does not enter directories through links. Its paths start with the path
   it was given.
 - `glob` knows `*`, `?`, `[abc]`, `[a-z]`, `[!abc]`, and a whole part `**` for
@@ -241,17 +241,17 @@ export record FileInfo:
   stops being a directory meanwhile is skipped.
 - `copy` empties the target only after it knows that it is another file, and
   before it gives it the permissions of the source; a copy onto itself is
-  `invalid_argument`. A target of another owner keeps its permissions. A target
-  that is a directory is `is_directory`. A failure to read names the source.
+  `InvalidArgument`. A target of another owner keeps its permissions. A target
+  that is a directory is `IsDirectory`. A failure to read names the source.
 - `temp_dir` and `temp_file` use the directory in the `TMPDIR` variable as it
   is, relative or not, or `/tmp`. A `TMPDIR` that is not UTF-8 is
-  `invalid_data`.
-- `rename` across file systems is `Err(io_failure)`; copy and remove instead.
+  `InvalidData`.
+- `rename` across file systems is `Other`, with the number of `EXDEV`; copy and remove instead.
 - A name that is not UTF-8 cannot be a Sigil string that opens the file again.
-  `list_dir`, `walk`, and `glob` return `invalid_data` for a directory with
+  `list_dir`, `walk`, and `glob` return `InvalidData` for a directory with
   such a name rather than hide the file.
 
-Checking first and acting later is a race. `fs.create_new` and the error codes
+Checking first and acting later is a race. `fs.create_new` and the reasons
 answer "does it exist?" in the same step as the action.
 
 ## `std.path`
@@ -317,7 +317,7 @@ write and then read what it wrote.
 
 | Extra method of `Buffer` | Result |
 |---|---|
-| `text()` | `Result[string, IoError]`, all the content; `invalid_data` if it is not UTF-8 |
+| `text()` | `Result[string, IoError]`, all the content; `InvalidData` if it is not UTF-8 |
 | `bytes()` | `list[byte]`, a copy of all the content |
 | `size()` | `int64` |
 | `len()` | `int64`, the same as `size()`, so `len(buffer)` works (issue #171) |
@@ -340,29 +340,33 @@ is written when it is full, when it is flushed, and when the program ends.
 
 ## Errors
 
-`IoError` keeps its shape. This SEP adds stable codes to those of SEP-040:
+A failure is an `IoError`, whose `reason` is an `IoReason`
+([SEP-061](061-errors-of-the-standard-library.md)):
 
-| Code | Meaning |
+| Reason | Meaning |
 |---|---|
-| `is_directory` | a directory where a file is needed |
-| `not_directory` | a file where a directory is needed |
-| `not_empty` | the directory still has entries |
-| `no_space` | the disk or the quota is full |
-| `invalid_data` | text or a name that is not UTF-8 |
+| `IsDirectory` | a directory where a file is needed |
+| `NotDirectory` | a file where a directory is needed |
+| `NotEmpty` | the directory still has entries |
+| `NoSpace` | the disk or the quota is full |
+| `NotFound`, `AlreadyExists`, `PermissionDenied` | what the system says about the path |
+| `InvalidData` | text or a name that is not UTF-8 |
+| `InvalidArgument` | an empty path, or one with a NUL character |
+| `Closed` | the file was closed before |
+| `Other { errno }` | any other failure, with the number of the system |
 
-`io.read_file` and `io.write_file` use the same codes: a directory is
-`is_directory` there too, in place of the `invalid_argument` of SEP-040. Other
-non-regular files stay `invalid_argument` for them. The synchronous functions
+The async functions use the same reasons. A file that is not regular, such as a
+pipe or a device, is `InvalidArgument` for them. The synchronous functions
 accept devices and pipes, since they may wait. Writing to a named pipe whose
-reader has gone is `io_failure`. On standard output it ends the program, as it
+reader has gone is `Other`. On standard output it ends the program, as it
 does for `print` and for most programs in a shell pipeline.
 
 `message` names the operation and the path:
 `read_text 'notes.txt': No such file or directory`.
-An empty path, or one with a NUL character, is `invalid_argument`.
+An empty path, or one with a NUL character, is `InvalidArgument`.
 
 A synchronous `main` may return `Result[None, IoError]`. An error is printed
-as `io error [code]: message`, and the program exits with status 1, as with an
+as `io error [NotFound]: message`, and the program exits with status 1, as with an
 async `main`.
 
 ## Implementation notes
@@ -383,7 +387,7 @@ async `main`.
   short writes are continued.
 - `remove_dir(recursive=true)` uses `openat` with `O_NOFOLLOW` and
   `unlinkat`. It keeps one descriptor open per level, so a tree deeper than the
-  limit of the process fails with `io_failure`.
+  limit of the process fails with `Other`.
 - Importing `std.io` links libuv today. `std.fs` imports `std.io` for
   `IoError`, so the rule becomes: libuv is linked when a module **uses** a
   native that waits, not when it imports `std.io`. The compiler drops the
@@ -399,15 +403,15 @@ async `main`.
 
 Each step is a pull request with its code, tests, and guide text.
 
-1. Error codes, `Result[None, IoError]` from a synchronous `main`, libuv linked
+1. Errors, `Result[None, IoError]` from a synchronous `main`, libuv linked
    by use, and the whole-file functions with `exists`, `is_file`, `is_dir`,
    `info`, `list_dir`, `make_dir`, `rename`, `remove` and `remove_dir`.
 2. `File`, buffering, `Reader`, `Writer`, `Buffer`, and the standard streams.
 3. `std.path`, `walk`, `glob`, `copy`, atomic writes, links, modes, and
    temporary files.
-4. `io.read_file` and `io.write_file` (SEP-040 phase 2).
+4. The functions for async code in `std.io` (SEP-040 phase 2).
 
-Tests cover, natively and under AddressSanitizer: every error code, names with
+Tests cover, natively and under AddressSanitizer: every reason, names with
 spaces and non-ASCII characters, empty files, files larger than the buffer, a
 last line without a newline, invalid UTF-8, mixed reads and writes, a full
 device (`/dev/full`), closing twice, use after close, files dropped without

@@ -139,7 +139,7 @@ async fn count(buffer: SharedBuffer) -> Result[int64, WorkerError]:
 async fn main() -> Result[None, WorkerError]:
     match shared.allocate(8):
         Ok(buffer) => print(try await count(buffer))
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     return Ok(None)
 """
     assert seconds(tmp_path, "atomics", source, "4000000\n") < 2.0

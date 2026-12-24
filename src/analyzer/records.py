@@ -5,6 +5,7 @@ from __future__ import annotations
 from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
+from src.analyzer.renamed_names import old_code_help
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
 from src.analyzer.open_types import is_open
@@ -452,7 +453,7 @@ class RecordAnalyzerMixin:
                     field_node,
                     code="E0308",
                     note=f"{record.noun} '{record.name}' does not declare a field named '{name}'",
-                    help=f"Use one of the {record.noun.lower()}'s declared fields",
+                    help=old_code_help(record, field_node) or f"Use one of the {record.noun.lower()}'s declared fields",
                 )
             unbound = [name for name in record.type_parameters if name not in bindings]
             kind = self._expected_literal(  # type: ignore[attr-defined]

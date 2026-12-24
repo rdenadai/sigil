@@ -45,7 +45,7 @@ class FunctionsCodegenMixin:
         pointer = ir.IntType(8).as_pointer()
         if std_error is not None:
             name = "sigil_std_error_report"
-            arguments = [self._emit_string(std_error)]
+            arguments = [self._emit_string(std_error), self._reason_names(error_type)]
             arguments += [self._builder.extract_value(error, index) for index in range(2)]
         elif error_type == ERROR:
             name = "sigil_error_report"

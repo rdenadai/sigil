@@ -22,7 +22,7 @@ needs_permissions = pytest.mark.skipif(
 NAMES = """fn names(found: Result[list[string], IoError]) -> None:
     match found:
         Ok(paths) => print(' '.join(paths))
-        Err(error) => print(`{error.code}: {error.message}`)
+        Err(error) => print(`{error.reason}: {error.message}`)
         _ => print('never')
 
 """
@@ -50,8 +50,8 @@ def test_walk_lists_everything_below_without_following_links(tmp_path: Path) -> 
     ).split()
     assert out.splitlines() == [
         *(f"BOX/{name}" for name in [*names, "d e", "d e/ç.txt"]),
-        "not_found: list_dir 'BOX/none': No such file or directory",
-        "not_directory: list_dir 'BOX/a.txt': Not a directory",
+        "NotFound: list_dir 'BOX/none': No such file or directory",
+        "NotDirectory: list_dir 'BOX/a.txt': Not a directory",
         "1",
     ]
 
@@ -115,12 +115,12 @@ def test_walk_and_glob_report_what_they_cannot_read(tmp_path: Path) -> None:
         setup=setup,
         check=lambda box: (box / "closed").chmod(0o700),
     )
-    refused = "permission_denied: list_dir 'BOX/closed': Permission denied"
+    refused = "PermissionDenied: list_dir 'BOX/closed': Permission denied"
     assert out.splitlines() == [
         refused,
         refused,
         "BOX/closed",
-        "permission_denied: info 'BOX/closed/x': Permission denied",
+        "PermissionDenied: info 'BOX/closed/x': Permission denied",
     ]
 
 
@@ -140,7 +140,7 @@ def test_walk_and_glob_fail_where_they_cannot_look_at_an_entry(tmp_path: Path) -
         check=lambda box: (box / "blind").chmod(0o700),
     )
     lines = out.splitlines()
-    assert all(line.startswith("permission_denied: info 'BOX/blind/") for line in lines[:4]), lines
+    assert all(line.startswith("PermissionDenied: info 'BOX/blind/") for line in lines[:4]), lines
     assert lines[4] == "BOX/blind/g.txt BOX/blind/sub"
 
 
@@ -160,7 +160,7 @@ def test_walk_fails_below_the_longest_path(tmp_path: Path) -> None:
     finally:
         # Tools that work by path, such as `git worktree remove`, cannot delete a tree this deep.
         shutil.rmtree(tmp_path / "box", ignore_errors=True)
-    assert [line.split(":")[0] for line in out.splitlines()] == ["invalid_argument", "invalid_argument"]
+    assert [line.split(":")[0] for line in out.splitlines()] == ["InvalidArgument", "InvalidArgument"]
 
 
 def test_copy_takes_the_content_and_the_permissions(tmp_path: Path) -> None:
@@ -191,15 +191,15 @@ def test_copy_takes_the_content_and_the_permissions(tmp_path: Path) -> None:
     assert out.splitlines() == [
         "ok",
         "ok",
-        "invalid_argument: copy 'BOX/file': Invalid argument",
-        "invalid_argument: copy 'BOX/same': Invalid argument",
-        "is_directory: copy 'BOX/dir': Is a directory",
-        "not_found: copy 'BOX/none/x': No such file or directory",
-        "invalid_argument: copy '': Invalid argument",
-        "not_found: copy 'BOX/none': No such file or directory",
-        "is_directory: copy 'BOX/dir': Is a directory",
+        "InvalidArgument: copy 'BOX/file': Invalid argument",
+        "InvalidArgument: copy 'BOX/same': Invalid argument",
+        "IsDirectory: copy 'BOX/dir': Is a directory",
+        "NotFound: copy 'BOX/none/x': No such file or directory",
+        "InvalidArgument: copy '': Invalid argument",
+        "NotFound: copy 'BOX/none': No such file or directory",
+        "IsDirectory: copy 'BOX/dir': Is a directory",
         "false",
-        "io_failure: copy '/proc/self/mem': Input/output error",
+        "Other { errno: 5 }: copy '/proc/self/mem': Input/output error",
     ]
 
 
@@ -261,12 +261,12 @@ def test_an_atomic_write_that_fails_leaves_nothing(tmp_path: Path) -> None:
     )
     codes = [line.split(":")[0] for line in out.splitlines()]
     assert codes == [
-        "is_directory",
-        "not_found",
-        "invalid_argument",
-        "not_found",
-        "is_directory",
-        "invalid_argument",
+        "IsDirectory",
+        "NotFound",
+        "InvalidArgument",
+        "NotFound",
+        "IsDirectory",
+        "InvalidArgument",
         "ok",
     ]
 
@@ -283,7 +283,7 @@ def test_an_atomic_write_needs_the_directory(tmp_path: Path) -> None:
         assert [entry.read_text() for entry in (box / "closed").iterdir()] == ["old"]
 
     out, _ = run(tmp_path, "show(fs.write_text(`{box}/closed/file`, 'x', atomic=true))", setup=setup, check=check)
-    assert out == "permission_denied: write_text 'BOX/closed/file': Permission denied\n"
+    assert out == "PermissionDenied: write_text 'BOX/closed/file': Permission denied\n"
 
 
 def test_links_are_made_and_read(tmp_path: Path) -> None:
@@ -297,18 +297,18 @@ def test_links_are_made_and_read(tmp_path: Path) -> None:
         "print((try fs.info(`{box}/link`, follow=false)).kind)\nshow(fs.make_link('x', `{box}/link`))\n"
         "show(fs.make_link('', `{box}/empty`))\n"
         "for name in ['file', 'none', 'bytes']:\n    match fs.read_link(`{box}/{name}`):\n"
-        "        Err(error) => print(`{error.code}: {error.message}`)\n        _ => print('never')",
+        "        Err(error) => print(`{error.reason}: {error.message}`)\n        _ => print('never')",
         setup=setup,
     )
     assert out.splitlines() == [
         "file",
         "[text]",
         "link",
-        "already_exists: make_link 'BOX/link': File exists",
-        "invalid_argument: make_link '': Invalid argument",
-        "invalid_argument: read_link 'BOX/file': Invalid argument",
-        "not_found: read_link 'BOX/none': No such file or directory",
-        "invalid_data: read_link 'BOX/bytes': the path is not valid UTF-8",
+        "AlreadyExists: make_link 'BOX/link': File exists",
+        "InvalidArgument: make_link '': Invalid argument",
+        "InvalidArgument: read_link 'BOX/file': Invalid argument",
+        "NotFound: read_link 'BOX/none': No such file or directory",
+        "InvalidData: read_link 'BOX/bytes': the path is not valid UTF-8",
     ]
 
 
@@ -321,9 +321,9 @@ def test_permissions_are_set(tmp_path: Path) -> None:
     )
     assert [line.split(":")[0] for line in out.splitlines()] == [
         "true",
-        "invalid_argument",
-        "invalid_argument",
-        "not_found",
+        "InvalidArgument",
+        "InvalidArgument",
+        "NotFound",
     ]
 
 
@@ -345,24 +345,24 @@ def test_temporary_files_and_directories(tmp_path: Path, monkeypatch: pytest.Mon
 def test_temporary_files_need_their_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out, _ = run(
         tmp_path,
-        "match fs.temp_dir():\n    Err(error) => print(`{error.code}: {error.message}`)\n    _ => print('never')\n"
-        "match fs.temp_file():\n    Err(error) => print(`{error.code}: {error.message}`)\n    _ => print('never')",
+        "match fs.temp_dir():\n    Err(error) => print(`{error.reason}: {error.message}`)\n    _ => print('never')\n"
+        "match fs.temp_file():\n    Err(error) => print(`{error.reason}: {error.message}`)\n    _ => print('never')",
         setup=lambda box: monkeypatch.setenv("TMPDIR", str(box / "none")),
     )
     assert out.splitlines() == [
-        "not_found: temp_dir 'BOX/none': No such file or directory",
-        "not_found: temp_file 'BOX/none': No such file or directory",
+        "NotFound: temp_dir 'BOX/none': No such file or directory",
+        "NotFound: temp_file 'BOX/none': No such file or directory",
     ]
 
 
 def test_a_temporary_directory_name_must_be_utf8(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out, _ = run(
         tmp_path,
-        "match fs.temp_dir():\n    Err(error) => print(`{error.code}: {error.message}`)\n    _ => print('never')\n"
-        "match fs.temp_file():\n    Err(error) => print(`{error.code}: {error.message}`)\n    _ => print('never')",
+        "match fs.temp_dir():\n    Err(error) => print(`{error.reason}: {error.message}`)\n    _ => print('never')\n"
+        "match fs.temp_file():\n    Err(error) => print(`{error.reason}: {error.message}`)\n    _ => print('never')",
         setup=lambda box: monkeypatch.setenv("TMPDIR", "/tmp/\udcff"),
     )
     assert out.splitlines() == [
-        "invalid_data: temp_dir: TMPDIR is not valid UTF-8",
-        "invalid_data: temp_file: TMPDIR is not valid UTF-8",
+        "InvalidData: temp_dir: TMPDIR is not valid UTF-8",
+        "InvalidData: temp_file: TMPDIR is not valid UTF-8",
     ]

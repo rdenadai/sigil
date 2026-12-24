@@ -356,9 +356,9 @@ member of the subject member set. Coverage is per member, not per value:
   all names or `_`, an irrefutable tuple or rest-only list pattern of that
   member, a bare name, and `_`. An OR pattern covers what its alternatives
   cover.
-- Literal, range, and guarded arms never cover a member, with one exception:
-  on an `Option` subject, `None` covers absence, its only value. `true` and
-  `false` arms do not cover `bool`; write `b: bool` or `_`.
+- Literal, range, and guarded arms never cover a member, with two exceptions:
+  on an `Option` subject, `None` covers absence, its only value, and `true` and
+  `false` together cover a `bool`.
 - A missing member is error `E0320`, which lists every missing member. A
   final `_` arm covers all remaining members.
 - An arm that cannot match because earlier arms cover every member it could
@@ -367,8 +367,54 @@ member of the subject member set. Coverage is per member, not per value:
   error.
 - A `match` statement and a `match` expression follow the same rule.
 
-For every other subject type, the existing rule stays: the final arm must be
-a catch-all.
+For a `bool`, a `Result`, a tuple, a record, or a class, the arms can cover every
+value [together](#coverage-of-parts). For every other subject type, the existing rule
+stays: the final arm must be a catch-all.
+
+### Coverage of parts
+
+Arms that look inside a value cover it together when their inner patterns do. The
+rule holds for the payload of `Ok` and `Err`, for the value of an `Option`, and for
+the fields of a variant, a record, or a class and the items of a tuple, at any depth:
+
+```sigil
+match read(path):                                # Result[string, Why]
+    Ok(text) => text
+    Err(Missing { name }) => `no {name}`         # These two cover `Err`.
+    Err(Broke { code }) => `error {code}`
+
+match (light, waiting):                          # tuple[Light, bool]
+    (Red, _) => 'stop'
+    (Green, true) => 'go'
+    (Green, false) => 'nobody waits'
+```
+
+- Such a match may leave out the final `_`, and may also keep it: `_` stays the usual
+  end of a match on a `Result`, a tuple, a record, or a class. `E0321` keeps its rule,
+  which is per member: an arm is dead after an arm that matches everything, or when
+  earlier arms each cover the whole member or variant that it selects. Coverage of
+  parts reports no dead arm.
+- A pattern for a member of a union, or for a type that a protocol value can hold,
+  covers only that: `(Dog { name }, _)` leaves out the cats of a
+  `tuple[Union[Dog, Cat], int32]`, and the other values of a protocol need a name or `_`.
+- `true` and `false` together cover a `bool`, alone and as a part. The pair
+  `(true, _)`, `(false, true)` leaves out `(false, false)`.
+- Other literals, ranges, guards, and list patterns other than `[...rest]` cover
+  nothing, at any depth. Two equal literals are the matter of the
+  [linter](036-linter.md), not of this rule.
+- A variant that the type cannot have needs no arm, also inside a part: `Err(Num)`
+  covers the error of a `Result[string, Val[int32]]` when the other variants of
+  `Val` build other types. A variant in one part also says what the other parts can
+  be. For a `tuple[Val[T], Val[T]]`, `(Num, Num)` and `(Truth, Truth)` are enough
+  when no other pair has one `T`. See [SEP-050](050-gadts.md#impossible-variants).
+- An incomplete match is error `E0320`, and the error writes a missing case as a
+  pattern: `Err(Broke)` or `(Green, false)`. A match that ends with no `_` is `E0376`
+  only when no pattern can name what is missing: on a number, a string, a list, a
+  protocol value, or a tuple, record, or class where such parts alone are open.
+- The analyzer splits the arms by the choices that they name, and all the choices
+  that no arm names count as one. The work can still double with each column of a
+  wide tuple. After a fixed number of steps the analyzer stops, and only arms that
+  cover a member alone count: such a match can need a final `_`.
 
 ### Overlapping members
 
@@ -623,7 +669,7 @@ a free block so that other work on `E0309` and later does not collide.
 
 | Code | Meaning |
 |---|---|
-| `E0320` | `match` does not cover every member of a union or `Option` subject |
+| `E0320` | `match` does not cover every member of a union or `Option`, every variant of an enum, or every case of another subject |
 | `E0321` | Arm can never match: earlier arms cover every member it selects |
 | `E0322` | Type is not a member of the subject; also `is None`, `is not None`, and a `None` pattern on a union subject |
 | `E0323` | Type test on a subject that is not a union, `Option`, or protocol value (includes junctions and type parameters) |
@@ -739,10 +785,10 @@ No program that compiles and runs today changes meaning:
   `enum Shape: Circle {...}`. An enum names variants instead of types,
   so two variants can carry the same payload type, but it is a separate
   nominal feature. It reuses the coverage checks of this SEP.
-- **Value-level exhaustiveness** (a full usefulness algorithm, so `true` and
-  `false` cover `bool`). Rejected for now: member-level coverage is simple,
-  predictable, and enough for unions. It can be added later without breaking
-  programs, because it only accepts more.
+- **Value-level exhaustiveness** for numbers and strings, so that `0..=9` and the
+  ranges around it cover an `int32`. Rejected for now: such a match reads better with
+  a last `_`. It can be added later without breaking programs, because it only accepts
+  more. Coverage by value holds for `bool`, whose two values have names.
 - **Dynamic class tests** through an ancestry table in each vtable, so that
   `d: Derived` matches a `Derived` object stored as `Base`. Rejected for this
   SEP: it changes the vtable layout of every class, and it is a downcast,

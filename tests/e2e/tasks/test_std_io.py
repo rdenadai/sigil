@@ -67,7 +67,7 @@ def test_sleep_order_invalid_durations_and_zero(tmp_path: Path) -> None:
     source = IMPORTS + (
         "async fn nap(name: string, ms: int64) -> None:\n"
         "    match await io.sleep(milliseconds=ms):\n"
-        "        Err(e) => print(`{name} [{e.code}] {e.message}`)\n"
+        "        Err(e) => print(`{name} [{e.reason}] {e.message}`)\n"
         "        _ => print(name)\n\n"
         "async fn ready(name: string) -> None:\n"
         "    print(name)\n\n"
@@ -81,12 +81,12 @@ def test_sleep_order_invalid_durations_and_zero(tmp_path: Path) -> None:
         "    let shared = spawn(pause(-5))\n"
         "    for i in 0..2:\n"
         "        match await shared:\n"
-        "            Err(e) => print(e.code)\n"
+        "            Err(e) => print(e.reason)\n"
         "            _ => print('slept')\n"
     )
     expected = (
-        "ready\nnegative [invalid_argument] sleep: milliseconds must not be negative\n"
-        "zero\nearly\nlate\ninvalid_argument\ninvalid_argument\n"
+        "ready\nnegative [InvalidArgument] sleep: milliseconds must not be negative\n"
+        "zero\nearly\nlate\nInvalidArgument\nInvalidArgument\n"
     )
     run_with_asan(tmp_path, source, expected)
 
@@ -240,7 +240,7 @@ def test_a_failed_read_is_an_error_for_one_reader(tmp_path: Path) -> None:
         "    let first = spawn(io.read_line())\n"
         "    let second = spawn(io.read_line())\n"
         "    match await second:\n"
-        "        Err(e) => print(`{e.code} {e.message}`)\n"
+        "        Err(e) => print(`{e.reason} {e.message}`)\n"
         "        _ => print('read')\n"
         "    try await first\n"
         "    return Ok(None)\n"
@@ -252,8 +252,8 @@ def test_a_failed_read_is_an_error_for_one_reader(tmp_path: Path) -> None:
         finally:
             os.close(directory)
         assert result.returncode == 1
-        assert result.stdout == "io_failure read_line: Is a directory\n"
-        assert result.stderr == "io error [io_failure]: read_line: Is a directory\n"
+        assert result.stdout == "Other { errno: 21 } read_line: Is a directory\n"
+        assert result.stderr == "io error [Other]: read_line: Is a directory\n"
 
 
 def test_reading_after_input_failed(tmp_path: Path) -> None:
@@ -266,7 +266,7 @@ def test_reading_after_input_failed(tmp_path: Path) -> None:
     )
     # The event loop replaces a closed standard input by /dev/null, which only ends.
     cases = [
-        ("<.", 1, "[]\n", "io error [io_failure]: read_line: Is a directory\n"),
+        ("<.", 1, "[]\n", "io error [Other]: read_line: Is a directory\n"),
         ("<&-", 0, "[]\nnone\n", ""),
     ]
     for binary in binaries(tmp_path, source):
@@ -282,10 +282,10 @@ def test_async_main_prints_the_io_error_and_exits_with_one(tmp_path: Path) -> No
         "    let held = `held {ms}`\n"
         "    try await io.sleep(ms)\n"
         "    print(held)\n"
-        "    return Err(IoError { code: 'not_found', message: `é {held}` })\n\n"
+        "    return Err(IoError { reason: io.IoReason.NotFound, message: `é {held}` })\n\n"
         "async fn main() -> Result[None, IoError]:\n"
         "    match await check(-1):\n"
-        "        Err(e) => print(e.code)\n"
+        "        Err(e) => print(e.reason)\n"
         "        _ => print('ok')\n"
         "    try await check(1)\n"
         "    print('never')\n"
@@ -294,8 +294,8 @@ def test_async_main_prints_the_io_error_and_exits_with_one(tmp_path: Path) -> No
     for binary in binaries(tmp_path, source):
         result = run_asan_binary(binary)
         assert result.returncode == 1
-        assert result.stdout == "invalid_argument\nheld 1\n"
-        assert result.stderr == "io error [not_found]: é held 1\n"
+        assert result.stdout == "InvalidArgument\nheld 1\n"
+        assert result.stderr == "io error [NotFound]: é held 1\n"
 
 
 def test_managed_values_survive_waits_on_the_loop(tmp_path: Path) -> None:
@@ -332,7 +332,7 @@ def test_async_tests_can_wait_on_std_io(tmp_path: Path) -> None:
         "import std.io as io\n\n"
         "test 'sleeps':\n"
         "    let slept = match await io.sleep(1):\n"
-        "        Err(e) => e.code\n"
+        "        Err(e) => `{e.reason}`\n"
         "        _ => 'slept'\n"
         "    assert slept == 'slept'\n\n"
         "test 'encodes without waiting':\n"

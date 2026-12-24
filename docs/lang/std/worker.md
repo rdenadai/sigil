@@ -63,11 +63,11 @@ loses no value.
 
 | Field | Meaning |
 |---|---|
-| `code: string` | `trapped`, `cancelled`, `closed`, `invalid_argument`, or `worker_failure` |
-| `message: string` | the reason, for people |
+| `reason: WorkerReason` | `Trapped`, `Cancelled`, `Closed`, `InvalidArgument`, or `Other { errno: int32 }` |
+| `message: string` | what happened, for people |
 
 When `main` returns a `WorkerError`, the program prints
-`worker error [code]: message` to stderr and exits with status 1.
+`worker error [Trapped]: message`, with the name of the reason, to stderr and exits with status 1.
 
 [Standard library](README.md)
 

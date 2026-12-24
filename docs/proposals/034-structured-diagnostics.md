@@ -68,8 +68,8 @@ the token the error is reported at; lexer errors have no end.
 Structured fix edits are not part of v1. They need a new schema version,
 `sigilc.diagnostics/2`, when the compiler starts to produce them.
 
-Human-readable output shows the source line, an underline under the reported
-token, and note and help text when the analyzer has them.
+Human-readable output shows the source line, also of an imported module, an
+underline under the reported token, and note and help text when the analyzer has them.
 
 ## Semantics
 
@@ -97,7 +97,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0312` | Row type in an unsupported position ([SEP-030](030-row-polymorphism.md)) |
 | `E0313` | Type test on a row value ([SEP-030](030-row-polymorphism.md)) |
 | `E0314` | Invalid row tail ([SEP-030](030-row-polymorphism.md)) |
-| `E0320` | `match` does not cover every member of a union or `Option` subject ([SEP-043](043-union-type-patterns.md)) |
+| `E0320` | `match` leaves out a case that a pattern can name ([SEP-043](043-union-type-patterns.md)) |
 | `E0321` | Match arm can never match ([SEP-043](043-union-type-patterns.md)) |
 | `E0322` | Type is not a member of the subject ([SEP-043](043-union-type-patterns.md)) |
 | `E0323` | Type test on a subject that is not a union, `Option`, or protocol value ([SEP-043](043-union-type-patterns.md)) |

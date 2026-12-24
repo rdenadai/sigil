@@ -7,7 +7,7 @@ from difflib import get_close_matches
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.enums.declarations import has_fields
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, EnumSymbol, ModuleSymbol, RecordSymbol
 from src.analyzer.types import EnumType, GenericType, SemanticType
 from src.analyzer.type_parts import subject_members
 from src.parser.schema import ASTNode, ASTType
@@ -91,6 +91,16 @@ class EnumPatternAnalyzerMixin(AnalyzerBase):
                 )
         return None
 
+    def _require_field_pattern(self, pattern: ASTNode, name: str) -> None:
+        """Reject `shapes.Point` alone: without braces, only a variant is a pattern."""
+        if "without_fields" in pattern.metadata:
+            self._raise_error(
+                f"'{pattern.value}' is a type, not a variant",
+                pattern,
+                code="E0376",
+                help=f"Match its fields with `{pattern.value} {{ ... }}`, or the type with `{name.lower()}: {pattern.value}`",
+            )
+
     def _pattern_variant(
         self, pattern: ASTNode, enums: list[EnumType], subject_type: SemanticType
     ) -> tuple[EnumType, str] | None:
@@ -99,10 +109,14 @@ class EnumPatternAnalyzerMixin(AnalyzerBase):
         owner, _, name = written.rpartition(".")
         if owner:
             symbol = self.current_scope.lookup(written)
+            if isinstance(symbol, ClassSymbol) or isinstance(symbol, RecordSymbol) and symbol.enum is None:
+                self._require_field_pattern(pattern, name)
+                return None
             if not isinstance(symbol, RecordSymbol) or symbol.enum is None:
                 if isinstance(enum := self.current_scope.lookup(owner), EnumSymbol):
                     self._reject_unknown_variant(enum, name, pattern)  # type: ignore[attr-defined]
-                self._raise_error(f"Unknown variant '{written}'", pattern, code="E0361")
+                kind = "type" if isinstance(self.current_scope.lookup(owner), ModuleSymbol) else "variant"
+                self._raise_error(f"Unknown {kind} '{written}'", pattern, code="E0361")
             named = symbol.enum  # type: ignore[union-attr]
             candidates = [enum for enum in enums if enum.symbol is named]
             if not candidates:

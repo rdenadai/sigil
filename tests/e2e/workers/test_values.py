@@ -103,7 +103,7 @@ async fn main() -> Result[None, WorkerError]:
     message = "cannot change a frozen matrix"
     shown = "[[[1, 7],\n [3, 4]], [[1, 7],\n [3, 4]], []]"
     again = "[[[1, 7],\n [8, 4]], [[1, 7],\n [8, 4]], []]"
-    trapped = f"Err(WorkerError {{ code: trapped, message: {message} }})"
+    trapped = f"Err(WorkerError {{ reason: Trapped, message: {message} }})"
     expected = f"{shown}\n{again}\n[[1, 2],\n [3, 9]]\n[true, false]\n[1.5]\n{trapped}\n"
     binary = build(tmp_path, source)
     result = run(binary)

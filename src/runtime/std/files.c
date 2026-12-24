@@ -17,36 +17,35 @@
 
 /* Errors */
 
-const char *sigil_file_error_code(int error) {
+static cause error_cause(int error) {
     switch (error) {
         case EINVAL:
         case ENAMETOOLONG:
-            return "invalid_argument";
+            return because(IO_INVALID_ARGUMENT);
         case ENOENT:
-            return "not_found";
+            return because(IO_NOT_FOUND);
         case EACCES:
         case EPERM:
         case EROFS:
-            return "permission_denied";
+            return because(IO_PERMISSION_DENIED);
         case EEXIST:
-            return "already_exists";
+            return because(IO_ALREADY_EXISTS);
         case EISDIR:
-            return "is_directory";
+            return because(IO_IS_DIRECTORY);
         case ENOTDIR:
-            return "not_directory";
+            return because(IO_NOT_DIRECTORY);
         case ENOTEMPTY:
-            return "not_empty";
+            return because(IO_NOT_EMPTY);
         case ENOSPC:
         case EDQUOT:
-            return "no_space";
+            return because(IO_NO_SPACE);
         default:
-            return "io_failure";
+            return because_other(IO_OTHER, error);
     }
 }
 
 /* The message is `operation 'path': reason`, or `operation: reason` without a path. */
-std_error sigil_file_path_error(const char *code, const char *operation, const sigil_string *path,
-                                const char *reason) {
+std_error sigil_file_path_error(cause why, const char *operation, const sigil_string *path, const char *reason) {
     size_t length = path != NULL ? (size_t)sigil_string_byte_length(path) : 0;
     char *message = allocate(strlen(operation) + length + strlen(reason) + sizeof(" '': "));
     char *end = stpcpy(message, operation);
@@ -56,19 +55,19 @@ std_error sigil_file_path_error(const char *code, const char *operation, const s
         end = stpcpy(end + length, "'");
     }
     end = stpcpy(stpcpy(end, ": "), reason);
-    std_error error = {text(code), sigil_string_from_input((const uint8_t *)message, (uint64_t)(end - message))};
+    std_error error = new_error(why, sigil_string_from_input((const uint8_t *)message, (uint64_t)(end - message)));
     free(message);
     return error;
 }
 
 std_error sigil_file_system_error(int error, const char *operation, const sigil_string *path) {
-    return sigil_file_path_error(sigil_file_error_code(error), operation, path, strerror(error));
+    return sigil_file_path_error(error_cause(error), operation, path, strerror(error));
 }
 
 std_error sigil_file_text_error(const char *operation, const sigil_string *path, uint64_t offset) {
     char reason[64];
     snprintf(reason, sizeof(reason), "not valid UTF-8 at byte %llu", (unsigned long long)offset);
-    return sigil_file_path_error("invalid_data", operation, path, reason);
+    return sigil_file_path_error(because(IO_INVALID_DATA), operation, path, reason);
 }
 
 /* Whole contents, for std.fs and the workers of std.io */
@@ -297,13 +296,15 @@ static int prepare(sigil_file *file, uint8_t use) {
 }
 
 static std_error file_error(const sigil_file *file, int error, const char *operation) {
-    if (error == CLOSED) return sigil_file_path_error("closed", operation, file->name, "the file is closed");
+    if (error == CLOSED) return sigil_file_path_error(because(IO_CLOSED), operation, file->name, "the file is closed");
     if (error == WRONG_WAY) {
         const char *reason = file->access & FILE_READS ? "not open for writing" : "not open for reading";
-        return sigil_file_path_error("invalid_argument", operation, file->name, reason);
+        return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, reason);
     }
     /* A pipe or a terminal has no position. */
-    if (error == ESPIPE) return sigil_file_path_error("invalid_argument", operation, file->name, strerror(error));
+    if (error == ESPIPE) {
+        return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, strerror(error));
+    }
     return sigil_file_system_error(error, operation, file->name);
 }
 
@@ -368,7 +369,7 @@ void sigil_file_read(sigil_file *file, int32_t count, const sigil_type_ops *byte
     *result = (option_result){0};
     if (count < 0) {
         result->error =
-            sigil_file_path_error("invalid_argument", "read", file->name, "the count must not be negative");
+            sigil_file_path_error(because(IO_INVALID_ARGUMENT), "read", file->name, "the count must not be negative");
         return;
     }
     block found = {0};

@@ -61,7 +61,7 @@ def rows(model: Model) -> str:
 
 def divide(left: float, right: float) -> float:
     if any(isinstance(value, int) and int(float(value)) != value for value in (left, right)):
-        raise Problem("conversion")
+        raise Problem("Conversion")
     if right != 0:
         return left / right
     if left == 0 or math.isnan(left):
@@ -73,7 +73,7 @@ def combine(sign: str, left: Model, right: Model) -> Model:
     """Apply an operator to every pair of elements that broadcasting brings together."""
     pairs = list(zip_longest(reversed(left.shape), reversed(right.shape), fillvalue=1))[::-1]
     if any(one != other and 1 not in (one, other) for one, other in pairs):
-        raise Problem("shape")
+        raise Problem("Shape")
     shape = [other if one == 1 else one for one, other in pairs]
     cells = []
     for index in product(*map(range, shape)):
@@ -90,7 +90,7 @@ def combine(sign: str, left: Model, right: Model) -> Model:
         )
         value = divide(x, y) if sign == "/" else OPERATORS[sign](x, y)
         if left.kind in LIMITS and sign != "/" and not -LIMITS[left.kind] <= value < LIMITS[left.kind]:
-            raise Problem("overflow")
+            raise Problem("Overflow")
         # One float32 operation is the float64 one, rounded.
         cells.append(c_float(value).value if left.kind == "float32" else value)
     return Model("float64" if sign == "/" and left.kind in LIMITS else left.kind, shape, cells)
@@ -216,7 +216,7 @@ class Program:
         helpers = ["import std.matrix as matrix", "from std.matrix import MatrixError", ""]
         helpers += ["fn same[T](m: Matrix[T]) -> Matrix[T]:", "    return m", ""]
         helpers += ["fn code[T](result: Result[Matrix[T], MatrixError]) -> string:"]
-        helpers += ["    return match result:", "        Ok(_) => 'ok'", "        Err(error) => error.code", ""]
+        helpers += ["    return match result:", "        Ok(_) => 'ok'", "        Err(error) => `{error.reason}`", ""]
         for kind in NUMBERS:
             helpers += [f"fn same_{kind}(m: Matrix[{kind}]) -> Matrix[{kind}]:", "    return m", ""]
             helpers += [f"fn flat_{kind}(values: list[{kind}], shape: list[int64]) -> Matrix[{kind}]:"]

@@ -303,3 +303,111 @@ fn main() -> None:
         "Err(Port: requires valid(value))\nOk(443)\n"
     )
     assert result.stderr.startswith("contract violated: Port requires valid(value)\n  --> net.sl:5:26\n")
+
+
+SMALL = """type Small = int32 where 0 <= value <= 100
+record Held[T]:
+    v: T
+record Row:
+    v: list[Option[int32]]
+class Box:
+    pub v: list[Option[int32]]
+    fn new(self, v: list[Option[int32]]) -> None:
+        self.v = v
+effect Step:
+    fn next() -> None:
+        ...
+fn some() -> Option[Small]:
+    return Small(5)
+fn done() -> Result[Small, string]:
+    return Ok(Small(5))
+fn pair() -> tuple[Small, string]:
+    return (Small(5), 'a')
+fn held() -> Held[Small]:
+    return Held { v: Small(5) }
+fn either() -> Union[Small, string]:
+    return Small(5)
+"""
+
+
+def test_a_value_with_a_refinement_inside_enters_a_new_collection(tmp_path: Path) -> None:
+    source = f"""{SMALL}fn returned() -> list[Option[int32]]:
+    return [some()]
+fn passed(v: list[Option[int32]]) -> list[Option[int32]]:
+    return v
+fn named(first: int32, v: map[string, Option[int32]]) -> map[string, Option[int32]]:
+    return v
+fn twice[T](v: Option[T]) -> list[Option[T]]:
+    let a: list[Option[T]] = [v]
+    return [...a, v]
+fn asked() -> list[Option[int32]] & {{Step}}:
+    let a: list[Option[int32]] = [some(), 700]
+    perform Step.next()
+    return [some(), ...a]
+fn main() -> None:
+    let a: list[Option[int32]] = [some(), None, 700]
+    a.append(900)
+    print(a)
+    let b: list[Result[int32, string]] = [done(), Err('q'), Ok(700)]
+    print(b)
+    let c: list[tuple[int32, string]] = [pair(), (700, 'b')]
+    print(c)
+    let d: list[Held[int32]] = [held(), Held {{ v: 700 }}]
+    for item in d:
+        print(item.v)
+    let e: list[Union[int32, string]] = [either(), 'z', 700]
+    print(len(e))
+    let s: set[Option[int32]] = {{some()}}
+    print(s)
+    let m: map[string, Option[int32]] = {{'a': some()}}
+    print(m)
+    let k: map[tuple[int32, string], int32] = {{pair(): 1}}
+    print(k)
+    let ar: array[Option[int32], 1] = ![some()]
+    print(ar)
+    let n: list[list[Option[int32]]] = [[some()], []]
+    print(n)
+    let w: list[Option[int64]] = [some()]
+    print(w)
+    print(returned())
+    print(passed([some(), 700]))
+    print(named(v={{'a': some()}}, first=1))
+    print(Row {{ v: [some()] }}.v)
+    print(Box([some(), 3]).v)
+    let r: Result[list[Option[int32]], string] = Ok([some()])
+    print(r)
+    print(twice(some()))
+    print(handle asked():
+        effect Step.next():
+            let once = resume None
+            return resume None
+    )
+"""
+    expected = """[5, None, 700, 900]
+[Ok(5), Err(q), Ok(700)]
+[(5, a), (700, b)]
+5
+700
+3
+{5}
+{a: 5}
+{(5, a): 1}
+[5]
+[[5], []]
+[5]
+[5]
+[5, 700]
+{a: 5}
+[5]
+[5, 3]
+Ok([5])
+[5, 5]
+[5, 5, 700]
+"""
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_a_collection_that_has_a_name_keeps_its_refined_elements(tmp_path: Path) -> None:
+    head = f"{SMALL}fn main() -> None:\n    let a = [some()]\n"
+    for body in ("let b: list[Option[int32]] = a", "let b: list[list[Option[int32]]] = [a]"):
+        assert "error[E0300]: Cannot assign list[" in run_program(tmp_path, f"{head}    {body}\n").stderr

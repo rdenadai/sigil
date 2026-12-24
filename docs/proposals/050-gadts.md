@@ -107,6 +107,8 @@ type `U[R]`, the arm is checked under the equality `S = R`:
   the types of its bindings, of the variables around the `match`, of the
   expected result, and in a written `T`. With `T = int64`, an outer
   `items: list[T]` is a `list[int64]` there.
+- A `T` written in the pattern is replaced too, wherever in the pattern the variant
+  is: `(IntLit, other: Expr[T])` binds an `Expr[int64]`.
 - Equalities compose. A `match` inside the arm sees the types with the outer
   equality applied, so a variant that contradicts it is impossible there.
 - An equality holds in the whole pattern of its arm, also to the left of the
@@ -203,6 +205,9 @@ the variant builds and which type the subject has:
 ```text
 error[E0321]: BoolLit builds Expr[bool], so it never matches a value of Expr[int64]
 ```
+
+Both rules also hold for an `Expr` inside a `Result`, an `Option`, a tuple, a record, or
+another variant: see [Coverage of parts](043-union-type-patterns.md#coverage-of-parts).
 
 ### Monomorphization
 

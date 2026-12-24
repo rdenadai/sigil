@@ -3,9 +3,13 @@ module std.random
 const LOW_HALF: int64 = 0xffffffff
 const GOLDEN: int64 = -7046029254386353131  # 0x9e3779b97f4a7c15
 
-# Why the system gave no secure bytes. The code is `unavailable`.
+# Why there are no secure bytes. `Unavailable`: the system refused.
+export enum RandomReason:
+    InvalidArgument
+    Unavailable
+
 export record RandomError:
-    code: string
+    reason: RandomReason
     message: string
 
 # xoshiro256** by David Blackman and Sebastiano Vigna. Programs store seeds, so the values that a seed gives never

@@ -85,10 +85,35 @@ the whole tuple. A `match` subject can be a `perform`; each resumed branch match
 own value.
 
 A final unguarded `_` arm is required unless the final arm is an irrefutable
-tuple pattern or an unguarded rest-only list pattern. A `match` on a `Result`
-needs no `_` when it has the arms `Ok(name)` and `Err(name)`, or `Ok(_)` and
-`Err(_)`. A `match` on a union or an `Option` needs no `_` when its arms cover
-every member; see below.
+tuple pattern or an unguarded rest-only list pattern, or the arms cover every value.
+The arms of a `match` on a `Result`, a tuple, a record, a class, a union, or an
+`Option` can do so together, also with patterns for the parts of the value:
+
+```sigil
+enum Why:
+    Missing { name: string }
+    Broke { code: int32 }
+
+fn report(result: Result[string, Why]) -> string:
+    return match result:
+        Ok(text) => text
+        Err(Missing { name }) => `no file {name}`
+        Err(Broke { code }) => `error {code}`
+```
+
+Without the last arm the error `E0320` names the case and an arm for it:
+
+```text
+   = note: missing case: Err(Broke)
+   = help: Add an arm such as `Err(Broke) => ...`, or a final `_` arm
+```
+
+A last `_` after these three arms is accepted too: you may leave it out, and you may keep it.
+Only when each arm covers a whole member of a union, an `Option`, or an enum is a `_`
+after all of them error `E0321`. The arms `true` and `false`
+cover a `bool`, also inside a tuple or a record. Other literals, ranges, and guards cover
+nothing: a `match` on a number or a string needs a `_`. See
+[Coverage of parts](../../proposals/043-union-type-patterns.md#coverage-of-parts).
 
 A `_` that is the whole pattern matches everything, so that arm comes last,
 unless it has a guard: `_ if ready => ...`. `_ as other` matches everything too
@@ -148,9 +173,8 @@ fn present(value: Option[Union[int64, string]]) -> string:
         s: string => `text {s}`
 ```
 
-`Ok(v)` and `Err(e)` select the `Result` member of an `Option[Result[T, E]]`.
-They do not cover the `Result` member on their own, so such a match ends with
-`_`, as a match on a plain `Result` does.
+`Ok(v)` and `Err(e)` select the `Result` member of an `Option[Result[T, E]]`, and
+together they cover it.
 
 A union field can be matched inside a record pattern,
 `Shape { at: p: Point } => ...`. In `catch`, a type pattern needs parentheses:

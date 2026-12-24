@@ -40,7 +40,7 @@ int64_t sigil_entropy_seed(void) {
 void sigil_entropy_bytes(int64_t count, const sigil_type_ops *byte_ops, bytes_result *result) {
     *result = (bytes_result){0};
     if (count < 0) {
-        result->error = (std_error){text("invalid_argument"), text("secure_bytes: count must not be negative")};
+        result->error = new_error(because(RANDOM_INVALID_ARGUMENT), text("secure_bytes: count must not be negative"));
         return;
     }
     uint8_t *bytes = malloc(count == 0 ? 1 : (size_t)count);
@@ -51,7 +51,7 @@ void sigil_entropy_bytes(int64_t count, const sigil_type_ops *byte_ops, bytes_re
         if (result->bytes == NULL) sigil_abort_oom();
         result->ok = 1;
     } else {
-        result->error = (std_error){text("unavailable"), text(strerror(failure))};
+        result->error = new_error(because(RANDOM_UNAVAILABLE), text(strerror(failure)));
     }
     free(bytes);
 }

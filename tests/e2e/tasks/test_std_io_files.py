@@ -1,4 +1,4 @@
-"""`io.read_file` and `io.write_file`, run natively and under AddressSanitizer.
+"""The functions of std.io for whole files, run natively and under AddressSanitizer.
 
 Coverage program: docs/examples/04-expert/21c-async-files.sl.
 """
@@ -22,14 +22,14 @@ HEADER = """import std.io as io
 from std.io import IoError
 
 async fn read(path: string) -> None:
-    match await io.read_file(path):
+    match await io.read_bytes(path):
         Ok(data) => print(`{int32(len(data))} bytes`)
-        Err(error) => print(`{error.code}: {error.message}`)
+        Err(error) => print(`{error.reason}: {error.message}`)
         _ => print('never')
 
 async fn write(path: string, data: list[byte]) -> None:
-    match await io.write_file(path, data):
-        Err(error) => print(`{error.code}: {error.message}`)
+    match await io.write_bytes(path, data):
+        Err(error) => print(`{error.reason}: {error.message}`)
         _ => print('ok')
 
 async fn main() -> Result[None, IoError]:
@@ -78,7 +78,7 @@ def test_bytes_round_trip(tmp_path: Path) -> None:
 
     out = run(
         tmp_path,
-        "let data = try await io.read_file('in')\nawait write('new', data)\nawait write('old', data)\n"
+        "let data = try await io.read_bytes('in')\nawait write('new', data)\nawait write('old', data)\n"
         "await read('empty')\nawait write('nothing', [])\nawait write('link', io.encode_utf8('olá'))\nawait read('in')",
         setup=setup,
         check=check,
@@ -111,10 +111,62 @@ def test_only_regular_files_are_accepted(tmp_path: Path) -> None:
     for server in sockets:
         server.close()
     lines = out.splitlines()
-    refused = ["not_found", "not_directory", "is_directory", *["invalid_argument"] * 6]
+    refused = ["NotFound", "NotDirectory", "IsDirectory", *["InvalidArgument"] * 6]
     assert [line.split(":")[0] for line in lines] == refused * 2
-    assert lines[0] == "not_found: read_file 'none': No such file or directory"
-    assert lines[11] == "is_directory: write_file 'dir': Is a directory"
+    assert lines[0] == "NotFound: read_bytes 'none': No such file or directory"
+    assert lines[11] == "IsDirectory: write_bytes 'dir': Is a directory"
+
+
+def test_text_and_atomic_writes(tmp_path: Path) -> None:
+    def setup(box: Path) -> None:
+        (box / "bad").write_bytes(b"ok \xff")
+        (box / "empty").touch()
+        (box / "old").write_text("the old and longer text")
+        (box / "old").chmod(0o640)
+        (box / "link").symlink_to("old")
+        (box / "cancelled").write_text("before")
+        (box / "dir").mkdir()
+        os.mkfifo(box / "pipe")
+
+    def check(box: Path) -> None:
+        assert (box / "plain").read_text() == "olá\n"
+        assert (box / "old").read_text() == "new"
+        assert (box / "old").stat().st_mode & 0o777 == 0o640
+        assert (box / "link").is_symlink()
+        assert (box / "bytes").read_bytes() == b"a\xc3\xa9"
+        # A write that is cancelled too late replaces the file; no write leaves a part of it.
+        assert (box / "cancelled").read_text() in ("before", "xxxxx")
+        # No temporary file stays.
+        names = ["bad", "bytes", "cancelled", "dir", "empty", "link", "old", "pipe", "plain"]
+        assert sorted(path.name for path in box.iterdir()) == names
+
+    out = run(
+        tmp_path,
+        "print(await io.write_text('plain', 'olá\\n'))\nprint(await io.read_text('plain'))\n"
+        "print(await io.read_text('empty'))\nprint(await io.read_text('bad'))\nprint(await io.read_text('none'))\n"
+        "print(await io.write_text(atomic=true, text='new', path='link'))\n"
+        "let data = io.encode_utf8('aé')\nlet writing = spawn(io.write_bytes('bytes', data, atomic=true))\n"
+        "data.append(byte(1))\nprint(await writing)\n"
+        "for name in ['dir', 'pipe', '', 'none/x']:\n    print(await io.write_text(name, 'x', atomic=true))\n"
+        "for number in 0..20:\n    cancel(spawn(io.write_text('cancelled', 'xxxxx', atomic=true)))\n"
+        "let _ = io.write_text('never', 'x', atomic=true)",
+        setup=setup,
+        check=check,
+    )
+
+    def refused(reason: str, message: str) -> str:
+        return f"Err(IoError {{ reason: {reason}, message: {message} }})\n"
+
+    assert out == (
+        "Ok(None)\nOk(olá\n)\nOk()\n"
+        + refused("InvalidData", "read_text 'bad': not valid UTF-8 at byte 3")
+        + refused("NotFound", "read_text 'none': No such file or directory")
+        + "Ok(None)\nOk(None)\n"
+        + refused("IsDirectory", "write_text 'dir': Is a directory")
+        + refused("InvalidArgument", "write_text 'pipe': Invalid argument")
+        + refused("InvalidArgument", "write_text '': Invalid argument")
+        + refused("NotFound", "write_text 'none/x': No such file or directory")
+    )
 
 
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root ignores permissions")
@@ -130,7 +182,7 @@ def test_a_refused_file(tmp_path: Path) -> None:
         setup=setup,
         check=lambda box: [None for text in [(box / "file").read_text()] if text != "kept"] and pytest.fail("changed"),
     )
-    assert [line.split(":")[0] for line in out.splitlines()] == ["permission_denied"] * 2
+    assert [line.split(":")[0] for line in out.splitlines()] == ["PermissionDenied"] * 2
 
 
 def test_a_write_keeps_the_data_it_started_with(tmp_path: Path) -> None:
@@ -140,8 +192,8 @@ def test_a_write_keeps_the_data_it_started_with(tmp_path: Path) -> None:
 
     run(
         tmp_path,
-        "let data = [byte(1)]\nlet cold = io.write_file('later', data)\n"
-        "let started = spawn(io.write_file('spawned', data))\ndata.append(byte(2))\ntry await started\n"
+        "let data = [byte(1)]\nlet cold = io.write_bytes('later', data)\n"
+        "let started = spawn(io.write_bytes('spawned', data))\ndata.append(byte(2))\ntry await started\n"
         "let second = spawn(cold)\ndata.clear()\ntry await second",
         check=check,
     )
@@ -155,10 +207,10 @@ def test_many_files_at_once(tmp_path: Path) -> None:
     out = run(
         tmp_path,
         "let tasks: list[Task[Result[list[byte], IoError]]] = []\n"
-        "for number in 0..60:\n    let task = io.read_file(`file{number}`)\n    spawn(task)\n    tasks.append(task)\n"
+        "for number in 0..60:\n    let task = io.read_bytes(`file{number}`)\n    spawn(task)\n    tasks.append(task)\n"
         "let total = 0\nfor task in tasks:\n    total += int32(len(try await task))\nprint(total)\n"
         # Two tasks wait for one result.
-        "let shared = io.read_file('file9')\nprint(int32(len(try await shared)) + int32(len(try await shared)))",
+        "let shared = io.read_bytes('file9')\nprint(int32(len(try await shared)) + int32(len(try await shared)))",
         setup=setup,
     )
     assert out == f"{sum(range(60))}\n18\n"
@@ -171,10 +223,10 @@ def test_cancelled_and_dropped_transfers(tmp_path: Path) -> None:
 
     out = run(
         tmp_path,
-        "let large = spawn(io.read_file('large'))\ntry await io.sleep(1)\ncancel(large)\n"
-        "let _ = io.write_file('never', [byte(1)])\n"
+        "let large = spawn(io.read_bytes('large'))\ntry await io.sleep(1)\ncancel(large)\n"
+        "let _ = io.write_bytes('never', [byte(1)])\n"
         "let small = io.encode_utf8('text')\nlet tasks: list[Task[Result[None, IoError]]] = []\n"
-        "for number in 0..20:\n    let task = io.write_file(`file{number}`, small)\n    spawn(task)\n"
+        "for number in 0..20:\n    let task = io.write_bytes(`file{number}`, small)\n    spawn(task)\n"
         "    tasks.append(task)\nfor task in tasks:\n    cancel(task)\nprint('done')",
         setup=setup,
         check=lambda box: None if not (box / "never").exists() else pytest.fail("a cold task ran"),
@@ -208,9 +260,9 @@ def test_a_path_that_changes_kind_never_blocks(tmp_path: Path) -> None:
     try:
         out = run(
             tmp_path,
-            "let odd = 0\nfor number in 0..2000:\n    match await io.read_file('path'):\n"
+            "let odd = 0\nfor number in 0..2000:\n    match await io.read_bytes('path'):\n"
             "        Ok(data) => odd += int32(len(data)) == 4 ? 0 : 1\n"
-            "        Err(error) => odd += error.code == 'invalid_argument' ? 0 : 1\n        _ => None\nprint(odd)",
+            "        Err(error) => odd += error.reason == io.IoReason.InvalidArgument ? 0 : 1\n        _ => None\nprint(odd)",
             setup=setup,
             check=check,
         )
@@ -228,7 +280,10 @@ def test_a_file_larger_than_memory_is_an_error(tmp_path: Path) -> None:
     with (tmp_path / "huge").open("wb") as file:
         file.truncate(1 << 43)  # sparse
     result = subprocess.run([str(binary)], cwd=tmp_path, capture_output=True, text=True, timeout=30)
-    assert (result.returncode, result.stdout) == (0, "io_failure: read_file 'huge': Cannot allocate memory\nafter\n")
+    assert (result.returncode, result.stdout) == (
+        0,
+        "Other { errno: 12 }: read_bytes 'huge': Cannot allocate memory\nafter\n",
+    )
 
 
 def test_a_lease_is_waited_for(tmp_path: Path) -> None:

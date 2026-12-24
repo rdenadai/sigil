@@ -161,3 +161,74 @@ fn main() -> None:
 """,
         "[1, 1] 1\n[a1, a1] a1\nb1\n2 c1\nd1\ne1\nf1\n",
     )
+
+
+def test_a_new_result_gives_a_type_parameter_its_payload(tmp_path: Path) -> None:
+    source = """effect Step:
+    fn next() -> None:
+        ...
+fn first[T, X](r: Result[T, X], other: T) -> T:
+    return match r:
+        Ok(v) => v
+        Err(_) => other
+fn swap[T, X](other: T, r: Result[T, X]) -> T:
+    return first(r, other)
+fn keep[T, X](r: Result[T, X], e: X) -> Result[T, X]:
+    return r
+fn failed[T](r: Result[string, T], other: T) -> T:
+    return match r:
+        Ok(_) => other
+        Err(e) => e
+fn both[T](r: Result[T, string], other: T) -> T:
+    return first(r, other)
+fn many[T](rs: list[Result[T, string]], other: T) -> int64:
+    return len(rs)
+class Box[T]:
+    pub r: Result[T, string]
+    fn new(self, r: Result[T, string]) -> None:
+        self.r = r
+record Held[T]:
+    r: Result[T, string]
+fn asked(s: string) -> list[string] & {Step}:
+    let r = both(Ok([s]), ['b'])
+    perform Step.next()
+    return both(keep(Ok([s]), 'e'), r)
+fn wide() -> Result[list[int64], string]:
+    return keep(Ok([1]), 'e')
+fn main() -> None:
+    print(both(Ok(1), 2))
+    print(both(Ok([1]), [2]))
+    print(both(Ok([]), [2]))
+    print(both(Err('x'), [2]))
+    print(both(other=2, r=Ok(1)))
+    print(first[list[int32], string](Ok([1]), [2]))
+    print(keep(Ok((1, 'a')), 'e'))
+    print(failed(Err([1]), [2]))
+    print(many([Ok([1]), Err('a')], [3]))
+    let s = 'q'
+    print(keep(s == 'q' ? Ok([1]) : Err('k'), 'e'))
+    print(wide())
+    print(Box(Ok([1])).r)
+    print(Held { r: Ok([1]) }.r)
+    print(handle asked('q'):
+        effect Step.next():
+            let once = resume None
+            return resume None
+    )
+"""
+    expected = """1
+[1]
+[]
+[2]
+1
+[1]
+Ok((1, a))
+[1]
+2
+Ok([1])
+Ok([1])
+Ok([1])
+Ok([1])
+[q]
+"""
+    run_with_asan(tmp_path, source, expected)

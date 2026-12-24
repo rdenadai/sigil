@@ -14,16 +14,27 @@ static void sigil_set_drop(const sigil_set *set) {
     sigil_set_release((sigil_set *)set);
 }
 
+void sigil_set_close(const sigil_set *source) {
+    sigil_set *set = (sigil_set *)source;
+    sigil_list *list = set->list;
+    list->length = sigil_holes_close(&set->holes, list->length, set->index, set->index_capacity, list->data,
+                                     list->ops.size, NULL, 0);
+}
+
 static uint64_t sigil_set_slot(const sigil_set *set, uint64_t hash, const void *value, uint8_t *found) {
     *found = 0;
     if (set->index_capacity == 0) return 0;
     uint64_t slot = sigil_hash_slot(hash, set->index_capacity);
+    const sigil_type_ops *ops = &set->list->ops;
+    sigil_entry_copy copy = {.large = NULL};
     for (uint64_t entry; (entry = set->index[slot]) != 0; slot = (slot + 1) & (set->index_capacity - 1)) {
-        if (sigil_value_equals(&set->list->ops, sigil_list_at(set->list, entry - 1), value)) {
+        const void *stored = sigil_entry_keep(&copy, &set->holes, ops, sigil_list_at(set->list, entry - 1));
+        if (sigil_value_equals(ops, stored, value)) {
             *found = 1;
             break;
         }
     }
+    free(copy.large);
     return slot;
 }
 
@@ -39,7 +50,9 @@ static uint8_t sigil_set_put(sigil_set *set, const void *value) {
     uint64_t hash = list->ops.hash(value);
     uint64_t slot = sigil_set_slot(set, hash, value, &found);
     if (!found) {
-        uint64_t capacity = sigil_hash_index_capacity(set->index_capacity, list->length);
+        uint64_t capacity = sigil_hash_index_capacity(set->index_capacity, sigil_set_len(set));
+        uint8_t full = list->length == list->capacity && set->holes.count > list->length / 4;
+        if (full || capacity != set->index_capacity) sigil_set_close(set);
         uint64_t *index = set->index;
         if (capacity != set->index_capacity) {
             index = sigil_hash_index_new(capacity, list->data, list->length, &list->ops);
@@ -71,11 +84,13 @@ static uint8_t sigil_set_take(sigil_set *set, const void *value, void *destinati
     sigil_set_hold(set);
     uint64_t slot = sigil_set_slot(set, list->ops.hash(value), value, &found);
     if (found) {
-        uint64_t index = set->index[slot] - 1;
-        sigil_hash_index_remove(set->index, set->index_capacity, slot, list->data, list->length, &list->ops);
-        --list->held;
-        done = sigil_list_pop(list, index, destination) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
-        ++list->held;
+        uint64_t index = sigil_hash_index_remove(set->index, set->index_capacity, slot, list->data, &set->holes,
+                                                 &list->ops);
+        memcpy(destination, sigil_list_at(list, index), (size_t)list->ops.size);
+        list->length = sigil_holes_add(&set->holes, index, list->length, list->capacity);
+        ++list->mutation_version;
+        if (sigil_holes_many(&set->holes, list->length, set->index_capacity)) sigil_set_close(set);
+        done = SIGIL_MEMBER_CHANGED;
     }
     sigil_set_drop(set);
     return done;
@@ -109,6 +124,7 @@ sigil_set *sigil_set_copy_frozen(const sigil_set *source) {
     sigil_type_ops ops = source->list->ops;
     ops.shared = 0;
     uint8_t shared = source->list->ops.shared;
+    sigil_set_close(source);
     sigil_set_hold(source);
     sigil_set *copy = sigil_set_new(&ops, source->list->data, source->list->length);
     sigil_set_drop(source);
@@ -129,6 +145,7 @@ static sigil_set *sigil_set_retype_impl(const sigil_set *source, const sigil_typ
         sigil_set_release(result);
         sigil_abort_oom();
     }
+    sigil_set_close(source);
     sigil_set_hold(source);
     for (uint64_t index = 0; index < source->list->length; ++index) {
         convert(sigil_list_at(source->list, index), value);
@@ -166,6 +183,7 @@ sigil_set *sigil_set_clone(const sigil_set *source, void (*clone)(void *target, 
     sigil_set *copy = sigil_set_new(ops, NULL, 0);
     void *value = clone == NULL ? NULL : sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
     if (copy == NULL || (clone != NULL && value == NULL)) sigil_abort_oom();
+    sigil_set_close(source);
     sigil_set_hold(source);
     for (uint64_t index = 0; index < source->list->length; ++index) {
         const void *element = sigil_list_at(source->list, index);
@@ -184,16 +202,24 @@ sigil_set *sigil_set_clone(const sigil_set *source, void (*clone)(void *target, 
 void sigil_set_retain(sigil_set *set) { if (set != NULL) ++set->refcount; }
 void sigil_set_release(sigil_set *set) {
     if (set != NULL && --set->refcount == 0) {
+        sigil_set_close(set);
         sigil_list_release(set->list);
         free(set->index);
+        free(set->holes.marks);
         free(set);
     }
 }
-uint64_t sigil_set_len(const sigil_set *set) { return set == NULL ? 0 : sigil_list_len(set->list); }
+uint64_t sigil_set_len(const sigil_set *set) { return set == NULL ? 0 : sigil_list_len(set->list) - set->holes.count; }
 uint64_t sigil_set_version(const sigil_set *set) { return set == NULL ? 0 : sigil_list_version(set->list); }
 
 uint8_t sigil_set_get(const sigil_set *set, uint64_t index, void *destination) {
-    return set == NULL ? 0 : sigil_list_get(set->list, index, destination);
+    if (set == NULL) return 0;
+    if (set->holes.count != 0) {
+        if (index >= sigil_set_len(set)) return 0;
+        if (sigil_holes_slow(&set->holes, set->list->length, set->index_capacity)) sigil_set_close(set);
+        index = sigil_holes_find(&((sigil_set *)set)->holes, index);
+    }
+    return sigil_list_get(set->list, index, destination);
 }
 
 uint8_t sigil_set_contains(const sigil_set *set, const void *value) {
@@ -213,11 +239,16 @@ uint8_t sigil_set_insert(sigil_set *set, const void *value) {
     return sigil_set_put(set, value) == SIGIL_MEMBER_CHANGED;
 }
 
-uint8_t sigil_set_freeze(sigil_set *set) { return set != NULL && sigil_list_freeze(set->list); }
+uint8_t sigil_set_freeze(sigil_set *set) {
+    if (set == NULL) return 0;
+    sigil_set_close(set);
+    return sigil_list_freeze(set->list);
+}
 
 uint8_t sigil_set_equals(const sigil_set *left, const sigil_set *right) {
     if (left == NULL || right == NULL) return left == right;
     if (sigil_set_len(left) != sigil_set_len(right)) return 0;
+    sigil_set_close(left);
     uint8_t same = 1;
     sigil_set_hold(left);
     for (uint64_t i = 0; same && i < left->list->length; ++i) {
@@ -230,6 +261,8 @@ uint8_t sigil_set_equals(const sigil_set *left, const sigil_set *right) {
 uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right) {
     if (left == NULL || right == NULL) return left == right;
     if (sigil_set_len(left) != sigil_set_len(right)) return 0;
+    sigil_set_close(left);
+    sigil_set_close(right);
     for (uint64_t i = 0; i < left->list->length; ++i) {
         const void *value = sigil_list_at(left->list, i);
         uint8_t found;
@@ -247,6 +280,7 @@ uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right) 
 
 uint64_t sigil_set_hash(const sigil_set *set) {
     if (set == NULL || set->list == NULL) return 0;
+    sigil_set_close(set);
     uint64_t hash = 0;
     sigil_set_hold(set);
     for (uint64_t i = 0; i < set->list->length; ++i) {
@@ -263,6 +297,7 @@ void sigil_print_set(const sigil_set *set, sigil_value_printer print) {
         sigil_put("{}");
         return;
     }
+    sigil_set_close(set);
     sigil_set_hold(set);
     sigil_print_items('{', '}', set->list->data, set->list->length, set->list->ops.size, print);
     sigil_set_drop(set);
@@ -285,7 +320,10 @@ uint8_t sigil_set_discard(sigil_set *set, const void *value) {
 }
 
 uint8_t sigil_set_clear(sigil_set *set) {
-    if (set == NULL || sigil_refuse_change(set->list->frozen, set->list->held, "set") || !sigil_list_clear(set->list)) return 0;
+    if (set == NULL || sigil_refuse_change(set->list->frozen, set->list->held, "set")) return 0;
+    sigil_set_close(set);
+    if (!sigil_list_clear(set->list)) return 0;
+    set->holes.position = set->holes.rank = 0;
     if (set->index_capacity != 0) memset(set->index, 0, (size_t)set->index_capacity * sizeof(*set->index));
     return 1;
 }

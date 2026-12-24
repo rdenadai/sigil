@@ -7,6 +7,9 @@ fn main() -> None:
     names.set(0, 'Bruna')
     print(names.contains('Caio'))
 
+    let places = [(1, 'Ana'), (2, 'Bia')]
+    print(places.contains((2, 'Bia')))
+
     names.sort()
     print(names)
     names.reverse()

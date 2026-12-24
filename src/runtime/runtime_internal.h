@@ -174,6 +174,12 @@ typedef struct {
     uint8_t shared;
 } sigil_type_ops;
 
+/* The enum values that the runtime makes itself (enums.c): a variant without fields, which is a constant and needs no
+ * release, and one whose only field is an int32. The tag is the place of the variant in its enum. */
+void *sigil_enum_unit(uint64_t tag);
+void *sigil_enum_with_number(uint64_t tag, int32_t number);
+void sigil_enum_release(void *object);
+
 /* Put a value into or take it out of a container slot; the destination owns its reference or copy. */
 static inline void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
     if (ops->copy != NULL && !ops->shared) {
@@ -265,6 +271,7 @@ typedef struct sigil_junction_retype_case {
 } sigil_junction_retype_case;
 
 sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *items, uint64_t length);
+sigil_junction *sigil_junction_share(uint8_t mode, const sigil_junction_input *items, uint64_t length);
 sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_junction_retype_case *cases,
                                      uint64_t case_count);
 uint8_t sigil_junction_collapse_bool(const sigil_junction *junction);

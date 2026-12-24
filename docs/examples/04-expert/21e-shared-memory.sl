@@ -53,6 +53,6 @@ async fn main() -> Result[None, SharedError]:
     print(shared.atomic_load_i64(buffer, TOTAL))
 
     match shared.open(name):
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
         _ => print('still there')
     return Ok(None)

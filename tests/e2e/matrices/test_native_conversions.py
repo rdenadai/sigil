@@ -76,10 +76,10 @@ let singles: list[float32] = [0.5]
 print(try matrix.from_list(singles))
 """,
         "[0, 255]\n[9007199254740992, -9007199254740994]\n"
-        "Err(MatrixError { code: conversion, message: matrix.from_list: the value 9007199254740993 at [2] has no exact float64 })\n"
-        "Err(MatrixError { code: conversion, message: matrix.from_list: the value 16777217 at [1] has no exact float32 })\n"
-        "Err(MatrixError { code: conversion, message: matrix.from_list: the value 128 at [1] has no exact int8 })\n"
-        "Err(MatrixError { code: conversion, message: matrix.from_list: the value 2147483648 at [0] has no exact int32 })\n"
+        "Err(MatrixError { reason: Conversion, message: matrix.from_list: the value 9007199254740993 at [2] has no exact float64 })\n"
+        "Err(MatrixError { reason: Conversion, message: matrix.from_list: the value 16777217 at [1] has no exact float32 })\n"
+        "Err(MatrixError { reason: Conversion, message: matrix.from_list: the value 128 at [1] has no exact int8 })\n"
+        "Err(MatrixError { reason: Conversion, message: matrix.from_list: the value 2147483648 at [0] has no exact int32 })\n"
         "[1, 2]\n[0.5]\n",
     )
 
@@ -109,7 +109,7 @@ let flags: Matrix[bool] = m![[true]]
 print(try as_list(flags))
 """,
         "2\n[[[1, 2], [3, 4]], [[5, 6], [7, 8]]]\ntrue\n1\n"
-        "Err(MatrixError { code: ragged, message: matrix.from_nested: the row at [1] has length 3, but the first row"
+        "Err(MatrixError { reason: Ragged, message: matrix.from_nested: the row at [1] has length 3, but the first row"
         " has length 2 })\n[[1, 2],\n [3, 4]]\n[[1, 2], [3, 4]]\n[[true]]\n",
         "fn depth(values: list[list[list[int32]]]) -> int64:\n    return values.len()\n\n"
         "fn as_list[T](m: Matrix[T]) -> Result[list[list[T]], MatrixError]:\n"
@@ -132,13 +132,13 @@ print(deep)
 let wide: Result[array[array[float64, 3], 2], MatrixError] = table.to_array()
 print(wide)
 """,
-        "Err(MatrixError { code: rank, message: matrix.to_list: needs 1 dimension, but the shape is [2, 2] })\n"
-        "Err(MatrixError { code: rank, message: matrix.to_rows: needs 2 dimensions, but the shape is [1] })\n"
-        "Err(MatrixError { code: rank, message: matrix.to_list: needs 1 dimension, but the shape is [] })\n"
-        "Err(MatrixError { code: length, message: matrix.to_array: the array of dimension 0 has length 2, but the"
+        "Err(MatrixError { reason: Rank, message: matrix.to_list: needs 1 dimension, but the shape is [2, 2] })\n"
+        "Err(MatrixError { reason: Rank, message: matrix.to_rows: needs 2 dimensions, but the shape is [1] })\n"
+        "Err(MatrixError { reason: Rank, message: matrix.to_list: needs 1 dimension, but the shape is [] })\n"
+        "Err(MatrixError { reason: Length, message: matrix.to_array: the array of dimension 0 has length 2, but the"
         " shape is [3] })\n"
-        "Err(MatrixError { code: rank, message: matrix.to_nested: needs 2 dimensions, but the shape is [1] })\n"
-        "Err(MatrixError { code: length, message: matrix.to_array: the array of dimension 1 has length 3, but the"
+        "Err(MatrixError { reason: Rank, message: matrix.to_nested: needs 2 dimensions, but the shape is [1] })\n"
+        "Err(MatrixError { reason: Length, message: matrix.to_array: the array of dimension 1 has length 3, but the"
         " shape is [2, 2] })\n",
     )
 
@@ -164,14 +164,14 @@ print(matrix.from_flat([1], [4294967296, 4294967296]))
 print(matrix.from_flat[int8]([1, 300], [2]))
 """,
         "[0, 3] true\n[2, 0, 4] true\n[] true\n[2, 1, 3] true\n[6] true\n[0] true\n"
-        "Err(MatrixError { code: length, message: matrix.from_flat: the length is 1, but the shape [2] holds 2"
+        "Err(MatrixError { reason: Length, message: matrix.from_flat: the length is 1, but the shape [2] holds 2"
         " elements })\n"
-        "Err(MatrixError { code: length, message: matrix.from_flat: the length is 0, but the shape [] holds 1"
+        "Err(MatrixError { reason: Length, message: matrix.from_flat: the length is 0, but the shape [] holds 1"
         " element })\n"
-        "Err(MatrixError { code: shape, message: matrix.from_flat: dimension 0 is negative in the shape [-1, 2] })\n"
-        "Err(MatrixError { code: size, message: matrix.from_flat: too many elements for the shape [4294967296,"
+        "Err(MatrixError { reason: Shape, message: matrix.from_flat: dimension 0 is negative in the shape [-1, 2] })\n"
+        "Err(MatrixError { reason: Size, message: matrix.from_flat: too many elements for the shape [4294967296,"
         " 4294967296] })\n"
-        "Err(MatrixError { code: conversion, message: matrix.from_flat: the value 300 at [1] has no exact int8 })\n",
+        "Err(MatrixError { reason: Conversion, message: matrix.from_flat: the value 300 at [1] has no exact int8 })\n",
     )
 
 
@@ -219,7 +219,7 @@ print(ok)
 def test_conversions_without_an_import(tmp_path: Path) -> None:
     source = (
         "fn show(m: Matrix[bool]) -> None:\n    match m.to_list():\n        Ok(values) => print(values)\n"
-        "        Err(error) => print(`{error.code}: {error.message}`)\n\n"
+        "        Err(error) => print(`{error.reason}: {error.message}`)\n\n"
         "fn main() -> None:\n    show(m![true, false])\n    show(m![[true]])\n"
     )
-    run_with_asan(tmp_path, source, "[true, false]\nrank: matrix.to_list: needs 1 dimension, but the shape is [1, 1]\n")
+    run_with_asan(tmp_path, source, "[true, false]\nRank: matrix.to_list: needs 1 dimension, but the shape is [1, 1]\n")

@@ -290,10 +290,10 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
         left_owned = True
         right_owned = not self._junction_expression_is_borrowed(right_node)
         if not left_is_junction:
-            left_value = self._emit_junction_values(mode, [(left_value, left_type, left_owned)])
+            left_value = self._emit_junction_values(mode, [(left_value, left_type, left_owned)], share=True)
             left_owned = True
         if not right_is_junction:
-            right_value = self._emit_junction_values(mode, [(right_value, right_type, right_owned)])
+            right_value = self._emit_junction_values(mode, [(right_value, right_type, right_owned)], share=True)
             right_owned = True
 
         left_members = left_type.members if left_is_junction else (left_type,)

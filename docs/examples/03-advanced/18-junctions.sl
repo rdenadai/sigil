@@ -56,6 +56,8 @@ fn main() -> None:
     print(values)  # any(1, 2)
     let maybe: Option[any[int32]] = counters.current()
     print(maybe ?? any(0))  # any(1, 2)
+    let total: int64 = 200
+    print(total == any(100, 200))  # any(false, true): the literals are int64 here
     counters.value += 1
     print(counters.current())  # any(2, 3)
     counters.value **= 2

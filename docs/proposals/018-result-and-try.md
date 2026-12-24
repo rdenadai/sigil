@@ -82,15 +82,19 @@ nonzero status is an implementation detail; the error code and message are
 the stable observable data. This boundary lets native tests observe errors
 without requiring `match`.
 
+A `match` on a `Result` may leave out the final `_` when its arms cover every `Ok` and
+every `Err`, and may also keep it: see
+[SEP-043](043-union-type-patterns.md#coverage-of-parts).
+
 **Standard error records (SEP-040, SEP-044, SEP-045, SEP-056, SEP-059, SEP-060):** `main` may return
 `Result[None, IoError]`, `Result[None, SharedError]`, `Result[None, WorkerError]`,
 `Result[None, MatrixError]`, or `Result[None, RandomError]`, and `async fn main`
 also `Result[None, NetError]` or `Result[None, ProcessError]`, after explicitly
 importing the error type from its `std` module.
-`Ok(None)` exits successfully; `Err` prints that record's stable `code` and `message` and exits nonzero. An async main using
+`Ok(None)` exits successfully; `Err` prints the name of its `reason` and the `message`, and exits nonzero. An async main using
 both error domains must handle or translate one before using `try` to
 propagate the other; no implicit conversion or record Union is promised.
-SEP-040 owns the new error records and codes. This addition does not change
+[SEP-061](061-errors-of-the-standard-library.md) owns these records and their reasons. This addition does not change
 the currently implemented `PipelineError` boundary or `Result` layout.
 
 The expression form is `try expression`:

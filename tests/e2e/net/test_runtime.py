@@ -17,6 +17,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 SCENARIOS = r"""
 #undef _DEFAULT_SOURCE
+#include "containers_internal.h"
 #include "std/streams.c"
 #include "std/net.c"
 #include <sys/socket.h>
@@ -110,9 +111,13 @@ static void note_error(const std_error *error) {
     char copy[160] = {0};
     memcpy(copy, sigil_string_bytes(error->message), (size_t)sigil_string_byte_length(error->message));
     note(copy);
-    memset(copy, 0, sizeof(copy));
-    memcpy(copy, sigil_string_bytes(error->code), (size_t)sigil_string_byte_length(error->code));
-    note(copy);
+    static const char *const reasons[] = {
+        [NET_INVALID_ARGUMENT] = "InvalidArgument", [NET_DNS_FAILED] = "DnsFailed",
+        [NET_CONNECTION_REFUSED] = "ConnectionRefused", [NET_CONNECTION_RESET] = "ConnectionReset",
+        [NET_NETWORK_UNREACHABLE] = "NetworkUnreachable", [NET_TIMED_OUT] = "TimedOut",
+        [NET_CLOSED] = "Closed", [NET_BACKPRESSURE] = "Backpressure", [NET_OTHER] = "Other",
+    };
+    note(reasons[((const sigil_enum *)error->reason)->tag]);
 }
 
 static void *connect_main(void *env) {
@@ -260,14 +265,14 @@ def binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFact
     [
         ("connect", ["127.0.0.1"], "connected"),
         ("connect", ["127.0.0.2", "-", "127.0.0.9", "127.0.0.1"], "connected"),
-        ("connect", ["127.0.0.9", "127.0.0.2"], "connection refused connection_refused"),
-        ("connect", ["127.0.0.2", "127.0.0.9"], "connection refused connection_refused"),
-        ("connect", ["127.0.0.9", "127.0.0.9"], "network is unreachable network_unreachable"),
-        ("connect", ["-"], "no usable address dns_failed"),
-        ("connect", [], "no usable address dns_failed"),
-        ("connect", ["!"], "unknown node or service dns_failed"),
-        ("resolve", ["-"], "no usable address dns_failed"),
-        ("resolve", ["!"], "unknown node or service dns_failed"),
+        ("connect", ["127.0.0.9", "127.0.0.2"], "connection refused ConnectionRefused"),
+        ("connect", ["127.0.0.2", "127.0.0.9"], "connection refused ConnectionRefused"),
+        ("connect", ["127.0.0.9", "127.0.0.9"], "network is unreachable NetworkUnreachable"),
+        ("connect", ["-"], "no usable address DnsFailed"),
+        ("connect", [], "no usable address DnsFailed"),
+        ("connect", ["!"], "unknown node or service DnsFailed"),
+        ("resolve", ["-"], "no usable address DnsFailed"),
+        ("resolve", ["!"], "unknown node or service DnsFailed"),
     ],
 )
 def test_connect_tries_each_address_and_reports_the_best_refusal(

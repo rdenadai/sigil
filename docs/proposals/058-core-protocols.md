@@ -254,7 +254,7 @@ because an `Error` can hold any type:
 ```sigil
 fn describe(error: Error) -> string:
     if error is IoError:
-        return `io: {error.code}`
+        return `io: {error.reason}`
     return match error:
         LoadError { reason: Reason.Denied { user } } => `{user} may not`
         found: LoadError => found.message
@@ -275,7 +275,7 @@ rest is decided here for each exported type:
 
 | Type | Stringable | Equatable | Hashable | Comparable | Cloneable | Default | Other |
 |---|---|---|---|---|---|---|---|
-| `IoError`, `NetError`, `ProcessError`, `SharedError`, `WorkerError`, `MatrixError`, `RefinementError` | fields | fields | fields | no: errors have no order | yes | no: no error is the natural one | `Error` |
+| `IoError`, `NetError`, `ProcessError`, `SharedError`, `WorkerError`, `MatrixError`, `RandomError`, `RefinementError` | fields | fields | fields | no: errors have no order | yes | no: no error is the natural one | `Error` |
 | `fs.FileInfo` | fields | fields | fields | no: by name, size, or time? | yes | no: it describes a file that exists | |
 | `process.ExitStatus` | fields | fields | fields | no: a code and a signal have no common order | yes | no: one of its fields is always set | |
 | `process.ProcessResult` | fields | fields | no: it holds lists | no | yes | no: it describes a process that ended | |
@@ -544,6 +544,8 @@ has its own fields in them. `equals`, `hash`, and `compare` cannot: one class de
 for all the objects that compare with each other, so a subclass that inherits one of
 them gets an error for deriving it. A derived `equals` of a base class compares the
 fields of the base class only.
+
+**Names.** One `@derive` names every protocol of a type, each of them one time (E0410).
 
 **Generic classes.** A derived method exists for the type arguments whose fields have
 the protocol. `Box[int32]` can be ordered and `Box[list[int32]]` cannot; the error is

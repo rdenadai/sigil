@@ -36,7 +36,7 @@ fn load(n: int32) -> Result[int32, Error]:
     return Ok(try parse_size(n == 5 ? 'x' : 'y'))
 fn describe(error: Error) -> string:
     if error is IoError:
-        return `io: {error.code}`
+        return `io: {error.reason}`
     return match error:
         LoadError { reason: Reason.Denied { user } } => `{user} may not`
         found: LoadError => `load {found.message}`
@@ -73,7 +73,7 @@ fn main() -> None:
         s.add(k)
     print(s.len())
 """
-MIXED_OUTPUT = """io: not_found
+MIXED_OUTPUT = """io: NotFound
 other
 load empty
 nested empty
@@ -413,7 +413,7 @@ async fn run(x: int32) -> Result[int32, Error]:
 async fn main() -> None:
     match await run(0):
         Err(b: Bad) => print(b.n)
-        Err(w: WorkerError) => print(w.code)
+        Err(w: WorkerError) => print(w.reason)
         _ => print('no')
     print(await run(4))
 """
@@ -423,7 +423,7 @@ Ok(4)
 
 # The types of std.
 STD = """import std.fs as fs
-from std.io import buffer, IoError, Buffer
+from std.io import buffer, IoError, IoReason, Buffer
 from std.matrix import MatrixError
 import std.matrix as matrix
 from std.collections import PersistentVector, PersistentMap, PersistentSet
@@ -449,8 +449,8 @@ fn main() -> Result[None, Error]:
     print(shut[IoError, fs.File](f))
     let g = try fs.temp_file()
     print(dyn(g))
-    print(msg(IoError { code: 'c', message: 'hey' }))
-    let e: Error = IoError { code: 'c', message: 'hey' }
+    print(msg(IoError { reason: IoReason.Closed, message: 'hey' }))
+    let e: Error = IoError { reason: IoReason.Closed, message: 'hey' }
     print(e is IoError)
     print(e is MatrixError)
     let m = try matrix.from_nested([[1, 2], [3]])
@@ -476,18 +476,18 @@ record A:
 async fn f(x: int32) -> Result[int32, Error]:
     if x == 1:
         return Err(A { message: 'a1' })
-    let d = try await io.read_file('/nope/y')
+    let d = try await io.read_bytes('/nope/y')
     return Ok(1)
 async fn main() -> Result[None, Error]:
     print(await f(1))
     match await f(2):
-        Err(i: IoError) => print(i.code)
+        Err(i: IoError) => print(i.reason)
         _ => print('no')
     let v = try await f(1)
     return Ok(None)
 """
 ASYNC_OUTPUT = """Err(A { message: a1 })
-not_found
+NotFound
 """
 
 # Types of another module.
@@ -509,7 +509,7 @@ fn main() -> None:
         Err(e: errs.Low) => print(e.message)
         _ => print('no')
     match errs.read():
-        Err(e: IoError) => print(e.code)
+        Err(e: IoError) => print(e.reason)
         _ => print('no')
     print(errs.is_low(Mine { message: 'm' }))
     print(errs.is_low(Small { message: 'm', level: 1 }))
@@ -523,7 +523,7 @@ fn main() -> None:
 """
 MODULE_USER_OUTPUT = """2
 low
-not_found
+NotFound
 false
 true
 true
@@ -556,7 +556,7 @@ fn main() -> None:
     print(mm.box(C('c')) is C)
 """
 GENERIC_MODULE_USER_OUTPUT = """Err(Mine { message: m })
-Err(IoError { code: not_found, message: read_text '/nope': No such file or directory })
+Err(IoError { reason: NotFound, message: read_text '/nope': No such file or directory })
 k
 true
 true
