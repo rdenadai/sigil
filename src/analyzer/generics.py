@@ -33,6 +33,7 @@ from src.analyzer.types import (
     SenderType,
     TupleType,
     TypeParameterType,
+    UnionType,
     UnknownType,
     WorkerType,
     substitute_type,
@@ -321,13 +322,10 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
             else {}
         )
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
-        expected = self._expected_expression_type
-        while isinstance(expected, OptionType):
-            expected = expected.inner
         selected: dict[str, SemanticType] = dict(bindings)
-        if not explicit_nodes and isinstance(expected, GenericType) and isinstance(expected.base, ClassType):
+        if not explicit_nodes:
             # A generic call still open around this one, as in `show(Box(1))`, does not decide anything.
-            chosen = self._selected_class_arguments(symbol, expected)
+            chosen = self._expected_class_arguments(symbol, self._expected_expression_type)
             selected = {name: kind for name, kind in chosen.items() if not self._is_open(kind)}
         # In its own body, the class may keep its type parameters.
         own_body = bool(self._class_stack) and symbol is self._class_stack[-1]  # type: ignore[attr-defined]
@@ -357,7 +355,8 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
             if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children)
         ]
         for parameter, kind in values:
-            self._infer_type_arguments(parameter, kind, inferred, node)
+            # What the declared type selects needs no argument, and `1` may still become an `int64`.
+            self._infer_type_arguments(self._substitute_type(parameter, selected), kind, inferred, node)
         if not explicit_nodes:
             inferred.update(selected)
             self._infer_from_present_values(values, type_parameters, inferred, node)  # type: ignore[attr-defined]
@@ -416,6 +415,15 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
         self._validate_type_parameter_bounds(symbol, bindings, node)
         self._deferred_generic_class_checks.append((symbol, bindings, node))
         return GenericType(symbol.type, resolved)
+
+    def _expected_class_arguments(self, symbol: ClassSymbol, expected: SemanticType | None) -> dict[str, SemanticType]:
+        """Return the type arguments that the place of a new object gives to its class, if only one member of it does."""
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        members = expected.members if isinstance(expected, UnionType) else (expected,)
+        places = [kind for kind in members if isinstance(kind, GenericType) and isinstance(kind.base, ClassType)]
+        chosen = [found for place in places if (found := self._selected_class_arguments(symbol, place))]
+        return chosen[0] if len(chosen) == 1 else {}
 
     def _selected_class_arguments(self, symbol: ClassSymbol, expected: GenericType) -> dict[str, SemanticType]:
         """Return the type arguments a class needs to build the expected class or one of its subclasses."""

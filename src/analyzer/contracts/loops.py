@@ -28,8 +28,8 @@ CHECKS = "loop_checks"
 # These checks, while the analysis of a loop keeps them apart from its body.
 EARLY_CHECKS = "early_checks"
 # What leaves the expression, or waits in it.
-_LEAVES: dict[Any, str] = {
-    ASTType.TRY_EXPRESSION: "`?`",
+LEAVES: dict[Any, str] = {
+    ASTType.TRY_EXPRESSION: "`try`",
     ASTType.AWAIT_EXPRESSION: "`await`",
     ASTType.RESUME_EXPRESSION: "`resume`",
     ASTType.ABORT_EXPRESSION: "`abort`",
@@ -57,7 +57,7 @@ def body_of(loop: ASTNode) -> list[ASTNode]:
     return loop.children[body_start(loop) + loop.metadata.get(CHECKS, 0) :]
 
 
-def _nodes(node: ASTNode) -> list[ASTNode]:
+def parts_of(node: ASTNode) -> list[ASTNode]:
     """An expression and its parts, without the bodies of its lambdas."""
     found = [node]
     for item in found:
@@ -91,9 +91,9 @@ class LoopContractMixin:
         for clause in loop.metadata.pop("contract"):
             token = clause.token
             condition = clause.children[0]
-            for part in _nodes(condition):
-                if part.type in _LEAVES:
-                    self._contract_error(f"{_LEAVES[part.type]} cannot be in the `{clause.value}` of a loop", clause)
+            for part in parts_of(condition):
+                if part.type in LEAVES:
+                    self._contract_error(f"{LEAVES[part.type]} cannot be in the `{clause.value}` of a loop", clause)
             if clause.value == "invariant":
                 checks.append(self._loop_check(clause, condition))
                 continue

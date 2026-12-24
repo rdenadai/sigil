@@ -22,8 +22,6 @@ from llvmlite import ir  # type: ignore[import-untyped]
 from src.analyzer.generators import GENERATOR_BODY_RESULT
 from src.analyzer.types import (
     BOOL,
-    INT32,
-    INT64,
     ArrayType,
     IteratorType,
     OptionType,
@@ -199,15 +197,6 @@ class GeneratorCodegenMixin:
             source.metadata["generator_cursor_node"] = cursor
         self._analysis["node_types"][self._keep_synthetic_node(cursor)] = IteratorType(element)
         return cursor
-
-    def _iterator_loop_index(self: Any, node: ASTNode, index: ir.Value) -> tuple[ir.Value, SemanticType]:
-        """Return the index binding of a two-binding iterator loop and its type.
-
-        A generator loop over a collection keeps the int32 index of the direct collection loop.
-        """
-        if node.metadata.get("generator_cursor"):
-            return self._builder.trunc(index, ir.IntType(32)), INT32
-        return index, INT64
 
     def _emit_yield_from(self: Any, node: ASTNode, function_name: str) -> bool:
         """Lower `yield from source` as `for value in iter(source): yield value`."""

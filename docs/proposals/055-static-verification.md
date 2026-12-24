@@ -1,19 +1,19 @@
 ---
 sep: 055
-status: partial
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Static Verification
 
-> **Status:** partial. `--verify` proves integer code; see [Status](#status) for what is modelled. An optional layer over
+> **Status:** implemented. `--verify` proves code with integers, records, lists, and strings; see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
 
-**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl).
+**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl), [`32a-verified-lists.sl`](../examples/04-expert/32a-verified-lists.sl), [`32b-verified-strings.sl`](../examples/04-expert/32b-verified-strings.sl), and [`32c-lemmas.sl`](../examples/04-expert/32c-lemmas.sl).
 
 ## Motivation
 
@@ -143,9 +143,19 @@ counterexample can start in a state that no run reaches, and its note says so:
      loop, which may never occur; a stronger invariant can exclude it
 ```
 
-Calls are modular: a call uses the callee's contract, not its body. A pure,
-total function used in a specification is also unfolded a bounded number of
-times, so `len(xs) > 0` style facts work without lemmas.
+Calls are modular: a call uses the callee's contract, not its body. Two more things are known
+of a pure function that has a contract and ends:
+
+- Equal arguments give equal results, also when they are written in different ways, as in
+  `total(a + b)` and `total(b + a)`. This compares a call with the last 12 of the same function.
+  It leaves out two different lists, which are equal only when all their elements are.
+- A specification (a clause, an invariant, or anything in a [lemma](#lemmas)) also knows one step
+  of the body. So `total(n)` there is `int64(n) + total(n - 1)`, and of `total(n - 1)` only the
+  contract is known. One step is what an induction and an invariant need. More steps would make
+  every question larger, and never be enough for all `n`.
+
+So a change in the body of a function cannot break the proof of a caller that names it in no
+clause.
 
 ### Exact semantics
 
@@ -159,7 +169,8 @@ The solver must reason about the same values the program computes:
   theory or bounded integers) is per obligation and an implementation
   detail, as long as the result is exact. Today an obligation with a product of two
   variables before it goes to the solver with the integers of mathematics first, and with
-  bits when that cannot decide. The others go with bits only.
+  bits when that cannot decide. The others go with bits. When those reach the resource limit
+  and there is a product with a constant, the integers have a turn too.
 - **Floats** are outside the v1 fragment. A specification that mentions a
   float is checked at run time only. IEEE floating-point theory exists in
   SMT-LIB, but its solvers are slow and its results surprise users.
@@ -167,6 +178,54 @@ The solver must reason about the same values the program computes:
   supports `len`, indexing, and equality.
 - **Classes** and the heap are outside v1, except reading fields of values
   whose type is a record or a sum type.
+
+### Records, sequences and strings
+
+This is what phase 4 covers. Nothing here needs a quantifier or the theory of arrays: every
+question to the solver stays one about numbers and truth values.
+
+- **Records and tuples** are one value for each field. They never change, so a copy is the
+  value itself, and `==` compares the fields. The `invariant` of a record is an obligation where
+  the program builds one, and a fact about every other record of that type.
+- **Lists and arrays** are a length and the elements that the function reads. Two reads
+  at the same index of the same list give the same element. An index out of range is an
+  obligation, because it stops the program. An element of an unknown list has the facts of its
+  type, as a refinement or an `invariant`.
+- **A list is a shared object.** `let other = items` gives the same list a second name, and a change
+  through one of them is seen through both. A function may change only a list that it made
+  itself and that nothing else can hold yet. Any other change is `E0427`: of a parameter, of a
+  list that is in another list or that a call received, and of `on ? xs : ys`. A record and a
+  tuple hold a frozen copy, so a change of the list is not one of theirs. A tuple that is written
+  where a pattern takes it apart, as in `let (a, b) = (xs, 1)`, is never made, and copies nothing.
+- **Loops over lists.** `for x in items` and `for i in 0..items.len()` know the element at each index.
+  A loop that makes its own list longer may not end, so it is proven only partially.
+- **A length is less than 2^48**, because the addresses of a process have at most 48 bits. So
+  `items.len() + 1` cannot overflow.
+- **Something about every element**, as in `==`, `in` and `contains`, holds for the elements that
+  the function reads. For a list with a known small length the solver gets each element.
+- **Calls and lists.** A pure function cannot change a list (`E0391`). After the call of any other
+  function that only its contract describes, nothing is known of a list that the call could
+  reach. A function without a contract is followed, so its changes are exact. Two calls of a pure
+  function with the same arguments give equal lists, but two objects: a change of one is not one
+  of the other. When an argument leads to something that the solver cannot see, as a list in a
+  list or an object in an `Option`, two calls have two unknown results.
+- **Strings** are a length and a number. Two strings are equal when both are the same. No program
+  makes 2^64 strings, so each run can give its strings such numbers. The empty string is the only
+  one with the length 0. A literal has a number of its own, so everything about it is known. The
+  text of a template is unknown, but its values are followed, because they can stop the program.
+  A part of a condition of a string type that has no translation, such as `value.trim() == value`,
+  gives no fact about a value of that type, and `E0427` where the program checks it. The other
+  parts, between the `and` at the top of the condition, are still facts.
+- **`all` and `any` over a list** are left out. The language has no such form: a junction takes only
+  the members that are written in it. A contract would also need a quantifier, which the rule
+  above excludes. A loop with an `invariant`, or a pure function with a contract, says the same for
+  the elements that a proof reads.
+
+What stays out, and is `E0427` where a function uses it: floats, maps, sets, matrices, the
+persistent collections, lists inside lists, the methods of a list that move its
+elements (`insert`, `remove`, `pop`, `sort`, `reverse`), derived operators
+such as `+` of a record, classes, methods, and of a string the order, the characters (`for`, `get`,
+`in`), the other methods, `string(...)`, and slices. There is no `+` of strings to follow.
 
 ### Termination
 
@@ -224,16 +283,93 @@ For the solver a recursive call is a call like any other: only its contract is k
 proof that the value gets smaller is what makes that valid. A recursion without
 `decreases` is proven only partially, like a loop without one.
 
-### Ghost code and lemmas (later phases)
+### Lemmas
 
-- `ghost` bindings and parameters exist only for verification and are
-  erased by codegen.
-- `lemma fn` declares a pure, total function whose `ensures` is a fact the
-  solver may use after a call to it; its body is the proof.
-- Specification-only functions (no runtime code) for facts that are too
-  costly to compute.
+A lemma is a proof that the solver cannot find alone, such as an induction. Its `ensures` is
+what it proves, and its body is the proof:
 
-These follow Dafny's design and are not in v1.
+```sigil
+lemma fn closed_form(n: int32) -> None:
+    requires 0 <= n <= 1000
+    ensures total(n) * 2 == int64(n) * int64(n + 1)
+    decreases n
+    if n > 0:
+        closed_form(n - 1)
+
+pure fn quick_total(n: int32) -> int64:
+    requires 0 <= n <= 1000
+    ensures result == total(n)
+    closed_form(n)
+    return int64(n) * int64(n + 1) // 2
+```
+
+A call gives the caller the `ensures` for these arguments, from there on. Without the call the
+solver does not use the lemma: it would not know for which of all the arguments.
+
+- **Form.** `lemma` is a keyword only before `fn`, so a variable can have that name. A lemma
+  stands at the top of a file, can be exported, and has a contract like a function. It needs an
+  `ensures`, returns `None`, and has no type parameters. It is as strict as a `pure fn`: no
+  output, and no change of what it receives.
+- **No code.** A program has neither a lemma nor its calls, in any mode. The LLVM IR is the
+  same with and without them, and the arguments of a call are not computed.
+- **Calls.** A call is a statement of its own, in a function or in another lemma. Everything else
+  is `E0436`: a call in an expression, in a clause, in an arm of a `match`, or
+  outside of functions, and a lemma as a value. So is an argument with `try`, `await`, `resume` or
+  `abort`: it could leave the function or wait, and without the call the program would not.
+- **An unproven lemma is a warning**, as every other proof that fails, or an error in strict
+  code.
+
+No check of a lemma runs, and that makes it different from a function. When the contract of
+a function is wrong, the program stops there, so what comes after the call may use the
+contract. A wrong lemma stops nothing. So its call gives a fact only when all of this is
+proven:
+
+- the lemma, completely: its body, its `ensures`, and that it ends, so an induction needs a
+  `decreases`. Its assumptions must not contradict each other (`E0428`);
+- all that the proof rests on: the lemmas that it calls, and the contracts of the functions that
+  it calls or names in a clause;
+- the same for the functions in the arguments of the call;
+- at the call, that the arguments can be computed and that `requires` holds.
+
+Otherwise the call gives no fact, and the caller is verified without it. That is also so for a
+lemma with something that has no translation, such as a `float64` (`E0427` at the lemma). The report says when the
+reason is not in the lemma itself (`it rests on 'half', which has no complete proof`), and a
+failed proof of the caller names the lemma. The call gives nothing for the paths on which it
+does not stand, as in the other branch of an `if`.
+
+Lemmas and functions can rest on each other. All of them count as proven at first. Each one
+that fails takes away what rests on it, until nothing changes. This cannot prove something by
+itself: whatever leads back to itself without a `decreases` never counts.
+
+`--verify=remove` uses the same facts. So a check that rests on a lemma goes only when the
+lemma is proven, and an unproven lemma never makes a check go that would stay without its call.
+
+Limits:
+
+- A lemma about its own caller gives that caller no fact. A clause that leads back to the function
+  that it describes may not end, as in [Termination](#termination).
+- A proof can use the lemmas of the project and its files, not those of a dependency (`E0427`),
+  because dependencies are not verified.
+- A function without a contract that has a loop cannot be an argument of a call (`E0427`).
+
+### What stays out: `ghost` and specification-only functions
+
+An earlier version of this SEP also had these two, after Dafny. Each is a second kind of code
+that exists only for a proof, and lemmas already cover what programs in the verified
+fragment need:
+
+- **`ghost` bindings** hold a value that only a proof uses, such as a list as it was before a loop.
+  Here a clause can name every variable of the function and call pure functions, and the
+  list is one that the function made itself. To keep a value for a proof, use a `let`. Its
+  cost at run time is small, unless it is a copy. They would come in with something that a
+  `let` cannot hold: old values of objects, once classes and methods are verified.
+- **Specification-only functions** describe what is too costly to compute. A clause runs as a check
+  of the program without `--verify`, so a function that it names must exist at run time. An
+  ordinary `pure fn` does that, and if only lemmas and clauses that are removed call it, no
+  code runs. They would come in with clauses that never run, such as a statement about all
+  elements of a list or all numbers, which needs quantifiers.
+
+Both would be new SEPs, since neither changes what is described here.
 
 ## Modes
 
@@ -265,6 +401,7 @@ define.
 `--verify=remove` leaves out these checks when they are proven:
 
 - integer overflow, division by zero, the overflow of a quotient, and shift counts;
+- the index of `get` of a list or an array;
 - `requires` and the condition of a refinement type, at each call or conversion where they
   are proven;
 - `ensures`, `assert`, and the `invariant` and `decreases` of loops and functions.
@@ -304,8 +441,9 @@ The rules are stricter than those of a warning:
   whoever can change it could then take a check out of the program.
 - Such a build is not cached, so no other build uses its result.
 
-These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, and the
-checks of records and of methods, which are not verified yet.
+These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, the checks of
+methods, which are not verified yet, and the index of `set`, because the same call of the
+runtime also refuses the change of a list that something else is reading.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
@@ -401,7 +539,7 @@ No SEP depends on this one; every link to it is optional.
 3. Loops with `invariant` and `decreases`; recursion with `decreases`;
    strict mode; removal of proven checks (done).
 4. Sequences (strings, arrays, lists), records, and sum-type facts.
-5. Ghost code, lemmas, specification-only functions.
+5. Lemmas, and one step of the functions in a specification.
 
 ## Alternatives considered
 
@@ -433,8 +571,10 @@ Settled when the SEP was accepted (2026-12-23):
 Settled by the first version of `--verify` (2026-12-24):
 
 - **Counterexamples** show the parameters as Sigil values, and the result of each
-  call that only its contract describes: `x = 3, half(3) = 1`. How to show
-  sequences is open until they are modelled.
+  call that only its contract describes: `x = 3, half(3) = 1`. A list shows its first
+  elements, `_` for one that nothing reads, and its length when it is long: `[7, _]`,
+  `[0, ...] with 30 elements`. A string that is not in the source shows its length:
+  `'...' with 3 characters`.
 - **Never proven by silence.** A function with one part that has no exact
   translation is reported as not verified (`E0427`), as a whole.
 - **Contradictions are reported** (`E0428`): assumptions that can never hold
@@ -457,12 +597,14 @@ Settled by the first version of `--verify` (2026-12-24):
 - **A loop or a recursion without `decreases` is only proven partially**: the summary counts
   such functions apart, and a condition cannot call them. A function that calls one of them
   counts as one too.
+- **Lemmas are the only code for proofs** ([Lemmas](#lemmas)): no `ghost`, no specification-only
+  functions.
 - **Dependencies are not verified**, with or without strict mode: only their authors
   can change them. Their contracts still count at each call.
 
 ## Status
 
-Partial. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
+Implemented. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
 `sigil build --verify` run z3 (tested with 4.8.12 and 5.5). It looks at functions
 that are `pure`, have a contract, or call a function that has one. With
 `--verify=remove` a build leaves out the proven checks.
@@ -481,9 +623,13 @@ the wider types):
 | builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
 | code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
 | values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
-| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, with `break`, `continue`, `return`, `invariant`, and `decreases` |
-| calls | by contract when the function has one; otherwise the body is followed |
+| records and tuples | building them, fields, copies with `...`, `clone`, `==`, destructuring, patterns, and `invariant` |
+| lists and arrays | literals, also with `...`; `len`, `get`, `set`, `append`, `contains`, `in`, `clone`, `==`; `set` and `append` only of a list that the function made |
+| strings | literals, templates, constants of modules, `len`, `==`, `!=`, and literals as patterns |
+| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, a list, or an array, with `break`, `continue`, `return`, `invariant`, and `decreases` |
+| calls | by contract when the function has one; otherwise the body is followed. In a specification also one step of the body |
 | recursion | by contract, and `decreases`, also of functions that call each other |
+| lemmas | `lemma fn` and its calls |
 
 A value with cases is a tag and the fields of each case. A field whose type has no
 translation, and what lies more than three levels inside an unknown value, is hidden: a
@@ -493,16 +639,15 @@ that one of them does match is an obligation too, so nothing rests on the check 
 analyzer.
 
 Not modelled, and so `E0427`: `for` over anything else, such as `range(0, 9, 2)` or a
-list, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
-collections, records, classes, methods, generic and async functions, effects,
+set, `Union`, `try`, `**`, `/`, floats, maps, sets, matrices,
+the other methods of a list or a string, the order of strings, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
 assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Phases 1 to 3 are complete. Missing: phases 4 and 5, except for the facts of enums, `Option`,
-and `Result`. The default mode, runtime checking, is
+All phases are complete. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

@@ -11,7 +11,8 @@ program before. A few operations on bits have no such form, and give a number of
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, SemanticType
@@ -50,7 +51,65 @@ class Sum:
     fields: tuple[tuple[Term, ...] | None, ...]
 
 
-Term = Value | Sum | Hidden
+# More elements than a process can hold: its addresses have 48 bits at most, and an element takes a byte or more.
+MOST_LENGTH = 2**48
+
+
+@dataclass(frozen=True, slots=True)
+class Ref:
+    """A list or an array that several names can share. The cell has its elements."""
+
+    kind: SemanticType
+    cell: int
+
+
+@dataclass(frozen=True, slots=True)
+class Seq:
+    """The elements of a list or an array at some moment."""
+
+    kind: SemanticType
+    length: Value
+    shape: Shape
+
+
+@dataclass(eq=False, slots=True)
+class Unknown:
+    """Elements that nobody knows: the ones that were read, with their indices, and what is true for each index."""
+
+    length: Value
+    reads: list[tuple[Value, Term]] = field(default_factory=list)
+    laws: list[Callable[[Value], None]] = field(default_factory=list)
+
+
+@dataclass(eq=False, frozen=True, slots=True)
+class Items:
+    items: tuple[Term, ...]
+
+
+@dataclass(eq=False, frozen=True, slots=True)
+class Changed:
+    """The same elements but one, which can be right after the last."""
+
+    base: Seq
+    index: Value
+    value: Term
+
+
+@dataclass(eq=False, frozen=True, slots=True)
+class Chosen:
+    condition: str
+    first: Seq
+    second: Seq
+
+
+@dataclass(eq=False, frozen=True, slots=True)
+class Joined:
+    first: Seq
+    second: Seq
+
+
+Shape = Unknown | Items | Changed | Chosen | Joined
+Term = Value | Sum | Hidden | Ref | Seq
 Fields = tuple[Term, ...]
 
 
@@ -103,6 +162,15 @@ def _within(term: str, lowest: int, highest: int) -> str:
     return f"(and (<= {whole(lowest)} {term}) (<= {term} {whole(highest)}))"
 
 
+def parts(value: Term) -> list[Value]:
+    """The numbers and truth values that two equal values have in common."""
+    if isinstance(value, Sum):
+        return [value.tag, *(part for fields in value.fields for item in fields or () for part in parts(item))]
+    if isinstance(value, Seq):
+        return [value.length]
+    return [value] if isinstance(value, Value) else []
+
+
 def boolean(value: bool) -> Value:
     return Value(BOOL, "true" if value else "false")
 
@@ -124,10 +192,13 @@ class Script:
         self.lines: list[str] = []
         # The same lines with integers of mathematics. A line is empty when nothing there needs its name.
         self.whole_lines: list[str] = []
-        # The first line with a value that they do not know, and with a product of two values that nobody knows.
+        # The first line with a value that they do not know, with a product, and with one of two values that nobody knows.
         self.first_unknown: int | None = None
         self.first_product: int | None = None
+        self.first_hard_product: int | None = None
         self._names = 0
+        # The number of each string of the source, with the empty one first.
+        self.texts = {"": 0}
         # The bounds of a term that are narrower than its type, as after a conversion to a wider one.
         self._bounds: dict[str, tuple[int, int]] = {}
 
@@ -139,6 +210,11 @@ class Script:
     def _name(self, prefix: str) -> str:
         self._names += 1
         return f"{prefix}{self._names}"
+
+    @property
+    def names(self) -> int:
+        """The number of the last name."""
+        return self._names
 
     def _add(self, line: str, whole_line: str) -> None:
         self.lines.append(line)
@@ -211,6 +287,10 @@ class Script:
             return second
         if isinstance(first, Hidden) or isinstance(second, Hidden):
             return self.hide(first.kind)
+        if isinstance(first, Seq):
+            length = self.choose(condition, first.length, second.length)
+            same = first.shape is second.shape
+            return Seq(first.kind, length, first.shape if same else Chosen(condition, first, second))
         if isinstance(first, Sum):
             fields = []
             for one, other in zip(first.fields, second.fields, strict=True):
@@ -243,8 +323,11 @@ class Script:
         more = width if operator == "*" else 1
         signed = kind != BYTE
         name = _ARITHMETIC[operator]
-        if operator == "*" and number(left) is None and number(right) is None and self.first_product is None:
-            self.first_product = len(self.lines)
+        if operator == "*":
+            if self.first_product is None:
+                self.first_product = len(self.lines)
+            if self.first_hard_product is None and number(left) is None and number(right) is None:
+                self.first_hard_product = len(self.lines)
         exact = f"({operator} {whole(left)} {whole(right)})"
         result = self.define(kind, f"({name} {left.term} {right.term})", exact)
         text = f"this {_WORDS[operator]} fits {kind}"
@@ -379,6 +462,7 @@ class Script:
 
 __all__ = [
     "COMPARISONS",
+    "MOST_LENGTH",
     "OPERATORS",
     "WIDTHS",
     "Check",

@@ -13,6 +13,7 @@ from src.analyzer.types import (
     INT64,
     ArrayType,
     CollectionType,
+    JunctionType,
     MapType,
     OptionType,
     SemanticType,
@@ -45,8 +46,42 @@ _COLLECTIONS = {
 }
 
 
+def _written_as(node, kind):
+    """Tell whether a literal of this form can have the type, before its elements are known."""
+    if node.type == ASTType.JUNCTION_LITERAL:
+        return isinstance(kind, JunctionType) and kind.mode == str(getattr(node.value, "name", node.value)).lower()
+    if node.type == ASTType.TUPLE_LITERAL:
+        return isinstance(kind, TupleType) and (kind.variadic or len(kind.elements) == len(node.children))
+    if node.type == ASTType.ARRAY_LITERAL:
+        return isinstance(kind, ArrayType)
+    if node.type == ASTType.MAP_LITERAL or node.type == ASTType.SET_LITERAL and not node.children:
+        if isinstance(kind, MapType):
+            return True
+    return isinstance(kind, CollectionType) and kind.name.startswith(
+        "list[" if node.type == ASTType.LIST_LITERAL else "set["
+    )
+
+
 class LiteralContextAnalyzerMixin:
     """Retypes literals that were visited before the type of their place was known."""
+
+    def _literal_place(self, node):
+        """Return what the place of a literal expects of it: in a union, the only member that is written that way."""
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        members = self._written_members(node)
+        return members[0] if len(members) == 1 else expected
+
+    def _written_members(self, node):
+        """Return the members of the expected union that a literal of this form can have."""
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        if not isinstance(expected, UnionType):
+            return []
+        members = [member.inner if isinstance(member, OptionType) else member for member in expected.members]
+        return [member for member in members if _written_as(node, member)]
 
     def _literal_member(self, value, expected):
         """Return the member of a union whose type a collection literal takes, or ``expected`` when there is none.

@@ -1,15 +1,15 @@
 ---
 sep: 062
-status: proposed
+status: accepted
 proposed: 2026-12-24
-approved:
+approved: 2026-12-24
 implemented:
 superseded-by:
 ---
 
 # Binary and Text Encodings
 
-> **Status:** proposed. Answers #203, without percent encoding, which goes with URLs
+> **Status:** accepted. Answers #203, without percent encoding, which goes with URLs
 > (#341).
 
 ## Motivation
