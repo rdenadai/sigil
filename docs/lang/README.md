@@ -72,6 +72,7 @@ Control over when and how a program runs.
 - [Pure functions](04-expert/12-pure-functions.md)
 - [Linear and affine variables](04-expert/13-linear-and-affine.md)
 - [Contracts](04-expert/14-contracts.md)
+- [Compile-time values](04-expert/16-comptime.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up
