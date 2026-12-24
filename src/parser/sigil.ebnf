@@ -234,7 +234,7 @@ finishing_function = "@", "finishes", lparen, identifier, rparen, newline,
 (* `@verify(strict)` before a top-level function is a compiler attribute: a
    build needs a proof of its checks (SEP-055). *)
 strict_function = "@", "verify", lparen, "strict", rparen, newline,
-                  [ "export" ], ( function_declaration | main_declaration | finishing_function );
+                  [ "export" ], ( function_declaration | finishing_function );
 (* A record takes no decorator. `@repr(C)` before a top-level record is a
    compiler attribute that gives it C struct layout (SEP-038). *)
 c_record_declaration = "@", "repr", lparen, "C", rparen, newline,
