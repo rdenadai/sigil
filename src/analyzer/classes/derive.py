@@ -208,8 +208,12 @@ class DeriveAnalyzerMixin:
             for owner, field in _fields(symbol):
                 if protocol == "Default" and has_declared_default(field):
                     continue
+                attribute = owner.attributes.get(field.value.name)
+                if attribute is None:  # Its declaration is an error, so no method of the derive can read it.
+                    self._failed_derives.add(id(symbol))
+                    continue
                 bindings = self._base_type_bindings(symbol, symbol.name_of_base(owner))
-                kind = self._substitute_type(owner.attributes[field.value.name].type, bindings)
+                kind = self._substitute_type(attribute.type, bindings)
                 self._writing_derived = True
                 try:
                     problem = self._field_problem(protocol, kind)

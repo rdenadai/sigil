@@ -52,6 +52,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._check_clone_method(class_symbol, node)  # type: ignore[attr-defined]
             self._check_derived_fields(node, class_symbol)  # type: ignore[attr-defined]
             for member in methods:
+                if "derived" in member.metadata and id(class_symbol) in self._failed_derives:
+                    continue  # It reads a field that has an error.
                 self._visit_ClassMethod(member, class_symbol)
         self._record_type(node, class_symbol.type)
 
