@@ -27,7 +27,7 @@ SIZE = 1024 * 1024
 WALL_SECONDS = 600.0
 _MAX_VALUES = 512
 _SOURCE = Path(__file__).resolve().parents[1]
-_UNLIMITED = 2**62
+UNLIMITED = 2**62
 
 
 class Runner:
@@ -45,8 +45,8 @@ class Runner:
         seconds: float,
         *,
         wall_seconds: float = WALL_SECONDS,
-        steps: int = _UNLIMITED,
-        total_steps: int = _UNLIMITED,
+        steps: int = UNLIMITED,
+        total_steps: int = UNLIMITED,
     ) -> list[dict[str, Any]] | None:
         """Return the outcome of each expression; None when a check cannot, or does not wait to, evaluate them.
 

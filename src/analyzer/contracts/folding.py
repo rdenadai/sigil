@@ -113,3 +113,14 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
             return _DIVISIONS[operator](left, right)
         return None
     return _compare(operator, left, right)
+
+
+def is_decided(condition: ASTNode) -> bool:
+    """Whether `constant` can tell what a condition of `value` gives for every literal."""
+    if condition.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.BINARY_EXPRESSION}:
+        return False
+    if condition.type == ASTType.CALL_EXPRESSION and condition.value != "len":
+        return False
+    if condition.type == ASTType.IDENTIFIER and condition.value != "value":
+        return False
+    return all(map(is_decided, condition.children))

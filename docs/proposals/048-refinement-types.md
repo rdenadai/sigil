@@ -136,10 +136,12 @@ every type.
    ```
 
    When the predicate calls a function or reads a constant of the module, the constant
-   folder cannot decide it.
-   Until [SEP-051](051-compile-time-execution.md) exists, such a literal
-   becomes a checked conversion at runtime, with the same trap as `R(x)`.
-   With SEP-051, the analyzer evaluates the predicate at compile time.
+   folder cannot decide it, and the compiler evaluates the predicate for the literal as
+   [SEP-051](051-compile-time-execution.md) describes. A literal that satisfies it needs no
+   check in the program. One whose evaluation fails, or takes too many steps,
+   becomes a checked conversion at runtime, with the same trap as `R(x)`. So does each one
+   where nothing can be evaluated: on Windows, and in a predicate that gives the name
+   `value` to a parameter of its own.
 
    A tuple or record literal always needs `R(...)` or `R.from(...)`: the check is a call,
    and the program should show it.
@@ -274,7 +276,7 @@ prerequisite of this SEP.
 1. `type R = B where p` for scalar and string bases, implicit widening to the base,
    `R.from`, `R(x)`, `RefinementError`, constant-folded literal checks. Done.
 2. Record and tuple bases; refinements of refinements. Done.
-3. Compile-time predicate evaluation: part of [SEP-051](051-compile-time-execution.md).
+3. Compile-time predicate evaluation, with [SEP-051](051-compile-time-execution.md). Done.
 4. Proven entries without an explicit conversion: part of
    [SEP-055](055-static-verification.md).
 

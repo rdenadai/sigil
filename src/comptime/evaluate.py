@@ -20,8 +20,8 @@ from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol, module_initializer_name
 from src.codegen.base import CodegenError
 from src.comptime.instrument import OUT_OF_MEMORY, TRACE_CALLS, instrument
-from src.comptime.names import ModuleNames, Site, declaration_of, read_expression, read_module
-from src.comptime.runner import MEMORY, SIZE, STACK, WALL_SECONDS, Runner
+from src.comptime.names import ModuleNames, Site, declaration_of, read_module
+from src.comptime.runner import MEMORY, SIZE, STACK, UNLIMITED, WALL_SECONDS, Runner
 from src.comptime.slices import PROBE, Slice, slice_of
 from src.comptime.values import DOUBT, PROBLEM, VALUE_TYPE, Shape, set_value, shape_of
 from src.module_graph import ModuleGraph, attach_filename
@@ -83,8 +83,9 @@ class Prepared:
 class Evaluator:
     """Evaluates the expressions of one program."""
 
-    def __init__(self, graph: ModuleGraph, runner: Runner | None, *, check: bool) -> None:
+    def __init__(self, graph: ModuleGraph, runner: Runner | None, *, check: bool, steps: int = UNLIMITED) -> None:
         self.graph = graph
+        self.steps = steps
         self.runner = runner
         self.check = check
         self.modules: dict[str, ModuleNames] = {}
@@ -147,21 +148,6 @@ class Evaluator:
             if self.runner is not None:
                 self.runner.keep_value(digests[id(site)], shape, value)
 
-    def value_of(self, module: str, expression: ASTNode) -> ASTNode | None:
-        """Evaluate an expression that is not in the program, as the predicate of a type with a literal in its place.
-
-        The names in it are those of the module. The result is the literal of its value, or None when a check cannot
-        evaluate it; a failure raises the error to report. The graph must be the program before its analysis, as
-        `KnownCalls` copies it, after `evaluate` or `read_modules`.
-        """
-        site = read_expression(module, expression)
-        self.evaluate_sites(module, [site])
-        if VALUE_TYPE in site.node.metadata:
-            return site.node.children[0]
-        if (error := site.node.metadata.get(PROBLEM) or site.node.metadata.get(DOUBT)) is not None:
-            raise error
-        return None
-
     def checked_slice(self, site: Site) -> Slice:
         """The slice of a site whose operand reads only what the compiler can know."""
         if site.unknown is not None:
@@ -214,13 +200,13 @@ class Evaluator:
             if left <= 0:
                 return None
             started = time.monotonic()
-            outcomes = self.runner.run(code, expressions, SECONDS, wall_seconds=left)
+            outcomes = self.runner.run(code, expressions, SECONDS, wall_seconds=left, steps=self.steps)
             self.left[""] = left - (time.monotonic() - started)
             return outcomes
         left = self.left.get(module, SECONDS)
         if left <= 0:
             return [{"failure": "budget"} for _ in expressions]
-        outcomes = self.runner.run(code, expressions, left)
+        outcomes = self.runner.run(code, expressions, left, steps=self.steps)
         for outcome in outcomes or ():
             if outcome.get("failure") == "time" and left < 0.9 * SECONDS:
                 outcome["failure"] = "budget"  # The others used a part of its time.

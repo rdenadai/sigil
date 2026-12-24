@@ -10,8 +10,8 @@ superseded-by:
 # Compile-Time Execution
 
 > **Status:** partial. `comptime`, the evaluation of known calls in optimized
-> builds and the lint rule work. Records and tuples as results, and the use by
-> [SEP-048](048-refinement-types.md), are left.
+> builds, the conditions of refinement types and the lint rule work. Records and tuples
+> as results are left.
 > Builds on [SEP-046](046-pure-functions.md).
 
 **Guide:** [Compile-Time Values](../lang/04-expert/17-comptime.md). **Example:** [`32-comptime.sl`](../examples/04-expert/32-comptime.sl).
@@ -272,8 +272,12 @@ depend on an earlier build.
 
 A module without `comptime` pays for one look at a flag that the parser sets.
 
-`Evaluator.value_of` evaluates an expression that is in no source file. It is the
-entry for the predicates of [SEP-048](048-refinement-types.md).
+The condition of a refinement type ([SEP-048](048-refinement-types.md)) is evaluated for
+the literals that enter it, when the analyzer cannot decide it: it calls a function, reads
+a constant, or computes. The conditions of a module run together after the analysis, each
+with `value` as a constant and a limit of 10,000,000 steps. `false` is `E0401`; after
+`true`, the program has no check. When an evaluation fails, the check stays in the
+program. `--check` does this only with the library of a build.
 
 Because the code is the code that codegen would emit, numeric semantics
 match the target: checked integer overflow, `//` and `%` rounding, float
@@ -354,8 +358,7 @@ Termination is not required: the time limit stops a looping evaluation.
    help text that suggests `comptime` where a constant is required. Done.
 2. Array results; `std.math` natives; the lint rule `L0401`. Done.
 3. Automatic evaluation in optimized builds. Done.
-4. Predicate evaluation for refinement literals (SEP-048). The entry is there; the
-   use is a part of SEP-048.
+4. Predicate evaluation for refinement literals (SEP-048). Done.
 5. Records and tuples as results. Caching of results across builds is done.
 
 ## Alternatives considered
@@ -397,11 +400,10 @@ Termination is not required: the time limit stops a looping evaluation.
 ## Status
 
 Partial. The explicit `comptime`, its limits, the automatic evaluation in
-optimized builds, the suggestions and the behavior of `--check` are implemented
-(2026-12-24). Left:
+optimized builds, the conditions of refinement types, the suggestions and the
+behavior of `--check` are implemented (2026-12-24). Left:
 
 - records and tuples as results;
-- the predicates of SEP-048;
 - systems without `fork`: on Windows, `comptime` is the error `E0405`, and an
   optimized build evaluates no call.
 

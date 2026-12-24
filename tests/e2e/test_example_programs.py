@@ -266,7 +266,7 @@ EXPECTED_OUTPUTS = {
     "2 3 5 7 11 13 17 19 23 29 31 37\ntrue\n1000001\n81\n",
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
     "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"
-    "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n",
+    "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n3\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
 }

@@ -7,11 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from src.analyzer.schema import SemanticError
 from src.comptime import evaluate
 from src.comptime.runner import Runner
-from src.parser.schema import ASTNode
-from tests.comptime.programs import constants, errors, graph_of
+from tests.comptime.programs import constants, errors
 
 MAIN = "\nfn main() -> None:\n    print(1)\n"
 SQUARE = "fn square(x: int64) -> int64:\n    return x * x\n"
@@ -288,7 +286,7 @@ def test_the_value_is_kept_for_the_next_build(
     first = Runner(comptime_folder, check=False)
     assert constants(tmp_path, first, source + MAIN) == {"VALUE": "1522756"}
 
-    def fail(*arguments: object) -> None:
+    def fail(*arguments: object, **options: object) -> None:
         raise AssertionError("the value is known")
 
     monkeypatch.setattr(first, "run", fail)
@@ -373,19 +371,3 @@ const C = comptime spend(3)
     # A call that breaks a contract without a run is reported as it is without `comptime`.
     (error,) = errors(tmp_path, runner, f"{good}const D = comptime half(3)\n{MAIN}")
     assert (error.code, error.message) == ("E0401", "This call breaks the contract of 'half': requires x % 2 == 0")
-
-
-def test_the_value_of_an_expression_outside_of_the_program(tmp_path: Path, runner: Runner) -> None:
-    graph = graph_of(tmp_path, f"{SQUARE}const LIMIT: int64 = 50\n{MAIN}")
-    evaluator = evaluate.Evaluator(graph, runner, check=False)
-    evaluator.evaluate()
-
-    def value(text: str) -> ASTNode | None:
-        (node,) = graph_of(tmp_path, f"const VALUE = {text}\n").modules["$entry"].ast["body"]
-        return evaluator.value_of(graph.root_name, node.children[0])
-
-    assert [value(f"square({number}) < LIMIT").value for number in (7, 8)] == ["true", "false"]  # type: ignore[union-attr]
-    with pytest.raises(SemanticError, match="integer overflow"):
-        value("square(9223372036854775807) < LIMIT")
-    evaluator.runner = None
-    assert value("square(2) < LIMIT") is None

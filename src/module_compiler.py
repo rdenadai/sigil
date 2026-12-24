@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.classes.unset_fields import unset_field_errors
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
+from src.analyzer.contracts.folding import is_decided
 from src.analyzer.core_methods import core_methods
 from src.analyzer.purity.check import purity_errors
 from src.analyzer.purity.program import ModulePurity, PurityAnalysis
@@ -61,6 +62,11 @@ def analyze_module_graph(
 
         evaluator = Evaluator(graph, comptime, check=check)
         evaluator.evaluate()
+    conditions = None
+    if comptime is not None and _has_open_condition(graph) and (not check or comptime.runtime() is not None):
+        from src.comptime.conditions import Conditions
+
+        conditions = Conditions(graph, comptime, check=check)
     known_calls = None
     if optimize and comptime is not None:
         from src.comptime.calls import KnownCalls
@@ -99,6 +105,8 @@ def analyze_module_graph(
         )
     if evaluator is not None:
         report_doubts(evaluator)
+    if conditions is not None:
+        conditions.check(analyzers)
     _validate_module_callable_defaults(analyzers)
     purity = PurityAnalysis([analyzer for _, analyzer, _ in analyzers])
     _validate_purity(purity, analyzers)
@@ -241,6 +249,16 @@ def _class_type_names(semantic_type: SemanticType) -> set[str]:
     else:
         members = ()
     return set().union(*(_class_type_names(member) for member in members))
+
+
+def _has_open_condition(graph: ModuleGraph) -> bool:
+    """Whether the program declares a refinement type whose condition the analyzer cannot decide for each literal."""
+    nodes = [node for unit in graph.modules.values() for node in unit.ast.get("body", [])]
+    declarations = (node.children[0] if node.type == ASTType.EXPORT_DECLARATION else node for node in nodes)
+    return any(
+        node.type == ASTType.REFINEMENT_DECLARATION and not is_decided(node.metadata["where"].children[0])
+        for node in declarations
+    )
 
 
 def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:

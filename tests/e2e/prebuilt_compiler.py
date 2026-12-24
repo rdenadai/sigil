@@ -69,7 +69,7 @@ def use_objects(objects: Path) -> None:
     main.generator_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.GENERATOR_RUNTIME_SOURCES
     ]
-    # The harness builds this library for a program with `comptime`; a compiler without it builds its own.
+    # The harness builds this library for a program that needs it; a compiler without it builds its own.
     if (library := objects / COMPTIME_RUNTIME).is_file():
         Runner.runtime = lambda self: library  # type: ignore[method-assign]
 

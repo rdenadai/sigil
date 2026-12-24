@@ -175,6 +175,12 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     ]
 
 
+def _can_evaluate(program: Path) -> bool:
+    """Whether the compiler runs code of this program: a `comptime` expression, or the condition of a refinement type."""
+    texts = [path.read_text() for path in program.parent.glob("*.sl") if path.is_file()]
+    return any("comptime" in text or " where " in text for text in texts)
+
+
 @lru_cache
 def _add_comptime_runtime(objects: Path) -> None:
     """Put the library that evaluates `comptime` expressions next to the runtime objects, where the compiler looks."""
@@ -208,7 +214,7 @@ def compile_program(
         assert compiler.stdin is not None and compiler.stdout is not None
         # `--optimize` also optimizes the runtime, so these programs test it.
         objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
-        if "--optimize" in options or program.is_file() and "comptime" in program.read_text():
+        if "--optimize" in options or _can_evaluate(program):
             _add_comptime_runtime(objects)
         print(json.dumps([str(objects), arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
