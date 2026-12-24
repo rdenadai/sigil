@@ -260,6 +260,7 @@ class CallsCodegenMixin:
                 result = self._emit_c_call(symbol, arguments, member.metadata["bound_argument_types"])  # type: ignore[attr-defined]
             else:
                 assert isinstance(function, ir.Function)
+                self._mark_matrix_call(function_name)  # type: ignore[attr-defined]
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
             self._release_call_temporaries(temporaries)
             return self._mark_owned_typeops_result(node, result)
@@ -762,10 +763,10 @@ class CallsCodegenMixin:
         i64 = ir.IntType(64)
         runtime = self.module.globals.get("sigil_runtime_error") or ir.Function(
             self.module,
-            ir.FunctionType(ir.VoidType(), (pointer, i64, i64, ir.IntType(32))),
+            ir.FunctionType(ir.VoidType(), (pointer, i64, i64, ir.IntType(32), pointer, i64)),
             name="sigil_runtime_error",
         )
-        self._builder.call(runtime, error_args)
+        self._builder.call(runtime, (*error_args, *self._source_place_arguments()))  # type: ignore[attr-defined]
         self._builder.unreachable()
         self._builder.position_at_end(continue_block)
 

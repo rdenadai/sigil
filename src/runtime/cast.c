@@ -103,9 +103,9 @@ static int has_embedded_nul(const sigil_string *input) {
     return input != NULL && memchr(sigil_string_bytes(input), 0, (size_t)sigil_string_byte_length(input)) != NULL;
 }
 
-static void reject_embedded_nul(const sigil_string *input, const char *target) {
+static void reject_embedded_nul(const sigil_string *input, const char *target, const char *file, sigil_place place) {
     if (has_embedded_nul(input)) {
-        sigil_report("cannot parse string containing NUL as %s", target);
+        sigil_report_at(file, place, "cannot parse string containing NUL as %s", target);
         sigil_stop(SIGIL_ABORT);
     }
 }
@@ -188,60 +188,60 @@ static char *format_value(int kind, void *value) {
     return heap;
 }
 
-int32_t sigil_parse_i32_value(const sigil_string *input) {
-    reject_embedded_nul(input, "int32");
+int32_t sigil_parse_i32_value(const sigil_string *input, const char *file, sigil_place place) {
+    reject_embedded_nul(input, "int32", file, place);
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int32_t value = 0;
     if (!parse_int32(text, &value)) {
-        sigil_report("cannot parse '%s' as int32", text == NULL ? "" : text);
+        sigil_report_at(file, place, "cannot parse '%s' as int32", text == NULL ? "" : text);
         sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return value;
 }
 
-int64_t sigil_parse_i64_value(const sigil_string *input) {
-    reject_embedded_nul(input, "int64");
+int64_t sigil_parse_i64_value(const sigil_string *input, const char *file, sigil_place place) {
+    reject_embedded_nul(input, "int64", file, place);
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int64_t value = 0;
     if (!parse_int64(text, &value)) {
-        sigil_report("cannot parse '%s' as int64", text == NULL ? "" : text);
+        sigil_report_at(file, place, "cannot parse '%s' as int64", text == NULL ? "" : text);
         sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return value;
 }
 
-float sigil_parse_f32_value(const sigil_string *input) {
-    reject_embedded_nul(input, "float32");
+float sigil_parse_f32_value(const sigil_string *input, const char *file, sigil_place place) {
+    reject_embedded_nul(input, "float32", file, place);
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
     if (!parse_float(text, 1, &value)) {
-        sigil_report("cannot parse '%s' as float32", text == NULL ? "" : text);
+        sigil_report_at(file, place, "cannot parse '%s' as float32", text == NULL ? "" : text);
         sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return (float)value;
 }
 
-double sigil_parse_f64_value(const sigil_string *input) {
-    reject_embedded_nul(input, "float64");
+double sigil_parse_f64_value(const sigil_string *input, const char *file, sigil_place place) {
+    reject_embedded_nul(input, "float64", file, place);
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
     if (!parse_float(text, 0, &value)) {
-        sigil_report("cannot parse '%s' as float64", text == NULL ? "" : text);
+        sigil_report_at(file, place, "cannot parse '%s' as float64", text == NULL ? "" : text);
         sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return value;
 }
 
-int sigil_parse_bool_value(const sigil_string *input) {
-    reject_embedded_nul(input, "bool");
+int sigil_parse_bool_value(const sigil_string *input, const char *file, sigil_place place) {
+    reject_embedded_nul(input, "bool", file, place);
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int value = 0;
     if (!parse_bool(text, &value)) {
-        sigil_report("cannot parse '%s' as bool", text == NULL ? "" : text);
+        sigil_report_at(file, place, "cannot parse '%s' as bool", text == NULL ? "" : text);
         sigil_stop(SIGIL_ABORT);
     }
     free(text);

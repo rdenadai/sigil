@@ -331,7 +331,6 @@ uint8_t sigil_list_append(sigil_list *list, const void *value);
 uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source);
 uint8_t sigil_list_freeze(sigil_list *list);
 /* Returns `frozen`; when it is set, explains on stderr why the program is about to trap. */
-uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind);
 /* The same for a collection that the runtime is reading while a method of an element runs; see sigil_list_hold. */
 uint8_t sigil_refuse_change(uint8_t frozen, uint32_t held, const char *kind);
 
@@ -497,7 +496,7 @@ void sigil_class_retain(void *object);
 void sigil_class_release(void *object);
 sigil_release_state sigil_class_release_suspend(void);
 void sigil_class_release_restore(sigil_release_state state);
-void sigil_class_refuse_frozen(void);
+void sigil_class_refuse_frozen(const char *file, sigil_place place);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);
 /* The printers called between the two write to the string that the second one returns. */

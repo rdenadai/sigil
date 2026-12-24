@@ -644,7 +644,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             previous_builder = getattr(self, "_builder", missing_builder)
             self._builder = builder
             try:
-                self._refuse_frozen_object(adapter.args[0], builder)
+                self._refuse_frozen_object(adapter.args[0], builder, adapter=True)
                 if self._type_ops_contains_complex(field_type):
                     value = self._acquire_value(adapter.args[1], field_type)
                     self._release_typeops_value(

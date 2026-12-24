@@ -322,7 +322,7 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
     return 1;
 }
 
-uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind) {
+static uint8_t refuse_frozen(uint8_t frozen, const char *kind) {
     if (frozen) {
         sigil_report("cannot change a frozen %s", kind);
         sigil_change_refused = 1;
@@ -335,7 +335,7 @@ uint8_t sigil_refuse_change(uint8_t frozen, uint32_t held, const char *kind) {
         sigil_report("cannot change a %s while a method of its elements runs", kind);
         sigil_change_refused = 1;
     }
-    return held != 0 || sigil_refuse_frozen(frozen, kind);
+    return held != 0 || refuse_frozen(frozen, kind);
 }
 
 uint8_t sigil_list_freeze(sigil_list *list) {

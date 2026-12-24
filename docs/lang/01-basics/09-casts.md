@@ -105,7 +105,8 @@ printed. Complex-to-real conversion is not implicit.
 
 - `byte(256)` traps because the value is outside the byte range, and so does
   `byte(c'€')`.
-- Parsing invalid text, such as `int32('not a number')`, aborts at runtime.
+- Parsing invalid text, such as `int32('not a number')`, aborts at runtime,
+  with the text and the position of the conversion.
 - A conversion target must be a supported type; arbitrary classes are not cast
   targets.
 

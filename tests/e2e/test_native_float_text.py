@@ -56,7 +56,7 @@ def test_subnormal_text_is_read(tmp_path: Path) -> None:
 def test_text_out_of_the_float_range_aborts(tmp_path: Path, target: str, text: str) -> None:
     result = run_program(tmp_path, f"fn main() -> None:\n    print({target}('{text}'))\n", capture_native_output=True)
     assert result.returncode == -signal.SIGABRT, result.stdout
-    assert result.stderr == f"cannot parse '{text}' as {target}\n"
+    assert result.stderr == f"cannot parse '{text}' as {target}\n  --> program.sl:2:11\n"
 
 
 def test_float32_text_is_rounded_once(tmp_path: Path) -> None:
@@ -119,7 +119,7 @@ fn main() -> None:
 
     result = run_program(tmp_path, start + "    print(float64('1,5'))\n", capture_native_output=True)
     assert result.returncode == -signal.SIGABRT, result.stdout
-    assert result.stderr == "cannot parse '1,5' as float64\n"
+    assert result.stderr == "cannot parse '1,5' as float64\n  --> program.sl:5:11\n"
 
 
 @pytest.fixture(scope="module")
