@@ -51,8 +51,11 @@ class AnswerCache:
         return sha256(f"{self._version}\n{question}".encode()).hexdigest()
 
     def load(self, key: str, resources: int) -> Answer | None:
-        """Return the answer to a question. One that ran out of resources counts only for those that are no larger."""
-        entry: Any = self._saved.get(key)
+        """Return the answer to a question, from this run or an earlier one.
+
+        One that ran out of resources counts only for those that are no larger.
+        """
+        entry: Any = self._used.get(key) or self._saved.get(key)
         try:
             state, values, used = entry["state"], entry["values"], entry["resources"]
             if state not in {"unsat", "sat"} and (state != "unknown" or used < resources):

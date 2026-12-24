@@ -42,7 +42,7 @@ class Math:
     return value * 2
 ```
 
-`new` is the instance constructor. Its return type is implicitly `Self` when
+`new` is the instance constructor; `Door.new(1)` is the same call as `Door(1)`. Its return type is implicitly `Self` when
 omitted. `-> Self` and the current class name are valid explicit return types;
 other return types are rejected. A missing or bare `return` in `new` returns
 `self`.
@@ -51,6 +51,11 @@ In the body of a class, `Self` also stands before a static member: `Self.empty()
 `Self.LIMIT` are those of the class that contains the code, with its own type arguments in a
 generic class. It is not the class of the object: `Self` in a base class stays the base
 class. `Self` alone, `Self(...)`, and `Self` outside a class are errors.
+
+A class declares each of its fields once (`E0360`). A derived class may declare the field
+of a base again, with the same type. A field and a method never share a name: in one class
+it is `E0360`, and it is `E0377` when a member would hide one of the other kind in a base,
+or when two bases bring one each.
 
 Every non-`Option` field declared directly by a class must have a parameter with
 the same name and type in `new`, unless it has a field initializer. Derived
@@ -80,6 +85,11 @@ argument, a stored or returned value, a text, or a name in a local function.
   constructor of a base calls a method, and the override reads a field that only
   the `new` of the subclass sets, the error is at the `super(...)` of the subclass, or at
   the class if it has none. The same holds when the base uses `self` as a value.
+
+**Code without an object.** `self` and `super` are an error (`E0361`) in a `static`
+method, with its defaults and contracts, and in the default of a static field. The
+same holds for the defaults and the `requires` of `new`, which run before the object
+exists. The initializer of a field and the defaults of other methods can use them.
 
 **Effect typing ([SEP-022](022-effects.md)):** field
 initializers selected for the concrete layout after C3 and field redeclarations

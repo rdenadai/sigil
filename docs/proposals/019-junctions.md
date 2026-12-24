@@ -79,8 +79,13 @@ member writes, indexing, iteration, and calls distribute over junction
 members. The operation must be valid for every possible member type; otherwise
 analysis fails. Member reads and calls require the member types to support the
 same operation with compatible signatures.
-Distributed record members cannot bind protocol parameters until record boxing
-is supported in junction call callbacks; analysis rejects those calls.
+A call of a static method distributes over its arguments as a call of a function,
+through a class, `Self`, a type parameter, or a module. A constructor does the same,
+and `Size(any(1, 2))` with a refined type checks each member and gives an `any[Size]`.
+Each member converts to the type of its parameter by the rules of an ordinary
+argument: to a union, an `Option`, a base class, a protocol, a wider number, or
+the base of a refined type. This holds for functions, methods, static
+methods, closures, `super`, and the methods of collections.
 
 When one operand is a junction, the scalar operand is combined with each
 member. When both operands are junctions, the operation uses a Cartesian
@@ -105,18 +110,32 @@ member; identical spelling in different modules is not sufficient.
 
 A function parameter annotated with `any[...]` or `all[...]` receives the
 whole junction, and so does one annotated with `Option[any[...]]` or
-`Option[all[...]]`. Calls distribute only for parameters expecting ordinary
+`Option[all[...]]`, also as a member of a `Union`. Calls distribute only for parameters expecting ordinary
 value types, `Option[string]` among them. A junction whose members need a wider
 type or a protocol is converted wherever it is stored: in a variable, a field,
 a collection, a tuple, an `Option` or a `Result`. `if value is any[int32]:` and a
 match arm such as `found: any[int32] => ...` read the junction out of an
-`Option[any[int32]]`. If multiple ordinary parameters receive junctions, their values form a
+`Option[any[int32]]`. The branches of a ternary and the arms of a `match` are two junctions of
+one mode, or no junctions. When the place holds a junction and other values, as
+`Option[any[int32]]` and `Union[Option[any[int32]], bool]` do, they can be both:
+`found ? any(1, 2) : None`. If multiple ordinary parameters receive junctions, their values form a
 Cartesian product. The function is checked for every concrete member-type
 combination.
+
+A method of an object, a collection or a string distributes over a junction in the same way:
+`numbers.contains(any(1, 9))` is `any(true, false)`, as `any(1, 9) in numbers` is. The
+receiver and the arguments evaluate once. A method that changes its collection, such as
+`append`, takes no junction, because it would run once for each member.
 
 An operand or an argument that is not a junction is the value itself in every
 call, not a copy: in `door.open(any(80, 81))` and `account + any(first, second)`,
 what the method writes to `self` stays in the object, as in `open(door, any(80, 81))`.
+That holds for each form of a method call. `super.open(any(80, 81))` runs the method of
+the base class for each member, and a call on a value of type `T: Protocol` runs the
+method of the type argument. The receiver is evaluated once.
+
+A call that ends a `linear` or `affine` variable cannot distribute
+([SEP-025](025-linear-types.md#paths)).
 
 Collection members are frozen snapshots within a junction. Read-only array,
 list, set, and map methods distribute; `list.append`, `array.set`, and
@@ -194,6 +213,15 @@ distributes. An omitted default that performs also runs once.
 A call that distributes cannot run a function, method, constructor, or callable
 with effects of its own for each member. The analyzer reports `E0431` at the call.
 A parameter that takes the whole junction makes one call, which may have effects.
+
+### Async functions
+
+A call that distributes cannot start one `Task` for each member: nothing can await
+an `any[Task[...]]`. The analyzer reports `E0382` at the call. Keep the values in a
+list, and loop over it with one `Task` for each value. A parameter that takes the
+whole junction makes one call, which gives one `Task`. For the same reason, a member
+of a junction literal cannot be a `Task`, or a tuple, `Option`, or collection that
+holds one (`E0382`).
 
 ### Printing and failure behavior
 

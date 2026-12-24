@@ -1,0 +1,22 @@
+yes
+no
+first alone
+both
+no second
+no first
+no first
+no first
+a!
+b
+c
+again
+never
+d on
+e off
+true
+item
+false
+known no
+f sure
+g not sure
+h failed

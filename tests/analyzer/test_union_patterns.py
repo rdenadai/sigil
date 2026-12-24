@@ -110,11 +110,11 @@ def test_guards_and_literals_do_not_cover() -> None:
         """fn kind(value: Union[bool, string]) -> string:
     return match value:
         true => 'yes'
-        false => 'no'
+        false if 1 > 2 => 'no'
         s: string if len(s) > 0 => s
 """,
         "E0320",
-        "missing members: bool, string",
+        "missing members: false, string",
     )
 
 

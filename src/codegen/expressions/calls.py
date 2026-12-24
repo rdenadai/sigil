@@ -604,7 +604,7 @@ class CallsCodegenMixin:
         )
         specialized = (
             self._cooperative_method_name(  # type: ignore[attr-defined]
-                self._local_semantic_types["self"].name, owner, str(member.value), method_suffix or ""
+                receiver_type.name, owner, str(member.value), method_suffix or ""
             )
             if node.value == "super" and owner and current_symbol is not None
             else (layout_function.name if node.value != "super" and isinstance(layout_function, ir.Function) else None)

@@ -13,12 +13,14 @@ from src.analyzer.types import (
     INT64,
     ArrayType,
     CollectionType,
+    JunctionType,
     MapType,
     OptionType,
     SemanticType,
     TupleType,
     UnionType,
     can_assign,
+    entered_type,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -44,8 +46,42 @@ _COLLECTIONS = {
 }
 
 
+def _written_as(node, kind):
+    """Tell whether a literal of this form can have the type, before its elements are known."""
+    if node.type == ASTType.JUNCTION_LITERAL:
+        return isinstance(kind, JunctionType) and kind.mode == str(getattr(node.value, "name", node.value)).lower()
+    if node.type == ASTType.TUPLE_LITERAL:
+        return isinstance(kind, TupleType) and (kind.variadic or len(kind.elements) == len(node.children))
+    if node.type == ASTType.ARRAY_LITERAL:
+        return isinstance(kind, ArrayType)
+    if node.type == ASTType.MAP_LITERAL or node.type == ASTType.SET_LITERAL and not node.children:
+        if isinstance(kind, MapType):
+            return True
+    return isinstance(kind, CollectionType) and kind.name.startswith(
+        "list[" if node.type == ASTType.LIST_LITERAL else "set["
+    )
+
+
 class LiteralContextAnalyzerMixin:
     """Retypes literals that were visited before the type of their place was known."""
+
+    def _literal_place(self, node):
+        """Return what the place of a literal expects of it: in a union, the only member that is written that way."""
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        members = self._written_members(node)
+        return members[0] if len(members) == 1 else expected
+
+    def _written_members(self, node):
+        """Return the members of the expected union that a literal of this form can have."""
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        if not isinstance(expected, UnionType):
+            return []
+        members = [member.inner if isinstance(member, OptionType) else member for member in expected.members]
+        return [member for member in members if _written_as(node, member)]
 
     def _literal_member(self, value, expected):
         """Return the member of a union whose type a collection literal takes, or ``expected`` when there is none.
@@ -141,9 +177,12 @@ class LiteralContextAnalyzerMixin:
                     continue
                 element_type = self._common_elements(
                     tuple(
-                        self._node_type(child).element
-                        if child.type == ASTType.SPREAD_EXPRESSION
-                        else self._node_type(child)
+                        entered_type(
+                            self._node_type(child).element
+                            if child.type == ASTType.SPREAD_EXPRESSION
+                            else self._node_type(child),
+                            expected.element,
+                        )
                         for child in item.children
                     ),
                     declared=True,
@@ -168,9 +207,14 @@ class LiteralContextAnalyzerMixin:
                 self._record_type(
                     item,
                     MapType(
-                        self._common_elements(tuple(self._node_type(key) for key in keys), declared=True),
+                        self._common_elements(
+                            tuple(entered_type(self._node_type(key), expected.key) for key in keys), declared=True
+                        ),
                         self._declared_protocol_element(  # type: ignore[attr-defined]
-                            self._common_elements(tuple(self._node_type(value) for value in entries), declared=True),
+                            self._common_elements(
+                                tuple(entered_type(self._node_type(value), expected.value) for value in entries),
+                                declared=True,
+                            ),
                             expected.value,
                             item,
                         ),

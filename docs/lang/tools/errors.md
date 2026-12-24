@@ -38,17 +38,18 @@ read.
 | `E0300` | a value has the wrong type | [Values](../01-basics/03-values.md), [Casts](../01-basics/09-casts.md) |
 | `E0307` | a built-in does not accept this argument, such as `print` of an `Option` | [Built-ins](../01-basics/08-builtins.md) |
 | `E0309` | an async call whose Task nobody awaits or spawns | [Async](../04-expert/02-async.md) |
-| `E0320` | a `match` misses a member of a union or an `Option` | [Match](../02-intermediate/07-match.md#match-a-union-member) |
+| `E0320` | a `match` leaves out a case, which the message names | [Match](../02-intermediate/07-match.md#match-a-union-member) |
 | `E0361` | an unknown name | [Modules](../02-intermediate/05-modules.md) |
 | `E0366` | a write to a constant | [Bindings](../01-basics/02-bindings.md) |
 | `E0367` | `=` where `:=` is needed, or the reverse; a constructor uses a field without a value | [Bindings](../01-basics/02-bindings.md), [Classes](../02-intermediate/04-classes.md) |
 | `E0374` | a blocking or misplaced call in async code | [Async](../04-expert/02-async.md#names-and-blocking-calls) |
-| `E0376` | a pattern that does not fit, or a `match` that leaves a value out and has no last `_` arm | [Match](../02-intermediate/07-match.md) |
+| `E0376` | a pattern that does not fit, or a `match` that needs a last `_` arm, as one on a number does | [Match](../02-intermediate/07-match.md) |
 | `E0381` | a construct the compiler does not support | the message says which |
 | `E0387` | a module that cannot be found or imported | [Modules](../02-intermediate/05-modules.md) |
 | `E0388` | text after the end of a statement | [Layout](../01-basics/01-layout.md) |
 | `E0389` | indented lines where no block can start | [Layout](../01-basics/01-layout.md) |
 | `E0390` to `E0393` | a `pure` function that is not pure | [Pure functions](../04-expert/12-pure-functions.md) |
+| `E0394`, `E0395` | a `linear` variable that a path leaves open, and a wrong use of a `linear` or `affine` one | [Linear and affine](../04-expert/13-linear-and-affine.md) |
 | `E0397` | a matrix literal whose rows differ in shape | [Matrices](../02-intermediate/11-matrices.md) |
 | `E0398` | matrix shapes that do not fit together | [Matrices](../02-intermediate/11-matrices.md#arithmetic) |
 | `E0400`, `E0401` | a contract or refinement type that is not allowed, or a constant value that breaks one | [Contracts](../04-expert/14-contracts.md), [Refinement types](../04-expert/15-refinement-types.md) |

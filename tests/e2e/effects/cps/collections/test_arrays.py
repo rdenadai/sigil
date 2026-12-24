@@ -54,7 +54,7 @@ fn choose(values: array[int32, 2]) -> int32 & {Choice}:
     let total: int32 = 0
     for index, value in values:
         let picked: int32 = perform Choice.pick()
-        total := total + index + value + picked
+        total := total + int32(index) + value + picked
     return total
 
 fn main() -> None:

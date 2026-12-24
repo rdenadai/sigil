@@ -191,9 +191,9 @@ class BuiltinMemberAnalyzerMixin:
         ordered = tuple(kinds.values())
         for index, child in enumerate(member.children):
             if child.type == ASTType.NAMED_ARGUMENT:
-                self._visit_declared(child, kinds.get(str(child.value)))
+                self._visit_expecting(child, kinds.get(str(child.value)))
             else:
-                self._visit_declared(child, ordered[index] if index < len(ordered) else None)
+                self._visit_expecting(child, ordered[index] if index < len(ordered) else None)
 
     def _map_contains_signature(self: Any, member: ASTNode, receiver_type: MapType) -> FunctionType:
         """Read what `map.contains` searches from its `by` argument: the literal 'key' (default) or 'value'.

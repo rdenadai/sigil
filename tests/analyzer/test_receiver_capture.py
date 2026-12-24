@@ -156,3 +156,30 @@ fn main() -> None:
     with pytest.raises(ExceptionGroup) as caught:
         analyze_module_graph(load_module_graph(main, parsed))
     assert [error.code for error in caught.value.exceptions] == ["E0381"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let act = lambda => super.add(1)",
+        "let act = lambda n: int32 => n + super.add(any(1, 2) == 1 ? 1 : 2)",
+        "let act = lambda => (lambda => super.add(1))",
+        "fn inner() -> None:\n            let act = lambda => super.add(1)",
+    ],
+)
+def test_a_lambda_does_not_reach_the_receiver_through_super(body: str) -> None:
+    source = f"""class Base:
+    pub fn add(self, n: int32) -> int32:
+        return n
+
+class Child(Base):
+    fn run(self) -> None:
+        {body}
+"""
+    with pytest.raises(SemanticExceptionGroup) as caught:
+        SemanticAnalyzer(Parser(Lexer("super.sl", source.splitlines()).tokenize()).parse()).analyze()
+    [error] = caught.value.exceptions
+    assert (error.code, error.message) == (
+        "E0381",
+        "Lambdas cannot capture self because this creates an uncollectable cycle",
+    )

@@ -236,7 +236,8 @@ record first. The error names the part that cannot be sent, such as the field of
 a record. A kind of type that the compiler gets later is not sendable until
 somebody describes how it crosses. The parameter and the result of an entry follow
 the same rule, and an entry with a junction in one of them gives this error at the
-name of the entry.
+name of the entry. A type argument that is written counts too, as in
+`worker.spawn(work[any[int32]], value)`.
 
 ### Copy and move
 

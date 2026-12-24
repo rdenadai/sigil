@@ -189,6 +189,13 @@ def test_a_junction_does_not_cross(tmp_path: Path) -> None:
     assert "E0329" in errors(tmp_path, program("let _ = worker.channel[any[int32]](1)"))
 
 
+@pytest.mark.parametrize("entry", ["echo[any[int32]]", "echo[Option[all[int32]]]", "made[any[int32]]"])
+def test_a_junction_in_a_written_type_argument_does_not_cross(tmp_path: Path, entry: str) -> None:
+    generic = "fn echo[T](x: T) -> int32:\n    return 1\n\nfn made[T](x: int32) -> list[T]:\n    return []\n\n"
+    message = errors(tmp_path, program(f"let _ = worker.spawn({entry}, 1)", declarations=generic))
+    assert "E0329" in message and "E0307" not in message
+
+
 @pytest.mark.parametrize(
     ("entry", "call", "kind"),
     [

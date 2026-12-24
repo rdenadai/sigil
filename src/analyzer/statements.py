@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 
-from src.analyzer.base import JOINED_VALUES
+from src.analyzer.base import BEFORE_OBJECT_HELP, JOINED_VALUES
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.contracts.folding import constant
@@ -138,7 +139,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and is_protocol_value(declared_hint)
             or isinstance(declared_hint, EnumType)
             or isinstance(declared_hint, UnionType)
-            and self._selects_generic_class(declared_hint)
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
         )
@@ -670,7 +670,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if self.current_scope.contains_local(param.name):
                 self._raise_error(f"Parameter '{param.name}' already declared", node, code="E0360")
             if param.default is not None:
-                default_effects.append(self._visit_parameter_default(param, parameter_type))
+                constructor = self._class_stack and node.value.name == "new"
+                with self._without_object(BEFORE_OBJECT_HELP) if constructor else nullcontext():
+                    default_effects.append(self._visit_parameter_default(param, parameter_type))
             else:
                 default_effects.append(frozenset())
             self.current_scope.define(
@@ -1216,10 +1218,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             element = iterable_type.elements[0]
             self._wrap_conversion(iterable, iterable_type)  # type: ignore[attr-defined]
             self._record_copied_type(iterable, CollectionType("list", element))
-            bindings = (INT32, element) if len(iterators) == 2 else (element,)
+            bindings = (INT64, element) if len(iterators) == 2 else (element,)
         elif isinstance(iterable_type, (CollectionType, ArrayType)):
             if len(iterators) == 2:
-                bindings = (INT32, iterable_type.element)
+                bindings = (INT64, iterable_type.element)
             else:
                 bindings = (iterable_type.element,)
         elif iterable_type == STRING:

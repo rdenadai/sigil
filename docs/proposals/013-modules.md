@@ -80,7 +80,8 @@ others and invokes each module initializer once before `main`.
 
 A type exported by a module may be written with the module name wherever a type
 is expected: `fs.File`, `boxes.Box[int32]`, `list[boxes.Item]`, or the base of a
-class, as in `class Sub(boxes.Box[int32])`. Modules may import one class under
+class, as in `class Sub(boxes.Box[int32])`. A `match` pattern names a record or a class the
+same way: `errs.Low { level } => level`. Modules may import one class under
 different names, or have classes of the same name that others do not see. A
 hierarchy tells its classes apart by their declarations, not by these names.
 

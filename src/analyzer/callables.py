@@ -7,6 +7,8 @@ from typing import Any
 
 from src.analyzer.core_methods import NEW_FROM_FIELDS
 from src.analyzer.iterables import iterated_element
+from src.analyzer.open_literals import without_call_parameters
+from src.analyzer.open_types import is_open
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.standard import LITERAL_CHOICES
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RefinementSymbol, VariableSymbol
@@ -49,6 +51,22 @@ class CallableAnalyzerMixin:
         if isinstance(semantic_type, OptionType):
             return self._nested_result_context(semantic_type.inner)
         return None
+
+    def _becomes_constructor_call(self: Any, node: ASTNode, symbol: ClassSymbol) -> bool:
+        """Turn `Door.new(1)`, where ``node`` names the class, into `Door(1)`."""
+        call = node.children[0] if node.type == ASTType.CLASS_MEMBER_ACCESS and node.children else None
+        if (
+            call is None
+            or node.value == "self"
+            or call.type != ASTType.CALL_EXPRESSION
+            or call.value != "new"
+            or "type_arguments" in call.metadata
+            or self._find_method(symbol, "new") is None
+        ):
+            return False
+        node.type, node.children = ASTType.CALL_EXPRESSION, call.children
+        node.metadata["resolved_symbol"] = symbol
+        return True
 
     def _visit_CallExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a call expression and bind its arguments."""
@@ -423,7 +441,9 @@ class CallableAnalyzerMixin:
             self._check_contract_call(node, symbol)  # type: ignore[attr-defined]
         self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
-            result_type = expected_result
+            # The call around this one infers its type parameters from the payload.
+            result_type = without_call_parameters(expected_result)
+            assert isinstance(result_type, ResultType)
             expected_payload = result_type.success if node.value == "Ok" else result_type.error
             actual_payload = self._placed_type(arguments[0], expected_payload)  # type: ignore[attr-defined]
             if not self._is_assignable(expected_payload, actual_payload, arguments[0]):
@@ -433,7 +453,14 @@ class CallableAnalyzerMixin:
                     TypeMismatchError,
                     code="E0307",
                 )
-            self._convert_storage(arguments[0], expected_payload)
+            if is_open(result_type):
+                self._open_results.append(node)  # type: ignore[attr-defined]
+            if not is_open(expected_payload):
+                self._convert_storage(arguments[0], expected_payload)
+            elif node.value == "Ok":
+                result_type = ResultType(actual_payload, result_type.error)
+            else:
+                result_type = ResultType(result_type.success, actual_payload)
         elif is_builtin_call and node.value == "Ok" and arguments:
             self._open_results.append(node)  # type: ignore[attr-defined]
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))

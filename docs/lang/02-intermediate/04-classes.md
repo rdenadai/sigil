@@ -34,16 +34,18 @@ current(self)`, or leave it out, `fn current()`; the compiler supplies `self`
 either way. Fields and other methods are still reached through it: write
 `self.value` and `self.reset()`, since a bare `reset()` is not a method call.
 A `static` method has no receiver and is called on the class. On a generic
-class, write the type arguments: `Box[int32].of(3)`.
+class, write the type arguments: `Box[int32].of(3)`. It cannot use `self` or `super`
+(`E0361`), and the defaults of the parameters of `new` cannot either: they run before
+there is an object.
 
 The order of the members does not matter: a method may call one that the class
 declares later. Functions and methods may also use a class that follows them in
 the file.
 
 Field initializers are the exception. They run from top to bottom, so an
-initializer reads only the fields above it and calls only the methods above it,
-and those methods may not use a member that follows the field. Top-level values
-are also set in file order: top-level code that builds a class, or calls a
+initializer such as `area: int32 = self.side * self.side` reads only the fields
+above it and calls only the methods above it, and those methods may not use a
+member that follows the field. Top-level values are also set in file order: top-level code that builds a class, or calls a
 function, that reads a value declared further down finds it empty.
 
 The default of a field runs once for each object. `items: list[int32] = []` gives

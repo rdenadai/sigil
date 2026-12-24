@@ -121,7 +121,9 @@ open.append(0)
 ```
 
 A `list[Port]` is not a `list[int32]`, because someone could add a 0 to the second. Copy
-it: `let numbers: list[int32] = [...open]`.
+it: `let numbers: list[int32] = [...open]`. A new collection takes the values that you write
+in it as the declared type says, so `let found: list[Option[int32]] = [port_of(name)]` works
+when `port_of` returns an `Option[Port]`.
 
 `[port, other]` without a declared type is a `list[int32]`. Write the type to keep the
 refinement: `let ports: list[Port] = [port, other]`. A

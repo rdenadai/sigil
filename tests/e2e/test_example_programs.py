@@ -100,7 +100,7 @@ EXPECTED_OUTPUTS = {
     "a\nb\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
-    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
+    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\nopen\nclosed\n3\n",
     "02-intermediate/18b-swap-objects.sl": "[9, 10]\n[1, 2]\nvisits: 3\n([9, 10], visits)\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
@@ -364,6 +364,8 @@ EXPECTED_OUTPUTS = {
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
     "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n5050\n",
+    "04-expert/32a-verified-lists.sl": "12 to 95\n1\n-1\n[2, 200]\n[4, 3]\n",
+    "04-expert/32b-verified-strings.sl": "30\n2\n1\nUser { name: nobody, city: unknown }\n",
 }
 
 

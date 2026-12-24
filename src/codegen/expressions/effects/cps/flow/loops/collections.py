@@ -6,7 +6,6 @@ from src.analyzer.contracts.loops import body_of
 from src.analyzer.types import (
     BOOL,
     CHAR,
-    INT32,
     INT64,
     NONE,
     STRING,
@@ -220,7 +219,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
     def _emit_cps_collection_loop(
         self, loop, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
     ):
-        integer = ir.IntType(32)
+        integer = ir.IntType(64)
         pointer = ir.IntType(8).as_pointer()
         names = tuple(self._cps_frame_locals())
         types = {name: self._local_semantic_types[name] for name in names}
@@ -255,7 +254,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             index_slot = self._entry_alloca(integer, index_name)
             self._builder.store(loop_function.args[0], index_slot)
             self._locals[index_name] = index_slot
-            self._local_semantic_types[index_name] = INT32
+            self._local_semantic_types[index_name] = INT64
             carried = dict(self._locals)
             head = loop_function.append_basic_block("effect_list_head")
             self._builder.branch(head)
@@ -266,8 +265,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             if collection_kind == "array":
                 length = ir.Constant(integer, collection_type.length)
             else:
-                length_runtime = length_function(self.module, collection_kind)
-                length = self._builder.trunc(self._builder.call(length_runtime, (collection,)), integer)
+                length = self._builder.call(length_function(self.module, collection_kind), (collection,))
             body = loop_function.append_basic_block("effect_list_body")
             completed = loop_function.append_basic_block("effect_list_done")
             self._builder.cbranch(self._builder.icmp_signed("<", index, length), body, completed)
@@ -283,13 +281,13 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._local_semantic_types = loop_types
             self._restore_managed_tracking(loop_tracking)
             self._locals[index_name] = index_slot
-            self._local_semantic_types[index_name] = INT32
+            self._local_semantic_types[index_name] = INT64
             iteration_tracking = self._cleanup_snapshot()
             get_runtime = access_function(self, collection_kind, "get", element_type)
             element = self._entry_alloca(self._collection_element_llvm_type(element_type), "effect.list.element")
             found = self._builder.call(
                 get_runtime,
-                (collection, self._builder.sext(index, ir.IntType(64)), self._void_pointer(element)),
+                (collection, index, self._void_pointer(element)),
             )
             if collection_kind == "array":
                 self._trap_on_runtime_failure(found, "array_get")
@@ -299,7 +297,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             for iterator, value, semantic_type in zip(
                 iterators,
                 (index, item)[-len(iterators) :],
-                (INT32, element_type)[-len(iterators) :],
+                (INT64, element_type)[-len(iterators) :],
                 strict=True,
             ):
                 slot = self._entry_alloca(self._llvm_type(semantic_type), iterator.value)

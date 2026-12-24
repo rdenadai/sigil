@@ -188,7 +188,7 @@ def test_static_array_index_iteration_is_typed() -> None:
         fn main() -> None:
             let values: array[int8, 2] = ![1, 2]
             for index, value in values:
-                let copied_index: int32 = index
+                let copied_index: int64 = index
                 let copied_value: int8 = value
         """
     )

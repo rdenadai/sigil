@@ -77,6 +77,67 @@ def test_await_requires_a_task() -> None:
     assert "await expects a Task, got int32" in messages("async fn main() -> None:\n    let v = await 1\n")
 
 
+@pytest.mark.parametrize(
+    "call",
+    [
+        "fetch(any(1, 2))",
+        "any(1, 2) |> fetch",
+        "Client().read(any(1, 2))",
+        "Client.load(any(1, 2))",
+        "any(Client(), Client()).read(1)",
+        "any(any(Client()), any(Client())).read(1)",
+        "any(fetch, fetch)(1)",
+        "started(any(1, 2))",
+    ],
+)
+@pytest.mark.parametrize("form", ["{}", "await ({})", "spawn({})"])
+def test_a_junction_cannot_start_one_task_for_each_member(call: str, form: str) -> None:
+    source = """class Client:
+    async fn read(self, id: int32) -> int32:
+        return await fetch(id)
+    static async fn load(id: int32) -> int32:
+        return await fetch(id)
+
+"""
+    source += "async fn main() -> None:\n    let started = lambda id: int32 -> Task[int32] => fetch(id)\n"
+    if call.startswith("any(fetch"):
+        source += "    let both = any(fetch, fetch)\n"
+        call = "both(1)"
+    source += f"    let x = {form.format(call)}\n"
+    [error] = errors(PRELUDE + source)
+    assert "The call would start one Task for each member of the junction" in error.message
+    assert error.code == "E0382"
+    assert error.help == "Keep the values in a list, and loop over it with one Task for each value"
+
+
+@pytest.mark.parametrize(
+    ("literal", "held"),
+    [
+        ("any(fetch(1), fetch(2))", "Task[int32]"),
+        ("any(1, all(fetch(1)))", "Task[int32]"),
+        ("any((fetch(1), 1))", "tuple[Task[int32], int32]"),
+        ("all([fetch(1)])", "list[Task[int32]]"),
+        ("any(maybe, None)", "Option[Task[int32]]"),
+    ],
+)
+def test_a_junction_cannot_hold_a_task(literal: str, held: str) -> None:
+    source = "async fn main() -> None:\n    let maybe: Option[Task[int32]] = fetch(3)\n"
+    [error] = errors(PRELUDE + source + f"    let x = {literal}\n")
+    assert f"A junction cannot hold '{held}', because nothing can await a Task inside it" in error.message
+    assert error.code == "E0382"
+    assert error.help == "Keep the values in a list, and loop over it with one Task for each value"
+
+
+def test_a_junction_can_hold_async_functions() -> None:
+    assert not errors(PRELUDE + "async fn main() -> None:\n    let both = any(fetch, fetch)\n")
+
+
+def test_an_async_function_can_take_a_whole_junction() -> None:
+    source = "async fn count(ids: any[int32]) -> int32:\n    return 2\n\n"
+    source += "async fn main() -> None:\n    print(await count(any(1, 2)))\n"
+    assert not errors(PRELUDE + source)
+
+
 def test_await_binds_like_try() -> None:
     assert "Cannot perform operation '+' between Task[int32] and int32" in messages(
         PRELUDE + "async fn main() -> None:\n    print(await fetch(1) + 1)\n"
@@ -370,8 +431,7 @@ def test_async_main_rejects_other_return_types() -> None:
         "async main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
         "Result[None, NetError], Result[None, ProcessError], "
         "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
-        "Result[None, RandomError], or Result[None, Error]"
-        in messages("async fn main() -> string:\n    return 'x'\n")
+        "Result[None, RandomError], or Result[None, Error]" in messages("async fn main() -> string:\n    return 'x'\n")
     )
 
 

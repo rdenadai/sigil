@@ -14,26 +14,30 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.analyzer.symbols import VariableSymbol, source_names
-from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, OptionType, SemanticType
+from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, STRING, OptionType, SemanticType
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
 from src.verification.loops import Loop, LoopsMixin
-from src.verification.program import NotModelled, Program, Source, Subject, contract_code
+from src.verification.products import ProductsMixin
+from src.verification.program import Cases, NotModelled, Program, Source, Subject, contract_code, element_of, is_list
 from src.verification.script import (
     COMPARISONS,
     OPERATORS,
     WIDTHS,
     Check,
     Script,
+    Seq,
     Term,
     Value,
     boolean,
     constant,
     limits,
 )
+from src.verification.sequences import SequencesMixin
 from src.verification.sums import SumsMixin, is_sum
+from src.verification.text import TextMixin
 
 # The text and the node of an obligation, which stay the same when the function is followed again.
 Key = tuple[int, str]
@@ -43,8 +47,6 @@ MOST_STEPS = 20_000
 _NAMES: dict[object, str] = {
     ASTType.FUNCTION_DECLARATION: "a function inside another one",
     ASTType.LAMBDA_EXPRESSION: "a lambda",
-    ASTType.DESTRUCTURING_DECLARATION: "destructuring",
-    ASTType.DESTRUCTURING_ASSIGNMENT: "destructuring",
     ASTType.TRY_STATEMENT: "`try`",
     ASTType.TRY_EXPRESSION: "`try`",
     ASTType.RECORD_LITERAL: "a record",
@@ -72,6 +74,8 @@ class Obligation:
     path: str
     facts: int
     calls: int
+    # The number of the last name in the script then.
+    names: int
     # The assumptions of a function or of a call, which must not contradict each other: no goal has to hold.
     is_consistency: bool = False
     before: int = 0
@@ -108,6 +112,8 @@ class Conditions:
     checks: dict[int, Removable]
     # The functions of which only the contract was read.
     uses: set[Source]
+    # The cases of a type, for whoever shows a value of it.
+    cases: Callable[[SemanticType], Cases]
 
 
 @dataclass(slots=True)
@@ -117,11 +123,12 @@ class _Frame:
     types: dict[int, SemanticType]
     returns: SemanticType
     scopes: list[dict[str, int]] = field(default_factory=lambda: [{}])
-    results: list[tuple[str, Term | None]] = field(default_factory=list)
+    # The ways out, each with its value and the cells at that moment.
+    results: list[tuple[str, Term | None, dict[int, Term]]] = field(default_factory=list)
     loops: list[Loop] = field(default_factory=list)
 
 
-class _Follower(CallsMixin, LoopsMixin, SumsMixin):
+class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin, TextMixin):
     def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
         self.program = program
         # The obligations without a proof that must not count as facts.
@@ -140,6 +147,12 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         self.cells: dict[int, Term] = {}
         # The declared type of a cell whose type has a condition.
         self.kinds: dict[int, SemanticType] = {}
+        # The cells with the elements of a list, and the ones among them that no other code can change.
+        self.objects: set[int] = set()
+        self.own: set[int] = set()
+        # How often a choice between two lists gave their elements, and how often another function could change a list.
+        self.settled = 0
+        self.touched = 0
         # What the variables of the loops so far had before the test that was followed, by their names.
         self.states: dict[str, Term] = {}
         # How many loops were followed, and how many are around the followed code.
@@ -155,7 +168,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         # The call of the verified function in which the followed code runs.
         self._site: ASTNode | None = None
         self._open: list[ASTNode] = []
-        self._results: dict[tuple[Source, tuple[Term, ...]], Term | None] = {}
+        self._results: dict[tuple[Source, tuple[Term, ...]], tuple[Term, Term]] = {}
 
     # Facts and obligations.
 
@@ -197,6 +210,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                     self.path,
                     len(self.script.lines),
                     len(self.calls),
+                    self.script.names,
                     place=place,
                     message=message,
                     states=tuple(self.states.items()),
@@ -222,6 +236,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                     self.path,
                     len(self.script.lines),
                     len(self.calls),
+                    self.script.names,
                     is_consistency=True,
                     before=before,
                 )
@@ -246,7 +261,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             self._modelled(kind, node)
             value = self._declared(kind)
             values.append(value)
-            self.parameters.append((parameter.name, value))
+            self.parameters.append((parameter.name, self._contents(value)))
         self._open.append(node)
         self._enter(node, subject.symbol, values)
         code = contract_code(node)
@@ -283,8 +298,12 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         self._oblige(goal, text, site, clause.metadata.get("message"))
 
     def _assume_refinement(self, kind: SemanticType, value: Term) -> None:
-        if kind.wide is None:
-            return
+        if kind.wide == STRING:
+            self._attempt(lambda: self._assume_checks(kind, value))
+        elif kind.wide is not None:
+            self._assume_checks(kind, value)
+
+    def _assume_checks(self, kind: SemanticType, value: Term) -> None:
         trusting, self._trusting = self._trusting, True
         for check in kind.symbol.checks:  # type: ignore[attr-defined]
             if not self.program.follows(check):
@@ -315,7 +334,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
     @staticmethod
     def _modelled(kind: SemanticType, node: ASTNode) -> SemanticType:
         kind = kind.wide or kind
-        if kind != BOOL and kind not in WIDTHS and not is_sum(kind):
+        if kind not in {BOOL, STRING, *WIDTHS} and not is_sum(kind) and not is_list(kind):
             raise NotModelled(f"a value of type {source_names(str(kind))}", node)
         return kind
 
@@ -344,15 +363,17 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             if self.frame.returns == NONE:
                 if node.children and node.children[0].type != ASTType.NONE_LITERAL:
                     self._expression(node.children[0])
-                self.frame.results.append((self.path, None))
+                self.frame.results.append((self.path, None, dict(self.cells)))
             else:
                 returns = self._modelled(self.frame.returns, node)
                 value = self._convert(node.children[0], returns)
-                self.frame.results.append((self.path, value))
+                self.frame.results.append((self.path, value, dict(self.cells)))
             self.path = "false"
         elif node.type == ASTType.ASSERT_STATEMENT and "contract" not in node.metadata and len(node.children) == 1:
             with self._watch(node, can_go=self._site is None and self._is_code_of_function()):
                 self._oblige(self._boolean(node.children[0]), f"`{node.metadata['source_text']}`", node)
+        elif node.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+            self._destructure(node)
         elif node.type == ASTType.CONDITIONAL_STATEMENT:
             self._conditional(node.children)
         elif node.type in {ASTType.LOOP_STATEMENT, ASTType.FOR_STATEMENT}:
@@ -388,13 +409,12 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             if self.path == "false":
                 self.path, self.cells = first_path, first_cells
             return one, two
+        if not isinstance(one, str | None) and not isinstance(two, str | None) and self._differ(one, two):
+            # The elements of their lists have to be read before the branches become one.
+            one, two = self._settled(one, first_cells), self._settled(two, self.cells)
         # Where a branch cannot stop or return, its path is that of its condition, and the merged one is the old one.
         self.path = self.script.define(BOOL, f"(or {first_path} {self.path})").term
-        self.cells = {
-            cell: self.script.choose(condition, first_cells[cell], self.cells[cell])
-            for cell in cells
-            if cell in first_cells
-        }
+        self.cells = self._join_cells(condition, first_cells, self.cells)
         return one, two
 
     # Expressions.
@@ -455,6 +475,10 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 return self._number(literal_eval(f"b'{node.value}'")[0], node)
             case ASTType.BOOLEAN_LITERAL:
                 return boolean(str(node.value) == "true")
+            case ASTType.STRING_LITERAL:
+                return self._literal(node)
+            case ASTType.STRING_TEMPLATE:
+                return self._template(node)
             case ASTType.IDENTIFIER:
                 return self._identifier(node)
             case ASTType.UNARY_EXPRESSION:
@@ -477,8 +501,12 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 return self._match(node, has_value=True)
             case ASTType.MATCH_STATEMENT:
                 return self._match(node, has_value=False)
-            case ASTType.RECORD_LITERAL if "." in str(node.value):
-                return self._variant(node)
+            case ASTType.RECORD_LITERAL:
+                return self._record(node)
+            case ASTType.TUPLE_LITERAL:
+                return self._tuple(node)
+            case ASTType.LIST_LITERAL | ASTType.ARRAY_LITERAL:
+                return self._list(node)
             case ASTType.COALESCE_EXPRESSION:
                 return self._coalesce(node)
             case ASTType.TYPE_TEST:
@@ -488,6 +516,8 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 return self._call(node.children[0])
             case ASTType.CLASS_MEMBER_ACCESS if node.metadata.get("module_member"):
                 return self._global(node)
+            case ASTType.CLASS_MEMBER_ACCESS if node.children:
+                return self._member(node)
         raise NotModelled(self._name(node), node)
 
     def _identifier(self, node: ASTNode) -> Term:
@@ -497,11 +527,13 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         value = self.cells[cell]
         return value if self._kind(node) == value.kind else self._narrowed(value, node)
 
-    def _global(self, node: ASTNode) -> Value:
+    def _global(self, node: ASTNode) -> Term:
         symbol = node.metadata.get("resolved_symbol")
-        if isinstance(symbol, VariableSymbol) and symbol.is_const and symbol.compile_time_integer is not None:
-            if self._modelled(symbol.type, node) == self._kind(node):
+        if isinstance(symbol, VariableSymbol) and symbol.is_const:
+            if symbol.compile_time_integer is not None and self._modelled(symbol.type, node) == self._kind(node):
                 return self._number(symbol.compile_time_integer, node)
+            if symbol.type == STRING and (found := self._constant_text(symbol)) is not None:
+                return found
         raise NotModelled(f"the variable '{source_names(str(node.value))}' of the module", node)
 
     def _unary(self, node: ASTNode) -> Value:
@@ -554,6 +586,13 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             has_value = self._present(value, node)[0] if isinstance(value.kind, OptionType) else "true"
             return Value(BOOL, has_value if operator == "is not" else self.script.negated(has_value))
         left_value, right_value = self._any(left_node), self._any(right_node)
+        if operator in {"in", "not in"}:
+            items = self._contents(right_value)
+            if not isinstance(items, Seq):
+                raise NotModelled(f"the operator `{operator}` here", node)
+            element = element_of(items.kind)
+            found = self._contains(items, self._widened(left_value, element.wide or element, node), node)
+            return found if operator == "in" else Value(BOOL, self.script.negated(found.term))
         return self._compare(operator, left_value, right_value, node)
 
     def _lazily(self, left: str, right: Callable[[], str], *, stops_with: bool) -> Value:
@@ -601,8 +640,8 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
 
     def _cast(self, node: ASTNode) -> Value:
         value, kind = self._value(node.children[0]), self._kind(node)
-        if value.kind == BOOL != kind:
-            raise NotModelled(f"a conversion from bool to {kind}", node)
+        if value.kind == BOOL != kind or kind == STRING:
+            raise NotModelled(f"a conversion from {value.kind} to {kind}", node)
         result, checks = self.script.cast(value, kind)
         self._require(checks, node)
         return result
@@ -646,6 +685,7 @@ def conditions(program: Program, module: str, subject: Subject, refused: frozens
         follower.traps,
         follower.checks,
         follower.uses,
+        program.cases,
     )
 
 

@@ -48,7 +48,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         types, symbols = {}, {}
         for expression in expressions:
             for node in self._cps_free_bindings(expression):
-                capture = str(node.value)
+                capture = "self" if node.value == "super" else str(node.value)
                 member = node.type == ASTType.CLASS_MEMBER_ACCESS
                 symbol = (
                     node.metadata.get("resolved_receiver_symbol") or node.metadata.get("resolved_local_receiver")

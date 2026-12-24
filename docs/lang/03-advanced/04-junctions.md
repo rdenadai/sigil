@@ -74,9 +74,18 @@ These operations run once for each member and give a junction of the results:
 - Arithmetic, comparisons, `not`, `and` and `or`. With two junctions, they run for
   each pair of members, and `and` and `or` always evaluate both sides.
 - A call with a junction where the function expects one member. A parameter of a
-  type such as `any[int32]` takes the whole junction instead. In
-  `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
-  write.
+  type such as `any[int32]` or `Option[any[int32]]` takes the whole junction instead. A method of a
+  collection or a string works the same way: `[1, 2].contains(any(1, 9))` gives
+  `any(true, false)`.
+  Each member converts to the type of the parameter as an ordinary argument does: a
+  parameter of type `Union[int32, string]` or `Option[string]` takes
+  `any(1, 'a')` or `any('a', None)`.
+  A static method and a constructor do the same: `Door.parse(any('a', 'b'))`,
+  `Door(any(1, 2))`. With a refined type, `Port(any(80, 81))` checks each member and
+  gives an `any[Port]`.
+  In `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
+  write. `super.open(any(80, 81))` and a call on a value of type `T: Protocol` do the
+  same.
 - A call of a junction of functions or closures.
 - A read of a field, and a call of a method of a class, a protocol or a collection:
   `users.name`, `users.address.city`, `words.len()`.
@@ -93,7 +102,8 @@ variable or a field that holds a junction of integers.
 members must be numbers, strings or other simple values, or tuples of them.
 
 An `Option[any[int32]]` holds a whole junction or `None`. Read it as any other
-`Option`, with `if found is any[int32]:` or a match arm `values: any[int32] => ...`.
+`Option`, with `if found is any[int32]:` or a match arm `values: any[int32] => ...`. A ternary can give one or the other to it:
+`let found: Option[any[int32]] = ready ? any(1, 2) : None`.
 
 An `any[int32]` converts to an `any[int64]`, and a junction of a class converts to a
 junction of a protocol that the class follows. The new junction has copies of the
@@ -108,13 +118,20 @@ These are errors when you compile:
   junction do not change.
 - A write to a field of a record, and a write to one index, such as `values[0] := 1`.
 - A junction on the right side of a write to a field of each member.
-- A junction of records as the argument of a parameter with a protocol type.
 - An omitted default that reads another parameter or `self`, when the call runs once
   for each member.
 - A call that would run a function with [effects](../04-expert/01-effects.md) once
   for each member (`E0431`). Handle the effect inside the function, or keep the
   values in a list and loop over it. The parts of a junction may perform:
   `any(perform Ask.next(1), 2)`, `values > perform Ask.next(2)`.
+- A call that would start an [async function](../04-expert/02-async.md) once for each member
+  (`E0382`), because nothing can await a junction of Tasks. Keep the values in a list,
+  and loop over it with one Task for each value. An async function with a parameter
+  such as `any[int32]` takes the whole junction, and is allowed.
+- A junction with a Task in a member, such as `any(fetch(1), fetch(2))` (`E0382`), for
+  the same reason.
+- A call that ends a [`linear` or `affine`](../04-expert/13-linear-and-affine.md)
+  variable once for each member (`E0395`).
 
 These stop the program when it runs: a compound write to an `Option` field that
 holds `None`, and a conversion to a protocol of an object that contains itself.

@@ -19,13 +19,16 @@ from src.analyzer.types import (
     CollectionType,
     EnumType,
     GenericType,
+    JunctionType,
     MapType,
     OptionType,
+    ResultType,
     SemanticType,
     TupleType,
     TypeParameterType,
     UnionType,
     can_assign,
+    takes_junction,
 )
 from src.analyzer.type_parts import component_types
 from src.analyzer.type_system.rows import is_row_type
@@ -41,11 +44,9 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         An arm that is `None` makes the result an `Option` of the others. A call that returns None is not such an
         arm: it has no value to hold.
         """
-        declared = self._expected_expression_type
-        if declared is not None and len(set(kinds)) > 1 and self._joins_base_values(kinds, declared):
-            # A union cannot hold these values, so each arm enters the type of the place.
-            if all(self._is_assignable(declared, kind, arm) for arm, kind in zip(arms, kinds, strict=True)):  # type: ignore[attr-defined]
-                return declared
+        entered = self._enter_place(arms, kinds, self._expected_expression_type)
+        if entered is not None:
+            return entered
         absent = [arm.type == ASTType.NONE_LITERAL for arm in arms]
         present = [kind for kind, none in zip(kinds, absent, strict=True) if not none]
         if not any(absent) or not present:
@@ -55,9 +56,24 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         holds_none = any(member == NONE or isinstance(member, OptionType) for member in members)
         return result if holds_none else OptionType(result)
 
+    def _enter_place(
+        self, arms: list[ASTNode], kinds: list[SemanticType], declared: SemanticType | None
+    ) -> SemanticType | None:
+        """Return the declared type for arms that enter it one by one, since a union cannot hold their values."""
+        if declared is None or len(set(kinds)) == 1 or not self._joins_base_values(kinds, declared):
+            return None
+        fits = all(self._is_assignable(declared, kind, arm) for arm, kind in zip(arms, kinds, strict=True))  # type: ignore[attr-defined]
+        return declared if fits else None
+
     @staticmethod
     def _joins_base_values(kinds: list[SemanticType], declared: SemanticType) -> bool:
-        """Tell whether a value of the protocol or generic class that a place takes is beside values of other types."""
+        """Tell whether a value that no union holds is beside values of other types, in a place that takes both.
+
+        It is a junction, or a value of the protocol or generic class of the place.
+        """
+        stores_junction = isinstance(declared, (OptionType, UnionType)) and takes_junction(declared)
+        if stores_junction and any(isinstance(kind, JunctionType) for kind in kinds):
+            return True
         place, *arms = (kind.inner if isinstance(kind, OptionType) else kind for kind in (declared, *kinds))
         if is_open(declared) or is_row_type(place):
             return False
@@ -78,6 +94,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
             or node.type == ASTType.TUPLE_LITERAL
+            or builds_result(node)
             or isinstance(kind, EnumType)
             and _names_variant(node)
         )
@@ -136,6 +153,8 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             ]
         if isinstance(kind, ArrayType) and node.type == ASTType.ARRAY_LITERAL:
             return [(child, kind.element) for child in node.children]
+        if isinstance(kind, ResultType) and builds_result(node):
+            return [(child, kind.success if node.value == "Ok" else kind.error) for child in node.children]
         return []
 
     def _report_open_literals(self) -> None:
@@ -172,7 +191,9 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         advice = f"Give it a type, as in `let empty: {example} = {text}`"
         if isinstance(kind, EnumType) and literal.children:
             advice = f"Give its type arguments: write `{example}.{variant}` in place of `{text}`"
-        self._raise_error(message, literal, code="E0373", help=advice)
+        fitting = literal.metadata.get("fitting_members", ())
+        note = f"It fits {' and '.join(map(str, fitting))}" if fitting else None
+        self._raise_error(message, literal, code="E0373", help=advice, note=note)
 
     def _open_literal(self, node: ASTNode) -> ASTNode | None:
         """Find the first empty literal inside a value that still has no type."""
@@ -215,6 +236,10 @@ def without_call_parameters(kind: SemanticType) -> SemanticType:
     return open_parameters(kind, names) if names else kind
 
 
+def builds_result(node: ASTNode) -> bool:
+    return node.type == ASTType.CALL_EXPRESSION and node.value in {"Ok", "Err"}
+
+
 def _names_variant(node: ASTNode) -> bool:
     """Tell whether an expression may be a variant of an enum: `Tree.Node { ... }`, or `Tree.Leaf` before a visit."""
     if node.type == ASTType.RECORD_LITERAL:
@@ -232,4 +257,4 @@ _EMPTY_LITERALS = {
 }
 
 
-__all__ = ["OpenLiteralAnalyzerMixin", "without_call_parameters"]
+__all__ = ["OpenLiteralAnalyzerMixin", "builds_result", "without_call_parameters"]

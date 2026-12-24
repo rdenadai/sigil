@@ -288,8 +288,10 @@ uint64_t sigil_map_version(const sigil_map *map) { return map == NULL ? 0 : map-
 uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
                                uint64_t value_offset) {
     if (map == NULL || destination == NULL || index >= sigil_map_len(map)) return 0;
-    if (map->holes.count != map->holes.first) sigil_map_close(map);
-    index += map->holes.first; /* A program that removes the first entry again and again closes no holes. */
+    if (map->holes.count != 0) {
+        if (sigil_holes_slow(&map->holes, map->length, map->index_capacity)) sigil_map_close(map);
+        index = sigil_holes_find(&((sigil_map *)map)->holes, index);
+    }
     const uint8_t *key = sigil_map_at(map->keys, index, &map->key_ops);
     const uint8_t *value = sigil_map_at(map->values, index, &map->value_ops);
     uint8_t *entry = destination;
@@ -331,7 +333,7 @@ static uint8_t sigil_map_take_entry(sigil_map *map, const void *key, void *key_d
         memcpy(key_destination, sigil_map_at(map->keys, i, &map->key_ops), (size_t)map->key_ops.size);
         memcpy(value_destination, sigil_map_at(map->values, i, &map->value_ops), (size_t)map->value_ops.size);
         map->length = sigil_holes_add(&map->holes, i, map->length, map->capacity);
-        if (sigil_holes_many(&map->holes, map->length)) sigil_map_close(map);
+        if (sigil_holes_many(&map->holes, map->length, map->index_capacity)) sigil_map_close(map);
         ++map->mutation_version;
     }
     sigil_map_drop(map);
@@ -466,7 +468,7 @@ uint8_t sigil_map_clear(sigil_map *map) {
         if (map->key_ops.release != NULL) map->key_ops.release(sigil_map_at(map->keys, i, &map->key_ops));
         if (map->value_ops.release != NULL) map->value_ops.release(sigil_map_at(map->values, i, &map->value_ops));
     }
-    map->length = 0;
+    map->length = map->holes.position = map->holes.rank = 0;
     memset(map->index, 0, (size_t)map->index_capacity * sizeof(*map->index));
     ++map->mutation_version;
     return 1;

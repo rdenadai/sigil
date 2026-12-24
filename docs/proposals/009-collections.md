@@ -397,7 +397,8 @@ of the map does not change the lists, and a loop over `keys()` can change the
 map. `remove` keeps the order of the other entries. Its time does not grow with the
 map, also when a program removes the first entry again and again: it leaves a hole,
 and the holes close together, when they are more than half of the storage or when
-code reads every entry. A set does the same.
+an operation reads every entry, such as `keys`. A loop steps over them, and closes
+them when it passed so many positions that closing costs no more. A set does the same.
 
 `contains` takes a second parameter, `by`, of type `string`. Its argument must
 be the literal `'key'` (the default) or `'value'`, given by name or by
@@ -507,6 +508,12 @@ print(tables.get('b', {}))   # {}
 
 A colon inside an entry selects the map shape. Without a colon, the shape is a
 set literal.
+
+A literal takes the type that its place declares. In a `Union`, that is the member with the
+form of the literal, so `[1, None]` is a `list[Option[int32]]` in a
+`Union[list[Option[int32]], string]`. When several members have this form, the elements
+decide. A literal that fits two of them and gets no type of its own, such as `[]` or
+`[1, None]`, is an error that names both.
 
 Without a declared type, an empty literal takes the type of the values beside it.
 The order does not matter, and the rule reaches into nested literals:

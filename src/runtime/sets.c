@@ -89,7 +89,7 @@ static uint8_t sigil_set_take(sigil_set *set, const void *value, void *destinati
         memcpy(destination, sigil_list_at(list, index), (size_t)list->ops.size);
         list->length = sigil_holes_add(&set->holes, index, list->length, list->capacity);
         ++list->mutation_version;
-        if (sigil_holes_many(&set->holes, list->length)) sigil_set_close(set);
+        if (sigil_holes_many(&set->holes, list->length, set->index_capacity)) sigil_set_close(set);
         done = SIGIL_MEMBER_CHANGED;
     }
     sigil_set_drop(set);
@@ -214,9 +214,12 @@ uint64_t sigil_set_version(const sigil_set *set) { return set == NULL ? 0 : sigi
 
 uint8_t sigil_set_get(const sigil_set *set, uint64_t index, void *destination) {
     if (set == NULL) return 0;
-    if (set->holes.count != set->holes.first) sigil_set_close(set);
-    /* A program that removes the first element again and again closes no holes. */
-    return sigil_list_get(set->list, set->holes.first + index, destination);
+    if (set->holes.count != 0) {
+        if (index >= sigil_set_len(set)) return 0;
+        if (sigil_holes_slow(&set->holes, set->list->length, set->index_capacity)) sigil_set_close(set);
+        index = sigil_holes_find(&((sigil_set *)set)->holes, index);
+    }
+    return sigil_list_get(set->list, index, destination);
 }
 
 uint8_t sigil_set_contains(const sigil_set *set, const void *value) {
@@ -320,6 +323,7 @@ uint8_t sigil_set_clear(sigil_set *set) {
     if (set == NULL || sigil_refuse_change(set->list->frozen, set->list->held, "set")) return 0;
     sigil_set_close(set);
     if (!sigil_list_clear(set->list)) return 0;
+    set->holes.position = set->holes.rank = 0;
     if (set->index_capacity != 0) memset(set->index, 0, (size_t)set->index_capacity * sizeof(*set->index));
     return 1;
 }

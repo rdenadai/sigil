@@ -252,6 +252,15 @@ def test_a_build_removes_checks_only_with_a_new_proof(tmp_path, program, monkeyp
     assert "trap_integer_overflow" in module.read_text()
 
 
+@pytest.mark.parametrize("option", ["--verify", "--verify=remove"])
+def test_a_run_asks_each_question_once(tmp_path, program, monkeypatch, capsys, toolchain, option) -> None:
+    program.write_text(SOURCE + SOURCE.replace("next", "after") + PROGRAM_END)
+    _use_solver(tmp_path, monkeypatch, "echo unsat")
+    assert main([str(program), option]) == 0
+    assert capsys.readouterr().err.startswith("verified 2 function(s), 0 not proven, 0 not verified")
+    assert _count(tmp_path) == 1
+
+
 @pytest.mark.parametrize("other", ["--check", "--test"])
 def test_only_a_build_can_remove_checks(program, capsys, other) -> None:
     assert main([str(program), "--verify=remove", other]) == 1
