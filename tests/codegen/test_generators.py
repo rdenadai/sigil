@@ -135,9 +135,9 @@ def test_generic_generator_has_one_body_per_type() -> None:
 def test_loop_over_a_list_in_a_generator_uses_a_checked_cursor() -> None:
     ir_text = generate(
         """
-        fn each(values: list[int32]) -> Iterator[int32]:
+        fn each(values: list[int32]) -> Iterator[int64]:
             for index, value in values:
-                yield value + int32(index)
+                yield index
 
         fn main() -> Result[None, PipelineError]:
             for value in [1, 2]:
