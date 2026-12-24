@@ -195,7 +195,10 @@ question to the solver stays one about numbers and truth values.
   the function reads. For a list with a known small length the solver gets each element.
 - **Calls and lists.** A pure function cannot change a list (`E0391`). After the call of any other
   function that only its contract describes, nothing is known of a list that the call could
-  reach. A function without a contract is followed, so its changes are exact.
+  reach. A function without a contract is followed, so its changes are exact. Two calls of a pure
+  function with the same arguments give equal lists, but two objects: a change of one is not one
+  of the other. When an argument leads to something that the solver cannot see, as a list in a
+  list or an object in an `Option`, two calls have two unknown results.
 - **Strings** are not modelled yet. The plan is a length, and `==` and `!=`; the text of a template
   stays unknown.
 - **`all` and `any` over a list** are left out. The language has no such form: a junction takes only

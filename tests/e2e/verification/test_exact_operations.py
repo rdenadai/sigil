@@ -304,25 +304,25 @@ static void put(int64_t trapped, int64_t value) {
 Functions = dict[str, tuple[list[str], str, str]]
 
 
-def _program(functions: Functions, others: str = SOURCE) -> str:
+def _program(functions: Functions, others: str = SOURCE, word: str = "pure fn") -> str:
     parts = [others]
     for name, (kinds, result, body) in functions.items():
         parameters = ", ".join(f"{letter}: {kind}" for letter, kind in zip("ab", kinds, strict=False))
         arguments = ", ".join("ab"[: len(kinds)])
-        parts.append(f"pure fn {name}({parameters}) -> {result}:\n    {body}\n")
+        parts.append(f"{word} {name}({parameters}) -> {result}:\n    {body}\n")
         parts.append(f"export extern 'C' fn c_{name}({parameters}) -> {result}:\n    return {name}({arguments})\n")
     return "\n".join(parts)
 
 
 def _run_natively(
-    tmp_path: Path, functions: Functions, *options: str, others: str = SOURCE
+    tmp_path: Path, functions: Functions, *options: str, others: str = SOURCE, word: str = "pure fn"
 ) -> tuple[dict[str, list[int | None]], str]:
     """Return the results of each function for all its arguments, None where it stopped, and what the compiler said.
 
     `stops.txt` has the reasons of the stops.
     """
     source = tmp_path / "operations.sl"
-    source.write_text(_program(functions, others))
+    source.write_text(_program(functions, others, word))
     built = compile_program(source, tmp_path, "--emit=staticlib", *options)
     assert built.returncode == 0, built.stderr
     code = [DRIVER]
