@@ -345,7 +345,10 @@ The default of a field is evaluated again for each object that is built. With
 If `super(...)` is omitted, the compiler continues through the remaining C3
 constructor chain using explicit values, parameter defaults, and `None` for
 uninitialized `Option` fields. Omitting it is an error when a required value
-has no default. In multiple inheritance, the first `super` call uses named
+has no default. A value given to `super(...)` goes to the first constructor in
+the order that has a parameter of its name, and is evaluated once. So a class
+that omits `super(...)` builds its base the same way in every subclass. In
+multiple inheritance, the first `super` call uses named
 arguments so each constructor can consume its own values:
 
 ```sigil

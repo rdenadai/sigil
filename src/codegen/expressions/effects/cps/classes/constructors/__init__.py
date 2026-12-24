@@ -201,6 +201,7 @@ class ConstructorCPSCodegenMixin:
         parent_statements = []
         later_groups = []
         later_super_arguments = {}
+        taken: set[str] = set()
         parent_super_bindings = []
         staged_parent_arguments = {}
         inlined_owners = set()
@@ -215,6 +216,10 @@ class ConstructorCPSCodegenMixin:
                 parent_constructor = constructor
             if constructor is None:
                 continue
+            # A supplied value goes to the first constructor that has a parameter of its name.
+            taken_before = set(taken)
+            if owner_index > 1:
+                taken.update(constructor.type.parameter_names)
             constructor_source = ASTNode(
                 ASTType.FUNCTION_DECLARATION, constructor.declaration.value.fn, constructor.declaration.children
             )
@@ -319,9 +324,8 @@ class ConstructorCPSCodegenMixin:
                     constructor.type.defaults[int(has_receiver) :],
                     strict=True,
                 ):
-                    argument = later_super_arguments.get(
-                        parameter, (pooled or {}).get(parameter, parent_arguments.get(parameter, default))
-                    )
+                    supplied_values = {} if parameter in taken_before else {**parent_arguments, **(pooled or {})}
+                    argument = later_super_arguments.pop(parameter, supplied_values.get(parameter, default))
                     if argument is None or (
                         not self._cps_cleanup_expression_is_synchronous(argument)
                         and (

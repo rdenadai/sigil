@@ -28,6 +28,7 @@ error[E0300]: Cannot assign int64 to int32
 
 The compiler reports every error it finds in one run. Most syntax errors have no
 code yet and print as `Error: ParserError: ...` with the line and the column.
+Code that nests about 2000 levels deep, such as a sum of 2000 terms, is one of them.
 Correct those first: the rest of the program is checked only when it can be
 read.
 

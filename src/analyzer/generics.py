@@ -306,8 +306,10 @@ class GenericAnalyzerMixin:
             expected = expected.inner
         selected: dict[str, SemanticType] = dict(bindings)
         if not explicit_nodes and isinstance(expected, GenericType) and isinstance(expected.base, ClassType):
-            selected = self._selected_class_arguments(symbol, expected)
-        # In its own body, the class may keep its type parameters: see _accepts_open_arguments.
+            # A generic call still open around this one, as in `show(Box(1))`, does not decide anything.
+            chosen = self._selected_class_arguments(symbol, expected)
+            selected = {name: kind for name, kind in chosen.items() if not self._is_open(kind)}
+        # In its own body, the class may keep its type parameters.
         own_body = bool(self._class_stack) and symbol is self._class_stack[-1]  # type: ignore[attr-defined]
         unbound = [name for name in type_parameters if name not in selected and not own_body]
         declared = {
@@ -341,13 +343,9 @@ class GenericAnalyzerMixin:
             self._infer_from_present_values(values, type_parameters, inferred, node)  # type: ignore[attr-defined]
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         resolved: tuple[Any, ...] = tuple(bindings.get(name) for name in type_parameters)
-        open_arguments = self._accepts_open_arguments(symbol, resolved, written=bool(explicit_nodes))
         for name, bound in zip(type_parameters, resolved, strict=True):
-            if (
-                bound is None
-                or isinstance(bound, UnknownType)
-                or (not open_arguments and self._contains_type_parameter(bound))  # type: ignore[attr-defined]
-            ):
+            # A type parameter of the enclosing body is a type: each specialized body asks for the class that it uses.
+            if bound is None or isinstance(bound, UnknownType) or self._is_open(bound):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
@@ -370,22 +368,6 @@ class GenericAnalyzerMixin:
         node.metadata["specialized_signature"] = specialized
         return specialized
 
-    def _accepts_open_arguments(self: Any, symbol: ClassSymbol, arguments: tuple[Any, ...], *, written: bool) -> bool:
-        """Report whether class arguments may name type parameters of the enclosing body.
-
-        A specialized body asks for the classes it names, so `Counter[T]()` gets a layout for each `T`. Arguments
-        that are only inferred may be open just for the class itself, as in `Box(value)` in `Box[T]`.
-        """
-        if written:
-            return True
-        names = symbol.type_parameters
-        return (
-            bool(self._class_stack)
-            and symbol is self._class_stack[-1]
-            and arguments == tuple(self._lookup_type_parameter(name) for name in names)
-            and not any(name in body.value.type_parameters for body in self._function_body_stack for name in names)
-        )
-
     def _static_receiver_type(self: Any, node: ASTNode, symbol: ClassSymbol) -> SemanticType:
         """Return the class that `Box[int32].make(...)` names; a generic class needs its type arguments there."""
         written = node.metadata.get("type_arguments", ())
@@ -405,14 +387,9 @@ class GenericAnalyzerMixin:
         if not written:
             return symbol.type
         resolved = tuple(self._type_from_ast(argument) for argument in written)
-        open_arguments = self._accepts_open_arguments(symbol, resolved, written=True)
         for argument, kind in zip(written, resolved, strict=True):
             if isinstance(kind, UnknownType):
                 self._raise_error(f"Unknown type argument '{argument.value}'", argument, code="E0361")
-            if not open_arguments and self._contains_type_parameter(kind):
-                self._raise_error(
-                    f"Type argument '{kind}' of '{node.value}' is not a concrete type here", argument, code="E0372"
-                )
         bindings = dict(zip(symbol.type_parameters, resolved, strict=True))
         self._validate_type_parameter_bounds(symbol, bindings, node)
         self._deferred_generic_class_checks.append((symbol, bindings, node))
