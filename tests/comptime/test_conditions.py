@@ -117,8 +117,15 @@ fn main() -> None:
 
 
 def test_a_condition_that_cannot_be_evaluated_stays_in_the_program(tmp_path: Path, runner: Runner) -> None:
-    main = "\nfn main() -> None:\n    let a: Endless = 1\n    let b: Even = 222\n    let c: Bound = 3\n    print(a + b + c)\n"
-    assert checks(tmp_path, runner, TYPES + main) == 2
+    main = "\nfn main() -> None:\n    let a: Endless = 1\n    let b: Even = 222\n    print(a + b)\n"
+    assert checks(tmp_path, runner, TYPES + main) == 1
+
+
+def test_a_condition_with_a_parameter_that_has_the_name_of_the_value(tmp_path: Path, runner: Runner) -> None:
+    main = "\nfn main() -> None:\n    let c: Bound = 3\n    print(c)\n"
+    assert checks(tmp_path, runner, TYPES + main) == 0
+    (error,) = errors(tmp_path, runner, TYPES.replace("value => value == 4", "value => value == 5") + main)
+    assert error.message.startswith("3 is not a valid Bound")
 
 
 def test_a_check_evaluates_only_with_the_library_of_a_build(
