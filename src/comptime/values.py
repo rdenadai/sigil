@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -59,49 +60,74 @@ def is_scalar(shape: Any) -> bool:
 
 def literal(value: Value, token: Any) -> ASTNode:
     """Write a value as the literal that has it. The scalars of a collection stay bytes, so a table costs little."""
-    return _literal(value.shape, value.value, value.fields, token)
-
-
-def _literal(shape: Any, value: Any, fields: dict[str, list], token: Any) -> ASTNode:
-    node = _scalar_literal(shape, value, token) if isinstance(shape, str) else _build(shape, value, fields, token)
+    shape = value.shape
+    if isinstance(shape, str):
+        node = _scalar_literal(shape, value.value, token)
+    else:
+        node = _data_literal(shape, value.value, token) or _build(value, token, literal)
     node.metadata[SHAPE] = shape
     return node
 
 
-def _build(shape: list, value: Any, fields: dict[str, list], token: Any) -> ASTNode:
-    def written(names: list, values: list) -> list[ASTNode]:
+def open_literal(value: Value, token: Any) -> tuple[ASTNode, list[ASTNode]]:
+    """Write a value as a literal whose parts are `comptime` expressions that still need `set_value`."""
+    parts: list[ASTNode] = []
+
+    def part(value: Value, token: Any) -> ASTNode:
+        parts.append(ASTNode(ASTType.COMPTIME_EXPRESSION, None, [], token, {VALUE: value}))
+        return parts[-1]
+
+    return _build(value, token, part), parts
+
+
+def _data_literal(shape: list, value: Any, token: Any) -> ASTNode | None:
+    """The literal of a collection of scalars, or None for another value."""
+    if not all(map(is_scalar, shape[1:3] if shape[0] == "map" else shape[1:2])):
+        return None
+    if shape[0] == "map":
+        return ASTNode(ASTType.MAP_LITERAL, None, [], token, {ARRAY_DATA: tuple(map(bytes.fromhex, value))})
+    if shape[0] in _COLLECTIONS:
+        return ASTNode(_COLLECTIONS[shape[0]], None, [], token, {ARRAY_DATA: bytes.fromhex(value)})
+    return None
+
+
+def _build(value: Value, token: Any, part: Callable[[Value, Any], ASTNode]) -> ASTNode:
+    """Write a value that has parts, each as `part` writes it."""
+    assert isinstance(value.shape, list)
+    what, *shapes = value.shape
+
+    def written(shape: Shape, item: Any) -> ASTNode:
+        return part(Value(shape, item, value.fields), token)
+
+    def fields(names: list, items: list) -> list[ASTNode]:
         return [
-            ASTNode(ASTType.NAMED_ARGUMENT, name, [_literal(part, item, fields, token)], token)
-            for (name, part), item in zip(names, values, strict=True)
+            ASTNode(ASTType.NAMED_ARGUMENT, name, [written(shape, item)], token)
+            for (name, shape), item in zip(names, items, strict=True)
         ]
 
-    what, *parts = shape
     if what in _COLLECTIONS:
-        if is_scalar(parts[0]):
-            return ASTNode(_COLLECTIONS[what], None, [], token, {ARRAY_DATA: bytes.fromhex(value)})
-        return ASTNode(_COLLECTIONS[what], None, [_literal(parts[0], item, fields, token) for item in value], token)
+        items = [written(shapes[0], item) for item in _items(shapes[0], value.value)]
+        return ASTNode(_COLLECTIONS[what], None, items, token)
     if what == "map":
-        if is_scalar(parts[0]) and is_scalar(parts[1]):
-            return ASTNode(ASTType.MAP_LITERAL, None, [], token, {ARRAY_DATA: tuple(map(bytes.fromhex, value))})
-        entries = []
-        for pair in zip(*map(_items, parts, value), strict=True):
-            children = [_literal(part, item, fields, token) for part, item in zip(parts, pair, strict=True)]
-            entries.append(ASTNode(ASTType.MAP_ENTRY, None, children, token))
+        entries = [
+            ASTNode(ASTType.MAP_ENTRY, None, [written(*item) for item in zip(shapes, pair, strict=True)], token)
+            for pair in zip(*map(_items, shapes, value.value), strict=True)
+        ]
         return ASTNode(ASTType.MAP_LITERAL, None, entries, token)
     if what == "tuple":
-        items = [_literal(part, item, fields, token) for part, item in zip(parts, value, strict=True)]
+        items = [written(*item) for item in zip(shapes, value.value, strict=True)]
         return ASTNode(ASTType.TUPLE_LITERAL, None, items, token)
     if what == "option":
-        if value is None:
+        if value.value is None:
             return ASTNode(ASTType.NONE_LITERAL, None, [], token)
-        inner = _literal(parts[0], value[0], fields, token)
+        inner = written(shapes[0], value.value[0])
         return ASTNode(ASTType.CAST_EXPRESSION, None, [inner], token, {"implicit_conversion": True})
-    described = fields[key_of(shape)]
+    described = value.fields[key_of(value.shape)]
     if what == "record":
-        return ASTNode(ASTType.RECORD_LITERAL, shape[1], written(described, value), token)
-    name, names = described[value[0]]
+        return ASTNode(ASTType.RECORD_LITERAL, shapes[0], fields(described, value.value), token)
+    name, names = described[value.value[0]]
     # Only the qualified name tells the code generation that this is a variant.
-    return ASTNode(ASTType.RECORD_LITERAL, f"{shape[1]}.{name}", written(names, value[1:]), token)
+    return ASTNode(ASTType.RECORD_LITERAL, f"{shapes[0]}.{name}", fields(names, value.value[1:]), token)
 
 
 def _items(shape: Any, value: Any) -> list:
@@ -131,11 +157,17 @@ def _scalar_literal(shape: str, value: Any, token: Any) -> ASTNode:
     return ASTNode(ASTType.UNARY_EXPRESSION, TokenOperator.MINUS, [digits], token) if number < 0 else digits
 
 
+def integer_of(value: Value) -> int | None:
+    if isinstance(value.shape, str) and value.shape in ("int8", "int32", "int64"):
+        return struct.unpack(FORMATS[value.shape], bytes.fromhex(value.value))[0]
+    return None
+
+
 def set_value(node: ASTNode, value: Value) -> None:
     """Give a `comptime` expression its value: the literal replaces the operand."""
     node.metadata |= {VALUE_TYPE: value.shape, VALUE: value}
-    if isinstance(value.shape, str) and value.shape in ("int8", "int32", "int64"):
-        node.metadata[VALUE_INTEGER] = struct.unpack(FORMATS[value.shape], bytes.fromhex(value.value))[0]
+    if (number := integer_of(value)) is not None:
+        node.metadata[VALUE_INTEGER] = number
     node.children = [literal(value, node.token)]
 
 

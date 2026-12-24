@@ -16,8 +16,9 @@ defaults:
 jobs:
   test:
     runs-on: ubuntu
-    # A hung native test must not hold the only runner.
-    timeout-minutes: 90
+    # A hung native test must not hold the only runner. The whole suite takes about 90 minutes on 4 CPUs
+    # when another run shares them.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:

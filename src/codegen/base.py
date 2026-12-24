@@ -177,6 +177,7 @@ class CodegenBase:
         self._generic_local_count = 0
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
         self._default_values: dict[str, ir.Value] = {}
+        self._row_index: ir.Value | None = None
         self._default_types: dict[str, object] = {}
         self._constructor_owner_index: int | None = None
         self._constructor_inline = False
