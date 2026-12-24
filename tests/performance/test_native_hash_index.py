@@ -87,3 +87,50 @@ fn main() -> None:
     # 80,000 new indexes took 18 s.
     assert elapsed < 5.0, f"80,000 removals took {elapsed:.2f}s"
     print(f"removals: {elapsed:.2f}s")
+
+
+@pytest.mark.parametrize(
+    "removal",
+    [
+        "items.remove(i)\n        values.remove(i)",
+        "items.remove(i * 7919 % count)\n        values.remove(i * 7919 % count)",
+        # A queue: the first entry leaves, and a new one comes.
+        "for value in values:\n            first := value\n            break\n"
+        "        items.remove(first)\n        values.remove(first)\n"
+        "        items.set(count + i, i)\n        values.add(count + i)",
+    ],
+    ids=["first", "scattered", "queue"],
+)
+def test_the_time_of_a_removal_does_not_grow_with_the_collection(tmp_path: Path, removal: str) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text(f"""extern 'C' fn clock() -> int64
+
+fn removals(count: int64) -> int64:
+    let items: map[int64, int64] = {{}}
+    let values: set[int64] = {{}}
+    for i in range(count):
+        items.set(i, i)
+        values.add(i)
+    let first: int64 = 0
+    let started = clock()
+    for i in range(count):
+        {removal}
+    return clock() - started
+
+fn main() -> None:
+    let small: int64 = 0
+    for _ in range(16):
+        small += removals(4000)
+    print(small)
+    print(removals(64000))
+""")
+    compilation = compile_program(program, tmp_path / "build")
+    assert compilation.returncode == 0, compilation.stderr
+
+    result = subprocess.run([str(tmp_path / "build/program")], capture_output=True, text=True, check=False, timeout=120)
+    assert result.returncode == 0, result.stderr
+    small, large = map(int, result.stdout.split())
+    # Both remove 64,000 entries from a map and a set. When a removal moved the entries after it and numbered the
+    # index again, the large collections took 16 times longer.
+    assert large < small * 5, f"{small} us in small collections, {large} us in large ones"
+    print(f"{small} us in small collections, {large} us in large ones")

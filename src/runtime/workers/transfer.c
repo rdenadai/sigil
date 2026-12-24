@@ -110,6 +110,7 @@ static uint8_t walk_object(crossing *state, const sigil_shape *shape, void *obje
         }
         case SHAPE_SET: {
             const sigil_list *list = ((const sigil_set *)object)->list;
+            sigil_set_close(object);
             return walk_items(state, shape->parts[0].shape, list->data, list->length, list->ops.size, visit);
         }
         case SHAPE_ARRAY: {
@@ -118,6 +119,7 @@ static uint8_t walk_object(crossing *state, const sigil_shape *shape, void *obje
         }
         case SHAPE_MAP: {
             const sigil_map *map = object;
+            sigil_map_close(map);
             return walk_items(state, shape->parts[0].shape, map->keys, map->length, map->key_ops.size, visit) &&
                    walk_items(state, shape->parts[1].shape, map->values, map->length, map->value_ops.size, visit);
         }
@@ -229,7 +231,9 @@ static sigil_list *copy_list(crossing *state, const sigil_shape *shape, const si
 /* The hashes of the elements do not depend on their addresses, so the index stays right. */
 static sigil_set *copy_set(crossing *state, const sigil_shape *shape, const sigil_set *set) {
     sigil_set *copy = allocate(sizeof(*copy));
+    sigil_set_close(set);
     *copy = *set;
+    copy->holes = (sigil_holes){0};
     copy->refcount = 1;
     if (set->refcount > 1) memo_add(state, set, copy);
     copy->list = copy_list(state, shape, set->list);
@@ -248,7 +252,9 @@ static sigil_array *copy_array(crossing *state, const sigil_shape *shape, const 
 
 static sigil_map *copy_map(crossing *state, const sigil_shape *shape, const sigil_map *map) {
     sigil_map *copy = allocate(sizeof(*copy));
+    sigil_map_close(map);
     *copy = *map;
+    copy->holes = (sigil_holes){0};
     copy->refcount = 1;
     copy->capacity = map->length;
     if (map->refcount > 1) memo_add(state, map, copy);
