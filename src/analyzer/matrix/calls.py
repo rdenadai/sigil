@@ -16,6 +16,7 @@ from src.analyzer.types import (
     FLOAT64,
     ArrayType,
     CollectionType,
+    MatrixType,
     ResultType,
     SemanticType,
     TypeParameterType,
@@ -33,11 +34,11 @@ _SOURCES = {
     "from_flat": "values",
 }
 _CONSTRUCTORS = {
-    qualified_codegen_name("std.matrix", name): name for name in (*_SOURCES, "scalar", "zeros", "ones", "full")
+    qualified_codegen_name("std.matrix", name): name for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like")
 }
 _LISTS = {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
 # The position of the argument that becomes an element.
-_ELEMENT_ARGUMENTS = {"scalar": 0, "full": 1}
+_ELEMENT_ARGUMENTS = {"scalar": 0, "full": 1, "full_like": 1}
 
 
 def _written(kind: SemanticType, node: ASTNode) -> ASTNode:
@@ -45,15 +46,19 @@ def _written(kind: SemanticType, node: ASTNode) -> ASTNode:
     return ASTNode(type=ASTType.IDENTIFIER, value=kind, token=node.token)
 
 
-def _source_argument(node: ASTNode, name: str) -> ASTNode | None:
-    """Return the values that a call reads, for the functions that read any."""
-    for index, argument in enumerate(node.children if name in _SOURCES else ()):
+def _argument(node: ASTNode, position: int, name: str) -> ASTNode | None:
+    for index, argument in enumerate(node.children):
         if argument.type == ASTType.NAMED_ARGUMENT:
-            if argument.value == _SOURCES[name]:
+            if argument.value == name:
                 return argument.children[0]
-        elif index == 0:
+        elif index == position:
             return argument
     return None
+
+
+def _source_argument(node: ASTNode, name: str) -> ASTNode | None:
+    """Return the values that a call reads, for the functions that read any."""
+    return _argument(node, 0, _SOURCES[name]) if name in _SOURCES else None
 
 
 def _takes_element_type(node: ASTNode, element: SemanticType) -> bool:
@@ -98,6 +103,12 @@ class MatrixCallAnalyzerMixin:
             )
         if written:
             element = written[0]
+        elif name == "full_like":
+            # The matrix decides, so a literal value takes its type instead of conflicting with it.
+            like = self._matrix_variable_element(_argument(node, 0, "m"))
+            if like is None:
+                return None
+            element = _written(like, node)
         else:
             expected = self._expected_expression_type
             element = _written(
@@ -113,6 +124,12 @@ class MatrixCallAnalyzerMixin:
             if values is not None:
                 node.metadata["type_arguments"] = (element, _written(values, node))
         return name
+
+    def _matrix_variable_element(self: Any, node: ASTNode | None) -> SemanticType | None:
+        """Return the element type of an argument that is the name of a matrix, without a visit."""
+        symbol = self.current_scope.lookup(node.value) if node and node.type == ASTType.IDENTIFIER else None
+        kind = getattr(symbol, "type", None)
+        return kind.element if isinstance(kind, MatrixType) else None
 
     def _end_matrix_call(self: Any, node: ASTNode, name: str) -> None:
         """Check the arguments against the element type, and find what a nested source holds."""
