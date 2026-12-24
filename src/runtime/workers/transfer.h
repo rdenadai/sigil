@@ -18,6 +18,7 @@ typedef enum {
     SHAPE_RESULT, /* parts: the success and the error */
     SHAPE_UNION,  /* one part for each member */
     SHAPE_HANDLE,
+    SHAPE_ENUM, /* one part for each variant: its fields */
 } sigil_shape_kind;
 
 typedef struct sigil_shape sigil_shape;

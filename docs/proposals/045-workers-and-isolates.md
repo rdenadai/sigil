@@ -204,7 +204,7 @@ entry, after generic specialization. Sendable:
   `string`;
 - arrays, lists, sets, maps, tuples, `Option`, `Result`, and unions whose
   component types are all sendable;
-- records whose fields are all sendable;
+- records and enums (SEP-049) whose fields are all sendable;
 - `SharedBuffer` (shared, see below), `Sender[T]` (aliased), and
   `Receiver[T]` (transferred).
 
@@ -405,6 +405,7 @@ Every static and thread-local variable of `src/runtime/` and of generated code:
 | `fiber/generator.c` | `running_generator` | per runtime |
 | `effects.c`, `ownership.c` | clone and snapshot state | per runtime |
 | `ownership.c` | `next_class_id` | shared, atomic: ids stay unique in the process |
+| codegen, `enums.c` | cells of enum variants without fields | constant: the count 0 is never changed |
 | `text.c`, `streams.c`, `print.c` | the text under construction, the read buffer, the borrowed stdout | per runtime |
 | `workers/port.c`, `workers/channel.c`, `workers/worker.c` | the port, the channel ends, the runtime, the trap message | per runtime |
 | `workers/worker.c` | the workers of the main runtime; `leaving`; `sigil_workers` | shared: under a lock; atomic; set once, before the first thread |
@@ -457,7 +458,10 @@ For each type that crosses, the compiler emits a constant that describes its
 shape: the kind of the value, the shapes of its parts, and their offsets. One
 C function reads the shapes and checks whether the value can move; another makes
 the deep copy, with a table of the objects seen so far. A part without references
-has no shape, so its bytes are not visited.
+has no shape, so its bytes are not visited. An enum can contain itself, so the
+fields of its cells wait in a list and a chain of any length crosses without
+recursion. The cell of a variant without fields is a constant, and crosses as it
+is.
 
 The alternative was two generated functions for each type, `transfer` and
 `unique`. The constants are smaller, cost no compile time per function, and can be

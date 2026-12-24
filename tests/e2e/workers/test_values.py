@@ -225,3 +225,108 @@ async fn main() -> Result[None, WorkerError]:
     return Ok(None)
 """
     run_everywhere(tmp_path, source, "nothing\n[a]\nnow later\nsilent\n[generic]\nOk(Err(inner))\n2.5\n0\n")
+
+
+def test_enums_cross_at_any_depth(tmp_path: Path) -> None:
+    """docs/examples/03-advanced/15g-enums.sl"""
+    source = """from std.worker import Receiver, Sender
+
+enum Tree[T]:
+    Leaf
+    Node { value: T, left: Tree[T], right: Tree[T] }
+
+enum Color:
+    Red
+    Green
+
+enum Command:
+    Draw { color: Color, tree: Tree[string] }
+    Reply { out: Sender[Command], names: list[string] }
+    Stop
+
+enum Chain:
+    End
+    Link { name: string, next: Chain }
+
+async fn show(text: string) -> bool:
+    print(text)
+    return true
+
+async fn answer(out: Sender[Command], name: string) -> bool:
+    let tree = Tree.Node { value: name, left: Tree.Leaf, right: Tree.Leaf }
+    let _ = await worker.send(out, Command.Draw { color: Color.Green, tree: tree })
+    return true
+
+async fn serve(commands: Receiver[Command]) -> Result[None, WorkerError]:
+    let more = true
+    loop more:
+        let next = try await worker.recv(commands)
+        more := match next ?? Command.Stop:
+            Command.Draw { color, tree } => await show(`{color} {tree}`)
+            Command.Reply { out, names } => await answer(out, names.get(0))
+            Command.Stop => false
+    return Ok(None)
+
+fn build(count: int32) -> Chain:
+    let chain = Chain.End
+    for i in 0..count:
+        chain := Chain.Link { name: `{i}`, next: chain }
+    return chain
+
+fn after(chain: Chain) -> Option[Chain]:
+    return match chain:
+        Chain.Link { next } => next
+        Chain.End => None
+
+fn length(chain: Chain) -> int32:
+    let count = 0
+    let rest = chain
+    loop true:
+        let next = after(rest)
+        if next is None:
+            break
+        rest := next ?? Chain.End
+        count += 1
+    return count
+
+fn describe(command: Command) -> string:
+    return match command:
+        Command.Draw { color, tree } => `{color} {tree}`
+        _ => 'other'
+
+fn paint(color: Color) -> Color:
+    print(color)
+    return Color.Red
+
+async fn main() -> Result[None, WorkerError]:
+    print(try await worker.join(try worker.spawn(paint, Color.Green)))
+    let (tx, commands) = try worker.channel[Command](2)
+    let (back, answers) = try worker.channel[Command](2)
+    let server = try worker.spawn(serve, commands)
+    let leaf = Tree.Node { value: 'shared', left: Tree.Leaf, right: Tree.Leaf }
+    try await worker.send(tx, Command.Draw { color: Color.Red, tree: Tree.Node { value: 'top', left: leaf, right: leaf } })
+    try await worker.send(tx, Command.Reply { out: back, names: ['a', 'b'] })
+    let got = try await worker.recv(answers)
+    print(describe(got ?? Command.Stop))
+    worker.close(tx)
+    print(try await worker.join(server))
+    print(leaf)
+    let long = try await worker.join(try worker.spawn(build, 300000))
+    print(length(long))
+    print(try await worker.join(try worker.spawn(length, long)))
+    print(length(long))
+    return Ok(None)
+"""
+    node = "Node {{ value: {}, left: {}, right: {} }}"
+    shared = node.format("shared", "Leaf", "Leaf")
+    expected = f"""Green
+Red
+Red {node.format("top", shared, shared)}
+Green {node.format("a", "Leaf", "Leaf")}
+Ok(None)
+{shared}
+300000
+300000
+300000
+"""
+    run_everywhere(tmp_path, source, expected)

@@ -258,15 +258,20 @@ void sigil_receiver_release(sigil_receiver *receiver) {
     release_end(receiver);
 }
 
-/* The waits of a worker that has trapped are never woken: nothing of it runs again. */
-static void drop_waits(wait_list *list, const sigil_port *port, const sigil_message_type *type) {
+/* The waits of a worker that has trapped are never woken: nothing of it runs again. Returns their messages, which
+ * can hold an end of this channel, so the caller frees them without the lock. */
+static message *drop_waits(wait_list *list, const sigil_port *port, message *unsent) {
     for (channel_wait *wait = list->first, *next; wait != NULL; wait = next) {
         next = wait->next;
         if (wait->port != port) continue;
         remove_wait(list, wait);
-        free_messages(type, wait->item);
+        if (wait->item != NULL) {
+            wait->item->next = unsent;
+            unsent = wait->item;
+        }
         free_wait(wait);
     }
+    return unsent;
 }
 
 void sigil_channels_leave(void) {
@@ -276,9 +281,10 @@ void sigil_channels_leave(void) {
         disown(end);
         if (end->channel != NULL && port != NULL) {
             pthread_mutex_lock(&end->channel->lock);
-            drop_waits(&end->channel->sending, port, end->channel->type);
-            drop_waits(&end->channel->receiving, port, end->channel->type);
+            message *unsent = drop_waits(&end->channel->sending, port, NULL);
+            unsent = drop_waits(&end->channel->receiving, port, unsent);
             pthread_mutex_unlock(&end->channel->lock);
+            free_messages(end->type, unsent);
         }
         leave_channel(end);
     }

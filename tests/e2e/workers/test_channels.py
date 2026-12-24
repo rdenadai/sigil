@@ -267,6 +267,33 @@ fn start() -> Result[tuple[Worker[None], Receiver[string], Sender[string]], Work
     run_with_tsan(tmp_path, result.stdout, stderr=message)
 
 
+def test_a_trap_with_a_waiting_message_that_holds_its_own_channel(tmp_path: Path) -> None:
+    source = """enum Command:
+    Reply { out: Sender[Command] }
+    Stop
+
+async fn broken(out: Sender[Command]) -> None:
+    let first = spawn(worker.send(out, Command.Reply { out: out }))
+    let second = spawn(worker.send(out, Command.Reply { out: out }))
+    await io.sleep(1)
+    print([1].get(5))
+
+async fn main() -> Result[None, WorkerError]:
+    let rx = try start()
+    let first = try await worker.recv(rx)
+    print(first is None)
+    return Ok(None)
+
+fn start() -> Result[Receiver[Command], WorkerError]:
+    let (tx, rx) = try worker.channel[Command](1)
+    let _ = try worker.spawn(broken, tx)
+    return Ok(rx)
+"""
+    message = "worker trapped: Runtime error: list.get: index 5 out of range for length 1\n"
+    result = run(build(tmp_path, IMPORTS + source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "false\n", message)
+
+
 def test_the_end_of_a_program_closes_what_a_cycle_holds(tmp_path: Path) -> None:
     source = """class Node:
     out: Sender[int32]

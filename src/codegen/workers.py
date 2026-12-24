@@ -28,6 +28,7 @@ from src.analyzer.types import (
     STRING,
     ArrayType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     HandleType,
@@ -62,7 +63,7 @@ _REPLY = ir.LiteralStructType((_POINTER, _INT64, _INT64, _INT64))
 _PLAIN = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64})
 _CHANNEL_ENDS = (SenderType, ReceiverType)
 _THUNK = ir.FunctionType(ir.VoidType(), (_POINTER, _POINTER, _POINTER))
-_STRING, _COMPLEX, _LIST, _SET, _ARRAY, _MAP, _STRUCT, _OPTION, _RESULT, _UNION, _HANDLE = range(11)
+_STRING, _COMPLEX, _LIST, _SET, _ARRAY, _MAP, _STRUCT, _OPTION, _RESULT, _UNION, _HANDLE, _ENUM = range(12)
 
 
 def _release_name(module_name: str) -> str:
@@ -219,7 +220,7 @@ class WorkerCodegenMixin:
             array.initializer = ir.Constant(layout, [ir.Constant(_PART, part) for part in shapes])
             table = array.bitcast(_POINTER)
         share = adopt = _NULL
-        if isinstance(kind, HandleType):
+        if isinstance(kind, HandleType) and number == _HANDLE:
             share = self._task_runtime(f"{kind.runtime}_share", _POINTER, (_POINTER,)).bitcast(_POINTER)
         if isinstance(kind, _CHANNEL_ENDS):
             adopt = self._task_runtime("sigil_channel_end_adopt", ir.VoidType(), (_POINTER,)).bitcast(_POINTER)
@@ -228,9 +229,13 @@ class WorkerCodegenMixin:
         )
         return constant.bitcast(_POINTER)
 
-    def _has_channel_end(self: Any, kind: SemanticType) -> bool:
+    def _has_channel_end(self: Any, kind: SemanticType, seen: frozenset[str] = frozenset()) -> bool:
+        if isinstance(kind, _CHANNEL_ENDS):
+            return True
+        if kind.name in seen:  # An enum can contain itself.
+            return False
         parts = self._shape_parts_of(kind)[1]
-        return isinstance(kind, _CHANNEL_ENDS) or any(self._has_channel_end(part) for _, part in parts)
+        return any(self._has_channel_end(part, seen | {kind.name}) for _, part in parts)
 
     def _is_plain(self: Any, kind: SemanticType) -> bool:
         number, parts = self._shape_parts_of(kind)
@@ -242,6 +247,10 @@ class WorkerCodegenMixin:
         zero = ir.Constant(_INT64, 0)
         if kind in {STRING, COMPLEX}:
             return (_STRING if kind == STRING else _COMPLEX), []
+        if isinstance(kind, EnumType):
+            # A value without fields is a constant.
+            has_fields = any(variant.fields for variant in kind.symbol.variants.values())
+            return (_ENUM if has_fields else None), [(zero, kind.variant(name)) for name in kind.symbol.variants]
         if isinstance(kind, HandleType):
             return _HANDLE, []
         if isinstance(kind, MapType):
