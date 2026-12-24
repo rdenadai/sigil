@@ -44,6 +44,26 @@ class PrimaryExpressionParserMixin(
 ):
     """Parse factors and their literal forms."""
 
+    def _own_class_before_member(self, token: Token) -> ASTNode:
+        """Parse `Self` before a member of the class: `Self.make()` is `Box[T].make()` in a class `Box[T]`."""
+        self._advance()
+        following = self._current_token()
+        if self._own_class is None or following is None or following.type != TokenDelimiter.DOT:
+            raise ParserError(
+                "'Self' is no value: only a static member can follow it, as in `Self.default()`"
+                if self._own_class is not None
+                else "'Self' names the class around it, and there is none here",
+                token.type,
+                token.value,
+                token.line,
+                token.column,
+            )
+        name, parameters = self._own_class
+        arguments = [ASTNode(ASTType.IDENTIFIER, parameter, token=token) for parameter in parameters]
+        return ASTNode(
+            ASTType.IDENTIFIER, name, token=token, metadata={"type_arguments": arguments} if arguments else {}
+        )
+
     def _names_type_member(self, token: Token) -> bool:
         """Tell whether a type of the language starts a member access, as in `int32.default()` or `list[T].default()`."""
         following = getattr(self._next_token(), "type", None)
@@ -204,11 +224,14 @@ class PrimaryExpressionParserMixin(
             TokenIdentifier.IDENTIFIER,
             TokenIdentifier.PLACEHOLDER,
             TokenKeyword.SELF,
+            TokenKeyword.SELF_TYPE,
             TokenKeyword.SUPER,
         }:
             explicit_application = not names_type and self._looks_like_direct_type_application()
             if names_type:
                 node = self._type_before_member(token)
+            elif token.type == TokenKeyword.SELF_TYPE:
+                node = self._own_class_before_member(token)
             else:
                 self._advance()
                 node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)

@@ -176,6 +176,10 @@ EXPECTED_OUTPUTS = {
         "Err(cannot parse 'yes' as bool)\n250\nOk(8080)\nErr(Port requires value > 0)\n255\nSettings { host: localhost, retries: 0, tags: [] }\n"
         "[first]\n80\n[]\n"
     ),
+    "03-advanced/16l-errors-of-several-types.sl": (
+        "closed\nloaded 7\nwrite a size: no size\nuse at most 999\nwait longer than 30 seconds\n"
+        "check the path: not_found\nthe file is closed: false\nlate: true\n1\n0\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
