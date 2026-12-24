@@ -17,7 +17,8 @@ without a terminal, start with
 5. [C foreign functions](09-c-ffi.md) - implemented
 6. [Child processes](10-processes.md) - implemented (Linux)
 7. [Shared memory](11-shared-memory.md) - implemented (Linux)
-8. [Linear and affine variables](13-linear-and-affine.md) - implemented
-9. [Planned features](planned.md) - reserved: regions, hot reload, and macros
+8. [Pure functions](12-pure-functions.md) - implemented
+9. [Linear and affine variables](13-linear-and-affine.md) - implemented
+10. [Planned features](planned.md) - reserved: regions, hot reload, and macros
 
 The programs are in [`docs/examples/04-expert/`](../../examples/04-expert/).

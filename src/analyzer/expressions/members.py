@@ -165,6 +165,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         bindings = {**protocol_bindings(self._type_parameter_bound_type(parameter.name)), "Self": parameter}
         signature = self._substitute_type(method.type, bindings)
         node.metadata["static_type_parameter"] = parameter
+        node.metadata["static_requirement"] = method
         member.metadata["receiver_type"] = parameter
         member.metadata["specialized_signature"] = signature
         member.metadata["default_type_substitutions"] = bindings
