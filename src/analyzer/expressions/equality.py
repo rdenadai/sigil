@@ -96,9 +96,21 @@ class EqualityAnalyzerMixin:
                     self.diagnostics.append(error)
 
     def _check_hash_method(self: Any, symbol: ClassSymbol) -> None:
-        """Reject a class whose `hash` promises equal hashes for equal objects, and does not say which are equal."""
-        if core_method_root(symbol, "hash") is not symbol or equality_root(symbol) is not None:
+        """Reject a class whose `hash` promises equal hashes for equal objects, and does not say which are equal.
+
+        A type that has `equals` and no `hash` gives its objects one hash, so a subclass cannot add another.
+        """
+        root = equality_root(symbol)
+        if core_method_root(symbol, "hash") is not symbol or root is symbol:
             return
+        if root is not None:
+            self._raise_error(
+                f"Class '{symbol.name}' declares 'hash', and '{root.name}', which declares 'equals', has none",
+                symbol.methods["hash"].declaration,
+                code="E0377",
+                note=f"A set of '{root.name}' would hash an object of '{symbol.name}' without this method",
+                help=f"Declare `{SIGNATURES['hash']}` in '{root.name}', beside 'equals'",
+            )
         self._raise_error(
             f"Class '{symbol.name}' has 'hash' and no 'equals'",
             symbol.methods["hash"].declaration,

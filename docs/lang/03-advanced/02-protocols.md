@@ -129,7 +129,8 @@ fn main() -> None:
   `remove`, `assert_eq`, and inside lists, tuples, records, enums, and `Option`.
 - `is` still asks whether two names hold the same object.
 - Equal objects must have equal hashes. A class with `equals` and no `hash` cannot be
-  a key, and a `hash` without `equals` is an error.
+  a key, and a `hash` without `equals` is an error. Declare `hash` in the class that
+  first declares `equals`, not in a subclass of it.
 - Do not change an object that is a key in a way that changes its hash. The
   compiler does not check it, and the entry would no longer be found.
 - A subclass keeps the methods of its base class, so both kinds can be equal. When a

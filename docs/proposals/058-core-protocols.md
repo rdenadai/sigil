@@ -228,7 +228,8 @@ equality and hashing of built-in types are those of today.
 - `equals` without `hash` makes the class unusable as a set element or map key.
   That is an error with this explanation, as in Python. Two equal objects with
   different hashes would be lost in a set.
-- `hash` without `equals` is an error at the class.
+- `hash` without `equals` is an error at the class. So is a `hash` that a subclass of
+  the class with `equals` declares first: it belongs beside `equals` (E0377).
 - `x is y` always compares identity. `!=` is always the opposite of `==`.
 - Two objects compare with `equals` when both got the method from the same class,
   the one that declares it first. Otherwise they are not equal, so an object with
@@ -496,6 +497,10 @@ compare values.
 - **A key type can be a base class without `equals`.** Its objects may belong to a
   subclass that has `equals` and no `hash`. Such objects all have one hash there: the
   set is correct and slower. The subclass itself as the key type is an error.
+- **`hash` is declared beside `equals`.** If a subclass could add it, an object would
+  have that hash as a value of the subclass and the shared one as a value of the
+  class that declares `equals`. Letting a variable of the base class find the new
+  method was the alternative; it makes the base class a key only for some objects.
 - **The hash of a key is not checked again.** A key whose hash changes after it was
   added is not found, as in Python and Java. The program stays safe.
 - **A class without `equals` satisfies `Equatable` and `Hashable` only as a bound**,

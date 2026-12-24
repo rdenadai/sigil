@@ -118,6 +118,33 @@ def test_hash_needs_equals(equals: str) -> None:
     assert error.help == "Declare `fn equals(self, other: Self) -> bool` too, or give 'hash' another name"
 
 
+HASH_BELOW = """class A:
+    pub id: int32 = 1
+class B(A):
+    pub fn equals(self, other: Self) -> bool:
+        return true
+class C(B):
+    pub fn hash(self) -> int64:
+        return 5
+class D(C):
+    pub override fn hash(self) -> int64:
+        return 6
+"""
+
+
+def test_hash_belongs_beside_equals() -> None:
+    error = failure(HASH_BELOW)
+    assert (error.code, error.line) == ("E0377", 7)
+    assert error.message == "Class 'C' declares 'hash', and 'B', which declares 'equals', has none"
+    assert error.help == "Declare `fn hash(self) -> int64` in 'B', beside 'equals'"
+
+
+def test_a_subclass_can_override_the_hash() -> None:
+    both = "    pub fn equals(self, other: Self) -> bool:\n        return true\n"
+    both += "    pub fn hash(self) -> int64:\n        return 5\n"
+    analyze(f"class B:\n{both}class C(B):\n    pub override fn hash(self) -> int64:\n        return 6\n")
+
+
 def test_a_hash_with_another_signature_is_an_ordinary_method() -> None:
     analyze(
         """
