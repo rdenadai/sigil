@@ -1,8 +1,6 @@
-# `std.matrix`: Create and Convert Matrices
+# `std.matrix`: Create, Join, Compare, and Convert Matrices
 
-**Status: partial.** The functions on this page work. Others, such as `linspace` and
-`concatenate`, are not implemented yet; see
-[SEP-059](../../proposals/059-numeric-matrices.md).
+**Status: implemented.**
 
 [Matrices](../02-intermediate/11-matrices.md) explains the type `Matrix[T]` and its
 literal `m![...]`, which need no import.
@@ -35,12 +33,46 @@ fn full[T](shape: list[int64], value: T) -> Matrix[T]
 fn zeros_like[T](m: Matrix[T]) -> Matrix[T]
 fn ones_like[T](m: Matrix[T]) -> Matrix[T]
 fn full_like[T](m: Matrix[T], value: T) -> Matrix[T]
+fn arange[T](start: T, stop: T, step: T) -> Matrix[T]
+fn linspace[T](start: T, stop: T, count: int64) -> Matrix[T]
+fn eye[T](size: int64) -> Matrix[T]
 ```
 
 - `scalar` gives a matrix without dimensions. Read its element with `get([])`.
 - A shape can have a zero, as in `[0, 3]`, and at most 32 dimensions.
 - The `*_like` functions take the shape and the element type of `m`.
-- A negative dimension, or a shape that does not fit in memory, stops the program.
+- `arange` counts from `start` by `step`, and leaves out `stop`. `linspace` needs a type of
+  floats, and gives `count` of them with `start` and `stop` as the ends.
+- `eye` is the identity matrix. `matrix.where(matrix.eye[bool](n), v, 0)` puts a vector with
+  `n` elements on the diagonal.
+- A negative dimension, a step of 0, or a shape that does not fit in memory stops the program.
+
+## Joins
+
+```text
+fn concatenate[T](matrices: list[Matrix[T]], axis: int64) -> Matrix[T]
+fn stack[T](matrices: list[Matrix[T]], axis: int64) -> Matrix[T]
+```
+
+`concatenate` joins along an axis that exists: the other lengths must be equal. `stack`
+makes a new axis, and all shapes must be equal. An empty list stops the program.
+
+```sigil
+import std.matrix as matrix
+
+fn main() -> None:
+    let a = m![1, 2]
+    print(matrix.concatenate([a, a, a], 0))
+    print(matrix.stack([a, a * 10], 1))
+```
+
+This prints:
+
+```text
+[1, 2, 1, 2, 1, 2]
+[[1, 10],
+ [2, 20]]
+```
 
 ## Arithmetic
 
@@ -69,6 +101,7 @@ fn less[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
 fn less_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
 fn greater[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
 fn greater_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn isclose[T](a: Matrix[T], b: Matrix[T], rtol: float64 = 1e-5, atol: float64 = 1e-8) -> Matrix[bool]
 fn is_nan[T](m: Matrix[T]) -> Matrix[bool]
 fn is_finite[T](m: Matrix[T]) -> Matrix[bool]
 
@@ -80,7 +113,10 @@ fn atan2[T](y: Matrix[T], x: Matrix[T]) -> Matrix[T]
 
 - They broadcast, and take a number in place of a matrix: `matrix.greater(m, 0)`.
 - Shapes that do not fit stop the program. There is no form that returns a `Result`.
-- `equal` and `not_equal` also compare masks. `is_nan`, `is_finite` and `atan2` need floats.
+- `equal` and `not_equal` also compare masks. `isclose`, `is_nan`, `is_finite` and `atan2`
+  need floats.
+- `isclose` accepts a distance of `rtol` times the larger of the two magnitudes, or of `atol`.
+  NaN is close to nothing.
 - `minimum` and `maximum` give NaN when one of the two elements is NaN.
 
 ## Conversions

@@ -1,6 +1,6 @@
 """Random comparisons, choices, mathematics and rearrangements of matrices, compared with a plain Python model.
 
-Coverage program: docs/examples/02-intermediate/24d-matrix-masks.sl.
+Coverage program: docs/examples/02-intermediate/24d-matrix-masks.sl and 24e-matrix-shapes.sl.
 """
 
 from __future__ import annotations
@@ -8,7 +8,8 @@ from __future__ import annotations
 import math
 import operator
 import random
-from collections.abc import Callable
+from bisect import bisect_left
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from ctypes import c_float
 from itertools import permutations, product, zip_longest
@@ -214,6 +215,73 @@ class Program:
                 self.lines.append(f"    print({name}.convert[{target}]())")
                 self.expected.append(f"Ok({shown(changed)})")
 
+    def shapes(self, kind: str) -> None:
+        shape = self.shape()
+        name, model = self.matrix(kind, shape)
+        rank = len(shape)
+
+        def pick(kind: str, shape: list[int], place: Callable[[tuple], tuple]) -> Callable[[], Model]:
+            """Return a model whose element at each index is the one at another index of the source."""
+            cells = [model.cells[model.offset(place(index))] for index in product(*map(range, shape))]
+            return lambda: Model(kind, shape, cells)
+
+        new = self.random.randrange(rank + 1)
+        self.show(f"{name}.expand_dims({new})", lambda: Model(kind, [*shape[:new], 1, *shape[new:]], model.cells))
+        for axis in range(rank):
+            before, length, after = shape[:axis], shape[axis], shape[axis + 1 :]
+            replaced = lambda index, at, axis=axis: (*index[:axis], at, *index[axis + 1 :])  # noqa: E731
+            self.show(f"{name}.flip({axis})", pick(kind, shape, lambda i: replaced(i, length - 1 - i[axis])))
+            count = self.random.randrange(4)
+            wide = [*before, length * count, *after]
+            self.show(f"{name}.repeat({count}, {axis})", pick(kind, wide, lambda i: replaced(i, i[axis] // count)))
+            if length == 1:
+                self.show(f"{name}.squeeze({axis})", lambda: Model(kind, [*before, *after], model.cells))
+            longer = [*before, self.random.randrange(3), *after]
+            other, others = self.matrix(kind, longer)
+            parts = [(name, model), (other, others), (name, model)]
+            joined = [
+                next(part.cells[part.offset(replaced(index, at))] for part, at in self.places(parts, axis, index[axis]))
+                for index in product(*map(range, [*before, 2 * length + longer[axis], *after]))
+            ]
+            self.show(
+                f"matrix.concatenate([{name}, {other}, {name}], {axis})",
+                lambda: Model(kind, [*before, 2 * length + longer[axis], *after], joined),
+            )
+        twin, twins = self.matrix(kind, shape)
+        deep = [*shape[:new], 2, *shape[new:]]
+        stacked = [
+            (model, twins)[index[new]].cells[model.offset((*index[:new], *index[new + 1 :]))]
+            for index in product(*map(range, deep))
+        ]
+        self.show(f"matrix.stack([{name}, {twin}], {new})", lambda: Model(kind, deep, stacked))
+        if rank == 2:
+            short = min(shape)
+            self.show(f"{name}.diagonal()", pick(kind, [short], lambda index: (index[0], index[0])))
+        found = [index for index in product(*map(range, shape)) if model.cells[model.offset(index)]]
+        self.show(f"{name}.nonzero()", lambda: Model("int64", [len(found), rank], [at for index in found for at in index]))
+        if kind != "bool":
+            values = sorted(set(model.cells))
+            self.show(f"{name}.unique()", lambda: Model(kind, [len(values)], values))
+            places = [bisect_left(values, cell) for cell in twins.cells]
+            self.show(f"{name}.unique().searchsorted({twin})", lambda: Model("int64", shape, places))
+
+    @staticmethod
+    def places(parts: list[tuple[str, Model]], axis: int, at: int) -> Iterator[tuple[Model, int]]:
+        """Yield first the matrix of a concatenation that holds a position, and the position in it."""
+        for _, part in parts:
+            if at < part.shape[axis]:
+                yield part, at
+            at -= part.shape[axis]
+
+    def ranges(self, kind: str) -> None:
+        start, stop, step = self.random.choices(NUMBERS[kind], k=3)
+        if step:
+            # The numbers of the model are small and exact, so its arithmetic has no rounding.
+            count = max(0, math.ceil((stop - start) / step))
+            cells = [start + index * step for index in range(count)]
+            written = ", ".join(map(text, (start, stop, step)))
+            self.show(f"matrix.arange[{kind}]({written})", lambda: Model(kind, [count], cells))
+
     def functions(self, kind: str) -> None:
         shape = self.shape()
         some, a = self.matrix(kind, shape)
@@ -240,7 +308,12 @@ def test_random_elements_match_the_model(tmp_path: Path, seed: int) -> None:
         program.pairs(kind)
         program.single(kind)
         program.single(kind)
+        program.shapes(kind)
+        program.shapes(kind)
+        program.ranges(kind)
+        program.ranges(kind)
         if kind in FLOATS:
             program.functions(kind)
+    program.shapes("bool")
     source = "\n".join(["import std.matrix as matrix", "", "fn main() -> None:", *program.lines, ""])
     run_with_asan(tmp_path, source, "\n".join([*program.expected, ""]))
