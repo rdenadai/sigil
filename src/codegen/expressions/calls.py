@@ -747,7 +747,12 @@ class CallsCodegenMixin:
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
         return self._mark_owned_typeops_result(node, result)
 
-    def _trap_on_runtime_failure(self, result, name: str, error_args=None, error_condition=None) -> None:
+    def _trap_on_runtime_failure(self, result, name: str, error_args=None) -> None:
+        """Trap when the status or the pointer in `result` is zero.
+
+        `error_args` has the first arguments of `sigil_runtime_error`. As a function, it computes them after the failure,
+        and also returns the condition of that message, or None.
+        """
         success = self._builder.icmp_unsigned("!=", result, ir.Constant(result.type, 0), name=f"{name}_ok")
         continue_block = self._builder.function.append_basic_block(f"{name}_continue")
         if error_args is None:
@@ -757,6 +762,9 @@ class CallsCodegenMixin:
         failure_block = self._builder.function.append_basic_block(f"{name}_failure")
         self._builder.cbranch(success, continue_block, failure_block)
         self._builder.position_at_end(failure_block)
+        error_condition = None
+        if callable(error_args):
+            error_args, error_condition = error_args()
         if error_condition is not None:
             message_block = self._builder.function.append_basic_block(f"{name}_invalid_index")
             self._builder.cbranch(error_condition, message_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]

@@ -108,13 +108,12 @@ class SumsMixin:
             return
         if not self.program.follows(check) or check.type_parameters:
             raise NotModelled(f"the invariant of {source_names(str(kind))}")
-        frame, trusting = getattr(self, "frame", None), self._trusting
-        self._trusting = True
-        self._enter(check.declaration, check, [value])
-        for child in check.declaration.children:
-            if "contract" in child.metadata:
-                self._assume(self._boolean(child.children[0]))
-        self._trusting = trusting
+        frame = getattr(self, "frame", None)
+        with self._trust():
+            self._enter(check.declaration, check, [value])
+            for child in check.declaration.children:
+                if "contract" in child.metadata:
+                    self._assume(self._boolean(child.children[0]))
         if frame is not None:
             self.frame = frame
 

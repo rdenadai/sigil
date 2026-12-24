@@ -401,7 +401,7 @@ def test_codegen_for_list_iteration() -> None:
         """
     )
     assert "for_cond:" in ir_text
-    assert "sigil_list_len" in ir_text
+    assert ".sigil.list.len" in ir_text
 
 
 def test_codegen_for_two_iterators_over_list() -> None:

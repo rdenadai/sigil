@@ -1,0 +1,256 @@
+---
+sep: 063
+status: accepted
+proposed: 2026-12-24
+approved: 2026-12-24
+implemented:
+superseded-by:
+---
+
+# JSON
+
+> **Status:** accepted. Answers #200 in two stages. The first gives maps and needs one small
+> addition to the language: a union that contains itself. The second gives records and extends
+> `@derive` ([SEP-058](058-core-protocols.md)).
+
+## Motivation
+
+Configuration files and web services speak JSON, and a Sigil program can neither read nor
+write it. Python shows how small the calls can be: `json.loads` and `json.dumps`. It also
+shows what goes wrong without types: a key that is not there, a number that lost digits,
+and `NaN` in a file that no other program reads.
+
+A JSON object is a `map`, and it comes back as one. There is no JSON class to learn: the
+program reads and changes the document with what it already knows about maps, lists, strings,
+and numbers.
+
+## Stage 1: maps
+
+```sigil
+import std.json as json
+from std.json import Json
+
+fn main() -> Result[None, Error]:
+    let person = try json.parse('{"name": "Ana", "age": 41}')   # map[string, Json]
+    print(`Hello, {person.get('name')}!`)        # Hello, Ana!
+    person.set('age', 42)
+    person.set('tags', ['new', 'gift'])
+    print(try json.dump(person))                 # {"name":"Ana","age":42,"tags":["new","gift"]}
+
+    let order: map[string, Json] = {
+        'id': 7,
+        'paid': true,
+        'note': None,
+        'address': {'city': 'Rio', 'number': 10},
+    }
+    print(try json.dump(order, indent=2))
+    return Ok(None)
+```
+
+`Json` is a name for the ordinary types that a JSON value can have, not a new kind of value:
+
+```text
+Json = Option[Union[bool, int64, float64, string, list[Json], map[string, Json]]]
+```
+
+| JSON | Sigil |
+|---|---|
+| object | `map[string, Json]` |
+| array | `list[Json]` |
+| string | `string` |
+| number | `int64`, or `float64` when it has a fraction or an exponent |
+| `true`, `false` | `bool` |
+| `null` | `None` |
+
+| Function | Result |
+|---|---|
+| `parse(text: string)` | `Result[map[string, Json], JsonError]`; a document that is not an object is an error |
+| `parse_value(text: string)` | `Result[Json, JsonError]`, for a document of any form, such as an array |
+| `dump(value: Json, indent: int32 = 0)` | `Result[string, JsonError]`; a `map[string, Json]` is a `Json` |
+
+### Reading and changing a field
+
+There is one `get` and one `set`, those of every map. The value decides its type:
+
+- `person.set('age', 42)` stores a number, `person.set('tags', ['new'])` a list, and
+  `person.set('note', None)` a `null`. The program never names the JSON type.
+- `person.get('age')` gives the value that is there, with the type that it has. A field that is
+  missing gives `None`, or the fallback: `person.get('age', 0)`.
+
+A template and `print` take the value as it is. Where one type is needed, a check gives it, as for
+any other `Option` and `Union` ([SEP-043](043-union-type-patterns.md)):
+
+```sigil
+let age = person.get('age')
+if age is int64:
+    print(age + 1)
+
+let name = match person.get('name'):
+    text: string => text
+    _ => 'nobody'
+```
+
+A document with a known form does not need these checks: stage 2 reads it into a record, and
+every field has its type.
+
+### What is new in the language
+
+Everything above works today, up to a fixed depth, with two exceptions.
+
+1. **A union that contains itself**, because `Json` has no last level. The compiler gets this one
+   type, under the name that `std.json` exports. `Json` is equal to its union, one level at a
+   time: it converts, narrows, and matches with the rules that the union has. It takes no more
+   memory than a union of today, because a list and a map are references. A program still cannot
+   declare such a name itself: `type Name = B` without `where` stays an error
+   ([SEP-048](048-refinement-types.md)). If other types need it, a SEP of its own can open it.
+2. **`get` with one argument.** Today `map.get` always needs a fallback. For every map whose
+   values are an `Option`, not only for JSON, the fallback becomes `None` when it is left out.
+
+### Reading
+
+The reader accepts RFC 8259 and nothing more: no comments, no comma after the last item,
+no single quotes, no `NaN`, no text after the document, and no byte order mark.
+
+- **Numbers.** Digits without a fraction or an exponent are an `int64`. All others are the
+  nearest `float64`. An integer that does not fit in an `int64`, and a number
+  over the largest `float64`, are errors: the program would see another value than the file
+  has. `-0` is the `int64` 0.
+- **The same key twice** in one object is an error. The standard leaves it open, and readers
+  that take the first and readers that take the last then see two different documents.
+- **Text.** `\u` escapes in a pair make one character. Half of a pair is an error, because a
+  Sigil string has no surrogates. `\u0000` is a character like the others.
+- **Depth.** At most 128 levels, so that a hostile text cannot use up the stack.
+- **Order.** The fields keep the order of the text, as every `map` does, and `==` ignores
+  the order.
+- **Size.** There is no limit: the text is in memory already.
+
+### `JsonError`
+
+```sigil
+export record JsonError:
+    message: string
+    line: int64
+    column: int64
+```
+
+The line and the column start at 1, and the column counts characters. They are part of the
+message too: `line 3, column 14: expected ',' or '}' but got a text`. An error that comes from a
+value and not from a text, such as those of `dump`, has 0 in both.
+
+### Writing
+
+- Without `indent` there are no spaces. With it, each item goes on its own line. An empty
+  array or object is `[]` or `{}`.
+- Only `"`, `\`, and the characters below U+0020 are escaped. Everything else is written as
+  UTF-8.
+- A `float64` uses the shortest text that reads back to the same value
+  ([SEP-008](008-builtins.md)), with `.0` when it has no fraction: `2.0` gives `2.0`, which is
+  a `float64` again when it is read.
+- NaN and infinity have no JSON form. They are the only error of `dump`, next to more than
+  128 levels, which `parse` could not read.
+
+So `parse_value(dump(x))` is equal to `x`, for each `x` that `dump` accepts.
+
+## Stage 2: records
+
+With stage 1, a program turns a map into a record by hand, one check for each field:
+
+```sigil
+record Address:
+    city: string
+
+fn address(fields: map[string, Json]) -> Option[Address]:
+    return match fields.get('city'):
+        city: string => Address { city: city }
+        _ => None
+```
+
+This is safe and dull. `@derive` can write it:
+
+```sigil
+import std.json as json
+from std.json import FromJson, ToJson
+
+@derive(FromJson, ToJson)
+record Person:
+    name: string
+    age: int32
+    email: Option[string]
+
+fn main() -> Result[None, Error]:
+    let person = try json.parse_as[Person](text)
+    print(try json.dump(person))
+    return Ok(None)
+```
+
+- `FromJson` requires `static fn from_json(value: Json) -> Result[Self, JsonError]`, and
+  `ToJson` requires `fn to_json(self) -> Json`. A class can have them by hand, and a function
+  can ask for them as a bound.
+- `parse_as[T: FromJson](text)` is `parse_value` and then `T.from_json`. `dump` accepts every
+  `ToJson`, and `Json` is one, so the calls of stage 1 stay valid.
+- `bool`, the numbers, `string`, `Option`, `list`, `map[string, T]`, and `Json` have both
+  protocols when their parts have them.
+- Names are the names of the fields. A field that is missing takes its declared default, or
+  `None` for an `Option`; otherwise it is an error. A field that the record does not know is
+  ignored, so that a service can add one.
+- A number that does not fit the type of the field is an error, and so is a value that breaks a
+  refinement ([SEP-048](048-refinement-types.md)) or an invariant.
+- The message has the path: `address.city: expected a text but got null`.
+
+**What is new in the language.** Today `@derive` knows a fixed list of protocols of
+`std.core`, and answers `E0410` for any other. It must learn two protocols of another module.
+A record cannot declare a method, so it gets the two through `@derive` only, as it gets
+`Addable`. `comptime` is no way around: it computes values and cannot see the fields of a type
+([SEP-051](051-compile-time-execution.md)).
+
+Stage 2 starts after stage 1 is in use, and can change without breaking it.
+
+## Implementation notes
+
+- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, so
+  `comptime json.parse(...)` checks a fixed document when the program is built. C only if a
+  measurement asks for it: the goal is 20 MB/s with `--optimize`.
+- Tests: the JSONTestSuite of Nicolas Seriot (the `y_` and `n_` files, and one decision for each
+  `i_` file), the limits of `int64`, every number text of the float tests, round trips from a
+  property test, and memory checks on errors in the middle of a deep value.
+
+## Alternatives considered
+
+- **An enum `Json` with a variant for each form.** It needs nothing new in the language, and the
+  first text of this SEP had it. But a program would write `Json.Text { value: 'new' }` for
+  `'new'`, and a document would not be a map: two worlds with a conversion between them.
+- **`json.parse[T]` only, without `Json`.** Documents whose shape is not known then have no
+  type.
+- **`parse` for every form of document.** Most documents are objects, and each program would
+  first have to ask whether it got a map. `parse_value` is there for the others.
+- **One number type with the text of the number.** Nothing is lost, and every program has to
+  convert it.
+- **A `float64` for all numbers**, as in JavaScript. It changes the ids of many services.
+- **The last key wins**, as in Python and JavaScript. See above.
+- **One function for each type of a field**, `get_text`, `get_integer`, and so on. More names to
+  learn than the one `get` of a map, and stage 2 does the same for a whole document.
+- **A class, or a type under `map`, with methods**: `person.text('name')`. Another type to learn,
+  and a map of the program would need a conversion.
+- **`read` and `write`** as names. In `std.io` they work on files, and these work on a text.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| An integer over `int64` | an error, not a `float64` that is not exact |
+| A type that contains itself | only `Json` for now |
+| The same key twice | an error |
+| NaN in `dump` | an error; `null` loses it without a word |
+| Unknown fields in stage 2 | ignored |
+
+## Not included
+
+- Reading and writing in pieces, and JSON Lines. For the latter, `parse` each line.
+- Options to accept comments, or to sort the fields.
+- In stage 2: other names for fields, enums, and dates.
+- JSON Schema and JSON Pointer.
+
+## See also
+
+- [SEP-058: Core Protocols](058-core-protocols.md)
+- [SEP-061: Errors of the Standard Library](061-errors-of-the-standard-library.md)

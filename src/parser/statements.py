@@ -645,6 +645,7 @@ class StatementParserMixin(
             and self._current_token().type == TokenIdentifier.IDENTIFIER
             and not self._starts_extern_declaration()
             and not self._starts_pure_function()
+            and not self._starts_lemma()
         ):
             names = []
             while True:
@@ -710,6 +711,8 @@ class StatementParserMixin(
             and self._next_token().type == TokenDelimiter.COLON
         ):
             return self._try_statement()
+        if self._starts_lemma():
+            return self._lemma_declaration()  # type: ignore[attr-defined,no-any-return]
         if self._starts_pure_function():
             return self._function_statement()
         if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION} or (

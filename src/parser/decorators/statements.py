@@ -66,6 +66,10 @@ class DecoratorParserMixin:
                 token.line,
                 token.column,
             )
+        if declaration.type == ASTType.FUNCTION_DECLARATION and declaration.value.is_lemma:
+            raise ParserError(
+                "A lemma takes no decorator but `@verify(strict)`", line=token.line, column=token.column, code="E0436"
+            )
         return ASTNode(
             type=ASTType.DECORATOR,
             value=decorator,

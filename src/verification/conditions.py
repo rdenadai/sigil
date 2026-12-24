@@ -11,6 +11,7 @@ from ast import literal_eval
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from src.analyzer.symbols import VariableSymbol, source_names
@@ -19,6 +20,8 @@ from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
+from src.verification.definitions import DefinitionsMixin
+from src.verification.lemmas import LemmasMixin
 from src.verification.loops import Loop, LoopsMixin
 from src.verification.products import ProductsMixin
 from src.verification.program import Cases, NotModelled, Program, Source, Subject, contract_code, element_of, is_list
@@ -112,6 +115,8 @@ class Conditions:
     checks: dict[int, Removable]
     # The functions of which only the contract was read.
     uses: set[Source]
+    # The lemmas that it calls, and the functions in those calls: they count only with a complete proof.
+    rests: set[Source]
     # The cases of a type, for whoever shows a value of it.
     cases: Callable[[SemanticType], Cases]
 
@@ -128,8 +133,12 @@ class _Frame:
     loops: list[Loop] = field(default_factory=list)
 
 
-class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin, TextMixin):
-    def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
+class _Follower(
+    CallsMixin, DefinitionsMixin, LemmasMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin, TextMixin
+):
+    def __init__(
+        self, program: Program, refused: frozenset[Key] = frozenset(), proven: frozenset[Source] = frozenset()
+    ) -> None:
         self.program = program
         # The obligations without a proof that must not count as facts.
         self.refused = refused
@@ -168,6 +177,15 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
         # The call of the verified function in which the followed code runs.
         self._site: ASTNode | None = None
         self._open: list[ASTNode] = []
+        # The functions with a complete proof, and those that need one so that the call of a lemma gives a fact.
+        self.proven = proven
+        self.rests: set[Source] = set()
+        # The followed call of a lemma. Set `_unrun` while its goals are read, which no check of the program tests.
+        self._lemma_call: ASTNode | None = None
+        self._unrun = False
+        self._specifying = False
+        self._defining = False
+        self._defined: set[tuple[Source, tuple[Term, ...], str]] = set()
         self._results: dict[tuple[Source, tuple[Term, ...]], tuple[Term, Term]] = {}
 
     # Facts and obligations.
@@ -175,6 +193,16 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
     def _assume(self, goal: str) -> None:
         if goal != "true":
             self.script.add_fact(goal if self.path == "true" else f"(=> {self.path} {goal})")
+
+    @contextmanager
+    def _trust(self) -> Iterator[None]:
+        """Read code that ran without a stop, or that is proven to do so: what its checks test are facts."""
+        before = self._trusting, self._unrun
+        self._trusting, self._unrun = True, False
+        try:
+            yield
+        finally:
+            self._trusting, self._unrun = before
 
     def _is_code_of_function(self) -> bool:
         """Whether the followed code belongs to the verified function, and has no other callers."""
@@ -191,35 +219,45 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
 
     def _oblige(self, goal: str, text: str, node: ASTNode, message: str | None = None, trap: str = "") -> None:
         key = id(node), text
+        if self._unrun:
+            # No check of it runs, so nothing stops the program here: what follows counts only where the goal holds.
+            if not self._trusting and goal != "true":
+                self._add_obligation(goal, text, node, message)
+            self.path = self.script.both(self.path, goal)
+            return
         if trap and self._site is None and self._is_code_of_function():
             self.traps.setdefault((id(node), trap), (node, set()))[1].add(key)
         if not self._trusting:
             for check in self._watching:
                 check.needs.add(key)
         if not self._trusting and goal != "true":
-            place = None
-            if self._site is not None and node is not self._site:
-                name = written(self._open[-1].value.name) if self._open else ""
-                place = f"in '{name}', at {node.token.filename}:{node.token.line}" if node.token else None
-                node = self._site
-            self.obligations.append(
-                Obligation(
-                    text,
-                    node,
-                    goal,
-                    self.path,
-                    len(self.script.lines),
-                    len(self.calls),
-                    self.script.names,
-                    place=place,
-                    message=message,
-                    states=tuple(self.states.items()),
-                    in_loop=self.inside > 0,
-                    key=key,
-                )
-            )
+            self._add_obligation(goal, text, node, message)
         if key not in self.refused:
             self._assume(goal)
+
+    def _add_obligation(self, goal: str, text: str, node: ASTNode, message: str | None) -> None:
+        key = id(node), text
+        place = None
+        if self._site is not None and node is not self._site:
+            name = written(self._open[-1].value.name) if self._open else ""
+            place = f"in '{name}', at {node.token.filename}:{node.token.line}" if node.token else None
+            node = self._site
+        self.obligations.append(
+            Obligation(
+                text,
+                node,
+                goal,
+                self.path,
+                len(self.script.lines),
+                len(self.calls),
+                self.script.names,
+                place=place,
+                message=message,
+                states=tuple(self.states.items()),
+                in_loop=self.inside > 0,
+                key=key,
+            )
+        )
 
     def _require(self, checks: list[Check], node: ASTNode) -> None:
         for check in checks:
@@ -254,6 +292,8 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
             return
         if effects := effects_of(subject.symbol):
             raise NotModelled(f"it has {effects}", node)
+        # The code of a lemma is there for the solver only, so the definitions of functions count in all of it.
+        self._specifying = node.value.is_lemma
         kinds = subject.symbol.type.parameters  # type: ignore[attr-defined]
         values = []
         start = len(self.script.lines)
@@ -304,14 +344,25 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
             self._assume_checks(kind, value)
 
     def _assume_checks(self, kind: SemanticType, value: Term) -> None:
-        trusting, self._trusting = self._trusting, True
-        for check in kind.symbol.checks:  # type: ignore[attr-defined]
-            if not self.program.follows(check):
-                raise NotModelled(f"the condition of {source_names(str(kind))}")
-            result = self._inline(check.declaration, check, [value])
-            assert isinstance(result, Value)
-            self._assume(result.term)
-        self._trusting = trusting
+        with self._trust():
+            for check in kind.symbol.checks:  # type: ignore[attr-defined]
+                if not self.program.follows(check) or any(check.declaration is item for item in self._open):
+                    raise NotModelled(f"the condition of {source_names(str(kind))}")
+                frame = getattr(self, "frame", None)
+                self._open.append(check.declaration)
+                self._enter(check.declaration, check, [value])
+                (returned,) = check.declaration.children
+                for part in _conjuncts(returned.children[0]):
+                    if kind.wide == STRING:
+                        self._attempt(partial(self._assume_true, part))
+                    else:
+                        self._assume_true(part)
+                self._open.pop()
+                if frame is not None:
+                    self.frame = frame
+
+    def _assume_true(self, condition: ASTNode) -> None:
+        self._assume(self._boolean(condition))
 
     # Names.
 
@@ -575,7 +626,7 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
         return result
 
     def _logical(self, node: ASTNode) -> Value:
-        operator = str(getattr(node.value, "value", node.value)).lower()
+        operator = _operator(node)
         left_node, right_node = node.children
         if operator in {"and", "or"}:
             left = self._boolean(left_node)
@@ -669,13 +720,36 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
         return value
 
 
-def conditions(program: Program, module: str, subject: Subject, refused: frozenset[Key] = frozenset()) -> Conditions:
-    """Return what has to hold in a function; raise `NotModelled` when a part of it has no exact translation."""
-    follower = _Follower(program, refused)
+def _operator(node: ASTNode) -> str:
+    return str(getattr(node.value, "value", node.value)).lower()
+
+
+def _conjuncts(condition: ASTNode) -> list[ASTNode]:
+    """The parts that all hold when a condition does."""
+    if condition.type == ASTType.LOGICAL_EXPRESSION and _operator(condition) == "and":
+        return [part for side in condition.children for part in _conjuncts(side)]
+    return [condition]
+
+
+def conditions(
+    program: Program,
+    module: str,
+    subject: Subject,
+    refused: frozenset[Key] = frozenset(),
+    proven: frozenset[Source] = frozenset(),
+) -> Conditions:
+    """Return what has to hold in a function; raise `NotModelled` when a part of it has no exact translation.
+
+    A call of a lemma that is not in `proven` gives no fact.
+    """
+    follower = _Follower(program, refused, proven)
     try:
         follower.follow(module, subject)
     except RecursionError:
         raise NotModelled("an expression that nests too deeply", subject.node) from None
+    except NotModelled as gap:
+        gap.rests = frozenset(follower.rests)
+        raise
     return Conditions(
         follower.script,
         follower.obligations,
@@ -685,6 +759,7 @@ def conditions(program: Program, module: str, subject: Subject, refused: frozens
         follower.traps,
         follower.checks,
         follower.uses,
+        follower.rests,
         program.cases,
     )
 

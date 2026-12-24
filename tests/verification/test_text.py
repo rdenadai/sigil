@@ -110,3 +110,24 @@ def test_not_proven(tmp_path: Path, function: str, note: str) -> None:
 )
 def test_not_modelled(tmp_path: Path, function: str, reason: str) -> None:
     assert _found(tmp_path, function) == [("E0427", f"'f' is not verified: it uses {reason}", None)]
+
+
+STRICT = "@verify(strict)\npure fn f(x: A) -> int64:\n    return 100 // x.len()\n"
+
+
+@pytest.mark.parametrize(
+    ("condition", "found"),
+    [
+        # What the other parts say is still a fact, in any order.
+        ("len(value) > 0 and value.trim() == value", []),
+        ("value.trim() == value and (value != 'a' and value != '')", []),
+        # A part of these says nothing alone.
+        ("len(value) > 0 or value.trim() == value", ["E0425"]),
+        ("not (len(value) == 0 and value.trim() == value)", ["E0425"]),
+        ("value.trim() == value ? len(value) > 0 : true", ["E0425"]),
+    ],
+)
+def test_a_part_of_a_condition_without_a_translation(tmp_path: Path, condition: str, found: list[str]) -> None:
+    report = verify(*analyze(tmp_path, f"type A = string where {condition}\n{STRICT}"))
+    assert [item.code for item in report.findings] == found
+    assert report.failed == bool(found)

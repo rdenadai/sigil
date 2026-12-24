@@ -1,6 +1,7 @@
 """Native coverage for docs/examples/01-basics/04-operators.sl."""
 
 import shutil
+import subprocess
 
 import pytest
 
@@ -82,6 +83,50 @@ fn main() -> None:
 """
     result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
     assert result.returncode < 0, result.stderr
+
+
+@pytest.mark.parametrize(("kind", "bits"), [("int8", 8), ("int32", 32), ("int64", 64)])
+def test_quotient_and_remainder_of_the_same_values(tmp_path, optimize, kind, bits):
+    """LLVM can use one division for both, which must not change either."""
+    lowest, highest = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
+    values = [lowest, lowest + 1, -8, -7, -1, 0, 1, 7, 8, highest - 1, highest]
+    # A literal has no int64 minimum, so each number is read from its text.
+    source = f"""import std.env as env
+
+fn both(value: {kind}, divisor: {kind}) -> string:
+    let quotient = value // divisor
+    let remainder = value % divisor
+    let truncated = value
+    truncated /= divisor
+    return `{{quotient}} {{remainder}} {{truncated}}`
+
+fn main() -> None:
+    let arguments = env.args()
+    if arguments.len() > 0:
+        print(both({kind}(arguments.get(0)), {kind}(arguments.get(1))))
+        return
+    let values: list[{kind}] = []
+    for text in '{" ".join(map(str, values))}'.split(' '):
+        values.append({kind}(text))
+    for value in values:
+        for divisor in values:
+            if divisor != 0 and not (divisor == -1 and value == values.get(0)):
+                print(both(value, divisor))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+    expected = [
+        f"{a // b} {a % b} {abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)}"
+        for a in values
+        for b in values
+        if b != 0 and (a, b) != (lowest, -1)
+    ]
+    assert result.stdout.splitlines() == expected
+
+    for value, divisor, message in ((5, 0, "division by zero"), (lowest, -1, "")):
+        command = [str(tmp_path / "build/program"), str(value), str(divisor)]
+        failed = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+        assert failed.returncode != 0 and failed.stdout == "" and message in failed.stderr
 
 
 def test_folded_quotient_cannot_hide_overflow_by_widening(tmp_path, optimize):

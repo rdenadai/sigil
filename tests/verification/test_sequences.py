@@ -236,5 +236,5 @@ def test_only_a_proven_index_check_goes(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, source)
     assert verify(graph, analyses, Request(removes=True)).removed == 1
     code = compile_module_graph(graph, analyses)
-    assert len(re.findall(r"call [^\n]*sigil_list_get", code)) == 2
-    assert code.count("list.get") == 1
+    assert len(re.findall(r"call [^\n]*\.sigil\.list\.get\.int32", code)) == 2
+    assert code.count('c"list.get') == 1
