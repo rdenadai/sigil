@@ -95,7 +95,7 @@ _OPENERS = frozenset({TokenDelimiter.LPAREN, TokenDelimiter.LBRACKET, TokenDelim
 _CLOSERS = frozenset({TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE})
 # A contract clause, such as `requires (a or b) != c`, is no call. Its word is a name in every other place, as is the
 # `where` of a refinement type.
-_CLAUSES = frozenset({"requires", "ensures", "invariant"})
+_CLAUSES = frozenset({"requires", "ensures", "invariant", "decreases"})
 _AFTER_CLAUSE = frozenset({TokenDelimiter.LPAREN, TokenOperator.MINUS})
 _NO_SPACE_BEFORE = frozenset(
     {TokenDelimiter.COMMA, TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.DOT, TokenOperator.SAFE_DOT}

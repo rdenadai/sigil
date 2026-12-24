@@ -3,6 +3,9 @@
 Every function runs natively for all its arguments (or for the edges of a wide type), with a signal handler that
 records a trap. The model of the same function then has to give the same, for the same arguments.
 
+With `--verify=remove` the compiled program has fewer checks. It must give the same for all arguments, also where a check
+that stays has to stop it.
+
 Coverage program: docs/examples/04-expert/32-static-verification.sl
 """
 
@@ -18,12 +21,13 @@ from typing import Any
 import pytest
 
 from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, SemanticType
+from src.verification import Request, verify
 from src.verification.conditions import _Follower
 from src.verification.program import Program
 from src.verification.script import WIDTHS, constant, limits, sort
 from tests.e2e.native_harness import E2E_SKIP, compile_program
 from tests.verification.programs import analyze
-from tests.verification.smt import compile_terms
+from tests.verification.smt import compile_terms, compile_whole_terms
 from tests.verification.solver import needs_z3
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -171,7 +175,83 @@ FUNCTIONS: dict[str, tuple[list[str], str, str]] = {
     ),
 }
 
-SOURCE = """enum Shape:
+# What `requires` allows, and how many checks the solver can then take out. The others keep all that they need.
+PROVEN: dict[str, tuple[list[str], str, str, str, int]] = {
+    **{
+        f"{name}_{kind}": (
+            [kind, kind],
+            kind,
+            f"{limits(KINDS[kind])[0]} <= {wide}(a) {sign} {wide}(b) <= {limits(KINDS[kind])[1]}"
+            if kind != "int64"
+            else "-1000000000 <= a <= 1000000000 and -1000000000 <= b <= 1000000000",
+            f"return a {sign} b",
+            1 + (kind != "int64"),  # The clause has one too.
+        )
+        for kind, wide in (("int8", "int32"), ("int32", "int64"), ("int64", "int64"))
+        for name, sign in (("add", "+"), ("sub", "-"), ("mul", "*"))
+    },
+    **{
+        f"quo_{kind}": ([kind, kind], kind, "b != 0 and (b != -1 or a > 0)", "return a // b", 2)
+        for kind in ("int8", "int32", "int64")
+    },
+    **{f"mod_{kind}": ([kind, kind], kind, "b != 0", "return a % b", 1) for kind in ("int8", "int32", "int64")},
+    **{
+        f"{name}_{kind}": ([kind, kind], kind, f"0 <= b < {WIDTHS[KINDS[kind]]}", f"return a {sign} b", 1)
+        for kind in ("int8", "int32", "int64")
+        for name, sign in (("shl", "<<"), ("shr", ">>"))
+    },
+    "byte_mod": (["byte", "byte"], "int32", "b != byte(0)", "return a % b", 1),
+    "byte_shift": (["byte", "byte"], "int32", "b < byte(32)", "return a << b", 1),
+    **{f"negated_{kind}": ([kind], kind, "a > -100", "return -a", 1) for kind in ("int8", "int32", "int64")},
+    **{f"abs_{kind}": ([kind], kind, "a > -100", "return abs(a)", 1) for kind in ("int8", "int32", "int64")},
+    "compound": (
+        ["int8", "int8"],
+        "int8",
+        "0 <= a <= 60 and 0 < b <= 60",
+        "let c = a\n    c += b\n    c -= 3\n    c //= b\n    c %= b\n    return c",
+        5,
+    ),
+    # The sum may not fit, so its check stays, and what comes after it may not use that it did.
+    "after_a_failure": (["int8", "int8"], "int8", "b != 0", "let c = a + b\n    return c // b", 1),
+    "after_an_assert": (["int8", "int8"], "int8", "b >= 0", "assert b > 0\n    return a % b", 0),
+    "in_a_branch": (
+        ["int8", "int8"],
+        "int8",
+        "true",
+        "if b > 0:\n        return a // b\n    return b == 0 ? 0 : a - b",
+        2,
+    ),
+    "in_a_loop": (
+        ["int8", "int8"],
+        "int32",
+        "0 <= a <= 100",
+        "let t = 0\n    for i in 0..int32(a):\n        invariant 0 <= t <= 128 * i\n        if i == int32(b):\n"
+        "            continue\n        t += abs(int32(b))\n    return t",
+        3,
+    ),
+    "in_a_backward_loop": (
+        ["byte", "byte"],
+        "int32",
+        "true",
+        "let t = 1\n    for i in a..=b:\n"
+        "        invariant a <= b ? t - 1 == int32(i) - int32(a) : t - 1 == int32(a) - int32(i)\n"
+        "        t += 1\n    return t",
+        5,
+    ),
+    "in_an_endless_loop": (
+        ["int8", "int8"],
+        "int8",
+        "a >= 0 and b > 0",
+        "let c = a\n    loop:\n        invariant 0 <= c <= a\n        decreases c\n        if c < b:\n            break\n"
+        "        c -= b\n    return c",
+        1,
+    ),
+}
+
+SOURCE = """type Small = int8 where -50 <= value <= 50
+type Limited = int32 where -50 <= value <= 50
+
+enum Shape:
     Point
     Rect { width: int8, height: int8 }
     Held { inner: Shape }
@@ -215,9 +295,12 @@ static void put(int64_t trapped, int64_t value) {
 """
 
 
-def _program() -> str:
+Functions = dict[str, tuple[list[str], str, str]]
+
+
+def _program(functions: Functions) -> str:
     parts = [SOURCE]
-    for name, (kinds, result, body) in FUNCTIONS.items():
+    for name, (kinds, result, body) in functions.items():
         parameters = ", ".join(f"{letter}: {kind}" for letter, kind in zip("ab", kinds, strict=False))
         arguments = ", ".join("ab"[: len(kinds)])
         parts.append(f"pure fn {name}({parameters}) -> {result}:\n    {body}\n")
@@ -225,15 +308,15 @@ def _program() -> str:
     return "\n".join(parts)
 
 
-def _run_natively(tmp_path: Path) -> dict[str, list[int | None]]:
-    """Return the results of each function for all its arguments, None where it stopped."""
+def _run_natively(tmp_path: Path, functions: Functions, *options: str) -> tuple[dict[str, list[int | None]], str]:
+    """Return the results of each function for all its arguments, None where it stopped, and what the compiler said."""
     source = tmp_path / "operations.sl"
-    source.write_text(_program())
-    built = compile_program(source, tmp_path, "--emit=staticlib")
+    source.write_text(_program(functions))
+    built = compile_program(source, tmp_path, "--emit=staticlib", *options)
     assert built.returncode == 0, built.stderr
     code = [DRIVER]
     calls = []
-    for name, (kinds, result, _) in FUNCTIONS.items():
+    for name, (kinds, result, _) in functions.items():
         code.append(f"extern {C_TYPES[result]} c_{name}({', '.join(C_TYPES[kind] for kind in kinds)});")
         loops, arguments = "", []
         for letter, kind in zip("ab", kinds, strict=False):
@@ -253,10 +336,11 @@ def _run_natively(tmp_path: Path) -> dict[str, list[int | None]]:
     driver.write_text("\n".join(code))
     library = str(tmp_path / "liboperations.a")
     subprocess.run(["cc", "-w", "-o", str(binary), str(driver), library, "-lm", "-lpthread"], check=True)
-    done = subprocess.run([str(binary)], capture_output=True, check=True, timeout=120)
+    # Each stop writes its reason to stderr.
+    done = subprocess.run([str(binary)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=120)
     numbers = array("q", done.stdout)
     results, at = {}, 0
-    for name, (kinds, _, _) in FUNCTIONS.items():
+    for name, (kinds, _, _) in functions.items():
         count = 1
         for kind in kinds:
             count *= len(_all(kind))
@@ -264,7 +348,7 @@ def _run_natively(tmp_path: Path) -> dict[str, list[int | None]]:
         results[name] = [None if trapped else value for trapped, value in zip(pairs[::2], pairs[1::2], strict=True)]
         at += 2 * count
     assert at == len(numbers)
-    return results
+    return results, built.stderr
 
 
 def _sampled(kind: str) -> list[int]:
@@ -303,6 +387,8 @@ class _Model:
         self.fine = f"(and true {' '.join(f'(=> {item.path} {item.goal})' for item in follower.obligations)})"
         # Without the facts: they say that no check failed, which is what this has to find out.
         self.lines = [line for line in follower.script.lines if line.startswith("(define-fun")]
+        self.whole_lines = [line for line in follower.script.whole_lines if line.startswith("(define-fun")]
+        self.is_whole = follower.script.first_unknown is None
         self.parameters = [value.term for _, value in follower.parameters]
 
     def differences(self, native: list[int | None]) -> str:
@@ -315,6 +401,22 @@ class _Model:
             wanted = None if expected is None else _encoded(expected, self.result)
             if (value if fine else None) != wanted:
                 found.append((row, value if fine else None, wanted))
+        return _shown(found)
+
+    def whole_differences(self, native: list[int | None]) -> str:
+        """Compare the model with integers of mathematics with the compiled program for all arguments."""
+        if not self.is_whole:
+            return ""
+        run = compile_whole_terms(self.parameters, self.whole_lines, self.fine, self.value)
+        found = []
+        for row, expected in zip(_rows(self.kinds, _all), native, strict=True):
+            fine, value = run(*row)
+            if (
+                fine != (expected is not None)
+                or fine
+                and _encoded(value, self.result) != _encoded(expected, self.result)
+            ):
+                found.append((row, value if fine else None, expected))
         return _shown(found)
 
     def solver_differences(self, native: list[int | None]) -> str:
@@ -352,7 +454,7 @@ def _literal(value: int, kind: str) -> str:
 @pytest.fixture(scope="module")
 def tables(tmp_path_factory: pytest.TempPathFactory) -> tuple[Program, dict[str, list[int | None]]]:
     folder = tmp_path_factory.mktemp("operations")
-    return Program(*analyze(folder, _program())), _run_natively(folder)
+    return Program(*analyze(folder, _program(FUNCTIONS))), _run_natively(folder, FUNCTIONS)[0]
 
 
 def test_the_model_agrees_with_the_compiled_program_for_all_arguments(tables: Any) -> None:
@@ -363,8 +465,108 @@ def test_the_model_agrees_with_the_compiled_program_for_all_arguments(tables: An
     assert native["add_int8"].count(None) == 16384
 
 
+def test_integers_of_mathematics_agree_with_the_compiled_program_for_all_arguments(tables: Any) -> None:
+    program, native = tables
+    models = {name: _Model(program, name) for name in FUNCTIONS}
+    found = {name: model.whole_differences(native[name]) for name, model in models.items()}
+    assert {name: text for name, text in found.items() if text} == {}
+    # Only bits have these.
+    unknown = {name.partition("_")[0] for name, model in models.items() if not model.is_whole}
+    assert unknown == {"and", "or", "xor", "shl", "shr", "mixed"}
+    assert models["mixed_add"].is_whole
+
+
 @needs_z3
 def test_the_solver_agrees_with_the_compiled_program_at_the_edges(tables: Any) -> None:
     program, native = tables
     found = {name: _Model(program, name).solver_differences(native[name]) for name in FUNCTIONS}
     assert {name: text for name, text in found.items() if text} == {}
+
+
+@needs_z3
+def test_a_program_without_its_proven_checks_does_the_same_for_all_arguments(tmp_path: Path) -> None:
+    functions = {
+        name: (kinds, result, f"requires {allowed}\n    {body}")
+        for name, (kinds, result, allowed, body, _) in PROVEN.items()
+    }
+    expected, _ = _run_natively(tmp_path, functions)
+    assert expected["after_a_failure"].count(None) > 256
+    assert expected["after_an_assert"].count(None) > 128 * 256
+    for options in ([], ["--optimize"]):
+        found, said = _run_natively(tmp_path, functions, "--verify=remove", *options)
+        wrong = [name for name in functions if found[name] != expected[name]]
+        assert wrong == [], options
+        assert "removed " in said
+
+
+@needs_z3
+@pytest.mark.parametrize("name", PROVEN)
+def test_only_proven_checks_are_removed(tmp_path: Path, name: str) -> None:
+    kinds, result, allowed, body, removed = PROVEN[name]
+    source = _program({name: (kinds, result, f"requires {allowed}\n    {body}")})
+    report = verify(*analyze(tmp_path, source), Request(removes=True))
+    others = verify(*analyze(tmp_path, _program({})), Request(removes=True)).removed
+    assert others is not None and report.removed is not None
+    assert report.removed - others == removed
+
+
+@needs_z3
+def test_the_condition_of_a_type_keeps_its_checks_for_other_callers(tmp_path: Path) -> None:
+    # The name of the type ends as the name of the function that is proven.
+    source = """type a__f = int32 where 100 // value > 1
+
+pure fn f(x: int32) -> int32:
+    requires x > 0
+    return int32(a__f(x))
+
+fn main() -> None:
+    print(f(3))
+    let z = 0
+    let y = a__f(z)
+    print(y)
+"""
+    path = tmp_path / "names.sl"
+    path.write_text(source)
+    built = compile_program(path, tmp_path, "--verify=remove")
+    assert built.returncode == 0, built.stderr
+    done = subprocess.run([str(tmp_path / "names")], capture_output=True, text=True, check=False)
+    assert (done.returncode < 0, done.stdout) == (True, "3\n")
+    assert done.stderr == (
+        "Runtime error: division by zero\n  --> names.sl:1:29\n"
+        "inside contract: a__f requires 100 // value > 1\n  --> names.sl:1:19\n"
+    )
+
+
+@needs_z3
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ("Pair { x: 100, y: 1 } + Pair { x: 100, y: 1 }", "Runtime error: integer overflow"),
+        ("-Pair { x: int8(-100) - 28, y: 1 }", "Runtime error: integer overflow"),
+        ("Pair { x: 1, y: 60 } + Pair { x: 1, y: 60 }", "contract violated: Percent requires value <= 100"),
+    ],
+)
+def test_the_operations_of_a_record_keep_their_checks(tmp_path: Path, change: str, said: str) -> None:
+    # Coverage program: docs/examples/03-advanced/16j-arithmetic-protocols.sl
+    source = f"""type Percent = int8 where value <= 100
+
+@derive(Addable, Negatable)
+record Pair:
+    x: int8
+    y: Percent
+
+pure fn low(n: int8) -> int8:
+    requires 0 <= n < 9
+    return -n + (n + n)
+
+fn main() -> None:
+    print(low(4))
+    print({change})
+"""
+    path = tmp_path / "pairs.sl"
+    path.write_text(source)
+    built = compile_program(path, tmp_path, "--verify=remove")
+    assert (built.returncode, "removed 3 check(s)" in built.stdout + built.stderr) == (0, True), built.stderr
+    done = subprocess.run([str(tmp_path / "pairs")], capture_output=True, text=True, check=False)
+    assert (done.returncode < 0, done.stdout) == (True, "4\n")
+    assert done.stderr.startswith(said + "\n"), done.stderr

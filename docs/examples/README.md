@@ -125,6 +125,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/28c-c-structs.sl`](04-expert/28c-c-structs.sl) | `@repr(C)` structs, read and written through pointers in `unsafe:` | passing |
 | [`04-expert/29-pure-functions.sl`](04-expert/29-pure-functions.sl) | `pure fn`, read-only parameters, `& {}` on a callable type, and a pure protocol method | passing |
 | [`04-expert/30-contracts.sl`](04-expert/30-contracts.sl) | `requires`, `ensures`, and `invariant`, a contract that an override keeps, and `ensures` on a `Result` | passing |
+| [`04-expert/30b-loop-contracts.sl`](04-expert/30b-loop-contracts.sl) | `invariant` and `decreases` of `loop` and `for` | passing |
 | [`04-expert/31-refinement-types.sl`](04-expert/31-refinement-types.sl) | Types with a condition over a number, a string, a record, and another such type; `Name.from` with `try`; a property test with valid values | passing |
 | [`04-expert/32-static-verification.sl`](04-expert/32-static-verification.sl) | Contracts and a refinement that `--verify` proves with z3 | passing |
 | [`04-expert/33-comptime.sl`](04-expert/33-comptime.sl) | `comptime`: values, tables and records that the compiler computes, an array length from a function, and a fact that the build proves | passing |

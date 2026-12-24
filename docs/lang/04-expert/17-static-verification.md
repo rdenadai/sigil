@@ -1,7 +1,7 @@
 # Static Verification
 
 **Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
-`Result`, and enums, without loops and recursion.
+`Result`, and enums, without recursion.
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -48,7 +48,7 @@ warning[E0425]: cannot prove that this sum fits int32
 ```
 
 This is a warning. The program still compiles, and it still has all its runtime checks,
-also those that are proven.
+also those that are proven, unless you [remove them](#remove-proven-checks).
 
 ## What is verified
 
@@ -70,6 +70,44 @@ because of that, make its `ensures` say more.
 | `E0427` | not verified: the function uses something outside the list below |
 | `E0428` | clauses that contradict each other, such as `requires false`: everything follows from them, so nothing is proven |
 | `E0429` | z3 is missing or failed; this one is an error |
+
+## Loops
+
+The solver knows nothing of the earlier iterations of a loop, except what an
+[`invariant`](14-contracts.md#loops) says. It proves that the invariant holds before the
+loop, and that an iteration keeps it. After the loop it knows the invariant, and that the
+test is false:
+
+```sigil
+pure fn sum_to(n: int32) -> int64:
+    requires n >= 0
+    ensures result == int64(n) * (int64(n) + 1) // 2
+    let total: int64 = 0
+    let i = 0
+    loop i < n:
+        invariant 0 <= i <= n
+        invariant total == int64(i) * (int64(i) + 1) // 2
+        decreases n - i
+        i += 1
+        total += int64(i)
+    return total
+```
+
+Without the first `invariant`, `i` could be anything after the loop, and `ensures` fails:
+
+```text
+warning[E0425]: cannot prove that `ensures result == int64(n) * (int64(n) + 1) // 2` holds
+   = note: counterexample: n = 2147483643; in the loop i = 2147483644, total = 2305843001697501190;
+     it is from a state after a loop, which may never occur; a stronger invariant can exclude it
+```
+
+Such a counterexample can start in the middle of the loop, with values that the program
+never has. The loop is right then, but the invariant says too little.
+
+`decreases` proves that the loop ends. Without it the rest still counts, but only if the
+loop ends, and the summary says so: `verified 1 function(s) (1 only if the loops end)`. So
+does that of a function that calls it, or that compares or prints objects, whose methods
+can loop. A `for` over a range always ends.
 
 ## Code that needs a proof
 
@@ -104,12 +142,37 @@ A build saves the answers of z3 in its `build` folder, so code that did not chan
 proven again. `sigil check --verify` uses them, and gives up sooner than a build on
 what is new.
 
+## Remove proven checks
+
+Each `+`, `//`, or `<<` on integers comes with a check that stops the program when the result
+would be wrong. A build can leave out those that the solver proves:
+
+```sh
+sigil build --verify=remove --optimize main.sl
+```
+
+```text
+verified 7 function(s), 0 not proven, 0 not verified; removed 21 check(s)
+```
+
+This removes checks of overflow, division by zero, and shift counts. Contracts, `assert`,
+and refinement types are still checked. A check that is not proven stays too, and no
+proof may rest on it:
+
+```sigil
+pure fn share(people: int32) -> int32:
+    assert people > 0      # not proven, so it stays
+    return 100 // people   # stays too; with `requires people > 0` it is removed
+```
+
+The solver runs again for each such build, and does not use its saved answers.
+
 ## What it can follow
 
 Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
 `Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
-calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
-except `**` and `/`. Everything else gives `E0427`: loops, recursion, floats, strings,
+`loop`, `for` over a range like `0..n`, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
+except `**` and `/`. Everything else gives `E0427`: a `for` over something else, recursion, floats, strings,
 records, tuples, classes, methods, and generic functions.
 
 An enum may still have a field of another type, such as a `string`. A function can test

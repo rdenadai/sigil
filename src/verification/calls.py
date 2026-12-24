@@ -1,0 +1,216 @@
+"""Calls: a function with a contract is known by that contract, and the body of any other one is followed."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import reduce
+from typing import Any
+
+from src.analyzer.contracts.names import body_name, checked_name, is_clause
+from src.analyzer.symbols import source_names
+from src.analyzer.types import BOOL, BYTE, NONE
+from src.parser.schema import ASTNode, ASTType
+from src.verification.program import NotModelled
+from src.verification.script import Term, constant
+
+
+@dataclass(frozen=True, slots=True)
+class CallShown:
+    """A call that is known by its contract only, for the counterexample."""
+
+    name: str
+    arguments: tuple[Term, ...]
+    result: Term
+    path: str
+
+
+def is_contract(node: ASTNode, *kinds: str) -> bool:
+    clause = node.metadata.get("contract") if node.type == ASTType.ASSERT_STATEMENT else None
+    return clause is not None and clause.value in kinds
+
+
+def written(function: str) -> str:
+    """The name of a function, or of the type that it checks, as the source has it."""
+    return checked_name(source_names(function))
+
+
+BEFORE = ("requires", "where", "invariant")
+
+
+class CallsMixin:
+    _site: ASTNode | None
+
+    # Calls.
+
+    def _call(self: Any, node: ASTNode) -> Term | None:
+        if "assert_comparison" in node.metadata:
+            holds = self._boolean(node.metadata["assert_comparison"])
+            self._oblige(holds, f"`{node.metadata['source_text']}`", node)
+            return None
+        symbol: Any = node.metadata.get("resolved_symbol")
+        if any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children):
+            raise NotModelled("a call with a named or a spread argument", node)
+        if getattr(symbol, "is_builtin", False):
+            return self._builtin(node)
+        name = written(str(node.value))
+        if not self.program.follows(symbol):
+            raise NotModelled(f"the call of '{name}'", node)
+        declaration = symbol.declaration
+        function = declaration.value
+        if function.is_async or function.type_parameters or function.effects:
+            raise NotModelled(f"the call of '{name}'", node)
+        arguments = []
+        defaults = node.metadata["bound_argument_defaults"]
+        kinds = symbol.type.parameters
+        for argument, omitted, kind in zip(node.metadata["bound_arguments"], defaults, kinds, strict=True):
+            if omitted:
+                raise NotModelled(f"the call of '{name}' without an argument that has a default", node)
+            arguments.append(self._convert(argument, self._modelled(kind, argument)))
+        site = self._site
+        if site is None and not self._is_own(declaration):
+            self._site = node
+        try:
+            if any("contract" in child.metadata for child in declaration.children):
+                result = self._by_contract(node, declaration, symbol, arguments)
+            else:
+                result = self._inline(declaration, symbol, arguments)
+        except NotModelled as gap:
+            if self._site is not node or gap.node is node:
+                raise
+            # The verified function has only the call; the code that has no translation is in another function.
+            reason = gap.reason if name in gap.reason else f"{gap.reason}, in '{name}'"
+            raise NotModelled(reason, node) from None
+        self._site = site
+        return result
+
+    def _is_own(self: Any, declaration: ASTNode) -> bool:
+        """Whether a function was made from the verified one: its body, or a clause of its contract."""
+        own = self._open[0] if self._open else None
+        return (
+            own is not None
+            and checked_name(declaration.value.name) == own.value.name
+            and self.program.types(declaration) is self.program.types(own)
+        )
+
+    def _builtin(self: Any, node: ASTNode) -> Term | None:
+        name = str(node.value)
+        if name == "print" and len(node.children) == 1:
+            self._printed(node.children[0])
+            return None
+        if name in {"Ok", "Err"}:
+            return self._outcome(node)
+        if name not in {"abs", "min", "max"}:
+            raise NotModelled(f"the call of '{name}'", node)
+        kind = self._kind(node)
+        values = [self._value(child) for child in node.children]
+        if kind == BOOL or any(value.kind != kind for value in values) or len(values) != 1 + (name != "abs"):
+            raise NotModelled(f"the call of '{name}'", node)
+        if name != "abs":
+            first = self.script.compare("<" if name == "min" else ">", *values).term
+            return self.script.choose(first, *values)
+        if kind == BYTE:
+            return values[0]
+        negated, check = self.script.negate(values[0])
+        self._oblige(check.goal, f"the absolute value fits {kind}", node, trap=check.trap)
+        return self.script.choose(self.script.compare("<", values[0], constant(0, kind)).term, negated, values[0])
+
+    def _printed(self: Any, node: ASTNode) -> None:
+        """Follow what `print` shows. Text itself cannot stop the program."""
+        if node.type == ASTType.STRING_TEMPLATE:
+            for part in node.children:
+                self._printed(part)
+        elif node.type != ASTType.STRING_LITERAL:
+            self._any(node)
+
+    def _inline(self: Any, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
+        """Follow the body of a function in place of its call."""
+        if any(declaration is item for item in self._open):
+            raise NotModelled(f"'{written(declaration.value.name)}', which calls itself", self._site or declaration)
+        looped = self.loops
+        frame, path = self.frame if hasattr(self, "frame") else None, self.path
+        self._open.append(declaration)
+        self._enter(declaration, symbol, arguments)
+        self._statements(declaration.children)
+        results = self.frame.results
+        returns = self.frame.returns
+        self._open.pop()
+        if frame is not None:
+            self.frame = frame
+        ways = [taken for taken, _ in results]
+        if returns == NONE:
+            ways.append(self.path)
+        # A check that fails stops the program, so whoever gets here took one of the ways out.
+        self.path = path
+        if looped != self.loops:
+            left = reduce(self.script.either, ways, "false")
+            self._assume(left)
+            if left == "false":  # It only loops, so the call does not come back.
+                self.path = "false"
+                return None if returns == NONE else self._declared(returns)
+        if returns == NONE:
+            return None
+        if not results or results[0][1] is None:
+            raise NotModelled(f"'{written(declaration.value.name)}', which does not return", self._site or declaration)
+        *others, (_, value) = results
+        for taken, other in reversed(others):
+            assert value is not None and other is not None
+            value = self.script.choose(taken, other, value)
+        return value
+
+    def _by_contract(self: Any, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
+        """Use the contract of a function in place of its body: the caller keeps `requires`, and gets `ensures`."""
+        name = written(declaration.value.name)
+        in_clause = any(is_clause(item.value.name) for item in self._open) or self._trusting
+        if self.program.may_not_end(declaration):
+            if in_clause:
+                raise NotModelled(f"'{name}' in a condition, which may not end", node)
+            self.partial = True
+        frame = self.frame
+        site = self._site or node
+        self._enter(declaration, symbol, arguments)
+        self._open.append(declaration)
+        body = body_name(declaration.value.name)
+        returned: Term | None = None
+        asked = len(self.script.lines)
+        for child in declaration.children:
+            if is_contract(child, *BEFORE):
+                self._clause(child, site)
+                asked = len(self.script.lines)
+            elif is_contract(child, "ensures"):
+                trusting, self._trusting = self._trusting, True
+                self._assume(self._boolean(child.children[0]))
+                self._trusting = trusting
+            elif child.type == ASTType.VARIABLE_DECLARATION or child.type == ASTType.RETURN_STATEMENT:
+                source = child.children[0]
+                if source.type == ASTType.CALL_EXPRESSION and source.value == body:
+                    returned = self._result(symbol, declaration, arguments)
+                else:
+                    returned = self._any(source)
+                if child.type == ASTType.VARIABLE_DECLARATION and returned is not None:
+                    self._declare(child.value.name, returned)
+            elif not (child.type == ASTType.CALL_EXPRESSION and child.value == body):
+                raise NotModelled(f"the call of '{name}'", node)
+        self._open.pop()
+        self.frame = frame
+        self._check_consistency(f"the contract of '{name}'", site, asked)
+        return returned
+
+    def _result(self: Any, symbol: Any, declaration: ASTNode, arguments: list[Term]) -> Term | None:
+        """A value of which only the contract is known. A pure function gives the same one for the same arguments."""
+        returns = symbol.type.returns
+        if (returns.wide or returns) == NONE:
+            return None
+        key = (id(declaration), tuple(arguments))
+        result = self._results.get(key) if declaration.value.is_pure else None
+        if result is None:
+            self._modelled(returns, declaration)
+            result = self._declared(returns)
+            self._results[key] = result
+            name = written(declaration.value.name)
+            self.calls.append(CallShown(name, tuple(arguments), result, self.path))
+        else:
+            self._assume_refinement(returns, result)
+        return result
+
+
+__all__ = ["BEFORE", "CallShown", "CallsMixin", "is_contract", "written"]
