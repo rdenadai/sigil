@@ -463,10 +463,18 @@ class _BoundedDump(Repr):
 
 
 def _dump(value: object, *, pretty: bool = False) -> str:
+    limit = sys.getrecursionlimit()
     try:
-        return pformat(value) if pretty else repr(value)
+        if not pretty:
+            return repr(value)
+        # The parser raises the limit. The indented text grows with the square of the depth, so a tree that is deeper
+        # than the default limit would take a minute to print.
+        sys.setrecursionlimit(min(limit, 1000))
+        return pformat(value)
     except RecursionError:
         return _BoundedDump(maxlevel=16).repr(value)
+    finally:
+        sys.setrecursionlimit(limit)
 
 
 def build_parser() -> ArgumentParser:
