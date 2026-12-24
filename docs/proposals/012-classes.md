@@ -53,7 +53,9 @@ generic class. It is not the class of the object: `Self` in a base class stays t
 class. `Self` alone, `Self(...)`, and `Self` outside a class are errors.
 
 A class declares each of its fields once (`E0360`). A derived class may declare the field
-of a base again, with the same type.
+of a base again, with the same type. A field and a method never share a name: in one class
+it is `E0360`, and it is `E0377` when a member would hide one of the other kind in a base,
+or when two bases bring one each.
 
 Every non-`Option` field declared directly by a class must have a parameter with
 the same name and type in `new`, unless it has a field initializer. Derived

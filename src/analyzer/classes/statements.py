@@ -39,18 +39,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._declare_static_fields(node, class_symbol)  # type: ignore[attr-defined]
             self._check_static_names(node, class_symbol)  # type: ignore[attr-defined]
             methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
-            fields = set()
-            for member in node.children:
-                if member.type == ASTType.CLASS_ATTRIBUTE:
-                    if member.value.name in fields:
-                        self._raise_error(f"Field '{member.value.name}' already declared", member, code="E0360")
-                    fields.add(member.value.name)
+            self._check_member_names(node, class_symbol)
             self._visit_attributes(node, class_symbol)
-            names = set()
-            for member in methods:
-                if member.value.fn.name in names:
-                    self._raise_error(f"Method '{member.value.fn.name}' already declared", member, code="E0360")
-                names.add(member.value.fn.name)
             # A method body may call any method of the class, so every signature comes before the first body.
             for member in methods:
                 if id(member) not in self._declared_methods:
@@ -64,6 +54,30 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             for member in methods:
                 self._visit_ClassMethod(member, class_symbol)
         self._record_type(node, class_symbol.type)
+
+    def _check_member_names(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """A field and a method share the names of a class and of its bases, as `item.name` finds only one of them."""
+        members: dict[str, ASTNode] = {}
+        for member in node.children:
+            if member.type not in {ASTType.CLASS_ATTRIBUTE, ASTType.CLASS_METHOD}:
+                continue
+            is_method = member.type == ASTType.CLASS_METHOD
+            name = member.value.fn.name if is_method else member.value.name
+            if name in members:
+                noun = "Member" if members[name].type != member.type else "Method" if is_method else "Field"
+                self._raise_error(f"{noun} '{name}' already declared", member, code="E0360")
+            members[name] = member
+        owners = [owner for name in class_symbol.mro[1:] if (owner := class_symbol.owner(name)) is not None]
+        for name, member in members.items():
+            for base in owners:
+                if name in (base.attributes if member.type == ASTType.CLASS_METHOD else base.methods):
+                    self._raise_error(f"Member '{name}' hides a member of '{base.name}'", member, code="E0377")
+        for first in owners:
+            for second in owners:
+                for name in sorted(first.attributes.keys() & second.methods.keys() if first is not second else ()):
+                    self._raise_error(
+                        f"'{name}' is a field of '{first.name}' and a method of '{second.name}'", node, code="E0377"
+                    )
 
     def _visit_attributes(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """Analyze the fields in order. An initializer runs before the fields below it hold a value."""
