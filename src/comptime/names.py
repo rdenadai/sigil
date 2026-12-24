@@ -198,6 +198,13 @@ class ModuleNames:
     sites: list[Site] = field(default_factory=list)
 
 
+def read_expression(module: str, expression: ASTNode) -> Site:
+    """The site of an expression that is not in the program, whose names are those of a module."""
+    item = Item(ASTNode(ASTType.COMPTIME_EXPRESSION, None, [expression], expression.token), ())
+    _Reader(module, item, frozenset()).read(item.node)
+    return item.sites[-1]
+
+
 def read_module(unit: ModuleUnit, wanted: frozenset[int] = frozenset()) -> ModuleNames:
     """Read a module; `wanted` are the ids of calls to evaluate besides its `comptime` expressions."""
     names = ModuleNames(unit)

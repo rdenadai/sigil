@@ -20,7 +20,7 @@ from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol, module_initializer_name
 from src.codegen.base import CodegenError
 from src.comptime.instrument import OUT_OF_MEMORY, TRACE_CALLS, instrument
-from src.comptime.names import ModuleNames, Site, declaration_of, read_module
+from src.comptime.names import ModuleNames, Site, declaration_of, read_expression, read_module
 from src.comptime.runner import MEMORY, SIZE, STACK, Runner
 from src.comptime.slices import PROBE, Slice, slice_of
 from src.comptime.values import DOUBT, PROBLEM, VALUE_TYPE, Shape, set_value, shape_of
@@ -144,6 +144,21 @@ class Evaluator:
             set_value(site.node, shape, value)
             if self.runner is not None:
                 self.runner.keep_value(digests[id(site)], shape, value)
+
+    def value_of(self, module: str, expression: ASTNode) -> ASTNode | None:
+        """Evaluate an expression that is not in the program, as the predicate of a type with a literal in its place.
+
+        The names in it are those of the module. The result is the literal of its value, or None when a check cannot
+        evaluate it; a failure raises the error to report. The graph must be the program before its analysis, as
+        `KnownCalls` copies it, after `evaluate` or `read_modules`.
+        """
+        site = read_expression(module, expression)
+        self.evaluate_sites(module, [site])
+        if VALUE_TYPE in site.node.metadata:
+            return site.node.children[0]
+        if (error := site.node.metadata.get(PROBLEM) or site.node.metadata.get(DOUBT)) is not None:
+            raise error
+        return None
 
     def checked_slice(self, site: Site) -> Slice:
         """The slice of a site whose operand reads only what the compiler can know."""
