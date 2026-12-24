@@ -210,3 +210,19 @@ def test_a_literal_has_no_type_from_containers_of_different_elements(tmp_path: P
     print([1] in any(xs, ys))
 """
     assert "have different element types, so the literal has no single type" in run_program(tmp_path, source).stderr
+
+
+def test_a_value_is_found_among_options_of_a_union(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let n: int32 = 1
+        let values: list[Option[Union[int64, string]]] = [n, None, `a{n}`]
+        let some: Union[int64, string] = `a{n}`
+        print(n in values)
+        print(3 in values)
+        print(`a{n}` in values)
+        print('b' in values)
+        print(None in values)
+        print(some in values)
+    """
+    run_with_asan(tmp_path, source, "true\nfalse\ntrue\nfalse\ntrue\ntrue\n")
