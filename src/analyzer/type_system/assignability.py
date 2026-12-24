@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.schema import SemanticError
-from src.analyzer.symbols import ClassSymbol
+from src.analyzer.symbols import ClassSymbol, persistent_arguments
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.types import (
     ArrayType,
@@ -205,6 +205,8 @@ class AssignabilityMixin:
                 code="E0305",
                 help="Use a tuple, which cannot change" if isinstance(semantic_type, CollectionType) else None,
             )
+        for argument in persistent_arguments(semantic_type) or ():
+            self._validate_hashable_key(argument, node, use=use)
         if isinstance(semantic_type, ArrayType):
             self._validate_hashable_key(semantic_type.element, node, use=use)
         elif isinstance(semantic_type, OptionType):

@@ -190,7 +190,10 @@ apart at once, as in `(a, b) := (b, a)`, is never stored and makes no copies; se
 
 A class that reaches itself through its fields cannot be stored in a tuple
 (E0379), because the copy could have no end. It can be stored in every other
-collection, so a tree is a class with a field such as `kids: list[Node]`.
+collection, so a tree is a class with a field such as `kids: list[Node]`. The
+[persistent collections](053-persistent-collections.md#in-records-and-tuples) are
+trees too, but a tuple or record can hold them, and shares them when their elements
+cannot change.
 
 A change to a frozen collection stops the program. Before it stops, the runtime
 prints `cannot change a frozen list` to stderr, with `set`, `map`, or `array`

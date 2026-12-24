@@ -10,7 +10,7 @@ superseded-by:
 # Persistent Collections
 
 > **Status:** partial. `PersistentVector`, `PersistentMap`, and `PersistentSet`
-> are implemented; batch building and `==` by the compiler are not. Extends
+> are implemented, with `==`, hashing, and use in records; batch building is not. Extends
 > [SEP-042](042-standard-library-modules.md) with a new module, `std.collections`.
 
 **Guide:** [`std.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
@@ -116,29 +116,62 @@ is visible in every version that contains it. Elements are not frozen or
 copied. Use records, strings, scalars, or other persistent collections as
 elements for full immutability.
 
-A tuple cannot hold a persistent collection (E0379). A tuple keeps a frozen copy
-of what it holds, so it would copy the whole tree, and the analyzer rejects a
-class that can reach itself, as a tree node can. When the type hides the
-collection, as in a tuple of protocol values whose object has a field with one,
-the tuple holds a frozen copy of the tree and of its elements. Neither freezes the
-nodes that the program still holds, and an update of the frozen copy works, since
-it builds new nodes.
+### In records and tuples
+
+A persistent collection can be a field of a record, an element of a tuple, and a
+member of an `Option`, `Result`, or union in them. A record is the usual way to keep
+the state of a program:
+
+```sigil
+record State:
+    stock: PersistentMap[string, int32]
+    log: PersistentVector[string]
+
+fn sell(state: State, name: string) -> State:
+    let left = state.stock.get(name, 0) - 1
+    return State { stock: state.stock.set(name, left), log: state.log.append(name) }
+```
+
+Tuples and records keep a frozen copy of what they hold
+([SEP-009](009-collections.md#shared-elements)). For a persistent collection:
+
+- **Elements that cannot change** (numbers, strings, records, tuples, and persistent
+  collections, `Option`, `Result`, and unions of them): the copy is the collection
+  itself. Storing it takes constant time.
+- **Elements that can change** (lists, sets, maps, arrays, objects, and protocol
+  values): the copy has nodes and elements of its own, and all of them are frozen.
+  It costs as much as the copy of a list. The collection that the program holds
+  stays as it was. A copy of a frozen copy is the same object again.
+
+An update of a frozen copy works, since it builds new nodes. The elements that it
+takes from the copy stay frozen.
+
+The elements follow the rules for a list in the same place: a record field cannot
+hold a `PersistentVector[Person]` (E0381), as it cannot hold a `list[Person]`, and a
+record or class that contains itself through a persistent collection is E0379. The
+error names that record or class.
+
+The compiler knows that the classes of `std.collections` are persistent, because no
+code of the module changes an object after it is built. There is no syntax for it,
+and a class of the program with the same shape gets the usual rules. So does a
+subclass: a copy of one of its objects is always a new object, because the fields that
+it adds can change.
 
 ### Equality and printing
 
-Classes compare by identity in Sigil ([SEP-017](017-protocols.md)), and user
-types cannot define operators. In v1 the types are ordinary classes, so
-`a == b` compares identity. They provide `equals(other) -> bool` (structural,
-element `==`). An element that is itself a persistent collection is therefore
-compared by identity.
+`==` compares the content, as for lists, and calls `equals`: the size, and each element
+or entry with the `==` of its type. So a collection of collections and a record with
+one also compare by content. `is` compares identity. An object with NaN in it is not
+equal to itself, as for a list.
 
-There is no `to_string()`: a specialized class compiles all its methods
-([SEP-021](021-generics.md)), so a vector of records, which have no text, would
-not compile. Print `to_list()` instead. `hash()` has the same problem, since not
-every element is hashable, and waits for the compiler step below.
+A persistent collection can be a map key or a set element when its elements (keys and
+values of a map) can: a `PersistentVector[list[int32]]` is not hashable (E0305). Two
+equal collections have the same hash, whatever updates made them.
 
-Structural `==` and hashing by the compiler, so that they can be map keys and
-set elements, is a later step (see Phasing).
+The text of one is the name of its type, as for a class without `to_string`
+([SEP-058](058-core-protocols.md)); print `to_list()` instead. A `to_string` in the
+class would be compiled for every element type ([SEP-021](021-generics.md)), and
+an element whose own `to_string` has an effect has no text there.
 
 ### What is Sigil and what is native
 
@@ -203,7 +236,7 @@ Optional: [SEP-055](055-static-verification.md); see above.
    `values_equal`.
 3. Transient batch building (`PersistentVector.build(...)` with in-place
    updates before publish), if benchmarks need it.
-4. Structural `==` and hashing by the compiler.
+4. Structural `==` and hashing by the compiler, and use in records and tuples.
 
 This module can be built in parallel with the rest of the series: it needs
 no language change.
@@ -225,8 +258,8 @@ no language change.
 
 Settled when the SEP was accepted (2026-12-23):
 
-- **Methods only in v1.** Structural `==`, hashing, and `print` by the compiler
-  come later, with the first phases as evidence that they are needed.
+- **Methods first.** Structural `==` and hashing by the compiler came after the first
+  phases, with the use in records: a record compares its fields by content.
 - **No literal.** `PersistentVector[int32]([1, 2])` is long but clear, and rare
   next to updates.
 - **Nodes keep their children in lists.** A node has up to 32 children, and a
@@ -240,18 +273,18 @@ Settled when the SEP was accepted (2026-12-23):
   names and signatures are those of `map`.
 - **`iter` of a map gives `Entry[K, V]`**, as `map` does. A tuple would hold a
   frozen copy of the value ([SEP-009](009-collections.md)), so a list in the map
-  could not be changed through it, and a map of persistent vectors would not
-  compile, because their nodes refer to nodes.
+  could not be changed through it.
 - **No set algebra in v1.** The builtin `set` has none; both should gain it
   together.
 
 ## Status
 
-Phases 1 and 2 are complete, in `src/std/collections.sl`.
+Phases 1, 2, and 4 are complete, in `src/std/collections.sl` and
+`src/codegen/typeops/persistent.py`.
 Sharing of nodes relies on lists that hold objects themselves, not copies
 (SEP-009).
 
-Remaining: transient building (phase 3), if benchmarks need it, and structural `==` and hashing by the compiler (phase 4).
+Remaining: transient building (phase 3), if benchmarks need it.
 
 ## See also
 

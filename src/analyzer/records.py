@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import RecordSymbol, VariableSymbol
+from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
 from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     CALLABLE,
@@ -97,6 +97,7 @@ class RecordAnalyzerMixin:
             or isinstance(member, (OptionType, RecordType, TupleType))
             or isinstance(member, GenericType)
             and isinstance(member.base, RecordType)
+            or persistent_arguments(member) is not None
             for member in semantic_type.members
         )
 
@@ -126,6 +127,8 @@ class RecordAnalyzerMixin:
             nested = (semantic_type.success, semantic_type.error)
         elif isinstance(semantic_type, TupleType):
             nested = semantic_type.elements
+        else:
+            nested = persistent_arguments(semantic_type) or ()
         for child in nested:
             self._validate_record_application_type(child, node, checked)
 
@@ -211,9 +214,14 @@ class RecordAnalyzerMixin:
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
             self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
-        if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, (ClassType, ProtocolType)):
+        held = persistent_arguments(semantic_type)
+        if (
+            held is None
+            and isinstance(semantic_type, GenericType)
+            and isinstance(semantic_type.base, (ClassType, ProtocolType))
+        ):
             self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
-        nested = ()
+        nested = held or ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
             nested = (semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner,)
         elif isinstance(semantic_type, MapType):

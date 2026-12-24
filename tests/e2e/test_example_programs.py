@@ -146,6 +146,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/23-persistent-collections.sl": (
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
+        "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
     ),
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": (

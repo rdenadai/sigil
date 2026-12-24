@@ -48,14 +48,17 @@ supplied field skips that default, including inferred `Blocking`. Constructing
 a record with a blocking omitted default is invalid in async code.
 
 Records accept primitives, strings, records, tuples, options, arrays,
-results, and collections when all nested values are record-storable. Union
+results, collections, and [persistent
+collections](053-persistent-collections.md#in-records-and-tuples) when all nested values
+are record-storable. Union
 fields support boolean, byte, character, numeric, string, list, set, map,
-record, tuple, and option members, subject to the same nested storage rules.
+record, tuple, option, and persistent collection members, subject to the same nested storage rules.
 Union fields with `Result` members are unsupported. Classes, protocol values,
 functions, closures, and recursive record values are rejected. Record
 construction deep-copies and freezes supported nested values, including the
 active member of a union, as shown in
-[`15e-union-members.sl`](../examples/03-advanced/15e-union-members.sl). See
+[`15e-union-members.sl`](../examples/03-advanced/15e-union-members.sl). A persistent
+collection whose elements cannot change is shared instead of copied. See
 [SEP-033](033-surface-ergonomics.md) for the narrower synchronous effect coverage.
 
 Row types ([SEP-030](030-row-polymorphism.md)) let a function accept any
