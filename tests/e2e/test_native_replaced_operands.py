@@ -533,3 +533,47 @@ fn main() -> None:
 """,
         "s1 P5 S5\nS5|P5\nS5|P5\nP1 P3\n[P3, P4]\n(P4, P6)\nS6[P5]\nfalse\n",
     )
+
+
+def test_a_dropped_generator_replaces_a_variable(tmp_path: Path) -> None:
+    # The assignment releases the generator, whose `finally` replaces the string that was read before.
+    run_with_asan(
+        tmp_path,
+        """let S: string = `s{1}`
+
+fn reset() -> int32:
+    S := `S{2}`
+    return 7
+
+fn numbers() -> Iterator[string]:
+    try:
+        yield `a{1}`
+        yield `b{1}`
+    finally:
+        reset()
+
+class Holder:
+    pub i: Iterator[string]
+
+    fn new(i: Iterator[string]):
+        self.i = i
+
+fn first(a: string, h: Holder) -> string:
+    return a
+
+fn text(a: string, h: Option[Holder]) -> string:
+    return a
+
+fn main() -> None:
+    let h = Holder(numbers())
+    let other = Holder(numbers())
+    print(next(h.i))
+    print(first(S, h := other))
+    let o: Option[Holder] = other
+    h := Holder(numbers())
+    print(next((o ?? h).i))
+    print(text(S, o := None))
+    print(S)
+""",
+        "Ok(a1)\ns1\nOk(a1)\nS2\nS2\n",
+    )

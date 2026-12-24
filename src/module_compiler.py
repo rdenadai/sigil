@@ -257,9 +257,12 @@ def compile_module_graph(
         and not symbol.c_function.export
     }
     # A function of any module can replace a field, so each module must know every name.
+    # Releasing the last reference to a started generator runs its `finally`.
+    releases_run_code = any(analysis.get("uses_generators") for analysis in analyses.values())
     replaced_names = set().union(*(analysis.get("replaced_names", ()) for analysis in analyses.values()))
     for name in graph.initialization_order:
         analyses[name]["replaced_names"] = replaced_names
+        analyses[name]["releases_run_code"] = releases_run_code
         share_inherited_types(analyses[name], analyses)
         generator = CodeGenerator(
             analyses[name],

@@ -98,15 +98,17 @@ def mark_replaced_reads(body: Iterable[ASTNode], analysis: Any) -> None:
 
     The analysis names each field that the program assigns, and each module variable that a function assigns.
     """
-    marker = _Marker(frozenset(analysis.get("replaced_names", ())), analysis["node_types"])
+    releases_run_code = analysis.get("releases_run_code", analysis.get("uses_generators", False))
+    marker = _Marker(frozenset(analysis.get("replaced_names", ())), analysis["node_types"], releases_run_code)
     for node in body:
         marker.visit(node)
 
 
 class _Marker:
-    def __init__(self, replaced: frozenset[str], types: dict[int, Any]) -> None:
+    def __init__(self, replaced: frozenset[str], types: dict[int, Any], releases_run_code: bool) -> None:
         self.replaced = replaced
         self.types = types
+        self.releases_run_code = releases_run_code
 
     def visit(self, node: ASTNode) -> frozenset[str] | None:
         """Mark the reads in a tree. Return the names that it assigns when it runs."""
@@ -153,6 +155,8 @@ class _Marker:
                 and self._replaces(assigned, holder)
             ):
                 metadata[REPLACED_READ] = True
+            if self.releases_run_code and not self._is_primitive(node):
+                assigned = _ANY_CALL.union(assigned or ())
             return frozenset({_target_name(operands[0])}).union(assigned or ())
         if kind == ASTType.UNARY_EXPRESSION and node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
             return frozenset({_target_name(operands[0])}).union(assigned or ())

@@ -252,7 +252,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         return False
 
     def _match_subject_is_owned(self, node: ASTNode) -> bool:
-        return not self._operand_is_borrowed(node)  # type: ignore[attr-defined]
+        return not self._junction_expression_is_borrowed(node)  # type: ignore[attr-defined]
 
     def _match_result_is_borrowed(self, node: ASTNode) -> bool:
         return self._junction_expression_is_borrowed(node)  # type: ignore[attr-defined]

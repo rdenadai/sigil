@@ -143,3 +143,38 @@ any('8', '9')
 any(5, 6)
 """,
     )
+
+
+def test_a_junction_read_through_a_field_is_released(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Box:
+    pub n: int32
+    pub s: string
+
+    fn new(n: int32, s: string):
+        self.n = n
+        self.s = s
+
+class Desk:
+    pub each: any[Box]
+
+    fn new(each: any[Box]):
+        self.each = each
+
+class Label:
+    pub s: any[string] = any('x')
+
+fn main() -> None:
+    let d = Desk(any(Box(1, `a{1}`), Box(2, `b{2}`)))
+    let h = Label()
+    h.s := d.each.s
+    print(h.s := d.each.s)
+    h.s := h.s
+    print(h.s)
+    print(match d.each.n:
+        _ => 1
+    )
+""",
+        "any('a1', 'b2')\nany('a1', 'b2')\n1\n",
+    )
