@@ -3,7 +3,7 @@
 # match finds the type of the error again.
 import std.fs as fs
 from std.collections import PersistentMap
-from std.io import IoError
+from std.io import IoError, IoReason
 
 enum Reason:
     Missing
@@ -38,7 +38,7 @@ fn load(path: string, size: string) -> Result[int32, Error]:
 
 fn advice(error: Error) -> string:
     if error is IoError:
-        return `check the path: {error.code}`
+        return `check the path: {error.reason}`
     return match error:
         SettingError { reason: Reason.OutOfRange { limit } } => `use at most {limit}`
         setting: SettingError => `write a size: {setting.message}`
@@ -84,7 +84,7 @@ fn main() -> Result[None, Error]:
     report(load('/no/such/file', 'ab'))
     try fs.remove_dir(folder, recursive=true)
 
-    let kept: list[Error] = [IoError { code: 'closed', message: 'the file is closed' }]
+    let kept: list[Error] = [IoError { reason: IoReason.Closed, message: 'the file is closed' }]
     kept.append(TimeoutError('late', 5))
     for error in kept:
         print(`{error.message}: {error is TimeoutError}`)

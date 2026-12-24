@@ -91,8 +91,8 @@ Both countdowns wait at once, so the program takes 300 ms, not 500.
 |---|---|
 | `io.sleep(milliseconds)` | `Result[None, IoError]` |
 | `io.read_line()` | `Result[Option[string], IoError]`, with `None` at the end of the input |
-| `io.read_file(path)` | `Result[list[byte], IoError]`, the whole file |
-| `io.write_file(path, data)` | `Result[None, IoError]`; creates the file or replaces its content |
+| `io.read_text(path)`, `io.read_bytes(path)` | `Result[string, IoError]` or `Result[list[byte], IoError]`, the whole file |
+| `io.write_text(path, text)`, `io.write_bytes(path, data)` | `Result[None, IoError]`; creates the file or replaces its content |
 
 `cancel` stops any of these waits. Use either `input()` or `io.read_line()` in a
 program, not both: each keeps bytes the other cannot see. See
@@ -146,7 +146,7 @@ A `TcpStream` closes by itself when nothing refers to it any more, but its
 unfinished writes are lost then. Call `net.close` when they have to be sent. There
 are no timeouts yet.
 
-[`std.net`](../std/net.md) lists the error codes and the rules for streams that
+[`std.net`](../std/net.md) lists the reasons of its errors and the rules for streams that
 several Tasks share.
 
 ## Names and blocking calls
@@ -155,7 +155,7 @@ several Tasks share.
 carries the compiler-owned `Blocking` effect, propagated through helpers and
 callables, and is rejected in async functions even when called indirectly;
 await `io.read_line()` there. The calls of `std.fs` are rejected the same way;
-await `io.read_file()` and `io.write_file()` instead.
+await `io.read_text()` and `io.write_text()` instead.
 `print()` stays synchronous and may block. See
 [`21a-async-tasks.sl`](../../examples/04-expert/21a-async-tasks.sl) and, for
 I/O with `std.io`,

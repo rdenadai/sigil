@@ -410,13 +410,14 @@ functions, complex functions, and statistics are left for later proposals.
 SEP-040 owns these modules. This SEP gives them:
 
 - the reserved root and the lookup rule;
-- a `.sl` file each, with the plain records `IoError` and `NetError`;
+- a `.sl` file each, with the plain records `IoError` and `NetError`
+  ([SEP-061](061-errors-of-the-standard-library.md));
 - native functions whose table entries return `Task` values and carry no
   effect set: awaiting one needs no handler (SEP-040).
 
-`std.io` ships with `sleep`, `read_line`, `decode_utf8`, `encode_utf8`, and
-`IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
-`NetError`, and `TcpStream`. A native that waits returns a Task made in C, and
+`std.io` ships with `sleep`, `read_line`, `decode_utf8`, `encode_utf8`,
+`IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
+`NetReason`, `NetError`, and `TcpStream`. A native that waits returns a Task made in C, and
 a program that uses one links libuv (SEP-040).
 [SEP-056](056-files-and-io-buffers.md) adds files and buffers.
 

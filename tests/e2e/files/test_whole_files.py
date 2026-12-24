@@ -93,7 +93,7 @@ def test_files_without_a_size_and_full_devices(tmp_path: Path) -> None:
         "show(fs.write_text('/dev/full', 'x'))\n"
         "print((try fs.info('/dev/full')).kind)",
     )
-    assert out == "true\nno_space: write_text '/dev/full': No space left on device\nother\n"
+    assert out == "true\nNoSpace: write_text '/dev/full': No space left on device\nother\n"
 
 
 def test_text_that_is_not_utf8_is_an_error(tmp_path: Path) -> None:
@@ -112,8 +112,8 @@ def test_text_that_is_not_utf8_is_an_error(tmp_path: Path) -> None:
         setup=setup,
     )
     assert out == (
-        "invalid_data: read_text 'BOX/bad': not valid UTF-8 at byte 5\n"
-        "invalid_data: read_text 'BOX/cut': not valid UTF-8 at byte 0\n"
+        "InvalidData: read_text 'BOX/bad': not valid UTF-8 at byte 5\n"
+        "InvalidData: read_text 'BOX/cut': not valid UTF-8 at byte 0\n"
         "read_lines 'BOX/bad': not valid UTF-8 at byte 5\n"
         "7\n"
     )
@@ -151,26 +151,26 @@ def test_errors_have_stable_codes_and_name_the_path(tmp_path: Path) -> None:
     )
     lines = [line.split(": ", 1) for line in out.splitlines()]
     assert [line[0] for line in lines[:-1]] == [
-        "not_found",
-        "is_directory",
-        "not_directory",
-        "invalid_argument",
-        "invalid_argument",
-        "is_directory",
-        "already_exists",
-        "already_exists",
-        "not_found",
-        "is_directory",
-        "not_empty",
-        "not_directory",
-        "not_directory",
-        "not_found",
-        "invalid_argument",
-        "invalid_argument",
-        "not_found",
-        "is_directory",
-        "invalid_argument",
-        "invalid_argument",
+        "NotFound",
+        "IsDirectory",
+        "NotDirectory",
+        "InvalidArgument",
+        "InvalidArgument",
+        "IsDirectory",
+        "AlreadyExists",
+        "AlreadyExists",
+        "NotFound",
+        "IsDirectory",
+        "NotEmpty",
+        "NotDirectory",
+        "NotDirectory",
+        "NotFound",
+        "InvalidArgument",
+        "InvalidArgument",
+        "NotFound",
+        "IsDirectory",
+        "InvalidArgument",
+        "InvalidArgument",
     ]
     assert lines[0][1] == "read_text 'BOX/none': No such file or directory"
     assert lines[17][1].startswith("rename 'BOX/file' to 'BOX/full': ")
@@ -184,7 +184,7 @@ def test_a_file_in_the_middle_of_a_path_is_not_a_directory(tmp_path: Path) -> No
         "show(fs.make_dir(`{box}/file/`, parents=true))",
         setup=lambda box: (box / "file").write_text("x") and None,
     )
-    assert [line.split(":")[0] for line in out.splitlines()] == ["not_directory", "not_directory", "already_exists"]
+    assert [line.split(":")[0] for line in out.splitlines()] == ["NotDirectory", "NotDirectory", "AlreadyExists"]
 
 
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root ignores permissions")
@@ -241,7 +241,7 @@ def test_a_refused_file_is_permission_denied(tmp_path: Path) -> None:
         (box / "file").chmod(0)
 
     out, _ = run(tmp_path, "read(`{box}/file`)\nshow(fs.write_text(`{box}/file`, 'y'))", setup=setup)
-    assert [line.split(":")[0] for line in out.splitlines()] == ["permission_denied"] * 2
+    assert [line.split(":")[0] for line in out.splitlines()] == ["PermissionDenied"] * 2
 
 
 def test_info_and_checks_follow_links_unless_told(tmp_path: Path) -> None:
@@ -296,10 +296,10 @@ def test_a_name_that_is_not_utf8_is_not_hidden(tmp_path: Path) -> None:
 
     out, _ = run(
         tmp_path,
-        "match fs.list_dir(box):\n    Err(error) => print(`{error.code}: {error.message}`)\n    _ => print('never')",
+        "match fs.list_dir(box):\n    Err(error) => print(`{error.reason}: {error.message}`)\n    _ => print('never')",
         setup=setup,
     )
-    assert out == "invalid_data: list_dir 'BOX': a name in the directory is not valid UTF-8\n"
+    assert out == "InvalidData: list_dir 'BOX': a name in the directory is not valid UTF-8\n"
 
 
 def test_recursive_removal_never_follows_links(tmp_path: Path) -> None:
@@ -328,28 +328,28 @@ def test_recursive_removal_never_follows_links(tmp_path: Path) -> None:
         setup=setup,
         check=check,
     )
-    assert [line.split(":")[0] for line in out.splitlines()] == ["not_directory", "not_directory", "ok"]
+    assert [line.split(":")[0] for line in out.splitlines()] == ["NotDirectory", "NotDirectory", "ok"]
 
 
 def test_main_prints_the_error_it_returns(tmp_path: Path) -> None:
     out, err = run(tmp_path, "print('before')\nprint(try fs.read_text(`{box}/none`))", status=1)
     assert out == "before\n"
-    assert err == "io error [not_found]: read_text 'BOX/none': No such file or directory\n"
+    assert err == "io error [NotFound]: read_text 'BOX/none': No such file or directory\n"
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        "return Err(IoError { code: 'c', message: `m {box}` })",
+        "return Err(IoError { reason: io.IoReason.Closed, message: `m {box}` })",
         "try:\n    print(try fs.read_text('/nowhere'))\ncatch error:\n"
-        "    return Err(IoError { code: 'c', message: `m {box}` })\nfinally:\n    print('done')",
-        "for i in 0..3:\n    if i == 1:\n        return Err(IoError { code: 'c', message: `m {box}` })",
+        "    return Err(IoError { reason: io.IoReason.Closed, message: `m {box}` })\nfinally:\n    print('done')",
+        "for i in 0..3:\n    if i == 1:\n        return Err(IoError { reason: io.IoReason.Closed, message: `m {box}` })",
     ],
     ids=["return", "catch and finally", "loop"],
 )
 def test_every_way_out_of_main_reports_and_releases_the_error(tmp_path: Path, body: str) -> None:
     _, err = run(tmp_path, body, status=1)
-    assert err == "io error [c]: m BOX\n"
+    assert err == "io error [Closed]: m BOX\n"
 
 
 def test_natives_work_as_values_and_in_pipes(tmp_path: Path) -> None:

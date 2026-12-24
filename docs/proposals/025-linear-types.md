@@ -50,7 +50,7 @@ not about leaks of ordinary values. It covers mistakes that counting cannot see:
 
 | Situation | Today |
 |---|---|
-| A method after `close()` | found when the program runs: `Err(closed)` |
+| A method after `close()` | found when the program runs: `Err(Closed)` |
 | A transaction that nobody commits | the work is lost in silence |
 | An error of `close()` that nobody reads | an implicit close cannot report it |
 | Memory from C ([SEP-038](038-ffi.md)) | a missing or a second `free` is not detected |

@@ -15,11 +15,11 @@ async fn main() -> Result[None, NetError]:
     print(try await net.resolve('127.0.0.1'))
     match await net.connect('127.0.0.1', 0):
         Ok(_) => print('connected')
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     return Ok(None)
 ```
 
-This prints `[127.0.0.1]` and `invalid_argument`, because a port starts at 1. No
+This prints `[127.0.0.1]` and `InvalidArgument`, because a port starts at 1. No
 example program uses `std.net`: one would need a server.
 
 ## Functions
@@ -49,7 +49,7 @@ Copies the list when it is spawned or awaited, so you can change the list right
 after `spawn(net.write(...))`. `Ok` means that the system has taken every byte,
 not that the peer read them.
 
-When too many earlier writes still wait, `write` returns `backpressure` and sends
+When too many earlier writes still wait, `write` returns `Backpressure` and sends
 nothing: await the earlier ones, then try again.
 
 ### `close`
@@ -71,24 +71,24 @@ collections, capture it, and pass it around; every copy names the same
 connection.
 
 When the last copy goes away, the connection closes by itself: pending reads end
-with `closed`, and unfinished writes are cancelled. Call `close` when your writes
+with `Closed`, and unfinished writes are cancelled. Call `close` when your writes
 have to be sent.
 
 ## Errors
 
-`NetError` is a record with `code: string` and `message: string`:
+`NetError` is a record with `reason: NetReason` and `message: string`:
 
-| Code | Meaning |
+| Reason | Meaning |
 |---|---|
-| `invalid_argument` | a NUL character, a port outside 1 to 65535, or a negative count |
-| `dns_failed` | the name has no address |
-| `connection_refused` | nothing listens there |
-| `connection_reset` | the peer dropped the connection |
-| `network_unreachable` | there is no route to the host |
-| `timed_out` | the system gave up |
-| `closed` | the stream was closed before |
-| `backpressure` | too many writes still wait |
-| `net_failure` | any other failure |
+| `InvalidArgument` | a NUL character, a port outside 1 to 65535, or a negative count |
+| `DnsFailed` | the name has no address |
+| `ConnectionRefused` | nothing listens there |
+| `ConnectionReset` | the peer dropped the connection |
+| `NetworkUnreachable` | there is no route to the host |
+| `TimedOut` | the system gave up |
+| `Closed` | the stream was closed before |
+| `Backpressure` | too many writes still wait |
+| `Other { errno: int32 }` | any other failure, with the number that the system gives it, or 0 |
 
 ## Limits
 

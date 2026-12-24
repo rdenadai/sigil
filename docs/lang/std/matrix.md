@@ -166,18 +166,18 @@ Nested lists cannot hold every shape: `[0, 3]` and `[0, 5]` are both `[]`. Use
 
 ## Errors
 
-`MatrixError` has a `code` and a `message`. When `main` returns one, the program
-prints `matrix error [code]: message` and exits with status 1.
+`MatrixError` has a `reason`, a `MatrixReason`, and a `message`. When `main` returns one, the program
+prints `matrix error [Shape]: message`, with the name of the reason, and exits with status 1.
 
-| Code | Meaning |
+| Reason | Meaning |
 |---|---|
-| `ragged` | two rows of one level have different lengths |
-| `conversion` | an integer has no exact value in the element type, or in `float64` for `divide` |
-| `overflow` | the result of an integer operation does not fit in the element type |
-| `rank` | the matrix has another number of dimensions |
-| `length` | an array has another length, or a shape another number of elements |
-| `shape` | a dimension is negative, there are more than 32, or two shapes do not fit together |
-| `size` | the number of elements is too large for any memory |
-| `memory` | there is not enough memory |
+| `Ragged` | two rows of one level have different lengths |
+| `Conversion` | an integer has no exact value in the element type, or in `float64` for `divide` |
+| `Overflow` | the result of an integer operation does not fit in the element type |
+| `Rank` | the matrix has another number of dimensions |
+| `Length` | an array has another length, or a shape another number of elements |
+| `Shape` | a dimension is negative, there are more than 32, or two shapes do not fit together |
+| `Size` | the number of elements is too large for any memory |
+| `Memory` | there is not enough memory |
 
 Designed in: [SEP-059: Numeric Arrays and Matrices](../../proposals/059-numeric-matrices.md), [SEP-042: Standard Library Modules](../../proposals/042-standard-library-modules.md).

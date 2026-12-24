@@ -59,7 +59,7 @@ def test_zero_reads_and_a_sticky_end(tmp_path: Path) -> None:
         "    print(word(await net.close(s)))\n"
         "    return Ok(None)\n"
     )
-    expected = "''\n'ab'\n''\n'c'\nEOF EOF\nEOF EOF\ninvalid_argument\nok\n"
+    expected = "''\n'ab'\n''\n'c'\nEOF EOF\nEOF EOF\nInvalidArgument\nok\n"
     with serve(handler) as server:
         check(tmp_path, server, source, expected, results=[b"still here"])
 
@@ -167,7 +167,7 @@ def test_backpressure_while_the_peer_does_not_read(tmp_path: Path) -> None:
     )
     tail = ",".join(str(i) for i in range(15) if i != 3) + ",late."
     with serve(handler, receive_buffer=4096) as server:
-        check(tmp_path, server, source, "backpressure\n" * 4 + "ok\n" * 3, results=[tail.encode()])
+        check(tmp_path, server, source, "Backpressure\n" * 4 + "ok\n" * 3, results=[tail.encode()])
 
 
 def test_many_chunks_of_several_writes_arrive_in_order(tmp_path: Path) -> None:
@@ -197,7 +197,7 @@ def test_a_reset_is_an_error_and_never_a_clean_end(tmp_path: Path) -> None:
         "    let second = spawn(net.read(s, 5))\n"
         "    try await net.write(s, io.encode_utf8('go'))\n"
         "    match await first:\n"
-        "        Err(e) => print(`{e.code} {e.message}`)\n"
+        "        Err(e) => print(`{e.reason} {e.message}`)\n"
         "        _ => print('read')\n"
         "    print(`{shown(await second)} {shown(await net.read(s, 5))}`)\n"
         # Writing to a closed connection raises SIGPIPE, which must not end the program.
@@ -207,8 +207,8 @@ def test_a_reset_is_an_error_and_never_a_clean_end(tmp_path: Path) -> None:
         "    return Ok(None)\n"
     )
     expected = (
-        "connection_reset read: connection reset by peer\nconnection_reset connection_reset\n"
-        "connection_reset\nconnection_reset\nok\n"
+        "ConnectionReset read: connection reset by peer\nConnectionReset ConnectionReset\n"
+        "ConnectionReset\nConnectionReset\nok\n"
     )
     with serve(handler) as server:
         check(tmp_path, server, source, expected)
@@ -229,7 +229,7 @@ def test_writing_without_reading_survives_a_closed_peer(tmp_path: Path) -> None:
         "    return Ok(None)\n"
     )
     with serve(handler) as server:
-        check(tmp_path, server, source, "connection_reset connection_reset\n")
+        check(tmp_path, server, source, "ConnectionReset ConnectionReset\n")
 
 
 def test_two_connections_wait_at_the_same_time(tmp_path: Path) -> None:
@@ -280,7 +280,7 @@ def test_waiting_for_the_peer_uses_no_cpu(tmp_path: Path) -> None:
         result = run_asan_binary(binary)
         elapsed = time.perf_counter() - started
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    assert (result.returncode, result.stdout) == (0, "ok\nclosed\n"), result.stderr
+    assert (result.returncode, result.stdout) == (0, "ok\nClosed\n"), result.stderr
     assert elapsed >= 1.4
     # Polling in a loop would use the whole wait.
     assert after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime < 0.7

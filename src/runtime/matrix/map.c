@@ -170,14 +170,14 @@ static int store_float(uint8_t *place, sigil_matrix_dtype kind, double value) {
 void sigil_matrix_convert(const sigil_matrix *source, int32_t dtype, sigil_matrix_result *result) {
     sigil_matrix_note note = {0};
     int64_t size;
-    const char *problem =
+    sigil_matrix_problem problem =
         sigil_matrix_check_shape((sigil_matrix_dtype)dtype, source->rank, source->shape, &size, &note);
     sigil_matrix *output = NULL;
-    if (problem == NULL) {
+    if (problem == MATRIX_FINE) {
         output = sigil_matrix_try_reserve((sigil_matrix_dtype)dtype, source->rank, source->shape, size);
         if (output == NULL) problem = sigil_matrix_no_memory(source->rank, source->shape, &note);
     }
-    if (problem != NULL) {
+    if (problem != MATRIX_FINE) {
         sigil_matrix_fail(result, "matrix.convert", problem, &note);
         return;
     }
@@ -203,7 +203,7 @@ void sigil_matrix_convert(const sigil_matrix *source, int32_t dtype, sigil_matri
                                                                           : " has no exact %s",
                            sigil_matrix_dtype_names[dtype]);
         sigil_matrix_release(output);
-        sigil_matrix_fail(result, "matrix.convert", "conversion", &note);
+        sigil_matrix_fail(result, "matrix.convert", MATRIX_CONVERSION, &note);
         return;
     }
     result->ok = 1;

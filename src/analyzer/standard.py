@@ -32,6 +32,7 @@ from src.analyzer.types import (
     TypeParameterType,
     WorkerType,
 )
+from src.parser.schema import ASTNode, ASTType
 
 # The records that the std modules declare and natives return. Their C layout is in src/runtime/std/.
 IO_ERROR = RecordType(qualified_codegen_name("std.io", "IoError"))
@@ -157,8 +158,10 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.io": {
         "sleep": ({"milliseconds": INT64}, _io_task(NONE), "sigil_io_sleep"),
         "read_line": ({}, _io_task(OptionType(STRING)), "sigil_io_read_line"),
-        "read_file": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_file"),
-        "write_file": ({"path": STRING, "data": _BYTES}, _io_task(NONE), "sigil_io_write_file"),
+        "read_bytes": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_bytes"),
+        "read_text": ({"path": STRING}, _io_task(STRING), "sigil_io_read_text"),
+        "write_bytes": ({"path": STRING, "data": _BYTES, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_bytes"),
+        "write_text": ({"path": STRING, "text": STRING, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_text"),
         "decode_utf8": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
         "encode_utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
         **{f"file_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},
@@ -420,6 +423,16 @@ def _blocks(module_name: str, name: str) -> bool:
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
+def _defaults(module_name: str, name: str, count: int) -> tuple[ASTNode | None, ...]:
+    """The defaults of a native: only `atomic`, the last parameter of the writes of std.io, has one.
+
+    A function in the .sl file could have it too, but every program that imports std.io would then link libuv.
+    """
+    if (module_name, name) not in {("std.io", "write_bytes"), ("std.io", "write_text")}:
+        return ()
+    return (*(None,) * (count - 1), ASTNode(ASTType.BOOLEAN_LITERAL, "false"))
+
+
 def _type_parameters(signature: FunctionType) -> tuple[str, ...]:
     parts = component_types(signature)
     return tuple(sorted({part.name for part in parts if isinstance(part, TypeParameterType)}))
@@ -429,7 +442,10 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
     symbols = []
     for name, (parameters, returns, lowering) in _NATIVE_FUNCTIONS.get(module_name, {}).items():
         effects = frozenset({"Blocking"} if _blocks(module_name, name) else ())
-        signature = FunctionType(name, tuple(parameters.values()), returns, tuple(parameters), effects=effects)
+        defaults = _defaults(module_name, name, len(parameters))
+        signature = FunctionType(
+            name, tuple(parameters.values()), returns, tuple(parameters), defaults=defaults, effects=effects
+        )
         symbols.append(
             FunctionSymbol(
                 name,
