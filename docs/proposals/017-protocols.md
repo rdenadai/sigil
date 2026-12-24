@@ -199,7 +199,7 @@ and other existing `for` forms are unrelated to protocol conformance.
 
 - A protocol method uses `self` as its receiver name; ordinary identifiers are
   also allowed by the method-parameter grammar.
-- `Self` is a type name in signatures, not a call or member-access expression.
+- `Self` is a type name in signatures. In the body of a class it also stands before a static member ([SEP-012](012-classes.md)).
 - A protocol method may end at the newline or have a colon and a block
   containing only `...` or `pass`. Either form declares a requirement, not
   an executable body.
