@@ -12,6 +12,21 @@ from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import ArrayType, MatrixType, ResultType, SemanticType
 from src.codegen.matrix.layout import FLAG, INDEX, POINTER, call_runtime, dtype_code
 
+# The positions of the arguments that are elements.
+_ELEMENT_ARGUMENTS = {
+    "sigil_matrix_fill": {2},
+    "sigil_matrix_arange": {0, 1, 2},
+    "sigil_matrix_linspace": {0, 1},
+}
+# These return a matrix and find the element type in an operand.
+_WITHOUT_DTYPE = {
+    "sigil_matrix_pair",
+    "sigil_matrix_where",
+    "sigil_matrix_isclose",
+    "sigil_matrix_test",
+    "sigil_matrix_join",
+}
+
 
 def emit_matrix_native(
     codegen: Any, symbol: FunctionSymbol, arguments: list[ir.Value], type_arguments: tuple[SemanticType, ...]
@@ -20,15 +35,20 @@ def emit_matrix_native(
     name = str(symbol.native_intrinsic)
     element = type_arguments[0]
     builder = codegen._builder
-    if name == "sigil_matrix_fill":
-        value = codegen._void_pointer(codegen._store_member_operand(arguments[-1], element, "matrix_value"))
-        arguments = [*arguments[:-1], value]
+    if name in _ELEMENT_ARGUMENTS:
+        # An element goes through a pointer, because each element type has another size.
+        arguments = [
+            codegen._void_pointer(codegen._store_member_operand(argument, element, "matrix_value"))
+            if index in _ELEMENT_ARGUMENTS[name]
+            else argument
+            for index, argument in enumerate(arguments)
+        ]
     if name in {"sigil_matrix_combine", "sigil_matrix_product"}:
         slot = codegen._entry_alloca(codegen._llvm_type(ResultType(MatrixType(element), MATRIX_ERROR)), "matrix_result")
         operands = (*arguments, builder.bitcast(slot, POINTER))
         call_runtime(codegen.module, builder, name, ir.VoidType(), operands)
         return builder.load(slot)
-    if name in {"sigil_matrix_pair", "sigil_matrix_where", "sigil_matrix_test"}:
+    if name in _WITHOUT_DTYPE:
         if name == "sigil_matrix_test":
             arguments = [arguments[0], builder.zext(arguments[1], FLAG), arguments[2]]
         return call_runtime(codegen.module, builder, name, POINTER, arguments)
