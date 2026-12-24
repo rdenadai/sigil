@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ProtocolType,
     RecordType,
     SemanticType,
+    TypeParameterType,
     takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -125,14 +126,22 @@ class JunctionMemberAnalyzerMixin:
             and (self._is_junction_expression(nested_member) or self._calls_field_of_junction(node))
         ):
             return self._hoist_junction_receiver(node, nested_member)
+        on_super = node.value == "super" and receiver is None and receiver_expression is None
+        if on_super and (own := self.current_scope.lookup("self")) is not None:
+            receiver_type = own.type
         class_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
         builtin = builtin_methods(as_list(receiver_type)) if receiver_type is not None else None
         scalar_instance_method = (
-            (isinstance(receiver, VariableSymbol) or node.value == "$safe_receiver" or receiver_expression is not None)
+            (
+                isinstance(receiver, VariableSymbol)
+                or node.value == "$safe_receiver"
+                or receiver_expression is not None
+                or on_super
+            )
             and member is not None
             and member.type == ASTType.CALL_EXPRESSION
             and (
-                isinstance(class_type, (ClassType, ProtocolType))
+                isinstance(class_type, (ClassType, ProtocolType, TypeParameterType))
                 # A method that changes a collection would run once for each member.
                 or receiver_type is not None
                 and builtin is not None
