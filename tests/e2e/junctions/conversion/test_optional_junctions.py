@@ -261,3 +261,38 @@ async fn main() -> None:
 """,
         "false\nfalse\nfalse\nfalse\nany('g', 'g')\nany('n 1', 'n 1')\nany('n 1', 'n 1')\nall('n 1')\nfalse\n",
     )
+
+
+def test_a_type_test_reads_the_junction_of_an_option(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/18-junctions.sl
+    run_with_asan(
+        tmp_path,
+        """class A:
+    pub s: string
+    pub fn new(s: string):
+        self.s = s
+fn f(j: Option[any[int32]]) -> string:
+    if j is any[int32]:
+        if j == 2:
+            return 'two'
+        return 'other'
+    return 'none'
+fn g(j: Option[all[string]]) -> string:
+    return match j:
+        None => 'n'
+        k: all[string] if k == `{'a'}` => `all a {k}`
+        k: all[string] => `{k}`
+fn h(j: Option[any[A]]) -> string:
+    return match j:
+        k: any[A] => k.s == 'q' ? 'q' : 'no q'
+        _ => 'none'
+fn main() -> None:
+    print((f(None), f(any(1, 2)), f(any(3))))
+    print((g(None), g(all('a', 'a')), g(all('a', 'b'))))
+    print((h(None), h(any(A('p'), A(`{'q'}`))), h(any(A('p')))))
+    let o: Option[any[int32]] = any(4, 5)
+    if o is not None:
+        print('not none')
+""",
+        "(none, two, other)\n(n, all a all('a', 'a'), all('a', 'b'))\n(none, q, no q)\nnot none\n",
+    )
