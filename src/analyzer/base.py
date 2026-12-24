@@ -183,6 +183,7 @@ class AnalyzerBase(
         self._c_callbacks: dict[int, tuple[ASTNode, FunctionSymbol]] = {}
         # How many `unsafe:` blocks enclose the statement being analyzed.
         self._unsafe_depth = 0
+        self._contract_entries: list[ASTNode] = []
         self._finite_copies: set[SemanticType] = set()
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
