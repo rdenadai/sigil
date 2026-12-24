@@ -8,6 +8,7 @@ from src.analyzer.base import AnalyzerBase
 from src.analyzer.classes import (
     ConstructorAnalyzerMixin,
     DeriveAnalyzerMixin,
+    ReceiverAliasAnalyzerMixin,
     ReceiverCaptureAnalyzerMixin,
     StaticFieldAnalyzerMixin,
     hoist_static_fields,
@@ -106,6 +107,7 @@ class SemanticAnalyzer(
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
     ReceiverCaptureAnalyzerMixin,
+    ReceiverAliasAnalyzerMixin,
     StaticFieldAnalyzerMixin,
     ConstructorAnalyzerMixin,
     DeriveAnalyzerMixin,
