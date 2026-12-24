@@ -1,7 +1,7 @@
 # `std.matrix`: Create and Convert Matrices
 
-**Status: partial.** Constructors, conversions, and arithmetic work. Comparisons,
-`matmul`, and reductions are not implemented yet; see
+**Status: partial.** Constructors, conversions, arithmetic, and `matmul` work.
+Comparisons are not implemented yet; see
 [SEP-059](../../proposals/059-numeric-matrices.md).
 
 [Matrices](../02-intermediate/11-matrices.md) explains the type `Matrix[T]` and its
@@ -44,14 +44,16 @@ fn full_like[T](m: Matrix[T], value: T) -> Matrix[T]
 
 ## Arithmetic
 
-The [operators of a matrix](../02-intermediate/11-matrices.md#arithmetic) stop the program
-when there is no result. These functions do the same work and return an `Err` instead:
+The [operators of a matrix](../02-intermediate/11-matrices.md#arithmetic) and
+[`a.matmul(b)`](../02-intermediate/11-matrices.md#matrix-product) stop the program when there
+is no result. These functions do the same work and return an `Err` instead:
 
 ```text
 fn add[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 fn subtract[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 fn multiply[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 fn divide[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]
+fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 ```
 
 `T` is the element type of `a` and `b`. `Q` is `T` for floats and `float64` for integers;

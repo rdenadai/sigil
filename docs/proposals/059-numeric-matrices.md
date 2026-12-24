@@ -10,11 +10,11 @@ superseded-by:
 # Numeric Arrays and Matrices
 
 > **Status:** partial. The type, the literal, storage, element access, text, `==`,
-> the constructors with a shape, the conversions with lists and arrays, and
-> arithmetic with broadcasting are implemented (stages 1 to 3). `matmul`,
-> reductions, masks, and the other functions below are not.
+> the constructors with a shape, the conversions with lists and arrays, arithmetic
+> with broadcasting, `matmul`, `transpose`, and the reductions are implemented
+> (stages 1 to 4). Comparisons and the other functions below are not.
 
-**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl).
+**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl).
 
 ## Motivation
 
@@ -407,8 +407,7 @@ iterator and collection APIs suffice; coordinate with #346.
 ### Linear algebra
 
 - `a.matmul(b)` is matrix multiplication over the last axes, with batched and
-  vector rules below. `matrix.dot(a, b)` may be supplied only with a precisely
-  documented contract that is not ambiguous with element-wise multiplication.
+  vector rules below. `matrix.matmul(a, b)` returns a `Result`.
 - `matrix.outer(a, b)` constructs an outer product of rank-one arrays. A
   cross product can be evaluated separately with explicit dimension rules.
 - `m.trace()` sums the diagonal of a two-dimensional matrix. Generalized
@@ -558,7 +557,9 @@ output operation. Ordinary lists and arrays are not implicitly converted into
 
 `matmul` follows the shape rules below. Rank-zero operands are errors.
 
-- `(k,)` with `(k,)` returns a scalar numeric value of the result element type.
+- `(k,)` with `(k,)` returns a matrix of rank zero, whose only element is
+  `a.matmul(b).get([])`. The number of axes is known only while the program runs, so
+  the type of the result cannot depend on it.
 - `(m, k)` with `(k,)` returns shape `(m,)`.
 - `(k,)` with `(k, n)` returns shape `(n,)`.
 - `(m, k)` with `(k, n)` returns shape `(m, n)`.
@@ -572,6 +573,12 @@ the additive identity. Both operands use the same element type unless
 converted explicitly. Integer overflow and floating-point rules above apply
 to products and accumulation. For example, `(2, 2, 3).matmul((1, 3, 4))`
 returns shape `(2, 2, 4)`.
+
+`a.matmul(b)` stops the program when there is no result, and `matrix.matmul(a, b)`
+returns a `Result`. Each element starts at zero and adds its products from the first to
+the last; an integer sum is checked after each of them. A product and the addition
+after it are rounded separately on every processor. There is no `matrix.dot`: `matmul`
+of two vectors is that product.
 
 ### Ownership and mutation
 
@@ -614,7 +621,16 @@ row_means = m.mean(axis=1)     # Matrix with shape (2, 1)
 Axis-based mask reductions follow the same shape rule and return `Matrix[bool]`;
 without an axis they return a scalar `bool`. Axis-based `argmin` and `argmax`
 return a `Matrix` of the selected index type with the same kept-axis shape;
-without an axis they return a scalar index. An index is an `int64`.
+without an axis they return a scalar index. An index is an `int64`: with an axis it is a
+position along that axis, and without one a position in row-major order.
+
+The call decides the type: `m.sum()` is a number and `m.sum(0)` a matrix. An axis can be
+any `int64`; one that the matrix does not have stops the program. `min`, `max`, `mean`,
+`argmin`, and `argmax` also stop it when an element of the result would have nothing to
+reduce, so `max(1)` of the shape `[0, 3]` is an empty matrix and `max(0)` an error. The
+mean of integers adds them as `float64`. The sum of an `int8` matrix is an `int8`, and an
+overflow stops the program. Reductions have no form that returns a `Result`. `all` and `any` are
+keywords for junctions, and after a dot they are names.
 
 ## Errors and diagnostics
 
@@ -635,7 +651,7 @@ storage.
 
 ## Implementation stages
 
-Each stage has tests and can be reviewed independently. Stages 1 to 3, and the
+Each stage has tests and can be reviewed independently. Stages 1 to 4, and the
 conversions with lists and arrays, are implemented.
 
 1. Specify type resolution and the contextual `m![` prefix without changing
@@ -665,7 +681,8 @@ seconds, and 0.11 seconds with `--optimize`. The same loops over a
 `list[list[float64]]`, which call the runtime for each element, took 2.7 and 1.5
 seconds. The operators run in compiled loops over whole rows: `(a + b) * row - 1` over
 the same shape, a hundred times, took 1.3 seconds, and the same sums written with `get`
-and `set` 3.5. BLAS, SIMD, parallel execution, and GPU
+and `set` 3.5. `matmul` of two matrices with 400 rows and columns takes 0.06 seconds, and
+three loops with `get` 0.7. BLAS, SIMD, parallel execution, and GPU
 backends are optional future work. An optimized backend must preserve the
 specified arithmetic, error, and ownership behavior.
 
