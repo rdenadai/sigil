@@ -11,6 +11,7 @@ from src.analyzer.types import (
     NONE,
     STRING,
     ChildType,
+    ClassType,
     CollectionType,
     FileHandleType,
     FunctionType,
@@ -38,6 +39,8 @@ NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
 FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
 SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
+RANDOM_ERROR = RecordType(qualified_codegen_name("std.random", "RandomError"))
+_DURATION = ClassType(qualified_codegen_name("std.time", "Duration"))
 WORKER_ERROR = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
 MATRIX_ERROR = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
@@ -49,6 +52,7 @@ STD_ERRORS: dict[SemanticType, str] = {
     SHARED_ERROR: "shared",
     WORKER_ERROR: "worker",
     MATRIX_ERROR: "matrix",
+    RANDOM_ERROR: "random",
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
@@ -315,6 +319,15 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     # std.fs imports std.path, so std.path has an entry of its own for what both need.
     "std.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
+    "std.time": {
+        "clock_monotonic": ({}, INT64, "sigil_clock_monotonic"),
+        "clock_system": ({}, INT64, "sigil_clock_system"),
+        "sleep": ({"duration": _DURATION}, TaskType(NONE), "sigil_io_sleep_for"),
+    },
+    "std.random": {
+        "system_seed": ({}, INT64, "sigil_entropy_seed"),
+        "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -366,6 +379,8 @@ _PRIVATE_NATIVES = frozenset(
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
+    | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
+    | {("std.random", "system_seed")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
