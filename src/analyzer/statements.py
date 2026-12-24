@@ -33,6 +33,7 @@ from src.analyzer.types import (
     UNKNOWN,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     MapType,
@@ -45,6 +46,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnionType,
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
@@ -118,6 +120,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
             or self._nested_result_context(declared_hint) is not None
             or value_node.type == ASTType.TRY_EXPRESSION
+            or isinstance(declared_hint, EnumType)
+            or isinstance(declared_hint, UnionType)
+            and self._selects_generic_class(declared_hint)
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
         )

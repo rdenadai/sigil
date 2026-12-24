@@ -8,7 +8,7 @@ from typing import Any
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol
 from src.analyzer.type_parts import component_types, too_deep_to_specialize
-from src.analyzer.types import ClassType, FunctionType, GenericType, RecordType, SemanticType, substitute_type
+from src.analyzer.types import ClassType, EnumType, FunctionType, GenericType, RecordType, SemanticType, substitute_type
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser import ASTNode, ASTType
 from src.specialization.nodes import _walk_ast_nodes, method_slot
@@ -23,8 +23,8 @@ type Bindings = dict[str, SemanticType]
 class _Body:
     """The part of a generic body that depends on its type arguments."""
 
-    # Each open class or record type, with the first node that needs it.
-    types: list[tuple[GenericType, ASTNode]]
+    # Each open class, record or enum type, with the first node that needs it.
+    types: list[tuple[SemanticType, ASTNode]]
     calls: list[ASTNode]
 
 
@@ -111,6 +111,9 @@ class SpecializationClosure:
         for part in component_types(semantic_type):
             if isinstance(part, GenericType):
                 self._request_generic(module, part, origin)
+            elif isinstance(part, EnumType) and part.arguments:
+                for variant in part.symbol.variants:
+                    self._request_generic(module, part.variant(variant), origin)  # type: ignore[arg-type]
 
     def _request_generic(self, module: str, kind: GenericType, origin: ASTNode | None) -> None:
         name, arguments = kind.base.name, tuple(kind.arguments)
@@ -424,7 +427,7 @@ class SpecializationClosure:
         return body
 
     def _collect(self, module: str, nodes: list[ASTNode], signatures: list[tuple[SemanticType, ASTNode]]) -> _Body:
-        types: dict[GenericType, ASTNode] = {}
+        types: dict[SemanticType, ASTNode] = {}
         calls = []
         node_types = self.analyses[module]["node_types"]
         for item in _walk_ast_nodes({"body": nodes}):
@@ -435,8 +438,11 @@ class SpecializationClosure:
         for kind, item in signatures:
             for part in component_types(kind):
                 if (
-                    isinstance(part, GenericType)
-                    and isinstance(part.base, (ClassType, RecordType))
+                    (
+                        isinstance(part, EnumType)
+                        or isinstance(part, GenericType)
+                        and isinstance(part.base, (ClassType, RecordType))
+                    )
                     and _contains_type_parameter(part)
                     and (part not in types or _position(item) < _position(types[part]))
                 ):

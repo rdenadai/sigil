@@ -1,0 +1,28 @@
+[Leaf, Node { left: Leaf, value: x3, right: Leaf }, Leaf]
+Leaf
+(Leaf, [Leaf, Leaf])
+One { items: [], extra: None }
+[One { items: [], extra: e3 }, One { items: [3], extra: None }, Zero]
+true
+Leaf
+Box { value: Leaf, more: [Leaf] }
+X
+[X, text, Y { n: 1 }]
+{a: Leaf, b: Node { left: Leaf, value: [1], right: Leaf }}
+Node { left: Leaf, value: 2, right: Leaf }
+[Y { n: 2 }]
+X
+[Node { left: Leaf, value: [], right: Leaf }, Node { left: Leaf, value: [q], right: Leaf }]
+[Leaf, Node { left: Leaf, value: s3, right: Leaf }]
+Leaf
+Leaf
+Leaf
+true
+true
+Leaf
+Leaf
+Zero
+Leaf
+Leaf
+R { p: Leaf }
+[Leaf, a, Leaf]

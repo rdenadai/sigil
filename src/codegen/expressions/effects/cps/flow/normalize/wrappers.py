@@ -271,9 +271,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
     def _cps_pure_record_literal(self, record):
         if record.type != ASTType.RECORD_LITERAL:
             return False
-        record_type = self._node_semantic_type(record)
-        if record_type is not None and self._type_substitutions:
-            record_type = self._substitute_type(record_type, self._type_substitutions)
+        record_type = self._record_literal_type(record)
         if not isinstance(record_type, RecordType) and not (
             isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType)
         ):
@@ -302,9 +300,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             field.type == ASTType.SPREAD_EXPRESSION for field in record.children
         ):
             return None
-        record_type = self._node_semantic_type(record)
-        if record_type is not None and self._type_substitutions:
-            record_type = self._substitute_type(record_type, self._type_substitutions)
+        record_type = self._record_literal_type(record)
         if not isinstance(record_type, RecordType) and not (
             isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType)
         ):
@@ -371,13 +367,14 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
                 effects.add(str(expression.metadata.get("resolved_effect", expression.value[0])))
             elif (effectful := self._cps_effectful_call(expression)) is not None:
                 effects.update(effectful.effects)
+        result_type = self._substitute_type(self._node_semantic_type(record), self._type_substitutions)
         returned = ASTNode(ASTType.RECORD_LITERAL, record.value, explicit, record.token, {"cps_pure_record": True})
-        self._synthetic_node_types[self._keep_synthetic_node(returned)] = record_type
-        self._analysis["node_types"][self._keep_synthetic_node(returned)] = record_type
+        self._synthetic_node_types[self._keep_synthetic_node(returned)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(returned)] = result_type
         signature = FunctionType(
             name,
             tuple(kind for _, kind in captures),
-            record_type,
+            result_type,
             parameter_names=tuple(capture for capture, _ in captures),
             effects=frozenset(effects),
         )
@@ -400,8 +397,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         call = ASTNode(
             ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
         )
-        self._synthetic_node_types[self._keep_synthetic_node(call)] = record_type
-        self._analysis["node_types"][self._keep_synthetic_node(call)] = record_type
+        self._synthetic_node_types[self._keep_synthetic_node(call)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type
         return call
 
     def _emit_effectful_template_call(self, template):

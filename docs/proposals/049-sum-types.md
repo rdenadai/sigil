@@ -1,16 +1,19 @@
 ---
 sep: 049
-status: accepted
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-23
 superseded-by:
 ---
 
 # Sum Types
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
+> **Status:** implemented. Declarations, generics, recursive enums, matches,
+> modules, and effects work end to end; see [Status](#status) for the limits.
 > Prerequisite of [SEP-050](050-gadts.md).
+
+**Guide:** [Enums](../lang/03-advanced/08-enums.md). **Example:** [`15g-enums.sl`](../examples/03-advanced/15g-enums.sl).
 
 ## Motivation
 
@@ -27,9 +30,9 @@ Sigil can describe "all of these fields" with records
   pattern (SEP-033, SEP-043).
 - Protocols ([SEP-017](017-protocols.md)), which are open by design.
 
-SEP-043 lists declared tagged unions as the natural next step. `enum` is
-already a reserved keyword and the parser rejects it today, so no program can
-use the word and the form is free to define.
+SEP-043 lists declared tagged unions as the natural next step. `enum` was a
+reserved keyword that the parser rejected, so no program used the word and the
+form was free to define.
 
 Sum types are also part of the static-guarantee story: exhaustiveness proves
 at compile time that every case is handled, and pattern facts feed the
@@ -62,8 +65,16 @@ enum Color:
 Variants have no integer value: `Color.Red` is not a number and does not
 convert to one.
 
-Field rules follow records: types are required, defaults are allowed, and names
-are unique within the variant.
+Field rules follow records: defaults are allowed, names are unique within the
+variant, and a field holds the types that a record field holds, so no class
+instance or function. A brace block has at least one field: `Empty {}` is an
+error in a declaration and in an expression, so each variant has one spelling.
+A brace block may take several lines and end with a comma.
+
+An enum is declared at module scope (`E0371`), like a record, and has at least
+one variant. It takes no decorator and has no methods. `export` works as for
+other declarations, and an importer uses it under its own name, an alias, or a
+module: `shapes.Shape.Circle { radius: 1.0 }`.
 
 Construction is qualified by the enum name and uses record construction
 syntax:
@@ -76,13 +87,26 @@ let t: Tree[int32] = Tree.Node { left: Tree.Leaf, value: 1, right: Tree.Leaf }
 
 Generic arguments are inferred from fields and from the expected type, as
 for generic records ([SEP-021](021-generics.md)). `Tree.Leaf` alone needs an
-expected type.
+expected type, or explicit arguments: `Tree[int32].Leaf`. Without either it is
+the error `E0373`. The arguments may be any types, as in `Tree[Shape].Leaf`,
+`Tree[Option[Shape]].Leaf`, or `Tree[T].Leaf` in a generic body. The parser reads
+one name in brackets as an index, and the analyzer takes it as a type argument,
+as in `Box[Item].make()` ([SEP-021](021-generics.md)).
+
+A field default is evaluated each time a value is built without that field. A
+default that needs itself this way, such as `N { next: T = T.N {} }`, directly or
+through other variants and records, is the error `E0379`. A default that recurs
+through a function call is not detected.
+
+A field variant without braces (`Shape.Circle`), a call (`Shape.Circle(1.0)`),
+and a spread (`Shape.Circle { ...other }`) are errors. A spread would need to
+know the variant of `other`, which only a `match` knows.
 
 Patterns match variants by name, qualified or unqualified, using the record
 pattern forms of [SEP-015](015-match.md) and SEP-033:
 
 ```sigil
-pure fn area(shape: Shape) -> float64:
+fn area(shape: Shape) -> float64:
     return match shape:
         Circle { radius } => 3.14159 * radius * radius
         Rect { width, height } => width * height
@@ -93,15 +117,35 @@ A bare name that equals a variant of the subject's enum is a variant
 pattern, not a binding. Binding such a name in that `match` is therefore
 impossible; use another name.
 
-Grammar change in `src/parser/sigil.ebnf`, replacing the reserved shape:
+Two names are ambiguous instead, and are the error `E0324`:
+
+- `Rect { w }` on `Union[Shape, Rect]`, where `Rect` is both a variant and a
+  record or class. Write `Shape.Rect { w }` or `Rect { w }: Rect`. The bare name
+  `Rect` has no such second reading, because a record or class pattern needs its
+  braces: it is the variant.
+- `Wrap { on }`, the short form of a field, where `on` is also a variant of the
+  enum in that field. Write `Wrap { on: other }` to bind the field, or
+  `Wrap { on: Switch.on }` to match the variant.
+
+A bare or qualified name also matches a variant that has fields, whatever they
+hold: `Circle => ...` is `Circle { ..._ } => ...`. A name that is no variant is
+a binding, as in every match, so a misspelled variant covers everything. When
+that makes a later arm unreachable, a final `_` included, or gives the
+alternatives of an `or` different bindings, the error names the misspelled one
+and the variant that is close to it. `sigil lint` reports the unused binding.
+
+Grammar in `src/parser/sigil.ebnf`:
 
 ```ebnf
 enum_declaration = "enum", identifier, [ type_parameters ], colon, enum_block;
 enum_block = indent, enum_variant, { enum_variant }, dedent;
-enum_variant = identifier, [ lbrace, [ record_field_inline,
-               { comma, record_field_inline } ], rbrace ], newline;
-record_field_inline = identifier, colon, type, [ equal, expression ];
+enum_variant = identifier, [ lbrace, record_field_inline,
+               { comma, record_field_inline }, [ comma ], rbrace ], newline;
+record_field_inline = identifier, [ colon, type ], [ equal, expression ];
 ```
+
+`struct_pattern` and `record_literal` accept a name with dots. An enum needs at
+least one variant, and `pass` cannot name one.
 
 ## Semantics
 
@@ -111,14 +155,26 @@ A sum-type value is an immutable value, like a record. Fields are
 deep-frozen on construction under the same storage rules as record fields
 (SEP-016). Equality compares the variant, then the fields in declaration
 order. A sum type is hashable when every field of every variant is hashable.
-`print` shows `Circle { radius: 1.0 }`, the record form, with the variant
-name.
+`print` shows `Circle { radius: 1 }`, the record form, with the variant
+name, and `Empty` for a variant without fields.
+
+An enum has `to_string()` and conforms to `Stringable`
+([SEP-058](058-core-protocols.md)) as a bound: `[T: Stringable]` accepts it. It
+does not convert to a value of a protocol type, which holds an object or a
+record (`E0305`). There is no order between values, so `<` is an error.
+
+Sharing follows from immutability. A collection field is a frozen copy, taken
+when the variant is built. Assignment, a collection, a closure, and a field of
+another variant all refer to the same cell, and no program can tell this from a
+copy.
 
 ### Variants are not types (v1)
 
 `Shape.Circle` is a constructor and a pattern, not a type. A function cannot
-take a `Shape.Circle` parameter, and a `match` arm does not narrow the
-subject's type outside its bindings. Variant types are an open question.
+take a `Shape.Circle` parameter (`E0300`), and a `match` arm does not narrow the
+subject's type outside its bindings. The fields of a value are read only in a
+`match`. `shape is Shape.Empty` is an error too: compare with `==`, or match.
+Variant types are an open question.
 
 ### Exhaustiveness
 
@@ -127,8 +183,14 @@ Coverage is per variant and reuses the SEP-043 checker:
 - An arm covers a variant when it has no guard and its field patterns are all
   names or `_`.
 - A missing variant is error `E0320`, listing every missing variant.
-- An arm that cannot match is error `E0321`.
+- An arm that cannot match is error `E0321`. This includes a final `_` after
+  arms that cover every variant: it would hide the next variant that is added.
 - A final `_` covers the rest.
+- In a match on an `Option` or a `Union` with an enum member, the variants count
+  as members: `None`, `Circle`, `Rect`, and `Empty` cover `Option[Shape]`.
+- Coverage does not look inside fields, tuples, or `Result`:
+  `Ok(Circle), Ok(Rect), Ok(Empty), Err(_)` still needs a final `_`, as in
+  SEP-043.
 
 An enum declared in another module is closed: adding a variant is a breaking
 change for every exhaustive `match`, which is the point.
@@ -141,28 +203,38 @@ once; a specialization never adds coverage errors.
 
 ### Recursive variants
 
-A field whose type contains the enum itself, directly or through another enum,
-`Option`, a tuple, or a record, makes the enum recursive.
-Recursive fields are stored indirectly: the field holds a reference-counted
-pointer to a heap cell with the field's value. The compiler chooses this
-automatically; there is no `indirect` marker.
+A field may hold the enum itself, directly or through another enum, `Option`, a
+tuple, a record, or a collection. There is no `indirect` marker, because every
+value with fields is behind a pointer (see [Layout](#layout)).
 
 Because values are immutable, a recursive value cannot point back to itself,
-so reference counting reclaims every cell and no cycle collector is needed.
-Collections of the enum (`list[Tree[T]]`) already store values out of line
-and do not need the extra indirection.
+so reference counting reclaims every cell and no cycle collector is needed. The
+last release of a long chain runs in a loop, not by recursion.
 
 Records still reject recursive layouts (SEP-016). A record that needs
-recursion can wrap its recursive part in a sum type.
+recursion can wrap its recursive part in an enum. A generic enum whose field
+needs a larger type at each level, such as `A[list[T]]` inside `A[T]`, has no
+finite set of specializations and is the error `E0379`, as for records.
 
 ### Layout
 
-A non-recursive sum type is stored as `{ i8 tag, payload }`, where the
-payload has the size and alignment of the largest variant. This follows the
-native union layout that SEP-043 uses (`{ i8 tag, i64 payload, inline
-members... }`); whether sum types share that layout code or get their own is
-an implementation choice. The tag is the variant's declaration index.
+An enum value is one pointer to a reference-counted cell:
+
+```text
+{ count, table, tag, fields of the variant }
+```
+
+The count and the table are those of a class object, so both share the release
+code. The tag is the variant's declaration index. A variant without fields is
+one constant cell with the count 0: it is never copied, counted, or freed.
 Variant order is not a stable ABI.
+
+The first text of this SEP stored a non-recursive enum inline, as
+`{ i8 tag, payload }`. One layout for every enum was chosen instead. An inline
+payload needs the size of the largest variant everywhere the value goes, a second
+code path for recursive enums, and support in each place that moves values. The
+cost is one allocation per value with fields. Programs cannot observe the
+layout, so an inline form for small enums can be added later.
 
 ### Relation to `Union[A, B]`, `Option`, and `Result`
 
@@ -200,13 +272,13 @@ Depended on by [SEP-050](050-gadts.md).
 
 ## Phasing
 
-1. **MVP:** non-generic, non-recursive enums with unit and field variants,
-   qualified construction, patterns, exhaustiveness, equality, hashing,
-   `print`.
+All four phases are implemented:
+
+1. Enums with unit and field variants, qualified construction, patterns,
+   exhaustiveness, equality, hashing, `print`.
 2. Generic enums.
-3. Recursive variants with automatic indirection.
-4. Effect operation arguments and results with sum-type payloads (clone-safe
-   layout, SEP-022 follow-up).
+3. Recursive variants.
+4. Effect operation arguments and results that are enums, with several resumes.
 
 ## Alternatives considered
 
@@ -235,17 +307,34 @@ Depended on by [SEP-050](050-gadts.md).
 
 ## Open questions
 
+None of these blocks a program that is valid today; each only accepts more.
+
 - Should variants become types (`Shape.Circle` as a parameter type), with
   narrowing after a type test?
-- Positional variants: add in v1 or later?
+- Positional variants.
 - Syntax for per-variant invariants with SEP-047.
 - Should unqualified construction be allowed when the expected type is
   known (`let s: Shape = Circle { radius: 1.0 }`)?
+- Coverage inside fields, tuples, and `Result`, which SEP-043 leaves open for
+  every match.
 
 ## Status
 
-Accepted. The grammar reserves `enum_declaration`; no compiler stage
-implements it.
+Implemented in every stage: lexer, parser, analyzer, code generation, runtime
+(`src/runtime/enums.c`), formatter, linter, and modules. No new error code is
+needed: enums use the families of records, matches, and generics.
+
+Known limits:
+
+- Equality, text, and hashing recurse into nested values, so a chain of tens of
+  thousands of cells can exhaust the stack there. Building and releasing it is
+  safe at any depth. A worklist for equality is not enough: a set or map in a
+  field needs the result of each comparison at once, and a hash combines the
+  hashes of the fields in order.
+- Property tests ([SEP-054](054-property-based-testing.md)) have no builtin
+  generator for enums; a test names its own.
+- `Comparable` for enums waits for that part of SEP-058.
+- An enum with a type parameter in no field is accepted, as a generic record is.
 
 ## See also
 

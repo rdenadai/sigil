@@ -12,6 +12,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     HandleType,
@@ -629,7 +630,7 @@ class HandleTypeOpsCodegenMixin:
             )
             hash_builder.ret(hash_builder.load(identity_pointer))
             return copy, retain, release, freeze, equal, hash_function
-        if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
+        if isinstance(semantic_type, (ArrayType, CollectionType, EnumType, MapType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "equals")

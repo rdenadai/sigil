@@ -48,14 +48,19 @@ class FieldTargetAnalyzerMixin:
         )
         if fields < 1 or fields == 1 and is_local:
             return
+        split = len(chain) - 1
+        if "junction_receiver_expression" not in target.metadata:
+            # A field that holds a junction writes the rest of the path in each of the junction's members.
+            types = self._field_chain_types(target)[1:split]
+            split = next((index for index, kind in enumerate(types, 2) if isinstance(kind, JunctionType)), split)
         holder = None
-        for node in reversed(chain[:-1]):
+        for node in reversed(chain[:split]):
             holder = ASTNode(node.type, node.value, [holder] if holder else [], node.token, dict(node.metadata))
-        if len(chain) == 2 and holder is not None and "junction_receiver_expression" not in holder.metadata:
+        if split == 1 and holder is not None and "junction_receiver_expression" not in holder.metadata:
             holder.type = ASTType.IDENTIFIER
         self._field_target_count += 1
         target.value = f".sigil.field.receiver.{self._field_target_count}"
-        target.children = [chain[-1]]
+        target.children = [chain[split]]
         target.metadata = {"junction_receiver_expression": holder}
 
     def _field_receiver(self: Any, target: ASTNode) -> Symbol | None:

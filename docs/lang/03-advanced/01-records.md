@@ -21,7 +21,8 @@ let q: Person = Person { name: 'Bia' }
 `p.age` is `30`; `q.age` is `0` because `q` omits that field. Both records use
 the default `true` for `active`. Records are immutable and compare by their
 field values. `q` therefore compares equal to
-`Person { name: 'Bia', age: 0, active: true }`.
+`Person { name: 'Bia', age: 0, active: true }`. A default cannot build the same
+record without that field, because it would never end (error `E0379`).
 
 Run [`15-records.sl`](../../examples/03-advanced/15-records.sl) to see both
 constructions and the equality check:

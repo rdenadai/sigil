@@ -75,6 +75,18 @@ class JunctionMemberAnalyzerMixin:
             nested_member = nested_member.children[0]
         return nested_member
 
+    def _calls_field_of_junction(self: Any, node: ASTNode) -> bool:
+        """Whether a chain ends in a call on a field of a junction that is itself a field, as `a.each.b.run()` does."""
+        types = self._field_chain_types(node)
+        if not isinstance(types[-1], JunctionType) and (len(types) < 2 or not isinstance(types[-2], JunctionType)):
+            return False
+        # A junction ends the known part of the chain, so its own field and the call must follow it.
+        position = next(index for index, kind in enumerate(types) if isinstance(kind, JunctionType))
+        member = node
+        for _ in range(position + 1):
+            member = member.children[0]
+        return member.type != ASTType.CALL_EXPRESSION
+
     def _hoist_junction_receiver(self: Any, node: ASTNode, nested_member: ASTNode) -> ASTNode:
         """Analyze the field chain before a trailing call as a temporary receiver of that call."""
         receiver_node = deepcopy(node)
@@ -103,7 +115,7 @@ class JunctionMemberAnalyzerMixin:
             and member is not nested_member
             and nested_member is not None
             and nested_member.type == ASTType.CALL_EXPRESSION
-            and self._is_junction_expression(nested_member)
+            and (self._is_junction_expression(nested_member) or self._calls_field_of_junction(node))
         ):
             return self._hoist_junction_receiver(node, nested_member)
         class_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
