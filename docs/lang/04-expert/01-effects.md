@@ -60,6 +60,11 @@ sharing heap objects. The handler stays active during each resumed branch.
 A clause can use the value a `resume` returns, also inside a larger
 expression or a loop, for example to keep the best result of several resumed
 branches.
+
+An iterator is one of the shared objects. When a `for` over an object or an
+iterator (also `iter(m)` of a map) performs in its body, the first resumed branch
+reads the rest of the values, and the next branch finds none. A loop directly over
+a list or a set keeps its own position in each branch.
 See [`20-effects.sl`](../../examples/04-expert/20-effects.sl) for abort and
 multi-shot examples, and
 [`20b-effects-result-catch.sl`](../../examples/04-expert/20b-effects-result-catch.sl)

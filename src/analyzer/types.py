@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, overload
+
+# A check writes `array[int32, ?]` for an array whose length only a build knows. It is equal to one of any length, so
+# a check reports no difference that the build may not find.
+_UNKNOWN_LENGTH = ", ?]"
+_LENGTH = re.compile(r", (?:\?|\d+)(?=\])")
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -22,7 +28,11 @@ class SemanticType:
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, SemanticType):
-            return self.name == other.name
+            return (
+                self.name == other.name
+                or (_UNKNOWN_LENGTH in self.name or _UNKNOWN_LENGTH in other.name)
+                and _LENGTH.sub("", self.name) == _LENGTH.sub("", other.name)
+            )
         if isinstance(other, str):
             return self.name.lower() == other.lower()
         return getattr(other, "name", "").lower() == self.name.lower()
@@ -341,7 +351,7 @@ class FunctionType(SemanticType):
     def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, FunctionType)
-            and self.name == other.name
+            and (self.name == other.name or SemanticType.__eq__(self, other))
             and self.effects == other.effects
             and self.pure == other.pure
             and self._effectful_defaults() == other._effectful_defaults()

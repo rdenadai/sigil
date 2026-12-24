@@ -50,6 +50,7 @@ from src.cli.toolchain import (
 from src.dump import dump
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
+from src.comptime.runner import Runner
 from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
 from src.packages import load_packages
 from src.parser import Parser
@@ -798,7 +799,10 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         try:
             if module_graph is None:
                 raise RuntimeError("Module graph is missing after successful parsing")
-            module_analyses = analyze_module_graph(module_graph)
+            comptime = Runner(build_dir, check=args.check)
+            module_analyses = analyze_module_graph(
+                module_graph, comptime, check=args.check, optimize=args.optimize and not args.check
+            )
             analysis = module_analyses[module_graph.root_name]
         except* (SemanticError, TypeMismatchError) as eg:
             errors.extend(eg.exceptions)
@@ -807,6 +811,8 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             print("\nSemantic Analysis:")
             print("-" * 20)
             print(dump(analysis, pretty=True))
+            for line in (analysis or {}).get("evaluated_calls", ()):
+                print(f"Evaluated: {line}")
 
     failed = bool(errors)
     if must_verify and module_graph is not None and module_analyses is not None and not failed:

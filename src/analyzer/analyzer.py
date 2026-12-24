@@ -64,6 +64,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.comptime import ComptimeAnalyzerMixin
 from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.contracts import ContractLoweringMixin
 from src.analyzer.refinements.analysis import RefinementAnalyzerMixin
@@ -107,6 +108,7 @@ class SemanticAnalyzer(
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
     WorkerAnalyzerMixin,
+    ComptimeAnalyzerMixin,
     TaskAnalyzerMixin,
     EnumPatternAnalyzerMixin,
     UnionAnalyzerMixin,
@@ -232,6 +234,12 @@ class SemanticAnalyzer(
         self.current_scope.define(
             "hash",
             FunctionSymbol("hash", FunctionType("hash", parameters=(CALLABLE,), returns=INT64), is_builtin=True),
+        )
+        self.current_scope.define(
+            "reversed",
+            FunctionSymbol(
+                "reversed", FunctionType("reversed", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True
+            ),
         )
         self.current_scope.define(
             "min",

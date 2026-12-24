@@ -65,7 +65,7 @@ shows all three.
 
 ## Protocols that every program has
 
-Five protocols need no declaration and no import:
+These protocols need no declaration and no import:
 
 | Protocol | Requires | Used by |
 |---|---|---|
@@ -74,6 +74,12 @@ Five protocols need no declaration and no import:
 | `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `in`, `contains`, `assert_eq` |
 | `Hashable` | `hash(self) -> int64`, and `equals` | `hash(x)`, set elements, map keys |
 | `Comparable` | `compare(self, other: Self) -> int32` | `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` |
+| `Iterable[T]` | `iter(self) -> Iterator[T]` | `for`, `iter(x)`, pipelines, `[...x]` |
+| `Reversible[T]` | `reversed(self) -> Iterator[T]` | `reversed(x)` |
+| `Container[T]` | `contains(self, value: T) -> bool` | `value in x` |
+| `Indexable[T]` | `get(self, index: int64) -> T` | generic code |
+| `Collection[T]` | `Sized`, `Iterable[T]`, and `Container[T]` | generic code |
+| `Sequence[T]` | `Collection[T]`, `Reversible[T]`, and `Indexable[T]` | generic code |
 
 The built-in types conform to them, so one generic function takes numbers,
 collections, records, and classes:
@@ -90,7 +96,8 @@ fn main() -> None:
 Every type with a text is `Stringable`. Strings, arrays, lists, sets, maps, and
 tuples are `Sized`. Every type with `==` is `Equatable`, except functions, and every
 type that can be a map key is `Hashable`. Numbers except `complex`, characters,
-strings, and tuples of them are `Comparable`. In a bound, the built-in types also satisfy
+strings, and tuples of them are `Comparable`. [Iteration](#iteration) lists the types of
+the others. In a bound, the built-in types also satisfy
 a protocol of your own that asks only for these methods.
 
 A parameter of the protocol itself, `value: Stringable`, takes an object or a
@@ -196,6 +203,72 @@ fn main() -> None:
 
 [`16g-comparable.sl`](../../examples/03-advanced/16g-comparable.sl) sorts objects and
 tuples, and finds the largest value of any type with an order.
+
+## Iteration
+
+A class works in a loop when it has `iter`. The method returns an iterator: write a
+[generator](../04-expert/08-generators.md), or return the iterator of a collection:
+
+```sigil
+class Shelf:
+    books: list[string]
+
+    pub fn new(books: list[string]):
+        self.books = books
+
+    pub fn iter(self) -> Iterator[string]:
+        yield from self.books
+
+    pub fn contains(self, value: string) -> bool:
+        return value in self.books
+
+fn main() -> Result[None, PipelineError]:
+    let shelf = Shelf(['Dune', 'Emma'])
+    for book in shelf:
+        print(book)
+    print(['Index', ...shelf])                                   # [Index, Dune, Emma]
+    print(try (shelf |> filter(lambda b => b != 'Emma') |> to_list()))  # [Dune]
+    print('Emma' in shelf)                                       # true
+    return Ok(None)
+```
+
+- A loop over an object can fail, like every
+  [loop over an iterator](../04-expert/07-iterators.md), so the function returns
+  `Result[..., PipelineError]`. The same holds for `[...shelf]`. A loop over a list or
+  another built-in collection cannot fail and does not need it.
+- When the loop ends early, the iterator is released, and the `finally` blocks of a
+  generator run.
+- `iter` can perform effects, and the loop then performs them. `contains` cannot when
+  `in` calls it.
+- `in` needs `contains`. It does not search with `iter`.
+- `reversed(x)` calls the method `reversed`. For a list, an array, a `tuple[T, ...]`, a
+  string, or a range it reads from the end and copies nothing.
+
+A bound takes the built-in types too, and the call does not name the element type:
+
+```sigil
+fn count[E, T: Iterable[E]](values: T) -> Result[int32, PipelineError]:
+    let total = 0
+    for value in values:
+        total := total + 1
+    return Ok(total)
+
+fn main() -> Result[None, PipelineError]:
+    print(try count([1, 2, 3]))       # 3
+    print(try count('abc'))           # 3
+    return Ok(None)
+```
+
+| Type | `Iterable` | `Reversible` | `Container` | `Indexable` | Together |
+|---|---|---|---|---|---|
+| `list[T]`, `array[T, N]`, `tuple[T, ...]` | `T` | `T` | `T` | `T` | `Sequence[T]` |
+| `set[T]` | `T` | | `T` | | `Collection[T]` |
+| `map[K, V]` | `Entry[K, V]` | | `K` | | |
+| `string` | `char` | `char` | `string` | | |
+| ranges | the integer | the integer | | | |
+| `Iterator[T]` | `T` | | | | |
+
+[`16h-iterable.sl`](../../examples/03-advanced/16h-iterable.sl) shows all of them.
 
 ## Writing a requirement
 

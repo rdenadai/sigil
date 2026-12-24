@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.core_protocols import STRINGABLE
+from src.analyzer.iterables import as_list
 from src.analyzer.schema import FollowOnError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
@@ -39,7 +40,7 @@ from src.lexer import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
 
 # The methods that a type can have from the compiler.
-PROVIDED_METHODS = frozenset({"to_string", "len", "equals", "hash", "compare"})
+PROVIDED_METHODS = frozenset({"to_string", "len", "equals", "hash", "compare", "iter", "reversed", "contains", "get"})
 
 TEXT_HELP = "Declare it as `fn to_string(self) -> string`"
 
@@ -239,7 +240,7 @@ class TextAnalyzerMixin:
             self._validate_print_argument_type(kind, call_node)
 
     def _visit_provided_method(self: Any, node: ASTNode, receiver: object, kind: Any) -> ASTNode | None:
-        """Analyze `x.to_string()`, `x.len()`, `x.equals(y)`, `x.compare(y)` or `x.hash()` of the compiler."""
+        """Analyze `x.to_string()`, `x.len()`, `x.hash()`, `x.iter()` and the others of the compiler."""
         member = node.children[0] if node.children else None
         if member is None or member.type != ASTType.CALL_EXPRESSION or member.value not in PROVIDED_METHODS:
             return None
@@ -247,6 +248,11 @@ class TextAnalyzerMixin:
             return None
         if member.value in {"equals", "hash", "compare"}:
             return self._visit_equality_method(node, member, kind)
+        if member.value in {"iter", "reversed"}:
+            return self._visit_iteration_method(node, member, kind)
+        if member.value in {"contains", "get"}:
+            listed = as_list(kind)
+            return self._visit_builtin_member(node, receiver, listed) if listed is not kind else None
         if member.value == "len":
             if not isinstance(kind, TupleType):
                 return None
@@ -276,15 +282,23 @@ class TextAnalyzerMixin:
 
     # Conformance.
 
-    def _provides_requirement(self: Any, kind: SemanticType, name: str, method: FunctionSymbol) -> bool:
+    def _provides_requirement(
+        self: Any,
+        kind: SemanticType,
+        name: str,
+        method: FunctionSymbol,
+        bindings: dict[str, SemanticType] | None = None,
+    ) -> bool:
         """Report whether the compiler gives a type the method that a protocol requires."""
-        signature = method.type
+        signature = self._substitute_type(method.type, bindings) if bindings else method.type
         if method.is_static or not isinstance(signature, FunctionType):
             return False
         if name == "equals":
             return self._provides_equality(kind, name, signature)
         if name == "compare":
             return self._provides_order(kind, signature)
+        if name in {"iter", "reversed", "contains", "get"}:
+            return self._provides_iteration(kind, name, signature)
         if signature.parameter_names != ("self",):
             return False
         if name == "len":
@@ -301,10 +315,13 @@ class TextAnalyzerMixin:
             and self._find_method(class_symbol, "to_string") is None
         )
 
-    def _provides_protocol(self: Any, protocol: ProtocolSymbol, kind: SemanticType) -> bool:
+    def _provides_protocol(
+        self: Any, protocol: ProtocolSymbol, kind: SemanticType, arguments: tuple[SemanticType, ...] = ()
+    ) -> bool:
         """Report whether a built-in type has everything that a protocol requires."""
+        bindings = dict(zip(protocol.type_parameters, arguments, strict=False))
         return not protocol.attributes and all(
-            self._provides_requirement(kind, name, method) for name, method in protocol.methods.items()
+            self._provides_requirement(kind, name, method, bindings) for name, method in protocol.methods.items()
         )
 
     def _reject_unboxed_value(self: Any, target: SemanticType, kind: SemanticType, node: ASTNode | None) -> None:

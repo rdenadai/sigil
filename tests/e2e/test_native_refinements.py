@@ -36,12 +36,13 @@ def test_a_failed_condition_of_the_base_names_the_type(tmp_path: Path) -> None:
     assert result.stderr.startswith("contract violated: Port requires 1 <= value <= 65535\n  --> program.sl:1:19\n")
 
 
-def test_a_literal_whose_condition_calls_a_function_is_checked_at_run_time(tmp_path: Path) -> None:
+def test_a_literal_whose_condition_the_compiler_does_not_evaluate_is_checked_at_run_time(tmp_path: Path) -> None:
+    # The lambda has a parameter with the name of the value.
     source = """\
-pure fn even(n: int32) -> bool:
-    return n % 2 == 0
+pure fn holds(n: int32, test: Callable[int32, bool] & {}) -> bool:
+    return test(n)
 
-type Even = int32 where even(value)
+type Even = int32 where holds(value, lambda value => value % 2 == 0)
 
 fn main() -> None:
     let a: Even = 4
@@ -51,7 +52,7 @@ fn main() -> None:
 """
     result = run_program(tmp_path, source, capture_native_output=True)
     assert (result.returncode, result.stdout) == (-6, "4\n")
-    assert "Even requires even(value)" in result.stderr
+    assert "Even requires holds(value, lambda value => value % 2 == 0)" in result.stderr
 
 
 VALUES = """\

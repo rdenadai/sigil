@@ -27,6 +27,7 @@ compiler errors instead and exits 1.
 | `L0004` | `shadowed-variable` | a local that hides a local or parameter of an enclosing scope |
 | `L0005` | `duplicate-match-arm` | an arm an earlier unguarded arm already matches |
 | `L0201` | `pure-candidate` | a function or method that could be declared [`pure`](../04-expert/12-pure-functions.md); off by default |
+| `L0401` | `comptime-candidate` | a call in a loop or in a module `const` that [`comptime`](../04-expert/18-comptime.md) could compute in the build |
 
 ```sigil
 fn total(values: list[int32]) -> int32:
@@ -75,7 +76,8 @@ let spare = 1  # sigil-lint: allow(unused-variable) kept for the next release
 
 `--fix` removes unused names from a `from` import that still keeps a used
 name, and leaves the rest of the file byte for byte. It never removes a whole
-import, because imports run module initialization in order.
+import, because imports run module initialization in order. It also writes
+`comptime` before the calls that `comptime-candidate` reports.
 
 ```sigil
 from util import double, triple   # `triple` is unused

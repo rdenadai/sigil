@@ -82,10 +82,11 @@ arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
 `byte` is intentionally rejected. Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
 
-`in` and `∈` search strings for a substring, lists, sets and arrays for an
+`in` and `∈` search strings for a substring, lists, sets, arrays, and `tuple[T, ...]` for an
 equal element, and maps for an equal key (values are searched with
 `m.contains(value, by='value')`, see [SEP-009](009-collections.md#map-operations)). Range membership respects
-the bounds, direction, inclusivity, and step. `not in` negates the result.
+the bounds, direction, inclusivity, and step. An object answers with its method
+`contains(self, value: T) -> bool` ([SEP-058](058-core-protocols.md#iteration)). `not in` negates the result.
 Needles may use the same type as the stored element, a supported numeric
 widening, or promotion into an optional element. Other type combinations
 are rejected during analysis.

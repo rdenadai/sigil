@@ -75,6 +75,7 @@ Control over when and how a program runs.
 - [Refinement types](04-expert/15-refinement-types.md)
 - [Workers](04-expert/16-workers.md)
 - [Static verification](04-expert/17-static-verification.md)
+- [Compile-time values](04-expert/18-comptime.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up

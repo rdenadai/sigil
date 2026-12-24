@@ -8,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -18,6 +20,7 @@ import pytest
 
 from conftest import SESSION_RUNTIME_ENV
 from src.cli.toolchain import libuv_flags
+from src.comptime.runner import Runner
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
     ENV_RUNTIME_SOURCES,
@@ -41,6 +44,7 @@ from src.main import (
     shared_memory_inputs,
     worker_runtime_inputs,
 )
+from tests.e2e.prebuilt_compiler import COMPTIME_RUNTIME
 
 # Async Tasks and generators share the fiber runtime: build and link each source once.
 NATIVE_RUNTIME_SOURCES = tuple(
@@ -92,13 +96,21 @@ def _record_asan_run() -> None:
         handle.write(f"{node_id}\n")
 
 
-def _compile_once(directory: Path, name: str, command: list[str], sources: list[str]) -> None:
-    """Compile C sources into a folder, unless another worker of this test session already did."""
-    directory.mkdir(parents=True, exist_ok=True)
+@contextmanager
+def _once(directory: Path, name: str) -> Iterator[bool]:
+    """Hold a lock, and tell whether this is the first test process that does the work of this name."""
     done = directory / f"{name}.done"
     with open(directory / f"{name}.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if done.exists():
+        yield not done.exists()
+        done.touch()
+
+
+def _compile_once(directory: Path, name: str, command: list[str], sources: list[str]) -> None:
+    """Compile C sources into a folder, unless another worker of this test session already did."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with _once(directory, name) as is_first:
+        if not is_first:
             return
         # The other workers wait for these objects, so a few compilers can run at the same time.
         with ThreadPoolExecutor(3) as jobs:
@@ -106,7 +118,6 @@ def _compile_once(directory: Path, name: str, command: list[str], sources: list[
                 lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=120), sources
             )
             list(compiled)
-        done.touch()
 
 
 @lru_cache
@@ -160,7 +171,7 @@ def _worker_objects(*flags: str) -> list[str]:
     """Compile the threads of std.worker next to the runtime objects, only for a program that has them."""
     directory = _runtime_objects(*flags)
     cflags, _ = libuv_flags("cc")
-    subprocess.run(["cc", *flags, *cflags, "-c", *worker_runtime_inputs()], cwd=directory, check=True, timeout=120)
+    _compile_once(directory, "workers", ["cc", *flags, *cflags], list(worker_runtime_inputs()))
     return ["-pthread", *(str((directory / Path(source).name).with_suffix(".o")) for source in WORKER_RUNTIME_SOURCES)]
 
 
@@ -188,6 +199,22 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
         *(f"-L{folder}" for folder in libuv.search),
         *(f"-l{library}" for library in libuv.libs),
     ]
+
+
+def _can_evaluate(program: Path) -> bool:
+    """Whether the compiler runs code of this program: a `comptime` expression, or the condition of a refinement type."""
+    texts = [path.read_text() for path in program.parent.glob("*.sl") if path.is_file()]
+    return any("comptime" in text or " where " in text for text in texts)
+
+
+@lru_cache
+def _add_comptime_runtime(objects: Path) -> None:
+    """Put the library that evaluates `comptime` expressions next to the runtime objects, where the compiler looks."""
+    with _once(objects, "comptime") as is_first:
+        if is_first:
+            library = Runner(objects, check=False).runtime()
+            assert library is not None
+            library.replace(objects / COMPTIME_RUNTIME)
 
 
 @lru_cache(maxsize=1)
@@ -218,6 +245,8 @@ def compile_program(
         assert compiler.stdin is not None and compiler.stdout is not None
         # `--optimize` also optimizes the runtime, so these programs test it.
         objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
+        if "--optimize" in options or _can_evaluate(program):
+            _add_comptime_runtime(objects)
         print(json.dumps([str(objects), limits, arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
         result = subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())

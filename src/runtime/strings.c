@@ -207,6 +207,13 @@ uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offse
     return byte_offset;
 }
 
+uint64_t sigil_string_previous_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar) {
+    do --byte_offset;
+    while (byte_offset != 0 && (value->bytes[byte_offset] & 0xC0) == 0x80);
+    sigil_string_next_scalar(value, byte_offset, scalar);
+    return byte_offset;
+}
+
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar) {
     uint64_t offset = 0;
     if (value == NULL || scalar == NULL || index >= value->scalar_length) return 0;

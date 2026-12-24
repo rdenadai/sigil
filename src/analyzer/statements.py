@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
+from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -336,6 +337,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _constant_integer(self, node: ASTNode) -> int | None:
         if node.type == ASTType.UNARY_EXPRESSION and "postfix_integer" in node.metadata:
             return node.metadata["postfix_integer"]
+        if node.type == ASTType.COMPTIME_EXPRESSION:
+            return self._comptime_integer(node)  # type: ignore[attr-defined]
         if node.type == ASTType.SPREAD_EXPRESSION and "destructuring_integer" in node.metadata:
             return node.metadata["destructuring_integer"]
         if node.type == ASTType.INTEGER_LITERAL:
@@ -370,6 +373,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             left, right = operands
         if left is None or right is None:
             return None
+        if UNKNOWN_INTEGER in (left, right):
+            return UNKNOWN_INTEGER
         if isinstance(node.value, list) and len(node.value) == 3:
             operator = str(node.value[1])
         else:
@@ -1145,12 +1150,24 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             for index, symbol in enumerate(symbols):
                 self._set_compile_time_integer(symbol, before[index] if never_runs else None)
 
+    def _require_pipeline_result(self, node: ASTNode, what: str) -> None:
+        """Check that the function can return the error of an iterator."""
+        return_type = self._function_return_types[-1] if self._function_return_types else NONE
+        if not (
+            isinstance(return_type, ResultType)
+            and isinstance(return_type.error, ClassType)
+            and return_type.error.name == "PipelineError"
+        ):
+            self._raise_error(f"{what} a Result[..., PipelineError] return type", node, TypeMismatchError, code="E0369")
+
     def _visit_ForStatement(self, node: ASTNode) -> None:
         iterators = node.value if isinstance(node.value, list) else []
         iterable_index = len(iterators)
         self._track_loop_receiver_aliases(node.children[iterable_index + 1 :])
         iterable = node.children[iterable_index]
         iterable_node = self._safe_visit(iterable)
+        iterable_node = self._iterated(iterable_node, "Value is not iterable", "E0300")  # type: ignore[attr-defined]
+        node.children[iterable_index] = iterable = iterable_node
         iterable_type = self._node_type(iterable_node)
         bindings: tuple[SemanticType, ...]
         if isinstance(iterable_type, IteratorType):
@@ -1158,18 +1175,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error(
                     "Iterator loops are not allowed inside finally", node, TypeMismatchError, code="E0371"
                 )
-            return_type = self._function_return_types[-1] if self._function_return_types else NONE
-            if not (
-                isinstance(return_type, ResultType)
-                and isinstance(return_type.error, ClassType)
-                and return_type.error.name == "PipelineError"
-            ):
-                self._raise_error(
-                    "Iterator loops require a Result[..., PipelineError] return type",
-                    node,
-                    TypeMismatchError,
-                    code="E0369",
-                )
+            self._require_pipeline_result(node, "Iterator loops require")
         if isinstance(iterable_type, RangeType):
             bindings = (iterable_type.element,)
         elif isinstance(iterable_type, IteratorType):

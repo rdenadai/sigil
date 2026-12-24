@@ -23,6 +23,7 @@ without a terminal, start with
 11. [Refinement types](15-refinement-types.md) - implemented
 12. [Workers](16-workers.md) - implemented (Linux)
 13. [Static verification](17-static-verification.md) - partial
-14. [Planned features](planned.md) - reserved: regions, hot reload, and macros
+14. [Compile-time values](18-comptime.md) - partial
+15. [Planned features](planned.md) - reserved: regions, hot reload, and macros
 
 The programs are in [`docs/examples/04-expert/`](../../examples/04-expert/).

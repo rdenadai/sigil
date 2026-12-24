@@ -21,11 +21,13 @@ from pathlib import Path
 
 import src.codegen  # noqa: F401 (the compiler imports it on demand, which would repeat in each fork)
 from src import main, test_runner
+from src.comptime.runner import Runner
 from src.properties import process, runner
 
 COMPILE_TIMEOUT = 60
 # A property test starts hundreds of processes, which takes several times longer on a busy machine.
 PROPERTY_TIMEOUT = 240
+COMPTIME_RUNTIME = "comptime-runtime.so"
 
 
 def compile_in_child(arguments: list[str], *streams: str) -> None:
@@ -69,6 +71,9 @@ def use_objects(objects: Path) -> None:
     main.generator_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.GENERATOR_RUNTIME_SOURCES
     ]
+    # The harness builds this library for a program that needs it; a compiler without it builds its own.
+    if (library := objects / COMPTIME_RUNTIME).is_file():
+        Runner.runtime = lambda self: library  # type: ignore[method-assign]
 
 
 def use_limits(case_seconds: float, attempt_seconds: float) -> None:

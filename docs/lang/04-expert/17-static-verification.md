@@ -80,6 +80,6 @@ floats, strings, records, classes, methods, and generic functions.
 
 Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl) for a complete program.
 
-[Previous: Workers](16-workers.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Workers](16-workers.md) | [Expert](README.md) | Next: [Compile-time values](18-comptime.md)
 
 Designed in: [SEP-055: Static Verification](../../proposals/055-static-verification.md).

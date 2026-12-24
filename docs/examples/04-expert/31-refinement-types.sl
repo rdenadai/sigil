@@ -5,6 +5,12 @@ type Name = string where 0 < len(value) <= 12
 # A refinement can narrow another one: a value satisfies both conditions.
 type UserPort = Port where value >= 1024
 
+# The condition can call a pure function. For a literal, the compiler runs it.
+type Even = int32 where is_even(value)
+
+pure fn is_even(number: int32) -> bool:
+    return number % 2 == 0
+
 record Span:
     low: int32
     high: int32
@@ -58,3 +64,7 @@ fn main() -> None:
     print(open)
 
     print(width(Ordered(Span { low: 3, high: 10 })))
+
+    # `let seats: Even = 5` does not compile either.
+    let seats: Even = 6
+    print(seats // 2)

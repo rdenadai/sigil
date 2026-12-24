@@ -7,6 +7,7 @@ from operator import eq, floordiv, ge, gt, le, lt, mod, ne
 from struct import pack, unpack
 from typing import Any
 
+from src.comptime.values import VALUE_TYPE
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
@@ -69,6 +70,8 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
             return None
     if node.type == ASTType.FLOAT_LITERAL:
         return float(str(node.value).replace("_", ""))
+    if node.type == ASTType.COMPTIME_EXPRESSION and VALUE_TYPE in node.metadata:
+        return constant(node.children[0], {})
     if node.type == ASTType.IDENTIFIER:
         return values.get(str(node.value))
     if node.type == ASTType.CALL_EXPRESSION and node.value == "len" and LENGTHS in values and len(node.children) == 1:
@@ -110,3 +113,14 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
             return _DIVISIONS[operator](left, right)
         return None
     return _compare(operator, left, right)
+
+
+def is_decided(condition: ASTNode) -> bool:
+    """Whether `constant` can tell what a condition of `value` gives for every literal."""
+    if condition.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.BINARY_EXPRESSION}:
+        return False
+    if condition.type == ASTType.CALL_EXPRESSION and condition.value != "len":
+        return False
+    if condition.type == ASTType.IDENTIFIER and condition.value != "value":
+        return False
+    return all(map(is_decided, condition.children))

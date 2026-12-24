@@ -364,3 +364,20 @@ def test_a_bare_variant_is_not_an_unused_name(tmp_path: Path) -> None:
         "        Emty => 2\n"
     )
     assert lint(tmp_path, source) == [("unused-variable", 10), ("unused-variable", 11)]
+
+
+def test_a_clause_reads_the_names_of_its_function(tmp_path: Path) -> None:
+    # docs/examples/04-expert/30-contracts.sl
+    (tmp_path / "sizes.sl").write_text("".join(f"export const {name}: int32 = 1\n" for name in "abcde"))
+    source = (
+        "from sizes import a, b, c, d, e as result\n"
+        "fn f(a: int32) -> int32:\n"
+        "    requires a < b, 'c'\n"
+        "    ensures result > 0\n"
+        "    return a\n"
+        "record R:\n    d: int32\n    invariant d >= 0\n"
+        "fn main() -> None:\n    print(f(R { d: 2 }.d))\n"
+    )
+    unused = ["unused import `a`", "unused import `c`", "unused import `d`", "unused import `result`"]
+    findings = lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig())
+    assert [str(finding) for finding in findings] == unused
