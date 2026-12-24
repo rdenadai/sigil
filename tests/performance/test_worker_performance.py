@@ -1,0 +1,177 @@
+"""Bound the cost of workers and channels, without the cost of compiling.
+
+Coverage program: docs/examples/04-expert/21f-workers.sl.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, compile_program
+
+pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
+
+HEADER = """import std.worker as worker
+import std.shared as shared
+from std.shared import SharedBuffer
+from std.worker import Receiver, Sender, Worker, WorkerError
+
+"""
+
+
+def seconds(tmp_path: Path, name: str, source: str, expected: str, *, runs: int = 1) -> float:
+    """Compile a program and return the time of its fastest run."""
+    program = tmp_path / f"{name}.sl"
+    program.write_text(HEADER + source)
+    compilation = compile_program(program, tmp_path / "build")
+    assert compilation.returncode == 0, compilation.stderr
+    times = []
+    for _ in range(runs):
+        started = time.perf_counter()
+        result = subprocess.run(
+            [str(tmp_path / "build" / name)], capture_output=True, text=True, check=False, timeout=30
+        )
+        times.append(time.perf_counter() - started)
+        assert (result.returncode, result.stdout) == (0, expected), result.stderr
+    return min(times)
+
+
+def test_spawning_and_joining_workers(tmp_path: Path) -> None:
+    source = """fn same(value: int64) -> int64:
+    return value
+
+async fn main() -> Result[None, WorkerError]:
+    let total: int64 = 0
+    for i in 0..200:
+        total += try await worker.join(try worker.spawn(same, int64(i)))
+    print(total)
+    return Ok(None)
+"""
+    assert seconds(tmp_path, "spawns", source, "19900\n") < 1.0
+
+
+def test_round_trips_between_two_workers(tmp_path: Path) -> None:
+    source = """async fn echo(ends: tuple[Receiver[int64], Sender[int64]]) -> Result[None, WorkerError]:
+    let (questions, answers) = ends
+    loop:
+        let next = try await worker.recv(questions)
+        if next is None:
+            break
+        try await worker.send(answers, next ?? 0)
+    return Ok(None)
+
+async fn main() -> Result[None, WorkerError]:
+    let (ask, questions) = try worker.channel[int64](1)
+    let (answer, answers) = try worker.channel[int64](1)
+    let _ = try worker.spawn(echo, (questions, answer))
+    let total: int64 = 0
+    for i in 0..10000:
+        try await worker.send(ask, int64(i))
+        let back = try await worker.recv(answers)
+        total += back ?? 0
+    worker.close(ask)
+    print(total)
+    return Ok(None)
+"""
+    assert seconds(tmp_path, "trips", source, "49995000\n") < 1.0
+
+
+def test_many_small_messages(tmp_path: Path) -> None:
+    source = """async fn produce(out: Sender[int64]) -> Result[None, WorkerError]:
+    for i in 0..1000000:
+        try await worker.send(out, int64(i))
+    worker.close(out)
+    return Ok(None)
+
+async fn main() -> Result[None, WorkerError]:
+    let (tx, rx) = try worker.channel[int64](1024)
+    let _ = try worker.spawn(produce, tx)
+    let total: int64 = 0
+    loop:
+        let next = try await worker.recv(rx)
+        if next is None:
+            break
+        total += next ?? 0
+    print(total)
+    return Ok(None)
+"""
+    assert seconds(tmp_path, "messages", source, "499999500000\n") < 4.0
+
+
+def test_a_large_result_arrives_without_a_copy(tmp_path: Path) -> None:
+    source = """fn build(count: int32) -> list[int64]:
+    let values: list[int64] = []
+    for i in 0..count:
+        values.append(int64(i))
+    return values
+
+"""
+    here = """fn main():
+    print(len(build(8388608)))
+"""
+    there = """async fn main() -> Result[None, WorkerError]:
+    print(len(try await worker.join(try worker.spawn(build, 8388608))))
+    return Ok(None)
+"""
+    alone = seconds(tmp_path, "here", source + here, "8388608\n", runs=3)
+    assert seconds(tmp_path, "there", source + there, "8388608\n", runs=3) < alone + 0.3
+
+
+def test_atomic_additions_of_four_workers(tmp_path: Path) -> None:
+    source = """fn add(buffer: SharedBuffer) -> None:
+    for _ in 0..1000000:
+        shared.atomic_add_i64(buffer, 0, 1)
+
+async fn count(buffer: SharedBuffer) -> Result[int64, WorkerError]:
+    let started: list[Worker[None]] = []
+    for _ in 0..4:
+        started.append(try worker.spawn(add, buffer))
+    for one in started:
+        try await worker.join(one)
+    return Ok(shared.atomic_load_i64(buffer, 0))
+
+async fn main() -> Result[None, WorkerError]:
+    match shared.allocate(8):
+        Ok(buffer) => print(try await count(buffer))
+        Err(error) => print(error.code)
+    return Ok(None)
+"""
+    assert seconds(tmp_path, "atomics", source, "4000000\n") < 2.0
+
+
+@pytest.mark.skipif(len(os.sched_getaffinity(0)) < 4, reason="needs four processors")
+def test_four_workers_are_faster_than_one(tmp_path: Path) -> None:
+    source = """fn spin(steps: int64) -> int64:
+    let state: int64 = 1
+    let left = steps
+    loop left > 0:
+        state := (state * 48271) % 2147483647
+        left -= 1
+    return state % 1
+
+async fn main() -> Result[None, WorkerError]:
+    let started: list[Worker[int64]] = []
+    for _ in 0..WORKERS:
+        started.append(try worker.spawn(spin, STEPS))
+    let total: int64 = 0
+    for one in started:
+        total += try await worker.join(one)
+    print(total)
+    return Ok(None)
+"""
+
+    def run(workers: int, steps: int) -> float:
+        text = source.replace("WORKERS", str(workers)).replace("STEPS", str(steps // workers))
+        return seconds(tmp_path, f"spin{workers}", text, "0\n", runs=2)
+
+    steps = 40_000_000
+    alone = run(1, steps)
+    if alone < 1.0:
+        steps = int(steps / alone * 1.2)
+        alone = run(1, steps)
+    assert alone / run(4, steps) > 2.5
