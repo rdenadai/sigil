@@ -247,12 +247,28 @@ class DeriveAnalyzerMixin:
         names = symbol.declaration.metadata.get(DERIVE, ()) if isinstance(symbol, (RecordSymbol, EnumSymbol)) else ()
         return symbol if any(name.value == "Comparable" for name in names) else None
 
-    def _layout_fields(self: Any, kind: SemanticType) -> Iterator[SemanticType]:
+    def _layout_fields(self: Any, kind: SemanticType) -> Iterator[tuple[str, SemanticType]]:
         if isinstance(kind, EnumType):
-            for name in kind.symbol.variants:
-                yield from kind.fields(name).values()
+            for variant in kind.symbol.variants:
+                for name, part in kind.fields(variant).items():
+                    yield f"{variant}.{name}", part
         else:
-            yield from self._record_field_types(kind)
+            base = kind.base if isinstance(kind, GenericType) else kind
+            for name, part in zip(self._type_symbol(base).fields, self._record_field_types(kind), strict=True):
+                yield f"{base.name}.{name}", part
+
+    def _layout_problem(self: Any, kind: SemanticType, protocol: str) -> tuple[str, str | None] | None:
+        """Say which field keeps a record or an enum from what it derives, or return None when it has it."""
+        if (kind, protocol) in self._derived_checks:
+            return None  # A type that contains itself has no more parts to check.
+        self._derived_checks.add((kind, protocol))
+        try:
+            for name, part in self._layout_fields(kind):
+                if (problem := self._field_problem(protocol, part)) is not None:
+                    return f"Field '{name}': {problem[0]}", problem[1]
+        finally:
+            self._derived_checks.discard((kind, protocol))
+        return None
 
     def _check_derived_layouts(self: Any) -> None:
         for node in self._ast.get("body", []):
