@@ -195,7 +195,7 @@ let others: array[int32, comptime square(9223372036854775806)] = ![1]
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ("loop:\n        n += 1", "the evaluation takes longer than 1 seconds"),
+        ("loop:\n        n += 1", "the evaluation takes longer than 1 seconds of processor time"),
         ("return deep(n + 1) + 1", "the calls are too deep for the 8 MiB of stack that an evaluation has"),
         ("return hold()", "the evaluation needs more than 256 MiB of memory"),
     ],
@@ -243,8 +243,17 @@ const A = comptime endless()
 const B = comptime endless()
 """
     found = [(line, text) for _, line, text in reported(tmp_path, runner, source + MAIN)]
-    assert found[0] == (7, "the evaluation takes longer than 1 seconds")
-    assert found[1] == (8, "the evaluations of this module take longer than 1 seconds together")
+    assert found[0] == (7, "the evaluation takes longer than 1 seconds of processor time")
+    assert found[1] == (8, "the evaluations of this module take longer than 1 seconds of processor time together")
+
+
+def test_the_time_limit_counts_only_the_evaluation(
+    tmp_path: Path, runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The start of the child process and its code generation take longer than this, most of all on a loaded machine.
+    monkeypatch.setattr(evaluate, "SECONDS", 0.1)
+    source = f"{SQUARE}const A = comptime square(3)\nconst B = comptime square(int64(A) + 1)\n"
+    assert reported(tmp_path, runner, source + MAIN) == []
 
 
 def test_a_module_without_comptime_starts_nothing(tmp_path: Path) -> None:

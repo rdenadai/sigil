@@ -22,8 +22,9 @@ FOLDER = ".sigil-comptime"
 MEMORY = 256 * 1024 * 1024
 STACK = 8 * 1024 * 1024
 SIZE = 1024 * 1024
-# How long the compiler waits for the start of the child and its code generation, besides the time of the evaluation.
-_GRACE = 60.0
+# The processor time of the evaluations has its own limit. This one only ends a child that does not run at all, so it is
+# long enough for the most loaded machine.
+WALL_SECONDS = 600.0
 _MAX_VALUES = 512
 _SOURCE = Path(__file__).resolve().parents[1]
 _UNLIMITED = 2**62
@@ -43,11 +44,13 @@ class Runner:
         expressions: Sequence[dict[str, Any]],
         seconds: float,
         *,
+        wall_seconds: float = WALL_SECONDS,
         steps: int = _UNLIMITED,
         total_steps: int = _UNLIMITED,
     ) -> list[dict[str, Any]] | None:
         """Return the outcome of each expression; None when a check cannot, or does not wait to, evaluate them.
 
+        `seconds` is the processor time of all expressions, without the start of the child and its code generation.
         `steps` limits each expression, and `total_steps` all of them.
         """
         runtime = self.runtime()
@@ -75,12 +78,12 @@ class Runner:
         )
         try:
             answer, problem = child.communicate(
-                json.dumps(job).encode() + b"\n" + ir_text.encode(), timeout=seconds + (0 if self._check else _GRACE)
+                json.dumps(job).encode() + b"\n" + ir_text.encode(), timeout=wall_seconds
             )
         except subprocess.TimeoutExpired:
             if self._check:
                 return None
-            raise RuntimeError("the compile-time evaluation did not start in time") from None
+            return [{"failure": "blocked", "steps": 0, "seconds": 0.0} for _ in expressions]
         finally:
             if child.returncode is None:
                 # The child has a session of its own, so this also ends the expression that it runs.

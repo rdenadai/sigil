@@ -16,7 +16,6 @@ import select
 import signal
 import struct
 import sys
-import time
 from typing import Any
 
 from llvmlite import binding  # type: ignore[import-untyped]
@@ -84,12 +83,13 @@ def _run(job: dict[str, Any], expression: dict[str, Any], functions: list[Any], 
     if sys.platform.startswith("linux"):  # The other systems do not count, or do not enforce, the address space.
         with open("/proc/self/statm") as file:
             _limit(resource.RLIMIT_AS, int(file.read().split()[0]) * resource.getpagesize() + job["memory"])
-    signal.signal(signal.SIGALRM, signal.SIG_DFL)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    # Processor time, so that the other programs of the machine do not decide what a build accepts.
+    signal.signal(signal.SIGPROF, signal.SIG_DFL)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     for function in functions:
         function()
     ctypes.CDLL(None).fflush(None)
-    signal.setitimer(signal.ITIMER_REAL, 0)
+    signal.setitimer(signal.ITIMER_PROF, 0)
     return reader.read(expression["address"], expression["shape"], job["sizes"])
 
 
@@ -108,10 +108,9 @@ def _drained(pipes: list[int], limits: list[int]) -> list[bytes]:
     return [bytes(found[pipe]) for pipe in pipes]
 
 
-def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[Any], reader: _Reader, end: float) -> Any:
-    seconds = end - time.monotonic()
-    if seconds <= 0:
-        return {"failure": "budget", "steps": 0}
+def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[Any], reader: _Reader) -> Any:
+    if job["seconds"] <= 0:
+        return {"failure": "budget", "steps": 0, "seconds": 0.0}
     trace = job["trace_memory"]
     allowed = min(job["steps"], job["total_steps"])
     struct.pack_into("qii", trace, 0, allowed, 0, 0)
@@ -123,7 +122,7 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
             os.dup2(text[1], 2)
             for pipe in (answer[0], text[0], text[1]):
                 os.close(pipe)
-            data = json.dumps(_run(job, expression, functions, reader, seconds)).encode()
+            data = json.dumps(_run(job, expression, functions, reader, job["seconds"])).encode()
             with os.fdopen(answer[1], "wb") as file:
                 file.write(data)
             os._exit(0)
@@ -133,17 +132,20 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
     os.close(answer[1])
     os.close(text[1])
     value, written = _drained([answer[0], text[0]], [_MAX_ANSWER, _MAX_TEXT])
-    status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    _, state, usage = os.wait4(child, 0)
+    status = os.waitstatus_to_exitcode(state)
+    seconds = usage.ru_utime + usage.ru_stime
+    job["seconds"] -= seconds
     left, open_calls, reason = struct.unpack_from("qii", trace, 0)
     used = allowed - max(left, 0)
     job["total_steps"] -= used
     if status == 0:
-        return {"value": json.loads(value), "steps": used}
+        return {"value": json.loads(value), "steps": used, "seconds": seconds}
     calls = list(struct.unpack_from(f"{min(max(open_calls, 0), TRACE_CALLS)}i", trace, 16))
     failure = {
         _TOO_LARGE: "size",
         STEPS_EXIT: "steps",
-        -signal.SIGALRM: "time",
+        -signal.SIGPROF: "time",
         -signal.SIGSEGV: "stack",
         -signal.SIGBUS: "stack",
         -signal.SIGILL: "trap",
@@ -156,13 +158,13 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
         "depth": open_calls,
         "reason": reason,
         "steps": used,
+        "seconds": seconds,
     }
 
 
 def main() -> None:
     header, _, code = sys.stdin.buffer.read().partition(b"\n")
     job = json.loads(header)
-    end = time.monotonic() + job["seconds"]
     binding.load_library_permanently(job["runtime"])
     binding.initialize_native_target()
     binding.initialize_native_asmprinter()
@@ -171,7 +173,10 @@ def main() -> None:
     known |= {value.name for value in module.global_variables if value.is_declaration}
     missing = sorted(name for name in known if not name.startswith("llvm.") and not binding.address_of_symbol(name))
     if missing:
-        json.dump([{"failure": "missing", "text": missing[0], "steps": 0} for _ in job["expressions"]], sys.stdout)
+        json.dump(
+            [{"failure": "missing", "text": missing[0], "steps": 0, "seconds": 0.0} for _ in job["expressions"]],
+            sys.stdout,
+        )
         return
     machine = binding.Target.from_default_triple().create_target_machine()
     engine = binding.create_mcjit_compiler(module, machine)
@@ -186,7 +191,7 @@ def main() -> None:
     for expression in job["expressions"]:
         expression["address"] = engine.get_global_value_address(expression["name"])
         functions = [kind(engine.get_function_address(name)) for name in expression["functions"]]
-        outcomes.append(_outcome(job, expression, functions, reader, end))
+        outcomes.append(_outcome(job, expression, functions, reader))
     json.dump(outcomes, sys.stdout)
 
 

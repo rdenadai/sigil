@@ -21,7 +21,7 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol, mo
 from src.codegen.base import CodegenError
 from src.comptime.instrument import OUT_OF_MEMORY, TRACE_CALLS, instrument
 from src.comptime.names import ModuleNames, Site, declaration_of, read_expression, read_module
-from src.comptime.runner import MEMORY, SIZE, STACK, Runner
+from src.comptime.runner import MEMORY, SIZE, STACK, WALL_SECONDS, Runner
 from src.comptime.slices import PROBE, Slice, slice_of
 from src.comptime.values import DOUBT, PROBLEM, VALUE_TYPE, Shape, set_value, shape_of
 from src.module_graph import ModuleGraph, attach_filename
@@ -33,7 +33,9 @@ RESULT_TYPE = "E0407"
 FAILED = "E0408"
 LIMIT = "E0409"
 
+# The processor time of the evaluations of a module.
 SECONDS = 10.0
+# How long a check waits for all of its evaluations. It does not report that they take longer.
 CHECK_SECONDS = 2.0
 _SHOWN_CALLS = 8
 
@@ -196,7 +198,7 @@ class Evaluator:
             return []
         found = []
         for site, shape, outcome in zip(sites, shapes, outcomes or repeat(None), strict=False):
-            if outcome is None or self.check and outcome.get("failure") in {"time", "budget"}:
+            if outcome is None or self.check and outcome.get("failure") in {"time", "budget", "blocked"}:
                 site.node.metadata[PROBLEM] = None  # Only a build knows it.
             elif "value" in outcome:
                 found.append((site, shape, outcome["value"]))
@@ -206,15 +208,24 @@ class Evaluator:
 
     def run(self, module: str, prepared: Prepared) -> list[dict[str, Any]] | None:
         assert self.runner is not None
-        limit = CHECK_SECONDS if self.check else SECONDS
-        left = self.left.setdefault("" if self.check else module, limit)
-        started = time.monotonic()
-        outcomes: list[dict[str, Any]] | None = (
-            self.runner.run(prepared.code, prepared.expressions, max(left, 0.0)) if left > 0 else None
-        )
-        self.left["" if self.check else module] = left - (time.monotonic() - started)
-        if outcomes is None and not self.check:
-            outcomes = [{"failure": "budget"} for _ in prepared.expressions]
+        code, expressions = prepared.code, prepared.expressions
+        if self.check:
+            left = self.left.setdefault("", CHECK_SECONDS)
+            if left <= 0:
+                return None
+            started = time.monotonic()
+            outcomes = self.runner.run(code, expressions, SECONDS, wall_seconds=left)
+            self.left[""] = left - (time.monotonic() - started)
+            return outcomes
+        left = self.left.get(module, SECONDS)
+        if left <= 0:
+            return [{"failure": "budget"} for _ in expressions]
+        outcomes = self.runner.run(code, expressions, left)
+        for outcome in outcomes or ():
+            if outcome.get("failure") == "time" and left < 0.9 * SECONDS:
+                outcome["failure"] = "budget"  # The others used a part of its time.
+            left -= outcome["seconds"]
+        self.left[module] = left
         return outcomes
 
     def prepare(self, module: str, sites: Sequence[Site]) -> tuple[Prepared, list[Shape]]:
@@ -330,8 +341,9 @@ def failure(outcome: dict[str, Any], texts: list[str]) -> Problem:
     lines = [line.strip().replace("--> ", "at ") for line in details.splitlines()]
     note = ", ".join(filter(None, [*lines, call_chain(outcome, texts)])) or None
     limits = {
-        "budget": f"the evaluations of this module take longer than {SECONDS:.0f} seconds together",
-        "time": f"the evaluation takes longer than {SECONDS:.0f} seconds",
+        "budget": f"the evaluations of this module take longer than {SECONDS:.0f} seconds of processor time together",
+        "time": f"the evaluation takes longer than {SECONDS:.0f} seconds of processor time",
+        "blocked": f"the evaluation did not end after {WALL_SECONDS:.0f} seconds",
         "stack": f"the calls are too deep for the {STACK // 1024**2} MiB of stack that an evaluation has",
         "size": f"the value is larger than {SIZE // 1024**2} MiB",
         "memory": f"the evaluation needs more than {MEMORY // 1024**2} MiB of memory",

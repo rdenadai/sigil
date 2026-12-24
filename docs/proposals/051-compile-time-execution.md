@@ -136,14 +136,16 @@ Evaluation runs with fixed limits, each a compile error when exceeded:
 
 | Limit | Default |
 |---|---|
-| wall-clock time per module | 10 s |
+| processor time per module | 10 s |
 | memory | 256 MiB |
 | native stack (recursion depth) | 8 MiB |
 | size of a value | 1 MiB |
 
 The limits are enforced by running each evaluation in a process of its own
 (see below), not by counting instructions in the evaluator. Memory and stack are
-limits of one expression. macOS does not enforce the limit of memory; the time
+limits of one expression. The time is the processor time of the evaluated code alone,
+so a loaded machine, the start of the process and the code generation do not decide what
+compiles. A process that does not end at all is stopped after 600 seconds. macOS does not enforce the limit of memory; the time
 limit still applies there.
 
 ### Automatic evaluation

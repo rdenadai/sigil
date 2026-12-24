@@ -24,7 +24,7 @@ from src.parser.schema import ASTNode, ASTType
 CALL_STEPS = 10_000_000
 MODULE_STEPS = 50_000_000
 MODULE_CALLS = 256
-# The child process still has a time limit, for steps that each take long.
+# The processor time of a module still has a limit, for steps that each take long.
 SECONDS = 10.0
 # In hexadecimal or as text. A long text would grow the program at each place of the call.
 _LARGEST = 4096
@@ -135,6 +135,7 @@ class KnownCalls:
                     return
                 for call, shape, outcome in zip(calls, shapes, outcomes or (), strict=False):
                     steps -= outcome["steps"]
+                    seconds -= outcome["seconds"]
                     yield call, shape, outcome
 
             for call, shape, outcome in run(calls[:MODULE_CALLS]):

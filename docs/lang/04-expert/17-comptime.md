@@ -84,7 +84,7 @@ error[E0408]: the evaluation failed: integer overflow
 So a `const` can prove a fact: if `check_table` asserts it, then
 `const CHECKED = comptime check_table()` stops the build when it is false.
 
-The evaluations of a module can take 10 seconds together. Each one can use 256 MiB of
+The evaluations of a module can take 10 seconds of processor time together. Each one can use 256 MiB of
 memory and 8 MiB of stack. More is `E0409`, so an endless loop stops the build and does
 not hang it.
 
