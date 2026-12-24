@@ -38,8 +38,9 @@ proposal.
 
 ## Syntax and construction
 
-`Matrix[T]` is a homogeneous N-dimensional numeric array whose elements have
-type `T`. The type name covers arrays of any rank, including vectors and
+`Matrix[T]` is a homogeneous N-dimensional array whose elements have type `T`.
+Numeric element types support numeric operations; `Matrix[bool]` represents
+a boolean mask for comparisons and selection. The type name covers arrays of any rank, including vectors and
 tensors. In this document, "array" means this type unless stated otherwise.
 The public name is `Matrix`, consistent with the English names of Sigil
 collections and types. It is case-sensitive. The final module location and
@@ -61,8 +62,9 @@ let z: Matrix[float32] = m![[1.0, 2.0], [3.0, 4.0]]
 ```
 
 These examples are proposal syntax, not runnable programs. Supported v1
-element types are `int8`, `int32`, `int64`, `float32`, and `float64`.
-`byte`, `complex`, and other types are future decisions.
+numeric element types are `int8`, `int32`, `int64`, `float32`, and `float64`.
+`bool` is supported for boolean masks with logical operations, not numeric
+arithmetic. `byte`, `complex`, and other types are future decisions.
 
 `![...]` already denotes an array literal in the current grammar. A matrix
 literal instead starts with the contiguous prefix `m![`. The `m` is a
@@ -221,22 +223,21 @@ does not silently define a real-valued square root of a negative number.
 
 - `matrix.equal`, `not_equal`, `less`, `less_equal`, `greater`, and
   `greater_equal` compare broadcast-compatible arrays element by element.
-- Comparisons return a `Mask`, a shaped boolean array. It has a shape and rank,
-  boolean `and`, `or`, `not`, and reductions `all()` and `any()` with an
-  optional axis. The syntax for boolean operations is a design decision.
+- Comparisons return `Matrix[bool]`, using the same shaped array type. Boolean
+  `and`, `or`, `not`, and reductions `all()` and `any()` operate on these
+  masks. The syntax for boolean operations is a design decision.
 - `matrix.where(mask, when_true, when_false)` selects between explicitly
   supplied values using broadcasting. Both value operands follow the element
   type rules below.
-- `matrix.is_nan(m)`, `is_finite(m)`, and `is_infinite(m)` return masks for
-  supported floating-point arrays.
+- `matrix.is_nan(m)`, `is_finite(m)`, and `is_infinite(m)` return boolean
+  matrices for supported floating-point arrays.
 - `matrix.array_equal(a, b)` compares shape and values exactly;
   `matrix.isclose(a, b, rtol, atol)` returns a mask and
   `matrix.allclose(a, b, rtol, atol)` reduces that comparison to a boolean.
   Tolerance and broadcasting semantics are explicitly documented.
 
-`Mask` is a separate candidate type, not `Matrix[bool]`; this proposal does not
-silently extend numeric element types. Its storage, ownership, shape, and
-broadcasting follow the corresponding array contracts. Exact equality and
+`Matrix[bool]` uses the same storage, ownership, shape, and broadcasting
+contracts. Numeric arithmetic on booleans is not defined. Exact equality and
 `allclose` need explicit NaN, infinity, signed-zero and empty-shape policies.
 Mask-based indexing is not part of v1; `where` constructs a new result.
 
@@ -319,7 +320,7 @@ and error type are open. Other checked forms cover indexing, conversion, and
 invalid reductions. No failure may silently
 truncate an operand or return a partial result.
 
-Operations producing a new array or mask own independent storage in v1; only
+Operations producing a new array own independent storage in v1; only
 explicitly mutating operations such as `set` change an existing value.
 
 ## Semantics
@@ -447,7 +448,7 @@ centered = m - column_means    # shape (2, 2), broadcasts along rows
 row_means = m.mean(axis=1)     # Matrix with shape (2, 1)
 ```
 
-Axis-based mask reductions follow the same shape rule and return a `Mask`;
+Axis-based mask reductions follow the same shape rule and return `Matrix[bool]`;
 without an axis they return a scalar `bool`. Axis-based `argmin` and `argmax`
 return a `Matrix` of the selected index type with the same kept-axis shape;
 without an axis they return a scalar index. The concrete index type remains
