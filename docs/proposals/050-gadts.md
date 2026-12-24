@@ -69,9 +69,12 @@ Rules:
 - Every type variable used in a variant's fields must appear in its result
   type. A variable that appears only in fields would be existential; that is
   rejected in v1 (`E0435`).
-- In phase 1 each argument is a concrete type, or the enum's own parameter at
-  its own place: `-> Pair[int64, B]` is accepted in `enum Pair[A, B]`, and
-  `-> Pair[B, A]` or `-> Expr[list[T]]` is `E0435`, which names this limit.
+- An argument can be a concrete type, a parameter of the enum at any place, or
+  a type that holds parameters: `-> Pair[int64, B]`, `-> Pair[B, A]`,
+  `-> Same[A, A]`, `-> Expr[list[T]]`.
+- A parameter inside a `Union`, a junction, or a function type of a result type
+  is `E0435`. `Union[T, bool]` is `Union[int64, bool]` for two different `T`, so
+  such a type does not say what `T` is.
 
 No other syntax changes. Construction and patterns are those of SEP-049.
 
@@ -106,8 +109,11 @@ type `U[R]`, the arm is checked under the equality `S = R`:
   expected result, and in a written `T`. With `T = int64`, an outer
   `items: list[T]` is a `list[int64]` there.
 - Equalities compose. A `match` inside the arm sees the types with the outer
-  equality applied, so a variant that contradicts it is impossible there. In one
-  pattern, an equality holds to the right of the variant that gives it. Two
+  equality applied, so a variant that contradicts it is impossible there.
+- An equality holds in the whole pattern of its arm, also to the left of the
+  variant that gives it: `(5, IntLit)` matches a `tuple[T, Expr[T]]`. This is
+  sound because the order of the tests at run time does not matter. The pattern
+  exists only in the specializations where all of its equalities are true. Two
   variants that contradict each other make the second one impossible.
 - An arm with alternatives, `IntLit or Add`, has the equalities that all of its
   alternatives give.
@@ -120,9 +126,46 @@ type `U[R]`, the arm is checked under the equality `S = R`:
   arm that needs the equality is a type error there; write a function that the
   method calls.
 
-The analyzer solves these equalities with first-order unification over the
-existing type representation. No constraint solver and no type-level
-computation are involved.
+The analyzer solves these equalities with first-order unification, described
+next. No constraint solver and no type-level computation are involved.
+
+### Unification
+
+A pattern for variant `V` on a subject `U[S1, ..., Sn]` compares each `Si` with the
+argument `Ri` of the result type of `V`. The parameters of the variant are fresh names
+that only this pattern has. The rules, tried in this order for each pair:
+
+1. **Same type.** Nothing to learn.
+2. **A parameter of the variant** gets the type at the other side.
+3. **A type parameter of the function** gets the type at the other side. Of two such
+   parameters, the later one becomes the earlier one: a `Same[A, A]` matched on a
+   `Same[T, U]` makes `U` be `T` in the arm.
+4. **Occurs check.** A parameter is never a type that holds it. `T = list[T]` has no
+   solution, so the variant is impossible (`E0321`).
+5. **Undecided.** An associated type, or a `Union`, a junction or a function type that
+   holds a parameter, teaches nothing, and the variant stays possible.
+6. **Structure.** Two types with the same constructor compare part by part: `list[A]`
+   with `list[int64]` gives `A = int64`.
+7. Any other pair is a contradiction, and the variant is impossible.
+
+A new fact replaces its parameter in all pairs that are left and in all facts found
+before, so the order of the arguments does not matter.
+
+In rule 3 the other side can hold a parameter of the variant that nothing gives a type:
+for `Many { items: list[T] } -> Expr[list[T]]` on an `Expr[U]`, `U` is a list of
+something. That something is a part of `U`, and the arm calls it `U.element`:
+
+- `U` is `list[U.element]` in the arm, and `items` is a `list[U.element]`.
+- A part is a type parameter for the rest of the arm. It has the bound of the parameter
+  that it stands for, and a nested pattern can give it a type.
+- No source can write it. Its specialization is the part of the type argument at that
+  place, so it needs no value at run time, and no existential type exists.
+- It has a meaning only in the arm. A `match` or a variable around the `match` that would
+  get such a type is an error.
+
+In a specialization, an arm is dead when an argument of its subject and the argument of
+the result type, both with the type arguments in place, are different types. A
+refinement counts as its base there, since both share the compiled code.
 
 ### The type of the match
 
@@ -208,7 +251,8 @@ Outside such an arm, a generic body is checked with opaque type parameters.
    (`-> Expr[int64]`), or the enum's own parameter unchanged, local equalities
    for function type parameters,
    impossible-variant coverage, dead-arm elimination.
-2. Result types with other uses of variables (`-> Pair[B, A]`, `-> Expr[list[T]]`).
+2. Result types with other uses of variables (`-> Pair[B, A]`, `-> Expr[list[T]]`),
+   by the rules of [Unification](#unification).
 3. Better diagnostics: show the equality in force in an arm.
 
 Phases 2 and 3 are not implemented. The first phase also leaves these limits:
