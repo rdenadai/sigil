@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, compile_program, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
 
 pytestmark = E2E_SKIP
 
@@ -315,3 +315,24 @@ def test_random_sorts_keep_equal_elements_in_place(tmp_path: Path, seed: int) ->
             ]
             expected.append("[" + ", ".join(shown) + "]")
     run_with_asan(tmp_path, ENTRY + "\n".join(lines) + "\n", "\n".join(expected) + "\n")
+
+
+@pytest.mark.parametrize("use", ["low < high", "max(low, high).size", "[low, high].sort()", "(1, low) < (1, high)"])
+def test_the_contract_of_the_method_holds_in_every_operation(tmp_path: Path, use: str) -> None:
+    source = f"""class Size:
+    pub size: int32
+    pub fn new(size: int32):
+        self.size = size
+    pub fn compare(self, other: Self) -> int32:
+        requires self.size >= 0 and other.size >= 0
+        return self.size.compare(other.size)
+fn use(low: Size, high: Size) -> None:
+    {use if "sort" in use else f"print({use})"}
+fn main() -> None:
+    use(Size(1), Size(2))
+    use(Size(-1), Size(2))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode == -6
+    assert result.stdout == ("" if "sort" in use else "2\n" if "max" in use else "true\n")
+    assert "contract violated: requires self.size >= 0 and other.size >= 0" in result.stderr
