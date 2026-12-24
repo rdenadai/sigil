@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.classes.unset_fields import unset_field_errors
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions, standard_types
@@ -63,6 +64,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         )
     _validate_module_callable_defaults(analyzers)
     _validate_c_symbols(analyzers)
+    _validate_unset_fields(analyzers)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()
@@ -199,6 +201,15 @@ def _validate_open_options(analyzer: SemanticAnalyzer, unit: ModuleUnit) -> None
     if found:
         errors = SemanticExceptionGroup("Semantic analysis errors occurred", found)
         attach_filename(errors, unit.filename)
+        raise errors
+
+
+def _validate_unset_fields(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:
+    """Reject a constructor that lets a method read a field without a value; the method can be of any module."""
+    classes = {name: [symbol for symbol, _ in analyzer.declared_classes()] for name, analyzer, _ in analyzers}
+    for name, found in unset_field_errors(classes):
+        errors = SemanticExceptionGroup("Semantic analysis errors occurred", found)
+        attach_filename(errors, next(unit.filename for known, _, unit in analyzers if known == name))
         raise errors
 
 
