@@ -290,6 +290,8 @@ class RefinementSymbol(Symbol):
     checks: tuple[Any, ...] = ()
     check: FunctionSymbol | None = None
     convert: FunctionSymbol | None = None
+    # The limits that the conditions give a value; see src/analyzer/refinements/domain.py.
+    domain: Any = None
     declaration: Any = field(default=None, repr=False)
 
 

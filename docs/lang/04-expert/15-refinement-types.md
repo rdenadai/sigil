@@ -131,9 +131,12 @@ the value 80 says which of the two it is.
 ## Where it does not go
 
 A C function, a `@repr(C)` record, and a `Matrix` use the base type, because their values
-can come from outside or change without a check. A
-[property test](../02-intermediate/09-testing.md#property-tests) needs a generator for a
-parameter: `test 'opens'(port: Port from ports())`.
+can come from outside or change without a check.
+
+## In a property test
+
+A parameter of a [property test](../02-intermediate/09-testing.md#property-tests) gets
+only valid values: `test 'opens'(port: Port)` runs with ports from 1 to 65535.
 
 Run [`31-refinement-types.sl`](../../examples/04-expert/31-refinement-types.sl) for a complete program.
 

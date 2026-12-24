@@ -3,7 +3,7 @@
 import pytest
 
 from tests.e2e.builtin_methods.programs import iterating_program, main_program
-from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program, run_with_asan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -215,3 +215,85 @@ def test_changes_invalidate_iterators(tmp_path, line: str) -> None:
 
     assert result.returncode != 0
     assert "source_mutated" in result.stderr
+
+
+RESULTS = """class A:
+    pub n: string
+    fn new(n: string):
+        self.n = n
+class B(A):
+    fn new(n: string):
+        super(n)
+fn mk(k: string) -> Result[B, string]:
+    return Ok(B(k))
+fn bad(k: string) -> Result[B, string]:
+    return Err(`e{k}`)
+fn name(r: Result[A, string]) -> string:
+    return match r:
+        Ok(a) => a.n
+        Err(e) => e
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            """fn main() -> None:
+    let m: map[string, Result[A, string]] = {'a': Ok(A('m'))}
+    print(name(m.get('a', mk('x'))))
+    print(name(m.get('b', mk('x'))))
+    print(name(m.get('b', bad('z'))))
+    let q: Result[B, string] = mk('q')
+    print(name(m.get('b', q)))
+    print(name(q))
+    let (_, t) = (1, mk('w'))
+    print(name(m.get('b', t)))
+    let v = m.get('a', mk(`y`))
+    print(name(v))
+""",
+            "m\nx\nez\nq\nq\nw\nm\n",
+            id="calls_and_variables",
+        ),
+        pytest.param(
+            """class H:
+    pub r: Result[B, string] = Err('h')
+    fn give(self) -> Result[B, string]:
+        return self.r
+fn main() -> None:
+    let m: map[string, Result[A, string]] = {}
+    let h: H = H()
+    h.r := mk('t')
+    print(name(m.get('b', h.r)))
+    print(name(m.get('b', name(m.get('b', h.give())) == 't' ? mk('c') : bad('d'))))
+    let l: list[Result[B, string]] = [mk('l')]
+    print(name(m.get('b', l.get(0))))
+    let n: map[string, Result[string, string]] = {}
+    let ok: Result[string, string] = n.get('a', Ok(`ok`))
+    print(ok == Ok('ok') ? 'ok' : 'no')
+    print(match m.get('b', Err(`err`)):
+        Ok(a) => a.n
+        Err(e) => e)
+""",
+            "t\nc\nl\nok\nerr\n",
+            id="fields_and_choices",
+        ),
+        pytest.param(
+            """fn r(k: string) -> Result[string, B]:
+    return k == 'z' ? Err(B('ez')) : Ok(`x`)
+fn show(r: Result[Union[int32, string], A]) -> string:
+    return match r:
+        Ok(v) => `{v}`
+        Err(e) => e.n
+fn main() -> None:
+    let m: map[string, Result[Union[int32, string], A]] = {'a': Ok(1)}
+    print(show(m.get('b', r('x'))))
+    print(show(m.get('b', r('z'))))
+""",
+            "x\nez\n",
+            id="both_variants",
+        ),
+    ],
+)
+def test_get_releases_a_result_that_its_default_converts(tmp_path, source: str, expected: str) -> None:
+    run_with_asan(tmp_path, RESULTS + source, expected)

@@ -190,6 +190,8 @@ class BuiltinMemberCodegenMixin:
             fallback = self._prepare_destructuring_assignment_value(source, fallback_type, value_type)
             if arguments[1].metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source, fallback_type)
+            elif not self._collection_operand_is_borrowed(arguments[1]):
+                self._release_managed(source, fallback_type)  # The conversion returns its own reference.
         else:
             fallback = self._emit_expression(arguments[1], value_type)
             if self._collection_operand_is_borrowed(arguments[1]):

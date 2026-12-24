@@ -1,6 +1,5 @@
 """Give a method call that suspends inside a larger expression a statement of its own."""
 
-from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import NONE
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
@@ -24,6 +23,8 @@ _EAGER = {
 }
 # Expressions that always evaluate their first child, and perhaps not the other ones.
 _FIRST = {ASTType.COALESCE_EXPRESSION, ASTType.TERNARY_EXPRESSION}
+# Expressions that suspend only as the whole value of a statement.
+_STATEMENTS = {ASTType.CHAINED_COMPARISON_EXPRESSION, ASTType.MAP_LITERAL}
 _WRAPPERS = {ASTType.NAMED_ARGUMENT, ASTType.RECORD_FIELD, ASTType.SPREAD_EXPRESSION}
 _CONSTANTS = {
     ASTType.BOOLEAN_LITERAL,
@@ -35,7 +36,7 @@ _CONSTANTS = {
     ASTType.STRING_LITERAL,
 }
 # Where each statement holds the value that it evaluates.
-_VALUES = {
+VALUE_INDEX = {
     ASTType.ASSIGNMENT_EXPRESSION: 1,
     ASTType.CONSTANT_DECLARATION: 0,
     ASTType.DESTRUCTURING_ASSIGNMENT: 0,
@@ -58,17 +59,40 @@ class MemberCPSCodegenMixin:
     def _cps_staged_member(self, node):
         """Report a method call that needs a statement of its own: it suspends before the method runs.
 
-        That is in its receiver, in an argument or in a default. The lowering of a statement handles each.
+        That is in its receiver, in an argument or in a default. So does the call of a closure. The lowering of a statement handles each.
         """
+        if node.type == ASTType.CALL_EXPRESSION:
+            # A closure is read before the arguments, which may replace the variable that holds it.
+            return self._cps_staged_default(node) or self._cps_closure_binding(node, None) is not None
+        if node.type in _STATEMENTS:
+            return not self._handle_computation_is_pure(node)
         if node.type != ASTType.CLASS_MEMBER_ACCESS or not node.children or self._handle_computation_is_pure(node):
             return False
         if isinstance(node.metadata.get("junction_receiver_expression"), ASTNode):
             return True
         return node.children[0].type != ASTType.CALL_EXPRESSION or self._cps_staged_arguments(node)
 
-    def _cps_constructs_receiver(self, node, receiver):
-        """Report a new object that reads its arguments before an argument or a default of the method suspends."""
-        return isinstance(receiver.metadata.get("resolved_symbol"), ClassSymbol) and self._cps_staged_arguments(node)
+    def _cps_method_call(self, node):
+        return (
+            node.type == ASTType.CLASS_MEMBER_ACCESS
+            and len(node.children) == 1
+            and node.children[0].type == ASTType.CALL_EXPRESSION
+        )
+
+    def _cps_staged_default(self, call):
+        """Report a call of a function that uses a default that performs.
+
+        With pure arguments, an earlier pass already made it a call of a function that evaluates the default.
+        """
+        omitted = call.metadata.get("bound_argument_defaults")
+        return (
+            call.type == ASTType.CALL_EXPRESSION
+            and bool(omitted)
+            and any(
+                used and not self._cps_cleanup_expression_is_synchronous(argument)
+                for argument, used in zip(call.metadata["bound_arguments"], omitted, strict=True)
+            )
+        )
 
     def _cps_staged_arguments(self, node):
         call = node.children[0]
@@ -106,7 +130,7 @@ class MemberCPSCodegenMixin:
             ):
                 stages[-1] = last.children[0]  # There is no value left to hold.
             return stages
-        index = _VALUES.get(statement.type)
+        index = VALUE_INDEX.get(statement.type)
         if index is None:
             value = statement if statement.type in _EAGER else None
         else:
@@ -114,14 +138,10 @@ class MemberCPSCodegenMixin:
         if value is None:
             return None
         stages = []
-        if (
-            value.type == ASTType.COALESCE_EXPRESSION
-            and value.children[0].type == ASTType.SAFE_MEMBER_EXPRESSION
-            and self._cps_holds_member(value.children[1])
-        ):
-            # The lowering of `?.` takes only a simple fallback, so the fallback applies to a local.
-            left = self._cps_bind_operand(value.children[0], stages, position)
-            rebuilt = self._cps_rebuild(value, children=[left, value.children[1]])
+        if statement.type == ASTType.ASSIGNMENT_EXPRESSION and value.type in _STATEMENTS:
+            if self._handle_computation_is_pure(value):
+                return None
+            rebuilt = self._cps_bind_operand(value, stages, position)
         elif any(self._cps_holds_member(operand) for operand in _evaluated(value)):
             rebuilt = self._cps_stage_operands(value, stages, position)
         else:
@@ -132,7 +152,7 @@ class MemberCPSCodegenMixin:
             statement = self._cps_rebuild(
                 statement, children=[*statement.children[:index], rebuilt, *statement.children[index + 1 :]]
             )
-        return [*stages, *(self._cps_normalize_statement(statement, f"{position}.members") or [statement])]
+        return [*stages, *(self._cps_normalize_rest(statement, f"{position}.members") or [statement])]
 
     def _cps_stage_operands(self, node, stages, position):
         """Return a copy of `node` whose operands do not hold such a call. `stages` gets the statements before it."""

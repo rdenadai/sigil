@@ -104,6 +104,7 @@ class EffectDispatchCodegenMixin:
                 ):
                     return True
             pending.extend(child.children)
+            pending.append(child.metadata.get("junction_receiver_expression"))
             if isinstance(child.value, ASTNode):
                 pending.append(child.value)
             elif isinstance(child.value, (list, tuple)):
