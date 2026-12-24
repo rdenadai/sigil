@@ -7,6 +7,7 @@ from copy import deepcopy
 from typing import NoReturn
 
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
+from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.conversions import COLLECTION_LITERALS, is_floating, stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
@@ -33,7 +34,7 @@ from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
-from src.analyzer.unions.members import union_use_help
+from src.analyzer.place_help import place_help
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -329,6 +330,7 @@ class ExpressionAnalyzerMixin(
             operand_types = []
             previous = None
             continuation: bool | None = True
+            unknown = False
             for index, operand in enumerate(node.children):
                 before = [symbol.compile_time_integer for symbol in variables] if continuation is not True else None
                 visited = self._safe_visit(operand)
@@ -336,9 +338,16 @@ class ExpressionAnalyzerMixin(
                 current = self._constant_integer(visited)  # type: ignore[attr-defined]
                 if before is not None:
                     for symbol, original in zip(variables, before, strict=True):
-                        if continuation is False or symbol.compile_time_integer != original:
-                            self._set_compile_time_integer(symbol, original if continuation is False else None)
+                        value = symbol.compile_time_integer
+                        if continuation is False:
+                            value = original
+                        elif unknown and None not in (value, original):
+                            value = UNKNOWN_INTEGER  # Only a build knows whether the operand runs.
+                        else:
+                            value = merged_integer(value, original)
+                        self._set_compile_time_integer(symbol, value)
                 if index:
+                    unknown = unknown or UNKNOWN_INTEGER in (previous, current)
                     comparison = self._known_ordered_comparison(previous, current, node.value[index - 1])  # type: ignore[attr-defined]
                     continuation = (
                         False
@@ -565,7 +574,7 @@ class ExpressionAnalyzerMixin(
                         node,
                         TypeMismatchError,
                         code="E0300",
-                        help=union_use_help(right_type, symbol.type, f"Provide a value of type {symbol.type}"),
+                        help=place_help(right, right_type, symbol.type, f"Provide a value of type {symbol.type}"),
                     )
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
@@ -741,7 +750,7 @@ class ExpressionAnalyzerMixin(
                 if assignment_operator in {"=", ":="}:
                     constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
-            help = union_use_help(right_type, symbol.type, None)
+            help = place_help(right, right_type, symbol.type, None)
             self._raise_error(
                 f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300", help=help
             )
@@ -959,7 +968,7 @@ class ExpressionAnalyzerMixin(
                 body,
                 TypeMismatchError,
                 code="E0300",
-                help=union_use_help(actual, expected, f"Use a body of type {expected}"),
+                help=place_help(body, actual, expected, f"Use a body of type {expected}"),
             )
 
     def _validate_builtin_arguments(self, node: ASTNode, arguments: tuple[ASTNode, ...]) -> None:
@@ -1331,7 +1340,7 @@ class ExpressionAnalyzerMixin(
                     TypeMismatchError,
                     code="E0307",
                     note=f"Parameter '{names[index]}' is declared as {expected}",
-                    help=f"Pass a value of type {expected}",
+                    help=place_help(argument, argument_type, expected, f"Pass a value of type {expected}"),
                 )
             if supplied[index] and argument is not None:
                 self._convert_storage(

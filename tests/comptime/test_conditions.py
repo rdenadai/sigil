@@ -80,7 +80,7 @@ def test_the_conditions_of_an_imported_type(tmp_path: Path, runner: Runner) -> N
     main = f"from kinds import {names}\nconst LIMIT = 1\n{MAIN}"
     assert checks(tmp_path, runner, main, kinds=TYPES) == 0
     found = errors(tmp_path, runner, main.replace("take(8)", "take(101)"), kinds=TYPES)
-    assert [error.message for error in found] == ["101 is not a valid Small: requires even(value)"]
+    assert [error.message for error in found] == ["101 is not a valid Small: requires value < LIMIT"]
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,8 @@ from src.parser.schema import ASTNode, ASTType
 Constant = bool | int | float | str
 # With this name among the values, `len` of a string is known too. No source can spell it.
 LENGTHS = ".len"
+# The metadata of a name in a condition that is a constant of a module: its value.
+MODULE_CONSTANT = "module_constant"
 
 COMPARISONS = {
     TokenOperator.EQUAL_EQUAL: eq,
@@ -59,6 +61,8 @@ def _compare(operator: object, left: Constant | None, right: Constant | None) ->
 
 def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
     """Return the value of an expression whose names have these values, or None if only a run can tell."""
+    if MODULE_CONSTANT in node.metadata:
+        return node.metadata[MODULE_CONSTANT]
     if node.type == ASTType.BOOLEAN_LITERAL:
         return node.value == "true"
     if node.type == ASTType.STRING_LITERAL:

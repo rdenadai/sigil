@@ -152,7 +152,9 @@ let entry: tuple[string, int32, bool] = ('Ana', 30, true)
 
 `tuple[int32]` is a fixed one-element tuple. `tuple[]` is the fixed empty tuple;
 their literals are `(1,)` and `()` respectively. The empty tuple cannot
-initialize a homogeneous variadic `tuple[T, ...]`.
+initialize a homogeneous variadic `tuple[T, ...]`: write
+`Option[tuple[T, ...]]` for a place that can have no elements, as in the record
+field `scores: Option[tuple[int32, ...]] = None`.
 A variadic tuple has `get(index)`, `contains(value)`, and `in`, which work as those of a
 list, and `len()`. Destructuring a variadic tuple with `(head, ...tail)` binds `tail` as
 `Option[tuple[T, ...]]`: it is `None` when no elements remain and a frozen
@@ -193,8 +195,10 @@ apart at once, as in `(a, b) := (b, a)`, is never stored and makes no copies; se
 [SEP-033](033-surface-ergonomics.md#tuple-literals-as-the-source).
 
 A class that reaches itself through its fields cannot be stored in a tuple
-(E0379), because the copy could have no end. It can be stored in every other
-collection, so a tree is a class with a field such as `kids: list[Node]`. The
+(E0379), because the copy could have no end. A generic body that stores a `T` in a
+tuple gets this error at the call that gives it such a class. The class can be
+stored in every other collection, so a tree is a class with a field such as
+`kids: list[Node]`. The
 [persistent collections](053-persistent-collections.md#in-records-and-tuples) are
 trees too, but a tuple or record can hold them, and shares them when their elements
 cannot change.

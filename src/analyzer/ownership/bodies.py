@@ -487,9 +487,6 @@ class BodyWalker(CallMixin):
         elif self.use(variable, node) and position == ALIAS:
             self.second_name(variable, node)
 
-    def second_name(self, variable: Any, node: ASTNode) -> None:
-        self.report(variable, node, MISUSED, f"is {variable.word} and cannot have a second name")
-
 
 # Nodes whose visit needs to know what happens to their value.
 _VALUES = frozenset(

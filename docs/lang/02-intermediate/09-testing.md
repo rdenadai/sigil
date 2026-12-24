@@ -198,6 +198,7 @@ test 'an address names its port'(port: Port):
 ```
 
 The generator reads limits like these, those of `len(value)`, and `value % 2 == 0`.
+A limit can be a constant, as in `value < LIMIT`.
 With another condition it makes values until one is valid. When almost none is, the test
 fails with `could not generate valid values`, and needs a generator.
 
