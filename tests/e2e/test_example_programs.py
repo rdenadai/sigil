@@ -157,6 +157,12 @@ EXPECTED_OUTPUTS = {
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
     ),
+    "02-intermediate/24b-matrix-arithmetic.sl": (
+        "[[10, 25, 40],\n [55, 70, 85]]\n[[11, 22, 33],\n [41, 52, 63]]\n[[10, 20, 30],\n [400, 500, 600]]\n"
+        "[-3, -2, -1]\n[3.5, 4, 4.5]\n[3, 2, 1]\n[7, 8, 9]\n[8, 9, 10]\n[15, 17, 19]\n"
+        "matrix.multiply: the shapes [3] and [2] do not fit together: "
+        "axis 0 of the result would need length 3 and 2\n"
+    ),
     "02-intermediate/24-matrices.sl": (
         "[[1, 2, 3],\n [4, 5, 6]]\n[2, 3]\n6\n6\n[[1, 2, 3],\n [5, 6, 7]]\ntrue\nfalse\n"
         "[[-1.5, 2, 3],\n [5, 6, 7]]\n[true, false]\n[[0, 0],\n [0, 0]]\n[0.5, 0.5, 0.5]\n"

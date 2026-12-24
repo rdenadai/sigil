@@ -10,11 +10,11 @@ superseded-by:
 # Numeric Arrays and Matrices
 
 > **Status:** partial. The type, the literal, storage, element access, text, `==`,
-> the constructors with a shape, and the conversions with lists and arrays are
-> implemented (stages 1 and 2). Operators, broadcasting, `matmul`, reductions,
-> masks, and the other functions below are not.
+> the constructors with a shape, the conversions with lists and arrays, and
+> arithmetic with broadcasting are implemented (stages 1 to 3). `matmul`,
+> reductions, masks, and the other functions below are not.
 
-**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl).
+**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl).
 
 ## Motivation
 
@@ -292,7 +292,7 @@ the element type.
 
 `MatrixError` is a record with `code` and `message`, like `IoError`, and `main` can
 return it. The codes are `ragged`, `conversion`, `rank`, `length`, `shape`, `size`,
-and `memory`. The message names the function, the index, and the shapes:
+`memory`, and `overflow`. The message names the function, the index, and the shapes:
 `matrix.from_rows: the row at [1] has length 1, but the first row has length 2`.
 A program that uses matrices knows the type without an import of `std.matrix`.
 
@@ -331,7 +331,9 @@ Advanced slicing and mutable views remain separate decisions.
 ### Element-wise arithmetic and mathematics
 
 - `+`, `-`, `*`, and `/` apply element by element, as do their named checked
-  counterparts. `m.negate()` and `m.abs()` operate element-wise.
+  counterparts `matrix.add(a, b)`, `subtract`, `multiply`, and `divide`, which take
+  two matrices and return a `Result`. `m.negate()` and `m.abs()` operate
+  element-wise.
 - `matrix.minimum(a, b)`, `matrix.maximum(a, b)`, and
   `m.clip(lower, upper)` select or bound values element by element.
 - `m.sqrt()`, `m.exp()`, `m.expm1()`, `m.log()`, `m.log1p()`, `m.log2()`,
@@ -526,6 +528,27 @@ the same result-type and ownership rules as higher-rank arrays.
 (2, 3) + (2, 2)     -> error
 ```
 
+A numeric literal takes the element type of the matrix and must fit it exactly, as an
+element of `m![...]` must. A literal `m![...]` next to a matrix takes its element type
+too, and two literals take the one of the expected type. Everything else needs the same
+element type on both sides, also a scalar: `m * n` with a `Matrix[float64]` and an
+`int32` is an error (`E0300`). A mask, a junction of matrices, and a `Matrix[T]` whose
+`T` is a type parameter have no arithmetic. The other operators, such as `//`, `**`,
+`<`, and the prefix `-`, do not take a matrix.
+
+The compiler reports two shapes that are written in the expression and do not fit
+(`E0398`). For all others the program checks, and stops with a message such as
+`matrix +: the shapes [2, 2] and [3] do not fit together: axis 1 of the result would
+need length 2 and 3`. An integer overflow names the element and both values:
+`matrix +: integer overflow at [0, 1]: 100 + 28 does not fit in int8`. `matrix.add` and
+the others return the same message in an `Err`. Division by zero follows the scalar
+rules: an infinity or NaN while the program runs, and an error for a literal zero.
+
+`m += x` means `m := m + x`. It gives the variable or the field a new matrix, which can
+have a larger shape, and every other name keeps the old one. It must keep the element
+type, so `/=` on an integer matrix is an error. An operator writes its result into an
+operand only when that operand is a temporary value that nothing else holds.
+
 Broadcasting must not copy expanded operands merely to repeat them. The
 result still requires storage unless the language later offers an explicit
 output operation. Ordinary lists and arrays are not implicitly converted into
@@ -612,7 +635,7 @@ storage.
 
 ## Implementation stages
 
-Each stage has tests and can be reviewed independently. Stages 1 and 2, and the
+Each stage has tests and can be reviewed independently. Stages 1 to 3, and the
 conversions with lists and arrays, are implemented.
 
 1. Specify type resolution and the contextual `m![` prefix without changing
@@ -640,7 +663,9 @@ collections on fixed workloads. Filling and adding a 1000 x 1000
 `Matrix[float64]` twenty times with `set` and `get`, 40 million accesses, took 0.26
 seconds, and 0.11 seconds with `--optimize`. The same loops over a
 `list[list[float64]]`, which call the runtime for each element, took 2.7 and 1.5
-seconds. BLAS, SIMD, parallel execution, and GPU
+seconds. The operators run in compiled loops over whole rows: `(a + b) * row - 1` over
+the same shape, a hundred times, took 1.3 seconds, and the same sums written with `get`
+and `set` 3.5. BLAS, SIMD, parallel execution, and GPU
 backends are optional future work. An optimized backend must preserve the
 specified arithmetic, error, and ownership behavior.
 

@@ -1,7 +1,7 @@
 # Matrices
 
 **Status: partial.** Matrices can be created, read, changed, printed, compared, and
-converted. Arithmetic, `matmul`, and sums are not implemented yet; see
+converted, and have arithmetic. `matmul` and sums are not implemented yet; see
 [SEP-059](../../proposals/059-numeric-matrices.md).
 
 A matrix holds numbers of one type in one block of memory, with a shape. Write one
@@ -54,6 +54,7 @@ go into a `Matrix[float64]`, because a large one would be rounded.
 | `get(indices)` | the element at `[row, column]` |
 | `set(indices, value)` | changes that element |
 | `copy()` | an independent matrix |
+| `negate()`, `abs()` | a new matrix, see [Arithmetic](#arithmetic) |
 
 `get` and `set` take one index for each dimension. A wrong index stops the program:
 
@@ -70,6 +71,49 @@ other, as with a [list](01-collections.md). A record or a tuple keeps a frozen c
 are one matrix. A matrix cannot be a map key.
 
 `print` shows a matrix with more than 1000 elements in short, with `...` in the middle.
+
+## Arithmetic
+
+`+`, `-`, `*` and `/` work on every element, with a number or with another matrix:
+
+```sigil
+fn main() -> None:
+    let prices = m![[10, 20, 30], [40, 50, 60]]
+    print(prices * 1.5)
+    print(prices + m![1, 2, 3])
+    print(prices * m![[1], [10]])
+```
+
+This prints:
+
+```text
+[[15, 30, 45],
+ [60, 75, 90]]
+[[11, 22, 33],
+ [41, 52, 63]]
+[[10, 20, 30],
+ [400, 500, 600]]
+```
+
+The second and third line *broadcast*: the shapes are lined up at their last dimension,
+and a length of 1, or a missing dimension, repeats. So a row fits every row, and a column
+every column. Other shapes stop the program:
+
+```text
+Runtime error: matrix +: the shapes [2, 3] and [2] do not fit together: axis 1 of the result would need length 3 and 2
+```
+
+- Both sides need the same element type. A number written in the program takes the
+  type of the matrix; a variable needs a conversion, such as `m * float64(n)`.
+- Integers stay integers, and an overflow stops the program. Only `/` gives `float64`.
+- An operator makes a new matrix, and so does `m += 1`: another name for the old
+  matrix does not see the change.
+- `m.negate()` and `m.abs()` change the sign of the elements.
+- `*` is never the matrix product.
+
+When the shapes or the values come from outside, `matrix.add`, `subtract`, `multiply`
+and `divide` of [`std.matrix`](../std/matrix.md#arithmetic) return a `Result` instead of
+stopping the program.
 
 ## Create a matrix with a shape
 
@@ -110,8 +154,9 @@ The last line prints an `Err`, because the second row is shorter. `to_array` and
 `to_nested` need a declared type, which gives the lengths or the depth.
 [`std.matrix`](../std/matrix.md#conversions) lists all conversions.
 
-The program is
-[`24-matrices.sl`](../../examples/02-intermediate/24-matrices.sl).
+The programs are
+[`24-matrices.sl`](../../examples/02-intermediate/24-matrices.sl) and
+[`24b-matrix-arithmetic.sl`](../../examples/02-intermediate/24b-matrix-arithmetic.sl).
 
 [Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
 
