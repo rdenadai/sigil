@@ -137,6 +137,24 @@ that replaces an inherited one. Modifiers come in any order before the member,
 each at most once: `pub static fn` and `static pub fn` are the same.
 `override` applies only to methods and `const` only to attributes.
 
+A constructor is always public: whoever can name a class can call its `new`,
+with or without `pub`. To keep the making of objects inside a module, do not
+export the class. Export a function that makes them:
+
+```sigil
+class Token:
+    pub text: string
+
+    fn new(text: string):
+        self.text = text
+
+export fn read_token(line: string) -> Token:
+    return Token(line.trim())
+```
+
+Another module gets a `Token` from `read_token` and uses its public members, but
+cannot write `Token(...)`.
+
 A static field holds one value for the whole class. Read and write it through
 the class name, also inside a method:
 
