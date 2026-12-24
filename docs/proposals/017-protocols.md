@@ -144,6 +144,31 @@ same rule, so protocol values work in sets and as map keys. Sets, map keys and
 `in` used to compare record boxes by identity; they now keep one copy of equal
 records.
 
+### Type tests
+
+A protocol value hides the type of what it holds. `is`, `is not`, and the type and record
+patterns of `match` find it again:
+
+```sigil
+if shape is Circle:              # shape is a Circle in this block
+    print(shape.radius)
+match shape:
+    Square { side } => print(side)
+    other: Circle => print(other.radius)
+    _ => print('unknown')
+```
+
+- The type is a record or a class that conforms to the protocol, otherwise the test is an
+  error (`E0322`): it could never be true. A generic type is written with its arguments:
+  `value is Box[int32]`.
+- An object also has the type of each base class of its class.
+- A `match` needs an arm for every other type, such as `_`: a program can always add one more.
+- After `if value is not Circle: return ...`, the value is a `Circle`. When a test is false,
+  the type stays that of the protocol.
+- A test for another protocol is an error. A value of a type parameter is tested only after
+  a conversion: `let value: Shape = item`.
+- `Option[Shape]` has the members `Shape` and `None`; test for `None` first.
+
 **Effect typing ([SEP-022](022-effects.md)):** an
 implementing method's effective effects must be a subset of those in the
 protocol requirement, including inferred `Blocking`. A pure protocol method
