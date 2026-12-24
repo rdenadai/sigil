@@ -119,6 +119,24 @@ def test_a_constant_that_needs_an_effect_does_not_run(tmp_path: Path, runner: Ru
     assert "'ANSWER', which this expression reads, calls 'ask', which prints" in message
 
 
+def test_a_variant_in_a_pattern_is_not_a_constant_of_the_same_name(tmp_path: Path, runner: Runner) -> None:
+    source = """
+enum Kind:
+    A
+    B { x: int64 }
+    C { x: int64 }
+fn value(n: int64) -> int64:
+    let kind = n == 1 ? Kind.A : Kind.B { x: n }
+    return match kind:
+        A => 5
+        B { x } or C { x } => x
+const B = comptime value(2)
+const C = comptime value(1)
+"""
+    found = constants(tmp_path, runner, source + MAIN)
+    assert (found["B"], found["C"]) == ("2", "5")
+
+
 def test_a_constant_that_the_program_changes_is_not_known(tmp_path: Path, runner: Runner) -> None:
     source = """
 class Counter:
