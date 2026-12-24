@@ -175,12 +175,16 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0407` | Result of `comptime` has a type that cannot be embedded ([SEP-051](051-compile-time-execution.md)) |
 | `E0408` | Evaluation at compile time failed: a trap or a failed `assert` ([SEP-051](051-compile-time-execution.md)) |
 | `E0409` | Evaluation at compile time exceeds a limit of time, memory, stack or size ([SEP-051](051-compile-time-execution.md)) |
+| `E0410` | Protocol that `@derive` cannot give a type ([SEP-058](058-core-protocols.md#deriving)) |
+| `E0411` | Core method that would end its object ([SEP-058](058-core-protocols.md#rules-for-a-class)) |
 | `E0415` | Source nests too deeply ([SEP-034](034-structured-diagnostics.md#nesting-limit)) |
 | `E0425` | Contract, refinement or possible trap that `--verify` could not prove ([SEP-055](055-static-verification.md)) |
 | `E0426` | Limit of the solver reached before `--verify` could decide ([SEP-055](055-static-verification.md)) |
 | `E0427` | Code that `--verify` does not model ([SEP-055](055-static-verification.md)) |
 | `E0428` | Clauses that contradict each other ([SEP-055](055-static-verification.md)) |
 | `E0429` | Solver for `--verify` missing or failed ([SEP-055](055-static-verification.md)) |
+| `E0430` | `try` or `resume` inside the computation of a `handle` ([SEP-022](022-effects.md#computations)) |
+| `E0431` | Function with effects called for each member of a junction ([SEP-019](019-junctions.md#effects)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -277,9 +281,12 @@ Coded errors include:
   not fit together (SEP 059).
 - E0400 and E0401 for contracts (SEP 047) and refinement types (SEP 048).
 - E0405-E0409 for `comptime` expressions (SEP 051).
+- E0410 and E0411 for `@derive` and the methods of the core protocols (SEP 058).
 - E0415 for source that nests too deeply, from the parser.
 - E0425-E0429 for `--verify` (SEP 055), in the stage `verify`. All but E0429 are warnings,
   or errors in strict code.
+- E0430 for `try` and `resume` in the computation of a `handle` (SEP 022), E0431 for
+  effects in a call on a junction (SEP 019).
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

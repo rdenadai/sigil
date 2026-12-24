@@ -89,6 +89,23 @@ def test_what_an_optimized_build_evaluates(tmp_path: Path, runner: Runner, body:
     assert evaluated(tmp_path, runner, body) == expected
 
 
+@pytest.mark.parametrize("value", ["![1, 2]", "[1, 2]"])
+def test_a_constant_that_the_program_changes_is_not_known(tmp_path: Path, runner: Runner, value: str) -> None:
+    source = f"""const TABLE = {value}
+fn change() -> None:
+    let table = TABLE
+    table.set(0, 5)
+fn read(offset: int32) -> int32:
+    return TABLE.get(0) + offset
+fn main() -> None:
+    change()
+    print(read(1))
+"""
+    for text, count in ((source, 0), (source.replace("table.set(0, 5)", "print(table)"), 1)):
+        graph = graph_of(tmp_path, text)
+        assert len(analyze_module_graph(graph, runner, optimize=True)[graph.root_name]["evaluated_calls"]) == count
+
+
 def test_the_budget_of_a_module_counts_steps(tmp_path: Path, runner: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(calls, "MODULE_STEPS", 4600)
     monkeypatch.setattr(calls, "CALL_STEPS", 3000)

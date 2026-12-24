@@ -1,4 +1,5 @@
 #include "../lists_internal.h"
+#include "../containers_internal.h"
 #include "property.h"
 
 #include <inttypes.h>
@@ -310,6 +311,7 @@ static void generate_any(const shape *shape, void *value, unsigned depth, const 
         }
         case SHAPE_NONE:
         case SHAPE_RECORD:
+        case SHAPE_CELL:
         case SHAPE_OPAQUE:
             break; /* None has one value; the analyzer refuses the others */
     }
@@ -569,6 +571,9 @@ static void show_any(const shape *shape, const void *value, text_buffer *text) {
         case SHAPE_TUPLE:
         case SHAPE_RECORD:
             show_parts(shape, bytes, text);
+            break;
+        case SHAPE_CELL:
+            sigil_show(shape->parts[0], (*(sigil_enum *const *)value)->fields, text);
             break;
         case SHAPE_OPTION:
             if (*bytes & 1) sigil_show(shape->parts[0], bytes + shape->offsets[0], text);

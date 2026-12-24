@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from src.analyzer.core_methods import NEW_FROM_FIELDS
 from src.analyzer.iterables import iterated_element
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.standard import LITERAL_CHOICES
@@ -73,6 +74,8 @@ class CallableAnalyzerMixin:
                 self._check_effects(signature.effects, node)
             self._record_type(node, NONE)
             return node
+        if node.value == NEW_FROM_FIELDS:
+            return self._visit_new_from_fields(node)  # type: ignore[attr-defined]
         symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
         if symbol is not None:
             node.metadata["resolved_symbol"] = symbol
@@ -124,6 +127,8 @@ class CallableAnalyzerMixin:
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
             if node.value == "hash":
                 return self._visit_hash_call(node)  # type: ignore[attr-defined]
+            if node.value == "clone":
+                return self._visit_clone_call(node)  # type: ignore[attr-defined]
             if node.value == "reversed":
                 return self._visit_reversed_call(node)  # type: ignore[attr-defined]
             spreads = [argument for argument in node.children if argument.type == ASTType.SPREAD_EXPRESSION]

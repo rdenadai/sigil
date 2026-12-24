@@ -53,6 +53,8 @@ def emit_native_intrinsic(
     assert name is not None
     if name.startswith("llvm."):
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
+    if name == "sigil_value_clone":
+        return codegen._emit_provided_clone(arguments[0], type_argument, provided=True)
     if type_argument is not None:
         values = [codegen._store_member_operand(argument, type_argument, "native_value") for argument in arguments]
         arguments = [codegen._void_pointer(value) for value in (codegen._type_ops_descriptor(type_argument), *values)]

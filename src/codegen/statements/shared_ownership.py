@@ -13,9 +13,12 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import GenericType, OptionType, RecordType, ResultType, SemanticType, TupleType
+from src.analyzer.types import GenericType, OptionType, RecordType, ResultType, SemanticType, TupleType, UnionType
+from src.codegen.union_typeops import union_member_inline
 
 # Inline code for a value of at most this many parts is as short as the call, its slot and its store.
+# A record keeps a larger field in a cell (record_cells.py). C code of `std` writes records with fields of up to 4
+# parts at their offsets, such as `ExitStatus` in src/runtime/std/process.c, so this is never below 4.
 MAX_INLINE_PARTS = 16
 
 
@@ -50,12 +53,15 @@ class SharedOwnershipCodegenMixin:
         if isinstance(semantic_type, TupleType) and not semantic_type.variadic:
             return sum(self._inline_parts(element) for element in semantic_type.elements)
         if _is_record(semantic_type):
-            fields = self._record_field_types[self._record_layout_name(semantic_type)]
-            return sum(self._inline_parts(field) for field in fields.values())
+            fields = self._stored_fields(self._record_layout_name(semantic_type))
+            return sum(self._inline_parts(stored) for _, _, stored in fields)
+        if isinstance(semantic_type, UnionType):
+            return 2 + sum(self._inline_parts(kind) for kind in semantic_type.members if union_member_inline(kind))
         return 1
 
     def _shares_ownership_code(self, semantic_type: SemanticType) -> bool:
-        return self._inline_parts(semantic_type) > MAX_INLINE_PARTS
+        # A union has code of its own for each operation, which shares that of its members.
+        return self._inline_parts(semantic_type) > MAX_INLINE_PARTS and not isinstance(semantic_type, UnionType)
 
     def _call_ownership(
         self: Any, value: ir.Value, semantic_type: SemanticType, operation: str, builder: ir.IRBuilder | None = None
@@ -119,9 +125,8 @@ class SharedOwnershipCodegenMixin:
         if isinstance(semantic_type, TupleType):
             members = list(enumerate(semantic_type.elements))
         else:
-            layout = self._record_layout_name(semantic_type)
-            types = self._record_field_types[layout]
-            members = [(self._record_fields[layout][name], kind) for name, kind in types.items()]
+            fields = self._stored_fields(self._record_layout_name(semantic_type))
+            members = [(index, stored) for _, index, stored in fields]
         for index, member_type in members:
             self._emit_ownership_member(slot, index, member_type, operation)
 

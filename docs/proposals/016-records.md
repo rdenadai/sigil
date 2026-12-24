@@ -40,7 +40,8 @@ order. Construction is named-only, and generic arguments can be inferred from
 field values or an expected record type. Records do not inherit from classes or
 implement methods in their body. A record can satisfy a field-only protocol,
 including generic field requirements, when used as a protocol value. Equality
-compares corresponding fields in declaration order.
+compares corresponding fields in declaration order. `<` needs
+[`@derive(Comparable)`](058-core-protocols.md#deriving), which uses the same order.
 
 **Effect typing ([SEP-022](022-effects.md)):** an omitted
 field's default contributes its effects to record construction. An explicitly
@@ -57,7 +58,10 @@ are record-storable. Union
 fields support boolean, byte, character, numeric, string, list, set, map,
 record, tuple, option, and persistent collection members, subject to the same nested storage rules.
 Union fields with `Result` members are unsupported. Classes, protocol values,
-functions, closures, and recursive record values are rejected. Record
+functions, closures, and recursive record values are rejected. A generic body that
+stores a `T` in a record or a variant is checked again for each call, so a call that
+gives `T` a class is `E0381`, as a tuple is
+([SEP-009](009-collections.md)). Record
 construction deep-copies and freezes supported nested values, including the
 active member of a union, as shown in
 [`15e-union-members.sl`](../examples/03-advanced/15e-union-members.sl). A persistent
@@ -92,12 +96,13 @@ protocol witnesses with methods, and recursive layouts remain deferred.
   controls the field value.
 - Empty records are not represented by a special grammar production; a record
   block still requires declaration layout.
-- A record holds its record fields inline, also inside an `Option`, a `Result`,
-  or a tuple. Three fields of the next record at each level make 3^n parts at n
-  levels. The code that keeps and releases a large value is one function for
-  each type, but LLVM still copies each part, so six such levels can take more
-  than its 60 second limit. A list field, or classes instead of records, end the
-  growth.
+- A record holds its fields inline, but a field with more than 16 parts, such as
+  a record of several records, is a pointer to a counted cell that never changes.
+  Copies of the record and spreads share the cell, so three fields of the next
+  record at each of n levels cost n types and not 3^n parts. Only the layout
+  differs: reads, equality, hashes, and text are those of an inline field. A new
+  value of such a field allocates its cell. A field whose type contains
+  `complex` is always inline, and so are the fields of `@repr(C)` records.
 - `record`, `struct`, and `union` are distinct declaration forms in the grammar.
 
 ## See also

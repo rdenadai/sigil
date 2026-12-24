@@ -241,7 +241,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
             step = self._builder.extract_value(range_struct_value, 2, name="range_step")
             inclusive = self._builder.extract_value(range_struct_value, 3, name="range_inclusive")
-            if iterable_node.type == ASTType.CALL_EXPRESSION:
+            if not self._junction_expression_is_borrowed(iterable_node):  # type: ignore[attr-defined]
                 self._release_expression_temporary(range_struct, iterable_type)  # type: ignore[attr-defined]
             return self._emit_for_range_dispatch(
                 iterators,
@@ -673,9 +673,8 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         branch_terminations = []
         has_else = False
         narrowing = None
-        has_direct_else = len(node.children) == 2 and node.children[1].type == ASTType.ELSE_STATEMENT
-        if (len(node.children) == 1 or has_direct_else) and node.children[0].type != ASTType.ELSE_STATEMENT:
-            narrowing = self._junction_narrowing_source(node.children[0].value)
+        if self._narrows_junction(node):  # type: ignore[attr-defined]
+            narrowing = self._junction_narrowing_source(node.children[0].value)  # type: ignore[attr-defined]
         mask = mask_type = None
         narrowing_source = None
         if narrowing is not None:
@@ -702,7 +701,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
                 saved_temporaries = list(getattr(self, "_expression_temporaries", []))
                 saved_scope = self._save_local_scope()
                 if narrowing is not None:
-                    self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=False)
+                    self._bind_junction_branch_view(narrowing, branch, narrowing_source, mask, keep_true=False)  # type: ignore[attr-defined]
                     self._release_managed(mask, mask_type)
                     self._release_managed(narrowing_source, source_type)
                 with self._handler_scope(snapshot):
@@ -729,7 +728,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             saved_temporaries = list(getattr(self, "_expression_temporaries", []))
             saved_scope = self._save_local_scope()
             if narrowing is not None:
-                self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=True)
+                self._bind_junction_branch_view(narrowing, branch, narrowing_source, mask, keep_true=True)  # type: ignore[attr-defined]
                 self._release_managed(mask, mask_type)
                 self._release_managed(narrowing_source, source_type)
             with self._handler_scope(snapshot):
@@ -759,45 +758,3 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
 
         self._builder.position_at_end(merge_block)
         return False
-
-    def _junction_narrowing_source(self, condition):
-        if (
-            condition is None
-            or condition.type not in {ASTType.BINARY_EXPRESSION, ASTType.LOGICAL_EXPRESSION}
-            or len(condition.children) != 2
-        ):
-            return None
-        left, right = condition.children
-        if left.type != ASTType.IDENTIFIER:
-            return None
-        source_type = self._analysis["node_types"].get(id(left))
-        right_type = self._analysis["node_types"].get(id(right))
-        if (
-            not isinstance(source_type, JunctionType)
-            or isinstance(right_type, JunctionType)
-            or any(isinstance(member, JunctionType) for member in source_type.members)
-        ):
-            return None
-        operator = condition.value[1] if isinstance(condition.value, list) else condition.value
-        operator = getattr(operator, "value", operator)
-        if operator not in {"==", "!=", "<", "<=", ">", ">="}:
-            return None
-        return str(left.value), source_type
-
-    def _bind_junction_branch_view(self, narrowing, source, mask, *, keep_true: bool) -> None:
-        name, semantic_type = narrowing
-        pointer = ir.IntType(8).as_pointer()
-        filter_function = self.module.globals.get("sigil_junction_filter") or ir.Function(
-            self.module, ir.FunctionType(pointer, (pointer, pointer, ir.IntType(8))), name="sigil_junction_filter"
-        )
-        filtered = self._builder.call(
-            filter_function,
-            (source, mask, ir.Constant(ir.IntType(8), int(keep_true))),
-            name="junction_branch_view",
-        )
-        slot = self._entry_alloca(self._llvm_type(semantic_type), f"{name}_junction_view")
-        self._builder.store(filtered, slot)
-        self._locals[name] = slot
-        self._local_semantic_types[name] = semantic_type
-        self._junction_branch_view_slots = {**getattr(self, "_junction_branch_view_slots", {}), name: slot}
-        self._track_managed_local(slot, semantic_type)

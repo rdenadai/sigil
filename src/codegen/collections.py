@@ -110,6 +110,9 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(values)
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
         )
@@ -121,7 +124,7 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="list",
         )
@@ -299,7 +302,7 @@ class CollectionCodegenMixin:
     def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
         if "comptime_data" in node.metadata:
-            return self._new_array(element, *self._emit_array_data(node.metadata["comptime_data"], element_type))
+            return self._new_array(element, *self._emit_scalar_data(node.metadata["comptime_data"], element_type))
         values = [self._emit_literal_element(child, element) for child in node.children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
@@ -342,11 +345,11 @@ class CollectionCodegenMixin:
             name="array",
         )
 
-    def _emit_array_data(self: Any, data: bytes, element_type: ir.Type) -> tuple[ir.Value, int]:
-        """Put the scalars of an array that the compiler computed in the program, and return them with their number."""
+    def _emit_scalar_data(self: Any, data: bytes, element_type: ir.Type) -> tuple[ir.Value, int]:
+        """Put the scalars of a collection that the compiler computed in the program; return them and their number."""
         size = element_type.get_abi_size(binding.create_target_data(self.module.data_layout))
         storage = ir.ArrayType(ir.IntType(8), len(data))
-        values = ir.GlobalVariable(self.module, storage, name=self.module.get_unique_name("comptime_array"))
+        values = ir.GlobalVariable(self.module, storage, name=self.module.get_unique_name("comptime_data"))
         values.global_constant = True
         values.linkage = "private"
         values.align = 8
@@ -382,6 +385,9 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(values)
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime = self.module.globals.get("sigil_tuple_new") or ir.Function(
             self.module,
             ir.FunctionType(
@@ -394,7 +400,7 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element, allow_complex=True)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="tuple",
         )
@@ -448,6 +454,9 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(values)
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
         )
@@ -460,7 +469,7 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="set",
         )
@@ -504,6 +513,11 @@ class CollectionCodegenMixin:
             if entries
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(entries)
+        if "comptime_data" in node.metadata:
+            keys, values = node.metadata["comptime_data"]
+            key_data, count = self._emit_scalar_data(keys, key_llvm)
+            value_data, _ = self._emit_scalar_data(values, value_llvm)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(),
             (
@@ -530,7 +544,7 @@ class CollectionCodegenMixin:
                 self._void_pointer(self._type_ops_descriptor(value_type)),
                 self._void_pointer(key_data),
                 self._void_pointer(value_data),
-                ir.Constant(ir.IntType(64), len(entries)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="map",
         )

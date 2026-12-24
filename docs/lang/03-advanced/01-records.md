@@ -55,6 +55,8 @@ This is implemented for declarations, assignment, and `match`; see
 ## Records in Collections and Protocols
 
 Generic records can be [protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl).
+`<` needs [`@derive(Comparable)`](02-protocols.md#derived-methods), which compares the fields in order.
+
 Records with hashable fields can be [map keys or set elements](../../examples/03-advanced/15c-hashable-record-keys.sl).
 Collection fields are [copied and frozen](../../examples/03-advanced/15d-record-collection-immutability.sl)
 on construction, so mutating the original collection does not change the
@@ -71,9 +73,11 @@ for an absent value. `Union[...]` needs no parentheses as a return type.
 A union stores a `complex` member by value, so such a union can also be a
 list element, set element, or map key.
 
-A record contains the values of its record fields, so records that hold several
-records at each of many levels become large and slow to compile. Put the inner
-records in a list, or use classes instead, when the nesting is deep.
+A record contains the values of its small fields. A large field, such as a record
+that holds several records, is allocated once and shared by all copies of the
+record, because it cannot change. Records can therefore nest deeply. The
+exception is a field whose type contains `complex`: it is always copied, so many
+levels of several such fields become large and slow to compile.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)
 

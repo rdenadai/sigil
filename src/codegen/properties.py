@@ -33,6 +33,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.codegen.record_cells import RecordCellType
 from src.codegen.contracts import place_of
 from src.codegen.union_typeops import union_inline_index
 from src.parser.properties import generator_name
@@ -48,7 +49,7 @@ SCALARS: dict[SemanticType, int] = {
 }
 # The ends of the integer types, for the domains of refinement types.
 INTEGERS = {BYTE: (0, 255), INT8: (-(2**7), 2**7 - 1), INT32: (-(2**31), 2**31 - 1), INT64: (-(2**63), 2**63 - 1)}
-LIST, SET, MAP, ARRAY, VARIADIC_TUPLE, TUPLE, OPTION, RESULT, UNION, RECORD = range(11, 21)
+LIST, SET, MAP, ARRAY, VARIADIC_TUPLE, TUPLE, OPTION, RESULT, UNION, RECORD, CELL = range(11, 22)
 
 
 def _shape_name(kind: SemanticType) -> str:
@@ -218,8 +219,10 @@ class PropertiesCodegenMixin:
             return UNION, kind.members, self._field_offsets(kind, fields), ()
         base = kind.base if isinstance(kind, GenericType) else kind
         if isinstance(base, RecordType):
-            members = self._record_field_types[self._record_layout_name(kind)]
-            return RECORD, tuple(members.values()), self._field_offsets(kind, range(len(members))), tuple(members)
+            names, indexes, stored = zip(*self._stored_fields(self._record_layout_name(kind)), strict=True)
+            return RECORD, stored, self._field_offsets(kind, indexes), names
+        if isinstance(kind, RecordCellType):
+            return CELL, (kind.content,), [], ()
         return OPAQUE, (), [], ()
 
     def _field_offsets(self: Any, kind: SemanticType, fields: Any) -> list[ir.Constant]:
