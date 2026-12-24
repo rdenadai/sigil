@@ -64,12 +64,15 @@ def _parts(*roots: ASTNode) -> Iterator[ASTNode]:
 def _calls_by_name(node: ASTNode) -> Iterator[ASTNode]:
     """The calls in the body of a function that can be a part of its recursion.
 
-    A method, a key of a map and a function of a module can have the name of a function.
+    A method, a key of a map and a function of a module can have the name of a function. A lambda can run after the
+    function that made it returned, so a call in it starts a recursion of its own.
     """
     skipped: set[int] = set()
     for part in _parts(*node.children):  # Not of its clauses, which run outside of the body.
         if part.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.SAFE_MEMBER_EXPRESSION}:
             skipped.update(map(id, part.children[-1:]))
+        elif part.type == ASTType.LAMBDA_EXPRESSION:
+            skipped.update(map(id, _parts(part)))
     for part in _parts(*node.children):
         if part.type == ASTType.CALL_EXPRESSION and id(part) not in skipped:
             yield part
@@ -136,7 +139,7 @@ class RecursionContractMixin:
                     f"'{name}' has a `decreases` and does not call itself",
                     clause,
                     code="E0433",
-                    note="Only a call that names the function counts, not one through a value, a method, or a pipe",
+                    note="Only a call that names the function counts, not one through a value, a method, a pipe, or a lambda",
                     help="Remove the clause",
                 )
             for call in mine:

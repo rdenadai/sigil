@@ -183,3 +183,24 @@ fn main() -> None:
     print(maybe(Tree(), n))
 """
     assert run(tmp_path, source, optimize=optimize) == (0, ["7", "51", "9"], [])
+
+
+@pytest.mark.parametrize("optimize", [False, True])
+def test_a_lambda_starts_a_recursion_of_its_own(tmp_path: Path, optimize: bool) -> None:
+    source = """import std.env as env
+
+fn run(n: int32, made: list[Callable[int32, int32]]) -> int32:
+    decreases n
+    if n < 1:
+        return 0
+    made.append(lambda x => run(x, []))
+    return 1 + run(n - 1, made)
+
+fn main() -> None:
+    let n = 3 + int32(env.args().len())
+    let made: list[Callable[int32, int32]] = []
+    print(run(n, made))
+    for later in made:
+        print(later(n + 6))
+"""
+    assert run(tmp_path, source, optimize=optimize) == (0, ["3", "9", "9", "9"], [])

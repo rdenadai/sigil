@@ -130,6 +130,11 @@ CALLS = "    return n < 1 ? 0 : f(n - 1)\n"
             "fn f(f: Callable[int32, int32]) -> int32:\n    decreases 1\n    return f(1)\n",
             ("E0433", "'f' has a `decreases` and does not call itself"),
         ),
+        # So is a call that only a lambda makes: it can run after the function returned.
+        (
+            "fn f(n: int32) -> int32:\n    decreases n\n    let later = lambda x => f(x)\n    return n\n",
+            ("E0433", "'f' has a `decreases` and does not call itself"),
+        ),
         (
             "fn f(n: int32) -> int32:\n    decreases n\n    return g(n - 1)\nfn g(n: int32) -> int32:\n"
             "    return h(n)\nfn h(n: int32) -> int32:\n    decreases n\n    return n < 1 ? 0 : f(n)\n",

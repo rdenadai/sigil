@@ -177,7 +177,8 @@ Functions that call each other compare their values, so each of them needs a `de
 (`E0432`). A function without a recursion cannot have one (`E0433`).
 
 Only a call that names the function counts. A call through a value, a method, a pipe, or a
-function of another module is not compared. A method, a local function, and a function with a decorator take no
+function of another module is not compared. Neither is a call in a lambda, which can run
+after the function that made it returned: it starts a recursion of its own. A method, a local function, and a function with a decorator take no
 `decreases`.
 
 ## Where no contract goes
