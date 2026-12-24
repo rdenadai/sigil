@@ -637,7 +637,7 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             finally:
                 self._builder, self._default_values = previous_builder, previous_defaults
                 self._analysis["node_types"].pop(id(node), None)  # type: ignore[attr-defined]
-        elif self._protocol_value_type(protocol_type):
+        elif self._protocol_value_type(protocol_type) and not isinstance(record_type, UnionType):
             class_type = source_type
             payload = source
             option_layers = []
@@ -743,7 +743,7 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
                 self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_retain"
             )
             builder.call(retain, (builder.bitcast(source, pointer),))
-        if target_type == COMPLEX:
+        if target_type == COMPLEX and not owns_tuple_conversion:
             malloc = compiler_c_function(self.module, "malloc")
             allocation = builder.call(malloc, (ir.Constant(ir.IntType(64), 16),))
             missing = builder.icmp_unsigned("==", allocation, ir.Constant(pointer, None))

@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
+from src.analyzer.contracts.names import shown
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import ClassSymbol, persistent_arguments
 from src.analyzer.type_system.rows import is_row_type
@@ -37,6 +38,9 @@ from src.parser.schema import ASTNode
 
 class AssignabilityMixin:
     """Check assignability and hashable map keys."""
+
+    # The last union that did not convert: the target, the union, and its member that does not fit.
+    _union_misfit: tuple[SemanticType, SemanticType, SemanticType] | None
 
     def _is_assignable(self: Any, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
         if target.wide is not None:
@@ -119,6 +123,9 @@ class AssignabilityMixin:
                 )
         if self._extends_protocol(value, target):
             return True
+        is_protocol = isinstance(getattr(target, "base", target), ProtocolType) and not is_row_type(target)
+        if isinstance(value, UnionType) and is_protocol:
+            return self._each_member_is_assignable(target, value, node)
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
             self._reject_handle_protocol_value(target, value, node)
@@ -181,6 +188,7 @@ class AssignabilityMixin:
                     except SemanticError:
                         continue
                 else:
+                    self._union_misfit = (target, value, variant)
                     return False
             return True
         if isinstance(target, UnionType):
@@ -194,19 +202,27 @@ class AssignabilityMixin:
         # Before the union fan-out, so a union source is rejected as it is for a bare row.
         if isinstance(target, OptionType) and is_row_type(target.inner) and value != NONE:
             return self._is_assignable(target.inner, value, node)
-        if (
-            isinstance(target, OptionType)
-            and value != NONE
-            and isinstance(
-                target.inner.base if isinstance(target.inner, GenericType) else target.inner,
-                (ArrayType, ClassType, CollectionType, MapType, ProtocolType, TupleType),
-            )
-            and not isinstance(value, UnionType)
-        ):
+        if isinstance(target, OptionType) and value != NONE and not isinstance(value, (OptionType, UnionType)):
             return self._is_assignable(target.inner, value, node)
         if isinstance(value, UnionType):
-            return all(self._is_assignable(target, member, node) for member in value.members)
+            return self._each_member_is_assignable(target, value, node)
         return can_assign(target, value)
+
+    def _each_member_is_assignable(self: Any, target: SemanticType, union: UnionType, node: ASTNode | None) -> bool:
+        """Check the value that a union can hold one type at a time; an error then says which member does not fit."""
+        for member in union.members:
+            try:
+                fits = self._is_assignable(target, member, node)
+            except SemanticError as error:
+                self._union_misfit = (target, union, member)
+                held = shown(f"{member} is a member of {union}")
+                if held not in (error.note or ""):
+                    error.note = f"{error.note}. {held}" if error.note else held
+                raise
+            if not fits:
+                self._union_misfit = (target, union, member)
+                return False
+        return True
 
     def _validate_hashable_key(
         self: Any,

@@ -41,6 +41,42 @@ fn present(value: Option[Union[int64, string]]) -> string:
         s: string => `text {s}`
 
 
+# Two classes with one base and one protocol: a union of them converts to either.
+protocol Named:
+    fn name(self) -> string
+
+
+class Animal:
+    pub tag: string
+
+    fn new(tag: string):
+        self.tag = tag
+
+    fn name(self) -> string:
+        return self.tag
+
+
+class Cat(Animal):
+    fn new(tag: string):
+        super(tag)
+
+
+class Dog(Animal):
+    fn new(tag: string):
+        super(tag)
+
+    override fn name(self) -> string:
+        return `dog {self.tag}`
+
+
+fn find(tag: string) -> Union[Cat, Dog]:
+    return tag == 'tom' ? Cat(tag) : Dog(tag)
+
+
+fn greet(who: Named) -> string:
+    return `hello {who.name()}`
+
+
 fn main() -> None:
     print(describe(0))
     print(describe(-4))
@@ -74,3 +110,9 @@ fn main() -> None:
     # Branches of different types make a union, as the arms of a match do.
     let limit = size('four') > 3 ? 'long' : 0
     print(limit is string)
+
+    let found = find('rex')
+    let pet: Animal = found
+    print(pet.name())
+    print(greet(found))
+    print(greet(find('tom')))
