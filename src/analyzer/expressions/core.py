@@ -419,6 +419,8 @@ class ExpressionAnalyzerMixin(
                     f"Cannot compare identity of {left} with {right}", node, TypeMismatchError, code="E0300"
                 )
             return BOOL
+        if isinstance(left, MatrixType) or isinstance(right, MatrixType):
+            return self._matrix_operation(operator, left, right, node)  # type: ignore[attr-defined]
         if operator in {"<", "<=", ">", ">="}:
             if left != right or left not in ORDERED_TYPES:
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
@@ -736,8 +738,8 @@ class ExpressionAnalyzerMixin(
         for operand_type in (payload_type, value_type):
             self._require_known(operand_type)
         result = self._binary_result(operator[:-1], payload_type, value_type, node)
-        if result == COMPLEX and payload_type != COMPLEX:
-            self._raise_error(f"Cannot assign complex to {target_type}", node, TypeMismatchError, code="E0300")
+        if result != payload_type and (result == COMPLEX or isinstance(result, MatrixType)):
+            self._raise_error(f"Cannot assign {result} to {target_type}", node, TypeMismatchError, code="E0300")
         return target_type
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:

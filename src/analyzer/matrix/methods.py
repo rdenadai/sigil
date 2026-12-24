@@ -12,6 +12,7 @@ from src.analyzer.matrix.elements import split_nested
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.standard import MATRIX_ERROR
 from src.analyzer.types import (
+    BOOL,
     INT64,
     NONE,
     STRING,
@@ -23,6 +24,7 @@ from src.analyzer.types import (
     OptionType,
     ResultType,
     SemanticType,
+    TypeParameterType,
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -30,6 +32,8 @@ from src.parser.schema import ASTNode, ASTType
 # A matrix has no `len`: it could mean the first dimension, as in NumPy, or the number of elements.
 MATRIX_LENGTH_HELP = "Use `m.size()` for the number of elements, or `m.shape()` for the dimensions"
 INDICES = CollectionType("list", INT64)
+# These need elements that are numbers.
+_NUMERIC = {"negate", "abs"}
 TARGETED = {"to_array", "to_nested"}
 
 
@@ -44,6 +48,8 @@ def matrix_methods(receiver: MatrixType) -> dict[str, FunctionType]:
         "get": ({"indices": INDICES}, element),
         "set": ({"indices": INDICES, "value": element}, NONE),
         "copy": ({}, receiver),
+        "negate": ({}, receiver),
+        "abs": ({}, receiver),
         "to_list": ({}, ResultType(flat, MATRIX_ERROR)),
         "to_flat_list": ({}, ResultType(flat, MATRIX_ERROR)),
         "to_rows": ({}, ResultType(CollectionType("list", flat), MATRIX_ERROR)),
@@ -79,6 +85,17 @@ def _target(expected: SemanticType | None, name: str) -> SemanticType | None:
 
 
 class MatrixTargetAnalyzerMixin:
+    def _check_matrix_method(self: Any, member: ASTNode, receiver: MatrixType) -> None:
+        """Reject arithmetic on a mask, and on an element type that can still turn out to be bool."""
+        if member.value in _NUMERIC and (receiver.element == BOOL or isinstance(receiver.element, TypeParameterType)):
+            self._raise_error(
+                f"matrix.{member.value} needs numbers, not {receiver}",
+                member,
+                TypeMismatchError,
+                code="E0300",
+                help="Use a matrix with a written numeric element type",
+            )
+
     def _matrix_target_signature(self: Any, member: ASTNode, receiver: MatrixType) -> FunctionType:
         """Give `to_array` or `to_nested` the type that its place expects."""
         name = str(member.value)

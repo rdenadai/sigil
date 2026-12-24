@@ -35,7 +35,7 @@ from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.purity.statements import StatementScannerMixin
 from src.analyzer.purity.texts import TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
-from src.analyzer.types import STRING, IteratorType, MapType, SemanticType
+from src.analyzer.types import STRING, IteratorType, MapType, MatrixType, SemanticType
 from src.parser.schema import ASTNode, ASTType
 
 # The value of these nodes is a value of their children.
@@ -523,6 +523,8 @@ class BodyScanner(
         children = (*parts, *node.children)
         spreads = [child.type == ASTType.SPREAD_EXPRESSION for child in children]
         by_position = node.type == ASTType.TUPLE_LITERAL and not any(spreads)
+        if node.type == ASTType.BINARY_EXPRESSION and isinstance(self.type_of(node), MatrixType):
+            return result  # The elements are copied, so a change of the result does not reach an operand.
         for position, (value, spread) in enumerate(zip(values, spreads, strict=True)):
             if value is not None:
                 name = str(position) if by_position else ELEMENT

@@ -192,6 +192,11 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "fill": ({"operation": STRING, "shape": _INDICES, "value": _T}, MatrixType(_T), "sigil_matrix_fill"),
         "nest": ({"operation": STRING, "values": _V}, _MATRIX_RESULT, "sigil_matrix_nest"),
         "flat": ({"operation": STRING, "values": _V, "shape": _INDICES}, _MATRIX_RESULT, "sigil_matrix_flat"),
+        "combine": (
+            {"operation": STRING, "kind": INT32, "left": MatrixType(_V), "right": MatrixType(_V)},
+            _MATRIX_RESULT,
+            "sigil_matrix_combine",
+        ),
     },
     "std.collections": {
         # Stops the program like an invalid list index does.

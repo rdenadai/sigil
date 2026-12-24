@@ -156,6 +156,8 @@ class BuiltinMemberAnalyzerMixin:
             signature = self._map_contains_signature(member, receiver_type)
         if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
             self._check_pointer_access(member, receiver_type)
+        if isinstance(receiver_type, MatrixType):
+            self._check_matrix_method(member, receiver_type)
         if owner == "matrix" and member.value in TARGETED:
             signature = self._matrix_target_signature(member, receiver_type)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))

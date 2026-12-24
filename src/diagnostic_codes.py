@@ -138,4 +138,5 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "Matrix literal with rows of different shapes, a spread, or too many dimensions",
         "059-numeric-matrices.md",
     ),
+    ("E0398", "Matrix operands with shapes that do not fit together", "059-numeric-matrices.md"),
 )
