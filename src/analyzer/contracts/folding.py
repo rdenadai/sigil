@@ -105,8 +105,8 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
     if len(operands) != 2:
         return None
     left, right = operands
-    # Arithmetic has one operator for each operand after the first.
-    operator = node.value[0] if isinstance(node.value, list) else node.value
+    # The analysis writes the operands of arithmetic around its operator.
+    operator = node.value[1] if isinstance(node.value, list) else node.value
     if operator in {TokenKeyword.AND, TokenKeyword.OR}:
         # A left side that is not known can stop the program, so the right side decides nothing alone.
         if isinstance(left, bool) and left is (operator == TokenKeyword.OR):

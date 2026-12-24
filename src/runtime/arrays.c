@@ -88,6 +88,27 @@ sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigi
 
 void sigil_array_retain(sigil_array *array) { if (array != NULL) ++array->refcount; }
 
+/* See sigil_list_clone. */
+sigil_array *sigil_array_clone(const sigil_array *source, void (*clone)(void *target, const void *source)) {
+    if (clone == NULL) {
+        sigil_array *kept = sigil_array_new(&source->ops, source->data, source->length);
+        if (kept == NULL) sigil_abort_oom();
+        return kept;
+    }
+    sigil_array *copy = sigil_array_new(&source->ops, NULL, 0);
+    if (copy == NULL) sigil_abort_oom();
+    if (source->length == 0) return copy;
+    copy->data = sigil_alloc_payload(source->length, (size_t)source->ops.size, source->ops.alignment);
+    if (copy->data == NULL) sigil_abort_oom();
+    sigil_array_hold(source);
+    for (uint64_t index = 0; index < source->length; ++index) {
+        clone(array_at(copy, index), array_at(source, index));
+        copy->length = index + 1;
+    }
+    sigil_array_drop(source);
+    return copy;
+}
+
 void sigil_array_release(sigil_array *array) {
     if (array == NULL || --array->refcount != 0) return;
     for (uint64_t index = 0; index < array->length; ++index) {

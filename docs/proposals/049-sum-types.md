@@ -161,7 +161,7 @@ name, and `Empty` for a variant without fields.
 An enum has `to_string()` and conforms to `Stringable`
 ([SEP-058](058-core-protocols.md)) as a bound: `[T: Stringable]` accepts it. It
 does not convert to a value of a protocol type, which holds an object or a
-record (`E0305`). There is no order between values, so `<` is an error.
+record (`E0305`). `<` is an error, unless the enum has [`@derive(Comparable)`](058-core-protocols.md#deriving).
 
 Sharing follows from immutability. A collection field is a frozen copy, taken
 when the variant is built. Assignment, a collection, a closure, and a field of
@@ -333,7 +333,8 @@ Known limits:
   hashes of the fields in order.
 - Property tests ([SEP-054](054-property-based-testing.md)) have no builtin
   generator for enums; a test names its own.
-- `Comparable` for enums waits for that part of SEP-058.
+- `@derive(Comparable)` orders the variants as the enum declares them, and then their
+  fields ([SEP-058](058-core-protocols.md#deriving)).
 - An enum with a type parameter in no field is accepted, as a generic record is.
 
 ## See also

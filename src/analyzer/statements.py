@@ -7,6 +7,7 @@ from dataclasses import replace
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.lexer.scanners import decode_integer_literal
+from src.analyzer.contracts.folding import constant
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import (
@@ -173,6 +174,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ASTType.LIST_LITERAL,
             ASTType.MAP_LITERAL,
             ASTType.MATRIX_LITERAL,
+            ASTType.TERNARY_EXPRESSION,
+            ASTType.MATCH_EXPRESSION,
         }:
             self._contextualize_literal(value, declared)  # type: ignore[attr-defined]
         if declared.wide is not None and value.type == ASTType.OBJECT_LITERAL and value.token is None:
@@ -276,6 +279,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             type=declared,
             value=value.value,
             compile_time_integer=compile_time_integer,
+            compile_time_value=None if is_mutable else constant(value, {}),
             is_mutable=is_mutable,
             is_const=not is_mutable,
             is_initialized=True,
@@ -1126,7 +1130,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._track_loop_receiver_aliases(node.children)
         if node.value is not None:
             condition = self._safe_visit(node.value)
-            if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
+            if not isinstance(self._node_type(condition), UnknownType) and not (
+                self._node_type(condition) == BOOL or self._junction_contains_only_bools(self._node_type(condition))  # type: ignore[attr-defined]
+            ):
                 self._raise_error("Loop condition requires bool", node, TypeMismatchError, code="E0300")
         symbols = self._written_constant_symbols(  # type: ignore[attr-defined]
             [*node.children, *([node.value] if node.value is not None else [])]

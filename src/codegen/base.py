@@ -177,6 +177,7 @@ class CodegenBase:
         self._generic_local_count = 0
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
         self._default_values: dict[str, ir.Value] = {}
+        self._row_index: ir.Value | None = None
         self._default_types: dict[str, object] = {}
         self._constructor_owner_index: int | None = None
         self._constructor_inline = False
@@ -251,7 +252,10 @@ class CodegenBase:
             body.append(declaration)
         self._ast["body"] = body
         name_locals_apart(
-            body, self._analysis["symbols"], has_local_defaults=getattr(self._analysis, "has_local_defaults", False)
+            body,
+            self._analysis["symbols"],
+            self._narrows_junction,  # type: ignore[attr-defined]
+            has_local_defaults=getattr(self._analysis, "has_local_defaults", False),
         )
         self._generic_specialization_index = None
         self._effect_function_sources = {

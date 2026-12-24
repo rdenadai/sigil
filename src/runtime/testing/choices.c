@@ -14,9 +14,11 @@
 
 /* The cases of one property test: where their choices come from, and what the runner learns about them.
  *
- * The runner starts the test binary in one of two ways:
+ * The runner starts the test binary in one of three ways:
  *   <test> run <runner> <shown file> <status file> <seed> <first case> <count>
  *   <test> replay <runner> <shown file> <status file> <choices file>
+ *   <test> try <runner> <shown file> <status file> <arguments file>
+ * The last one runs a case with these numbers as its arguments, and records the choices that draw them.
  * <runner> is its process id, or 0 for a case that may outlive it. <shown file> gets the arguments of
  * the case as text, unless it is empty.
  * The status file, never the output of the program, carries the protocol: the index of the case that runs,
@@ -35,6 +37,8 @@ static uint64_t current_case;
 static time_t first_refusal; /* of the case, 0 before it */
 static const uint64_t *given; /* the choices to replay, NULL in a new case */
 static uint64_t given_count;
+static const uint64_t *suggested; /* the arguments to try, NULL without them */
+static uint64_t suggested_count;
 static uint64_t used_count;
 static int status_file = -1;
 static pid_t status_owner; /* a process that the program forks must not speak for the test */
@@ -227,6 +231,19 @@ int64_t sigil_choose_integer(int64_t low, int64_t high) {
     return choice_to_integer(sigil_choice(span, fresh), low, high);
 }
 
+uint8_t sigil_next_suggestion(int64_t *number) {
+    if (suggested_count == 0) return 0;
+    --suggested_count;
+    *number = (int64_t)*suggested++;
+    return 1;
+}
+
+int64_t sigil_choose_given_integer(int64_t number, int64_t low, int64_t high) {
+    int64_t nearest = number < low ? low : number > high ? high : number;
+    uint64_t span = (uint64_t)high - (uint64_t)low;
+    return choice_to_integer(sigil_choice(span, integer_to_choice(nearest, low, high)), low, high);
+}
+
 static void check_range(const char *operation, uint8_t is_valid) {
     if (is_valid) return;
     fprintf(stderr, "Runtime error: Draw.%s: low is above high, or not a finite number\n", operation);
@@ -292,23 +309,23 @@ void sigil_property_argument(const char *name, const shape *shape, const void *v
     free(text.bytes);
 }
 
-static int read_choices(const char *path) {
+static int read_numbers(const char *path, const uint64_t **numbers, uint64_t *count) {
     FILE *file = fopen(path, "rbe");
     if (file == NULL) return 0;
     size_t capacity = 0;
-    uint64_t *choices = NULL;
+    uint64_t *read = NULL;
     for (;;) {
-        if (given_count == capacity) {
+        if (*count == capacity) {
             capacity = capacity == 0 ? 256 : capacity * 2;
-            uint64_t *grown = realloc(choices, capacity * sizeof(*choices));
+            uint64_t *grown = realloc(read, capacity * sizeof(*read));
             if (grown == NULL) sigil_abort_oom();
-            choices = grown;
+            read = grown;
         }
-        if (fread(&choices[given_count], sizeof(*choices), 1, file) != 1) break;
-        ++given_count;
+        if (fread(&read[*count], sizeof(*read), 1, file) != 1) break;
+        ++*count;
     }
     fclose(file);
-    given = choices;
+    *numbers = read;
     return 1;
 }
 
@@ -323,21 +340,24 @@ static void follow(pid_t runner) {
 
 int32_t sigil_property_run(int32_t argument_count, char **arguments, void (*run_case)(void)) {
     uint8_t replays = argument_count == 7 && strcmp(arguments[2], "replay") == 0;
-    if (!replays && (argument_count != 9 || strcmp(arguments[2], "run") != 0)) return 2;
+    uint8_t tries = argument_count == 7 && strcmp(arguments[2], "try") == 0;
+    if (!replays && !tries && (argument_count != 9 || strcmp(arguments[2], "run") != 0)) return 2;
     follow((pid_t)strtoull(arguments[3], NULL, 10));
     if (arguments[4][0] != '\0' && (shown_file = fopen(arguments[4], "wbe")) == NULL) return 2;
     status_owner = getpid();
     status_file = open(arguments[5], O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (status_file < 0) return 2;
     if (replays) {
-        if (!read_choices(arguments[6])) return 2;
+        if (!read_numbers(arguments[6], &given, &given_count)) return 2;
         /* Nothing is made up, but the generators may still ask for random numbers. */
         start_case(0, 0);
         case_size = LARGEST_SIZE;
     }
-    uint64_t seed = replays ? 0 : strtoull(arguments[6], NULL, 10);
-    uint64_t index = replays ? 0 : strtoull(arguments[7], NULL, 10);
-    uint64_t end = index + (replays ? 1 : strtoull(arguments[8], NULL, 10));
+    if (tries && !read_numbers(arguments[6], &suggested, &suggested_count)) return 2;
+    uint8_t is_alone = replays || tries;
+    uint64_t seed = is_alone ? 0 : strtoull(arguments[6], NULL, 10);
+    uint64_t index = is_alone ? 0 : strtoull(arguments[7], NULL, 10);
+    uint64_t end = index + (is_alone ? 1 : strtoull(arguments[8], NULL, 10));
     records = end - index == 1;
     for (; index < end; ++index) {
         write_status(&index, sizeof(index), 0);

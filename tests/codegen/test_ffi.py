@@ -281,3 +281,21 @@ def test_callback_lambda_with_captures_is_a_codegen_error() -> None:
     callback.metadata["c_callback"] = (CFunctionPointerType(analysis["node_types"][id(callback)]), None)
     with pytest.raises(CodegenError, match="cannot capture"):
         CodeGenerator(analysis).generate()
+
+
+def test_a_large_struct_in_a_repr_c_record_stays_inline() -> None:
+    # docs/examples/04-expert/28-c-ffi.sl: C reads the fields at their offsets, so none can be a pointer to a cell.
+    fields = "".join(f"    f{index}: int32\n" for index in range(20))
+    values = ", ".join(f"f{index}: {index}" for index in range(20))
+    ir_text = _generate(f"""@repr(C)
+record Inner:
+{fields}
+@repr(C)
+record Outer:
+    inner: Inner
+    last: int32
+fn main() -> None:
+    let outer = Outer {{ inner: Inner {{ {values} }}, last: 1 }}
+    print(outer.inner.f3)
+""")
+    assert '%"sigil.record.Outer" = type {%"sigil.record.Inner", i32}' in ir_text

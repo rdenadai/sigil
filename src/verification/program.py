@@ -10,6 +10,7 @@ from src.analyzer.contracts.names import is_made
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import SemanticType
 from src.module_graph import STD_MODULE_ROOT, ModuleGraph
+from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 
@@ -37,6 +38,23 @@ _ENDS = {
     ASTType.ASSIGNMENT_EXPRESSION,
     ASTType.CALL_EXPRESSION,
     ASTType.CLASS_MEMBER_ACCESS,
+    ASTType.NONE_LITERAL,
+    ASTType.RECORD_LITERAL,
+    ASTType.NAMED_ARGUMENT,
+    ASTType.COALESCE_EXPRESSION,
+    ASTType.TYPE_TEST,
+    ASTType.MATCH_EXPRESSION,
+    ASTType.MATCH_ARM,
+    ASTType.MAP_ENTRY,
+    ASTType.WILDCARD_PATTERN,
+    ASTType.IDENTIFIER_PATTERN,
+    ASTType.TYPE_PATTERN,
+    ASTType.BINDING_PATTERN,
+    ASTType.OR_PATTERN,
+    ASTType.RESULT_PATTERN,
+    ASTType.RANGE_PATTERN,
+    ASTType.STRUCT_PATTERN,
+    ASTType.REST_PATTERN,
 }
 
 
@@ -71,15 +89,23 @@ def _nodes(root: ASTNode) -> Iterator[ASTNode]:
 
 
 class Program:
-    def __init__(self, graph: ModuleGraph, analyses: dict[str, Any]) -> None:
+    def __init__(
+        self, graph: ModuleGraph, analyses: dict[str, Any], dependencies: frozenset[str] = frozenset()
+    ) -> None:
         self._analyses = analyses
-        self._modules = [name for name in graph.modules if STD_MODULE_ROOT not in graph.modules[name].path.parents]
+        self._modules = [
+            name
+            for name, unit in graph.modules.items()
+            if STD_MODULE_ROOT not in unit.path.parents and name.split(".")[0] not in dependencies
+        ]
         # The module of each function at the top of a file that no decorator replaces.
         self._owners: dict[int, str] = {}
         for name in graph.modules:
             for node in map(_exported, analyses[name]["body"]):
                 if node.type == ASTType.FUNCTION_DECLARATION:
                     self._owners[id(node)] = name
+                elif node.type == ASTType.TEST_DECLARATION:
+                    self._owners[id(node.children[0])] = name
         self._endless: dict[int, bool] = {}
 
     def types(self, declaration: ASTNode) -> dict[int, SemanticType]:
@@ -101,6 +127,8 @@ class Program:
                 if node.type == ASTType.FUNCTION_DECLARATION:
                     if not is_made(node.value.name) and _has_obligation(node):
                         yield module, self._function(node, symbols.get(node.value.name))
+                elif node.type == ASTType.TEST_DECLARATION:
+                    continue  # It runs in no build, and `tests` gives those that `sigil test` can use.
                 elif node.type == ASTType.MAIN_DECLARATION and _has_obligation(node):
                     yield module, Subject("main", node, None)
                 elif node.type == ASTType.DECORATOR:
@@ -119,6 +147,15 @@ class Program:
                             yield module, Subject("", member, None)
                 elif _has_obligation(node):
                     yield module, Subject("", node, None)
+
+    def tests(self, module: str) -> Iterator[tuple[int, Subject]]:
+        """The tests that get all their arguments from the builtin generators, by their index in the file."""
+        body = self._analyses[module]["body"]
+        tests = [node for node in body if node.type == ASTType.TEST_DECLARATION]
+        for index, node in enumerate(tests):
+            function, *generators = node.children
+            if function.value.params and not generators:
+                yield index, self._function(function, self._analyses[module]["symbols"].get(function.value.name))
 
     @staticmethod
     def _function(node: ASTNode, symbol: Any) -> Subject:
@@ -176,6 +213,8 @@ def _exported(node: ASTNode) -> ASTNode:
 
 
 def _has_obligation(node: ASTNode) -> bool:
+    if VERIFY_STRICT in node.metadata:
+        return True
     function = node.value.fn if node.type == ASTType.CLASS_METHOD else node.value
     if isinstance(function, ASTFunctionDeclaration) and function.is_pure:
         return True

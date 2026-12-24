@@ -124,8 +124,7 @@ class OwnershipCodegenMixin(SharedOwnershipCodegenMixin):
         ):
             result = value
             layout = self._record_layout_name(semantic_type)  # type: ignore[attr-defined]
-            for name, field_type in self._record_field_types[layout].items():  # type: ignore[attr-defined]
-                index = self._record_fields[layout][name]  # type: ignore[attr-defined]
+            for _, index, field_type in self._stored_fields(layout):  # type: ignore[attr-defined]
                 field = builder.extract_value(result, index)
                 result = builder.insert_value(result, self._acquire_value(field, field_type, builder), index)
         elif semantic_type == COMPLEX or (
@@ -575,10 +574,8 @@ class OwnershipCodegenMixin(SharedOwnershipCodegenMixin):
             isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
         ):
             layout_name = self._record_layout_name(semantic_type)
-            for field_name, field_type in self._record_field_types[layout_name].items():
-                self._retain_managed(
-                    builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type, builder
-                )
+            for _, index, field_type in self._stored_fields(layout_name):  # type: ignore[attr-defined]
+                self._retain_managed(builder.extract_value(value, index), field_type, builder)
             return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "retain")
@@ -667,10 +664,8 @@ class OwnershipCodegenMixin(SharedOwnershipCodegenMixin):
             isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
         ):
             layout_name = self._record_layout_name(semantic_type)
-            for field_name, field_type in self._record_field_types[layout_name].items():
-                self._release_managed(
-                    self._builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type
-                )
+            for _, index, field_type in self._stored_fields(layout_name):  # type: ignore[attr-defined]
+                self._release_managed(self._builder.extract_value(value, index), field_type)
             return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "release")

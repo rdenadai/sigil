@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.core_methods import NEW_FROM_FIELDS
 from src.analyzer.symbols import FunctionSymbol, Symbol, VariableSymbol
 from src.codegen.expressions.lifetimes import REPLACED_CALLEE, keep_value, mark_replaced_reads
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
@@ -146,6 +147,8 @@ def emit_named_call(
 ) -> ir.Value:
     if node.value == "super":
         return codegen._emit_super_constructor_call(node)
+    if node.value == NEW_FROM_FIELDS:
+        return codegen._emit_new_from_fields(node)  # type: ignore[attr-defined]
     if "c_pointer_constructor" in node.metadata:
         return codegen._emit_c_pointer_constructor(node)  # type: ignore[attr-defined]
     spread_arguments = node.metadata.get("builtin_spread_arguments")

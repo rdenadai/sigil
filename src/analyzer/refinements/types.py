@@ -21,6 +21,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
 )
+from src.comptime.values import VALUE
 from src.parser.schema import ASTNode
 
 
@@ -81,7 +82,9 @@ class UncheckedLiteral:
 
     @property
     def key(self) -> tuple[str, str]:
-        return self.symbol.codegen_name, f"{self.literal.type} {self.value!r} {self.literal.value}"
+        # A record or a tuple of `comptime` has its value only here.
+        whole = self.literal.metadata.get(VALUE) or self.literal.value
+        return self.symbol.codegen_name, f"{self.literal.type} {self.value!r} {whole}"
 
 
 def refined_type(name: str, base: SemanticType) -> SemanticType | None:

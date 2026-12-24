@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.core_methods import DERIVED
 from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.iterables import as_list
 from src.analyzer.schema import FollowOnError, TypeMismatchError
@@ -40,7 +41,9 @@ from src.lexer import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
 
 # The methods that a type can have from the compiler.
-PROVIDED_METHODS = frozenset({"to_string", "len", "equals", "hash", "compare", "iter", "reversed", "contains", "get"})
+PROVIDED_METHODS = frozenset(
+    {"to_string", "len", "equals", "hash", "compare", "iter", "reversed", "contains", "get", "clone"}
+)
 
 TEXT_HELP = "Declare it as `fn to_string(self) -> string`"
 
@@ -103,6 +106,8 @@ class TextAnalyzerMixin:
         seen = set() if seen is None else seen
         kind = kind.wide or kind
         if kind == NONE or is_printable(kind) or isinstance(kind, UnknownType) or kind in seen:
+            return None
+        if self._writing_derived and isinstance(kind, TypeParameterType):
             return None
         base = base_type(kind)
         if isinstance(base, (ClassType, ProtocolType)):
@@ -246,8 +251,12 @@ class TextAnalyzerMixin:
             return None
         if isinstance(receiver, ClassSymbol) and node.value != "self":
             return None
+        if member.value in DERIVED and node.value != "self":
+            self._require_derived(kind, member.value, member, "E0305")
         if member.value in {"equals", "hash", "compare"}:
             return self._visit_equality_method(node, member, kind)
+        if member.value == "clone":
+            return self._visit_clone_method(node, member, kind)
         if member.value in {"iter", "reversed"}:
             return self._visit_iteration_method(node, member, kind)
         if member.value in {"contains", "get"}:
@@ -301,6 +310,8 @@ class TextAnalyzerMixin:
             return self._provides_iteration(kind, name, signature)
         if signature.parameter_names != ("self",):
             return False
+        if name == "clone":
+            return self._provides_clone(kind, signature)
         if name == "len":
             return signature.returns == INT64 and is_sized(kind)
         if name == "hash":

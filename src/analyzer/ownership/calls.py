@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from src.analyzer.core_methods import core_method_root, core_signature
 from src.analyzer.ownership.facts import PART, STORE, USE, Position, Variable
 from src.analyzer.ownership.marks import finished_parameter, finishes_object, type_symbol
 from src.analyzer.ownership.paths import MISUSED, PathMixin
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
-from src.analyzer.types import TaskType
+from src.analyzer.types import ProtocolType, TaskType
 from src.parser.schema import ASTNode, ASTType
 
 # Builtins whose result is one of their arguments, and those that put the argument in a new value.
@@ -209,6 +210,8 @@ class CallMixin(PathMixin):
             return
         variable = self.receiver(node)
         direct = True
+        if variable is not None and self.clones(member):
+            self.report(variable, node, MISUSED, f"is {variable.word} and cannot have a copy")
         while member.type != ASTType.CALL_EXPRESSION:
             if not member.children:
                 return
@@ -234,6 +237,18 @@ class CallMixin(PathMixin):
         if (variable := self.lookup(str(node.value))) is not None:
             self.use(variable, node)
         return variable
+
+    def clones(self: Any, member: ASTNode) -> bool:
+        """Whether a member is a call of the `clone` that copies its object."""
+        if member.type != ASTType.CALL_EXPRESSION or member.value != "clone":
+            return False
+        if "provided_method" in member.metadata:
+            return True
+        kind = member.metadata.get("receiver_type")
+        owner = type_symbol(self.home, kind or ProtocolType(str(member.metadata.get("resolved_method_owner"))))
+        if isinstance(owner, ProtocolSymbol):
+            return core_signature(owner.methods.get("clone"))
+        return isinstance(owner, ClassSymbol) and core_method_root(owner, "clone") is not None
 
     def ends_object(self: Any, member: ASTNode) -> bool:
         name, data = str(member.value), member.metadata

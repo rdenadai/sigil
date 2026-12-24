@@ -517,6 +517,8 @@ class RecordAnalyzerMixin:
                 continue
             field = self._record_field(record, str(field_node.value))
             expected = self._substitute_type(field.type, bindings)
+            if self._contains_type_parameter(expected):  # type: ignore[attr-defined]
+                field_node.metadata["deferred_field_type"] = expected
             self._close_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             self._contextualize_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             actual = self._placed_type(field_node.children[0], expected)  # type: ignore[attr-defined]

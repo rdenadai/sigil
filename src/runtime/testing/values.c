@@ -1,4 +1,5 @@
 #include "../lists_internal.h"
+#include "../containers_internal.h"
 #include "property.h"
 
 #include <inttypes.h>
@@ -218,9 +219,14 @@ static void *generate_map(const shape *shape, unsigned depth) {
 
 /* An integer of a type with these ends, or of the part of it that a condition leaves. */
 static int64_t choose_integer(int64_t low, int64_t high, const refinement *limits) {
-    if (limits == NULL) return sigil_choose_integer(low, high);
+    int64_t number;
+    uint8_t is_given = sigil_next_suggestion(&number);
+    if (limits == NULL) return is_given ? sigil_choose_given_integer(number, low, high) : sigil_choose_integer(low, high);
     /* A smaller factor is a simpler value, so the shrinker moves from one multiple to the next. */
-    return sigil_choose_integer(limits->low, limits->high) * limits->step + limits->remainder;
+    int64_t factor = is_given ? sigil_choose_given_integer(number / limits->step - (number % limits->step < 0),
+                                                           limits->low, limits->high)
+                              : sigil_choose_integer(limits->low, limits->high);
+    return factor * limits->step + limits->remainder;
 }
 
 static double choose_real(uint8_t is_float32, const refinement *limits) {
@@ -234,9 +240,11 @@ static double choose_real(uint8_t is_float32, const refinement *limits) {
 static void generate_any(const shape *shape, void *value, unsigned depth, const refinement *limits) {
     uint8_t *bytes = value;
     switch ((shape_kind)shape->kind) {
-        case SHAPE_BOOL:
-            *bytes = (uint8_t)sigil_choice(1, sigil_random_up_to(1));
+        case SHAPE_BOOL: {
+            int64_t given = 0;
+            *bytes = (uint8_t)sigil_choice(1, sigil_next_suggestion(&given) ? given != 0 : sigil_random_up_to(1));
             break;
+        }
         case SHAPE_BYTE:
             *bytes = (uint8_t)choose_integer(0, UINT8_MAX, limits);
             break;
@@ -303,6 +311,7 @@ static void generate_any(const shape *shape, void *value, unsigned depth, const 
         }
         case SHAPE_NONE:
         case SHAPE_RECORD:
+        case SHAPE_CELL:
         case SHAPE_OPAQUE:
             break; /* None has one value; the analyzer refuses the others */
     }
@@ -562,6 +571,9 @@ static void show_any(const shape *shape, const void *value, text_buffer *text) {
         case SHAPE_TUPLE:
         case SHAPE_RECORD:
             show_parts(shape, bytes, text);
+            break;
+        case SHAPE_CELL:
+            sigil_show(shape->parts[0], (*(sigil_enum *const *)value)->fields, text);
             break;
         case SHAPE_OPTION:
             if (*bytes & 1) sigil_show(shape->parts[0], bytes + shape->offsets[0], text);

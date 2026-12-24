@@ -16,6 +16,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
 )
+from src.codegen.record_cells import RecordCellType
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
 from src.codegen.protocol_parents import ProtocolParentCodegenMixin, uses_self_argument
@@ -279,6 +280,8 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     values = [
                         self._emit_text_adapter(protocol, layout_name, record_type)  # type: ignore[attr-defined]
                         if method == "to_string"
+                        else self._emit_record_clone_adapter(protocol, layout_name, record_type, global_value)  # type: ignore[attr-defined]
+                        if method == "clone"
                         else self._emit_record_equality_adapter(protocol, layout_name, record_type, method)  # type: ignore[attr-defined]
                         for method in protocol.methods
                     ]
@@ -341,6 +344,9 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             receiver,
             [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2), ir.Constant(ir.IntType(32), index)],
         )
+        stored = self._stored_field_type(self._record_field_types[layout_name][field_name])
+        if isinstance(stored, RecordCellType):
+            pointer = self._cell_content_at(builder, pointer, stored)
         if write:
             trap = self.module.globals.get("llvm.trap") or ir.Function(
                 self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
@@ -368,10 +374,8 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
         previous = self._builder
         self._builder = builder
         try:
-            for field_name, field_type in self._record_field_types[layout_name].items():
-                self._release_managed(
-                    builder.extract_value(payload, self._record_fields[layout_name][field_name]), field_type
-                )
+            for _, index, field_type in self._stored_fields(layout_name):  # type: ignore[attr-defined]
+                self._release_managed(builder.extract_value(payload, index), field_type)
         finally:
             self._builder = previous
         builder.ret_void()
@@ -405,10 +409,8 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             self._builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)]),
         )
         if self._operand_is_borrowed(node):
-            for field_name, field_type in self._record_field_types[layout_name].items():
-                self._retain_managed(
-                    self._builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type
-                )
+            for _, index, field_type in self._stored_fields(layout_name):  # type: ignore[attr-defined]
+                self._retain_managed(self._builder.extract_value(value, index), field_type)
         payload_pointer = self._builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
         self._builder.store(value, payload_pointer)
         return self._builder.bitcast(box, ir.IntType(8).as_pointer())

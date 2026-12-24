@@ -7,7 +7,7 @@ from typing import Any
 
 from src.analyzer.core_methods import core_method_root, core_signature
 from src.analyzer.expressions.text import base_type, stringable_signature, text_parts
-from src.analyzer.purity.cells import ELEMENT, Cell
+from src.analyzer.purity.cells import ELEMENT, Cell, join
 from src.analyzer.purity.facts import BOUND_CALL, UNKNOWN, signature_of
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -31,10 +31,18 @@ TO_STRING = "to_string"
 EQUALS = "equals"
 HASH = "hash"
 COMPARE = "compare"
+CLONE = "clone"
 # A copy of a value indexes the keys of each set and map in it again. A program cannot write this name.
 COPY = "copy()"
 # What the compiler does with a value to run each of these methods, for an error.
-OPERATIONS = {TO_STRING: "shows", EQUALS: "compares", HASH: "hashes", COMPARE: "orders", COPY: "copies"}
+OPERATIONS = {
+    TO_STRING: "shows",
+    EQUALS: "compares",
+    HASH: "hashes",
+    COMPARE: "orders",
+    CLONE: "clones",
+    COPY: "copies",
+}
 # Types that a call gives: a type parameter, or the type that a class declares for a protocol.
 OPEN_TYPES = (TypeParameterType, AssociatedType)
 
@@ -86,9 +94,13 @@ class TextScannerMixin:
 
     def operate(
         self: Any, operation: str, values: Sequence[Cell | None], kind: SemanticType | None, node: ASTNode
-    ) -> None:
-        """Add what the core method of each object in a value does. The values have the type `kind`."""
+    ) -> Cell:
+        """Add what the core method of each object in a value does, and return what the methods give.
+
+        The values have the type `kind`.
+        """
         shows = OPERATIONS[operation]
+        given_back = Cell()
         for objects in zip(*(self.text_objects(kind, value) for value in values), strict=True):
             part, cells = objects[0][0], [cell for _, cell in objects]
             if isinstance(part, AssociatedType) and not self.own_types():
@@ -109,7 +121,10 @@ class TextScannerMixin:
                 name = holder.name if holder is not None else str(part)
                 names = ("self", *(name for name in signature_of(method).parameter_names if name != "self"))
                 given = dict(zip(names, cells, strict=False))
-                self.call_function(method, given, node, types, name, promised=signature_of(method).pure)
+                result = self.call_function(method, given, node, types, name, promised=signature_of(method).pure)
+                if operation == CLONE and result is not None:
+                    join(given_back if part == kind else given_back.field(ELEMENT), result)
+        return given_back
 
     def text_objects(
         self: Any, kind: SemanticType | None, value: Cell | None = None
@@ -192,4 +207,4 @@ class TextScannerMixin:
         return {name: UnknownType() for name in holder.type_parameters}
 
 
-__all__ = ["COMPARE", "EQUALS", "HASH", "OPEN_TYPES", "OPERATIONS", "TO_STRING", "TextScannerMixin"]
+__all__ = ["CLONE", "COMPARE", "EQUALS", "HASH", "OPEN_TYPES", "OPERATIONS", "TO_STRING", "TextScannerMixin"]

@@ -203,7 +203,8 @@ An enum value is immutable, as a record is. A list in a field is
 is built. To change something, build another value; both can share the parts that are
 equal, so this is cheap even for a large tree.
 
-- `==` compares the variant, then the fields.
+- `==` compares the variant, then the fields. `<` does so with
+  [`@derive(Comparable)`](02-protocols.md#derived-methods): the first variant comes first.
 - `print` and string interpolation show `Circle { radius: 2 }`, or `Empty`.
 - An enum can be a map key or a set element when all its fields can. For an `Expr[int64]`,
   only the variants that can build it count.

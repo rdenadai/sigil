@@ -24,6 +24,9 @@ that could round it, such as an `int64` beside a `float64`
 ([SEP-009](../../proposals/009-collections.md) has the rule). A union cannot hold
 `None`, so `[1, None]` needs a declared type such as `list[Option[int32]]`.
 
+With a declared type, each number takes it: in `let sizes: list[int8] = [size(), 9]` the 9
+is an `int8`. Without one, `[size(), 9]` is a `list[int32]`.
+
 Map keys and set elements must be hashable; records can be keys when their
 fields are hashable. A list, a set or a map can change, so it is not accepted. Use
 a tuple, such as `set[tuple[int32, int32]]`. An object can be a key. It is found by
@@ -180,6 +183,7 @@ fn main() -> None:
 This also makes trees possible: a class can have a field such as
 `steps: list[Task]`. See
 [`08i-shared-objects.sl`](../../examples/02-intermediate/08i-shared-objects.sl).
+[`clone(today)`](../03-advanced/02-protocols.md#copies) copies the list and its objects.
 
 The same holds for a list, set, or map inside another collection. Changing the list that `get` returns changes the list in the map, which
 makes grouping by key short:

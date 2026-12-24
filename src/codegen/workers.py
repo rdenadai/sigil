@@ -44,6 +44,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.codegen.record_cells import RecordCellType
 from src.analyzer.workers import SEND, SPAWN
 from src.codegen.union_typeops import union_inline_index
 
@@ -255,6 +256,8 @@ class WorkerCodegenMixin:
             # The place of a shape is the tag of its variant, so a variant that this type cannot have keeps its place.
             shapes = (kind.variant(name) if name in possible else NONE for name in kind.symbol.variants)
             return (_ENUM if has_fields else None), [(zero, shape) for shape in shapes]
+        if isinstance(kind, RecordCellType):
+            return _ENUM, [(zero, kind.content)]
         if isinstance(kind, HandleType):
             return (_MATRIX if isinstance(kind, MatrixType) else _HANDLE), []
         if isinstance(kind, MapType):
@@ -275,8 +278,7 @@ class WorkerCodegenMixin:
             return _UNION, self._parts_at(kind, [(union_inline_index(kind, part) or 1, part) for part in kind.members])
         if isinstance(kind, RecordType) or isinstance(kind, GenericType) and isinstance(kind.base, RecordType):
             name = self._record_layout_name(kind)
-            types = self._record_field_types[name]
-            return _STRUCT, self._parts_at(kind, [(index, types[f]) for f, index in self._record_fields[name].items()])
+            return _STRUCT, self._parts_at(kind, [(index, stored) for _, index, stored in self._stored_fields(name)])
         if kind not in _PLAIN:
             raise self._error(f"A value of type '{kind}' cannot go to another worker")
         return None, []

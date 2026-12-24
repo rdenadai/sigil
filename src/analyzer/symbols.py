@@ -86,6 +86,8 @@ def module_initializer_name(module_name: str) -> str:
 class VariableSymbol(Symbol):
     value: Any = None
     compile_time_integer: int | None = None
+    # The value of a `const` that a condition in another module can read: a bool, a number or a string.
+    compile_time_value: Any = None
     is_mutable: bool = False
     is_const: bool = False
     is_initialized: bool = False

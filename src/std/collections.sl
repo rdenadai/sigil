@@ -171,6 +171,10 @@ export class PersistentVector[T]:
             hash := hash_of((hash, hash_of(self.chunk(start))))
         return hash
 
+    # The compiler calls it, and only when the elements can change.
+    fn clone(self) -> PersistentVector[T]:
+        return PersistentVector[T](clone_of(self.to_list()))
+
     pub fn to_list(self) -> list[T]:
         let items: list[T] = []
         for start in range(0, self.size, 32):
@@ -284,16 +288,52 @@ class MapNode[K, V]:
         let node = self.with_children(self.child_bits ^ bit, without(self.children, slot))
         return node.with_entries(self.entry_bits | bit, keys, values)
 
+# The node at `level` for the entries at the indexes in `order`. It makes each child before the node that holds it.
+fn map_node[K, V](
+    level: int64, keys: list[K], values: list[V], hashes: list[int64], order: list[int64]
+) -> MapNode[K, V]:
+    let node = MapNode[K, V](level)
+    if level == LAST_LEVEL:
+        for index in order:
+            node.keys.append(keys.get(index))
+            node.values.append(values.get(index))
+        return node
+    let shift = 5 * level
+    # The slots that one entry has, and those that several entries share.
+    let used: int64 = 0
+    let shared: int64 = 0
+    for index in order:
+        let bit = int64(1) << (hashes.get(index) >> shift & 31)
+        shared := shared | used & bit
+        used := used | bit
+    # The entries of each used slot, in the order of the slots.
+    let groups: list[list[int64]] = []
+    for _ in range(popcount(used)):
+        groups.append([])
+    for index in order:
+        let bit = int64(1) << (hashes.get(index) >> shift & 31)
+        groups.get(popcount(used & (bit - 1))).append(index)
+    for group in groups:
+        if group.len() > 1:
+            node.children.append(map_node(level + 1, keys, values, hashes, group))
+        else:
+            node.keys.append(keys.get(group.get(0)))
+            node.values.append(values.get(group.get(0)))
+    node.child_bits := shared
+    node.entry_bits := used ^ shared
+    return node
+
 export class PersistentMap[K, V]:
     size: int64 = 0
     root: MapNode[K, V] = MapNode[K, V](0)
 
     fn new(items: map[K, V]):
         let keys = items.keys()
-        let values = items.values()
-        for index in range(keys.len()):
-            let key = keys.get(index)
-            self.root := self.root.put(key, values.get(index), hash_of(key))
+        let hashes: list[int64] = []
+        for key in keys:
+            hashes.append(hash_of(key))
+        if keys.len() > 0:
+            self.root := map_node(0, keys, items.values(), hashes, [...range(keys.len())])
         self.size := keys.len()
 
     fn version(self, size: int64, root: MapNode[K, V]) -> PersistentMap[K, V]:
@@ -352,6 +392,9 @@ export class PersistentMap[K, V]:
                 hash := hash ^ hash_of((hash_of(node.keys.get(index)), hash_of(node.values.get(index))))
         return hash
 
+    fn clone(self) -> PersistentMap[K, V]:
+        return PersistentMap[K, V](clone_of(self.to_map()))
+
     pub fn to_map(self) -> map[K, V]:
         let items: map[K, V] = {}
         for node in self.nodes():
@@ -374,8 +417,10 @@ export class PersistentSet[T]:
     entries: PersistentMap[T, bool] = PersistentMap[T, bool]({})
 
     fn new(items: set[T]):
+        let entries: map[T, bool] = {}
         for item in items:
-            self.entries := self.entries.set(item, true)
+            entries.set(item, true)
+        self.entries := PersistentMap[T, bool](entries)
 
     fn version(self, entries: PersistentMap[T, bool]) -> PersistentSet[T]:
         let next = PersistentSet[T]({})
@@ -399,6 +444,9 @@ export class PersistentSet[T]:
 
     fn hash(self) -> int64:
         return hash_of(self.entries)
+
+    fn clone(self) -> PersistentSet[T]:
+        return PersistentSet[T](clone_of(self.to_set()))
 
     pub fn to_set(self) -> set[T]:
         let items: set[T] = {}

@@ -42,20 +42,26 @@ class CollectionCodegenMixin:
         zero = ir.Constant(ir.IntType(32), 0)
         return self._builder.gep(global_value, [zero, zero], inbounds=True, name="string")
 
-    def _emit_string_value(self, value: str) -> ir.Value:
-        decoded = decode_string_value(value)
-        encoded = decoded.encode("utf-8")
-        data = encoded + b"\x00"
+    def _string_data(self, decoded: str) -> ir.GlobalVariable:
         global_value = self._string_constants.get(decoded)
         if global_value is None:
+            data = decoded.encode("utf-8") + b"\x00"
             array_type = ir.ArrayType(ir.IntType(8), len(data))
             global_value = ir.GlobalVariable(self.module, array_type, name=f".str.{len(self._string_constants)}")
             global_value.global_constant = True
             global_value.linkage = "private"
             global_value.initializer = ir.Constant(array_type, [ir.Constant(ir.IntType(8), byte) for byte in data])
             self._string_constants[decoded] = global_value
+        return global_value
+
+    def _emit_string_value(self, value: str) -> ir.Value:
+        decoded = decode_string_value(value)
         zero = ir.Constant(ir.IntType(32), 0)
-        pointer = self._builder.gep(global_value, [zero, zero], inbounds=True, name="string_bytes")
+        pointer = self._builder.gep(self._string_data(decoded), [zero, zero], inbounds=True, name="string_bytes")
+        byte_length = ir.Constant(ir.IntType(64), len(decoded.encode("utf-8")))
+        return self._new_static_string(pointer, byte_length, ir.Constant(ir.IntType(64), len(decoded)))
+
+    def _new_static_string(self, pointer: ir.Value, byte_length: ir.Value, scalar_length: ir.Value) -> ir.Value:
         runtime = self.module.globals.get("sigil_string_new_static") or ir.Function(
             self.module,
             ir.FunctionType(
@@ -64,15 +70,7 @@ class CollectionCodegenMixin:
             ),
             name="sigil_string_new_static",
         )
-        return self._builder.call(
-            runtime,
-            (
-                pointer,
-                ir.Constant(ir.IntType(64), len(encoded)),
-                ir.Constant(ir.IntType(64), len(decoded)),
-            ),
-            name="string_value",
-        )
+        return self._builder.call(runtime, (pointer, byte_length, scalar_length), name="string_value")
 
     def _emit_literal_element(self, node: ASTNode, kind: object) -> ir.Value:
         """Emit an element of a collection literal, tracking an owned one until the container takes it.
@@ -97,7 +95,9 @@ class CollectionCodegenMixin:
         if any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children):
             return self._emit_spread_list(node, element)
         element_type = self._collection_element_llvm_type(element)
-        values = [self._emit_literal_element(child, element) for child in node.children]
+        rows = self._emit_literal_rows((node.children, element))  # type: ignore[attr-defined]
+        children = [] if rows else node.children
+        values = [self._emit_literal_element(child, element) for child in children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
         ]
@@ -110,6 +110,11 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count: ir.Value = ir.Constant(ir.IntType(64), len(values))
+        if rows:
+            (data,), count = rows.data, rows.count
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
         )
@@ -121,17 +126,19 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                count,
             ),
             name="list",
         )
-        for child, value in zip(node.children, values, strict=True):
+        for child, value in zip(children, values, strict=True):
             if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
                     self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
+        if rows:
+            self._release_literal_rows(rows)  # type: ignore[attr-defined]
         return result
 
     def _emit_spread_list(self, node: ASTNode, element: object) -> ir.Value:
@@ -299,8 +306,10 @@ class CollectionCodegenMixin:
     def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
         if "comptime_data" in node.metadata:
-            return self._new_array(element, *self._emit_array_data(node.metadata["comptime_data"], element_type))
-        values = [self._emit_literal_element(child, element) for child in node.children]
+            return self._new_array(element, *self._emit_scalar_data(node.metadata["comptime_data"], element_type))
+        rows = self._emit_literal_rows((node.children, element))  # type: ignore[attr-defined]
+        children = [] if rows else node.children
+        values = [self._emit_literal_element(child, element) for child in children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
         ]
@@ -313,17 +322,22 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
-        result = self._new_array(element, data, len(values))
-        for child, value in zip(node.children, values, strict=True):
+        count: ir.Value = ir.Constant(ir.IntType(64), len(values))
+        if rows:
+            (data,), count = rows.data, rows.count
+        result = self._new_array(element, data, count)
+        for child, value in zip(children, values, strict=True):
             if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
                     self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
+        if rows:
+            self._release_literal_rows(rows)  # type: ignore[attr-defined]
         return result
 
-    def _new_array(self: Any, element: object, data: ir.Value, length: int) -> ir.Value:
+    def _new_array(self: Any, element: object, data: ir.Value, length: ir.Value) -> ir.Value:
         runtime = self.module.globals.get("sigil_array_new") or ir.Function(
             self.module,
             ir.FunctionType(
@@ -337,27 +351,35 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), length),
+                length,
             ),
             name="array",
         )
 
-    def _emit_array_data(self: Any, data: bytes, element_type: ir.Type) -> tuple[ir.Value, int]:
-        """Put the scalars of an array that the compiler computed in the program, and return them with their number."""
+    def _emit_scalar_data(self: Any, data: bytes | list[bytes], element_type: ir.Type) -> tuple[ir.Value, ir.Value]:
+        """Return the scalars of a collection that the compiler computed, and their number."""
         size = element_type.get_abi_size(binding.create_target_data(self.module.data_layout))
+        if isinstance(data, list):
+            return self._emit_row_data(data, size)
+        pointer = self._builder.bitcast(self._scalar_data(data), ir.IntType(8).as_pointer())
+        return pointer, ir.Constant(ir.IntType(64), len(data) // size)
+
+    def _scalar_data(self: Any, data: bytes) -> ir.GlobalVariable:
         storage = ir.ArrayType(ir.IntType(8), len(data))
-        values = ir.GlobalVariable(self.module, storage, name=self.module.get_unique_name("comptime_array"))
+        values = ir.GlobalVariable(self.module, storage, name=self.module.get_unique_name("comptime_data"))
         values.global_constant = True
         values.linkage = "private"
         values.align = 8
         values.initializer = ir.Constant(storage, bytearray(data))
-        return self._builder.bitcast(values, ir.IntType(8).as_pointer()), len(data) // size
+        return values
 
     def _emit_tuple(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
+        rows = self._emit_literal_rows((node.children, element))  # type: ignore[attr-defined]
+        children = [] if rows else node.children
         values = []
         snapshots = []
-        for child in node.children:
+        for child in children:
             value = self._emit_literal_element(child, element)
             if self._type_ops_contains_complex(element):  # type: ignore[attr-defined]
                 snapshot = self._acquire_value(value, element)  # type: ignore[attr-defined]
@@ -382,6 +404,11 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count: ir.Value = ir.Constant(ir.IntType(64), len(values))
+        if rows:
+            (data,), count = rows.data, rows.count
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime = self.module.globals.get("sigil_tuple_new") or ir.Function(
             self.module,
             ir.FunctionType(
@@ -394,11 +421,11 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element, allow_complex=True)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                count,
             ),
             name="tuple",
         )
-        for child, value in zip(node.children, values, strict=True):
+        for child, value in zip(children, values, strict=True):
             if snapshots:
                 self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 continue
@@ -408,6 +435,8 @@ class CollectionCodegenMixin:
                 else:
                     self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
+        if rows:
+            self._release_literal_rows(rows)  # type: ignore[attr-defined]
         return result
 
     def _fixed_to_variadic_tuple(self, value, source_type, target_type):
@@ -435,7 +464,9 @@ class CollectionCodegenMixin:
 
     def _emit_set(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
-        values = [self._emit_literal_element(child, element) for child in node.children]
+        rows = self._emit_literal_rows((node.children, element))  # type: ignore[attr-defined]
+        children = [] if rows else node.children
+        values = [self._emit_literal_element(child, element) for child in children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
         ]
@@ -448,37 +479,47 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count: ir.Value = ir.Constant(ir.IntType(64), len(values))
+        if rows:
+            (data,), count = rows.data, rows.count
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
         )
         runtime = self.module.globals.get("sigil_set_new") or ir.Function(
             self.module, runtime_type, name="sigil_set_new"
         )
-        held = self._hold_borrowed([(child, value, element) for child, value in zip(node.children, values)], element)  # type: ignore[attr-defined]
+        held = self._hold_borrowed([(child, value, element) for child, value in zip(children, values)], element)  # type: ignore[attr-defined]
         result = self._builder.call(
             runtime,
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                count,
             ),
             name="set",
         )
         for value, kind in held:
             self._release_managed(value, kind)  # type: ignore[attr-defined]
-        for child, value in zip(node.children, values, strict=True):
+        for child, value in zip(children, values, strict=True):
             if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
                     self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
+        if rows:
+            self._release_literal_rows(rows)  # type: ignore[attr-defined]
         return result
 
     def _emit_map(self, node: ASTNode, key_type: object, value_type: object) -> ir.Value:
         key_llvm = self._collection_element_llvm_type(key_type)
         value_llvm = self._collection_element_llvm_type(value_type)
         entries = [(entry.children[0], entry.children[1]) for entry in node.children]
+        columns = ([key for key, _ in entries], key_type), ([value for _, value in entries], value_type)
+        rows = self._emit_literal_rows(*columns)  # type: ignore[attr-defined]
+        entries = [] if rows else entries
         key_storage = self._builder.alloca(ir.ArrayType(key_llvm, len(entries)), name="map_keys")
         value_storage = self._builder.alloca(ir.ArrayType(value_llvm, len(entries)), name="map_values")
         owned_values = []
@@ -504,6 +545,13 @@ class CollectionCodegenMixin:
             if entries
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count: ir.Value = ir.Constant(ir.IntType(64), len(entries))
+        if rows:
+            (key_data, value_data), count = rows.data, rows.count
+        if "comptime_data" in node.metadata:
+            keys, values = node.metadata["comptime_data"]
+            key_data, count = self._emit_scalar_data(keys, key_llvm)
+            value_data, _ = self._emit_scalar_data(values, value_llvm)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(),
             (
@@ -530,7 +578,7 @@ class CollectionCodegenMixin:
                 self._void_pointer(self._type_ops_descriptor(value_type)),
                 self._void_pointer(key_data),
                 self._void_pointer(value_data),
-                ir.Constant(ir.IntType(64), len(entries)),
+                count,
             ),
             name="map",
         )
@@ -549,6 +597,8 @@ class CollectionCodegenMixin:
                 else:
                     self._forget_expression_temporary(value_value)  # type: ignore[attr-defined]
                     self._release_managed(value_value, value_type)
+        if rows:
+            self._release_literal_rows(rows)  # type: ignore[attr-defined]
         return result
 
     def _release_lists(self) -> None:

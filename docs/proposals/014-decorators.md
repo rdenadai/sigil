@@ -103,6 +103,9 @@ class Service:
 - A class decorator that returns a different class identity traps at runtime.
 - Decorators share their line with the `@` symbol and the expression; the
   next line must begin the declaration.
+- `@derive(...)` ([SEP-058](058-core-protocols.md#deriving)), `@finishes`
+  ([SEP-025](025-linear-types.md)), and `@repr(C)` ([SEP-038](038-ffi.md)) are attributes of
+  the compiler, not decorators.
 - Stacked decorators are stored in declaration order in the AST.
 - Generic functions, classes, and local functions are supported. Class-member
   methods and local classes are not.

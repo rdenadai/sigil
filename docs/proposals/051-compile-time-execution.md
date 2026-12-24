@@ -1,17 +1,16 @@
 ---
 sep: 051
-status: partial
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Compile-Time Execution
 
-> **Status:** partial. `comptime`, the evaluation of known calls in optimized
-> builds, the conditions of refinement types and the lint rule work. Records and tuples
-> as results are left.
+> **Status:** implemented on Linux and macOS: `comptime`, the evaluation of known calls in
+> optimized builds, the conditions of refinement types and the lint rule. Windows is left.
 > Builds on [SEP-046](046-pure-functions.md).
 
 **Guide:** [Compile-Time Values](../lang/04-expert/18-comptime.md). **Example:** [`33-comptime.sl`](../examples/04-expert/33-comptime.sl).
@@ -80,7 +79,7 @@ and a local `const` whose initializer meets the same rules. A parameter, `self`,
 a local `let`, a local function and a type parameter of the function around the
 expression have no value yet.
 
-A constant of the module can hold an object. When the program changes a part of
+A constant of the module can hold an object or a collection. When the program changes a part of
 it, the expression cannot read it: its value would depend on the moment.
 
 The operand has no expected type, because the value exists before the place is
@@ -89,25 +88,59 @@ place then widens it by the normal rules.
 
 ### What a result can be
 
-v1 restricts results to values the compiler can embed as constants:
+A result is a value that a literal can write, with parts that are such values again:
 
-- scalars (`bool`, `byte`, `char`, integers, floats);
-- `string`;
-- `array[T, N]` of the above, and nested arrays.
+| Type | In the program |
+|---|---|
+| `bool`, `byte`, `char`, integers, floats, `string` | a literal |
+| `array[T, N]`, `list[T]`, `set[T]`, `map[K, V]` | a new collection each time the expression runs |
+| `tuple[A, B]`, `tuple[T, ...]`, `Option[T]` | a literal |
+| a record or an enum, generic or not | a literal with all fields |
 
-The function may use lists, maps, classes, and any other value internally;
-only the result is restricted. A result of a refinement type has its base type, since
-the program has no other representation: `const P: Port = comptime next(80)` checks the
-value again, in the compiler. Records, tuples, and lists as results are an
-open question. A value can have at most 1 MiB. The elements of an array of
-scalars are data of the program.
+Each other type is `E0407`: an object of a class, a protocol value, a function, an iterator, a
+range, a `complex`, a matrix, a `Union` and a `Result`. An object has an identity, which a copy
+would lose. A function that returns a `Result` can handle the error before it returns, or
+fail an `assert`, which stops the build.
+
+The function may use any value internally; only the result is restricted.
+
+**A collection is new at each use.** A `comptime` expression stands for its literal, and
+`[1, 2]` in a program makes a new list each time it runs. So does `comptime numbers()`: a
+function that changes the list which it got does not change what the next call gets. A
+`const` of the module runs its expression once, and holds that one list. The rules for a
+change of a constant are those of [SEP-009](009-collections.md).
+
+**Equal parts replace a shared part.** A value is written part by part, so two places of
+the result that held one list hold two equal lists. Only a change of one of them can show
+the difference.
+
+**The parts keep what made them.** An enum keeps its variant, a map and a set keep their
+order, and a float keeps every bit. The `invariant` of a record held when the function
+built it, and the program does not check it again.
+
+A result of a refinement type has its base type, and so has a part of a collection and a
+type argument: a function that returns `list[Port]` gives a `list[int32]`. Where the place
+has a type with refinements, each part of the value enters it as an element of the written
+literal does ([SEP-048](048-refinement-types.md)): `const P: Port = comptime next(80)` and
+`const OPEN: list[Port] = comptime ports()` check each value, in the compiler. A part that
+breaks its condition is `E0401` at the `comptime`. The same holds for sets, maps, tuples,
+arrays, options and the type arguments of records and enums. A field of a record keeps the
+type of its declaration.
+
+A value can have at most 1 MiB, and 64 values inside each other, as the nodes of a chain
+that an enum builds. A part that is reached twice counts twice. A collection of scalars,
+and a map from scalars to scalars, is data of the program, so a large table costs no code.
+Any other literal of 64 elements or more, written or computed, keeps its constants as data
+too, and one loop builds its elements in order. This needs elements of at most 32 forms:
+`'a'` and `None` are two, and an element that calls a function has none.
 
 ### Where results are used
 
 A `comptime` value is a compile-time constant. It can be an array length,
 an argument to another `comptime` call, a literal adopted by a refinement
 type ([SEP-048](048-refinement-types.md)), or an ordinary value embedded in
-the program's read-only data.
+the program's read-only data. The names of a tuple pattern are constants too: after
+`const (WIDTH, HEIGHT) = comptime size()`, `WIDTH` can be an array length.
 
 ### Failure and limits
 
@@ -140,6 +173,7 @@ Evaluation runs with fixed limits, each a compile error when exceeded:
 | memory | 256 MiB |
 | native stack (recursion depth) | 8 MiB |
 | size of a value | 1 MiB |
+| values inside each other | 64 |
 
 The limits are enforced by running each evaluation in a process of its own
 (see below), not by counting instructions in the evaluator. Memory and stack are
@@ -273,8 +307,8 @@ depend on an earlier build.
 A module without `comptime` pays for one look at a flag that the parser sets.
 
 The condition of a refinement type ([SEP-048](048-refinement-types.md)) is evaluated for
-the literals that enter it, when the analyzer cannot decide it: it calls a function,
-reads an imported constant that is no integer, or computes. The conditions of a module
+the literals that enter it, when the analyzer cannot decide it: it calls a function
+or computes. The conditions of a module
 run together after the analysis, each
 with `value` as a constant and a limit of 10,000,000 steps. `false` is `E0401`; after
 `true`, the program has no check. When an evaluation fails, the check stays in the
@@ -360,7 +394,8 @@ Termination is not required: the time limit stops a looping evaluation.
 2. Array results; `std.math` natives; the lint rule `L0401`. Done.
 3. Automatic evaluation in optimized builds. Done.
 4. Predicate evaluation for refinement literals (SEP-048). Done.
-5. Records and tuples as results. Caching of results across builds is done.
+5. Records, enums, tuples, `Option` and collections as results; results are kept across
+   builds. Done.
 
 ## Alternatives considered
 
@@ -380,6 +415,10 @@ Termination is not required: the time limit stops a looping evaluation.
 - **Evaluate during the analysis of the program**, where an expression stands.
   Rejected: a type can need the value before the function that computes it is
   analyzed, and the analysis rewrites the tree that code generation reads.
+- **One frozen collection for all uses of a `comptime` list.** No copy at each use.
+  Rejected: the type `list[T]` promises methods that change it, so a change would trap
+  far from the `comptime`. The [persistent collections](053-persistent-collections.md)
+  are for values that are shared.
 - **Make every `const` compile-time.** Rejected: it changes when existing
   initializers run and which programs compile.
 - **Let an automatically evaluated value be a constant**, usable as an array
@@ -392,7 +431,6 @@ Termination is not required: the time limit stops a looping evaluation.
 
 ## Open questions
 
-- Which result types after v1: records, tuples, lists, maps?
 - Should a `comptime` in a generic function run once for each type argument? It
   cannot name a type parameter now.
 - Should SEP-020 literal conversions run through `comptime` when their
@@ -400,13 +438,12 @@ Termination is not required: the time limit stops a looping evaluation.
 
 ## Status
 
-Partial. The explicit `comptime`, its limits, the automatic evaluation in
-optimized builds, the conditions of refinement types, the suggestions and the
-behavior of `--check` are implemented (2026-12-24). Left:
+Implemented (2026-12-24): the explicit `comptime` with every result type above, its
+limits, the automatic evaluation in optimized builds, the conditions of refinement types,
+the suggestions and the behavior of `--check`.
 
-- records and tuples as results;
-- systems without `fork`: on Windows, `comptime` is the error `E0405`, and an
-  optimized build evaluates no call.
+Left: systems without `fork`. On Windows, `comptime` is the error `E0405`, and an
+optimized build evaluates no call.
 
 ## See also
 

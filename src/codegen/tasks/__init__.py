@@ -181,11 +181,9 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
     def _emit_await(self: Any, node: ASTNode) -> ir.Value:
         task_node = node.children[0]
         result_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
-        task = self._emit_expression(task_node)
+        # Another Task may drop a stored handle while this one waits; the result lives with the handle.
+        task = self._emit_owned_task(task_node)
         release = self._task_release()
-        if self._junction_expression_is_borrowed(task_node):
-            # Another Task may drop the stored handle while this one waits; the result lives with the handle.
-            self._builder.call(self._task_runtime("sigil_task_retain", ir.VoidType(), (POINTER,)), (task,))
         slot = self._entry_alloca(POINTER, "await_result")
         await_task = self._task_runtime("sigil_task_await", ir.IntType(8), (POINTER, POINTER.as_pointer()))
         cancelled = self._builder.call(await_task, (task, slot), name="await_cancelled")
@@ -213,19 +211,19 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         self._builder.call(release, (task,))
         return value
 
+    def _emit_owned_task(self: Any, node: ASTNode) -> ir.Value:
+        """Return a Task with a reference that no cleanup of the enclosing expression releases."""
+        return self._own_expression_result(node, self._emit_expression(node), self._node_semantic_type(node))
+
     def _emit_task_builtin(self: Any, node: ASTNode) -> ir.Value:
         """`spawn(task)` returns the same handle, now owned by the caller; `cancel(task)` returns None."""
         task_node = node.children[0]
-        task = self._emit_expression(task_node)
-        borrowed = self._junction_expression_is_borrowed(task_node)
+        task = self._emit_owned_task(task_node)
         if node.metadata["task_builtin"] == "cancel":
             self._builder.call(self._task_runtime("sigil_task_cancel", ir.VoidType(), (POINTER,)), (task,))
-            if not borrowed:
-                self._builder.call(self._task_release(), (task,))
+            self._builder.call(self._task_release(), (task,))
             return UNIT
         self._builder.call(self._task_runtime("sigil_task_spawn", ir.VoidType(), (POINTER,)), (task,))
-        if borrowed:
-            self._builder.call(self._task_runtime("sigil_task_retain", ir.VoidType(), (POINTER,)), (task,))
         return task
 
 

@@ -39,9 +39,6 @@ def _cps_safe_perform(self, expression):
         return None
     if (
         not isinstance(result_type, OptionType)
-        or result_type.inner == NONE
-        and effectful_method
-        and "cps_discarded" not in expression.metadata
         or result_type.inner != NONE
         and not self._cps_supported_operation_result(result_type.inner)
         or not self._handle_computation_is_pure(receiver)
@@ -464,8 +461,20 @@ def _emit_safe_member(
         self._synthetic_node_types[self._keep_synthetic_node(method)] = self._node_semantic_type(access)
         self._analysis["node_types"][self._keep_synthetic_node(method)] = self._node_semantic_type(access)
         if self._node_semantic_type(access) == NONE:
-            # Only a statement drops this result, so there is no value to store.
-            self._emit_cps_sequence([*prefix, method], function, after_safe, cleanup=cleanup, parent_frame=parent_frame)
+            # The method gives no value to store, but the option tells that it ran.
+            option_type = self._llvm_type(self._node_semantic_type(expression))
+            present = ir.Constant(option_type, [1, 0])
+
+            def after_method(frame):
+                if binding:
+                    self._builder.store(present, self._locals[result_slot_name])
+                    after_safe(frame)
+                else:
+                    self._emit_cps_sequence_return(present, expression, cleanup, frame, outcome_type)
+
+            self._emit_cps_sequence(
+                [*prefix, method], function, after_method, cleanup=cleanup, parent_frame=parent_frame
+            )
             if pending_tails is not None and pending_join_tails is None:
                 while pending_tails:
                     pending_tails.pop()()
