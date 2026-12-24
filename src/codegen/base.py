@@ -19,7 +19,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
     UnknownType,
-    is_json,
+    JSON_NAME,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.llvm_types import LlvmTypeMixin
@@ -652,8 +652,6 @@ class CodegenBase(LlvmTypeMixin):
     def _has_unknown(self, semantic_type: object) -> bool:
         if isinstance(semantic_type, UnknownType):
             return True
-        if is_json(semantic_type):
-            return False
         for attribute in (
             "inner",
             "success",
@@ -668,7 +666,7 @@ class CodegenBase(LlvmTypeMixin):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, tuple) and any(self._has_unknown(item) for item in nested):
                 return True
-            if nested is not None and self._has_unknown(nested):
+            if nested is not None and semantic_type.name != JSON_NAME and self._has_unknown(nested):
                 return True
         return False
 
@@ -677,8 +675,6 @@ class CodegenBase(LlvmTypeMixin):
             return True
         if isinstance(semantic_type, (tuple, list)):
             return any(self._has_type_parameter(item) for item in semantic_type)
-        if is_json(semantic_type):
-            return False
         for attribute in (
             "inner",
             "success",
@@ -696,6 +692,6 @@ class CodegenBase(LlvmTypeMixin):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, tuple) and any(self._has_type_parameter(item) for item in nested):
                 return True
-            if nested is not None and self._has_type_parameter(nested):
+            if nested is not None and semantic_type.name != JSON_NAME and self._has_type_parameter(nested):
                 return True
         return False
