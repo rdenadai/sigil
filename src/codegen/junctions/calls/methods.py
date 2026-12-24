@@ -521,10 +521,14 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                 address = self._builder.load(
                     self._builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
                 )
-                slot = self._builder.bitcast(address, self._llvm_type(semantic_type).as_pointer())
-                if late and semantic_type != parameter_types[position]:
-                    value = self._coerce_junction_argument(
-                        self._builder, self._builder.load(slot), semantic_type, parameter_types[position]
+                slot = self._builder.bitcast(address, self._junction_member_slot_type(semantic_type))
+                if semantic_type != parameter_types[position]:
+                    value = self._enter_junction_parameter(
+                        self._builder,
+                        self._builder.load(slot),
+                        semantic_type,
+                        parameter_types[position],
+                        self._expression_temporaries,
                     )
                     semantic_type = parameter_types[position]
                     slot = self._builder.alloca(value.type, name="junction_method_argument_value")
@@ -650,7 +654,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                 pointer_address = self._builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
                 value_address = self._builder.load(pointer_address)
                 self._locals[str(argument.value)] = self._builder.bitcast(
-                    value_address, self._llvm_type(semantic_type).as_pointer()
+                    value_address, self._junction_member_slot_type(semantic_type)
                 )
                 self._local_semantic_types[str(argument.value)] = semantic_type
                 self._analysis["node_types"][self._keep_synthetic_node(argument)] = semantic_type  # type: ignore[attr-defined]
@@ -690,14 +694,15 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments: list[Any] = [None] * len(expected_types)
+        owned: list[tuple[ir.Value, SemanticType]] = []
         for input_index, expected_index in enumerate(argument_order):
             semantic_type = argument_types[input_index]
             address = builder.load(
                 builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), input_index)], inbounds=True)
             )
-            value = builder.load(builder.bitcast(address, self._llvm_type(semantic_type).as_pointer()))
-            arguments[expected_index] = self._coerce_junction_argument(
-                builder, value, semantic_type, expected_types[expected_index]
+            value = builder.load(builder.bitcast(address, self._junction_member_slot_type(semantic_type)))
+            arguments[expected_index] = self._enter_junction_parameter(
+                builder, value, semantic_type, expected_types[expected_index], owned
             )
 
         receiver = arguments[0]
@@ -716,6 +721,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         )
         callee = builder.bitcast(method_pointer, function_type.as_pointer())
         result = builder.call(callee, (data, *arguments[1:]), name="junction_protocol_method_call")
+        self._leave_junction_parameters(builder, owned)
         if result_type == NONE:
             builder.store(ir.Constant(ir.IntType(8), 0), builder.bitcast(callback.args[1], ir.IntType(8).as_pointer()))
         else:
@@ -742,13 +748,14 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments: list[Any] = [None] * len(expected_types)
+        owned: list[tuple[ir.Value, SemanticType]] = []
         for input_index, expected_index in enumerate(argument_order):
             semantic_type = argument_types[input_index]
             address = builder.load(builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), input_index)]))
-            typed_address = builder.bitcast(address, self._result_payload_llvm_type(semantic_type).as_pointer())
+            typed_address = builder.bitcast(address, self._junction_member_slot_type(semantic_type))
             value = builder.load(typed_address)
-            arguments[expected_index] = self._coerce_junction_argument(
-                builder, value, semantic_type, expected_types[expected_index]
+            arguments[expected_index] = self._enter_junction_parameter(
+                builder, value, semantic_type, expected_types[expected_index], owned
             )
         if arguments[0].type != function.function_type.args[0]:
             # The method is inherited, so it takes the object as a base of the class of the member.
@@ -759,6 +766,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
             receiver = arguments[0]
             callee = self._virtual_method(builder, receiver, *virtual_slot, function.function_type)  # type: ignore[attr-defined]
             result = builder.call(callee, arguments, name="junction_virtual_method_call")
+        self._leave_junction_parameters(builder, owned)
         if result_type == NONE:
             builder.store(ir.Constant(ir.IntType(8), 0), builder.bitcast(callback.args[1], ir.IntType(8).as_pointer()))
         else:

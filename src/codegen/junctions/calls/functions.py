@@ -333,7 +333,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                     self._builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
                 )
                 self._locals[str(argument.value)] = self._builder.bitcast(
-                    address, self._llvm_type(argument_types[i]).as_pointer()
+                    address, self._junction_member_slot_type(argument_types[i])
                 )
                 self._local_semantic_types[str(argument.value)] = argument_types[i]
                 self._analysis["node_types"][self._keep_synthetic_node(argument)] = argument_types[i]  # type: ignore[attr-defined]
@@ -394,15 +394,16 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments = [None] * len(argument_types)
+        owned: list[tuple[ir.Value, SemanticType]] = []
         order = argument_order or list(range(len(argument_types)))
         for runtime_index, parameter_index in enumerate(order):
             semantic_type = argument_types[parameter_index]
             address = builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
             address = builder.load(address)
-            typed_address = builder.bitcast(address, self._result_payload_llvm_type(semantic_type).as_pointer())
+            typed_address = builder.bitcast(address, self._junction_member_slot_type(semantic_type))
             value = builder.load(typed_address)
-            arguments[parameter_index] = self._coerce_junction_argument(
-                builder, value, semantic_type, expected_argument_types[parameter_index]
+            arguments[parameter_index] = self._enter_junction_parameter(
+                builder, value, semantic_type, expected_argument_types[parameter_index], owned
             )
         if dynamic_callable:
             function_type = self._callable_function_type(signature)
@@ -419,6 +420,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         else:
             function_arguments = [self._null_environment(), *arguments] if has_environment else arguments
             result = builder.call(function, function_arguments, name="distributed_call")
+        self._leave_junction_parameters(builder, owned)
         if result_type == NONE:
             builder.store(ir.Constant(ir.IntType(8), 0), builder.bitcast(callback.args[1], ir.IntType(8).as_pointer()))
         else:

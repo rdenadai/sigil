@@ -77,6 +77,9 @@ These operations run once for each member and give a junction of the results:
   type such as `any[int32]` or `Option[any[int32]]` takes the whole junction instead. A method of a
   collection or a string works the same way: `[1, 2].contains(any(1, 9))` gives
   `any(true, false)`.
+  Each member converts to the type of the parameter as an ordinary argument does: a
+  parameter of type `Union[int32, string]` or `Option[string]` takes
+  `any(1, 'a')` or `any('a', None)`.
   In `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
   write. `super.open(any(80, 81))` and a call on a value of type `T: Protocol` do the
   same.
@@ -112,7 +115,6 @@ These are errors when you compile:
   junction do not change.
 - A write to a field of a record, and a write to one index, such as `values[0] := 1`.
 - A junction on the right side of a write to a field of each member.
-- A junction of records as the argument of a parameter with a protocol type.
 - An omitted default that reads another parameter or `self`, when the call runs once
   for each member.
 - A call that would run a function with [effects](../04-expert/01-effects.md) once

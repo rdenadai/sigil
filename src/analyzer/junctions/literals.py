@@ -30,7 +30,6 @@ from src.analyzer.types import (
     OptionType,
     ProtocolType,
     ResultType,
-    RecordType,
     SemanticType,
     TO_BASE,
     TupleType,
@@ -311,22 +310,6 @@ class JunctionLiteralAnalyzerMixin:
             if node is not None and self._adapt_literals(node, target):
                 adapted: Any = self._node_type(node)
                 members = adapted.members
-            if (
-                isinstance(target, ProtocolType)
-                or isinstance(target, GenericType)
-                and isinstance(target.base, ProtocolType)
-            ) and any(
-                isinstance(member, RecordType)
-                or isinstance(member, GenericType)
-                and isinstance(member.base, RecordType)
-                for member in members
-            ):
-                self._raise_error(
-                    "Distributed record members cannot be converted to protocol parameters",
-                    node,
-                    TypeMismatchError,
-                    code="E0382",
-                )
             return all(self._is_assignable(target, member, node) for member in members)
         if target == BOOL and self._junction_contains_only_bools(value):
             return True

@@ -23,6 +23,8 @@ from src.analyzer.types import (
     JunctionType,
     NONE,
     OptionType,
+    PrimitiveType,
+    ProtocolType,
     ResultType,
     SemanticType,
     STRING,
@@ -177,6 +179,42 @@ class JunctionCallSupportCodegenMixin:
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             else:
                 self._release_managed(value, semantic_type)
+
+    def _junction_member_slot_type(self, semantic_type: SemanticType) -> ir.Type:
+        """Return the type of the address of a member; ``None`` takes one byte."""
+        return self._result_payload_llvm_type(semantic_type).as_pointer()  # type: ignore[attr-defined]
+
+    def _enter_junction_parameter(self, builder, value, source_type: SemanticType, target_type: SemanticType, owned):
+        """Convert a member to the type of its parameter, as an ordinary argument converts.
+
+        A new value joins ``owned``, which `_leave_junction_parameters` releases after the call.
+        """
+        kinds = [kind.base if isinstance(kind, GenericType) else kind for kind in (source_type, target_type)]
+        if (
+            source_type == target_type
+            or isinstance(source_type, JunctionType)
+            or isinstance(target_type, PrimitiveType)
+            or all(isinstance(kind, (ClassType, ProtocolType)) for kind in kinds)
+        ):
+            return self._coerce_junction_argument(builder, value, source_type, target_type)
+        previous_builder = self._builder
+        self._builder = builder
+        try:
+            value = self._prepare_destructuring_assignment_value(value, source_type, target_type)  # type: ignore[attr-defined]
+        finally:
+            self._builder = previous_builder
+        if self._is_counted(target_type):  # type: ignore[attr-defined]
+            owned.append((value, target_type))
+        return value
+
+    def _leave_junction_parameters(self, builder, owned) -> None:
+        previous_builder = self._builder
+        self._builder = builder
+        try:
+            for value, semantic_type in owned:
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
+        finally:
+            self._builder = previous_builder
 
     def _coerce_junction_argument(self, builder, value, source_type: SemanticType, target_type: SemanticType):
         if source_type == target_type:
