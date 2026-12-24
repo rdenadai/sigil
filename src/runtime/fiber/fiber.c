@@ -31,6 +31,18 @@
 #define FINISH_SWITCH(save, bottom, size) ((void)(save), (void)(bottom), (void)(size))
 #endif
 
+/* ThreadSanitizer needs to know which stack runs, too. */
+#ifdef __SANITIZE_THREAD__
+#include <sanitizer/tsan_interface.h>
+#define TSAN_NEW(fiber) ((fiber)->tsan = __tsan_create_fiber(0))
+#define TSAN_SWITCH(from, to) ((from)->tsan = __tsan_get_current_fiber(), __tsan_switch_to_fiber((to)->tsan, 0))
+#define TSAN_FREE(fiber) __tsan_destroy_fiber((fiber)->tsan)
+#else
+#define TSAN_NEW(fiber) ((void)(fiber))
+#define TSAN_SWITCH(from, to) ((void)(from), (void)(to))
+#define TSAN_FREE(fiber) ((void)(fiber))
+#endif
+
 #define SIGIL_FIBER_STACK_SIZE ((size_t)1 << 20)
 /* Unmapped space below the stack: a multiple of every page size, wide enough that a large frame cannot skip it. */
 #define SIGIL_FIBER_GUARD_SIZE ((size_t)1 << 16)
@@ -51,6 +63,9 @@ struct sigil_fiber {
     const void *stack_bottom;
     size_t stack_size;
     void *fake_stack;
+#ifdef __SANITIZE_THREAD__
+    void *tsan;
+#endif
     uint8_t state;
 };
 
@@ -180,7 +195,7 @@ uint8_t sigil_fiber_is_finished(const sigil_fiber *fiber) {
 /* Explains a fault in the running fiber's guard, then lets the signal end the process as it would have. */
 static void report_fault(int signal_number, siginfo_t *info, void *context) {
     (void)context;
-    static const char message[] = "stack overflow in a Task or generator\n";
+    static const char message[] = "stack overflow in a Task, a generator or a worker\n";
     const sigil_fiber *fiber = sigil_fiber_current();
     uintptr_t address = (uintptr_t)info->si_addr;
     if (fiber != NULL && address >= (uintptr_t)fiber->mapping && address < (uintptr_t)fiber->stack_bottom) {
@@ -190,6 +205,8 @@ static void report_fault(int signal_number, siginfo_t *info, void *context) {
     signal(signal_number, SIG_DFL);
     raise(signal_number);
 }
+
+static _Thread_local void *signal_stack;
 
 /* The handler needs a stack of its own, per thread. A handler that is already set, such as ASan's, stays. */
 static void install_fault_report(void) {
@@ -203,6 +220,7 @@ static void install_fault_report(void) {
         if (memory == MAP_FAILED) return;
         stack = (stack_t){.ss_sp = memory, .ss_size = SIGIL_SIGNAL_STACK_SIZE};
         if (sigaltstack(&stack, NULL) != 0) return;
+        signal_stack = memory;
     }
     /* macOS reports a protected page as SIGBUS. */
     static const int signals[] = {SIGSEGV, SIGBUS};
@@ -218,8 +236,12 @@ static void install_fault_report(void) {
     }
 }
 
+static size_t mapping_size_of(size_t stack_size) {
+    return stack_size + SIGIL_FIBER_GUARD_SIZE;
+}
+
 static void *map_stack(size_t mapping_size) {
-    if (cached_stacks > 0) return stack_cache[--cached_stacks];
+    if (mapping_size == mapping_size_of(SIGIL_FIBER_STACK_SIZE) && cached_stacks > 0) return stack_cache[--cached_stacks];
     install_fault_report();
     int flags = MAP_PRIVATE | MAP_ANONYMOUS;
 #ifdef MAP_NORESERVE
@@ -236,8 +258,12 @@ static void *map_stack(size_t mapping_size) {
 }
 
 sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument) {
+    return sigil_fiber_new_sized(entry, argument, SIGIL_FIBER_STACK_SIZE);
+}
+
+sigil_fiber *sigil_fiber_new_sized(sigil_fiber_entry entry, void *argument, size_t stack_size) {
     if (entry == NULL) abort();
-    size_t mapping_size = SIGIL_FIBER_STACK_SIZE + SIGIL_FIBER_GUARD_SIZE;
+    size_t mapping_size = mapping_size_of(stack_size);
     sigil_fiber *fiber = calloc(1, sizeof(*fiber));
     if (fiber == NULL) abort();
     void *mapping = map_stack(mapping_size);
@@ -246,9 +272,10 @@ sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument) {
     fiber->mapping = mapping;
     fiber->mapping_size = mapping_size;
     fiber->stack_bottom = (char *)mapping + SIGIL_FIBER_GUARD_SIZE;
-    fiber->stack_size = SIGIL_FIBER_STACK_SIZE;
+    fiber->stack_size = stack_size;
     fiber->stack_pointer = initial_frame(fiber, (char *)mapping + mapping_size);
     fiber->state = FIBER_NEW;
+    TSAN_NEW(fiber);
     return fiber;
 }
 
@@ -260,6 +287,7 @@ void sigil_fiber_start(sigil_fiber *fiber) {
     running = resumer;
     /* A NULL save slot tells ASan this stack is gone for good. */
     START_SWITCH(NULL, resumer->stack_bottom, resumer->stack_size);
+    TSAN_SWITCH(fiber, resumer);
     sigil_fiber_swap_context(&fiber->stack_pointer, resumer->stack_pointer);
     abort();
 }
@@ -271,6 +299,7 @@ void sigil_fiber_resume(sigil_fiber *fiber) {
     fiber->state = FIBER_RUNNING;
     running = fiber;
     START_SWITCH(&self->fake_stack, fiber->stack_bottom, fiber->stack_size);
+    TSAN_SWITCH(self, fiber);
     sigil_fiber_swap_context(&self->stack_pointer, fiber->stack_pointer);
     FINISH_SWITCH(self->fake_stack, NULL, NULL);
 }
@@ -282,9 +311,29 @@ void sigil_fiber_suspend(void) {
     fiber->state = FIBER_SUSPENDED;
     running = resumer;
     START_SWITCH(&fiber->fake_stack, resumer->stack_bottom, resumer->stack_size);
+    TSAN_SWITCH(fiber, resumer);
     sigil_fiber_swap_context(&fiber->stack_pointer, resumer->stack_pointer);
     /* Resumed, possibly from another context: record where to return next. */
     FINISH_SWITCH(fiber->fake_stack, &fiber->resumer->stack_bottom, &fiber->resumer->stack_size);
+}
+
+void sigil_fiber_abandon(void) {
+    sigil_fiber *fiber = running_context();
+    if (fiber == &thread_context) abort();
+    running = &thread_context;
+    START_SWITCH(NULL, thread_context.stack_bottom, thread_context.stack_size);
+    TSAN_SWITCH(fiber, &thread_context);
+    sigil_fiber_swap_context(&fiber->stack_pointer, thread_context.stack_pointer);
+    abort();
+}
+
+void sigil_fiber_thread_end(void) {
+    while (cached_stacks > 0) munmap(stack_cache[--cached_stacks], mapping_size_of(SIGIL_FIBER_STACK_SIZE));
+    if (signal_stack == NULL) return;
+    stack_t none = {.ss_flags = SS_DISABLE};
+    sigaltstack(&none, NULL);
+    munmap(signal_stack, SIGIL_SIGNAL_STACK_SIZE);
+    signal_stack = NULL;
 }
 
 void sigil_fiber_free(sigil_fiber *fiber) {
@@ -293,7 +342,8 @@ void sigil_fiber_free(sigil_fiber *fiber) {
 #ifdef SIGIL_FIBER_ASAN
     __asan_unpoison_memory_region(fiber->stack_bottom, fiber->stack_size);
 #endif
-    if (cached_stacks < SIGIL_FIBER_STACK_CACHE) {
+    TSAN_FREE(fiber);
+    if (fiber->stack_size == SIGIL_FIBER_STACK_SIZE && cached_stacks < SIGIL_FIBER_STACK_CACHE) {
         stack_cache[cached_stacks++] = fiber->mapping;
     } else {
         munmap(fiber->mapping, fiber->mapping_size);

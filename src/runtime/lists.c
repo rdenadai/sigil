@@ -289,7 +289,7 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
 }
 
 uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind) {
-    if (frozen) fprintf(stderr, "cannot change a frozen %s\n", kind);
+    if (frozen) sigil_report("cannot change a frozen %s", kind);
     return frozen;
 }
 

@@ -216,8 +216,8 @@ static sigil_map *sigil_map_retype_impl(const sigil_map *source, const sigil_typ
             if (duplicate) {
                 if (key_ops->release != NULL) key_ops->release(key_buffer);
                 free(key_buffer); free(value_buffer); sigil_map_release(result);
-                fputs("Map retype produced duplicate key\n", stderr);
-                abort();
+                sigil_report("Map retype produced duplicate key");
+                sigil_stop(SIGIL_ABORT);
             }
         }
         if (convert_value != NULL) { convert_value(value, value_buffer); value = value_buffer; }

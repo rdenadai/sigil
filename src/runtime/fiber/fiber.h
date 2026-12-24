@@ -8,7 +8,7 @@
  * page, committed lazily by the OS). `resume` switches from the running context
  * into a fiber; `suspend` switches from the running fiber back to the context
  * that resumed it. Single thread: a fiber is always resumed on the thread that
- * created it.
+ * created it, and each worker thread has fibers of its own.
  *
  * A new fiber starts with the default floating-point control state (MXCSR 0x1F80
  * and x87 control word 0x037F on x86-64), not its creator's; each fiber then keeps
@@ -24,6 +24,8 @@ typedef void (*sigil_fiber_entry)(void *argument);
 
 /* Allocate a fiber that calls entry(argument) on its first resume. */
 sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument);
+/* The same with a stack of `stack_size` bytes, a multiple of the page size. */
+sigil_fiber *sigil_fiber_new_sized(sigil_fiber_entry entry, void *argument, size_t stack_size);
 /* Run the fiber until it suspends or its entry returns. Aborts if it is running or finished. */
 void sigil_fiber_resume(sigil_fiber *fiber);
 /* Return from the running fiber to its resumer. Aborts outside a fiber. */
@@ -33,5 +35,10 @@ sigil_fiber *sigil_fiber_current(void);
 uint8_t sigil_fiber_is_finished(const sigil_fiber *fiber);
 /* Free a fiber that never started or has finished; aborts if it is suspended mid-body. */
 void sigil_fiber_free(sigil_fiber *fiber);
+/* Leave every fiber of this thread as it is and go back to the thread's own stack, after the resume that
+ * is active there. Nothing may resume or free the fibers that were running. */
+_Noreturn void sigil_fiber_abandon(void);
+/* Release what fibers keep for the thread, before the thread ends. */
+void sigil_fiber_thread_end(void);
 
 #endif

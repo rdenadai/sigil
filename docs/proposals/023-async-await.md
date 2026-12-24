@@ -214,7 +214,7 @@ Tasks from progressing; this contract guarantees cooperative I/O for the
 
 Tasks are stackful. Each Task owns one C stack (reserved with `mmap` plus a
 guard area, 1 MiB reserved and committed lazily, not configurable). Running
-past it prints `stack overflow in a Task or generator` and ends the process
+past it prints `stack overflow in a Task, a generator or a worker` and ends the process
 with the fault's signal. The report needs a `SIGSEGV`/`SIGBUS` handler, which
 the runtime installs with the first fiber and only where the program or its
 host left the default. The runtime in `src/runtime/` switches contexts on

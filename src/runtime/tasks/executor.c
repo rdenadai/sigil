@@ -1,6 +1,7 @@
 #include "tasks.h"
 
 #include "../fiber/fiber.h"
+#include "../runtime_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +49,8 @@ struct sigil_task_scope {
     uint8_t cancelling;
 };
 
-static struct {
+/* One for each worker, and one for the main thread. */
+static _Thread_local struct {
     uint8_t active;
     sigil_task *current;
     sigil_task *ready_head;
@@ -62,6 +64,7 @@ static struct {
     void (*shutdown)(void);
 } executor;
 
+/* A mistake of the compiler or the runtime: it ends the process, also in a worker. */
 static void die(const char *message) {
     /* Keep the output printed before the failure: abort does not flush stdio. */
     fflush(stdout);
@@ -407,7 +410,7 @@ static void run_ready_round(void) {
     }
 }
 
-uint8_t sigil_task_run_main(sigil_task *main, void **result) {
+uint8_t sigil_task_run_root(sigil_task *main, void **result) {
     if (executor.active || main->state != SIGIL_TASK_COLD) abort();
     executor.active = 1;
     executor.root = (sigil_task_scope){0};
@@ -428,17 +431,23 @@ uint8_t sigil_task_run_main(sigil_task *main, void **result) {
             if (executor.poll == NULL) die("native task without a wait backend");
             executor.poll(executor.ready_head == NULL);
         } else if (executor.ready_head == NULL) {
-            die("deadlock: all tasks are waiting");
+            sigil_report("deadlock: all tasks are waiting");
+            sigil_stop(SIGIL_ABORT);
         }
     }
     if (executor.shutdown != NULL) executor.shutdown();
     executor.poll = NULL;
     executor.shutdown = NULL;
     executor.active = 0;
-    if (main->state == SIGIL_TASK_CANCELLED) {
-        fputs("cancelled\n", stderr);
-        return 1;
-    }
+    if (main->state == SIGIL_TASK_CANCELLED) return 1;
     *result = main->result;
     return 0;
+}
+
+uint8_t sigil_task_run_main(sigil_task *main, void **result) {
+    if (sigil_task_run_root(main, result) == 0) return 0;
+    fputs("cancelled\n", stderr);
+    /* The process waits for its workers when it exits. */
+    if (sigil_workers != NULL) sigil_workers->cancel();
+    return 1;
 }

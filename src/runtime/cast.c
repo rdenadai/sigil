@@ -5,6 +5,7 @@
 #include <inttypes.h>
 #include <locale.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
@@ -51,9 +52,18 @@ static int parse_int64(const char *text, int64_t *out) {
 /* A float32 is read with strtof: rounding to float64 first could give a neighbor of the nearest float32. */
 static int parse_float(const char *text, int is_float32, double *out) {
     /* C code linked into the program can set a locale with another decimal point. */
-    static locale_t c_locale;
-    if (c_locale == (locale_t)0) c_locale = newlocale(LC_ALL_MASK, "C", (locale_t)0);
-    if (c_locale == (locale_t)0) sigil_abort_oom();
+    static _Atomic(locale_t) shared_locale;
+    locale_t c_locale = atomic_load(&shared_locale);
+    if (c_locale == (locale_t)0) {
+        c_locale = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+        if (c_locale == (locale_t)0) sigil_abort_oom();
+        locale_t first = (locale_t)0;
+        /* Another worker can be here too: both use the one that is stored first. */
+        if (!atomic_compare_exchange_strong(&shared_locale, &first, c_locale)) {
+            freelocale(c_locale);
+            c_locale = first;
+        }
+    }
     if (text == NULL || *text == '\0') {
         return 0;
     }
@@ -95,9 +105,8 @@ static int has_embedded_nul(const sigil_string *input) {
 
 static void reject_embedded_nul(const sigil_string *input, const char *target) {
     if (has_embedded_nul(input)) {
-        fprintf(stderr, "cannot parse string containing NUL as %s\n", target);
-        fflush(stderr);
-        abort();
+        sigil_report("cannot parse string containing NUL as %s", target);
+        sigil_stop(SIGIL_ABORT);
     }
 }
 
@@ -183,9 +192,8 @@ int32_t sigil_parse_i32_value(const sigil_string *input) {
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int32_t value = 0;
     if (!parse_int32(text, &value)) {
-        fprintf(stderr, "cannot parse '%s' as int32\n", text == NULL ? "" : text);
-        fflush(stderr);
-        abort();
+        sigil_report("cannot parse '%s' as int32", text == NULL ? "" : text);
+        sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return value;
@@ -196,9 +204,8 @@ int64_t sigil_parse_i64_value(const sigil_string *input) {
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int64_t value = 0;
     if (!parse_int64(text, &value)) {
-        fprintf(stderr, "cannot parse '%s' as int64\n", text == NULL ? "" : text);
-        fflush(stderr);
-        abort();
+        sigil_report("cannot parse '%s' as int64", text == NULL ? "" : text);
+        sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return value;
@@ -209,9 +216,8 @@ float sigil_parse_f32_value(const sigil_string *input) {
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
     if (!parse_float(text, 1, &value)) {
-        fprintf(stderr, "cannot parse '%s' as float32\n", text == NULL ? "" : text);
-        fflush(stderr);
-        abort();
+        sigil_report("cannot parse '%s' as float32", text == NULL ? "" : text);
+        sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return (float)value;
@@ -222,9 +228,8 @@ double sigil_parse_f64_value(const sigil_string *input) {
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
     if (!parse_float(text, 0, &value)) {
-        fprintf(stderr, "cannot parse '%s' as float64\n", text == NULL ? "" : text);
-        fflush(stderr);
-        abort();
+        sigil_report("cannot parse '%s' as float64", text == NULL ? "" : text);
+        sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return value;
@@ -235,9 +240,8 @@ int sigil_parse_bool_value(const sigil_string *input) {
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int value = 0;
     if (!parse_bool(text, &value)) {
-        fprintf(stderr, "cannot parse '%s' as bool\n", text == NULL ? "" : text);
-        fflush(stderr);
-        abort();
+        sigil_report("cannot parse '%s' as bool", text == NULL ? "" : text);
+        sigil_stop(SIGIL_ABORT);
     }
     free(text);
     return value;

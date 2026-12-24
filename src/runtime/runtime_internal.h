@@ -22,6 +22,31 @@ static inline void sigil_abort_oom(void) {
     abort();
 }
 
+/* What a program with workers adds to the runtime (src/runtime/workers). NULL in every other program, and
+ * until the first worker starts. */
+typedef struct {
+    uint8_t (*in_worker)(void);
+    /* Keep the message of a trap for `join`. */
+    void (*report)(const char *message);
+    /* End the worker that runs on this thread. */
+    void (*trap)(void);
+    /* `async main` was cancelled: cancel its workers too. */
+    void (*cancel)(void);
+    /* The process ends now, without waiting for the workers. */
+    void (*leave)(void);
+} sigil_worker_hooks;
+extern const sigil_worker_hooks *sigil_workers;
+
+static inline int sigil_in_worker(void) {
+    return sigil_workers != NULL && sigil_workers->in_worker();
+}
+
+/* A failure of the program. Both run on the thread that failed: `sigil_report` prints a line that explains it,
+ * and `sigil_stop` ends the process with an exit status, or like abort. In a worker they end only the worker. */
+enum { SIGIL_ABORT = -1 };
+void sigil_report(const char *format, ...);
+_Noreturn void sigil_stop(int status);
+
 uint64_t sigil_hash_string(const char *value);
 
 static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t alignment) {

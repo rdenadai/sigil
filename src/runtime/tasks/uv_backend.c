@@ -10,14 +10,14 @@
  * Callbacks run on the loop thread and only queue Tasks; Sigil code never runs
  * inside them, and no Sigil retain or release happens on a libuv worker. */
 
-static uv_loop_t loop;
-static uint8_t loop_open;
-/* One for the streams, one for the child processes. */
-enum { CLOSERS = 2 };
-static void (*close_open_handles[CLOSERS])(void);
+/* The loop of this thread, or NULL. A worker that traps leaves it as it is, so it cannot be a part of the thread. */
+static _Thread_local uv_loop_t *loop;
+/* One for the streams, one for the child processes, one for the workers. */
+enum { CLOSERS = 3 };
+static _Thread_local void (*close_open_handles[CLOSERS])(void);
 
 static void poll_loop(uint8_t block) {
-    uv_run(&loop, block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
+    uv_run(loop, block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
 }
 
 static void close_loop(void) {
@@ -25,9 +25,10 @@ static void close_loop(void) {
         close_open_handles[index]();
     }
     /* Every Task has finished; this runs pending close callbacks and waits for DNS workers that cannot stop. */
-    uv_run(&loop, UV_RUN_DEFAULT);
-    if (uv_loop_close(&loop) != 0) abort();
-    loop_open = 0;
+    uv_run(loop, UV_RUN_DEFAULT);
+    if (uv_loop_close(loop) != 0) abort();
+    free(loop);
+    loop = NULL;
 }
 
 /* A process can start with a closed stdin, stdout or stderr. The loop's own descriptors would take
@@ -40,14 +41,16 @@ static void fill_standard_descriptors(void) {
     if (descriptor >= 0) close(descriptor);
 }
 
+static void open_loop(void) {
+    fill_standard_descriptors();
+    loop = malloc(sizeof(*loop));
+    if (loop == NULL || uv_loop_init(loop) != 0) abort();
+    sigil_task_set_wait_backend(poll_loop, close_loop);
+}
+
 uv_loop_t *sigil_uv_loop(void) {
-    if (!loop_open) {
-        fill_standard_descriptors();
-        if (uv_loop_init(&loop) != 0) abort();
-        loop_open = 1;
-        sigil_task_set_wait_backend(poll_loop, close_loop);
-    }
-    return &loop;
+    if (loop == NULL) open_loop();
+    return loop;
 }
 
 void sigil_uv_before_close(void (*close_handles)(void)) {
