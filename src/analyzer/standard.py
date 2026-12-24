@@ -271,6 +271,14 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "values_equal": ({"left": _T, "right": _T}, BOOL, "sigil_values_equal"),
         # What `clone` gives. It ends the program for a type without a copy, whose collection has none either.
         "clone_of": ({"value": _T}, _T, "sigil_value_clone"),
+        # Whether one reference holds an object, a list, or the object at an index of a list, and it is not frozen.
+        "object_held_once": ({"value": _T}, BOOL, "sigil_object_held_once"),
+        "list_held_once": ({"values": CollectionType("list", _T)}, BOOL, "sigil_list_held_once"),
+        "item_held_once": (
+            {"values": CollectionType("list", _T), "index": INT64},
+            BOOL,
+            "sigil_item_held_once",
+        ),
     },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),

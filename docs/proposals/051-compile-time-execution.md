@@ -300,7 +300,10 @@ also means that an error elsewhere in the program does not stop an evaluation.
 
 The build folder keeps the shared library and the last 512 values in
 `.sigil-comptime/`. The key of a value is a hash of the slice and of the compiler,
-so a change that the expression does not reach costs nothing. An optimized build
+so a change that the expression does not reach costs nothing. The library is linked
+from the objects of the C runtime that the program links too
+([SEP-039](039-package-manager.md#build-cache)), with the matrix kernels only when an
+evaluation uses them. An optimized build
 does not keep the values of calls without `comptime`: what it evaluates must not
 depend on an earlier build.
 

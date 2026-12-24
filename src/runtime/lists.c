@@ -366,6 +366,15 @@ static uint8_t sigil_value_unchanged(const sigil_type_ops *ops, const void *stor
     return equals != NULL ? equals(stored, value) : memcmp(stored, value, (size_t)ops->size) == 0;
 }
 
+uint8_t sigil_list_held_once(const sigil_list *list) {
+    return list->refcount == 1 && !list->frozen;
+}
+
+/* The elements are objects, and the index is valid. */
+uint8_t sigil_item_held_once(const sigil_list *list, uint64_t index) {
+    return sigil_object_held_once(*(void *const *)sigil_list_at(list, index));
+}
+
 uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value) {
     if (list == NULL || value == NULL || sigil_refuse_change(list->frozen, list->held, "list") || index >= list->length) return 0;
     uint8_t *stored = sigil_list_at(list, index);
