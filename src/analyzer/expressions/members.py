@@ -20,6 +20,7 @@ from src.analyzer.symbols import (
 from src.analyzer.types import (
     EntryType,
     EnumType,
+    FunctionType,
     GenericType,
     JunctionType,
     ProtocolType,
@@ -522,7 +523,14 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     and isinstance(self._member_type(class_symbol, receiver_type, member_name), JunctionType)
                 ):
                     return self._call_indexed_junction_field(node, member)
-                self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362")
+                help_text = None
+                if attribute is not None:
+                    help_text = f"'{member_name}' is a field, not a method"
+                    if isinstance(self._member_type(class_symbol, receiver_type, member_name), FunctionType):
+                        help_text += f". To call its function, name it first: `let {member_name} = ...`"
+                self._raise_error(
+                    f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362", help=help_text
+                )
             self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member, code="E0368")
