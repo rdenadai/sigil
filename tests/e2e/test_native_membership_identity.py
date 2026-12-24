@@ -175,3 +175,38 @@ true
 def test_a_literal_that_is_no_element_is_rejected(tmp_path: Path, needle: str) -> None:
     source = f"fn main() -> None:\n    let xs: list[list[int64]] = [[1]]\n    print({needle} in xs)\n"
     assert "error[E0300]: Cannot check membership of " in run_program(tmp_path, source).stderr
+
+
+def test_an_object_of_a_subclass_of_a_generic_class_is_searched(tmp_path: Path) -> None:
+    source = """class Cell[T]:
+    pub v: T
+    fn new(self, v: T) -> None:
+        self.v = v
+    fn equals(self, other: Cell[T]) -> bool:
+        return self.v == other.v
+class Named:
+    pub name: string = 'n'
+class Text(Cell[string]):
+    pub n: list[int32] = [1]
+    fn new(self, v: string) -> None:
+        super(v)
+class Both(Named, Cell[string]):
+    fn new(self, v: string) -> None:
+        super(v=v)
+fn main() -> None:
+    let cells: list[Cell[string]] = [Cell('a1')]
+    print(Text(`a{1}`) in cells)
+    print(Both(`a{1}`) in cells)
+    let both = Both('b')
+    print(`{both in cells} {both.name}`)
+"""
+    run_with_asan(tmp_path, source, "true\ntrue\nfalse n\n")
+
+
+def test_a_literal_has_no_type_from_containers_of_different_elements(tmp_path: Path) -> None:
+    source = """fn main() -> None:
+    let xs: list[list[int64]] = [[1]]
+    let ys: list[list[int32]] = [[1]]
+    print([1] in any(xs, ys))
+"""
+    assert "have different element types, so the literal has no single type" in run_program(tmp_path, source).stderr

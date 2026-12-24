@@ -509,6 +509,12 @@ print(tables.get('b', {}))   # {}
 A colon inside an entry selects the map shape. Without a colon, the shape is a
 set literal.
 
+A literal takes the type that its place declares. In a `Union`, that is the member with the
+form of the literal, so `[1, None]` is a `list[Option[int32]]` in a
+`Union[list[Option[int32]], string]`. When several members have this form, the elements
+decide. A literal that fits two of them and gets no type of its own, such as `[]` or
+`[1, None]`, is an error that names both.
+
 Without a declared type, an empty literal takes the type of the values beside it.
 The order does not matter, and the rule reaches into nested literals:
 

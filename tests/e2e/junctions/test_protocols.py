@@ -347,7 +347,7 @@ fn main() -> None:
 
 
 @E2E_SKIP
-def test_native_compiler_rejects_distributed_record_to_protocol_without_lowering(tmp_path: Path) -> None:
+def test_native_distributed_records_convert_to_a_protocol_parameter(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """protocol Container:
@@ -363,10 +363,11 @@ fn main() -> None:
     let boxes: any[Box] = any(Box { value: 1 }, Box { value: 2 })
     print(read(boxes))
 """,
+        capture_native_output=True,
     )
 
-    assert result.returncode != 0
-    assert "Distributed record members cannot be converted to protocol parameters" in result.stderr
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1, 2)\n"
 
 
 @E2E_SKIP
