@@ -867,7 +867,17 @@ class ExpressionAnalyzerMixin(
         self._validate_effect_names(node)
         self._reject_receiver_capture(node)  # type: ignore[attr-defined]
         expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
         expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
+        for param in declaration.params:
+            if not param.has_annotation and not isinstance(expected, FunctionType):
+                self._raise_error(
+                    f"Cannot infer the type of parameter '{param.name}'",
+                    node,
+                    code="E0373",
+                    help=f"Write it, such as `lambda {param.name}: int32 => ...`",
+                )
         parameters = tuple(
             self._type_from_ast(param.declared_type)
             if param.declared_type is not None

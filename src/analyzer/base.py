@@ -555,7 +555,7 @@ class AnalyzerBase(
             or converts_to_expected(node)
             or node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
-            or node.type == ASTType.TUPLE_LITERAL
+            or node.type in {ASTType.TUPLE_LITERAL, ASTType.LAMBDA_EXPRESSION}
             or self._nested_result_context(kind) is not None  # type: ignore[attr-defined]
         ):
             return self._visit_expecting(node, kind)
