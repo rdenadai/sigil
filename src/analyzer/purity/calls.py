@@ -281,6 +281,9 @@ class CallScannerMixin:
             if declared is None or self.is_core_method(declared, owner):
                 return
             # The method that the type parameter asks for only has the name of a core method.
+        if fact[2] == "default" and (parts := self.composed_default(kind)) is not None:
+            self.run_defaults(fact, parts, kind, node, text)
+            return
         if isinstance(owner, ProtocolSymbol):
             method = owner.methods.get(fact[2])
             if method is None or not signature_of(method).pure:
@@ -381,6 +384,8 @@ class CallScannerMixin:
         if name == "super":
             return self.call_super(node, children)
         if name == NEW_FROM_FIELDS:
+            if "default_fields" in node.metadata:
+                return self.default_object(node, children)
             made = Cell()
             for field, value in zip(
                 node.metadata["fields"], [self.expression(child) for child in children], strict=True

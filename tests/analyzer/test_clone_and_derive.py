@@ -140,7 +140,6 @@ def test_an_inherited_field_without_the_protocol_is_an_error_at_the_attribute() 
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("@derive(Default)\nclass A:\n    x: int32 = 1\n", "'Default' cannot be derived yet"),
         ("@derive(Printable)\nclass A:\n    x: int32 = 1\n", "'Printable' cannot be derived"),
         ("@derive(Equatable)\nrecord A:\n    x: int32\n", "Every record is Equatable already"),
         ("@derive(Cloneable)\nenum A:\n    B\n", "Every enum is Cloneable already"),

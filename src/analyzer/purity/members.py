@@ -58,6 +58,8 @@ class MemberScannerMixin:
         member = node.children[0]
         if (requirement := data.get("static_requirement")) is not None:
             return self.call_requirement(member, None, self.arguments(member, member.children), requirement)
+        if "static_type" in data:
+            return self.static_value(node)
         if "module_member_call" in data or "module_class_static_call" in data:
             while member.type != ASTType.CALL_EXPRESSION:
                 member = member.children[0]

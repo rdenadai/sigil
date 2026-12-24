@@ -101,13 +101,13 @@ class ProtocolParentCodegenMixin:
         return self._protocol_instance_key(kind) or self._protocol_global_name(kind)  # type: ignore[attr-defined]
 
     def _emit_static_requirement(self, node: ASTNode) -> ir.Value:
-        """Call `T.default()`: each specialization calls the static method of its own type."""
+        """Call `T.default()`: each specialization calls the static method of its own type, or that of the compiler."""
         call = node.children[0]
-        kind = self._substitute_type(node.metadata["static_type_parameter"], self._type_substitutions)  # type: ignore[attr-defined]
+        kind = self._substitute_type(node.metadata["static_type"], self._type_substitutions)  # type: ignore[attr-defined]
         base = kind.base if isinstance(kind, GenericType) else kind
         symbol = self._class_symbol_by_name(base.name) if isinstance(base, ClassType) else None  # type: ignore[attr-defined]
         if not isinstance(symbol, ClassSymbol):
-            raise self._error(f"Type '{kind}' has no static method '{call.value}'")  # type: ignore[attr-defined]
+            return self._emit_static_value(node, kind)  # type: ignore[attr-defined]
         owner_name = next(name for name in (symbol.name, *symbol.mro[1:]) if call.value in symbol.owner(name).methods)  # type: ignore[union-attr]
         owner = symbol.owner(owner_name)
         function = self._static_method_function(symbol, owner, call, owner_name)  # type: ignore[attr-defined]

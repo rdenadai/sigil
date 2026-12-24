@@ -453,6 +453,9 @@ sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops 
                                 void (*convert)(const void *source, void *target));
 sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigil_type_ops *target_ops,
                                            void (*convert)(const void *source, void *target));
+/* An array whose elements `sigil_array_put` gives before any other use. */
+sigil_array *sigil_array_new_unset(const sigil_type_ops *ops, uint64_t length);
+void sigil_array_put(sigil_array *array, uint64_t index, const void *value);
 void sigil_array_retain(sigil_array *array);
 void sigil_array_release(sigil_array *array);
 uint64_t sigil_array_len(const sigil_array *array);

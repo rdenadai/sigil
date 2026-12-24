@@ -9,13 +9,13 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 6 of the [phasing](#phasing), and the arithmetic of phase 7, are implemented:
+> **Status:** partial. Phases 1 to 7 of the [phasing](#phasing) are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
 > every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, `Cloneable`,
-> `@derive`, the protocols of collections, and those of arithmetic. The other core
-> protocols are not.
+> `@derive`, the protocols of collections, those of arithmetic, and `Default`, `Parsable`,
+> and `Bounded`. `Closeable` and `Error` are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl), [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl).
 
 ## Overview
 
@@ -442,7 +442,7 @@ class Version:
 ([SEP-038](038-ffi.md)), and nothing runs for it: it is no decorator of
 [SEP-014](014-decorators.md). It goes before a class, record, or enum of a module,
 once, and can stand with the decorators of a class. A class accepts the five names
-above, and `Addable`, `Subtractable`, and `Negatable`.
+above, and `Addable`, `Subtractable`, `Negatable`, and `Default`.
 
 **The methods.** Each is an ordinary `pub` method of the class, written as source, so
 it runs, is overridden, and conforms like one that the author wrote:
@@ -456,6 +456,7 @@ it runs, is overridden, and conforms like one that the author wrote:
 | `Cloneable` | `clone` | a new object with the clone of each field |
 | `Addable`, `Subtractable` | `add`, `subtract` | a new object with the sum or difference of each field |
 | `Negatable` | `negate` | a new object with the negation of each field |
+| `Default` | `static default` | a new object with the default of each field |
 
 A method that the class declares wins over a derived one. With one exception: a class
 with its own `equals` cannot derive `hash`, because the two must read the same fields.
@@ -616,11 +617,12 @@ generate the same code as today.
 - `list.contains`, `in`, sets, and map keys follow the new `==` of a class.
 - A subclass of a class with a core `clone` needs its own, and a core method cannot have
   `@finishes`. Both compiled before.
+- `Default`, `Parsable`, and `Bounded` are names of every module, which a declaration hides.
 - `clone` is a built-in name. A function or an import of a program with that name hides it.
 
 ## Current state
 
-Phases 1 to 6 are implemented, and the arithmetic of phase 7. [SEP-017](017-protocols.md#protocols-that-extend-others)
+Phases 1 to 7 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -687,7 +689,18 @@ Of phase 7, the arithmetic:
 - A call on a built-in type or a record is code at the place of the call
   (`src/codegen/typeops/arithmetic.py`). For a number it is the operator, and then the
   checked conversion to the type of the operands.
-- `Default`, `Parsable`, and `Bounded` are not implemented.
+
+Of phase 7, the values that a type creates:
+
+- The three protocols are in `src/std/core.sl`.
+- A type of the language can stand before a member in an expression: `int32.default()`,
+  `list[int32].default()`. The node has the type in its metadata, as `T.default()` has.
+- One table says which types have each method (`src/analyzer/static_values.py`), and
+  `src/analyzer/expressions/static_values.py` gives the reason when one has none.
+- A default is emitted as the literal of the type (`src/codegen/typeops/static_values.py`),
+  so ownership and declared defaults have no second rule. `sigil_try_parse` in
+  `src/runtime/cast.c` shares the readers of the conversions.
+- Purity follows the defaults of the parts, and the declared defaults of the fields.
 
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
@@ -714,7 +727,7 @@ compare values.
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
    **Implemented.**
 6. `Cloneable`, `clone(x)`, and `@derive`. **Implemented.**
-7. Arithmetic (**implemented**), then `Default`, `Parsable`, and `Bounded`.
+7. Arithmetic, then `Default`, `Parsable`, and `Bounded`. **Implemented.**
 8. `Closeable`, `Error`, the types of `std`, and enums.
 
 ## Alternatives considered

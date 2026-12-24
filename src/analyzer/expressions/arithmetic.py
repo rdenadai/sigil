@@ -213,7 +213,10 @@ class ArithmeticAnalyzerMixin:
         if kind.wide is None:
             return
         protocol = self._type_symbol(bound)
-        if not isinstance(protocol, ProtocolSymbol) or not protocol.methods.keys() & ARITHMETIC:
+        if not isinstance(protocol, ProtocolSymbol):
+            return
+        self._reject_refined_static(kind, protocol, node)
+        if not protocol.methods.keys() & ARITHMETIC:
             return
         self._raise_error(
             f"Type '{kind}' does not conform to protocol '{protocol.name}'",

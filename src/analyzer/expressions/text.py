@@ -12,6 +12,7 @@ from src.analyzer.core_methods import ARITHMETIC, DERIVED
 from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.iterables import as_list
 from src.analyzer.schema import FollowOnError, TypeMismatchError
+from src.analyzer.static_values import STATIC_METHODS
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     INT64,
@@ -302,7 +303,9 @@ class TextAnalyzerMixin:
     ) -> bool:
         """Report whether the compiler gives a type the method that a protocol requires."""
         signature = self._substitute_type(method.type, bindings) if bindings else method.type
-        if method.is_static or not isinstance(signature, FunctionType):
+        if method.is_static:
+            return name in STATIC_METHODS and self._provides_static(kind, name, method)
+        if not isinstance(signature, FunctionType):
             return False
         if name == "equals":
             return self._provides_equality(kind, name, signature)

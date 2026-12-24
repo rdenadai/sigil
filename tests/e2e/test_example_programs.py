@@ -167,6 +167,11 @@ EXPECTED_OUTPUTS = {
         "10\n"
         "255\n"
     ),
+    "03-advanced/16k-default-parse-bounds.sl": (
+        "6\n0\n5\n9\n-inf\nOk([4, 5])\n"
+        "Err(cannot parse 'yes' as bool)\n250\nOk(8080)\nErr(Port requires value > 0)\n255\nSettings { host: localhost, retries: 0, tags: [] }\n"
+        "[first]\n80\n[]\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
