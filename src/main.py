@@ -149,9 +149,9 @@ def link_program(
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env and std.time;
-    `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties` adds those of property
-    tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
+    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
+    std.time and std.random; `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties`
+    adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
     Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs

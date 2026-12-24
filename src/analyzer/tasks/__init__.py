@@ -7,7 +7,15 @@ from dataclasses import fields
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.standard import IO_ERROR, MATRIX_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR
+from src.analyzer.standard import (
+    IO_ERROR,
+    MATRIX_ERROR,
+    NET_ERROR,
+    PROCESS_ERROR,
+    RANDOM_ERROR,
+    SHARED_ERROR,
+    WORKER_ERROR,
+)
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, RecordSymbol
 from src.analyzer.types import (
     NONE,
@@ -30,8 +38,8 @@ from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these records, matched by std module identity, never by bare name.
-ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR)
-SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR)
+ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR)
+SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
     {
@@ -132,11 +140,13 @@ class TaskAnalyzerMixin:
             return (
                 "async main must return None, int32, Result[None, PipelineError], "
                 "Result[None, IoError], Result[None, NetError], Result[None, ProcessError], "
-                "Result[None, SharedError], Result[None, WorkerError], or Result[None, MatrixError]"
+                "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
+                "or Result[None, RandomError]"
             )
         return (
             "main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
-            "Result[None, SharedError], Result[None, WorkerError], or Result[None, MatrixError]"
+            "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
+            "or Result[None, RandomError]"
         )
 
     def _held_handle(self: Any, semantic_type: SemanticType, seen: set[SemanticType] | None = None) -> str | None:

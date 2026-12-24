@@ -49,9 +49,9 @@ EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|stream|process
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The natives of std.env and std.time that ask the system, linked only into programs that use one.
-ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c")
-ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock)_", re.MULTILINE)
+# The natives of std.env, std.time and std.random that ask the system, linked only into programs that use one.
+ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
+ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy)_", re.MULTILINE)
 
 # The natives of std.shared, linked only into programs that import it.
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
@@ -111,7 +111,7 @@ def file_runtime_inputs() -> list[str]:
 
 
 def env_runtime_inputs() -> list[str]:
-    """Return the C sources of std.env and std.time; tests can supply prebuilt objects instead."""
+    """Return the C sources of std.env, std.time and std.random; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
 

@@ -63,7 +63,7 @@ Empty modules are not added to reserve a name.
 | `std.refinement` | [SEP-048](048-refinement-types.md) |
 | `std.matrix` | [SEP-059](059-numeric-matrices.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
-| `std.time` | [SEP-060](060-time-and-random.md) |
+| `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
 
 ## Using a module
 
@@ -111,7 +111,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.refinement, std.shared, std.testing, std.time
+error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -145,6 +145,7 @@ src/std/
   net.sl         std.net    (SEP-040)
   env.sl         std.env    (SEP-057)
   time.sl        std.time   (SEP-060)
+  random.sl      std.random (SEP-060)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   collections.sl std.collections  (SEP-053)
@@ -400,9 +401,9 @@ export fn degrees(x: float64) -> float64:
 
 ### Not included
 
-`abs`, `min`, and `max` stay builtins. Random numbers, integer math such as
-`gcd`, hyperbolic functions, complex functions, and statistics are left for
-later proposals.
+`abs`, `min`, and `max` stay builtins. Random numbers are in `std.random`
+([SEP-060](060-time-and-random.md)). Integer math such as `gcd`, hyperbolic
+functions, complex functions, and statistics are left for later proposals.
 
 ## `std.io` and `std.net`
 
