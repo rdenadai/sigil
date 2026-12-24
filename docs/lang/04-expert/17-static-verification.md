@@ -48,7 +48,7 @@ warning[E0425]: cannot prove that this sum fits int32
 ```
 
 This is a warning. The program still compiles, and it still has all its runtime checks,
-also those that are proven.
+also those that are proven, unless you [remove them](#remove-proven-checks).
 
 ## What is verified
 
@@ -140,6 +140,31 @@ another version may fail to prove the same thing.
 A build saves the answers of z3 in its `build` folder, so code that did not change is not
 proven again. `sigil check --verify` uses them, and gives up sooner than a build on
 what is new.
+
+## Remove proven checks
+
+Each `+`, `//`, or `<<` on integers comes with a check that stops the program when the result
+would be wrong. A build can leave out those that the solver proves:
+
+```sh
+sigil build --verify=remove --optimize main.sl
+```
+
+```text
+verified 7 function(s), 0 not proven, 0 not verified; removed 21 check(s)
+```
+
+This removes checks of overflow, division by zero, and shift counts. Contracts, `assert`,
+and refinement types are still checked. A check that is not proven stays too, and no
+proof may rest on it:
+
+```sigil
+pure fn share(people: int32) -> int32:
+    assert people > 0      # not proven, so it stays
+    return 100 // people   # stays too; with `requires people > 0` it is removed
+```
+
+The solver runs again for each such build, and does not use its saved answers.
 
 ## What it can follow
 

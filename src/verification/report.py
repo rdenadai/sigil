@@ -13,7 +13,7 @@ from src.module_graph import ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
 from src.verification.cache import AnswerCache
-from src.verification.conditions import Conditions, Obligation, conditions
+from src.verification.conditions import NO_KEY, Conditions, Key, Obligation, conditions
 from src.verification.program import NotModelled, Program, Subject
 from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
 from src.verification.sums import cases, leaves
@@ -63,6 +63,8 @@ class Request:
     answers: Path | None = None
     saves_answers: bool = False
     resources: int = BUILD_RESOURCES
+    # Whether codegen may leave out what is proven.
+    removes: bool = False
 
 
 @dataclass(slots=True)
@@ -74,6 +76,8 @@ class Report:
     skipped: int = 0
     # The proven ones with a loop that nothing shows to end.
     partial: int = 0
+    # The checks that the program can go without; None when nobody asked for that.
+    removed: int | None = None
 
     @property
     def failed(self) -> bool:
@@ -86,7 +90,11 @@ class Report:
         if any(getattr(finding, "code", None) == "E0429" for finding in self.findings):
             return ""
         partial = f" ({self.partial} only if the loops end)" if self.partial else ""
-        return f"verified {self.proven} function(s){partial}, {self.unproven} not proven, {self.skipped} not verified"
+        removed = "" if self.removed is None else f"; removed {self.removed} check(s)"
+        return (
+            f"verified {self.proven} function(s){partial}, {self.unproven} not proven, "
+            f"{self.skipped} not verified{removed}"
+        )
 
 
 def _number(value: int, kind: SemanticType) -> int:
@@ -269,10 +277,12 @@ def _verify_function(
         return [Finding("E0427", f"'{subject.name}' is not verified: {reason}", node)]
     verifier = Verifier(questions, found)
     findings: list[Finding] = []
+    refused = set()
     for obligation in found.obligations:
         finding = verifier.check(obligation)
         if finding is not None:
             findings.append(finding)
+            refused.add(obligation.key)
             if finding.code == "E0428":
                 break  # Whatever comes after a contradiction would count as proven.
     if findings:
@@ -280,7 +290,32 @@ def _verify_function(
     else:
         report.proven += 1
         report.partial += found.partial
+    if report.removed is not None:
+        report.removed += _remove_checks(questions, program, module, subject, found, refused)
     return findings
+
+
+def _remove_checks(
+    questions: Questions, program: Program, module: str, subject: Subject, found: Conditions, refused: set[Key]
+) -> int:
+    """Mark the operations that cannot stop the program, and return how many checks that saves.
+
+    After a check without a proof the rest took it for a fact, as the program stops there. The proofs that count here
+    do not use such facts, so the function is followed again without them until everything it uses is proven.
+    """
+    while refused and NO_KEY not in refused:
+        found = conditions(program, module, subject, frozenset(refused))
+        verifier = Verifier(questions, found)
+        more = {item.key for item in found.obligations if item.key not in refused and verifier.check(item) is not None}
+        if not more:
+            break
+        refused = refused | more
+    if NO_KEY in refused:
+        return 0  # The assumptions may contradict each other, so a proof would mean nothing.
+    traps = [(node, trap) for (_, trap), (node, needs) in found.traps.items() if not needs & refused]
+    for node, trap in traps:
+        node.metadata.setdefault("proven_traps", set()).add(trap)
+    return len(traps)
 
 
 def solver_finding(error: SolverError) -> Finding:
@@ -295,7 +330,7 @@ def _accepts(wanted: str | None, version: str) -> bool:
 
 def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Request()) -> Report:
     """Verify the functions of a program that have something to prove. It never changes the program."""
-    report = Report()
+    report = Report(removed=0 if request.removes else None)
     program = Program(graph, analyses, request.dependencies)
     subjects = [
         (module, subject, request.strict or VERIFY_STRICT in subject.node.metadata)

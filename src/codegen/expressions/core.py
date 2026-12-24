@@ -520,7 +520,9 @@ class CoreCodegenMixin:
         if node.value == TokenOperator.TILDE:
             return self._builder.xor(operand, ir.Constant(operand.type, -1), name="complement")
         if isinstance(operand.type, ir.IntType):
-            result = self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand)
+            result = self._checked_integer_operation(
+                "-", ir.Constant(operand.type, 0), operand, proven=node.metadata.get("proven_traps", ())
+            )
         else:
             result = self._builder.fneg(operand, name="negated")
         target = self._llvm_type(semantic_type)

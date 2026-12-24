@@ -60,6 +60,8 @@ class Check:
 
     goal: str
     text: str
+    # What a build can leave out when this always holds: "overflow", "zero", "quotient" or "shift".
+    trap: str = ""
 
 
 def limits(kind: SemanticType) -> tuple[int, int]:
@@ -174,8 +176,8 @@ class Script:
     def add_fact(self, term: str) -> None:
         self._add(f"(assert {term})", f"(assert {term})")
 
-    def _check(self, goal: str, exact: str, text: str) -> Check:
-        return Check(self.define(BOOL, goal, exact).term, text)
+    def _check(self, goal: str, exact: str, text: str, trap: str = "") -> Check:
+        return Check(self.define(BOOL, goal, exact).term, text, trap)
 
     # Conditions.
 
@@ -251,17 +253,19 @@ class Script:
         if lowest <= min(ends) and max(ends) <= highest:
             # It always fits, as a product of two `int32` in `int64`, which is hard for a solver.
             self._bounds[result.term] = min(ends), max(ends)
-            return result, Check("true", text)
+            return result, Check("true", text, "overflow")
         sides = " ".join(_extend(side.term, more, signed=signed) for side in (left, right))
         goal = f"(= {_extend(result.term, more, signed=signed)} ({name} {sides}))"
-        return result, self._check(goal, _within(result.term, lowest, highest), text)
+        return result, self._check(goal, _within(result.term, lowest, highest), text, "overflow")
 
     def division(self, operator: str, left: Value, right: Value) -> tuple[Value, list[Check]]:
         """`//` and `%` of signed integers, which round the quotient down."""
         kind, width = left.kind, WIDTHS[left.kind]
         zero, minus_one = bits(0, width), bits(-1, width)
         checks = [
-            self._check(f"(distinct {right.term} {zero})", f"(distinct {whole(right)} 0)", "this divisor is not 0")
+            self._check(
+                f"(distinct {right.term} {zero})", f"(distinct {whole(right)} 0)", "this divisor is not 0", "zero"
+            )
         ]
         divisor = right
         if operator == "%":
@@ -270,7 +274,7 @@ class Script:
             lowest = bits(-(2 ** (width - 1)), width)
             overflows = f"(and (= {left.term} {lowest}) (= {right.term} {minus_one}))"
             edge = f"(not (and (= {whole(left)} {whole(limits(kind)[0])}) (= {whole(right)} (- 1))))"
-            checks.append(self._check(f"(not {overflows})", edge, f"this quotient fits {kind}"))
+            checks.append(self._check(f"(not {overflows})", edge, f"this quotient fits {kind}", "quotient"))
         remainder = self.define(kind, f"(bvsrem {left.term} {divisor.term})", "").term
         adjust = self.define(
             BOOL,
@@ -312,6 +316,7 @@ class Script:
                 f"(bvult {right.term} {bits(most, width)})",
                 _within(whole(right), 0, most - 1),
                 f"this shift count is from 0 to {most - 1}",
+                "shift",
             )
             return self.define(kind, f"({_SHIFTS[operator]} {left.term} {right.term})"), [check]
         return self.define(kind, f"({_BITS[operator]} {left.term} {right.term})"), []
@@ -319,7 +324,9 @@ class Script:
     def negate(self, value: Value) -> tuple[Value, Check]:
         lowest = bits(limits(value.kind)[0], WIDTHS[value.kind])
         edge = f"(distinct {whole(value)} {whole(limits(value.kind)[0])})"
-        check = self._check(f"(distinct {value.term} {lowest})", edge, f"this negated value fits {value.kind}")
+        check = self._check(
+            f"(distinct {value.term} {lowest})", edge, f"this negated value fits {value.kind}", "overflow"
+        )
         return self.define(value.kind, f"(bvneg {value.term})", f"(- {whole(value)})"), check
 
     def complement(self, value: Value) -> Value:

@@ -65,7 +65,8 @@ class LoopsMixin:
         cursor = values and self._cursor(values, node)
         trusting, self._trusting = self._trusting, True  # The same check ran right before.
         for check in checks_of(node):
-            self._read_check(node, check, cursor, lambda goal, _: self._assume(goal))
+            if not any(place == id(check) for place, _ in self.refused):
+                self._read_check(node, check, cursor, lambda goal, _: self._assume(goal))
         self._trusting = trusting
         loop = Loop()
         self.frame.loops.append(loop)

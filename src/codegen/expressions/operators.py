@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from llvmlite import ir
 
 
@@ -22,10 +24,18 @@ class OperatorsCodegenMixin:
         self._builder.position_at_end(continue_block)
 
     def _emit_integer_division(
-        self, operator: str, left: ir.Value, right: ir.Value, *, signed: bool = True
+        self,
+        operator: str,
+        left: ir.Value,
+        right: ir.Value,
+        *,
+        signed: bool = True,
+        proven: Collection[str] = (),
     ) -> ir.Value:
+        """`proven` has the names of the traps that cannot happen, as `--verify=remove` finds them."""
         zero = ir.Constant(right.type, 0)
-        self._trap_if(self._builder.icmp_signed("==", right, zero), "division_by_zero")
+        if "zero" not in proven:
+            self._trap_if(self._builder.icmp_signed("==", right, zero), "division_by_zero")
         if not signed:
             operation = self._builder.urem if operator == "%" else self._builder.udiv
             return operation(left, right, name="value")
@@ -37,9 +47,10 @@ class OperatorsCodegenMixin:
             # undefined MIN % -1 without evaluating that instruction on the pair.
             right = self._builder.select(negative_one, one, right, name="remainder_divisor")
         else:
-            minimum = ir.Constant(left.type, -(1 << (left.type.width - 1)))
-            is_minimum = self._builder.icmp_signed("==", left, minimum)
-            self._trap_if(self._builder.and_(is_minimum, negative_one), "quotient_overflow")
+            if "quotient" not in proven:
+                minimum = ir.Constant(left.type, -(1 << (left.type.width - 1)))
+                is_minimum = self._builder.icmp_signed("==", left, minimum)
+                self._trap_if(self._builder.and_(is_minimum, negative_one), "quotient_overflow")
             quotient = self._builder.sdiv(left, right, name="truncated_quotient")
             if operator == "/":
                 return quotient
@@ -54,10 +65,13 @@ class OperatorsCodegenMixin:
             return self._builder.add(remainder, self._builder.select(adjust, right, zero), name="floor_remainder")
         return self._builder.sub(quotient, self._builder.zext(adjust, left.type), name="floor_quotient")
 
-    def _emit_integer_shift(self, operator: str, left: ir.Value, right: ir.Value, *, width: int) -> ir.Value:
-        # The unsigned comparison also rejects negative signed counts.
-        invalid = self._builder.icmp_unsigned(">=", right, ir.Constant(right.type, width), name="invalid_shift")
-        self._trap_if(invalid, "invalid_shift")
+    def _emit_integer_shift(
+        self, operator: str, left: ir.Value, right: ir.Value, *, width: int, proven: Collection[str] = ()
+    ) -> ir.Value:
+        if "shift" not in proven:
+            # The unsigned comparison also rejects negative signed counts.
+            invalid = self._builder.icmp_unsigned(">=", right, ir.Constant(right.type, width), name="invalid_shift")
+            self._trap_if(invalid, "invalid_shift")
         if left.type.width < width:
             # A byte destination supplies its unpromoted value.
             left = self._builder.zext(left, ir.IntType(width), name="promoted_byte")
@@ -184,7 +198,11 @@ class OperatorsCodegenMixin:
         right: ir.Value,
         result_name: str = "value",
         signed: bool = True,
+        proven: Collection[str] = (),
     ) -> ir.Value:
+        if "overflow" in proven:
+            plain = {"+": self._builder.add, "-": self._builder.sub, "*": self._builder.mul}
+            return plain[operator](left, right, name=result_name)
         intrinsic_name = {
             "+": "llvm.sadd.with.overflow",
             "-": "llvm.ssub.with.overflow",

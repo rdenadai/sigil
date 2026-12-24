@@ -203,6 +203,7 @@ These follow Dafny's design and are not in v1.
 |---|---|---|
 | default | no flag | runtime check, no message; no solver runs |
 | verify | `--verify` | runtime check, reported as a warning |
+| remove | `--verify=remove` on a build | as verify; the proven checks are not in the program |
 | strict | `@verify(strict)` on a function, or `mode = "strict"` under `[verify]` in `sigil.toml` ([SEP-039](039-package-manager.md)) | compile error |
 
 `@verify(strict)` is an attribute that the compiler owns, like `@repr(C)`
@@ -215,11 +216,31 @@ A build or a run of a program with strict code verifies that code without
 error: a counterexample, a limit, a contradiction, and code that is not modelled.
 `mode = "strict"` applies to the files of the project, never to its dependencies.
 
-In every mode, a proven obligation removes its runtime check (not implemented yet: today
-every check stays). An unproven one
-keeps it, also with `--optimize`: only a proof removes a check. In the default
+A proven check leaves the program only when a build asks for it with `--verify=remove`,
+because the program then depends on the solver and on the model of the compiler. In every
+other mode all checks stay, also with `--optimize`: only a proof removes a check. In the default
 mode nothing is proven, so the program behaves exactly as SEP-047 and SEP-048
 define.
+
+### Removal of proven checks
+
+`--verify=remove` leaves out the checks of integer overflow, division by zero, the overflow
+of a quotient, and shift counts. The rules are stricter than those of a warning:
+
+- The proof uses only facts that are proven, or come from a check that always stays: the
+  `requires` of the function, the contract of a called function, and the conditions of
+  refined parameters. After a failed `assert` or overflow check the program does stop, but
+  no proof that removes a check may rest on that. So a function with something unproven
+  is followed again without those facts, until nothing else fails.
+- A check is removed from the function that has it, for all its callers. What is proven only
+  at one call of a function without a contract does not count.
+- A function whose assumptions contradict each other, or may do so, keeps all its checks.
+- The solver answers again. The file with saved answers is neither read nor written, because
+  whoever can change it could then take a check out of the program.
+- Such a build is not cached, so no other build uses its result.
+
+All other checks stay, proven or not: contracts, `assert`, refinements, the invariant and
+measure of a loop, and the conversion to `byte`.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
@@ -351,8 +372,10 @@ Settled by the first version of `--verify` (2026-12-24):
   together, and the `ensures` of a called function that no result can keep. A
   branch that cannot run is not a contradiction.
 - **A failed check is a fact for what follows it**, because the program stops
-  there. This is sound only while the runtime checks stay, so the removal of
-  proven checks must not use a fact that was not proven.
+  there. This is sound only while the runtime checks stay, so the
+  [removal of proven checks](#removal-of-proven-checks) does not use such a fact.
+- **A build removes proven checks only when asked**, with `--verify=remove`. There is no key
+  in `sigil.toml` for it.
 - **Clauses can stop too.** An overflow or a division by zero in a clause is an
   obligation like the others.
 - **A build with `--verify` or strict code always verifies**: it does not use a cached
@@ -368,8 +391,8 @@ Settled by the first version of `--verify` (2026-12-24):
 
 Partial. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
 `sigil build --verify` run z3 (tested with 4.8.12 and 5.5). It looks at functions
-that are `pure`, have a contract, or call a function that has one. No runtime check
-is removed yet.
+that are `pure`, have a contract, or call a function that has one. With
+`--verify=remove` a build leaves out the proven checks of overflow, division, and shifts.
 
 Modelled, with the exact behaviour of the compiled program (a test compares each
 operation with native code, for all pairs of `int8` and `byte`, and at the edges of
@@ -404,7 +427,7 @@ assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven checks, cvc5, recursion with `decreases`, and phases 4 and 5,
+Missing: removal of proven contracts, `assert`, and refinements, cvc5, recursion with `decreases`, and phases 4 and 5,
 except for the facts of enums, `Option`, and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 

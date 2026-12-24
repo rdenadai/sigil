@@ -35,6 +35,9 @@ from src.verification.script import (
 )
 from src.verification.sums import SumsMixin, is_sum
 
+# The text and the node of an obligation, which stay the same when the function is followed again.
+Key = tuple[int, str]
+NO_KEY: Key = (0, "")
 # Enough for a long function, and a bound for calls that repeat their work in each other.
 MOST_STEPS = 20_000
 _NAMES: dict[object, str] = {
@@ -87,6 +90,7 @@ class Obligation:
     # The variables of the loops before it, and whether it is inside of one.
     states: tuple[tuple[str, Term], ...] = ()
     in_loop: bool = False
+    key: Key = NO_KEY
 
 
 @dataclass(slots=True)
@@ -96,6 +100,8 @@ class Conditions:
     parameters: list[tuple[str, Term]]
     calls: list[CallShown]
     partial: bool
+    # The operations of the function itself that can stop it, with what must hold so that they do not.
+    traps: dict[Key, tuple[ASTNode, set[Key]]]
 
 
 @dataclass(slots=True)
@@ -118,8 +124,11 @@ _BEFORE = ("requires", "where", "invariant")
 
 
 class _Follower(LoopsMixin, SumsMixin):
-    def __init__(self, program: Program) -> None:
+    def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
         self.program = program
+        # The obligations without a proof that must not count as facts.
+        self.refused = refused
+        self.traps: dict[Key, tuple[ASTNode, set[Key]]] = {}
         self.script = Script()
         self.obligations: list[Obligation] = []
         self.parameters: list[tuple[str, Term]] = []
@@ -151,7 +160,10 @@ class _Follower(LoopsMixin, SumsMixin):
         if goal != "true":
             self.script.add_fact(goal if self.path == "true" else f"(=> {self.path} {goal})")
 
-    def _oblige(self, goal: str, text: str, node: ASTNode, message: str | None = None) -> None:
+    def _oblige(self, goal: str, text: str, node: ASTNode, message: str | None = None, trap: str = "") -> None:
+        key = id(node), text
+        if trap and not self._trusting and self._site is None and (not self._open or self._is_own(self._open[-1])):
+            self.traps.setdefault((id(node), trap), (node, set()))[1].add(key)
         if not self._trusting and goal != "true":
             place = None
             if self._site is not None and node is not self._site:
@@ -170,13 +182,15 @@ class _Follower(LoopsMixin, SumsMixin):
                     message=message,
                     states=tuple(self.states.items()),
                     in_loop=self.inside > 0,
+                    key=key,
                 )
             )
-        self._assume(goal)
+        if key not in self.refused:
+            self._assume(goal)
 
     def _require(self, checks: list[Check], node: ASTNode) -> None:
         for check in checks:
-            self._oblige(check.goal, check.text, node)
+            self._oblige(check.goal, check.text, node, trap=check.trap)
 
     def _check_consistency(self, text: str, node: ASTNode, before: int) -> None:
         """Ask whether the facts since `before` can hold, because everything follows from a contradiction."""
@@ -657,7 +671,7 @@ class _Follower(LoopsMixin, SumsMixin):
         if kind == BYTE:
             return values[0]
         negated, check = self.script.negate(values[0])
-        self._oblige(check.goal, f"the absolute value fits {kind}", node)
+        self._oblige(check.goal, f"the absolute value fits {kind}", node, trap=check.trap)
         return self.script.choose(self.script.compare("<", values[0], constant(0, kind)).term, negated, values[0])
 
     def _printed(self, node: ASTNode) -> None:
@@ -757,14 +771,21 @@ class _Follower(LoopsMixin, SumsMixin):
         return result
 
 
-def conditions(program: Program, module: str, subject: Subject) -> Conditions:
+def conditions(program: Program, module: str, subject: Subject, refused: frozenset[Key] = frozenset()) -> Conditions:
     """Return what has to hold in a function; raise `NotModelled` when a part of it has no exact translation."""
-    follower = _Follower(program)
+    follower = _Follower(program, refused)
     try:
         follower.follow(module, subject)
     except RecursionError:
         raise NotModelled("an expression that nests too deeply", subject.node) from None
-    return Conditions(follower.script, follower.obligations, follower.parameters, follower.calls, follower.partial)
+    return Conditions(
+        follower.script,
+        follower.obligations,
+        follower.parameters,
+        follower.calls,
+        follower.partial,
+        follower.traps,
+    )
 
 
-__all__ = ["Conditions", "Obligation", "conditions"]
+__all__ = ["NO_KEY", "Conditions", "Key", "Obligation", "conditions"]
