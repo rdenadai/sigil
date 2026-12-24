@@ -225,6 +225,9 @@ including inferred `Blocking`. Calls through a base-typed value retain the
 base method's effect upper bound, so dynamic dispatch cannot hide a blocking
 subclass method.
 
+An override of `clone` with the core signature returns its own class, and a concrete
+subclass needs one ([SEP-058](058-core-protocols.md#cloning)).
+
 When C3 selects an inherited method without a new override, that winning
 method must also have effects within every same-name contract exposed by the
 derived class's bases. This includes effects inferred from method bodies, so

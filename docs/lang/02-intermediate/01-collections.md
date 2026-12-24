@@ -183,6 +183,7 @@ fn main() -> None:
 This also makes trees possible: a class can have a field such as
 `steps: list[Task]`. See
 [`08i-shared-objects.sl`](../../examples/02-intermediate/08i-shared-objects.sl).
+[`clone(today)`](../03-advanced/02-protocols.md#copies) copies the list and its objects.
 
 The same holds for a list, set, or map inside another collection. Changing the list that `get` returns changes the list in the map, which
 makes grouping by key short:

@@ -36,6 +36,7 @@ from src.analyzer.types import (
     can_cast,
     is_printable,
 )
+from src.codegen.record_cells import RecordCellType
 from src.parser.schema import ASTNode, ASTType
 
 _POINTER = ir.IntType(8).as_pointer()
@@ -109,6 +110,8 @@ class TextCodegenMixin:
             return self._emit_text(value, kind)
         if node.value in {"equals", "hash", "compare"}:
             return self._emit_provided_equality(node, value, kind, provided=declared is not None)
+        if node.value == "clone":
+            return self._emit_provided_clone(value, kind, provided=declared is not None)
         if node.value in {"iter", "reversed"} and iterated_element(kind, node.value) is not None:
             return self._emit_provided_iterator(node.value, value, kind)
         if node.value == "len" and isinstance(kind, TupleType):
@@ -256,7 +259,11 @@ class TextCodegenMixin:
         for name, index in self._record_fields[layout].items():
             self._put_text(builder, f"{opening}{name}: ")
             opening = ", "
-            self._write_part(builder, self._record_field_types[layout][name], self._part(builder, source, index))
+            field_type = self._record_field_types[layout][name]
+            place = self._part(builder, source, index)
+            if isinstance(stored := self._stored_field_type(field_type), RecordCellType):
+                place = self._cell_content_at(builder, place, stored)
+            self._write_part(builder, field_type, place)
         self._put_text(builder, " }" if self._record_fields[layout] else f"{opening}}}")
 
     def _write_class_text(self: Any, builder: ir.IRBuilder, kind: SemanticType, address: ir.Value) -> None:

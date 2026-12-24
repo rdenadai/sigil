@@ -1,8 +1,6 @@
 # Junctions
 
-**Status: implemented.** Member conversions without native lowering are
-rejected during analysis. See
-[SEP-019](../../proposals/019-junctions.md).
+**Status: implemented.** See [SEP-019](../../proposals/019-junctions.md).
 
 Junctions let you apply the same operation to several alternatives or
 requirements. Use `any` to ask whether at least one member passes a test, or
@@ -48,47 +46,69 @@ in a variable, a field, an argument or a return value:
 let labels: Option[any[string]] = tags.label()
 ```
 
+## Use a Junction as a Condition
+
+A junction becomes one `bool` where Sigil needs a `bool`: a variable, an argument
+or a result of the type `bool`, the condition of an `if`, a `loop` or a ternary, the
+guard of a `match` arm, and an `assert`:
+
+```sigil
+fn size(value: int32, limits: all[int32]) -> string:
+    return match value:
+        n if limits < n => 'above all'
+        n if limits > n => 'below all'
+        _ => 'between'
+```
+
+Only an `if` whose condition compares a variable with one value, as in
+`if candidates > 0`, also narrows the variable. The branches of a condition with
+`and` or `or`, a `loop`, a ternary and a guard see the whole junction.
+
 ## Supported Operations and Limits
 
-Constructors, operators, calls, class member access, indexing, iteration,
-boolean collapse, and direct-condition narrowing work for supported member
-types. Empty junctions require an expected type. Protocol-backed fields and
-methods are supported; method calls on nested junction receivers accept scalar
-or junction arguments and omitted defaults independent of parameters and
-`self`. Free calls, local closures, and constructors distribute too. Nested
-results preserve their levels; multiple junction arguments form a Cartesian
-product.
-A junction can be in a field: `d.each.n` reads `n` of each member of `d.each`.
-Junction field access supports classes, records, protocols, and map iterator
-entries (`.key` and `.value`). Method calls support classes, protocols, and
-read-only collection operations, including calls after a field read. Direct
-field writes accept temporary junction receivers. Distributed record members
-cannot be passed to protocol parameters. Mutating collection methods
-such as `append` and `set` are rejected
-during analysis; other unsupported receiver kinds are rejected too. Postfix
-`++` and `--` replace only a mutable junction identifier, qualified module
-global, or direct mutable class/protocol field, leaving other aliases
-unchanged.
-Chained writes through class fields update the original junction's members,
-including class-valued fields exposed by protocols and protocol-valued class
-fields. Writing a separately projected field junction updates only its
-snapshots.
-Retyping a class junction as a protocol junction creates mutable snapshots;
-writes to them leave the source junction unchanged.
-Snapshotting a cyclic class graph fails at runtime.
-Numeric class and protocol fields also accept compound writes such as `+=`;
-the right-hand expression runs once and the result is a junction of updated
-values. Compound writes to `Option` fields trap if a member holds `None`.
-Writes through nested junction receivers update each level while preserving
-its `any` or `all` mode.
-Supported member conversions include numeric values inside `Option`, `Result`,
-fixed tuples, frozen list, set, array, and map snapshots, and iterator adapters.
-Iterator adapters share the source cursor's consumption state. Fixed tuples of
-printable members can also be printed inside junctions. `string(value)` and
-`` `{value}` `` give the same text.
-Stored `range[byte]`, `range[int8]`, `range[int32]`, and `range[int64]` values
-and compatible `Callable[...]` members are also supported. Calling a junction
-of callables distributes across its members and ordinary junction arguments.
+These operations run once for each member and give a junction of the results:
+
+- Arithmetic, comparisons, `not`, `and` and `or`. With two junctions, they run for
+  each pair of members, and `and` and `or` always evaluate both sides.
+- A call with a junction where the function expects one member. A parameter of a
+  type such as `any[int32]` takes the whole junction instead.
+- A call of a junction of functions or closures.
+- A read of a field, and a call of a method of a class, a protocol or a collection:
+  `users.name`, `users.address.city`, `words.len()`.
+
+`values[0]` reads one member and `for value in values` visits them in order. Both
+give a junction with one member. An index with no member stops the program.
+
+`teams.size := 0` writes the value to the field of each member, and
+`teams.size += 1` changes each one. The right side runs once. `values++` changes a
+variable or a field that holds a junction of integers.
+
+`print`, `string(values)` and a template write a junction as `any(1, 'x')`. The
+members must be numbers, strings or other simple values, or tuples of them.
+
+An `any[int32]` converts to an `any[int64]`, and a junction of a class converts to a
+junction of a protocol that the class follows. The new junction has copies of the
+members: a write to one does not change the other.
+
+These are errors when you compile:
+
+- An empty `any()` or `all()` where nothing gives its type. Write
+  `let none_yet: any[int32] = any()`.
+- A conversion between `any` and `all`.
+- A method that changes a collection, such as `lists.append(1)`. The members of a
+  junction do not change.
+- A write to a field of a record, and a write to one index, such as `values[0] := 1`.
+- A junction on the right side of a write to a field of each member.
+- A junction of records as the argument of a parameter with a protocol type.
+- An omitted default that reads another parameter or `self`, when the call runs once
+  for each member.
+- A call that would run a function with [effects](../04-expert/01-effects.md) once
+  for each member (`E0431`). Handle the effect inside the function, or keep the
+  values in a list and loop over it. The parts of a junction may perform:
+  `any(perform Ask.next(1), 2)`, `values > perform Ask.next(2)`.
+
+These stop the program when it runs: a compound write to an `Option` field that
+holds `None`, and a conversion to a protocol of an object that contains itself.
 
 [Previous: Result](03-result.md) | [Advanced](README.md) | Next: [Custom literals](05-custom-literals.md)
 

@@ -55,6 +55,8 @@ _EAGER = {
     ASTType.LIST_LITERAL,
     ASTType.SET_LITERAL,
     ASTType.MATRIX_LITERAL,
+    ASTType.JUNCTION_LITERAL,
+    ASTType.INDEX_EXPRESSION,
     ASTType.RECORD_LITERAL,
     ASTType.CALL_EXPRESSION,
 }
@@ -120,7 +122,11 @@ class SurfaceCPSCodegenMixin:
         for index, child in enumerate(node.children):
             if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
                 self._cps_surface_children(child)
-                node.children[index] = self._cps_surface_expression(child, condition_first=_runs_first(node, index))
+                node.children[index] = self._cps_surface_expression(
+                    child, condition_first=self._cps_runs_first(node, index)
+                )
+        if node.type == ASTType.MATCH_ARM and len(node.children) == 3:
+            node.children[1] = self._cps_collapsed(node.children[1])
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
             # A call emits its arguments from this list, so it must hold the rewritten arguments too.
@@ -132,6 +138,22 @@ class SurfaceCPSCodegenMixin:
         receiver = node.metadata.get("junction_receiver_expression")
         if isinstance(receiver, ASTNode) and not self._cps_surface_inert(receiver):
             node.metadata["junction_receiver_expression"] = self._cps_surface_tree(receiver)
+
+    def _cps_runs_first(self, node, index):
+        """Report whether child `index` of `node` may be bound before `node` runs: not a branch that may be skipped,
+        and not a handle computation, which the handle lowering evaluates itself."""
+        if node.type == ASTType.MATCH_ARM:
+            return False
+        if node.type == ASTType.HANDLE_EXPRESSION:
+            return index != 0
+        if node.type == ASTType.TERNARY_EXPRESSION:
+            return index == 0
+        return not (
+            node.type == ASTType.LOGICAL_EXPRESSION
+            and node.value in {TokenKeyword.AND, TokenKeyword.OR}
+            and index
+            and not self._cps_distributes(node)
+        )
 
     def _cps_surface_inert(self, node):
         """Report a subtree with nothing to rewrite, without walking it recursively when it is deep."""
@@ -159,6 +181,7 @@ class SurfaceCPSCodegenMixin:
             node.type == ASTType.LOGICAL_EXPRESSION
             and node.value in {TokenKeyword.AND, TokenKeyword.OR}
             and len(node.children) == 2
+            and not self._cps_distributes(node)
             and not all(self._handle_computation_is_pure(child) for child in node.children)
         ):
             left, right = node.children
@@ -189,7 +212,7 @@ class SurfaceCPSCodegenMixin:
                 token=node.token,
             ),
         ]
-        match = ASTNode(ASTType.MATCH_EXPRESSION, condition, arms, node.token, dict(node.metadata))
+        match = ASTNode(ASTType.MATCH_EXPRESSION, self._cps_collapsed(condition), arms, node.token, dict(node.metadata))
         self._analysis["node_types"][self._keep_synthetic_node(match)] = kind
         return match
 
@@ -202,11 +225,13 @@ class SurfaceCPSCodegenMixin:
         """Bind what a statement evaluates first when the lowering needs it in a local."""
         optional = statement.type == ASTType.SAFE_MEMBER_EXPRESSION and not self._handle_computation_is_pure(statement)
         if optional or statement.type in _DISCARDED:
-            if optional:
-                statement.metadata["cps_discarded"] = True
             prefix = []
             self._cps_surface_bind(statement, prefix)
             return prefix
+        if statement.type == ASTType.CONDITIONAL_STATEMENT:
+            narrowed = self._cps_surface_narrowing(statement)
+            if narrowed is not None:
+                return narrowed
         branches = self._cps_surface_ternary_statement(statement)
         if branches is not None:
             return branches
@@ -380,7 +405,7 @@ class SurfaceCPSCodegenMixin:
         """Run an effectful `loop` condition as the first statements of an unconditional loop."""
         prefix = []
         identifier = self._cps_surface_bind(self._cps_surface_tree(loop.value), prefix)
-        negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [identifier], loop.token)
+        negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [self._cps_collapsed(identifier)], loop.token)
         self._analysis["node_types"][self._keep_synthetic_node(negated)] = BOOL
         exit = ASTNode(
             ASTType.CONDITIONAL_STATEMENT,
@@ -395,7 +420,11 @@ class SurfaceCPSCodegenMixin:
         """Report a `handle` or an effectful string template evaluated as part of `node`."""
         return _contains_handle(node) or any(
             not self._handle_computation_is_pure(nested)
-            and (nested.type == ASTType.STRING_TEMPLATE or self._cps_chooses_function(nested))
+            and (
+                nested.type == ASTType.STRING_TEMPLATE
+                or self._cps_chooses_function(nested)
+                or self._cps_surface_spills(nested.children[0])
+            )
             for nested in _nested(node, {ASTType.STRING_TEMPLATE, ASTType.TERNARY_EXPRESSION})
         )
 
@@ -419,9 +448,17 @@ class SurfaceCPSCodegenMixin:
             return node
         if node.type in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE} or self._cps_chooses_function(node):
             return self._cps_surface_bind(node, prefix)
+        node = self._cps_surface_expression(node)  # A choice becomes a `match`, which evaluates its subject.
+        if node.type == ASTType.MATCH_EXPRESSION and isinstance(node.value, ASTNode):
+            if not self._cps_surface_spills(node.value):
+                return None
+            return self._cps_rebuild(node, value=self._cps_surface_bind(node.value, prefix))
         if (
             node.type not in _EAGER
-            and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
+            and not (
+                node.type == ASTType.LOGICAL_EXPRESSION
+                and (node.value not in {TokenKeyword.AND, TokenKeyword.OR} or self._cps_distributes(node))
+            )
             or any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children)
         ):
             return None
@@ -434,6 +471,8 @@ class SurfaceCPSCodegenMixin:
             )
         ):
             return None  # The lowering of a default that performs reads the arguments of the call.
+        before = len(prefix)
+        node = self._cps_surface_callee(node, prefix)
         last = max(index for index, child in enumerate(node.children) if self._cps_surface_spills(child))
         children = []
         for index, child in enumerate(node.children):
@@ -445,6 +484,7 @@ class SurfaceCPSCodegenMixin:
             elif index == last:
                 child = self._cps_surface_spill_handles(child, prefix)
                 if child is None:
+                    del prefix[before:]  # The operands stay where they are.
                     return None
             if field is not None:
                 child = ASTNode(field.type, field.value, [child], field.token, dict(field.metadata))
@@ -475,6 +515,10 @@ class SurfaceCPSCodegenMixin:
             ]
             if not impure:
                 continue
+            if statement.type == ASTType.CALL_EXPRESSION:
+                called = self._cps_surface_callee(statement, prefix)
+                statement.value, statement.metadata = called.value, called.metadata
+                self._cps_surface_earlier_arguments(statement, index, prefix)
             parts = [
                 self._cps_surface_bind_stringable(part, rendered[i], prefix)
                 if rendered[i] is not None
@@ -486,6 +530,20 @@ class SurfaceCPSCodegenMixin:
             rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))
             self._cps_surface_type(rebuilt, STRING)
             statement.children[index] = rebuilt
+
+    def _cps_surface_earlier_arguments(self, call, last, prefix):
+        """Bind the arguments before the one at `last`, whose value something in that one can replace."""
+        for index, child in enumerate(call.children[:last]):
+            wrapped = child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}
+            argument = child.children[0] if wrapped else child
+            if argument.type in _LITERALS:
+                continue
+            identifier = self._cps_surface_bind(argument, prefix)
+            call.children[index] = self._cps_rebuild(child, children=[identifier]) if wrapped else identifier
+            if "bound_arguments" in call.metadata:
+                call.metadata["bound_arguments"] = [
+                    identifier if item is argument else item for item in call.metadata["bound_arguments"]
+                ]
 
     def _cps_surface_stringable(self, part):
         """Return the class whose `to_string` renders an interpolated value when that method performs, or None."""
@@ -535,18 +593,6 @@ def _arguments(node):
         child.children[0] if child.type == ASTType.NAMED_ARGUMENT and child.children else child
         for child in node.children
     ]
-
-
-def _runs_first(node, index):
-    """Report whether child `index` of `node` may be bound before `node` runs: not a branch that may be skipped,
-    and not a handle computation, which the handle lowering evaluates itself."""
-    if node.type == ASTType.MATCH_ARM:
-        return False
-    if node.type == ASTType.HANDLE_EXPRESSION:
-        return index != 0
-    if node.type == ASTType.TERNARY_EXPRESSION:
-        return index == 0
-    return not (node.type == ASTType.LOGICAL_EXPRESSION and node.value in {TokenKeyword.AND, TokenKeyword.OR} and index)
 
 
 def _contains_handle(node):

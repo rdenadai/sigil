@@ -10,6 +10,7 @@ from .members import VALUE_INDEX
 # Metadata of an access that tells where its receiver is. A receiver in a local of its own needs none.
 _RECEIVER_KEYS = {
     "junction_receiver_expression",
+    "junction_receiver_symbol",
     "module_value_access",
     "module_value_symbol",
     "receiver_symbol",
@@ -18,6 +19,8 @@ _RECEIVER_KEYS = {
     "resolved_receiver_symbol",
     "scalar_temporary_receiver",
 }
+# The variable that holds the receiver, by what found it.
+_RECEIVER_SYMBOLS = ("resolved_local_receiver", "resolved_receiver_symbol", "junction_receiver_symbol")
 
 
 class CalleeCPSCodegenMixin:
@@ -51,6 +54,22 @@ class CalleeCPSCodegenMixin:
         stages = [*self._cps_stage_binding(binding, name), call]
         return [*stages[:-1], *(self._cps_normalize_rest(call, f"{position}.called") or [call])]
 
+    def _cps_surface_callee(self, value, prefix):
+        """Return the call `value` after `prefix` binds what it reads before its arguments, which `prefix` runs too."""
+        name = f".sigil.effect.callee.{self._cps_surface_number()}"
+        if value.type == ASTType.CLASS_MEMBER_ACCESS:
+            staged = self._cps_receiver_binding(value, name)
+        else:
+            staged = self._cps_closure_binding(value, name) if value.type == ASTType.CALL_EXPRESSION else None
+        if staged is None:
+            return value
+        read, kind, call = staged
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [read], read.token)
+        self._cps_surface_type(binding, kind)
+        self._cps_surface_type(call, self._node_semantic_type(value))
+        prefix.append(binding)
+        return call
+
     def _cps_suspends_in_arguments(self, call):
         metadata = call.metadata
         return any(not self._handle_computation_is_pure(argument) for argument in call.children) or any(
@@ -82,7 +101,7 @@ class CalleeCPSCodegenMixin:
         ):
             return None
         if len(chain) == 1:
-            symbol = metadata.get("resolved_local_receiver") or metadata.get("resolved_receiver_symbol")
+            symbol = next((metadata[key] for key in _RECEIVER_SYMBOLS if key in metadata), None)
             if isinstance(receiver, ASTNode):
                 kind = self._node_semantic_type(receiver)
             elif symbol is None or not self._cps_replaced_variable(symbol):
@@ -133,14 +152,21 @@ class CalleeCPSCodegenMixin:
     def _cps_closure_binding(self, call, name):
         """Return the variable with the closure that a call runs, its type, and the call of the local `name`."""
         symbol = call.metadata.get("resolved_symbol")
-        if (
-            not isinstance(symbol, VariableSymbol)
-            or not self._cps_replaced_variable(symbol)
-            or not self._cps_suspends_in_arguments(call)
+        read = call.metadata.get("junction_receiver_expression")
+        if not isinstance(symbol, VariableSymbol) or not (
+            self._cps_suspends_in_arguments(call)
+            and (read is not None or self._cps_replaced_variable(symbol))
+            or read is not None
+            and not self._handle_computation_is_pure(read)
         ):
             return None
         kind = symbol.type
-        read = self._cps_variable_read(symbol, call.value, call.token)
-        metadata = {key: value for key, value in call.metadata.items() if key != "codegen_name"}
+        if read is None:
+            read = self._cps_variable_read(symbol, call.value, call.token)
+        metadata = {
+            key: value
+            for key, value in call.metadata.items()
+            if key not in {"codegen_name", "junction_receiver_expression"}
+        }
         metadata["resolved_symbol"] = replace(symbol, name=name, codegen_name=None, reassigned=False)
         return read, kind, ASTNode(call.type, name, call.children, call.token, metadata)

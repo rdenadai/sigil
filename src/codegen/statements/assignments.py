@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir
 
 from src.analyzer.types import (
@@ -319,6 +321,20 @@ class AssignmentsCodegenMixin:
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type
         self._track_managed_local(slot, declared_type)
+
+    def _emit_assignment_statement(self: Any, statement) -> None:
+        """Emit an assignment and release the value that nothing reads."""
+        value = self._emit_assignment(statement, discard=True)
+        if statement.metadata.get("owned_typeops_result"):
+            self._release_expression_temporary(value, self._analysis["node_types"].get(id(statement)))
+        elif statement.metadata.get("junction_member_write_result_owned"):
+            self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+        elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        }:
+            self._release_managed(value, self._analysis["node_types"].get(id(statement.children[1])))
 
     def _emit_assignment(self, node, *, discard=False):
         """Emit LLVM for an assignment expression."""

@@ -51,8 +51,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                 field_type = class_type.elements[field_index]
             elif isinstance(class_type, RecordType):
                 layout_name = self._record_layout_name(current_type)
-                field_index = self._record_fields[layout_name][field_name]
-                current_value = builder.extract_value(current_value, field_index)
+                current_value = self._record_field(current_value, layout_name, field_name, builder)  # type: ignore[attr-defined]
                 field_type = self._record_field_types[layout_name][field_name]
             elif isinstance(class_type, ClassType):
                 layout_name = (
@@ -216,8 +215,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             field_type = class_type.elements[index]
         elif isinstance(class_type, RecordType):
             layout = self._record_layout_name(semantic_type)
-            index = self._record_fields[layout][field_name]
-            field_value = builder.extract_value(value, index)
+            field_value = self._record_field(value, layout, field_name, builder)  # type: ignore[attr-defined]
             field_type = self._record_field_types[layout][field_name]
         elif isinstance(class_type, ClassType):
             layout = (

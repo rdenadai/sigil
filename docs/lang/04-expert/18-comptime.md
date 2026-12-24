@@ -1,6 +1,6 @@
 # Compile-Time Values
 
-**Status: partial.** Records, tuples and collections cannot be results yet.
+**Status: implemented.** Linux and macOS only.
 
 `comptime` before an expression makes the compiler run it. The program holds only
 the value:
@@ -44,8 +44,10 @@ fn area(side: int64) -> int64:
 
 ## What it can return
 
-A number, a `bool`, `byte`, `char` or `string`, or an `array` of them, up to 1 MiB. On
-the way, a function can use every kind of value:
+A number, a `bool`, `byte`, `char` or `string`, and an array, list, set, map, tuple,
+`Option`, [record](../03-advanced/01-records.md) or [enum](../03-advanced/08-enums.md) of such values, up
+to 1 MiB. An object of a class, a function or a `Result` is `E0407`. On the way, a function
+can use every kind of value:
 
 ```sigil
 fn primes(limit: int32) -> string:
@@ -59,6 +61,36 @@ const PRIMES = comptime primes(40)
 ```
 
 A table of numbers is data of the program, so no code fills it at the start.
+
+The program can hold a parsed table instead of its text:
+
+```sigil
+record Route:
+    path: string
+    port: int32
+
+fn routes(text: string) -> map[string, Route]:
+    let found: map[string, Route] = {}
+    for line in text.split(';'):
+        let parts = line.split('=')
+        found.set(parts.get(0), Route { path: `/{parts.get(0)}`, port: int32(parts.get(1)) })
+    return found
+
+const ROUTES = comptime routes('web=8080;mail=25')
+```
+
+A `comptime` list is like a written one: each time the expression runs, it makes a new
+list, so a change stays where it is made.
+
+```sigil
+fn numbers() -> list[int32]:
+    let found = comptime [1, 2]
+    found.append(3)
+    return found          # [1, 2, 3] at each call
+```
+
+The names of a tuple are constants: after `const (WIDTH, HEIGHT) = comptime size()`,
+`WIDTH` can be the length of an array.
 
 The type of the value comes from the expression alone, and not from the place that
 takes it. `comptime 0.1` is a `float32`, also in a `float64` variable, so write
@@ -116,6 +148,7 @@ and `--fix` writes it. See [`comptime-candidate`](../tools/linting.md#rules).
 ## Limits
 
 - It does not run on Windows yet.
+- A chain of an enum can have 64 values inside each other.
 - Async code and C functions cannot run at compile time.
 
 Run [`33-comptime.sl`](../../examples/04-expert/33-comptime.sl) for a complete program.

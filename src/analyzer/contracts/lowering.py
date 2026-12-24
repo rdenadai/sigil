@@ -256,6 +256,7 @@ class ContractLoweringMixin:
             if not isinstance(symbol, VariableSymbol) or not symbol.is_const:
                 return None
             value, kind = symbol.compile_time_integer, symbol.type
+            value = symbol.compile_time_value if value is None else value
             is_float = kind in {FLOAT32, FLOAT64}
         else:
             kind = node.value.var_type

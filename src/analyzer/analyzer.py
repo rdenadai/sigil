@@ -8,6 +8,7 @@ from typing import Any
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.classes import (
     ConstructorAnalyzerMixin,
+    DeriveAnalyzerMixin,
     ReceiverCaptureAnalyzerMixin,
     StaticFieldAnalyzerMixin,
     hoist_static_fields,
@@ -135,6 +136,7 @@ class SemanticAnalyzer(
     ReceiverCaptureAnalyzerMixin,
     StaticFieldAnalyzerMixin,
     ConstructorAnalyzerMixin,
+    DeriveAnalyzerMixin,
     ExpressionAnalyzerMixin,
     StatementAnalyzerMixin,
     AnalyzerBase,
@@ -235,6 +237,10 @@ class SemanticAnalyzer(
         self.current_scope.define(
             "hash",
             FunctionSymbol("hash", FunctionType("hash", parameters=(CALLABLE,), returns=INT64), is_builtin=True),
+        )
+        self.current_scope.define(
+            "clone",
+            FunctionSymbol("clone", FunctionType("clone", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
         self.current_scope.define(
             "reversed",
@@ -607,6 +613,7 @@ class SemanticAnalyzer(
         self._declare_refinements()
         self._predeclare_classes()
         self._lower_loop_contracts()
+        self._add_derived_methods()
         self._lower_contracts()
         self._lower_row_tails()
         self._predeclare_effects()
@@ -618,6 +625,7 @@ class SemanticAnalyzer(
         if self.diagnostics:
             return self._finish()
         self._analyze_bodies()
+        self._check_derived_layouts()
         self._report_class_keys()
         self._validate_numeric_literal_templates()
         self._check_static_field_order()

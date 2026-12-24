@@ -62,6 +62,8 @@ Designs without a guide page are in the
 | [`equals`, `hash`, `Equatable` and `Hashable`](03-advanced/02-protocols.md#equality-and-hashing) | [058](../proposals/058-core-protocols.md) | [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl) | partial |
 | [`iter`, `reversed`, `contains`, `Iterable` and the other collection protocols](03-advanced/02-protocols.md#iteration) | [058](../proposals/058-core-protocols.md) | [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl) | partial |
 | [`compare` and `Comparable`](03-advanced/02-protocols.md#order) | [058](../proposals/058-core-protocols.md) | [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl) | partial |
+| [`clone` and `Cloneable`](03-advanced/02-protocols.md#copies) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
+| [`@derive` of the core protocols](03-advanced/02-protocols.md#derived-methods) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
 | [Generics](03-advanced/06-generics.md) | [021](../proposals/021-generics.md) | [`20-generics.sl`](../examples/03-advanced/20-generics.sl) | implemented |
 | [Row types, `{ name: string, ... }`](03-advanced/07-row-types.md) | [030](../proposals/030-row-polymorphism.md) | [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl) | implemented |
 | [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |
@@ -82,7 +84,7 @@ Designs without a guide page are in the
 | [`invariant` and `decreases` of a loop](04-expert/14-contracts.md#loops) | [055](../proposals/055-static-verification.md) | [`30b-loop-contracts.sl`](../examples/04-expert/30b-loop-contracts.sl) | partial |
 | [`type Name = Base where ...`](04-expert/15-refinement-types.md) | [048](../proposals/048-refinement-types.md) | [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl) | implemented |
 | [Proofs of contracts, `--verify`](04-expert/17-static-verification.md) | [055](../proposals/055-static-verification.md) | [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl) | partial |
-| [`comptime`](04-expert/18-comptime.md) | [051](../proposals/051-compile-time-execution.md) | [`33-comptime.sl`](../examples/04-expert/33-comptime.sl) | partial |
+| [`comptime`](04-expert/18-comptime.md) | [051](../proposals/051-compile-time-execution.md) | [`33-comptime.sl`](../examples/04-expert/33-comptime.sl) | implemented |
 
 ## Sequences and concurrency
 

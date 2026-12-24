@@ -141,6 +141,42 @@ Point { x: 3, y: 4.5 }
     run_everywhere(tmp_path, source, expected)
 
 
+def test_large_record_fields_cross_and_stay_shared(tmp_path: Path) -> None:
+    source = """record Leaf:
+    names: list[string]
+    first: Option[string]
+    other: Result[string, string]
+
+record Row:
+    a: Leaf
+    b: Leaf
+    c: Leaf
+
+record Pair:
+    left: Row
+    right: Option[Row]
+
+fn swap(pairs: list[Pair]) -> list[Pair]:
+    let first = pairs.get(0)
+    pairs.append(Pair { left: first.right ?? first.left, right: first.left })
+    pairs.append(Pair { ...first, right: None })
+    return pairs
+
+fn row(name: string) -> Row:
+    let leaf = Leaf { names: [name, `{name}2`], first: name, other: Err(`{name}3`) }
+    return Row { a: leaf, b: leaf, c: Leaf { ...leaf, first: None } }
+
+async fn main() -> Result[None, WorkerError]:
+    let pair = Pair { left: row('x'), right: row('y') }
+    let back = try await worker.join(try worker.spawn(swap, [pair, pair]))
+    for one in back:
+        print(`{one.left.a.names} {one.right?.c?.names?.len() ?? 0}`)
+    print(back.get(0) == pair and back.get(1) == pair and back.get(3).left == pair.left)
+    return Ok(None)
+"""
+    run_everywhere(tmp_path, source, "[x, x2] 2\n[x, x2] 2\n[y, y2] 2\n[x, x2] 0\ntrue\n")
+
+
 def test_the_worker_gets_a_copy_and_aliases_stay_aliases(tmp_path: Path) -> None:
     source = """fn change(rows: list[list[int32]]) -> list[list[int32]]:
     let first = rows.get(0)

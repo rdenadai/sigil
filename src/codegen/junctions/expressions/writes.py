@@ -98,7 +98,14 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         self._retain_managed(receiver, receiver_type)
         pointer = ir.IntType(8).as_pointer()
         operator = node.metadata["junction_member_write_operator"]
-        previous = self._emit_junction_member_call(target) if operator != ":=" else ir.Constant(pointer, None)
+        if operator == ":=":
+            previous = ir.Constant(pointer, None)
+        elif (operand := node.metadata.get("compound_operand")) is not None:
+            operand_type = self._node_semantic_type(operand)  # type: ignore[attr-defined]
+            previous = self._emit_expression(operand, operand_type)
+            self._retain_managed(previous, operand_type)  # type: ignore[attr-defined]
+        else:
+            previous = self._emit_junction_member_call(target)
         value_type = self._node_semantic_type(value_node)
         value = ir.Constant(ir.IntType(8), 0) if value_type == NONE else self._emit_expression(value_node, value_type)
         if self._type_ops_contains_complex(value_type):

@@ -25,6 +25,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.codegen.record_cells import RecordCellType
 from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
@@ -378,13 +379,11 @@ class DestructuringCodegenMixin:
             target_fields = cast(dict[str, SemanticType], self._record_field_types[target_layout])
             converted = ir.Constant(self._llvm_type(target_type), None)
             for name, target_kind in target_fields.items():
-                source_field = self._builder.extract_value(value, self._record_fields[source_layout][name])
+                source_field = self._record_field(value, source_layout, name)
                 target_field = self._prepare_destructuring_assignment_value(
                     source_field, source_fields[name], target_kind
                 )
-                converted = self._builder.insert_value(
-                    converted, target_field, self._record_fields[target_layout][name]
-                )
+                converted = self._with_record_field(converted, target_layout, name, target_field)
             return converted
         if (
             isinstance(source_type, JunctionType)
@@ -641,13 +640,18 @@ class DestructuringCodegenMixin:
                     continue
                 name = str(field.value)
                 field_type = cast(SemanticType, self._record_field_types[layout][name])
-                index = self._record_fields[layout][name]
-                field_value = self._builder.extract_value(value, index)
+                field_value = self._record_field(value, layout, name)
+                stored = self._stored_field_type(field_type)
+                if transfer and isinstance(stored, RecordCellType):
+                    # Other records can share the cell, so the pattern takes the parts of a copy.
+                    cell = self._builder.extract_value(value, self._record_fields[layout][name])
+                    field_value = self._acquire_value(field_value, field_type)
+                    self._release_managed(cell, stored)
                 remaining = self._bind_destructuring(
                     field.children[0], field_value, field_type, slots, transfer=transfer, assignment=assignment
                 )
                 if transfer:
-                    value = self._builder.insert_value(value, remaining, index)
+                    value = self._with_record_field(value, layout, name, remaining)
         return value
 
     def _project_record_rest(self: CodeGenerator, pattern, value, source_type, target_type):  # type: ignore[misc]

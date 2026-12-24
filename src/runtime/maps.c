@@ -218,6 +218,40 @@ sigil_map *sigil_map_retype_preserving(const sigil_map *source, const sigil_type
     return sigil_map_retype_impl(source, key_ops, value_ops, convert_key, convert_value, true);
 }
 
+/* See sigil_list_clone. */
+sigil_map *sigil_map_clone(const sigil_map *source, void (*clone_key)(void *, const void *),
+                           void (*clone_value)(void *, const void *)) {
+    const sigil_type_ops *key_ops = &source->key_ops;
+    const sigil_type_ops *value_ops = &source->value_ops;
+    sigil_map *copy = sigil_map_new(key_ops, value_ops, NULL, NULL, 0);
+    void *new_key = clone_key == NULL ? NULL : sigil_alloc_payload(1, (size_t)key_ops->size, key_ops->alignment);
+    void *new_value =
+        clone_value == NULL ? NULL : sigil_alloc_payload(1, (size_t)value_ops->size, value_ops->alignment);
+    if (copy == NULL || (clone_key != NULL && new_key == NULL) || (clone_value != NULL && new_value == NULL)) {
+        sigil_abort_oom();
+    }
+    sigil_map_hold(source);
+    for (uint64_t index = 0; index < source->length; ++index) {
+        const void *key = sigil_map_at(source->keys, index, key_ops);
+        const void *value = sigil_map_at(source->values, index, value_ops);
+        if (clone_key != NULL) {
+            clone_key(new_key, key);
+            key = new_key;
+        }
+        if (clone_value != NULL) {
+            clone_value(new_value, value);
+            value = new_value;
+        }
+        if (!sigil_map_set(copy, key, value)) sigil_abort_oom();
+        if (clone_key != NULL && key_ops->release != NULL) key_ops->release(new_key);
+        if (clone_value != NULL && value_ops->release != NULL) value_ops->release(new_value);
+    }
+    free(new_key);
+    free(new_value);
+    sigil_map_drop(source);
+    return copy;
+}
+
 void sigil_map_retain(sigil_map *map) { if (map != NULL) ++map->refcount; }
 
 void sigil_map_release(sigil_map *map) {

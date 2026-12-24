@@ -232,7 +232,8 @@ def test_a_hard_fact_reaches_the_limit_of_the_solver(tmp_path: Path) -> None:
     return a * b == 2305843009213693951
 """
     report = verify(*analyze(tmp_path, source), Request(resources=CHECK_RESOURCES))
-    assert [(item.code, item.note) for item in report.findings] == [("E0426", "it reached its resource limit")]
+    # Whether the product fits int64 is decided or not by the version of the solver.
+    assert {(item.code, item.note) for item in report.findings} == {("E0426", "it reached its resource limit")}
 
 
 @pytest.mark.parametrize(

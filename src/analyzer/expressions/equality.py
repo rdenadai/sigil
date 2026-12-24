@@ -64,6 +64,8 @@ class EqualityAnalyzerMixin:
         if isinstance(base_type(kind), ClassType):
             symbol = self._type_symbol(base_type(kind))
             problem = signature_problem(symbol, "equals") if isinstance(symbol, ClassSymbol) else None
+            if problem is None and (derived := self._derived_problem(kind, "equals")) is not None:
+                problem = derived[0]
         else:
             parts = kind.members if isinstance(kind, JunctionType) else text_parts(kind) or ()
             problem = next((found for part in parts if (found := self._equality_problem(part))), None)
@@ -86,11 +88,11 @@ class EqualityAnalyzerMixin:
         """Keep the first use of a class as a key, whose methods may be declared later."""
         symbol = self._type_symbol(base_type(kind))
         if isinstance(symbol, ClassSymbol):
-            self._class_keys.setdefault(symbol.unique_name, (symbol, node, f"{use} type '{kind}' is not hashable"))
+            self._class_keys.setdefault(kind, (symbol, node, f"{use} type '{kind}' is not hashable"))
 
     def _report_class_keys(self: Any) -> None:
-        for symbol, node, message in self._class_keys.values():
-            if (problem := key_problem(symbol)) is not None:
+        for kind, (symbol, node, message) in self._class_keys.items():
+            if (problem := key_problem(symbol) or self._derived_problem(kind, "hash")) is not None:
                 try:
                     self._raise_error(message, node, code="E0305", note=problem[0], help=problem[1])
                 except SemanticError as error:
@@ -131,7 +133,7 @@ class EqualityAnalyzerMixin:
             while pending:
                 part = pending.pop()
                 symbol = self._type_symbol(base_type(part)) if isinstance(base_type(part), ClassType) else None
-                if isinstance(symbol, ClassSymbol) and key_problem(symbol) is not None:
+                if isinstance(symbol, ClassSymbol) and (key_problem(symbol) or self._derived_problem(part, "hash")):
                     return False
                 pending.extend(text_parts(part) or ())
             try:
@@ -165,7 +167,7 @@ class EqualityAnalyzerMixin:
         base = base_type(kind)
         if isinstance(kind, UnknownType):
             return None
-        if member.metadata.get("hash_call") is None and (
+        if "core_operation" not in member.metadata and (
             isinstance(kind, TypeParameterType)
             or self._declared_method(base, member.value) is not None
             or self._declares_member(kind, member.value)
@@ -178,7 +180,7 @@ class EqualityAnalyzerMixin:
             self._visit_member_arguments(member, {"other": kind})
         elif member.value == "hash":
             self._validate_hashable_key(kind, member, use="Hashed value")
-            if self._contains_type_parameter(kind):
+            if self._contains_type_parameter(kind) and not self._writing_derived:
                 member.metadata[DEFERRED_HANDLE_COMPARISON] = ("hash", kind, kind)
             signature = FunctionType("hash", (), INT64)
         else:
@@ -201,7 +203,7 @@ class EqualityAnalyzerMixin:
             self._raise_error(
                 "A junction has no hash", node, TypeMismatchError, code="E0305", help="Hash each of its values"
             )
-        return self._visit_method_of_call(node, node.children[0], "hash", {"hash_call": True})
+        return self._visit_method_of_call(node, node.children[0], "hash", {"core_operation": True})
 
     def _declared_method(self: Any, base: SemanticType, name: str) -> FunctionSymbol | None:
         symbol = self._type_symbol(base) if hasattr(base, "name") else None

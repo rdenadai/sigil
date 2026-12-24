@@ -51,6 +51,9 @@ def _cps_sequence_pure_expression(self, expression, types):
             and member.value in {"get", "len", "contains"}
             and all(self._cps_sequence_pure_expression(argument, types) for argument in member.children)
         )
+    held = expression.metadata.get("junction_receiver_expression")
+    if held is not None and not self._cps_sequence_pure_expression(held, types):
+        return False
     if expression.type == ASTType.CALL_EXPRESSION:
         symbol = expression.metadata.get("resolved_symbol")
         signature = expression.metadata.get("specialized_signature") or getattr(symbol, "type", None)
@@ -308,7 +311,7 @@ def _cps_sequence_supported(
         if statement.type == ASTType.ASSERT_STATEMENT:
             if (
                 len(statement.children) != 1
-                or self._node_semantic_type(statement.children[0]) != BOOL
+                or not self._cps_condition_type(self._node_semantic_type(statement.children[0]))
                 or not self._handle_computation_is_pure(statement.children[0])
             ):
                 return False
