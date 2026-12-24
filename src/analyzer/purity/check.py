@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from src.analyzer.contracts.lemmas import called_lemma
 from src.analyzer.contracts.names import in_clause, shown
 from src.analyzer.contracts.writes import written
 from src.analyzer.purity.facts import (
@@ -32,6 +33,8 @@ READS_VARIABLE = "E0392"
 NOT_PURE = "E0393"
 # How an error names the result of each operation that the compiler provides.
 _PROVIDED = {TO_STRING: "text", EQUALS: "'=='", HASH: "hash", COMPARE: "order", CLONE: "copy"}
+_LEMMA = "The lemma"
+_LEMMA_CALL = "The call of the lemma"
 _CHANGES = {PARAMETER_WRITE, CAPTURE_WRITE, HANDLER_WRITE}
 
 
@@ -70,14 +73,21 @@ class PurityCheck:
         if facts is None:
             return self.error(NOT_PURE, item.node, f"{name} is declared pure in a place that cannot be checked")
         impurity = self.program.first_of(facts, allowed)
+        lemma = called_lemma(function.name)
+        if lemma is not None:
+            start = f"{_LEMMA_CALL} '{lemma}' never runs, but it"
+        elif getattr(function, "is_lemma", False):
+            start = f"{_LEMMA} {name} is only a proof, but it"
+        else:
+            start = f"{name} is declared pure but"
         if impurity is not None:
-            return self.impurity_error(home, impurity, f"{name} is declared pure but")
-        if in_clause(name):
+            return self.impurity_error(home, impurity, start)
+        if in_clause(name) or lemma is not None:
             for child in item.node.children:
                 if (change := written(child)) is not None:
                     node, variable = change
                     what = f"the variable '{variable}'" if variable else "a variable"
-                    return self.error(READS_VARIABLE, node, f"{name} is declared pure but changes {what}")
+                    return self.error(READS_VARIABLE, node, f"{start} changes {what}")
         symbol = home.current_scope.lookup(function.name)
         if (
             id(function) in self.program.decorated
@@ -291,6 +301,10 @@ class PurityCheck:
         token = node.token
         if in_clause(message):
             help = "A contract only reads values, so do this work outside of it"
+        elif message.startswith(_LEMMA_CALL):
+            help = "Do this work before the call, and give the lemma the value"
+        elif message.startswith(_LEMMA):
+            help = "Remove the statement: no program runs a lemma"
         return SemanticError(
             shown(message),
             line=token.line if token else None,

@@ -587,6 +587,7 @@ class ContractLoweringMixin:
 
     def _check_contract_call(self: Any, node: ASTNode, symbol: Any) -> None:
         """Mark a call of a function with a `requires`, and report one that its literal arguments break."""
+        self._check_lemma_call(node, symbol)
         declaration = getattr(symbol, "declaration", None)
         clauses = declaration.metadata.get("requires") if isinstance(declaration, ASTNode) else None
         if not clauses:
