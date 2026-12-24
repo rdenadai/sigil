@@ -267,11 +267,8 @@ class MatchCPSCodegenMixin:
 
     def _cps_match_statement_supported(self, node, names, result_type, allow_fallthrough, allow_break, types):
         subject_type = self._node_semantic_type(node.value)
-        if (
-            not self._cps_supported_operation_result(subject_type)
-            or not self._handle_computation_is_pure(node.value)
-            or not node.children
-        ):
+        # Without an arm the specialization never has a value to match.
+        if not self._cps_supported_operation_result(subject_type) or not self._handle_computation_is_pure(node.value):
             return False
         for index, arm in self._cps_live_arms(node):
             pattern = arm.children[0]
