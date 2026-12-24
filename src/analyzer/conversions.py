@@ -166,7 +166,7 @@ def _union_member(target: UnionType, source: SemanticType) -> SemanticType | Non
 
 
 def _requires_payload_conversion(target: SemanticType, source: SemanticType) -> bool:
-    """Report whether the payload of an optional or a result must be converted: a union stores a tag with its value."""
+    """Report whether the payload of an optional must be converted: a union stores a tag with its value."""
     return (
         isinstance(target, UnionType)
         and not _same_storage(target, source)
@@ -190,10 +190,6 @@ def requires_storage_conversion(target: SemanticType, source: SemanticType) -> b
     if isinstance(target, UnionType):
         member = _union_member(target, source)
         return member is not None and requires_storage_conversion(member, source)
-    if isinstance(target, ResultType) and isinstance(source, ResultType):
-        return _requires_payload_conversion(target.success, source.success) or _requires_payload_conversion(
-            target.error, source.error
-        )
     # Every other value stores its components inline, so any difference changes the layout.
     return _component_pairs(target, source) is not None
 
