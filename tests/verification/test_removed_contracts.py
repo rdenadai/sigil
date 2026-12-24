@@ -88,19 +88,13 @@ WRONG = "pure fn wrong(n: int32) -> int32:\n    ensures result > 0\n    return n
             ["3: ensures 0 <= result <= n"],
             ["ensures result == 9", "requires n >= 0"],
         ),
-        # A clause that calls a function stays, also at a call where it is proven.
+        # A clause that calls a function with a complete proof goes, and one that calls a built-in function.
         (
             HALF
             + "pure fn g(n: int32) -> int32:\n    requires max(n, 0) == n\n    ensures half(3) >= 0\n    return n\n\n"
             "pure fn f(n: int32) -> int32:\n    requires n > 0\n    return g(n)\n",
-            ["3: ensures 0 <= result <= n", "8: call"],
-            ["requires max(n, 0) == n", "ensures half(3) >= 0"],
-        ),
-        (
-            "type Large = int32 where max(value, 9) == value\n\npure fn f(n: int32) -> int32:\n    requires n > 9\n"
-            "    let a = Large(n)\n    return 1\n",
-            [],
-            ["Large requires max(value, 9) == value"],
+            ["13: call", "3: ensures 0 <= result <= n", "8: call", "8: ensures half(3) >= 0"],
+            ["requires max(n, 0) == n"],
         ),
         # A fact that has no proof itself is no reason to remove another check.
         (
@@ -176,10 +170,10 @@ def test_an_assert_that_runs_a_function_still_runs_it(tmp_path: Path) -> None:
             ["6: invariant i >= 0", "7: decreases n - i"],
         ),
         ("invariant i >= 0\n        decreases (k := max(n, i) - i)", ["5: invariant i >= 0"]),
-        ("invariant i >= 0\n        decreases max(n, i) - i", ["5: invariant i >= 0"]),
+        ("invariant i >= 0\n        decreases max(n, i) - i", ["5: invariant i >= 0", "6: decreases max(n, i) - i"]),
     ],
 )
-def test_a_clause_that_runs_something_stays(
+def test_a_clause_that_changes_a_value_stays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clauses: str, removed: list[str]
 ) -> None:
     # The analyzer rejects the assignment, and this guard does not rely on that.

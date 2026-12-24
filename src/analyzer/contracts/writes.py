@@ -26,7 +26,7 @@ def _parts(root: ASTNode) -> Iterator[tuple[ASTNode, bool]]:
             pending.extend((part, inside) for part in item)
 
 
-def _targets(node: ASTNode) -> list[ASTNode]:
+def targets(node: ASTNode) -> list[ASTNode]:
     """What a node gives a new value."""
     if node.type == ASTType.ASSIGNMENT_EXPRESSION or node.type == ASTType.UNARY_EXPRESSION and node.value in _STEPS:
         return node.children[:1]
@@ -50,11 +50,11 @@ def written(condition: ASTNode) -> tuple[ASTNode, str] | None:
         elif inside and node.type in PATTERNS:
             own.add(str(node.value))
     for node, inside in parts:
-        for target in _targets(node):
+        for target in targets(node):
             name = str(target.value) if isinstance(target.value, str) else ""
             if not inside or name not in own:
                 return node, name
     return None
 
 
-__all__ = ["written"]
+__all__ = ["targets", "written"]
