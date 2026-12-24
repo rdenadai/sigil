@@ -314,3 +314,79 @@ n1
 def test_protocol_conversions(tmp_path: Path, name: str) -> None:
     source, expected = PROGRAMS[name]
     run_with_asan(tmp_path, source, expected)
+
+
+def test_a_generic_function_converts_generic_records_and_classes(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+protocol X[T]:
+    x: T
+
+protocol S1[T]:
+    fn second(self) -> T
+
+record G[T]:
+    x: T
+
+record Two[A, B]:
+    x: A
+    y: B
+
+class PC[A, B]:
+    a: A
+    b: B
+    fn new(a: A, b: B):
+        self.a = a
+        self.b = b
+    pub fn second(self) -> B:
+        return self.b
+
+class Box[T]:
+    pub x: T
+    fn new(x: T):
+        self.x = x
+
+fn read[Q](q: Q) -> Q:
+    let g: G[Q] = G { x: q }
+    let a: X[Q] = g
+    return a.x
+
+fn swapped[Q, R](q: Q, r: R) -> R:
+    let g: Two[R, Q] = Two { x: r, y: q }
+    let a: X[R] = g
+    return a.x
+
+fn nested[Q](q: Q) -> int64:
+    let g: G[list[Q]] = G { x: [q, q] }
+    let a: X[list[Q]] = g
+    return a.x.len()
+
+fn class_of[U](u: U) -> U:
+    let s: S1[U] = PC[int32, U](1, u)
+    return s.second()
+
+fn same[U](u: U) -> U:
+    let s: S1[U] = PC[U, U](u, u)
+    return s.second()
+
+fn boxed[U](u: U) -> list[U]:
+    let s: X[list[U]] = Box[list[U]]([u])
+    return s.x
+
+fn main() -> None:
+    let text = `t{1}`
+    print(read(3))
+    print(read(text))
+    print(swapped(1, text))
+    print(swapped(text, 2.5))
+    print(nested(text))
+    print(nested(1))
+    print(class_of(text))
+    print(class_of(7))
+    print(same(text))
+    print(boxed(text))
+    print(boxed(3))
+""",
+        "3\nt1\nt1\n2.5\n2\n2\nt1\n7\nt1\n[t1]\n[3]\n",
+    )

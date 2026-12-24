@@ -120,8 +120,8 @@ def cached_runtime_inputs(
     lock = os.open(cache, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         flock(lock, LOCK_EX)
-        # Programs of one folder can need different sources, so each list of sources has its own manifest.
-        manifest = cache / f"inputs-{sha256(repr(sources).encode()).hexdigest()[:16]}.json"
+        # Programs of one folder can need other sources or flags, so each combination has its own manifest.
+        manifest = cache / f"inputs-{sha256(repr((cflags, sources)).encode()).hexdigest()[:16]}.json"
         key = _cached_runtime_key(manifest, compile_command, sources, run_command)
         entry = cache / key
         if entry.is_symlink():

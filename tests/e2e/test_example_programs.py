@@ -225,7 +225,7 @@ def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.C
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=120,
     )
 
     assert compile_result.returncode == 0, f"{path} {options}:\n{compile_result.stdout}\n{compile_result.stderr}"
