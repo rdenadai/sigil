@@ -199,15 +199,19 @@ class AssignabilityMixin:
         node: ASTNode | None = None,
         *,
         use: str = "Map key",
-        seen: frozenset[str] = frozenset(),
+        seen: set[SemanticType] | None = None,
     ) -> None:
-        check = partial(self._validate_hashable_key, node=node, use=use, seen=seen | {semantic_type.name})
+        seen = set() if seen is None else seen
+        if semantic_type in seen:
+            return  # The first problem raises an error, so one search needs each type once.
+        seen.add(semantic_type)
+        check = partial(self._validate_hashable_key, node=node, use=use, seen=seen)
         if isinstance(semantic_type, (JunctionType, UnionType)):
             for member in semantic_type.members:
                 check(member)
             return
         if isinstance(semantic_type, EnumType):
-            for name in semantic_type.symbol.variants if semantic_type.name not in seen else ():
+            for name in semantic_type.symbol.variants:
                 for field_type in semantic_type.fields(name).values():
                     check(field_type)
             return

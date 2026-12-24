@@ -52,8 +52,9 @@ class TextCodegenMixin:
         kind = self._node_semantic_type(operand)
         return self._substitute_type(kind, self._type_substitutions) if self._type_substitutions else kind
 
-    def _has_text(self: Any, kind: SemanticType, seen: frozenset[SemanticType] = frozenset()) -> bool:
+    def _has_text(self: Any, kind: SemanticType, seen: set[SemanticType] | None = None) -> bool:
         """Report whether a failed assertion can show a value; the analyzer has checked every other use."""
+        seen = set() if seen is None else seen
         base = base_type(kind)
         if is_printable(kind) or kind == NONE or kind in seen or isinstance(base, ProtocolType):
             return True
@@ -67,7 +68,8 @@ class TextCodegenMixin:
             parts = tuple(self._record_field_types[self._record_layout_name(kind)].values())
         if parts is None:
             return False
-        return all(self._has_text(part, seen | {kind}) for part in parts)
+        seen.add(kind)  # The first part without a text ends the search.
+        return all(self._has_text(part, seen) for part in parts)
 
     def _emit_text_cast(self: Any, node: ASTNode) -> ir.Value:
         """Lower `string(value)` for a value that is not a scalar."""

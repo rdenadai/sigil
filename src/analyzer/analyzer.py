@@ -796,6 +796,8 @@ class SemanticAnalyzer(
             if symbol.codegen_name and symbol.declaration is not None:
                 nodes[symbol.codegen_name] = symbol.declaration
 
+        finite: set[SemanticType] = set()
+
         def record_name(semantic_type: SemanticType) -> str | None:
             if isinstance(semantic_type, RecordType):
                 return semantic_type.name
@@ -811,7 +813,7 @@ class SemanticAnalyzer(
             if record_type in ancestors or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             symbol = records.get(name)
-            if symbol is None:
+            if symbol is None or record_type in finite:
                 return
             bindings = (
                 dict(zip(symbol.type_parameters, record_type.arguments, strict=True))
@@ -821,6 +823,7 @@ class SemanticAnalyzer(
             next_path = (*path, record_type)
             for field in symbol.fields.values():
                 visit_type(self._substitute_type(field.type, bindings), next_path, node)
+            finite.add(record_type)
 
         def visit_type(semantic_type: SemanticType, path: tuple[SemanticType, ...], node: ASTNode) -> None:
             if record_name(semantic_type) is not None:
@@ -909,10 +912,13 @@ class SemanticAnalyzer(
             )
             if (record_type, True) in path or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
+            if (record_type, True) in finite:
+                return
             next_path = (*path, (record_type, True))
             for field in symbol.fields.values():
                 field_type = self._substitute_type(field.type, bindings)
                 visit_type(field_type, next_path, True)
+            finite.add((record_type, True))
 
         def visit_type(semantic_type: SemanticType, path: tuple[tuple[SemanticType, bool], ...], frozen: bool) -> None:
             if isinstance(semantic_type, ClassType):

@@ -316,7 +316,9 @@ Known limits:
 
 - Equality, text, and hashing recurse into nested values, so a chain of tens of
   thousands of cells can exhaust the stack there. Building and releasing it is
-  safe at any depth.
+  safe at any depth. A worklist for equality is not enough: a set or map in a
+  field needs the result of each comparison at once, and a hash combines the
+  hashes of the fields in order.
 - Property tests ([SEP-054](054-property-based-testing.md)) have no builtin
   generator for enums; a test names its own.
 - `Comparable` for enums waits for that part of SEP-058.

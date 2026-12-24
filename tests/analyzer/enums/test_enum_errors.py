@@ -202,6 +202,22 @@ def test_accepted(source: str) -> None:
     analyze(source)
 
 
+@pytest.mark.parametrize("name", ["First", "Second", "Third"])
+def test_a_problem_is_found_from_every_enum_of_a_cycle(name: str) -> None:
+    # Only the last field of the last enum has the problem, and every enum is reached on several paths.
+    source = (
+        "enum First:\n    A\n    B { a: Second, b: Third, c: First }\n"
+        "enum Second:\n    C\n    D { a: First, b: Third }\n"
+        "enum Third:\n    E\n    F { a: First, b: Second, c: PROBLEM }\n"
+    )
+    leaf = {"First": "A", "Second": "C", "Third": "E"}[name]
+    main = f"fn main() -> None:\n    let v = {name}.{leaf}\n    print("
+    assert_error(source.replace("PROBLEM", "Task[int32]") + main + "v)\n", "E0307", "Task[int32] values have no text")
+    assert_error(source.replace("PROBLEM", "Task[int32]") + main + "v == v)\n", "E0300", "Task values have no ==")
+    text = "Set element type 'list[int32]' is not hashable"
+    assert_error(source.replace("PROBLEM", "list[int32]") + main + "{v})\n", "E0305", text)
+
+
 @pytest.mark.parametrize("source", ["W[P, P].N", "W[n].N", "W[P].Z"])
 def test_type_arguments_before_a_variant(source: str) -> None:
     declarations = "enum P:\n    A\nenum W[T]:\n    N\n    V { v: T }\nfn main() -> None:\n    let n = 1\n"
