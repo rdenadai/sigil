@@ -18,7 +18,8 @@
 
 program = { source_item, statement_end }, eof;
 source_item = statement | effect_declaration | module_declaration | export_declaration
-            | test_declaration | extern_declaration | c_record_declaration;
+            | test_declaration | extern_declaration | c_record_declaration
+            | derived_declaration;
 
 (* `test` is a contextual keyword: a top-level `test` followed by a string
    literal starts a test declaration. Everywhere else `test` is an ordinary
@@ -231,6 +232,12 @@ decorator_statement = "@", expression, newline, decorated_declaration
    function (SEP-025). It is the only `@` of the function. *)
 finishing_function = "@", "finishes", lparen, identifier, rparen, newline,
                      [ "export" ], ( function_declaration | extern_declaration );
+(* `@derive(...)` is a compiler attribute that writes the methods of the
+   protocols that it names (SEP-058). It goes before a top-level class, record
+   or enum, once, together with the decorators of a class. *)
+derived_declaration = "@", "derive", lparen, identifier, { comma, identifier }, rparen, newline,
+                      ( [ "export" ], ( class_declaration | record_declaration | enum_declaration )
+                      | decorator_statement );
 (* A record takes no decorator. `@repr(C)` before a top-level record is a
    compiler attribute that gives it C struct layout (SEP-038). *)
 c_record_declaration = "@", "repr", lparen, "C", rparen, newline,

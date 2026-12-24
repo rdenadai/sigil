@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.core_methods import SIGNATURES, core_signature
+from src.analyzer.core_methods import DERIVED, SIGNATURES, core_signature
 from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, persistent_arguments
@@ -163,6 +163,8 @@ class ProtocolConformanceMixin:
                 code=error_code,
                 help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
+        for name in protocol_symbol.methods.keys() & DERIVED:
+            self._require_derived(value_type, name, node, error_code)
         bindings, inferred_bindings, concrete_bindings = self._class_protocol_bindings(
             protocol_type,
             protocol_symbol,

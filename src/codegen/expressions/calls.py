@@ -409,6 +409,8 @@ class CallsCodegenMixin:
         if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:
+                if member.value == "clone":
+                    self._mark_owned_typeops_result(node, provided)  # type: ignore[attr-defined]
                 return provided
         if receiver_type is not None and self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)

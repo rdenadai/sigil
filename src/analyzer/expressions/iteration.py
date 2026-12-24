@@ -10,7 +10,6 @@ from typing import Any
 
 from src.analyzer.expressions.text import base_type
 from src.analyzer.iterables import CONTAINER, NEEDLE, as_list, iterated_element
-from src.analyzer.ownership.marks import finished_parameter
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -153,13 +152,8 @@ class IterationAnalyzerMixin:
         method = self._require_object_method(container, "contains", node, message, "E0300")
         if method is None:
             return False
-        problem = None
         if method.type.effects:
-            problem = f"performs {', '.join(sorted(method.type.effects))}"
-        elif finished_parameter(method) is not None:
-            problem = "finishes the object"
-        if problem is not None:
-            note = f"'{container}.contains' {problem}, and `in` cannot"
+            note = f"'{container}.contains' performs {', '.join(sorted(method.type.effects))}, and `in` cannot"
             advice = "Call the method: `values.contains(x)`"
             self._raise_error(message, node, TypeMismatchError, code="E0300", note=note, help=advice)
         previous = self.current_scope

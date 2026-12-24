@@ -642,11 +642,9 @@ class ClassMethodMixin:
             name=name,
         )
 
-    def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
-        """Emit a constructor factory that allocates and initializes an instance."""
-        return_type = initializer.function_type.return_type
-        factory = self._declared_factory(class_name, return_type, parameter_types)
-        self._builder = ir.IRBuilder(factory.append_basic_block("entry"))
+    def _emit_new_object(self, class_name: str) -> ir.Value:
+        """Allocate an object whose fields the caller stores."""
+        class_type = self._class_types[class_name]
         malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(class_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
@@ -675,6 +673,14 @@ class ClassMethodMixin:
                 instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
             ),
         )
+        return instance
+
+    def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
+        """Emit a constructor factory that allocates and initializes an instance."""
+        return_type = initializer.function_type.return_type
+        factory = self._declared_factory(class_name, return_type, parameter_types)
+        self._builder = ir.IRBuilder(factory.append_basic_block("entry"))
+        instance = self._emit_new_object(class_name)
         if return_type != class_type.as_pointer():
             for field_name, field_type in self._class_field_types[class_name].items():
                 index = self._class_fields[class_name][field_name] + 3

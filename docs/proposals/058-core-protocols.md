@@ -11,10 +11,10 @@ superseded-by:
 
 > **Status:** partial. Phases 1 to 5 of the [phasing](#phasing) are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
-> every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, and the
-> protocols of collections. The other core protocols are not.
+> every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, `Cloneable`,
+> `@derive`, and the protocols of collections. The other core protocols are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl).
 
 ## Overview
 
@@ -207,10 +207,10 @@ hides the core one in its module.
 | `list`, `set` | elements | elements | no | no | yes | yes | yes | elements |
 | `array` | elements | elements | elements | no | yes | yes | yes | elements |
 | `map` | both | both | no | no | yes | entries | keys | both |
-| `Matrix` | elements | elements | no | no | | | | |
+| `Matrix` | elements | elements | no | no | | | | yes |
 | tuples | elements | elements | elements | elements | yes | variadic | variadic | elements |
 | `Option`, `Result` | contents | contents | contents | no | | | | contents |
-| records, enums | fields | fields | fields | no | | | | yes |
+| records, enums | fields | fields | fields | with `@derive` | | | | yes |
 | classes, by default | name | identity | identity | no | no | no | no | no |
 
 Lists, arrays, and variadic tuples are `Reversible` and `Indexable` too, so they are
@@ -252,6 +252,9 @@ equality and hashing of built-in types are those of today.
 - The methods may not perform user effects or block, because the runtime calls
   them in the middle of its own work. `to_string` keeps the exception that
   [SEP-005](005-strings.md) gives to interpolation.
+- `equals`, `hash`, `compare`, `contains`, `to_string`, and `clone` cannot have
+  `@finishes` ([SEP-025](025-linear-types.md)): an operator or a built-in would end the
+  object where the code does not show it (E0411).
 - A method with one of these names and another signature stays an ordinary
   method. Using the built-in is then an error that shows the expected
   signature.
@@ -330,7 +333,7 @@ uses the operator needs a method without side effects.
 ### Deriving
 
 Most classes want the obvious version. `@derive` writes the methods from the
-fields, in declaration order:
+fields:
 
 ```sigil
 @derive(Stringable, Equatable, Hashable, Comparable, Cloneable)
@@ -343,27 +346,83 @@ class Version:
         self.minor = minor
 ```
 
-It accepts these five names, and `Default`, `Addable`, `Subtractable`, and
-`Negatable`, which also work field by field. Each field must have the protocol; otherwise the
-error names the field. A method that the class declares wins over a derived one.
-A derived `to_string` gives `Version { major: 1, minor: 2 }`, with every field,
-because the author asked for it.
-
 `@derive` is an attribute of the compiler, like `@repr(C)`
-([SEP-038](038-ffi.md)), and nothing runs for it. A record cannot declare methods,
-so `@derive` is how it gets the protocols that it lacks: `Comparable`, `Default`,
-and the arithmetic ones. `@derive(Addable) record Point` makes `p + q` add the
-fields. An enum can derive `Comparable`, by the order of its variants first.
+([SEP-038](038-ffi.md)), and nothing runs for it: it is no decorator of
+[SEP-014](014-decorators.md). It goes before a class, record, or enum of a module,
+once, and can stand with the decorators of a class. A class accepts the five names
+above. `Default` and the arithmetic protocols come with phase 7.
+
+**The methods.** Each is an ordinary `pub` method of the class, written as source, so
+it runs, is overridden, and conforms like one that the author wrote:
+
+| Protocol | Methods | What they do |
+|---|---|---|
+| `Stringable` | `to_string` | `Version { major: 1, minor: 2 }`, with every field |
+| `Equatable` | `equals` | `equals` of each field, until one differs |
+| `Hashable` | `equals`, `hash` | the hash of all the hashes |
+| `Comparable` | `compare` | `compare` of each field; the first that differs decides |
+| `Cloneable` | `clone` | a new object with the clone of each field |
+
+A method that the class declares wins over a derived one. With one exception: a class
+with its own `equals` cannot derive `hash`, because the two must read the same fields.
+
+**The fields.** All of them count, also the private ones, and also those that a base
+class keeps private: the author of the class asked for the methods. Static fields do
+not count. The fields of the bases come first, in the order of the bases, and then those
+of the class, in the order of the declaration.
+
+Each field needs the protocol. Otherwise the error is at the field and names the
+protocol (E0410).
+
+**Subclasses.** `to_string` and `clone` can be derived again in a subclass, which then
+has its own fields in them. `equals`, `hash`, and `compare` cannot: one class decides
+for all the objects that compare with each other, so a subclass that inherits one of
+them gets an error for deriving it. A derived `equals` of a base class compares the
+fields of the base class only.
+
+**Generic classes.** A derived method exists for the type arguments whose fields have
+the protocol. `Box[int32]` can be ordered and `Box[list[int32]]` cannot; the error is
+where the program orders it, and names the field. `to_string` is stricter, as every
+generic body is: a type argument without a text is an error where the object is made.
+
+**Records and enums** have everything except an order, so `Comparable` is the one name
+that they accept. A record compares its fields in order. An enum compares the variants
+in the order of their declaration, and then the fields of the variant.
 
 ### Cloning
 
-`clone(x)` gives a value that shares nothing that can change. A list clones its
-elements, and so do the other collections, so changing the copy never changes
-the original. A type that cannot be cloned inside makes the call an error.
-`[...items]` still makes a new list with the same elements.
+`clone(x)` gives a value that shares nothing that can change, and `x.clone()` is the
+same. It is the only copy of an object: lists, sets, maps, and arrays hold the object
+itself ([SEP-009](009-collections.md)), and `[...items]` makes a new list with the same
+elements.
 
-This is the only copy of an object. Lists, sets, maps, and arrays hold the object
-itself ([SEP-009](009-collections.md)); tuples and records keep a frozen copy.
+| Value | Its clone |
+|---|---|
+| numbers, `bool`, `char`, `string`, ranges, `None` | the same value |
+| tuples, records, enums | the same value: they hold frozen copies already |
+| `list`, `set`, `map`, `array` | a new collection with a clone of each element, key, and value |
+| `Matrix` | a new matrix |
+| `Option`, `Result`, unions | the clone of what it holds |
+| persistent collections | the same object, or a new one when an element can change |
+| an object | what its method `clone` returns |
+| a protocol value | what the method `clone` of its object returns, when the protocol requires it |
+| functions, iterators, tasks, junctions, files, and other handles | an error (E0305) |
+
+- The clone of a frozen list or object, such as one inside a record, can change.
+- A class needs a method `clone(self) -> Self`, written or derived. There is no default,
+  because a copy of an object that stands for something, such as a window, is wrong.
+- A derived `clone` does not run `new`. It fills the fields from the clones of the
+  fields of the source, which has valid ones, so refinements stay true.
+- A clone returns the class of its object. So `clone` is the one method whose override
+  returns its own class and not that of the base, and a concrete subclass of a class with
+  `clone` must have its own, written or derived (E0377). Otherwise a clone made through
+  a variable of the base class would lose the fields of the subclass.
+- **A cycle has no end.** An object that leads back to itself makes a derived `clone`
+  recurse until the stack is full, as `==`, `hash`, and the text of such an object do.
+  Its class writes a `clone` that knows which link to leave out.
+- An object that two fields share becomes two objects in the clone.
+- A `linear` or `affine` variable ([SEP-025](025-linear-types.md)) cannot be cloned
+  (E0395): a second owner is what the word excludes.
 
 ### Generic code
 
@@ -446,7 +505,7 @@ generate the same code as today.
 
 ## Current state
 
-Phases 1 to 5 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+Phases 1 to 6 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -495,6 +554,15 @@ Of phase 5:
   `PersistentMap` an `Iterable` of entries and a `Container` of keys
   ([SEP-053](053-persistent-collections.md)).
 
+Of phase 6:
+
+- `Cloneable` is in `src/std/core.sl`. Each type that can change has one function that
+  copies a value (`src/codegen/typeops/cloning.py`). The table of operations did not grow.
+- `@derive` adds the methods after the classes are known, before any body is analyzed
+  (`src/analyzer/classes/derive.py`). Their nodes have the position of the name in the
+  attribute, where an error about the method points. `--verbose` shows them in the class.
+- The order of records and enums is one function for each type, as for tuples.
+
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
 
@@ -519,7 +587,7 @@ compare values.
 4. `Comparable`: operators, `min`, `max`, and a stable `sort`. **Implemented.**
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
    **Implemented.**
-6. `Cloneable`, `clone(x)`, and `@derive`.
+6. `Cloneable`, `clone(x)`, and `@derive`. **Implemented.**
 7. Arithmetic, `Default`, `Parsable`, and `Bounded`.
 8. `Closeable`, `Error`, the types of `std`, and enums.
 
@@ -654,6 +722,26 @@ compare values.
 - **A pure function cannot loop over a value of a type parameter.** Its `iter` can give
   an iterator that already exists, and reading one changes it. A pure function takes the
   list.
+- **`clone` is deep.** A shallow one exists: `[...items]`. Rust and Swift copy in depth;
+  Java and Python have both under similar names, and the wrong one is a common mistake.
+- **A record or a tuple is its own clone.** What it holds is frozen, so nobody can tell.
+  A copy that can change was the alternative, and no code could change it.
+- **No default `clone` for a class.** Its error shows both ways to declare one.
+- **A derived `clone` does not call `new`**, whose parameters need not be the fields.
+- **A cycle in a clone is not found.** A table of the objects that were copied would find
+  it, and cost every clone a lookup for each object.
+- **A subclass must have its own `clone`.** The alternatives were a silent copy that loses
+  fields, and a copy by the compiler that ignores what the base class wrote.
+- **`equals`, `hash`, and `compare` are derived once in a hierarchy.** A subclass whose
+  `equals` reads more fields than that of its base makes `a == b` and `b == a` differ.
+- **Private fields count in a derived method**, and so in a derived text. A class with a
+  secret writes its own `to_string`.
+- **A protocol that a record or an enum has already is an error in its `@derive`**, not a
+  no-op, so that the list says what the line adds.
+- **The derived methods of a generic class depend on its arguments**, without a bound on
+  the class. A bound would forbid `Box[list[int32]]` because it has no order.
+- **`@finishes` is rejected at the declaration of a core method.** An error at each `==`
+  was the alternative; the method could never be used by what its name promises.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.

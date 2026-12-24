@@ -226,7 +226,10 @@ class AnalyzerBase(
         # Protocols without `to_string` whose values the module shows as text. Their witnesses have to give it.
         self._shown_protocols: set[str] = set()
         self._comparable_types: set[SemanticType] = set()
-        self._class_keys: dict[str, tuple[ClassSymbol, ASTNode | None, str]] = {}
+        self._derived_checks: set[tuple[SemanticType, str]] = set()
+        # A derived method uses the fields of a base class of another module, and any type argument.
+        self._writing_derived = False
+        self._class_keys: dict[SemanticType, tuple[ClassSymbol, ASTNode | None, str]] = {}
         # Whether a generic body shows a value whose type its specialization gives, so any protocol can be shown.
         self._shows_type_parameters = False
         # One entry per function, lambda, or test body: True while it is async.
