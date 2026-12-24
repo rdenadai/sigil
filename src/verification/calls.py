@@ -143,6 +143,8 @@ class CallsMixin:
             for part in node.children:
                 self._printed(part)
         elif node.type != ASTType.STRING_LITERAL:
+            if not self.program.runs_no_method(self.frame.types.get(id(node))):
+                raise NotModelled("text that a method of the program can write", node)
             self._any(node)
 
     def _inline(self: Any, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:

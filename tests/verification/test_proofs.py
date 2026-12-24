@@ -218,6 +218,11 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
             "        return false\n\nfn twice(a: M) -> M:\n    ensures result == a + a\n    return a + a\n",
             ("'twice' is not verified: it uses a value of type M", 8),
         ),
+        (  # The method can stop the program.
+            "class M:\n    n: int32 = 0\n\n    pub fn to_string(self) -> string:\n        return `{1 // self.n}`\n\n"
+            "fn show(items: list[M]) -> int32:\n    ensures result == 1\n    print(items)\n    return 1\n",
+            ("'show' is not verified: it uses text that a method of the program can write", 9),
+        ),
         (
             "fn twice[T: Addable & Equatable](a: T) -> T:\n    ensures result == a + a\n    return a + a\n",
             ("'twice' is not verified: it is generic", 1),
