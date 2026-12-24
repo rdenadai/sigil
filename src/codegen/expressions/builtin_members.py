@@ -22,6 +22,7 @@ from src.analyzer.types import (
     SemanticType,
     is_c_pointer,
 )
+from src.codegen.element_access import access_function
 from src.parser.schema import ASTNode
 
 
@@ -74,7 +75,9 @@ class BuiltinMemberCodegenMixin:
         if member.value in {"get", "remove"}:
             name = "list_pop" if member.value == "remove" else f"{owner}_get"
             slot = self._entry_alloca(self._collection_element_llvm_type(element), f"{name}_value")
-            self._emit_checked_member(name, receiver, self._emit_member_index(arguments[0]), self._void_pointer(slot))
+            index = self._emit_member_index(arguments[0])
+            accessed = element if member.value == "get" else None
+            self._emit_checked_member(name, receiver, index, self._void_pointer(slot), element=accessed)
             return self._load_member_element(slot, element)
         if member.value == "append":
             value, slot = self._emit_member_operand(arguments[0], element, "list_append_value")
@@ -83,7 +86,8 @@ class BuiltinMemberCodegenMixin:
         elif member.value in {"set", "insert"}:
             index = self._emit_member_index(arguments[0])
             value, slot = self._emit_member_operand(arguments[1], element, f"{owner}_{member.value}_value")
-            self._emit_checked_member(f"{owner}_{member.value}", receiver, index, slot)
+            accessed = element if member.value == "set" else None
+            self._emit_checked_member(f"{owner}_{member.value}", receiver, index, slot, element=accessed)
             self._release_collection_operand(arguments[1], value, element)
         elif member.value == "pop":
             slot = self._entry_alloca(self._collection_element_llvm_type(element), "list_pop_value")
@@ -208,28 +212,34 @@ class BuiltinMemberCodegenMixin:
             self.module, ir.FunctionType(returns, parameters), name=name
         )
 
-    def _emit_checked_member(self: Any, name: str, *arguments: ir.Value) -> ir.Value:
-        """Call a runtime method that reports its status, and trap when it failed."""
-        runtime = self._builtin_member_runtime(f"sigil_{name}", _FLAG, *(argument.type for argument in arguments))
+    def _emit_checked_member(
+        self: Any, name: str, *arguments: ir.Value, element: SemanticType | None = None
+    ) -> ir.Value:
+        """Call a runtime method that reports its status, and trap when it failed.
+
+        `element` is the type of the element that `name` gets or sets by its index.
+        """
+        if element is None:
+            runtime = self._builtin_member_runtime(f"sigil_{name}", _FLAG, *(argument.type for argument in arguments))
+        else:
+            owner, operation = name.split("_")
+            runtime = access_function(self, owner, operation, element)
         status = self._builder.call(runtime, arguments, name=f"{name}_status")
-        error_args = None
-        error_condition = None
-        if name in {"list_get", "array_get", "list_pop", "list_set", "array_set", "list_insert"}:
+
+        def index_error() -> tuple[tuple[ir.Value, ...], ir.Value | None]:
             owner = name.split("_")[0]
             length = self._builder.call(
                 self._builtin_member_runtime(f"sigil_{owner}_len", _LENGTH, _POINTER), (arguments[0],)
             )
+            condition = None
             if name in {"list_pop", "list_set", "array_set", "list_insert"}:
                 operator = ">" if name == "list_insert" else ">="
-                error_condition = self._builder.icmp_unsigned(operator, arguments[1], length)
+                condition = self._builder.icmp_unsigned(operator, arguments[1], length)
             operation = "list.remove" if name == "list_pop" else name.replace("_", ".", 1)
-            error_args = (
-                self._emit_string(operation),
-                arguments[1],
-                length,
-                ir.Constant(ir.IntType(32), 1),
-            )
-        self._trap_on_runtime_failure(status, name, error_args, error_condition)
+            return (self._emit_string(operation), arguments[1], length, ir.Constant(ir.IntType(32), 1)), condition
+
+        indexed = name in {"list_get", "array_get", "list_pop", "list_set", "array_set", "list_insert"}
+        self._trap_on_runtime_failure(status, name, index_error if indexed else None)
         return status
 
     def _emit_member_option(

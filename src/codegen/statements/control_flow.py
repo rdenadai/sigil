@@ -7,6 +7,7 @@ from llvmlite import ir
 from src.analyzer.contracts.loops import body_of, checks_of
 from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT32, INT64
 from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
+from src.codegen.element_access import access_function, length_function
 from src.codegen.statements.ownership import OwnershipCodegenMixin
 from src.parser.schema import ASTType
 
@@ -391,25 +392,14 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.position_at_end(cond_block)
         self._emit_loop_checks(node)  # type: ignore[attr-defined]
         current_index = self._builder.load(index_slot, name="for_idx")
-        length_call_name = f"sigil_{collection_kind}_len"
-        length_runtime = self.module.globals.get(length_call_name) or ir.Function(
-            self.module,
-            ir.FunctionType(ir.IntType(64), [ir.IntType(8).as_pointer()]),
-            name=length_call_name,
-        )
-        length = self._builder.call(length_runtime, (collection_ptr,), name="for_len")
+        length = self._builder.call(length_function(self.module, collection_kind), (collection_ptr,), name="for_len")
         length_trunc = self._builder.trunc(length, ir.IntType(32), name="for_len_trunc")
         cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
-        get_call_name = f"sigil_{collection_kind}_get"
         element_llvm_type = self._collection_element_llvm_type(element_type.element)
-        get_runtime = self.module.globals.get(get_call_name) or ir.Function(
-            self.module,
-            ir.FunctionType(ir.IntType(8), [ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()]),
-            name=get_call_name,
-        )
+        get_runtime = access_function(self, collection_kind, "get", element_type.element)
         length_for_call = self._builder.sext(current_index, ir.IntType(64), name="for_idx_i64")
         element_slot = self._entry_alloca(element_llvm_type, "for_elem_storage")
         self._builder.call(get_runtime, (collection_ptr, length_for_call, self._void_pointer(element_slot)))
@@ -479,14 +469,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         runtime_element_type = self._collection_element_llvm_type(array_type.element)
         element_slot = self._entry_alloca(runtime_element_type, "for_array_element")
-        array_runtime = self.module.globals.get("sigil_array_get") or ir.Function(
-            self.module,
-            ir.FunctionType(
-                ir.IntType(8),
-                (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()),
-            ),
-            name="sigil_array_get",
-        )
+        array_runtime = access_function(self, "array", "get", array_type.element)
         wide_index = self._builder.zext(current_index, ir.IntType(64), name="for_array_index")
         found = self._builder.call(
             array_runtime,
