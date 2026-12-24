@@ -2,7 +2,8 @@
 
 The handler answers with that same function, so both programs must print the same lines. The body needs no
 interpreter, so it holds more of the language than the programs of `handler_programs.py`: named arguments, defaults,
-fields, module variables that an operation replaces, optional calls, closures, protocols, unions and collections.
+fields, module variables that an operation replaces, optional calls, closures, protocols, unions, collections and
+junctions.
 """
 
 import random
@@ -53,6 +54,8 @@ fn low(x: string) -> None:
     print(`low {x}`)
 fn high(x: string) -> None:
     print(`high {x}`)
+fn pair(a: string, b: string) -> None:
+    print(`pair {a}{b}`)
 let tell: Callable[string, None] = low
 fn answer(k: string) -> string:
     print(k)
@@ -120,6 +123,8 @@ class _Body:
         flag = f"({left} {operator} {right})"
         if self.random.random() < 0.2:
             flag = f"({left} < {right} <= {self.text(names, depth - 1)})"
+        elif self.random.random() < 0.15:
+            flag = f"({self.junction(names, depth - 1)} {operator} {left})"
         if depth > 1 and self.random.random() < 0.3:
             flag = f"({flag} {self.random.choice(['and', 'or'])} {self.flag(names, depth - 1)})"
         return flag
@@ -167,6 +172,38 @@ class _Body:
             return f"{receiver}.{self.random.choice(['speak', 'deep'])}({a})"
         return f"{receiver}.{self.random.choice(['both', 'late'])}({arguments})"
 
+    def junction(self, names, depth):
+        """An expression of the type `any[string]`."""
+        a, b = self.text(names, depth), self.text(names, depth)
+        forms = [f"any({a}, {b})", f"any({a}, {b})", f"any({a}, {b})[{self.text(names, 1)}.len() % 2]"]
+        return self.random.choice([*forms, f"join(any({a}, 'j'), {b})", f"any(item, box.item).both({a}, {b})"])
+
+    def junctions(self, names, name, value):
+        """Statements that make a junction and read or write its members."""
+        other, kind = self.text(names, 2), self.random.randrange(5)
+        if kind == 0:
+            condition = f"{name} {self.random.choice(['==', '!=', '<'])} {other}"
+            shown = [f"    print({name})", f"    print(any({value}, 'k'))", f"    print({name})"]
+            branches = [f"if {condition}:", *shown, "else:", f"    print({name}[0])"]
+            return [f"let {name}: any[string] = {self.junction(names, 2)}", *branches, f"print({name})"]
+        if kind == 1:
+            return [f"for {name} in {self.junction(names, 2)}:", f"    print({value})", f"    print({name})"]
+        if kind == 2:
+            sizes = f"all({value}.len(), {other}.len(), 2)"
+            arithmetic = f"print({name} * {self.text(names, 2)}.len() - {self.text(names, 1)}.len())"
+            test = f"print({name} > {self.text(names, 2)}.len() and {self.flag(names, 1)})"
+            return [f"let {name}: all[int64] = {sizes}", arithmetic, test]
+        if kind == 3:
+            write = f"{name}.text := {value}"
+            method = self.random.choice(["both", "speak"])
+            calls = [f"print({name}.{method}({other}))", f"print({name}[0].{method}({self.junction(names, 1)}))"]
+            return [f"let {name}: any[Item] = any({self.item(names, 2)}, box.item)", write, *calls]
+        return [
+            f"let {name}: any[Callable[string, string]] = any(call, answer)",
+            f"print({name}({value}))",
+            f"print({name}[({other}).len() % 2]({self.junction(names, 1)}))",
+        ]
+
     def template(self, names):
         """A template, which cannot hold another one or a quote of its own kind."""
         self.in_template = True
@@ -180,7 +217,7 @@ class _Body:
     def block(self, names, depth, indent):
         names, lines = list(names), []
         for _ in range(self.random.randint(2, 4)):
-            kind, name = self.random.randrange(21), self.name()
+            kind, name = self.random.randrange(24), self.name()
             value = self.value(names)
             if kind < 3:
                 lines.append(f"let {name}: string = {value}")
@@ -214,8 +251,9 @@ class _Body:
             elif kind == 12:
                 lines.append(f"box.other := {self.item(names, 2)}")
             elif kind == 16:
-                call = self.random.choice(["tell", "low", "item.tell", "box.item.later", "call"])
-                lines.append(f"{call}({value})")
+                call = self.random.choice(["tell", "low", "item.tell", "box.item.later", "call", "pair"])
+                first = f"{self.text(names, 1)}, " if call == "pair" else ""
+                lines.append(f"{call}({first}{value})")
             elif kind == 17:
                 lines.append(f"box.other?.{self.random.choice(['tell', 'later', 'deep', 'both'])}({value})")
             elif kind == 18:
@@ -228,6 +266,8 @@ class _Body:
             elif kind == 20:
                 lines.append(f"let {name}: Speaks = box.other ?? {self.item(names, 2)}")
                 lines.append(f"print({name}.speak({value}))")
+            elif kind > 20:
+                lines += self.junctions(names, name, value)
             elif kind == 13 or depth == 0:
                 lines.append(f"print({value})")
             else:

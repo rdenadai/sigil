@@ -11,6 +11,8 @@ _EAGER = {
     ASTType.BINARY_EXPRESSION,
     ASTType.CALL_EXPRESSION,
     ASTType.CAST_EXPRESSION,
+    ASTType.INDEX_EXPRESSION,
+    ASTType.JUNCTION_LITERAL,
     ASTType.LIST_LITERAL,
     ASTType.MATRIX_LITERAL,
     ASTType.PERFORM_EXPRESSION,
@@ -46,20 +48,21 @@ VALUE_INDEX = {
 }
 
 
-def _evaluated(node):
-    """Return the operands that `node` always evaluates, in order."""
-    if node.type == ASTType.LOGICAL_EXPRESSION:
-        return node.children[:1] if node.value in {TokenKeyword.AND, TokenKeyword.OR} else node.children
-    if node.type in _FIRST:
-        return node.children[:1]
-    return node.children if node.type in _EAGER else ()
-
-
 class MemberCPSCodegenMixin:
+    def _cps_evaluated(self, node):
+        """Return the operands that `node` always evaluates, in order."""
+        if node.type == ASTType.LOGICAL_EXPRESSION:
+            chooses = node.value in {TokenKeyword.AND, TokenKeyword.OR} and not self._cps_distributes(node)
+            return node.children[:1] if chooses else node.children
+        if node.type in _FIRST:
+            return node.children[:1]
+        return node.children if node.type in _EAGER else ()
+
     def _cps_staged_member(self, node):
         """Report a method call that needs a statement of its own: it suspends before the method runs.
 
-        That is in its receiver, in an argument or in a default. So does the call of a closure. The lowering of a statement handles each.
+        That is in its receiver, in an argument or in a default. So does the call of a closure. The lowering of a
+        statement handles each.
         """
         if node.type == ASTType.CALL_EXPRESSION:
             # A closure is read before the arguments, which may replace the variable that holds it.
@@ -110,7 +113,7 @@ class MemberCPSCodegenMixin:
                 current = current.children[0]
             if self._cps_staged_member(current):
                 return True
-            pending.extend(_evaluated(current))
+            pending.extend(self._cps_evaluated(current))
         return False
 
     def _cps_stage_members(self, statement, position):
@@ -142,7 +145,7 @@ class MemberCPSCodegenMixin:
             if self._handle_computation_is_pure(value):
                 return None
             rebuilt = self._cps_bind_operand(value, stages, position)
-        elif any(self._cps_holds_member(operand) for operand in _evaluated(value)):
+        elif any(self._cps_holds_member(operand) for operand in self._cps_evaluated(value)):
             rebuilt = self._cps_stage_operands(value, stages, position)
         else:
             return None
@@ -156,7 +159,7 @@ class MemberCPSCodegenMixin:
 
     def _cps_stage_operands(self, node, stages, position):
         """Return a copy of `node` whose operands do not hold such a call. `stages` gets the statements before it."""
-        operands = _evaluated(node)
+        operands = self._cps_evaluated(node)
         last = max((index for index, operand in enumerate(operands) if self._cps_holds_member(operand)), default=-1)
         children = list(node.children)
         replaced = {}

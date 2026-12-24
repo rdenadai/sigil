@@ -280,6 +280,8 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     values = [
                         self._emit_text_adapter(protocol, layout_name, record_type)  # type: ignore[attr-defined]
                         if method == "to_string"
+                        else self._emit_record_clone_adapter(protocol, layout_name, record_type, global_value)  # type: ignore[attr-defined]
+                        if method == "clone"
                         else self._emit_record_equality_adapter(protocol, layout_name, record_type, method)  # type: ignore[attr-defined]
                         for method in protocol.methods
                     ]

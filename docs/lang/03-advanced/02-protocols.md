@@ -74,6 +74,7 @@ These protocols need no declaration and no import:
 | `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `in`, `contains`, `assert_eq` |
 | `Hashable` | `hash(self) -> int64`, and `equals` | `hash(x)`, set elements, map keys |
 | `Comparable` | `compare(self, other: Self) -> int32` | `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` |
+| `Cloneable` | `clone(self) -> Self` | `clone(x)` |
 | `Iterable[T]` | `iter(self) -> Iterator[T]` | `for`, `iter(x)`, pipelines, `[...x]` |
 | `Reversible[T]` | `reversed(self) -> Iterator[T]` | `reversed(x)` |
 | `Container[T]` | `contains(self, value: T) -> bool` | `value in x` |
@@ -96,7 +97,8 @@ fn main() -> None:
 Every type with a text is `Stringable`. Strings, arrays, lists, sets, maps, and
 tuples are `Sized`. Every type with `==` is `Equatable`, except functions, and every
 type that can be a map key is `Hashable`. Numbers except `complex`, characters,
-strings, and tuples of them are `Comparable`. [Iteration](#iteration) lists the types of
+strings, and tuples of them are `Comparable`. Every type is `Cloneable` except classes
+without a `clone`, functions, iterators, tasks, and handles. [Iteration](#iteration) lists the types of
 the others. In a bound, the built-in types also satisfy
 a protocol of your own that asks only for these methods.
 
@@ -203,6 +205,79 @@ fn main() -> None:
 
 [`16g-comparable.sl`](../../examples/03-advanced/16g-comparable.sl) sorts objects and
 tuples, and finds the largest value of any type with an order.
+
+## Copies
+
+`clone(x)` gives a value that shares nothing that can change. A collection clones its
+elements, and an object is copied by the method `clone` of its class:
+
+```sigil
+class Folder:
+    pub name: string
+    pub files: list[string] = []
+
+    pub fn new(name: string):
+        self.name = name
+
+    pub fn clone(self) -> Folder:
+        let copy = Folder(self.name)
+        copy.files := clone(self.files)
+        return copy
+
+fn main() -> None:
+    let folders = [Folder('home')]
+    let copy = clone(folders)
+    copy.get(0).files.append('notes')
+    print(folders.get(0).files.len())   # 0
+```
+
+- `x.clone()` is the same. `[...items]` makes a new list with the same objects.
+- Numbers, strings, tuples, records, and enums cannot change, so each is its own clone.
+  A list from a record is frozen, and its clone can change.
+- A class without the method, a function, an iterator, a task, a junction, or a file has no
+  copy. `clone` of one, or of a value that holds one, is an error.
+- A class whose base class has a `clone` needs its own: `pub override fn clone(self) -> Home`.
+  It returns its own class, also when the program sees the object as the base class.
+- An object that leads back to itself needs a `clone` that leaves the link out. A derived
+  one does not end, and the stack overflows.
+- `clone` cannot perform an effect or block. A `linear` or `affine` variable cannot be
+  cloned.
+
+## Derived methods
+
+`@derive` writes these methods from the fields of a class:
+
+```sigil
+@derive(Stringable, Equatable, Hashable, Comparable, Cloneable)
+class Version:
+    pub major: int32
+    pub minor: int32
+
+    pub fn new(major: int32, minor: int32):
+        self.major = major
+        self.minor = minor
+
+fn main() -> None:
+    print(Version(1, 2))                    # Version { major: 1, minor: 2 }
+    print(Version(1, 2) == Version(1, 2))   # true
+    print(Version(1, 2) < Version(1, 10))   # true
+```
+
+- Every field counts, private ones too, but no static field. The fields of the base class
+  come first, then those of the class from top to bottom. The first fields that differ
+  decide the order.
+- A field without the protocol is an error at the field.
+- A method that the class declares stays. `Hashable` writes `equals` too; a class with its own
+  `equals` writes its own `hash`.
+- A subclass can derive `Stringable` and `Cloneable` again. It inherits the other methods,
+  which compare the fields of the base class.
+- `Box[T]` has a derived method for each `T` that has the protocol: `Box[int32]` has an
+  order, and `Box[list[int32]]` has none.
+- A record and an enum have the other protocols already, and derive only `Comparable`. An
+  enum orders its variants as it declares them, then compares their fields.
+- `@derive` stands once before a class, record, or enum of a module, with any decorators.
+
+[`16i-clone-and-derive.sl`](../../examples/03-advanced/16i-clone-and-derive.sl) uses both.
 
 ## Iteration
 

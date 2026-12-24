@@ -101,19 +101,14 @@ def test_a_loop_over_an_object_is_not_for_finally() -> None:
     assert failure(in_main(BAG, body)).code == "E0371"
 
 
-@pytest.mark.parametrize(
-    ("declaration", "clause", "problem"),
-    [
-        ("effect Ask:\n    fn ask() -> bool:\n        ...\n", " & {Ask}", "performs Ask"),
-        ("", "", "finishes the object"),
-    ],
-)
-def test_in_calls_only_a_plain_contains(declaration: str, clause: str, problem: str) -> None:
-    mark = "" if clause else "    @finishes\n"
-    bag = f"{declaration}\nclass Bag:\n{mark}    pub fn contains(self, value: int32) -> bool{clause}:\n        return true\n"
+def test_in_calls_only_a_contains_without_effects() -> None:
+    bag = (
+        "effect Ask:\n    fn ask() -> bool:\n        ...\n\nclass Bag:\n"
+        "    pub fn contains(self, value: int32) -> bool & {Ask}:\n        return true\n"
+    )
     error = failure(in_main(bag, "print(1 in bag)"))
     assert (error.code, error.message) == ("E0300", "Cannot check membership of int32 in Bag")
-    assert error.note == f"'Bag.contains' {problem}, and `in` cannot"
+    assert error.note == "'Bag.contains' performs Ask, and `in` cannot"
 
 
 def test_an_effect_of_iter_reaches_the_loop() -> None:

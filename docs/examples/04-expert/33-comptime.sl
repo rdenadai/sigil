@@ -15,7 +15,7 @@ fn sine_table() -> array[float64, 5]:
 
 const SINES = comptime sine_table()
 
-# The function can use any value on the way. Only the result has to be a number, a text, or an array of them.
+# The function can use any value on the way. Only the result has to be one that a literal can write.
 fn primes(limit: int32) -> string:
     let found: list[string] = []
     for number in 2..limit:
@@ -27,6 +27,39 @@ fn primes(limit: int32) -> string:
     return ' '.join(found)
 
 const PRIMES = comptime primes(40)
+
+# Records, enums, tuples, options and collections are results, too. The program does not split the text.
+enum Rule:
+    Every
+    Port { number: int32 }
+
+record Route:
+    name: string
+    rules: list[Rule]
+
+fn routes(text: string) -> map[string, Route]:
+    let found: map[string, Route] = {}
+    for line in text.split(';'):
+        let parts = line.split('=')
+        let rules = [Rule.Every]
+        if parts.get(1) != '*':
+            rules := [Rule.Port { number: int32(parts.get(1)) }]
+        found.set(parts.get(0), Route { name: parts.get(0), rules: rules })
+    return found
+
+const ROUTES = comptime routes('web=8080;all=*')
+
+# The names of a tuple are constants.
+fn size() -> tuple[int32, int32]:
+    return (3, 2)
+
+const (WIDTH, HEIGHT) = comptime size()
+
+# A collection is new each time the expression runs, as `[1, 2]` is.
+fn counted() -> int64:
+    let numbers = comptime [1, 2]
+    numbers.append(3)
+    return len(numbers)
 
 # A failed `assert` is a compile error, so this constant proves a fact about the program.
 fn checked(value: int64) -> bool:
@@ -47,3 +80,7 @@ fn main() -> None:
     print(comptime power(10, digits) + 1)
     # The call without `comptime` runs when the program runs.
     print(power(3, 4))
+    print(ROUTES)
+    let row: array[int32, WIDTH] = ![HEIGHT, HEIGHT, HEIGHT]
+    print(row)
+    print([counted(), counted()])

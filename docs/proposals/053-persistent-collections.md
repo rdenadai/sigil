@@ -229,6 +229,8 @@ time.
   Required, with the type-parameter exception for two natives.
 - [SEP-021](021-generics.md): generic classes.
 - [SEP-041](041-generators-and-yield.md): `iter()`.
+- [SEP-058](058-core-protocols.md#cloning): `clone(v)` is `v` itself, or a collection with
+  clones of the elements when those can change.
 - [SEP-046](046-pure-functions.md): pure methods. Optional; the module works
   without `pure`, which only documents and checks it.
 

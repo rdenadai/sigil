@@ -160,6 +160,27 @@ sigil_set *sigil_set_retype_preserving(const sigil_set *source, const sigil_type
     return sigil_set_retype_impl(source, target_ops, convert, true);
 }
 
+/* See sigil_list_clone. */
+sigil_set *sigil_set_clone(const sigil_set *source, void (*clone)(void *target, const void *source)) {
+    const sigil_type_ops *ops = &source->list->ops;
+    sigil_set *copy = sigil_set_new(ops, NULL, 0);
+    void *value = clone == NULL ? NULL : sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+    if (copy == NULL || (clone != NULL && value == NULL)) sigil_abort_oom();
+    sigil_set_hold(source);
+    for (uint64_t index = 0; index < source->list->length; ++index) {
+        const void *element = sigil_list_at(source->list, index);
+        if (clone != NULL) {
+            clone(value, element);
+            element = value;
+        }
+        if (sigil_set_put(copy, element) == SIGIL_MEMBER_FAILED) sigil_abort_oom();
+        if (clone != NULL && ops->release != NULL) ops->release(value);
+    }
+    free(value);
+    sigil_set_drop(source);
+    return copy;
+}
+
 void sigil_set_retain(sigil_set *set) { if (set != NULL) ++set->refcount; }
 void sigil_set_release(sigil_set *set) {
     if (set != NULL && --set->refcount == 0) {

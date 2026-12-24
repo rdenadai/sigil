@@ -311,3 +311,39 @@ def test_the_condition_reads_a_constant(tmp_path: Path, valid: str, broken: str,
     line = NAMED.count("\n") + 1
     assert errors(tmp_path, f"{NAMED}    {valid}\n", config="export const TOP = 40\n") == []
     assert errors(tmp_path, f"{NAMED}    {broken}\n", config="export const TOP = 40\n") == [("E0401", line, message)]
+
+
+IMPORTED = """\
+export const RATE: float64 = -1
+export const SCALE = 2.5
+export const OPEN = false
+export const NAME = 'x'
+export const COMPUTED = (1 + 1) * 2 - 1
+export const LEFT = 17 % 10
+"""
+
+
+@pytest.mark.parametrize(
+    ("condition", "valid", "broken"),
+    [
+        ("float64 where value > RATE", "0.5", "-1.0"),
+        ("float64 where value > config.RATE", "0.5", "-1.0"),
+        ("float32 where value < SCALE", "2.0", "2.5"),
+        ("string where value != NAME", "'y'", "'x'"),
+        ("string where value != config.NAME", "'y'", "'x'"),
+        ("bool where value != OPEN", "true", "false"),
+        ("int32 where value > config.COMPUTED", "4", "3"),
+        ("int32 where value > config.LEFT", "8", "7"),
+    ],
+)
+def test_the_condition_reads_an_imported_constant(tmp_path: Path, condition: str, valid: str, broken: str) -> None:
+    # `again` exports the names a second time.
+    start = f"import config\nfrom again import RATE, SCALE, OPEN, NAME\ntype Tested = {condition}\nlet a: Tested = "
+    modules = {
+        "config": IMPORTED,
+        "again": "from config import RATE, SCALE, OPEN, NAME\nexport RATE, SCALE, OPEN, NAME\n",
+    }
+    assert errors(tmp_path, f"{start}{valid}\n", **modules) == []
+    [(code, line, message)] = errors(tmp_path, f"{start}{broken}\n", **modules)
+    assert (code, line) == ("E0401", 4)
+    assert message.startswith(f"{broken} is not a valid Tested")

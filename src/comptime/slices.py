@@ -130,7 +130,7 @@ class Slice:
             ast["contracts"] = [copies[id(node)] for node in unit.ast.get("contracts", ()) if id(node) in copies]
             units[name] = replace(unit, ast={**ast, "body": body}, digest="")
         order = tuple(units)
-        return ModuleGraph(graph.root_name, units, order)
+        return ModuleGraph(graph.root_name, units, order, is_part=graph.is_part or len(graph.modules) > 1)
 
     def _kept(self, module: str, node: ASTNode) -> ASTNode | None:
         names = self.names.get(module, set())
@@ -149,8 +149,9 @@ class Slice:
 
     def digest(self, graph: ModuleGraph, site: Site) -> str:
         """Identify what the value of the only site of this slice depends on, apart from the compiler."""
-        parts: list[str] = []
-        for name, unit in self.program(graph, [site]).modules.items():
+        program = self.program(graph, [site])
+        parts = [str(program.is_part)]
+        for name, unit in program.modules.items():
             parts.append(name)
             _shape(unit.ast["body"], parts)
         return sha256("\0".join(parts).encode()).hexdigest()

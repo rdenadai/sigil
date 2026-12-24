@@ -52,7 +52,13 @@ read.
 | `E0397` | a matrix literal whose rows differ in shape | [Matrices](../02-intermediate/11-matrices.md) |
 | `E0398` | matrix shapes that do not fit together | [Matrices](../02-intermediate/11-matrices.md#arithmetic) |
 | `E0400`, `E0401` | a contract or refinement type that is not allowed, or a constant value that breaks one | [Contracts](../04-expert/14-contracts.md), [Refinement types](../04-expert/15-refinement-types.md) |
+| `E0405` to `E0409` | a `comptime` expression that cannot run, fails, or gives a value that cannot be kept | [Compile time](../04-expert/18-comptime.md) |
+| `E0410` | a protocol that `@derive` cannot give, or a field without it | [Derived methods](../03-advanced/02-protocols.md#derived-methods) |
+| `E0411` | `@finishes` on a method that the language calls, such as `equals` | make it an ordinary method |
 | `E0415` | code that nests too deeply, such as a sum of 2000 terms | give a part of it a name |
+| `E0425` to `E0429` | what `--verify` could not prove or check | [Static verification](../04-expert/17-static-verification.md) |
+| `E0430` | `try` or `resume` in the expression that a `handle` runs | [Effects](../04-expert/01-effects.md#where-an-operation-can-stand) |
+| `E0431` | a function with effects called for each member of a junction | [Junctions](../03-advanced/04-junctions.md#supported-operations-and-limits) |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.
 Codes that start with `L` come from [`sigil lint`](linting.md).

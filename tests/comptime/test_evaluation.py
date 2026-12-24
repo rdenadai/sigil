@@ -136,9 +136,45 @@ const VALUE = comptime read()
     assert reported(tmp_path, runner, source.replace("SHARED.count := 5", "return") + MAIN) == []
 
 
-@pytest.mark.parametrize("value", ["[1]", "(1, 2)", "lambda => 1", "{1}"])
+@pytest.mark.parametrize("value", ["![1, 2]", "[1, 2]", "comptime ![1, 2]", "comptime [1, 2]"])
+def test_a_collection_that_the_program_changes_is_not_known(tmp_path: Path, runner: Runner, value: str) -> None:
+    source = f"""
+const SHARED = {value}
+fn change() -> None:
+    let other = SHARED
+    other.set(0, 5)
+fn read() -> int32:
+    return comptime (SHARED.get(0) + 1)
+"""
+    assert [(code, line) for code, line, _ in reported(tmp_path, runner, source + MAIN)] == [("E0405", 7)]
+    assert reported(tmp_path, runner, source.replace("other.set(0, 5)", "print(other)") + MAIN) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "lambda => 1",
+        "Node()",
+        "[Node()]",
+        "(1, square)",
+        "(0..3)",
+        "complex(1.0, 2.0)",
+        "m![1, 2]",
+        "parsed()",
+        "either()",
+    ],
+)
 def test_other_results_are_rejected(tmp_path: Path, runner: Runner, value: str) -> None:
-    ((code, _, message),) = reported(tmp_path, runner, f"const VALUE = comptime {value}\n{MAIN}")
+    source = f"""{SQUARE}
+class Node:
+    kids: list[Node] = []
+fn parsed() -> Result[int32, string]:
+    return Ok(1)
+fn either() -> list[Union[int32, string]]:
+    return [1]
+const VALUE = comptime {value}
+"""
+    ((code, _, message),) = reported(tmp_path, runner, source + MAIN)
     assert code == "E0407"
     assert message.startswith("a `comptime` value cannot have the type ")
 
@@ -230,6 +266,44 @@ const LARGE = comptime long(21)
     assert reported(tmp_path, runner, source + MAIN) == [("E0409", 8, "the value is larger than 1 MiB")]
 
 
+NESTED = """
+enum Chain:
+    End
+    Link { next: Chain, other: Chain }
+fn chain(length: int32) -> Chain:
+    let found = Chain.End
+    for _ in 0..length:
+        found := Chain.Link { next: found, other: Chain.End }
+    return found
+fn shared(length: int32) -> Chain:
+    let found = Chain.End
+    for _ in 0..length:
+        found := Chain.Link { next: found, other: found }
+    return found
+fn many(length: int32) -> list[int8]:
+    let found: list[int8] = []
+    for _ in 0..length:
+        found.append(1)
+    return found
+"""
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("chain(64)", None),
+        ("chain(65)", "the value has more than 64 values inside each other"),
+        ("shared(40)", "the value is larger than 1 MiB"),
+        ("many(1048576)", None),
+        ("many(1048577)", "the value is larger than 1 MiB"),
+    ],
+)
+def test_a_value_inside_values_has_limits(tmp_path: Path, runner: Runner, value: str, message: str | None) -> None:
+    source = f"{NESTED}const VALUE = comptime {value}\n"
+    found = reported(tmp_path, runner, source + MAIN)
+    assert found == ([] if message is None else [("E0409", source.count("\n"), message)])
+
+
 def test_the_time_limit_is_for_a_module(tmp_path: Path, runner: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(evaluate, "SECONDS", 1.0)
     source = """
@@ -312,6 +386,22 @@ def test_a_length_that_is_not_known_suggests_comptime(tmp_path: Path, length: st
     )
     (error,) = errors(tmp_path, None, source + MAIN)
     assert (error.code, error.help) == ("E0380", expected)
+
+
+def test_a_kept_value_has_the_type_of_the_program(
+    tmp_path: Path, comptime_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src import build_cache
+
+    monkeypatch.setattr(build_cache, "_STARTED", 1 << 62)
+    source = "record Cell:\n    text: string\nfn cell() -> list[Cell]:\n    return [Cell { text: 'a' }]\nconst VALUE = comptime cell()\n"
+    runner = Runner(comptime_folder, check=False)
+    # In a program with more modules, the record has the name of its module, too.
+    for start in ("", "import other\n", ""):
+        for _ in range(2):
+            graph = graph_of(tmp_path, start + source + MAIN, other="export const ONE = 1\n")
+            analyses = analyze_module_graph(graph, runner)
+            assert "Cell" in compile_module_graph(graph, analyses)
 
 
 def test_strings_and_templates_as_arguments(tmp_path: Path, runner: Runner) -> None:

@@ -133,6 +133,24 @@ EXPECTED_OUTPUTS = {
         "0 Aurora\n1 Brisa\n2 Chuva\n[Aurora, Chuva]\n[Intro, Aurora, Brisa, Chuva, Fim]\n[Chuva, Brisa, Aurora]\n"
         "true\ntrue\n3 songs, with Chuva\n1 songs, without Chuva\nAurora\n7\n['c', 'b', 'a']\n[9, 6, 3, 0]\n"
     ),
+    "03-advanced/16i-clone-and-derive.sl": (
+        "Version { major: 1, minor: 2 }\n"
+        "true\n"
+        "true\n"
+        "2\n"
+        "Project { name: sigil, version: Version { major: 1, minor: 2 }, tags: [] }\n"
+        "Project { name: sigil, version: Version { major: 9, minor: 2 }, tags: [beta] }\n"
+        "[Project { name: sigil!, version: Version { major: 1, minor: 2 }, tags: [] }"
+        ", Library { name: core!, version: Version { major: 0, minor: 1 }, tags: [], users: 0 }]\n"
+        "[Project { name: sigil, version: Version { major: 1, minor: 2 }, tags: [] }"
+        ", Library { name: core, version: Version { major: 0, minor: 1 }, tags: [], users: 0 }]\n"
+        "true\n"
+        "true\n"
+        "true\n"
+        "Box { value: [1, 2] }\n"
+        "[Release { year: 2026, name: c }, Release { year: 2027, name: b }]\n"
+        "[Low, Normal { weight: 1 }, Normal { weight: 2 }, High]\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -279,6 +297,9 @@ EXPECTED_OUTPUTS = {
         "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
     ),
     "04-expert/20e-effect-values.sl": "Ana: [12]\nBia: []\ntea costs 12, gift free\n",
+    "04-expert/20f-effect-places.sl": (
+        "any(5) buys all(3, 4), total 3, no basket\ntoo small: any(1), total 3, no basket\nno budget\n"
+    ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",
@@ -295,7 +316,9 @@ EXPECTED_OUTPUTS = {
     "04-expert/28b-c-callbacks.sl": "aabcckll\nllkccbaa\n",
     "04-expert/28c-c-structs.sl": "player 2: 9.25\nplayer 1: 7.5\nplayer 3: 3\ntrue\n",
     "04-expert/33-comptime.sl": "[1, 2, 4, 8, 16, 32, 64, 128]\n[0, 0.3826834323650898, 0.7071067811865475, 0.9238795325112867, 1]\n"
-    "2 3 5 7 11 13 17 19 23 29 31 37\ntrue\n1000001\n81\n",
+    "2 3 5 7 11 13 17 19 23 29 31 37\ntrue\n1000001\n81\n"
+    "{web: Route { name: web, rules: [Port { number: 8080 }] }, all: Route { name: all, rules: [Every] }}\n"
+    "[2, 2, 2]\n[3, 3]\n",
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
     "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"
     "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n3\n",

@@ -171,6 +171,10 @@ export class PersistentVector[T]:
             hash := hash_of((hash, hash_of(self.chunk(start))))
         return hash
 
+    # The compiler calls it, and only when the elements can change.
+    fn clone(self) -> PersistentVector[T]:
+        return PersistentVector[T](clone_of(self.to_list()))
+
     pub fn to_list(self) -> list[T]:
         let items: list[T] = []
         for start in range(0, self.size, 32):
@@ -376,6 +380,9 @@ export class PersistentMap[K, V]:
                 hash := hash ^ hash_of((hash_of(node.keys.get(index)), hash_of(node.values.get(index))))
         return hash
 
+    fn clone(self) -> PersistentMap[K, V]:
+        return PersistentMap[K, V](clone_of(self.to_map()))
+
     pub fn to_map(self) -> map[K, V]:
         let items: map[K, V] = {}
         for node in self.nodes():
@@ -425,6 +432,9 @@ export class PersistentSet[T]:
 
     fn hash(self) -> int64:
         return hash_of(self.entries)
+
+    fn clone(self) -> PersistentSet[T]:
+        return PersistentSet[T](clone_of(self.to_set()))
 
     pub fn to_set(self) -> set[T]:
         let items: set[T] = {}

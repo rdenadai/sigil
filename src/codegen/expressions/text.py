@@ -110,6 +110,8 @@ class TextCodegenMixin:
             return self._emit_text(value, kind)
         if node.value in {"equals", "hash", "compare"}:
             return self._emit_provided_equality(node, value, kind, provided=declared is not None)
+        if node.value == "clone":
+            return self._emit_provided_clone(value, kind, provided=declared is not None)
         if node.value in {"iter", "reversed"} and iterated_element(kind, node.value) is not None:
             return self._emit_provided_iterator(node.value, value, kind)
         if node.value == "len" and isinstance(kind, TupleType):

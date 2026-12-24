@@ -125,6 +125,7 @@ itself.
 
 ## What such a variable cannot do
 
+- Have a copy: `clone(tx)` is an error.
 - Have a second name: `let other = tx` is an error, and so is a pattern that names it,
   as in `match (tx, 1)`.
 - End while a call waits for it: `work(tx, tx.commit())`.

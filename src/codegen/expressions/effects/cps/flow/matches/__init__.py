@@ -454,7 +454,7 @@ class MatchCPSCodegenMixin:
                 self._emit_cps_match_tail(tail, parent_frame)
                 return
             if guarded:
-                guard = self._emit_expression(arm.children[1])
+                guard = self._emit_expression(arm.children[1], BOOL)
                 guarded = self._builder.function.append_basic_block(f"effect_match_statement_guard_{index}")
                 rejected = self._builder.function.append_basic_block(f"effect_match_statement_rejected_{index}")
                 self._builder.cbranch(guard, guarded, rejected)
@@ -638,7 +638,7 @@ class MatchCPSCodegenMixin:
                 self._emit_cps_match_tail(tail, parent_frame)
                 return
             if len(arm.children) == 3:
-                guard = self._emit_expression(arm.children[1])
+                guard = self._emit_expression(arm.children[1], BOOL)
                 guarded = self._builder.function.append_basic_block(f"effect_match_guard_{index}")
                 rejected = self._builder.function.append_basic_block(f"effect_match_guard_rejected_{index}")
                 self._builder.cbranch(guard, guarded, rejected)

@@ -19,11 +19,12 @@ from src.analyzer.purity.program import Unit
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol, module_initializer_name
 from src.codegen.base import CodegenError
-from src.comptime.instrument import OUT_OF_MEMORY, TRACE_CALLS, instrument
+from src.comptime.instrument import LAYOUT, MAX_DEPTH, OUT_OF_MEMORY, TRACE_CALLS, instrument
 from src.comptime.names import ModuleNames, Site, declaration_of, read_module
 from src.comptime.runner import MEMORY, SIZE, STACK, UNLIMITED, WALL_SECONDS, Runner
 from src.comptime.slices import PROBE, Slice, slice_of
-from src.comptime.values import DOUBT, PROBLEM, VALUE_TYPE, Shape, set_value, shape_of
+from src.comptime.shapes import Description, describe
+from src.comptime.values import DOUBT, PROBLEM, VALUE_TYPE, Value, set_value
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser.schema import ASTNode, ASTType
 
@@ -140,13 +141,13 @@ class Evaluator:
             self.read.update(dict.fromkeys(part.constants(), (module, site.node)))
             known = self.runner.known_value(digest) if self.runner is not None else None
             if known is not None:
-                set_value(site.node, known["shape"], known["value"])
+                set_value(site.node, known)
             else:
                 open_sites.append(site)
-        for site, shape, value in self.values(module, open_sites):
-            set_value(site.node, shape, value)
+        for site, value in self.values(module, open_sites):
+            set_value(site.node, value)
             if self.runner is not None:
-                self.runner.keep_value(digests[id(site)], shape, value)
+                self.runner.keep_value(digests[id(site)], value)
 
     def checked_slice(self, site: Site) -> Slice:
         """The slice of a site whose operand reads only what the compiler can know."""
@@ -165,7 +166,7 @@ class Evaluator:
             raise Problem(f"`comptime` cannot call '{function}', because the compiler does not have the C function")
         return part
 
-    def values(self, module: str, sites: Sequence[Site]) -> list[tuple[Site, Shape, Any]]:
+    def values(self, module: str, sites: Sequence[Site]) -> list[tuple[Site, Value]]:
         """Run some sites, and reject those that fail. A problem of one must not hide the values of the others."""
         if not sites:
             return []
@@ -174,7 +175,7 @@ class Evaluator:
                 site.node.metadata[PROBLEM] = None
             return []
         try:
-            prepared, shapes = self.prepare(module, sites)
+            prepared, kinds = self.prepare(module, sites)
             outcomes = self.run(module, prepared)
         except (Problem, OSError, RuntimeError) as error:
             if len(sites) > 1:
@@ -183,11 +184,11 @@ class Evaluator:
             self.reject(sites[0], problem)
             return []
         found = []
-        for site, shape, outcome in zip(sites, shapes, outcomes or repeat(None), strict=False):
+        for site, kind, outcome in zip(sites, kinds, outcomes or repeat(None), strict=False):
             if outcome is None or self.check and outcome.get("failure") in {"time", "budget", "blocked"}:
                 site.node.metadata[PROBLEM] = None  # Only a build knows it.
             elif "value" in outcome:
-                found.append((site, shape, outcome["value"]))
+                found.append((site, Value(kind.shape, outcome["value"], kind.fields)))
             else:
                 self.reject(site, failure(outcome, prepared.texts))
         return found
@@ -214,7 +215,7 @@ class Evaluator:
         self.left[module] = left
         return outcomes
 
-    def prepare(self, module: str, sites: Sequence[Site]) -> tuple[Prepared, list[Shape]]:
+    def prepare(self, module: str, sites: Sequence[Site]) -> tuple[Prepared, list[Description]]:
         """Compile the sites to a module, after the checks that the slice needs."""
         from src.module_compiler import analyze_module_graph, compile_module_graph
 
@@ -232,21 +233,25 @@ class Evaluator:
             problem.doubt = True
             raise problem from None
         reject_effects(program, analyses)
-        shapes: list[Shape] = []
+        kinds: list[Description] = []
+        records = analyses[module]["module_record_symbols"]
         expressions = []
         initializers = [module_initializer_name(name) for name in program.initialization_order]
         for index in range(len(sites)):
             symbol = analyses[module]["symbols"][f"{PROBE}{index}"]
-            shape = shape_of(symbol.type)
-            if shape is None:
+            kind = describe(symbol.type, records)
+            if kind is None:
                 raise Problem(
                     f"a `comptime` value cannot have the type {symbol.type}",
                     RESULT_TYPE,
-                    help="Return a number, bool, byte, char or string, or an array of them",
+                    help="Return a number, bool, byte, char or string, or a collection, tuple, record, enum or Option "
+                    "of them",
                 )
-            shapes.append(shape)
+            kinds.append(kind)
             functions = [*initializers, probe_function(index)]
-            expressions.append({"name": symbol.codegen_name, "shape": shape, "functions": functions})
+            expressions.append(
+                {"name": symbol.codegen_name, "shape": kind.shape, "fields": kind.fields, "functions": functions}
+            )
         from src.comptime.probes import ProbeGenerator
 
         try:
@@ -254,8 +259,9 @@ class Evaluator:
         except CodegenError as error:
             raise Problem(f"cannot evaluate this expression: {error}") from None
         kept = {name for expression in expressions for name in (expression["name"], *expression["functions"])}
+        kept.update(LAYOUT + key for kind in kinds for key in kind.structs)
         instrumented, texts = instrument(without_unused(code, kept), function_names(analyses))
-        return Prepared(instrumented, texts, expressions), shapes
+        return Prepared(instrumented, texts, expressions), kinds
 
 
 def probe_function(index: int | str) -> str:
@@ -332,6 +338,7 @@ def failure(outcome: dict[str, Any], texts: list[str]) -> Problem:
         "blocked": f"the evaluation did not end after {WALL_SECONDS:.0f} seconds",
         "stack": f"the calls are too deep for the {STACK // 1024**2} MiB of stack that an evaluation has",
         "size": f"the value is larger than {SIZE // 1024**2} MiB",
+        "depth": f"the value has more than {MAX_DEPTH} values inside each other",
         "memory": f"the evaluation needs more than {MEMORY // 1024**2} MiB of memory",
     }
     if kind in limits:
@@ -372,7 +379,7 @@ def reject_changed(evaluator: Evaluator, purity: Any, analyses: dict[str, Any]) 
     """Reject the use of a constant whose object the program changes: only the whole program shows that."""
     for (module, name), (reader, node) in evaluator.read.items():
         symbol = analyses[module]["symbols"].get(name)
-        if not isinstance(symbol, VariableSymbol) or shape_of(symbol.type) is not None:
+        if not isinstance(symbol, VariableSymbol):
             continue
         if purity.is_written(purity.variable(symbol)):
             problem = Problem(f"`comptime` cannot read '{name}', because the program changes a part of it")
