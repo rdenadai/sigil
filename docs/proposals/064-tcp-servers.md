@@ -41,7 +41,7 @@ async fn main() -> Result[None, NetError]:
 
 | Function | Result |
 |---|---|
-| `listen(host: string, port: int32)` | `Task[Result[TcpListener, NetError]]` |
+| `listen(host: string, port: int32, shared: bool = false)` | `Task[Result[TcpListener, NetError]]` |
 | `accept(listener: TcpListener)` | `Task[Result[TcpStream, NetError]]` |
 | `port(listener: TcpListener)` | `int32` |
 | `stop(listener: TcpListener)` | `None`, at once |
@@ -92,6 +92,16 @@ is a Task with a result.
 
 ## Many clients
 
+| The load | The answer |
+|---|---|
+| many clients that mostly wait for the network | Tasks, in one thread |
+| more clients than one core can serve | one worker for each core, with `shared=true` |
+| much computing for some clients | Tasks for the sockets, workers for the computing |
+| separate programs, or a new version beside the old one | processes, with `shared=true` |
+
+A worker is a thread of the system ([SEP-045](045-workers-and-isolates.md)). A program can
+start with the first row and move down without a change to `serve`.
+
 **With Tasks.** One Task for each client, as above, is enough while they mostly wait. To set a
 limit, start a fixed number of Tasks that accept:
 
@@ -118,9 +128,34 @@ At most 100 clients are served at once, and the others wait in the queue of the 
 waits for the Tasks that it spawned. Note that `serve` handles the errors itself: a `try` in
 the loop would end the server when one client fails.
 
-**With workers.** A `TcpListener` and a `TcpStream` belong to one worker
-([SEP-045](045-workers-and-isolates.md)). A server whose clients need much computing keeps the
-sockets in one worker, and sends the work to the others through a channel.
+**With workers.** One Task that computes stops all the others of its thread, and one thread uses
+one core. With `shared=true`, each worker listens at the same port for itself:
+
+```sigil
+async fn work(port: int32) -> Result[None, NetError]:
+    let server = try await net.listen('0.0.0.0', port, shared=true)
+    for _ in 0..100:
+        let _ = spawn(serve(server))
+    return Ok(None)
+
+async fn main() -> Result[None, WorkerError]:
+    for _ in 1..worker.cpu_count():
+        let _ = try worker.spawn(work, 8080)
+    print(await work(8080))
+    return Ok(None)
+```
+
+The system shares the new clients out (`SO_REUSEPORT`), and each worker serves its own with
+Tasks. Every listener of the port has to say `shared=true`, and has to belong to the same user;
+otherwise `listen` gives `AddressInUse`. Without `shared` a second listener is always an error,
+so nobody takes a port by accident.
+
+A `TcpListener` and a `TcpStream` belong to one worker and do not go to another. When only some
+clients need much computing, or all of them need one common state, the sockets stay in one worker,
+and it sends the work to the others through a channel.
+
+**With processes.** The same `shared=true` works between programs of one user. A crash of one does
+not touch the others, and a new version can start before the old one stops. They share no memory.
 
 ## Time limits
 
@@ -140,14 +175,17 @@ each function of `std.net`; it should be the next proposal.
 ## Implementation notes
 
 - libuv: `uv_tcp_bind`, `uv_listen`, `uv_accept`, in a new file `src/runtime/std/listener.c`.
-  Streams come from `streams.c` and do not change.
+  Streams come from `streams.c` and do not change. `SO_REUSEPORT` is set on the socket before
+  `bind`, so that it works with every version of libuv.
 - libuv takes a client from the system before anyone calls `accept`. The runtime keeps at most
   one, for the next `accept`, and stops asking until then, so clients wait in the queue of the
   system and not in memory.
-- Tests on the loopback device, with port 0: an echo, 200 clients at once, a busy port, cancel
-  and `stop` with Tasks that wait, a client that leaves early, no free descriptors, IPv6 when
-  the machine has it, and all of it under ASan. With a server in the language, `std.net` gets
-  its first example program, and its tests need no server in Python.
+- Stages: `listen`, `accept`, `port`, `stop`; then `shared`. The feature is implemented after both.
+- Tests on the loopback device, with port 0: an echo, 200 clients at once, a busy port,
+  cancel and `stop` with Tasks that wait, a client that leaves early, no free descriptors,
+  IPv6 when the machine has it, `shared` with two workers and with two processes, and all of
+  it under ASan. With a server in the language, `std.net` gets its first example program,
+  and its tests need no server in Python.
 
 ## Alternatives considered
 
@@ -157,15 +195,12 @@ each function of `std.net`; it should be the next proposal.
 - **`listen` without a host.** Shorter, and either open to the whole network by surprise or
   closed by surprise.
 - **Sending a `TcpStream` to a worker.** The descriptor could move, but reads that wait and
-  bytes that are buffered belong to the old loop.
-- **Several workers that listen at one port** (`SO_REUSEPORT`), with `shared=true` in `listen`.
-  It lets a server accept on every core. An optional parameter can add it later without a change
-  to any program, when a server needs it.
+  bytes that are buffered belong to the old loop. `shared` needs none of it.
 - **`accept` as an iterator** for `for client in server`. There is no async iteration.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | `stop(listener)`, or `close_listener`? | `stop` |
 | Is `listen` a Task? | yes: it can look up a name, and everything that can fail in `std.net` is awaited |
