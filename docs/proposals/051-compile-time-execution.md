@@ -119,9 +119,13 @@ order, and a float keeps every bit. The `invariant` of a record held when the fu
 built it, and the program does not check it again.
 
 A result of a refinement type has its base type, and so has a part of a collection and a
-type argument: a function that returns `list[Port]` gives a `list[int32]`.
-`const P: Port = comptime next(80)` checks the value again, in the compiler; a collection
-has no such check. A field of a record keeps the type of its declaration.
+type argument: a function that returns `list[Port]` gives a `list[int32]`. Where the place
+has a type with refinements, each part of the value enters it as an element of the written
+literal does ([SEP-048](048-refinement-types.md)): `const P: Port = comptime next(80)` and
+`const OPEN: list[Port] = comptime ports()` check each value, in the compiler. A part that
+breaks its condition is `E0401` at the `comptime`. The same holds for sets, maps, tuples,
+arrays, options and the type arguments of records and enums. A field of a record keeps the
+type of its declaration.
 
 A value can have at most 1 MiB, and 64 values inside each other, as the nodes of a chain
 that an enum builds. A part that is reached twice counts twice. A collection of scalars,
@@ -424,7 +428,6 @@ Termination is not required: the time limit stops a looping evaluation.
 
 ## Open questions
 
-- Should a result keep a refinement type in its parts, as `list[Port]`?
 - Should a `comptime` in a generic function run once for each type argument? It
   cannot name a type parameter now.
 - Should SEP-020 literal conversions run through `comptime` when their
