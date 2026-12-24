@@ -54,6 +54,14 @@ class Dependency:
 
 
 @dataclass(frozen=True, slots=True)
+class VerifySettings:
+    """`[verify]`: whether a build needs a proof of every check, and the solver version that such a build accepts."""
+
+    strict: bool = False
+    solver: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Manifest:
     """The dependencies of a project or script; `name` is None for a script and for a workspace without a package.
 
@@ -67,6 +75,7 @@ class Manifest:
     registries: dict[str, str] = field(default_factory=dict)
     members: tuple[str, ...] | None = None
     members_line: int | None = None
+    verify: VerifySettings | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.types import INT8, INT32, INT64, ArrayType, SemanticType, UnknownType
-from src.comptime.values import PROBLEM, VALUE_INTEGER, VALUE_TYPE, type_of
+from src.analyzer.types import INT8, INT32, INT64, TO_BASE, SemanticType, TupleType, UnknownType, substitute_type
+from src.comptime.shapes import key_of, type_of
+from src.comptime.values import PROBLEM, SHAPE, VALUE_INTEGER, VALUE_TYPE
 from src.parser.schema import ASTNode, ASTType
 
 # The arguments that a suggestion shows as the source has them.
@@ -73,24 +74,18 @@ def merged_integer(*values: int | None) -> int | None:
     return UNKNOWN_INTEGER if UNKNOWN_INTEGER in values else known.pop()
 
 
-def _without_refinement(kind: SemanticType) -> SemanticType:
-    """The type of a value that a build embeds, which has no name of a refinement."""
-    if isinstance(kind, ArrayType):
-        return ArrayType(_without_refinement(kind.element), kind.length)
-    return kind.wide or kind
-
-
 class ComptimeAnalyzerMixin:
     def _visit_ComptimeExpression(self: Any, node: ASTNode) -> ASTNode:
-        shape = node.metadata.get(VALUE_TYPE)
-        if shape is not None:
-            self._record_literal(node.children[0], kind := type_of(shape))
-            self._record_type(node, kind)
+        if VALUE_TYPE in node.metadata:
+            self._record_literal(node.children[0], {})
+            self._record_type(node, self._node_type(node.children[0]))
             return node
         problem = node.metadata.get(PROBLEM)
         if problem is not None:
             raise problem
-        self._record_type(node, _without_refinement(self._node_type(self._visit_expecting(node.children[0], None))))
+        # A value that a build embeds has no name of a refinement.
+        kind = self._node_type(self._visit_expecting(node.children[0], None))
+        self._record_type(node, substitute_type(kind, TO_BASE))
         return node
 
     def _comptime_integer(self: Any, node: ASTNode) -> int | None:
@@ -102,10 +97,30 @@ class ComptimeAnalyzerMixin:
         is_integer = kind is None or isinstance(kind, UnknownType) or kind in _INTEGERS
         return UNKNOWN_INTEGER if PROBLEM in node.metadata and is_integer else None
 
-    def _record_literal(self: Any, node: ASTNode, kind: SemanticType) -> None:
-        self._record_type(node, kind)
+    def _unknown_integers(self: Any, pattern: ASTNode, node: ASTNode) -> dict[str, int]:
+        """The names of a pattern that take an integer of a `comptime` expression without a value."""
+        if PROBLEM not in node.metadata:
+            return {}
+        found: dict[str, int] = {}
+        pending = [(pattern, self.node_types.get(id(node)))]
+        while pending:
+            part, kind = pending.pop()
+            if part.type == ASTType.IDENTIFIER_PATTERN and (kind is None or kind in _INTEGERS):
+                found[str(part.value)] = UNKNOWN_INTEGER
+            elif part.type == ASTType.TUPLE_PATTERN:
+                fixed = isinstance(kind, TupleType) and not kind.variadic
+                kinds = kind.elements if fixed else (None,) * len(part.children)
+                pending.extend(zip(part.children, kinds, strict=False))
+        return found
+
+    def _record_literal(self: Any, node: ASTNode, kinds: dict[str, SemanticType]) -> None:
+        """Give each part of the literal of a value its type. `kinds` has the types that are known by now."""
+        if (shape := node.metadata.get(SHAPE)) is not None:
+            if (key := key_of(shape)) not in kinds:
+                kinds[key] = type_of(shape, self._lookup_symbol_by_codegen_name)
+            self._record_type(node, kinds[key])
         for child in node.children:
-            self._record_literal(child, kind.element if isinstance(kind, ArrayType) else kind)
+            self._record_literal(child, kinds)
 
     def _unknown_length(self: Any, node: ASTNode) -> int | None:
         """The length that stands for a `comptime` value that is missing, or None when none is missing."""

@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from src.module_graph import INSECURE_URL, INVALID
-from src.packages.model import Dependency, Manifest, PackageError
+from src.packages.model import Dependency, Manifest, PackageError, VerifySettings
 from src.packages.version import VersionRange, parse_range
 
 PROJECT_FILE = "sigil.toml"
@@ -22,6 +22,7 @@ _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[
 _URL_SCHEMES = {"https", "ssh", "file"}
 _INSECURE_SCHEMES = {"http", "git"}
 _DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version", "registry"}
+_SOLVER = re.compile(r"z3( [0-9]+(\.[0-9]+)*)?")
 _TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
 SCRIPT_START = "# /// sigil"
 SCRIPT_END = "# ///"
@@ -79,7 +80,27 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
     )
     if members is not None and name is None and dependencies:
         raise PackageError("[dependencies] needs a [package]; declare them in a member", display)
-    return Manifest(name, version, dependencies, display, registries, members, members_line)
+    verify = None if script else _verify(data.get("verify"), display, _lines(text, "verify", first_line))
+    return Manifest(name, version, dependencies, display, registries, members, members_line, verify)
+
+
+def _verify(table: object, display: str, lines: dict[str, int]) -> VerifySettings | None:
+    """Read `[verify]` (SEP-055)."""
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise PackageError("[verify] must be a table", display, code=None)
+    for key, value in table.items():
+        problem = None
+        if key not in {"mode", "solver"}:
+            problem = f"unknown [verify] key '{key}'; use mode or solver"
+        elif key == "mode" and value != "strict":
+            problem = '[verify] mode can only be "strict"'
+        elif key == "solver" and not (isinstance(value, str) and _SOLVER.fullmatch(value)):
+            problem = '[verify] solver must be "z3", with a version if you like, as in "z3 4.13"'
+        if problem is not None:
+            raise PackageError(problem, display, line=lines.get(key), code=None)
+    return VerifySettings("mode" in table, table.get("solver"))
 
 
 def _workspace(table: object, display: str, lines: dict[str, int]) -> tuple[tuple[str, ...], int | None]:

@@ -8,6 +8,8 @@ from src.parser.schema import ASTNode, ASTType, ParserError
 FINISHES = "finishes"
 # The compiler writes the methods of the protocols that `@derive(...)` names.
 DERIVE = "derive"
+# The metadata of a function with the attribute `@verify(strict)`: a build fails without a proof of its checks.
+VERIFY_STRICT = "verify_strict"
 
 
 class DecoratorParserMixin:
@@ -26,6 +28,8 @@ class DecoratorParserMixin:
             return self._deriving_declaration(decorator, declaration, token)
         if decorator.value == FINISHES and decorator.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
             return self._finishing_function(decorator, declaration, token)
+        if self._is_verify_strict(decorator):
+            return self._strict_function(declaration, token)
         if FINISHES in declaration.metadata:
             raise self._attribute_error("A function with @finishes takes no other decorator", token)
         record = declaration.children[0] if declaration.type == ASTType.EXPORT_DECLARATION else declaration
@@ -68,6 +72,24 @@ class DecoratorParserMixin:
             children=[declaration],
             token=token,
         )
+
+    @staticmethod
+    def _is_verify_strict(decorator: ASTNode) -> bool:
+        """`@verify(strict)`. A decorator of the program can still have the name `verify`, with other arguments."""
+        return (
+            decorator.type == ASTType.CALL_EXPRESSION
+            and decorator.value == "verify"
+            and [(child.type, child.value) for child in decorator.children] == [(ASTType.IDENTIFIER, "strict")]
+        )
+
+    def _strict_function(self, declaration: ASTNode, token: Token) -> ASTNode:
+        function = declaration.children[0] if declaration.type == ASTType.EXPORT_DECLARATION else declaration
+        if function.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
+            raise self._attribute_error("@verify(strict) goes only before a function", token)
+        if self._indentation_depth() != 0:  # type: ignore[attr-defined]
+            raise self._top_level_error("@verify(strict) functions", token)  # type: ignore[attr-defined]
+        function.metadata[VERIFY_STRICT] = True
+        return declaration
 
     @staticmethod
     def _attribute_error(message: str, token: Token) -> ParserError:

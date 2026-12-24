@@ -12,6 +12,10 @@ from collections.abc import Mapping
 TRACE_GLOBAL = "sigil.comptime.trace"
 TRACE_CALLS = 1024
 OUT_OF_MEMORY = "out of memory"
+# With the shape of a struct, the name of the numbers that describe it: its size, and the place of each part.
+LAYOUT = "sigil.comptime.layout."
+# How many values can be inside each other. An enum can hold itself, and the compiler reads a literal recursively.
+MAX_DEPTH = 64
 STEPS_EXIT = 5  # The exit status when no step is left.
 _FUNCTION = re.compile(r'^define [^@]*@("[^"]+"|[^\s(]+)\(')
 _LABEL = re.compile(r'^("[^"]+"|[-\w.$]+):')

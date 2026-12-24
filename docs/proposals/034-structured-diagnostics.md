@@ -281,7 +281,8 @@ Coded errors include:
 - E0405-E0409 for `comptime` expressions (SEP 051).
 - E0410 and E0411 for `@derive` and the methods of the core protocols (SEP 058).
 - E0415 for source that nests too deeply, from the parser.
-- E0425-E0429 for `--verify` (SEP 055), in the stage `verify`. All but E0429 are warnings.
+- E0425-E0429 for `--verify` (SEP 055), in the stage `verify`. All but E0429 are warnings,
+  or errors in strict code.
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

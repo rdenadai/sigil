@@ -15,8 +15,9 @@ from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.comptime.evaluate import Evaluator, Problem
 from src.comptime.names import Site, declaration_of
 from src.comptime.runner import Runner
+from src.comptime.shapes import describe, scalar_of
 from src.comptime.slices import clone
-from src.comptime.values import literal, shape_of, type_of
+from src.comptime.values import Value, literal
 from src.module_graph import ModuleGraph
 from src.parser.schema import ASTNode, ASTType
 
@@ -97,7 +98,7 @@ class KnownCalls:
             if module.startswith("std."):
                 continue
             symbol = analyses[module]["symbols"].get(name)
-            if not isinstance(symbol, VariableSymbol) or shape_of(symbol.type) is None:
+            if not isinstance(symbol, VariableSymbol) or not self._is_fixed(symbol, analyses[module]):
                 return False
             declarations.append((module, declaration_of(self._evaluator.modules[module].items[name].node)))
         for module, node in declarations:
@@ -106,6 +107,15 @@ class KnownCalls:
             if original is None or purity.program.first_impurity(Unit("", purity.home, (original,))) is not None:
                 return False
         return True
+
+    @staticmethod
+    def _is_fixed(symbol: VariableSymbol, analysis: Any) -> bool:
+        """Whether a constant holds a value, and no part of it changes."""
+        if scalar_of(symbol.type) is not None:
+            return True
+        purity = analysis["purity"].program
+        known = describe(symbol.type, analysis["module_record_symbols"]) is not None
+        return known and not purity.is_written(purity.variable(symbol))
 
     def evaluate(self, analyses: dict[str, Any], runner: Runner) -> list[str]:
         """Replace the calls that end with a value within the budget; return a line for each of them."""
@@ -123,7 +133,7 @@ class KnownCalls:
                 if not calls or steps <= 0 or seconds <= 0:
                     return
                 try:
-                    prepared, shapes = self._evaluator.prepare(module, [call.site for call in calls])
+                    prepared, kinds = self._evaluator.prepare(module, [call.site for call in calls])
                     outcomes = runner.run(
                         prepared.code, prepared.expressions, seconds, steps=CALL_STEPS, total_steps=steps
                     )
@@ -133,14 +143,15 @@ class KnownCalls:
                         yield from run(calls[:middle])
                         yield from run(calls[middle:])
                     return
-                for call, shape, outcome in zip(calls, shapes, outcomes or (), strict=False):
+                for call, kind, outcome in zip(calls, kinds, outcomes or (), strict=False):
                     steps -= outcome["steps"]
                     seconds -= outcome["seconds"]
-                    yield call, shape, outcome
+                    yield call, kind.shape, outcome
 
             for call, shape, outcome in run(calls[:MODULE_CALLS]):
-                same = shape == shape_of(analyses[module]["node_types"].get(id(call.node)))
-                if same and isinstance(shape, str) and len(outcome.get("value", "x" * (_LARGEST + 1))) <= _LARGEST:
+                kind = analyses[module]["node_types"].get(id(call.node))
+                same = isinstance(shape, str) and shape == scalar_of(kind)
+                if same and len(outcome.get("value", "x" * (_LARGEST + 1))) <= _LARGEST:
                     shown = _replace(call.node, shape, outcome["value"], analyses[module])
                     line, column = _place(call.node)
                     filename = self._graph.modules[module].filename
@@ -169,8 +180,8 @@ def _qualifies(node: ASTNode, parsed: ASTNode, analysis: Any) -> bool:
         return False  # The place of the call can decide its types, and an evaluation does not see that place.
     types = analysis["node_types"]
     arguments = [child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child for child in call.children]
-    shapes = [shape_of(types.get(id(part))) for part in (node, *arguments)]
-    return all(isinstance(shape, str) for shape in shapes) and analysis["purity"].call_impurity(node) is None
+    known = all(scalar_of(types.get(id(part))) is not None for part in (node, *arguments))
+    return known and analysis["purity"].call_impurity(node) is None
 
 
 def _call_nodes(body: list[Any]) -> Iterator[tuple[ASTNode, bool]]:
@@ -205,9 +216,9 @@ def _call_nodes(body: list[Any]) -> Iterator[tuple[ASTNode, bool]]:
 
 def _replace(node: ASTNode, shape: str, value: Any, analysis: Any) -> str:
     """Turn a call of the analyzed program into its value, which keeps the type and the conversions of the call."""
-    found = literal(shape, value, node.token)
+    found = literal(Value(shape, value), node.token)
     for child in found.children:
-        analysis["node_types"][id(child)] = type_of(shape)
+        analysis["node_types"][id(child)] = analysis["node_types"][id(node)]
         analysis.typed_nodes[id(child)] = child
     node.type, node.value, node.children = found.type, found.value, found.children
     shown = found if not found.children else found.children[0]

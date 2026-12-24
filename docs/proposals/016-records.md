@@ -58,7 +58,10 @@ are record-storable. Union
 fields support boolean, byte, character, numeric, string, list, set, map,
 record, tuple, option, and persistent collection members, subject to the same nested storage rules.
 Union fields with `Result` members are unsupported. Classes, protocol values,
-functions, closures, and recursive record values are rejected. Record
+functions, closures, and recursive record values are rejected. A generic body that
+stores a `T` in a record or a variant is checked again for each call, so a call that
+gives `T` a class is `E0381`, as a tuple is
+([SEP-009](009-collections.md)). Record
 construction deep-copies and freezes supported nested values, including the
 active member of a union, as shown in
 [`15e-union-members.sl`](../examples/03-advanced/15e-union-members.sl). A persistent

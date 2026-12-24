@@ -28,9 +28,24 @@ pure fn share(part: Percent, people: int32) -> int32:
     requires people != 0
     return part // people
 
+enum Speed:
+    Stopped
+    Moving { distance: int32, time: int32 }
+
+# A contract can read a value with cases, and an arm of a `match` is a fact like a branch.
+pure fn average(speed: Speed) -> Option[int32]:
+    ensures result is not None or speed == Speed.Stopped or match speed:
+        Moving { time } => time <= 0
+        _ => false
+    return match speed:
+        Moving { distance, time } if time > 0 => distance // time
+        _ => None
+
 fn main() -> None:
     print(middle(2147483000, 2147483646))
     print(clamp(250))
     print(clamp(-3) + 1)
     print(quarter(100))
     print(share(clamp(90), 4))
+    print(average(Speed.Moving { distance: 90, time: 4 }) ?? 0)
+    print(average(Speed.Stopped) is None)

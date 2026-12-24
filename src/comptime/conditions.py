@@ -17,7 +17,7 @@ from src.comptime.evaluate import Evaluator
 from src.comptime.names import Site, declaration_of, read_expression
 from src.comptime.runner import Runner
 from src.comptime.slices import clone, slice_of
-from src.comptime.values import VALUE_TYPE
+from src.comptime.values import VALUE, VALUE_TYPE, set_value
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
@@ -83,6 +83,8 @@ class Conditions:
         site.names = site.names - {"value"} | read_expression(module, base).names
         kind = ASTDeclaration("value", TokenAnnotationTypes.OBJECT, declared_type=base)
         site.constants = [ASTNode(ASTType.CONSTANT_DECLARATION, kind, [_written(item)], clause.token)]
+        # The literal can be a `comptime` value of another module.
+        self._graph.modules[module].ast["uses_comptime"] = True
         inner = [*site.inner, *(part.node for part in slice_of(self._evaluator.modules, [site]).sites())]
         return site if all(VALUE_TYPE in node.metadata for node in inner) else None
 
@@ -108,7 +110,12 @@ def _written(item: UncheckedLiteral) -> ASTNode:
 
 def _plain(node: ASTNode) -> ASTNode:
     if node.type == ASTType.COMPTIME_EXPRESSION:
-        return _plain(node.children[0])
+        value = node.metadata[VALUE]
+        if isinstance(value.shape, str):
+            return _plain(node.children[0])
+        known = ASTNode(node.type, None, [], node.token)
+        set_value(known, value)
+        return known
     return ASTNode(node.type, node.value, [_plain(child) for child in node.children], node.token)
 
 

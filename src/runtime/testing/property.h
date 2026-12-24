@@ -31,6 +31,10 @@ uint64_t sigil_case_size(void);
 
 /* Draw a number from `low` to `high`. */
 int64_t sigil_choose_integer(int64_t low, int64_t high);
+/* The number that a solver found for the next argument. Returns 0 when there is none. */
+uint8_t sigil_next_suggestion(int64_t *number);
+/* Make the choices that draw this number, or the nearest one from `low` to `high`. */
+int64_t sigil_choose_given_integer(int64_t number, int64_t low, int64_t high);
 
 typedef enum {
     SHAPE_OPAQUE, /* shown by its type name */

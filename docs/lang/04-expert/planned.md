@@ -3,7 +3,7 @@
 **Status: reserved.** None of this works yet. The compiler refuses the keywords on
 this page, so that no program uses them for something else.
 
-Accepted designs without reserved syntax, such as compile-time execution, are in
+Accepted designs without reserved syntax are in
 the [proposal index](../../proposals/README.md#sep-index).
 
 ## Regions and Cleanup

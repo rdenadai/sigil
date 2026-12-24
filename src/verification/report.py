@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from src.analyzer.types import BOOL, BYTE, SemanticType
+from src.analyzer.symbols import source_names
+from src.analyzer.types import BOOL, BYTE, NONE, EnumType, SemanticType
 from src.module_graph import ModuleGraph
+from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
+from src.verification.cache import AnswerCache
 from src.verification.conditions import Conditions, Obligation, conditions
 from src.verification.program import NotModelled, Program, Subject
-from src.verification.script import WIDTHS, Value
-from src.verification.solver import Answer, SolverError, ask, find_solver
+from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
+from src.verification.sums import cases, leaves
+from src.verification.solver import BUILD_RESOURCES, Answer, SolverError, ask, find_solver, question
 
 
 class Finding(Exception):
@@ -42,6 +48,23 @@ class Finding(Exception):
         self.help = help
 
 
+@dataclass(frozen=True, slots=True)
+class Request:
+    """What to verify, and where the answers of earlier runs are."""
+
+    # Whether every function needs a proof, or only one with `@verify(strict)`.
+    strict: bool = False
+    # Whether the functions that need no proof are left out.
+    only_strict: bool = False
+    # The solver that a strict function accepts, as in `z3 4.13`; None for any.
+    solver: str | None = None
+    # The packages of the program, whose authors verify them.
+    dependencies: frozenset[str] = frozenset()
+    answers: Path | None = None
+    saves_answers: bool = False
+    resources: int = BUILD_RESOURCES
+
+
 @dataclass(slots=True)
 class Report:
     findings: list[BaseException] = field(default_factory=list)
@@ -52,29 +75,55 @@ class Report:
 
     @property
     def failed(self) -> bool:
-        """Whether the solver itself was missing or broke. What it could not prove is only a warning."""
+        """Whether the solver was missing or broke, or a strict function has no proof. The rest is only a warning."""
         return any(getattr(finding, "severity", None) == "error" for finding in self.findings)
 
     @property
     def summary(self) -> str:
+        """What was proven, or nothing when the solver was of no use."""
+        if any(getattr(finding, "code", None) == "E0429" for finding in self.findings):
+            return ""
         return f"verified {self.proven} function(s), {self.unproven} not proven, {self.skipped} not verified"
+
+
+def _number(value: int, kind: SemanticType) -> int:
+    """The number that these bits mean."""
+    width = WIDTHS.get(kind, 0)
+    return value - 2**width if kind not in {BOOL, BYTE} and value >= 2 ** (width - 1) else value
 
 
 def _shown(value: int, kind: SemanticType) -> str:
     if kind == BOOL:
         return "true" if value else "false"
-    width = WIDTHS[kind]
-    return str(value - 2**width if kind != BYTE and value >= 2 ** (width - 1) else value)
+    return str(_number(value, kind))
 
 
-class _Verifier:
-    def __init__(self, solver: str, found: Conditions) -> None:
-        self._solver = solver
+class Questions:
+    """Asks the solver, unless an earlier run saved the answer."""
+
+    def __init__(self, request: Request) -> None:
+        self._solver, self.version = find_solver()
+        self._resources = request.resources
+        self.cache = AnswerCache(request.answers, self.version, writes=request.saves_answers)
+
+    def ask(self, lines: list[str], names: list[str]) -> Answer:
+        text = question(lines, names)
+        key = self.cache.key(text)
+        answer = self.cache.load(key, self._resources)
+        if answer is None:
+            answer = ask(self._solver, text, self._resources)
+            self.cache.store(key, answer, self._resources)
+        return answer
+
+
+class Verifier:
+    def __init__(self, questions: Questions, found: Conditions) -> None:
+        self._questions = questions
         self._found = found
 
     def _ask(self, facts: int, *goals: str, names: list[str] | None = None) -> Answer:
         lines = [*self._found.script.lines[:facts], *(f"(assert {goal})" for goal in goals if goal != "true")]
-        return ask(self._solver, lines, names or [])
+        return self._questions.ask(lines, names or [])
 
     def check(self, obligation: Obligation) -> Finding | None:
         if obligation.is_consistency:
@@ -95,8 +144,9 @@ class _Verifier:
             )
         # The names of the values that a counterexample shows, and the paths of the calls among them.
         calls = self._found.calls[: obligation.calls]
-        shown = [value for _, value in self._found.parameters]
-        shown += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
+        parts = [value for _, value in self._found.parameters]
+        parts += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
+        shown = [leaf for value in parts for leaf in leaves(value)]
         names = list(dict.fromkeys(value.term for value in shown if value.term[0] in "vt" and value.term != "true"))
         answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=names)
         if answer.state == "unsat":
@@ -120,6 +170,23 @@ class _Verifier:
             help=help_text,
         )
 
+    def refuting_arguments(self) -> list[list[int]]:
+        """The arguments of each counterexample, as numbers in the order of the parameters."""
+        found: list[list[int]] = []
+        arguments = [value for _, value in self._found.parameters if isinstance(value, Value)]
+        if len(arguments) != len(self._found.parameters):
+            return found  # The generator of a value with cases makes more choices than one.
+        for obligation in self._found.obligations:
+            if obligation.is_consistency:
+                continue
+            kinds = {value.term: value.kind for value in arguments}
+            answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=list(kinds))
+            if answer.state == "sat" and answer.values.keys() >= kinds.keys():
+                numbers = [_number(answer.values[name], kind) for name, kind in kinds.items()]
+                if numbers not in found:
+                    found.append(numbers)
+        return found
+
     @staticmethod
     def _holds(obligation: Obligation) -> str:
         return f"{obligation.text} holds" if obligation.text.startswith("`") else obligation.text
@@ -129,8 +196,26 @@ class _Verifier:
         reason = "it reached its time limit" if answer.timed_out else "it reached its resource limit"
         return Finding("E0426", f"the solver could not {what}", obligation.node, note=reason)
 
+    @staticmethod
+    def _shown_case(value: Sum, text: Callable[[Term], str]) -> str:
+        """The value as Sigil writes it. The solver knows its tag as a number."""
+        tag = text(value.tag)
+        if not tag.isdecimal():
+            return "?"
+        name, fields = cases(value.kind)[int(tag)]
+        parts = list(map(text, value.fields[int(tag)] or ()))
+        if isinstance(value.kind, EnumType):
+            name = f"{source_names(str(value.kind))}.{name}"
+            named = ", ".join(f"{field}: {part}" for field, part in zip(fields, parts, strict=True))
+            return f"{name} {{ {named} }}" if named else name
+        return f"{name}({parts[0]})" if name and parts else name or parts[0]
+
     def _counterexample(self, calls: list[Any], answer: Answer) -> tuple[str, bool]:
-        def text(value: Value) -> str:
+        def text(value: Term) -> str:
+            if isinstance(value, Hidden):
+                return "None" if value.kind == NONE else "..."
+            if isinstance(value, Sum):
+                return self._shown_case(value, text)
             if value.term.startswith("(_ bv"):
                 return _shown(int(value.term[5:].split()[0]), value.kind)
             if value.term in {"true", "false"}:
@@ -146,7 +231,9 @@ class _Verifier:
         return ", ".join(dict.fromkeys(parts + made)), bool(made)
 
 
-def _verify_function(solver: str, program: Program, module: str, subject: Subject, report: Report) -> list[Finding]:
+def _verify_function(
+    questions: Questions, program: Program, module: str, subject: Subject, report: Report
+) -> list[Finding]:
     try:
         found = conditions(program, module, subject)
     except NotModelled as gap:
@@ -156,7 +243,7 @@ def _verify_function(solver: str, program: Program, module: str, subject: Subjec
             return [Finding("E0427", "this code is not verified: only functions are", node)]
         reason = gap.reason if gap.reason.startswith("it ") else f"it uses {gap.reason}"
         return [Finding("E0427", f"'{subject.name}' is not verified: {reason}", node)]
-    verifier = _Verifier(solver, found)
+    verifier = Verifier(questions, found)
     findings: list[Finding] = []
     for obligation in found.obligations:
         finding = verifier.check(obligation)
@@ -171,21 +258,44 @@ def _verify_function(solver: str, program: Program, module: str, subject: Subjec
     return findings
 
 
-def verify(graph: ModuleGraph, analyses: dict[str, Any]) -> Report:
+def solver_finding(error: SolverError) -> Finding:
+    return Finding("E0429", str(error), severity="error", help=error.help)
+
+
+def _accepts(wanted: str | None, version: str) -> bool:
+    """Whether a version is the pinned one, or a part of it: `z3 4.13` accepts 4.13.0."""
+    parts = (wanted or "").split()[1:]
+    return not parts or f"{version}.".startswith(f"{parts[0]}.")
+
+
+def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Request()) -> Report:
     """Verify the functions of a program that have something to prove. It never changes the program."""
     report = Report()
-    program = Program(graph, analyses)
+    program = Program(graph, analyses, request.dependencies)
+    subjects = [
+        (module, subject, request.strict or VERIFY_STRICT in subject.node.metadata)
+        for module, subject in program.subjects()
+    ]
     try:
-        solver = find_solver()
-        for module, subject in program.subjects():
-            for finding in _verify_function(solver, program, module, subject, report):
+        questions = Questions(request)
+        if any(strict for *_, strict in subjects) and not _accepts(request.solver, questions.version):
+            raise SolverError(
+                f"sigil.toml asks for the solver {request.solver}, and this is z3 {questions.version}",
+                "Install that version, or change `solver` under [verify]",
+            )
+        for module, subject, strict in subjects:
+            if request.only_strict and not strict:
+                continue
+            for finding in _verify_function(questions, program, module, subject, report):
                 finding.filename = graph.modules[module].filename
+                if strict:
+                    finding.severity = "error"
+                    finding.help = finding.help or "The code is strict, so it needs a proof of each check"
                 report.findings.append(finding)
+        questions.cache.save()
     except SolverError as error:
-        report.findings.append(
-            Finding("E0429", str(error), severity="error", help="Install z3, or leave out `--verify`")
-        )
+        report.findings.append(solver_finding(error))
     return report
 
 
-__all__ = ["Report", "verify"]
+__all__ = ["Questions", "Report", "Request", "Verifier", "solver_finding", "verify"]
