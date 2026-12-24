@@ -241,7 +241,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
             step = self._builder.extract_value(range_struct_value, 2, name="range_step")
             inclusive = self._builder.extract_value(range_struct_value, 3, name="range_inclusive")
-            if iterable_node.type == ASTType.CALL_EXPRESSION:
+            if not self._junction_expression_is_borrowed(iterable_node):  # type: ignore[attr-defined]
                 self._release_expression_temporary(range_struct, iterable_type)  # type: ignore[attr-defined]
             return self._emit_for_range_dispatch(
                 iterators,

@@ -196,6 +196,29 @@ def test_reversed_covers_every_built_in_type(tmp_path: Path) -> None:
     check(tmp_path, source, expected.rstrip() + "\n        1\n")
 
 
+def test_a_loop_releases_the_range_that_a_method_returns(tmp_path: Path) -> None:
+    source = """class Pages:
+    pub every: range[int32] = 0..3
+
+    pub fn first(self) -> range[int32]:
+        return 0..2
+
+fn count(pages: Pages) -> int32:
+    let total = 0
+    for page in pages.first():
+        total += page
+    for page in pages.every:
+        total += page
+    return total
+
+fn main() -> None:
+    let pages = Pages()
+    for turn in 0..3:
+        print(count(pages))
+"""
+    run_with_asan(tmp_path, source, "4\n4\n4\n")
+
+
 def test_reversed_ranges_match_the_forward_ones(tmp_path: Path) -> None:
     ranges = [(start, stop, step) for start in range(-3, 4) for stop in range(-3, 4) for step in (-3, -2, -1, 1, 2, 3)]
     calls = "".join(f"    try show(range({start}, {stop}, {step}))\n" for start, stop, step in ranges)
