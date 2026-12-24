@@ -19,6 +19,7 @@ from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
+from src.verification.definitions import DefinitionsMixin
 from src.verification.loops import Loop, LoopsMixin
 from src.verification.products import ProductsMixin
 from src.verification.program import Cases, NotModelled, Program, Source, Subject, contract_code, element_of, is_list
@@ -128,7 +129,7 @@ class _Frame:
     loops: list[Loop] = field(default_factory=list)
 
 
-class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin, TextMixin):
+class _Follower(CallsMixin, DefinitionsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin, TextMixin):
     def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
         self.program = program
         # The obligations without a proof that must not count as facts.
@@ -168,6 +169,9 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
         # The call of the verified function in which the followed code runs.
         self._site: ASTNode | None = None
         self._open: list[ASTNode] = []
+        self._specifying = False
+        self._defining = False
+        self._defined: set[tuple[Source, tuple[Term, ...], str]] = set()
         self._results: dict[tuple[Source, tuple[Term, ...]], tuple[Term, Term]] = {}
 
     # Facts and obligations.

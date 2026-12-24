@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import reduce
 from typing import Any
 
-from src.analyzer.contracts.names import body_name, checked_name, is_again, is_check, is_clause
+from src.analyzer.contracts.names import body_name, checked_name, is_again, is_check
 from src.analyzer.symbols import source_names
 from src.analyzer.types import BOOL, BYTE, NONE, STRING
 from src.parser.schema import ASTNode, ASTType
@@ -194,9 +194,8 @@ class CallsMixin:
     def _by_contract(self: Any, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
         """Use the contract of a function in place of its body: the caller keeps `requires`, and gets `ensures`."""
         name = written(declaration.value.name)
-        in_clause = any(is_clause(item.value.name) for item in self._open) or self._trusting
         if self.program.may_not_end(declaration):
-            if in_clause:
+            if self._in_clause():
                 raise NotModelled(f"'{name}' in a condition, which may not end", node)
             self.partial = True
         if not is_check(declaration.value.name):  # The conditions of a type are followed at each conversion.
@@ -236,6 +235,7 @@ class CallsMixin:
                 source = child.children[0]
                 if source.type == ASTType.CALL_EXPRESSION and source.value == body:
                     returned = self._result(symbol, declaration, arguments)
+                    self._define(source, declaration, returned)
                 else:
                     returned = self._any(source)
                 if child.type == ASTType.VARIABLE_DECLARATION and returned is not None:
@@ -283,6 +283,7 @@ class CallsMixin:
         # Later the program can change the lists in it.
         contents = self._contents(result)
         if all(map(self._is_settled, (contents, *arguments))):
+            self._relate(key, result)
             self._results[key] = result, contents
         self.calls.append(CallShown(written(declaration.value.name), tuple(arguments), contents, self.path))
         return result  # type: ignore[no-any-return]

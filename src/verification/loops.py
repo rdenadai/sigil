@@ -182,7 +182,9 @@ class LoopsMixin:
         self.frame.scopes.append({})
         if variable is not None:
             self._declare(str(node.value[0].value), variable)
-        use(self._boolean(check.children[0]), check)
+        with self._specification():
+            holds = self._boolean(check.children[0])
+        use(holds, check)
         self.frame.scopes.pop()
 
     def _measure_check(self: Any, node: ASTNode) -> None:
