@@ -53,6 +53,10 @@ from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
+def _takes_type(needle: ASTNode) -> bool:
+    return needle.type in COLLECTION_LITERALS | {ASTType.TUPLE_LITERAL} or builds_result(needle)
+
+
 class JunctionOperatorAnalyzerMixin:
     def _visit_BinaryExpression(self: Any, node: ASTNode) -> ASTNode:
         previous_expected = self._expected_expression_type
@@ -129,14 +133,22 @@ class JunctionOperatorAnalyzerMixin:
     def _visit_container_first(self: Any, node: ASTNode) -> ASTNode | None:
         """Visit the right side of `[1] in lists`, which gives the literal its type, unless it writes a variable."""
         needle, container = node.children
-        literal = needle.type in COLLECTION_LITERALS | {ASTType.TUPLE_LITERAL} or builds_result(needle)
-        if not literal or self._written_constant_symbols([container]):
+        if not _takes_type(needle) or self._written_constant_symbols([container]):
             return None
         return self._visit_expecting(container, None)
 
     def _enter_element(self: Any, needle: ASTNode, kind: SemanticType, container: SemanticType) -> SemanticType:
         """Convert what `in` looks for to the element type, as the argument of `contains`."""
         element = searched_element(container)
+        if isinstance(container, JunctionType) and element is None and _takes_type(needle):
+            if not all(membership_targets(kind, member) for member in container.members):
+                self._raise_error(
+                    f"The members of {container} have different element types, so the literal has no single type",
+                    needle,
+                    TypeMismatchError,
+                    code="E0300",
+                    help="Test each collection by itself",
+                )
         if element is None or is_protocol_value(element) or isinstance(kind, (JunctionType, UnknownType)):
             return kind
         element = substitute_type(element, TO_BASE)
@@ -146,6 +158,8 @@ class JunctionOperatorAnalyzerMixin:
         if not self._is_assignable(element, self._node_type(needle), needle):
             return kind
         self._convert_storage(needle, element)
+        if isinstance(element, GenericType) and isinstance(element.base, ClassType):
+            self._record_type(needle, element)  # An object of a subclass compares as one of the class.
         return self._node_type(needle)
 
     def _distribute_binary_type(
