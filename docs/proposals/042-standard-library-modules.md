@@ -228,7 +228,8 @@ what is open, such as a pattern, a delimiter, or the name of a time zone.
 1. **Loading.** The module graph has two roots: the entry directory and
    `src/std/`. Each file is validated against its own root, with the checks
    that exist today for symlinks, regular files, and changes while reading.
-2. **Analysis.** A `std` module is analyzed like a local one. Its native
+2. **Analysis.** A `std` module is analyzed like a local one, but only with the functions and classes
+   whose names the program reaches: a program does not pay for the others. Its native
    functions are added to its scope and its exports first.
 3. **Code generation.** Each module produces its own LLVM module, and the
    linker step joins them, as today. Only modules that the program imports are

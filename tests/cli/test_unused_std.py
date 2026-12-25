@@ -1,0 +1,71 @@
+"""Which code of the standard modules a program gets, as with docs/examples/02-intermediate/28d-toml-documents.sl."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from src.module_compiler import compile_module_graph
+from src.module_graph import declaration_of
+from src.parser.schema import ASTType
+from tests.cli.std_modules import analyze, errors
+
+STD = Path(__file__).parents[2] / "src" / "std"
+CODE = {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_DECLARATION}
+
+
+def _kept(analyses: dict, module: str) -> set[str]:
+    """The functions and classes that the program has of a module."""
+    nodes = [node for node in map(declaration_of, analyses[module]["body"]) if node.type in CODE]
+    names = {node.value if isinstance(node.value, str) else node.value.name for node in nodes}
+    return {name for name in names if "$" not in name}
+
+
+@pytest.mark.parametrize("module", sorted(path.stem for path in STD.glob("*.sl") if path.stem != "core"))
+def test_every_function_of_a_module_compiles(tmp_path: Path, module: str) -> None:
+    """A program has only what it uses, so an error in another function would not show there."""
+    declared = re.findall(r"^(?:export |pure |async )*(?:fn|class) (\w+)", (STD / f"{module}.sl").read_text(), re.M)
+    source = f"import std.{module} as {module}\n\nfn main() -> None:\n    print('{' '.join(declared)}')\n"
+    graph, analyses = analyze(tmp_path, source)
+    assert _kept(analyses, f"std.{module}") == set(declared)
+    compile_module_graph(graph, analyses)
+
+
+@pytest.mark.parametrize(
+    ("source", "module", "kept"),
+    [
+        ("import std.path as path\n\nfn main() -> None:\n    print(1)\n", "std.path", set()),
+        ("from std.path import extension\n\nfn main() -> None:\n    print(1)\n", "std.path", {"extension"}),
+        (
+            "from std.path import extension as cut\n\nfn main() -> None:\n    print(cut('a'))\n",
+            "std.path",
+            {"extension"},
+        ),
+        ("import std.path\n\nfn main() -> None:\n    print(`{std.path.extension('a')}`)\n", "std.path", {"extension"}),
+        ("import std.json as json\n\nfn main() -> None:\n    print(json.dump(1))\n", "std.document", {"quoted"}),
+        # A name in a private function of the module, and a name in another module.
+        ("import std.fs as fs\n\nfn main() -> None:\n    print(fs.glob('a'))\n", "std.path", {"matches", "join"}),
+    ],
+)
+def test_a_program_has_what_it_names(tmp_path: Path, source: str, module: str, kept: set[str]) -> None:
+    _, analyses = analyze(tmp_path, source)
+    found = _kept(analyses, module)
+    assert kept <= found and (kept or not found)
+
+
+def test_reading_json_needs_no_writer(tmp_path: Path) -> None:
+    source = "import std.json as json\n\nfn main() -> None:\n    print(json.parse('')){}\n"
+    assert _kept(analyze(tmp_path, source.format(""))[1], "std.json") >= {"Reader", "parse"}
+    assert "Writer" not in _kept(analyze(tmp_path, source.format(""))[1], "std.json")
+    # The functions that a method of a number calls have no name in the source.
+    assert "int32_to_json" in _kept(analyze(tmp_path, source.format("\n    print(int32(1).to_json())"))[1], "std.json")
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [("path.joined('a')", "Unknown member 'joined' on module"), ("path.split_drive('a')", "module")],
+)
+def test_the_errors_of_a_wrong_name_stay(tmp_path: Path, line: str, message: str) -> None:
+    assert message in errors(tmp_path, f"import std.path as path\n\nfn main() -> None:\n    print({line})\n")
