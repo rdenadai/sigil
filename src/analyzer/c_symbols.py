@@ -54,7 +54,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "sqlite3_column_double", "sqlite3_column_int64", "sqlite3_column_name", "sqlite3_column_text",
         "sqlite3_column_type", "sqlite3_db_config", "sqlite3_db_readonly", "sqlite3_errmsg", "sqlite3_exec",
         "sqlite3_extended_errcode", "sqlite3_finalize", "sqlite3_get_autocommit", "sqlite3_last_insert_rowid",
-        "sqlite3_next_stmt", "sqlite3_open_v2", "sqlite3_prepare_v2", "sqlite3_prepare_v3",
+        "sqlite3_open_v2", "sqlite3_prepare_v2", "sqlite3_prepare_v3",
         "sqlite3_progress_handler", "sqlite3_reset", "sqlite3_set_authorizer", "sqlite3_sql", "sqlite3_step",
         "sqlite3_stricmp", "sqlite3_system_errno", "sqlite3_total_changes64",
     }
