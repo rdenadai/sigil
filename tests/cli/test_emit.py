@@ -90,7 +90,8 @@ def test_staticlib_with_async_code_archives_the_task_runtime(tmp_path: Path, mon
     calls = toolchain_calls(monkeypatch)
     monkeypatch.setattr(runtime_sources, "async_runtime_inputs", lambda: ["async.o"])
     source = tmp_path / "mathlib.sl"
-    source.write_text("async fn tick() -> None:\n    return\n\n" + LIBRARY)
+    tick = "async fn tick() -> None:\n    return\n\nextern 'C' fn start() -> None:\n    let _ = tick()\n\n"
+    source.write_text(tick + LIBRARY)
     build = tmp_path / "build"
 
     assert run_main(monkeypatch, str(source), "--build-dir", str(build), "--emit=staticlib") == 0

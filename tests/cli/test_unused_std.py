@@ -209,3 +209,18 @@ def test_a_class_of_the_program_replaces_a_method_that_only_the_module_calls(tmp
 def test_the_error_for_a_wrong_method_stays(tmp_path: Path) -> None:
     source = "from std.data.collections import Deque\n\nfn main() -> None:\n    Deque[int64]().push(1)\n"
     assert "Unknown member 'push' on 'Deque'" in errors(tmp_path, source)
+
+
+def test_a_build_has_only_the_code_that_it_reaches(tmp_path: Path) -> None:
+    source = (
+        "import std.formats.json as json\n\n"
+        "extern 'C' fn exported() -> int32:\n    return called()\n\n"
+        "fn called() -> int32:\n    return 1\n\n"
+        "fn unused() -> int32:\n    return 2\n\n"
+        "fn main() -> None:\n    let _ = json.parse('{}')\n"
+    )
+    whole = compile_module_graph(*analyze(tmp_path, source))
+    built = compile_module_graph(*analyze(tmp_path, source), drops_unused=True)
+    assert re.search(r"^define .*unused", whole, re.M) and not re.search(r"^define .*unused", built, re.M)
+    assert set(re.findall(r'^define (?!internal|private).*@"?(\w+)"?\(', built, re.M)) == {"exported", "main"}
+    assert re.search(r"^define internal .*called", built, re.M)

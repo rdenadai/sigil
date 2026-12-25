@@ -364,12 +364,14 @@ def compile_module_graph(
     *,
     test_mode: bool = False,
     library: bool = False,
+    drops_unused: bool = False,
     generator: type | None = None,
 ) -> str:
     """Return the linked LLVM IR; in test mode the root module's main runs one of its tests.
 
-    A library keeps only its C exports external, so two Sigil libraries link into one C program. `generator` replaces
-    the code generator of each module.
+    A library keeps only its C exports external, so two Sigil libraries link into one C program. `drops_unused`
+    leaves out the code that neither main nor a C export reaches: a program uses a small part of most std modules, and
+    LLVM needs most of its time for the rest. `generator` replaces the code generator of each module.
     """
     from llvmlite import binding  # type: ignore[import-untyped]
 
@@ -423,21 +425,30 @@ def compile_module_graph(
         for symbol in analysis.get("native_functions", ())
         if not symbol.type_parameters
     ]
-    if native_functions:
+    if native_functions and not drops_unused:
         # Drop the callable forms of unused natives, so the program only refers to the C code it needs.
         for symbol in native_functions:
             linked_module.get_function(symbol.codegen_name).linkage = binding.Linkage.internal
         drop_unused(linked_module)
-    if library:
+    if library or drops_unused:
         public = {symbol.c_function.symbol for symbol in c_exports(graph, analyses) if symbol.c_function is not None}
-        for value in [*linked_module.functions, *linked_module.global_variables]:
-            if not value.is_declaration and value.name not in public and not value.name.startswith("llvm."):
-                value.linkage = binding.Linkage.internal
+        keep_only(linked_module, public if library else public | {"main"})
+    if drops_unused:
+        drop_unused(linked_module)
     if worker_program:
         # Each thread of a C program that calls the library has its own variables, and initializes them.
         variables.append(f"{FFI_INIT}.done")
         return isolate_workers(str(linked_module), frozenset(variables), library=library)
     return str(linked_module)
+
+
+def keep_only(module: Any, names: Set[str]) -> None:
+    """Make every definition of an LLVM module internal, except these."""
+    from llvmlite import binding
+
+    for value in [*module.functions, *module.global_variables]:
+        if not value.is_declaration and value.name not in names and not value.name.startswith("llvm."):
+            value.linkage = binding.Linkage.internal
 
 
 def drop_unused(module: Any) -> None:
@@ -451,4 +462,4 @@ def drop_unused(module: Any) -> None:
     passes.run(module, binding.create_pass_builder(machine, binding.create_pipeline_tuning_options()))
 
 
-__all__ = ["analyze_module_graph", "c_exports", "compile_module_graph", "drop_unused"]
+__all__ = ["analyze_module_graph", "c_exports", "compile_module_graph", "drop_unused", "keep_only"]

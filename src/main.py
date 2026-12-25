@@ -589,7 +589,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(module_graph, module_analyses, library=bool(library))
+        llvm_ir = compile_module_graph(module_graph, module_analyses, library=bool(library), drops_unused=True)
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return 1
