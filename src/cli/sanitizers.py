@@ -7,6 +7,7 @@ import subprocess
 import sys
 from argparse import ArgumentParser
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from shutil import which
 from subprocess import CompletedProcess
@@ -67,6 +68,7 @@ def instrument_addresses(source: Path, output: Path, run: RunCommand) -> None:
     instrument(source, output, run, attribute="sanitize_address", passes=address_passes(run))
 
 
+@cache
 def address_passes(run: RunCommand) -> str:
     version = re.search(r"LLVM version (\d+)", run(["opt", "--version"]).stdout)
     # LLVM 16 gave the pass another name.
