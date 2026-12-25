@@ -82,12 +82,12 @@ export fn refused(message: string) -> HttpError:
 fn lost(error: NetError) -> HttpError:
     return failed(HttpReason.Connection, error.message)
 
-# The only place that makes a connection. TLS belongs here.
-export async fn open(url: Url, limit: Duration) -> Result[Connection, HttpError]:
+# The only place that makes a connection. `trust` is that of net.connect.
+export async fn open(url: Url, trust: string, limit: Duration) -> Result[Connection, HttpError]:
     if url.scheme == 'https':
-        return Err(failed(HttpReason.BadUrl, 'https is not supported yet, and nothing was sent'))
+        return Ok(Connection(try await within(net.connect(url.host, url.port, tls=true, trust=trust), limit), limit))
     if url.scheme != 'http':
-        return Err(failed(HttpReason.BadUrl, `expected a URL that starts with http:// and not '{url.scheme}'`))
+        return Err(failed(HttpReason.BadUrl, `expected a URL that starts with http:// or https:// and not '{url.scheme}'`))
     return Ok(Connection(try await within(net.connect(url.host, url.port), limit), limit))
 
 async fn within[T](work: Task[Result[T, NetError]], limit: Duration) -> Result[T, HttpError]:
@@ -180,6 +180,9 @@ export class Connection:
     pub async fn close(self) -> None:
         self.deadline := None
         let _ = await within(net.close(self.stream), self.limit)
+
+    pub fn scheme(self) -> string:
+        return is_secure(self.stream) ? 'https' : 'http'
 
     # Whether the connection can take the next request: nobody has closed it, and nothing has come without a question.
     pub fn is_quiet(self) -> bool:

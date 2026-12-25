@@ -120,7 +120,33 @@ def _named(words: set[str], names: _Names) -> set[str]:
     return {names[word] for word in words & names.keys()} if names else words
 
 
+def _listening_as_asked(graph: ModuleGraph) -> ModuleGraph:
+    """A server of std.http only links OpenSSL in a program that can name its certificate.
+
+    In the others the function that would use it is another one, which is an error: never a server without TLS.
+    """
+    server = graph.modules.get("std.http.server")
+    if server is None:
+        return graph
+    has_name = any(
+        "certificate" in _words(node)
+        for name, unit in graph.modules.items()
+        if not name.startswith("std.")
+        for node in unit.ast.get("body", [])
+    )
+    body = []
+    for node in server.ast["body"]:
+        name = node.value.name if node.type == ASTType.FUNCTION_DECLARATION else ""
+        if name == "listen_without_tls" and not has_name:
+            node = replace(node, value=replace(node.value, name="listen_with_tls"))
+        elif name == ("listen_without_tls" if has_name else "listen_with_tls"):
+            continue
+        body.append(node)
+    return replace(graph, modules=graph.modules | {server.name: replace(server, ast=server.ast | {"body": body})})
+
+
 def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
+    graph = _listening_as_asked(graph)
     modules = {
         name: _Module(name, unit.ast.get("body", []))
         for name, unit in graph.modules.items()

@@ -464,6 +464,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         ),
         "text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part"),
         "is_silent": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_silent"),
+        "is_secure": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_secure"),
     },
     # As in std.io and std.fs, but async code can call them.
     "std.http.messages": {

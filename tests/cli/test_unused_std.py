@@ -93,6 +93,20 @@ def test_a_word_of_its_own_brings_nothing_of_a_module(tmp_path: Path) -> None:
     compile_module_graph(graph, analyses)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "asks_for_tls"), [("", False), (", port=1", False), (", certificate='a', key='b'", True)]
+)
+def test_a_server_has_tls_when_it_names_a_certificate(tmp_path: Path, arguments: str, asks_for_tls: bool) -> None:
+    source = (
+        "import std.{0} as http\n\n"
+        "{1}fn answer(request: http.Request) -> Result[http.Response, Error]:\n    return Ok(http.text('a'))\n\n"
+        "{1}fn main() -> Result[None, Error]:\n    try {2}http.serve(answer{3})\n    return Ok(None)\n"
+    )
+    for module, start, wait in (("http", "async ", "await "), ("http_sync", "", "")):
+        graph, analyses = analyze(tmp_path, source.format(module, start, wait, arguments))
+        assert ("@sigil_tls_" in str(compile_module_graph(graph, analyses))) == asks_for_tls
+
+
 def test_reading_json_needs_no_writer(tmp_path: Path) -> None:
     source = "import std.json as json\n\nfn main() -> None:\n    print(json.parse('')){}\n"
     assert _kept(analyze(tmp_path, source.format(""))[1], "std.json") >= {"Reader", "parse"}

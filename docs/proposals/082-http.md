@@ -1,17 +1,16 @@
 ---
 sep: 082
-status: partial
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # HTTP
 
-> **Status:** partial: all but `https`, with `trust`, `certificate`, and `key`, which need
-> [SEP-072](072-tls.md). Until then a URL with `https` is an error, and nothing is sent. Answers #207. Uses
-> [SEP-064](064-tcp-servers.md) (TCP), [SEP-068](068-time-limits.md) (time limits),
+> **Status:** implemented. Answers #207. Uses [SEP-064](064-tcp-servers.md) (TCP),
+> [SEP-072](072-tls.md) (TLS), [SEP-068](068-time-limits.md) (time limits),
 > [SEP-081](081-urls.md) (URLs), and [SEP-076](076-gzip.md) (gzip).
 
 **Guide:** [`std.http`](../lang/std/http.md). **Example:** [`21k-http.sl`](../examples/04-expert/21k-http.sl).
@@ -55,7 +54,7 @@ body with every method.
 | `json`, `form`, `text`, `body` | what to send: a `Json`, a map as a form sends it, a text, or bytes. At most one of them |
 | `timeout=time.seconds(30)` | for the whole answer, its body included |
 | `redirects=10` | how many to follow. One more is an error, and with 0 the redirect is the answer |
-| `trust` | as in `net.connect`, for a server with a certificate of your own |
+| `trust` | as in `net.connect`, for a server with a certificate of your own. A `Client` has it for all its requests, because they share connections |
 
 **A status such as 404 is an answer, not an error.** `answer.ok()` is true from 200 to 299. An
 `HttpError` means that there was no answer: its `reason` is `BadUrl`, `Connection`, `Timeout`,
@@ -201,8 +200,16 @@ blocks.
 ## Rules for the wire
 
 - HTTP/1.1, with connections that stay open and bodies in chunks, in both directions. The server
-  also answers HTTP/1.0.
-- **What could be read in two ways is refused:** two lengths, a length and chunks, a space before
+  also answers HTTP/1.0, and ends such a connection after the answer.
+- The server takes a path or a whole URL of its own scheme as the address. `CONNECT` and `*`, which
+  are for proxies and for the server as a whole, give 400.
+- The status line has no words behind the number (`HTTP/1.1 200 `). Programs use the number, and HTTP/2
+  has none.
+- With `https`, `request.url` starts with `https`, so that a program can make links from it.
+- A certificate that does not fit is an error with the reason `Connection` and the message of
+  `net.connect`. An answer without a length has to end with the goodbye of TLS, because somebody
+  could have cut it.
+- **What could be read in two ways is refused:** two lengths, also when they are the same, a length and chunks, a space before
   the `:`, a line that ends without `\r`. Attacks on services behind a proxy live from such
   messages. The answer is 400, and the connection ends.
 - A header with a line end in its name or value is `Err` when it is sent, so that nobody can add
@@ -226,6 +233,12 @@ blocks.
   connections, so TLS changes nothing else. Tests give it any bytes over a socket.
 - `std.http` and `std.http_sync` only pass on the names of the files in `src/std/http/`, and a
   program gets those that it uses.
+- **When OpenSSL is linked.** Every program with the client has it, also one that only asks for
+  `http`: the URL can come from a file or from a redirect, so no compiler can know it. A server
+  has it when the program has the word `certificate`. In all others, `certificate` and `key`
+  without their names are an error of `serve`, and never a server in the open.
+- A connection that waits in a `Client` can get messages of TLS, such as new keys. They are read
+  before the next request, and are no reason to drop it.
 - A file is read in the event loop, 64 KB at a time, as nginx does. A slow disk can hold the other
   clients for that long.
 - `Response(status)` makes an answer without a body.
