@@ -6,19 +6,20 @@
 
 ```sigil
 import std.date as date
+from std.date import TimeUnit
 
 fn main() -> Result[None, Error]:
     let now = date.now()
     print(now.format('DD/MM/YYYY HH:mm'))            # 24/12/2026 21:30
-    print(now.add(3, 'days').from_now())             # in 3 days
-    print(date.today().add(1, 'day').at(9, 30))      # tomorrow at 9:30
+    print(now.add(3, TimeUnit.Day).from_now())       # in 3 days
+    print(date.today().add(1, TimeUnit.Day).at(9, 30))    # tomorrow at 9:30
 
     let birthday = try date.parse('1990-05-17')
-    print(now.diff(birthday, 'years'))               # 36
+    print(now.diff(birthday, TimeUnit.Year))         # 36
     return Ok(None)
 ```
 
-A `Date` never changes. Each method gives a new one, so `now` is the same after `now.add(3, 'days')`.
+A `Date` never changes. Each method gives a new one, so `now` is the same after `now.add(3, TimeUnit.Day)`.
 
 Run [`29-dates.sl`](../../examples/02-intermediate/29-dates.sl) for a complete program.
 
@@ -61,21 +62,15 @@ fn diff(other: Date, part: TimeUnit) -> int64
 fn is_same(other: Date, part: TimeUnit) -> bool
 ```
 
-A part is `'year'`, `'month'`, `'week'`, `'day'`, `'hour'`, `'minute'`, `'second'`, or `'millisecond'`,
-also with an `s` at the end. `'dayz'` does not compile.
+`TimeUnit` is an [enum](../03-advanced/08-enums.md) with `Year`, `Month`, `Week`, `Day`, `Hour`,
+`Minute`, `Second`, and `Millisecond`.
 
-- `end_of('month')` is the last moment of the month, and `.day()` of it the number of its days.
-- `later.diff(earlier, 'days')` counts whole parts and drops the rest: 36 hours are 1 day. It is negative
+- `end_of(TimeUnit.Month)` is the last moment of the month, and `.day()` of it the number of its days.
+- `later.diff(earlier, TimeUnit.Day)` counts whole parts and drops the rest: 36 hours are 1 day. It is negative
   when the other date is later. `diff` and `is_same` read both dates in the zone of the first one.
 - `<`, `==`, and the others compare the moments, whatever the zones are. A `Date` can be the key of a map.
 - January 31 and one month is February 28, or 29: the last day that exists.
 - A week starts on Monday.
-
-A list of parts needs its type, because a `string` can be any text:
-
-```sigil
-let parts: list[date.TimeUnit] = ['day', 'month']
-```
 
 These methods are behind `<`, `==`, map keys, `clone(date)`, and `print`. A program seldom calls them:
 
@@ -107,7 +102,7 @@ fn timestamp() -> Timestamp
 ## Patterns
 
 ```text
-fn format(pattern: Pattern, locale: Locale = 'en') -> string
+fn format(pattern: Pattern, locale: Locale = Locale.En) -> string
 ```
 
 | Letters | Example | Letters | Example |
@@ -118,10 +113,10 @@ fn format(pattern: Pattern, locale: Locale = 'en') -> string
 | `DD`, `D` | 24, 24 | `ss`, `s`, `SSS` | 07, 7, 250 |
 | `dddd`, `ddd` | Thursday, Thu | `Z` | -03:00 |
 
-Put your own words in brackets. The locale is `'en'` or `'pt'`:
+Put your own words in brackets. The locale is `Locale.En` or `Locale.Pt`:
 
 ```sigil
-print(now.format('D [de] MMMM [de] YYYY', locale='pt'))    # 24 de dezembro de 2026
+print(now.format('D [de] MMMM [de] YYYY', locale=Locale.Pt))    # 24 de dezembro de 2026
 ```
 
 Another letter is an error, and with a constant it does not compile. `parse` knows the names of both
@@ -133,7 +128,7 @@ locales. It reads two digits for `YY`: 69 to 99 are 1969 to 1999, and the others
 ## How long ago
 
 ```text
-fn from_now(locale: Locale = 'en') -> string
+fn from_now(locale: Locale = Locale.En) -> string
 ```
 
 It gives `in 3 days`, `2 hours ago`, or, for less than 10 seconds, `just now`. In Portuguese these are
@@ -162,7 +157,7 @@ use UTC.
 In some zones the clock changes twice a year:
 
 - Days, weeks, months, and years keep the time of the clock. Hours and smaller parts are exact lengths.
-  So `add(1, 'day')` and `add(24, 'hours')` are different on such a day.
+  So `add(1, TimeUnit.Day)` and `add(24, TimeUnit.Hour)` are different on such a day.
 - A time that the change skips moves forward by the length of the change. One that happens twice is the
   first of the two.
 

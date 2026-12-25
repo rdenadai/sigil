@@ -11,7 +11,7 @@ from src.analyzer.open_literals import without_call_parameters
 from src.analyzer.open_types import is_open
 from src.analyzer.regex_patterns import PatternError, check_pattern
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.standard import LITERAL_CHOICES, called_form
+from src.analyzer.standard import called_form
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -270,9 +270,6 @@ class CallableAnalyzerMixin:
             if callbacks:
                 self._check_c_callbacks(node, signature)  # type: ignore[attr-defined]
             codegen_name = getattr(symbol, "codegen_name", None) or ""
-            choices = LITERAL_CHOICES.get(codegen_name)
-            if choices is not None:
-                self._check_literal_choices(node, signature, choices)
             if codegen_name == _COMPILE_PATTERN:
                 self._check_pattern(node, signature)
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
@@ -579,25 +576,6 @@ class CallableAnalyzerMixin:
     @staticmethod
     def _iterator_element_type(source_type: SemanticType) -> SemanticType | None:
         return iterated_element(source_type)
-
-    def _check_literal_choices(
-        self, node: ASTNode, signature: FunctionType, choices: dict[str, frozenset[str]]
-    ) -> None:
-        """Reject an argument that is not one of the string literals its parameter allows."""
-        names = signature.parameter_names
-        values = self._call_argument_nodes(node, signature.parameters, names)  # type: ignore[attr-defined]
-        for name, value in zip(names, values):
-            allowed = choices.get(name)
-            if allowed is None or value is None:
-                continue
-            if value.type != ASTType.STRING_LITERAL or value.value not in allowed:
-                listed = ", ".join(f"'{choice}'" for choice in sorted(allowed))
-                self._raise_error(  # type: ignore[attr-defined]
-                    f"Argument '{name}' of {node.value} must be one of the literals {listed}",
-                    value,
-                    code="E0346",
-                    help="Write the mode as a string literal, so the compiler can check it",
-                )
 
     def _check_pattern(self, node: ASTNode, signature: FunctionType) -> None:
         """Report a mistake in the pattern of `regex.compile` when it is a literal."""

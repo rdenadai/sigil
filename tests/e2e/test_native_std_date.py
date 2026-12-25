@@ -22,7 +22,7 @@ from tests.e2e.native_harness import E2E_SKIP, HANG_SECONDS, binaries, compile_p
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = "import std.date as date\n\n"
+HEADER = "import std.date as date\nfrom std.date import Locale, TimeUnit\n\n"
 MODULUS = 1000000007
 LENGTHS = {
     (leap, month): monthrange(2024 if leap else 2023, month)[1] for leap in (False, True) for month in range(1, 13)
@@ -68,7 +68,7 @@ loop true:
         print(sum)
         if day.year() == 9999:
             break
-    day := day.add(1, 'day')
+    day := day.add(1, TimeUnit.Day)
 """
 
 
@@ -98,17 +98,16 @@ def test_every_day_of_the_calendar(calendar: list[int]) -> None:
 EVERY_MOVE = """
 let day = try date.parse('1800-01-01T12:34:56Z')
 let sum: int64 = 0
-let parts: list[date.TimeUnit] = ['week', 'month', 'year']
 loop day.year() < 2200:
-    for part in parts:
+    for part in [TimeUnit.Week, TimeUnit.Month, TimeUnit.Year]:
         for other in [day.start_of(part), day.end_of(part)]:
             sum := (sum * 31 + other.year() * 1000 + other.month() * 40 + other.day()) % 1000000007
     for months in [int64(1), -1, 13, -25, 4800]:
-        let other = day.add(months, 'months')
+        let other = day.add(months, TimeUnit.Month)
         sum := (sum * 31 + other.year() * 1000 + other.month() * 40 + other.day()) % 1000000007
     if day.month() == 12 and day.day() == 31:
         print(sum)
-    day := day.add(1, 'day')
+    day := day.add(1, TimeUnit.Day)
 """
 
 
@@ -144,9 +143,9 @@ loop true:
         break
     let here = (try date.parse(line)).to_local()
     let clock = try date.parse(line.replace('Z', ''))
-    let hour = `{here.start_of('hour')} {here.end_of('hour')}`
-    let day = `{here.start_of('day')} {here.end_of('day')}`
-    print(`{here} {clock} {hour} {day} {here.add(1, 'day')} {here.add(24, 'hours')} {here.add(-1, 'month')}`)
+    let hour = `{here.start_of(TimeUnit.Hour)} {here.end_of(TimeUnit.Hour)}`
+    let day = `{here.start_of(TimeUnit.Day)} {here.end_of(TimeUnit.Day)}`
+    print(`{here} {clock} {hour} {day} {here.add(1, TimeUnit.Day)} {here.add(24, TimeUnit.Hour)} {here.add(-1, TimeUnit.Month)}`)
 """
 ZONES = [
     "America/Sao_Paulo",
@@ -355,8 +354,8 @@ def test_a_computer_without_zone_files(tmp_path: Path) -> None:
 EXPRESSIONS = {
     "day.format('YYYY YY MMMM MMM MM M DD D dddd ddd')": "2026 26 January Jan 01 1 05 5 Monday Mon",
     "day.format('HH H hh h A mm m ss s SSS Z')": "07 7 07 7 AM 08 8 09 9 050 -03:00",
-    "day.format('MMMM MMM dddd ddd', 'pt')": "janeiro jan segunda-feira seg",
-    "day.format('D [de] MMMM [de] YYYY, [às] H[h]mm', locale='pt')": "5 de janeiro de 2026, às 7h08",
+    "day.format('MMMM MMM dddd ddd', Locale.Pt)": "janeiro jan segunda-feira seg",
+    "day.format('D [de] MMMM [de] YYYY, [às] H[h]mm', locale=Locale.Pt)": "5 de janeiro de 2026, às 7h08",
     "day.format('DDMMYYYY[][YY]')": "05012026YY",
     "day.format('')": "",
     "day.at(0).format('hh:mm A')": "12:00 AM",
@@ -364,53 +363,53 @@ EXPRESSIONS = {
     "day.at(23).format('h A')": "11 PM",
     "day.at(9, 30, 15)": "2026-01-05T09:30:15-03:00",
     "day": "2026-01-05T07:08:09.050-03:00",
-    "day.add(1, 'millisecond')": "2026-01-05T07:08:09.051-03:00",
-    "day.subtract(51, 'milliseconds')": "2026-01-05T07:08:08.999-03:00",
-    "day.add(2, 'weeks').subtract(1, 'hour')": "2026-01-19T06:08:09.050-03:00",
-    "day.add(-7, 'years').year()": "2019",
-    "day.start_of('second')": "2026-01-05T07:08:09-03:00",
-    "day.end_of('millisecond')": "2026-01-05T07:08:09.050999999-03:00",
-    "day.start_of('minute')": "2026-01-05T07:08:00-03:00",
-    "day.end_of('year')": "2026-12-31T23:59:59.999999999-03:00",
+    "day.add(1, TimeUnit.Millisecond)": "2026-01-05T07:08:09.051-03:00",
+    "day.subtract(51, TimeUnit.Millisecond)": "2026-01-05T07:08:08.999-03:00",
+    "day.add(2, TimeUnit.Week).subtract(1, TimeUnit.Hour)": "2026-01-19T06:08:09.050-03:00",
+    "day.add(-7, TimeUnit.Year).year()": "2019",
+    "day.start_of(TimeUnit.Second)": "2026-01-05T07:08:09-03:00",
+    "day.end_of(TimeUnit.Millisecond)": "2026-01-05T07:08:09.050999999-03:00",
+    "day.start_of(TimeUnit.Minute)": "2026-01-05T07:08:00-03:00",
+    "day.end_of(TimeUnit.Year)": "2026-12-31T23:59:59.999999999-03:00",
     "day.weekday() + 10 * day.millisecond()": "501",
     "day.timestamp().since_epoch().nanoseconds()": "1767607689050000000",
     "date.from_timestamp(day.timestamp()) == day": "true",
-    "date.of(2026, 1, 31).add(1, 'month').add(1, 'month')": "2026-03-28T00:00:00-03:00",
-    "date.of(2024, 2, 29).add(1, 'year')": "2025-02-28T00:00:00-03:00",
+    "date.of(2026, 1, 31).add(1, TimeUnit.Month).add(1, TimeUnit.Month)": "2026-03-28T00:00:00-03:00",
+    "date.of(2024, 2, 29).add(1, TimeUnit.Year)": "2025-02-28T00:00:00-03:00",
     "date.of(1, 1, 1).to_utc()": "0001-01-01T03:06:28Z",
-    "date.of(9999, 12, 31).at(20).end_of('hour')": "9999-12-31T20:59:59.999999999-03:00",
+    "date.of(9999, 12, 31).at(20).end_of(TimeUnit.Hour)": "9999-12-31T20:59:59.999999999-03:00",
     "day.to_utc() == day": "true",
-    "day.to_utc() < day.add(1, 'second')": "true",
+    "day.to_utc() < day.add(1, TimeUnit.Second)": "true",
     "{day: 'kept'}.get(day.to_utc(), 'lost')": "kept",
-    "day.is_same(day.at(20), 'day')": "true",
-    "day.to_utc().is_same(day.at(22).to_utc(), 'day')": "false",
-    "day.is_same(day.add(1, 'week'), 'month')": "true",
-    "day.diff(day.subtract(36, 'hours'), 'days')": "1",
-    "day.subtract(36, 'hours').diff(day, 'days')": "-1",
-    "day.diff(day, 'years')": "0",
-    "date.of(2026, 3, 31).diff(date.of(2026, 2, 28), 'months')": "1",
-    "date.of(2026, 2, 28).diff(date.of(2026, 1, 31), 'months')": "1",
-    "date.of(2026, 12, 16).diff(date.of(1990, 12, 17), 'years')": "35",
-    "date.of(2026, 1, 15).diff(date.of(2026, 1, 1), 'weeks')": "2",
-    "day.diff(day.subtract(1501, 'milliseconds'), 'seconds')": "1",
-    "date.now().add(9, 'seconds').from_now()": "just now",
-    "date.now().subtract(12, 'seconds').from_now('pt').starts_with('há 1')": "true",
-    "date.now().from_now('pt')": "agora mesmo",
-    "date.now().add(3, 'days').from_now()": "in 3 days",
-    "date.now().subtract(2, 'hours').from_now()": "2 hours ago",
-    "date.now().add(1, 'month').from_now()": "in 1 month",
-    "date.now().subtract(1, 'year').from_now('pt')": "há 1 ano",
-    "date.now().add(5, 'months').from_now('pt')": "em 5 meses",
-    "date.now().add(14, 'days').from_now()": "in 2 weeks",
-    "date.now().add(110, 'minutes').from_now()": "in 2 hours",
-    "date.now().add(3590, 'seconds').from_now()": "in 1 hour",
-    "date.now().subtract(100, 'seconds').from_now()": "2 minutes ago",
-    "date.today() == date.now().start_of('day')": "true",
+    "day.is_same(day.at(20), TimeUnit.Day)": "true",
+    "day.to_utc().is_same(day.at(22).to_utc(), TimeUnit.Day)": "false",
+    "day.is_same(day.add(1, TimeUnit.Week), TimeUnit.Month)": "true",
+    "day.diff(day.subtract(36, TimeUnit.Hour), TimeUnit.Day)": "1",
+    "day.subtract(36, TimeUnit.Hour).diff(day, TimeUnit.Day)": "-1",
+    "day.diff(day, TimeUnit.Year)": "0",
+    "date.of(2026, 3, 31).diff(date.of(2026, 2, 28), TimeUnit.Month)": "1",
+    "date.of(2026, 2, 28).diff(date.of(2026, 1, 31), TimeUnit.Month)": "1",
+    "date.of(2026, 12, 16).diff(date.of(1990, 12, 17), TimeUnit.Year)": "35",
+    "date.of(2026, 1, 15).diff(date.of(2026, 1, 1), TimeUnit.Week)": "2",
+    "day.diff(day.subtract(1501, TimeUnit.Millisecond), TimeUnit.Second)": "1",
+    "date.now().add(9, TimeUnit.Second).from_now()": "just now",
+    "date.now().subtract(12, TimeUnit.Second).from_now(Locale.Pt).starts_with('há 1')": "true",
+    "date.now().from_now(Locale.Pt)": "agora mesmo",
+    "date.now().add(3, TimeUnit.Day).from_now()": "in 3 days",
+    "date.now().subtract(2, TimeUnit.Hour).from_now()": "2 hours ago",
+    "date.now().add(1, TimeUnit.Month).from_now()": "in 1 month",
+    "date.now().subtract(1, TimeUnit.Year).from_now(Locale.Pt)": "há 1 ano",
+    "date.now().add(5, TimeUnit.Month).from_now(Locale.Pt)": "em 5 meses",
+    "date.now().add(14, TimeUnit.Day).from_now()": "in 2 weeks",
+    "date.now().add(110, TimeUnit.Minute).from_now()": "in 2 hours",
+    "date.now().add(3590, TimeUnit.Second).from_now()": "in 1 hour",
+    "date.now().subtract(100, TimeUnit.Second).from_now()": "2 minutes ago",
+    "date.today() == date.now().start_of(TimeUnit.Day)": "true",
 }
 
 
 def test_the_methods(tmp_path: Path) -> None:
-    day = "let day = date.of(2026, 1, 5).at(7, 8, 9).add(50, 'milliseconds')\n"
+    day = "let day = date.of(2026, 1, 5).at(7, 8, 9).add(50, TimeUnit.Millisecond)\n"
     source = in_main(day + "\n".join(f"print({expression})" for expression in EXPRESSIONS))
     for program in binaries(tmp_path, source):
         found = output(program, TZ="America/Sao_Paulo").splitlines()
@@ -476,18 +475,17 @@ def test_what_a_text_does_not_say_is_of_today(tmp_path: Path) -> None:
     body = """
 print((try date.parse('10:20', 'HH:mm')) == date.today().at(10, 20))
 print((try date.parse('03/02', 'DD/MM')) == date.of(date.today().year(), 2, 3))
-print((try date.parse('1', 'D')) == date.today().start_of('month'))
+print((try date.parse('1', 'D')) == date.today().start_of(TimeUnit.Month))
 """
     assert output(build(tmp_path, in_main(body))) == "true\n" * 3
 
 
 WRONG = {
-    "date.of(9999, 12, 31).add(count, 'days')": "the years of a date go from 1 to 9999",
-    "date.of(1, 1, 1).to_utc().subtract(4 * count, 'hours')": "the years of a date go from 1 to 9999",
+    "date.of(9999, 12, 31).add(count, TimeUnit.Day)": "the years of a date go from 1 to 9999",
+    "date.of(1, 1, 1).to_utc().subtract(4 * count, TimeUnit.Hour)": "the years of a date go from 1 to 9999",
     "date.of(2300, 1, 1).timestamp()": "the years of a Timestamp go from 1677 to 2262",
     "date.of(2026, 2 * count, 30)": "February has 28 or 29 days",
     "date.of(2026, 1, 1).format(date.Pattern(['QQ'].get(count - 1)))": "has_only_known_letters(value)",
-    "date.of(2026, 1, 1).add(1, date.TimeUnit(['dayz'].get(count - 1)))": "value in ['year'",
 }
 
 
@@ -507,7 +505,7 @@ def test_a_date_in_a_document_is_its_text(tmp_path: Path) -> None:
     source = """import std.date as date
 import std.json as json
 import std.toml as toml
-from std.date import Date
+from std.date import Date, TimeUnit
 from std.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
@@ -537,7 +535,7 @@ fn main() -> Result[None, Error]:
     show('{"created": "2026-12-24", "visits": ["2026-12-24", "2026-02-30"]}')
     print(try_dump(try toml.parse_as[Order]('created = 2026-12-24T21:30:00Z\\nvisits = [2026-01-02T00:00:00Z]')))
     print((try json.parse_as[Date]('"2026-12-24"')) == date.of(2026, 12, 24))
-    let first = date.of(2026, 12, 24).to_utc().start_of('year')
+    let first = date.of(2026, 12, 24).to_utc().start_of(TimeUnit.Year)
     print(try json.dump([first]))
     return Ok(None)
 """

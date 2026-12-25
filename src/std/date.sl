@@ -5,10 +5,11 @@ import std.time as time
 from std.time import Timestamp
 from std.date.patterns import Pattern, Piece, pieces
 from std.date.zones import Civil, civil, clock_seconds, days_to, floor_of, in_calendar, month_length, months_later
-from std.date.zones import DAY, HOUR, MINUTE, seconds_of, weekday_of, Zone, fixed_zone, local_zone, named_zone
+from std.date.zones import DAY, HOUR, MINUTE, seconds_of, TimeUnit, weekday_of, Zone, fixed_zone, local_zone, named_zone
 from std.json import Json, JsonError
 
 export Pattern
+export TimeUnit
 
 # `InvalidText`: a text that is not a date. `UnknownZone`: the computer has no zone with this name.
 export enum DateReason:
@@ -19,9 +20,10 @@ export record DateError:
     reason: DateReason
     message: string
 
-export type TimeUnit = string where value in ['year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days',
-    'hour', 'hours', 'minute', 'minutes', 'second', 'seconds', 'millisecond', 'milliseconds']
-export type Locale = string where value in ['en', 'pt']
+# The language of the names of months and days, and of `from_now`
+export enum Locale:
+    En
+    Pt
 
 const SECOND: int64 = 1000000000  # in nanoseconds
 
@@ -41,6 +43,10 @@ const SHORT_WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const SHORT_WEEKDAYS_PT = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom']
 
 # From the largest, as `distance_text` tries them
+const PARTS = [
+    TimeUnit.Year, TimeUnit.Month, TimeUnit.Week, TimeUnit.Day, TimeUnit.Hour, TimeUnit.Minute, TimeUnit.Second
+]
+const PARTS_EN = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second']
 const PARTS_PT = ['ano', 'mês', 'semana', 'dia', 'hora', 'minuto', 'segundo']
 const MANY_PARTS_PT = ['anos', 'meses', 'semanas', 'dias', 'horas', 'minutos', 'segundos']
 
@@ -84,38 +90,35 @@ export class Date:
         return weekday_of(self.clock // DAY)
 
     pub fn add(self, count: int64, part: TimeUnit) -> Date:
-        let name = singular(part)
         if count == 0:
             return self
-        if name == 'year':
+        if part == TimeUnit.Year:
             return self.on(months_later(self.clock, 12 * count))
-        if name == 'month':
+        if part == TimeUnit.Month:
             return self.on(months_later(self.clock, count))
-        if name == 'week':
+        if part == TimeUnit.Week:
             return self.on(self.clock + 7 * DAY * count)
-        if name == 'day':
+        if part == TimeUnit.Day:
             return self.on(self.clock + DAY * count)
-        if name == 'millisecond':
+        if part == TimeUnit.Millisecond:
             let total = self.nanoseconds + count % 1000 * 1000000
             return Date(self.moment + count // 1000 + total // SECOND, total % SECOND, self.zone)
-        return Date(self.moment + count * seconds_of(name), self.nanoseconds, self.zone)
+        return Date(self.moment + count * seconds_of(part), self.nanoseconds, self.zone)
 
     pub fn subtract(self, count: int64, part: TimeUnit) -> Date:
         return self.add(-count, part)
 
     # The first moment of its year, month, and so on
     pub fn start_of(self, part: TimeUnit) -> Date:
-        let name = singular(part)
-        if name == 'millisecond':
+        if part == TimeUnit.Millisecond:
             return Date(self.moment, self.nanoseconds - self.nanoseconds % 1000000, self.zone)
-        return Date(self.start(name), 0, self.zone)
+        return Date(self.start(part), 0, self.zone)
 
     # The last nanosecond of its year, month, and so on
     pub fn end_of(self, part: TimeUnit) -> Date:
-        let name = singular(part)
-        if name == 'millisecond':
+        if part == TimeUnit.Millisecond:
             return Date(self.moment, self.nanoseconds - self.nanoseconds % 1000000 + 999999, self.zone)
-        return Date(self.start_of_next(name) - 1, SECOND - 1, self.zone)
+        return Date(self.start_of_next(part) - 1, SECOND - 1, self.zone)
 
     pub fn at(self, hour: int64, minute: int64 = 0, second: int64 = 0) -> Date:
         requires 0 <= hour <= 23
@@ -126,29 +129,28 @@ export class Date:
 
     # How many whole parts there are from `other` to this one, negative when `other` is later
     pub fn diff(self, other: Date, part: TimeUnit) -> int64:
-        let name = singular(part)
         let there = Date(other.moment, other.nanoseconds, self.zone)
-        return self < there ? -self.parts_until(there, name) : there.parts_until(self, name)
+        return self < there ? -self.parts_until(there, part) : there.parts_until(self, part)
 
     pub fn is_same(self, other: Date, part: TimeUnit) -> bool:
         return self.start_of(part).equals(Date(other.moment, other.nanoseconds, self.zone).start_of(part))
 
-    pub fn format(self, pattern: Pattern, locale: Locale = 'en') -> string:
+    pub fn format(self, pattern: Pattern, locale: Locale = Locale.En) -> string:
         let written: list[string] = []
         for piece in pieces(pattern):
             written.append(piece.is_text ? piece.text : self.written(piece.text, locale))
         return ''.join(written)
 
     # How far this moment is from the present one: `in 3 days`, `2 hours ago`, `just now`
-    pub fn from_now(self, locale: Locale = 'en') -> string:
+    pub fn from_now(self, locale: Locale = Locale.En) -> string:
         let present = now()
-        # Whole seconds: `now().add(1, 'month')` is some microseconds later already less than a month away.
-        let seconds = (self.diff(present, 'milliseconds') + 500) // 1000
+        # Whole seconds: `now().add(1, TimeUnit.Month)` is some microseconds later already less than a month away.
+        let seconds = (self.diff(present, TimeUnit.Millisecond) + 500) // 1000
         if -10 < seconds < 10:
-            return locale == 'pt' ? 'agora mesmo' : 'just now'
+            return locale == Locale.Pt ? 'agora mesmo' : 'just now'
         let start = Date(present.moment, present.nanoseconds, self.zone)
-        let shown = distance_text(start, start.add(seconds, 'seconds'), locale)
-        if locale == 'pt':
+        let shown = distance_text(start, start.add(seconds, TimeUnit.Second), locale)
+        if locale == Locale.Pt:
             return seconds > 0 ? `em {shown}` : `há {shown}`
         return seconds > 0 ? `in {shown}` : `{shown} ago`
 
@@ -207,43 +209,43 @@ export class Date:
     fn on(self, clock: int64) -> Date:
         return Date(self.zone.moment_of(in_calendar(clock)), self.nanoseconds, self.zone)
 
-    fn start(self, part: string) -> int64:
+    fn start(self, part: TimeUnit) -> int64:
         let first = floor_of(self.clock, part)
         # The clock can show the same hour twice. This is the start of the one that the moment is in.
         let near = self.moment - (self.clock - first)
-        if part in ['hour', 'minute', 'second'] and self.zone.offset(near) == self.clock - self.moment:
+        if is_exact(part) and self.zone.offset(near) == self.clock - self.moment:
             return near
         return self.zone.first_moment_of(first)
 
-    fn start_of_next(self, part: string) -> int64:
+    fn start_of_next(self, part: TimeUnit) -> int64:
         let first = floor_of(self.clock, part)
-        if part in ['hour', 'minute', 'second']:
+        if is_exact(part):
             let near = self.moment - (self.clock - first) + seconds_of(part)
             if self.zone.offset(near - 1) == self.clock - self.moment:
                 return near
             return self.zone.first_moment_of(first + seconds_of(part))
-        if part == 'year':
+        if part == TimeUnit.Year:
             return self.zone.first_moment_of(months_later(first, 12))
-        if part == 'month':
+        if part == TimeUnit.Month:
             return self.zone.first_moment_of(months_later(first, 1))
-        return self.zone.first_moment_of(first + (part == 'week' ? 7 * DAY : DAY))
+        return self.zone.first_moment_of(first + (part == TimeUnit.Week ? 7 * DAY : DAY))
 
     # The whole parts from this date to a later one of the same zone
-    fn parts_until(self, later: Date, part: string) -> int64:
+    fn parts_until(self, later: Date, part: TimeUnit) -> int64:
         let since = later.nanoseconds - self.nanoseconds
-        if part == 'year':
-            return self.parts_until(later, 'month') // 12
-        if part == 'month':
+        if part == TimeUnit.Year:
+            return self.parts_until(later, TimeUnit.Month) // 12
+        if part == TimeUnit.Month:
             let start = civil(self.clock // DAY)
             let end = civil(later.clock // DAY)
             let months = 12 * (end.year - start.year) + end.month - start.month
             let left = later.clock - months_later(self.clock, months)
             return max(months - int64(left < 0 or left == 0 and since < 0 ? 1 : 0), int64(0))
-        if part == 'day' or part == 'week':
+        if part == TimeUnit.Day or part == TimeUnit.Week:
             let seconds = later.clock - self.clock - int64(since < 0 ? 1 : 0)
             # A day in which the clock goes back is not over before it began.
-            return max(seconds // (part == 'day' ? DAY : 7 * DAY), int64(0))
-        if part == 'millisecond':
+            return max(seconds // (part == TimeUnit.Day ? DAY : 7 * DAY), int64(0))
+        if part == TimeUnit.Millisecond:
             return (later.moment - self.moment) * 1000 + since // 1000000
         return (later.moment - self.moment - int64(since < 0 ? 1 : 0)) // seconds_of(part)
 
@@ -253,14 +255,14 @@ export class Date:
         return match letters:
             'YYYY' => padded(day.year, 4)
             'YY' => padded(day.year % 100, 2)
-            'MMMM' => (locale == 'pt' ? MONTHS_PT : MONTHS).get(day.month - 1)
-            'MMM' => (locale == 'pt' ? SHORT_MONTHS_PT : SHORT_MONTHS).get(day.month - 1)
+            'MMMM' => (locale == Locale.Pt ? MONTHS_PT : MONTHS).get(day.month - 1)
+            'MMM' => (locale == Locale.Pt ? SHORT_MONTHS_PT : SHORT_MONTHS).get(day.month - 1)
             'MM' => padded(day.month, 2)
             'M' => string(day.month)
             'DD' => padded(day.day, 2)
             'D' => string(day.day)
-            'dddd' => (locale == 'pt' ? WEEKDAYS_PT : WEEKDAYS).get(self.weekday() - 1)
-            'ddd' => (locale == 'pt' ? SHORT_WEEKDAYS_PT : SHORT_WEEKDAYS).get(self.weekday() - 1)
+            'dddd' => (locale == Locale.Pt ? WEEKDAYS_PT : WEEKDAYS).get(self.weekday() - 1)
+            'ddd' => (locale == Locale.Pt ? SHORT_WEEKDAYS_PT : SHORT_WEEKDAYS).get(self.weekday() - 1)
             'HH' => padded(self.hour(), 2)
             'H' => string(self.hour())
             'hh' => padded(half, 2)
@@ -278,7 +280,7 @@ export fn now() -> Date:
 
 # The start of the present day
 export fn today() -> Date:
-    return now().start_of('day')
+    return now().start_of(TimeUnit.Day)
 
 # A day at midnight, in the zone of the computer
 export fn of(year: int64, month: int64, day: int64) -> Date:
@@ -497,6 +499,10 @@ class Reader:
 pure fn century(year: int64) -> int64:
     return year < 69 ? 2000 + year : 1900 + year
 
+# An exact length of time. The others keep the time of the clock.
+pure fn is_exact(part: TimeUnit) -> bool:
+    return part == TimeUnit.Hour or part == TimeUnit.Minute or part == TimeUnit.Second
+
 pure fn padded(number: int64, width: int64) -> string:
     let text = string(number)
     loop text.len() < width:
@@ -512,31 +518,18 @@ pure fn offset_text(offset: int64) -> string:
 fn distance_text(one: Date, other: Date, locale: Locale) -> string:
     let first = one < other ? one : other
     let last = one < other ? other : one
-    let parts: list[TimeUnit] = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second']
     let place: int64 = 0
-    loop place < 6 and first.parts_until(last, parts.get(place)) == 0:
+    loop place < 6 and first.parts_until(last, PARTS.get(place)) == 0:
         place += 1
-    let part = parts.get(place)
+    let part = PARTS.get(place)
     let count = first.parts_until(last, part)
     let below = first.add(count, part)
     if last.moment - below.moment >= first.add(count + 1, part).moment - last.moment:
         count += 1
     # 59 minutes and 40 seconds are 1 hour, and not 60 minutes.
-    if place > 0 and first.add(count, part) >= first.add(1, parts.get(place - 1)):
+    if place > 0 and first.add(count, part) >= first.add(1, PARTS.get(place - 1)):
         count := 1
         place -= 1
-    if locale == 'pt':
+    if locale == Locale.Pt:
         return `{count} {(count == 1 ? PARTS_PT : MANY_PARTS_PT).get(place)}`
-    return `{count} {parts.get(place)}{count == 1 ? '' : 's'}`
-
-pure fn singular(part: TimeUnit) -> string:
-    return match part:
-        'years' => 'year'
-        'months' => 'month'
-        'weeks' => 'week'
-        'days' => 'day'
-        'hours' => 'hour'
-        'minutes' => 'minute'
-        'seconds' => 'second'
-        'milliseconds' => 'millisecond'
-        _ => part
+    return `{count} {PARTS_EN.get(place)}{count == 1 ? '' : 's'}`

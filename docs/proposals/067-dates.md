@@ -25,17 +25,18 @@ This SEP does the same: one type, `Date`, and one module, `std.date`.
 
 ```sigil
 import std.date as date
+from std.date import TimeUnit
 
 fn main() -> Result[None, Error]:
     let now = date.now()
     print(now)                                       # 2026-12-24T21:30:00-03:00
     print(now.format('DD/MM/YYYY HH:mm'))            # 24/12/2026 21:30
-    print(now.add(3, 'days').from_now())             # in 3 days
-    print(date.today().add(1, 'day').at(9, 30))      # tomorrow at 9:30
-    print(now.end_of('month').day())                 # 31
+    print(now.add(3, TimeUnit.Day).from_now())       # in 3 days
+    print(date.today().add(1, TimeUnit.Day).at(9, 30))    # tomorrow at 9:30
+    print(now.end_of(TimeUnit.Month).day())          # 31
 
     let birthday = try date.parse('1990-05-17')
-    print(now.diff(birthday, 'years'))               # 36
+    print(now.diff(birthday, TimeUnit.Year))         # 36
     print(birthday < now)                            # true
 
     let meeting = date.of(2026, 12, 28).at(15)
@@ -77,16 +78,15 @@ A `Date` never changes: each method gives a new one.
 | `is_same(other, part)` | whether both are in the same day, month, and so on |
 | `year()`, `month()`, `day()`, `hour()`, `minute()`, `second()`, `millisecond()` | the numbers, with `month()` from 1 to 12 |
 | `weekday()` | 1 for Monday to 7 for Sunday |
-| `format(pattern, locale='en')` | a text for people |
-| `from_now(locale='en')` | `in 3 days`, `2 hours ago`, `just now` |
+| `format(pattern, locale=Locale.En)` | a text for people |
+| `from_now(locale=Locale.En)` | `in 3 days`, `2 hours ago`, `just now` |
 | `to_utc()`, `to_local()` | the same moment, read in another zone |
 | `to_zone(name)` | `Result[Date, DateError]`; the same with a name such as `America/Sao_Paulo` |
 | `timestamp()` | the `Timestamp` of `std.time` |
 
-- **A part** is `'year'`, `'month'`, `'week'`, `'day'`, `'hour'`, `'minute'`, `'second'`, or
-  `'millisecond'`, also with an `s` at the end. It has the type
-  `TimeUnit = string where value in [...]` ([SEP-048](048-refinement-types.md)), so `'dayz'` is an
-  error when the program is compiled.
+- **A part** is a variant of the enum `TimeUnit`: `Year`, `Month`, `Week`, `Day`, `Hour`, `Minute`,
+  `Second`, or `Millisecond` ([the rule of SEP-042](042-standard-library-modules.md#types)). There
+  are no plurals, so each part has one name.
 - `<`, `==`, and the others compare the moments, whatever the zones are. A `Date` can be the key of
   a map.
 - `print` and templates write ISO 8601, which `parse` reads back. The second has a fraction only when
@@ -106,12 +106,12 @@ A `Date` never changes: each method gives a new one.
 | `DD`, `D` | 24, 24 | `ss`, `s`, `SSS` | 07, 7, 250 |
 | `dddd`, `ddd` | Thursday, Thu | `Z` | -03:00 |
 
-Text in brackets stays as it is: `now.format('D [de] MMMM [de] YYYY', locale='pt')` gives
+Text in brackets stays as it is: `now.format('D [de] MMMM [de] YYYY', locale=Locale.Pt)` gives
 `24 de dezembro de 2026`. Another letter outside of brackets breaks the contract, so a wrong
-pattern does not print nonsense. The parameters have the types `Pattern = string where ...` and
-`Locale = string where value in ['en', 'pt']`, so a wrong constant does not compile.
+pattern does not print nonsense. The parameter has the type `Pattern = string where ...`
+([SEP-048](048-refinement-types.md)), so a wrong constant does not compile.
 
-The locales are `'en'` and `'pt'`. They change the names of months and days, and the words of
+The locales are `Locale.En` and `Locale.Pt`. They change the names of months and days, and the words of
 `from_now`.
 
 ### The rules behind the words
@@ -119,10 +119,10 @@ The locales are `'en'` and `'pt'`. They change the names of months and days, and
 - **Months and years** keep the day, or take the last one that exists: January 31 and one month is
   February 28, or 29.
 - **Days and weeks** keep the time of the clock. **Hours and smaller parts** are exact lengths. On a
-  day with a clock change, `add(1, 'day')` and `add(24, 'hours')` are therefore different.
+  day with a clock change, `add(1, TimeUnit.Day)` and `add(24, TimeUnit.Hour)` are therefore different.
 - **A time that a clock change skips** moves forward by the length of the change. One that happens
   twice is the first of the two.
-- `start_of('hour')` on a day when the clock goes back is the start of the hour that the moment is in,
+- `start_of(TimeUnit.Hour)` on a day when the clock goes back is the start of the hour that the moment is in,
   the first or the second one.
 - **A week** starts on Monday, as in ISO 8601.
 - `diff` counts whole parts and drops the rest, so 36 hours are 1 day. It is negative when `other`
@@ -181,7 +181,6 @@ the same with its dates.
 - As a class, a `Date` does not go to another worker. Send its text or its timestamp.
 - Stages: the calendar, patterns, and `from_now` in UTC and with offsets; then the zones; then
   JSON.
-- Needs #502: today a wrong literal such as `'dayz'` is found only when the program runs.
 - Tests: every day from year 1 to 9999 against Python; every clock change of some zones against
   `zoneinfo`; round trips of `format` and `parse` as property tests.
 
@@ -190,10 +189,13 @@ the same with its dates.
 - **`Date`, `TimeOfDay`, `LocalDateTime`, `ZonedDateTime`, and `TimeZone`**, as in the issue and
   in Java. Each mistake is a type error, and the simplest program needs three of them. The words
   of this SEP cover the usual work.
-- **Dates that change**, as in moment.js: `now.add(3, 'days')` also moves `now` there. It is the
+- **Dates that change**, as in moment.js: `now.add(3, TimeUnit.Day)` also moves `now` there. It is the
   best known source of bugs with it.
 - **`add(days=3)`**. As clear, but `start_of` and `diff` would need another way to name the part.
-- **An enum**, `now.add(3, TimeUnit.Days)`. Longer, and the compiler checks the text as well.
+- **A text**, `now.add(3, 'days')` and `locale='pt'`, as in moment.js. Shorter, and the first version
+  had it, with a refinement type that found `'dayz'`. But an editor cannot list the values, a list of
+  parts needs its type, and other modules use an enum for a choice (#561).
+- **Plurals too**, `TimeUnit.Days`. Two names for one part, and a `match` would have to name both.
 - **Operators**, `later - earlier`. An operator has one type on both sides
   ([SEP-058](058-core-protocols.md)), and a `Duration` has no months.
 - **Inside `std.time`**, where `now()` already gives a `Timestamp`.
@@ -202,7 +204,7 @@ the same with its dates.
 
 | Question | Decision |
 |---|---|
-| Locales | `en` and `pt` for now; another one is a small table |
+| Locales | `Locale.En` and `Locale.Pt` for now; another one is a small table |
 | The first day of a week | Monday, the standard |
 | A text without a zone in `parse` | the zone of the computer, as people mean it |
 

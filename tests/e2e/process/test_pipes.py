@@ -33,7 +33,7 @@ READ_ALL = (
 
 def test_pipes_carry_bytes_both_ways_and_check_their_direction(tmp_path: Path) -> None:
     source = program(
-        "let child = try await process.start('cat', stdin='pipe', stdout='pipe')",
+        "let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe)",
         "print(`{process.stderr(child) is None} {process.stdin(child) is None}`)",
         "let input = process.stdin(child)",
         "if input is Pipe:",
@@ -81,7 +81,7 @@ def test_children_and_their_pipes_leave_no_descriptor_open(tmp_path: Path) -> No
     source = program(
         "let before = try await descriptors()",
         "for i in 0..20:",
-        "    let child = try await process.start('cat', stdin='pipe', stdout='pipe', stderr='pipe')",
+        "    let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe, stderr=Stdio.Pipe)",
         "    let input = process.stdin(child)",
         "    if input is Pipe:",
         "        try await process.close(input)",
@@ -89,7 +89,7 @@ def test_children_and_their_pipes_leave_no_descriptor_open(tmp_path: Path) -> No
         "for i in 0..5:",
         "    let ran = try await process.run('cat', input=[byte(1)])",
         "    let failed = await process.run('no-such-program-sigil')",
-        "    let unread = try await process.start('true', stdout='pipe')",
+        "    let unread = try await process.start('true', stdout=Stdio.Pipe)",
         "let after = try await descriptors()",
         "print(before == after ? 'same' : `{before} became {after}`)",
         prelude=count,
