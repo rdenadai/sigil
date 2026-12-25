@@ -37,7 +37,8 @@ refuses the code, or the program stops with a message.
 - **Unfair turns.** A loop without an `await` keeps all other Tasks of its thread waiting.
 - **Faults of the compiler, the runtime, or a C library** that the runtime uses.
 
-<!-- `sigil test --sanitize=address` (#625): one line here, about a test of your own `unsafe:` code. -->
+On Linux, [`sigil test --sanitize=address`](../02-intermediate/09-testing.md#memory-errors-of-c-code) finds many wrong
+accesses in your own `unsafe:` code, and in the C code that it calls, while your tests run.
 
 ## Tasks take turns
 

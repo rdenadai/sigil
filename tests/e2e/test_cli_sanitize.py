@@ -35,7 +35,7 @@ int32_t shift(int32_t count) {
     return 1 << count;
 }
 """
-PROGRAM = """from std.testing import allow_cycles
+PROGRAM = """from std.language.testing import allow_cycles
 
 extern 'C' fn malloc(size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -143,8 +143,8 @@ def test_a_finding_fails_its_test_and_shows_the_place(tmp_path: Path) -> None:
 
 
 def test_a_cycle_in_a_worker_is_a_leak(tmp_path: Path) -> None:
-    source = """import std.worker as worker
-from std.worker import WorkerError
+    source = """import std.concurrent.worker as worker
+from std.concurrent.worker import WorkerError
 
 class Person:
     pub friends: list[Person] = []
