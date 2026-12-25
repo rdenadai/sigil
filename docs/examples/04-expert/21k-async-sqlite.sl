@@ -1,8 +1,8 @@
 # A database in async code: other Tasks run while a call waits for the disk.
 
-import std.sqlite as sqlite
-import std.time as time
-from std.sqlite import FromRow, SqliteError
+import std.data.sqlite as sqlite
+import std.chrono.time as time
+from std.data.sqlite import FromRow, SqliteError
 
 @derive(FromRow)
 record Note:

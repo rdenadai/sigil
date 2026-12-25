@@ -1,6 +1,6 @@
 # `Result` through two functions with `try`; two calls of `both` in seven fail, and the caller matches on it.
 
-import std.env as env
+import std.system.env as env
 
 fn check(value: int64) -> Result[int64, string]:
     if value % 7 == 0:

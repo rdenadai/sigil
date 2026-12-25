@@ -9,9 +9,9 @@ superseded-by:
 
 # ZIP and TAR Archives
 
-> **Status:** implemented. Answers #344. Uses `std.gzip` (#343) for `.tar.gz`.
+> **Status:** implemented. Answers #344. Uses `std.files.gzip` (#343) for `.tar.gz`.
 
-**Guide:** [`std.archive`](../lang/std/archive.md). **Example:** [`33-archives.sl`](../examples/02-intermediate/33-archives.sl).
+**Guide:** [`std.files.archive`](../lang/std/files/archive.md). **Example:** [`33-archives.sl`](../examples/02-intermediate/33-archives.sl).
 
 ## Motivation
 
@@ -23,7 +23,7 @@ to attack a program: an entry named `../../.ssh/authorized_keys` writes outside 
 One module for both formats:
 
 ```sigil
-import std.archive as archive
+import std.files.archive as archive
 
 fn main() -> Result[None, Error]:
     let out = try archive.create('report.zip')
@@ -99,10 +99,10 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 
 ## Implementation notes
 
-- In Sigil, on top of `std.fs` and `std.gzip`. AES and HMAC come from OpenSSL, linked only
+- In Sigil, on top of `std.files.fs` and `std.files.gzip`. AES and HMAC come from OpenSSL, linked only
   into programs that use it, as for [TLS](072-tls.md).
 - ZIP64 for large files, and the long names of TAR (ustar, pax, GNU).
-- Reads and writes the disk, so it blocks, as `std.fs` does. An async program does it in a worker.
+- Reads and writes the disk, so it blocks, as `std.files.fs` does. An async program does it in a worker.
 - Tests: `zip`, `unzip`, `tar`, `7z`, and Python as the other side; each attack from above; bombs;
   an archive that is cut at each place; names that are not UTF-8.
 

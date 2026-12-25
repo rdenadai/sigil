@@ -1,4 +1,4 @@
-"""The mutable collections of `std.collections` with objects, changes during a loop, and many items.
+"""The mutable collections of `std.data.collections` with objects, changes during a loop, and many items.
 
 Coverage program: docs/examples/02-intermediate/38-more-collections.sl. The property tests in
 tests/properties/ordered_collections_test.sl compare each of them with a simple list or map.
@@ -14,7 +14,7 @@ import pytest
 from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
-IMPORT = "from std.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet\n\n"
+IMPORT = "from std.data.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet\n\n"
 
 OBJECTS = """\
 @derive(Cloneable)
@@ -353,7 +353,7 @@ def test_generic_code_uses_every_collection(tmp_path: Path, by_module: bool) -> 
     source = IMPORT + GENERIC
     if by_module:
         source = re.sub(r"\b(Deque|LruCache|PriorityQueue|SortedMap|SortedSet)\[", r"collections.\1[", GENERIC)
-        source = f"import std.collections as collections\n\n{source}"
+        source = f"import std.data.collections as collections\n\n{source}"
     run_with_asan(
         tmp_path,
         source,

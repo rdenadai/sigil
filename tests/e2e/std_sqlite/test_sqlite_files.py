@@ -1,4 +1,4 @@
-"""Native tests of the files, transactions and steps of std.sqlite, as in docs/examples/02-intermediate/30-sqlite.sl."""
+"""Native tests of the files, transactions and steps of std.data.sqlite, as in docs/examples/02-intermediate/30-sqlite.sl."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from tests.e2e.native_harness import E2E_SKIP, HANG_SECONDS, compile_program, ru
 pytestmark = E2E_SKIP
 
 HEAD = """
-import std.fs as fs
-import std.io as io
-import std.sqlite as sqlite
-import std.time as time
+import std.files.fs as fs
+import std.files.io as io
+import std.data.sqlite as sqlite
+import std.chrono.time as time
 
 fn told[T](result: Result[T, sqlite.SqliteError]) -> string:
     return match result:

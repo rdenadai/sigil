@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
 
-**Guide:** [`std.collections`](../lang/std/collections.md), [list methods](../lang/02-intermediate/01-collections.md#list-methods). **Example:** [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl), [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl), [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl).
+**Guide:** [`std.data.collections`](../lang/std/data/collections.md), [list methods](../lang/02-intermediate/01-collections.md#list-methods). **Example:** [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl), [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl), [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl).
 
 ## Motivation
 
@@ -21,11 +21,11 @@ again.
 
 ## Proposal
 
-Six collections in `std.collections`, and better sorting for lists. They are made like every
+Six collections in `std.data.collections`, and better sorting for lists. They are made like every
 object, and a literal fills them:
 
 ```sigil
-from std.collections import Deque, PriorityQueue, SortedMap
+from std.data.collections import Deque, PriorityQueue, SortedMap
 
 fn main() -> None:
     let line = Deque[string]()
@@ -156,10 +156,10 @@ the list. A descending sort keeps the order of equal items too. `search` needs a
 
 ## Implementation notes
 
-- In Sigil, in `std.collections`. `SortedMap` is a B-tree. `sort(by=)` computes each key once.
+- In Sigil, in `std.data.collections`. `SortedMap` is a B-tree. `sort(by=)` computes each key once.
 - `get(key)` gives an `Option[V]` and `get(key, fallback)` a `V`. A method of a class has one type,
   so the module declares the second one as a private `get_or`, and the compiler calls it for a
-  `get` with two arguments. Only classes of `std.collections` have this.
+  `get` with two arguments. Only classes of `std.data.collections` have this.
 - The type that `by` gives is no type parameter of `PriorityQueue[T]`, and a constructor has none of
   its own. So `PriorityQueue` is an abstract class, and the compiler writes `PriorityQueue[T](...)` as
   a call of its private static method `ranked[K: Comparable]`, with `lambda item => item` for a `by`

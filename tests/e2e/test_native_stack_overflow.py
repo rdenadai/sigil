@@ -66,7 +66,7 @@ def test_a_stack_overflow_is_explained_after_the_output(tmp_path: Path, program:
 
 def test_an_overflow_in_a_worker_ends_the_program(tmp_path: Path) -> None:
     source = (
-        "import std.worker as worker\nfrom std.worker import WorkerError\n\n"
+        "import std.concurrent.worker as worker\nfrom std.concurrent.worker import WorkerError\n\n"
         + DEEP
         + "fn main() -> Result[None, WorkerError]:\n"
         "    print('before')\n    let _ = try worker.spawn(deep, 1)\n    return Ok(None)\n"

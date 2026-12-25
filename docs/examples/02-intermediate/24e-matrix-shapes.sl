@@ -1,6 +1,6 @@
 # Create, join, rearrange, and search matrices
 
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     print(matrix.arange[int32](0, 10, 3))

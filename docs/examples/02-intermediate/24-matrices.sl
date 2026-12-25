@@ -1,7 +1,7 @@
 # Numeric matrices: one block of elements with a shape
 
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 # Matrix alone means Matrix[float64]. A matrix passed to a function is the same matrix, not a copy.
 fn add_row_numbers(m: Matrix) -> None:

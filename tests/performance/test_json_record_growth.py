@@ -1,4 +1,4 @@
-"""Work of the compiler for records that derive the protocols of std.json.
+"""Work of the compiler for records that derive the protocols of std.formats.json.
 
 Coverage program: docs/examples/02-intermediate/28c-json-records.sl.
 """
@@ -34,8 +34,8 @@ def test_the_work_grows_with_the_fields_and_the_depth(tmp_path: Path, records: C
     def calls(size: int) -> int:
         folder = tmp_path / str(size)
         folder.mkdir(exist_ok=True)
-        source = f"""import std.json as json
-from std.json import FromJson, ToJson
+        source = f"""import std.formats.json as json
+from std.formats.json import FromJson, ToJson
 
 {records(size)}
 fn main() -> Result[None, Error]:

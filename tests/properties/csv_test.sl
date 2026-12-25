@@ -1,10 +1,10 @@
-# Facts about std.csv that hold for every text. `tests/e2e/properties` runs this file.
+# Facts about std.formats.csv that hold for every text. `tests/e2e/properties` runs this file.
 
-import std.csv as csv
-import std.io as io
-from std.csv import CsvError
-from std.json import Json
-from std.testing import Draw
+import std.formats.csv as csv
+import std.files.io as io
+from std.formats.csv import CsvError
+from std.formats.json import Json
+from std.language.testing import Draw
 
 fn field() -> string & {Draw}:
     let parts = ['a', ',', ';', '"', '\n', '\r', '\r\n', ' ', 'é', '\u{feff}', '\u{0}', '=']

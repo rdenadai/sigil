@@ -204,7 +204,7 @@ fn main() -> None:
 )
 def test_an_operation_without_a_result_stops_the_program(tmp_path: Path, line: str, message: str) -> None:
     source = f"""
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn copy() -> Matrix[int8]:
     return m![[0, 100], [-100, 100]]

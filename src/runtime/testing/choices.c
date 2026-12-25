@@ -159,7 +159,7 @@ _Noreturn void sigil_no_valid_value(const char *type, const char *condition, uin
 
 uint64_t sigil_choice(uint64_t last, uint64_t fresh) {
     if (status_file < 0) {
-        fputs("Runtime error: std.testing: a draw outside the generator of a test\n", stderr);
+        fputs("Runtime error: std.language.testing: a draw outside the generator of a test\n", stderr);
         exit(1);
     }
     uint64_t choice = fresh;
@@ -176,7 +176,7 @@ uint64_t sigil_choice(uint64_t last, uint64_t fresh) {
     return choice;
 }
 
-/* The operations of std.testing.Draw */
+/* The operations of std.language.testing.Draw */
 
 /* The numbers from `low` to `high` in order of simplicity: the one nearest to 0 comes first, then its
  * neighbors on both sides in turn, the higher one first, then what is left on the longer side. */

@@ -1,4 +1,4 @@
-"""Shared Sigil helpers for the native `std.shared` tests. Coverage program:
+"""Shared Sigil helpers for the native `std.system.shared` tests. Coverage program:
 docs/examples/04-expert/21e-shared-memory.sl."""
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 PRELUDE = (
-    "import std.shared as shared\nfrom std.shared import SharedBuffer, SharedError\n\n"
+    "import std.system.shared as shared\nfrom std.system.shared import SharedBuffer, SharedError\n\n"
     # One word for the outcome of an operation.
     "fn word[T](result: Result[T, SharedError]) -> string:\n"
     "    return match result:\n        Err(e) => `{e.reason}`\n        _ => 'ok'\n\n"

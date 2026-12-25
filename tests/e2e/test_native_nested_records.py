@@ -344,8 +344,8 @@ export fn first(p: Page) -> string:
     return `{p.row.x.a ?? 'no'} {p.more?.w?.c ?? 'no'}`
 """
     )
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 from shapes import Page, Row, first, row
 async fn later(p: Page) -> Page:
     await time.sleep(time.milliseconds(1))

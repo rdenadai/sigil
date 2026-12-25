@@ -1,7 +1,7 @@
 # The planets of the N-body problem in arrays of `float64`, one for each coordinate.
 
-import std.env as env
-import std.math as math
+import std.system.env as env
+import std.numbers.math as math
 
 const BODIES = 5
 

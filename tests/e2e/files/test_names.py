@@ -1,4 +1,4 @@
-"""Native behaviour of the calls of `std.fs` that act on names: walk, glob, copy, atomic writes, links, and more.
+"""Native behaviour of the calls of `std.files.fs` that act on names: walk, glob, copy, atomic writes, links, and more.
 
 Coverage program: docs/examples/02-intermediate/22c-paths-and-names.sl.
 """

@@ -100,12 +100,13 @@ class TestingAnalyzerMixin:
                 f"Test parameter '{name}' has no builtin generator for '{missing}'",
                 node,
                 code="E0396",
-                help=f"Name a generator, as in `{name}: {kind} from values()`, where `values` draws with std.testing.Draw",
+                help=f"Name a generator, as in `{name}: {kind} from values()`, "
+                "where `values` draws with std.language.testing.Draw",
             )
 
     def _visit_generator(self: Any, generator: ASTNode, codegen_name: str) -> None:
         """Check one explicit generator; its handler calls the natives that read the case's choices."""
-        for native in standard_functions("std.testing"):
+        for native in standard_functions("std.language.testing"):
             self.current_scope.define(f".{native.name}", native)
         name = generator.value.name
         node = generator.value.return_type_node

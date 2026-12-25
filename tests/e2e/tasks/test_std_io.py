@@ -1,4 +1,4 @@
-"""Programs that use `std.io`, run natively and under AddressSanitizer.
+"""Programs that use `std.files.io`, run natively and under AddressSanitizer.
 
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
@@ -24,9 +24,7 @@ from tests.e2e.native_harness import (
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = (
-    "import std.encoding as encoding\nimport std.io as io\nimport std.time as time\nfrom std.io import IoError\n\n"
-)
+IMPORTS = "import std.formats.encoding as encoding\nimport std.files.io as io\nimport std.chrono.time as time\nfrom std.files.io import IoError\n\n"
 # Prints one line of input, or EOF.
 READER = (
     "async fn reader(name: string) -> Result[None, IoError]:\n"
@@ -334,7 +332,7 @@ def test_managed_values_survive_waits_on_the_loop(tmp_path: Path) -> None:
 def test_async_tests_can_wait_on_std_io(tmp_path: Path) -> None:
     program = tmp_path / "io_test.sl"
     program.write_text(
-        "import std.encoding as encoding\nimport std.io as io\nimport std.time as time\n\n"
+        "import std.formats.encoding as encoding\nimport std.files.io as io\nimport std.chrono.time as time\n\n"
         "test 'sleeps':\n"
         "    let start = time.monotonic()\n"
         "    await time.sleep(time.milliseconds(1))\n"

@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #213.
 
-**Guide:** [`std.digest`](../lang/std/digest.md). **Example:** [`36-digests.sl`](../examples/02-intermediate/36-digests.sl).
+**Guide:** [`std.files.digest`](../lang/std/files/digest.md). **Example:** [`36-digests.sl`](../examples/02-intermediate/36-digests.sl).
 
 ## Motivation
 
@@ -22,8 +22,8 @@ take the wrong one.
 ## Proposal
 
 ```sigil
-import std.digest as digest
-import std.encoding as encoding
+import std.files.digest as digest
+import std.formats.encoding as encoding
 
 fn main() -> Result[None, Error]:
     print(encoding.hex(digest.sha256('hello')))

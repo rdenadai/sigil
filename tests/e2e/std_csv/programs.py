@@ -10,12 +10,12 @@ from typing import Any
 from tests.e2e.native_harness import binaries, run_asan_binary
 
 # Four lines for each file: the rows and the maps of the whole text, and then the same two row by row.
-READER = """import std.csv as csv
-import std.env as env
-import std.fs as fs
-import std.json as json
-from std.csv import CsvError
-from std.json import Json
+READER = """import std.formats.csv as csv
+import std.system.env as env
+import std.files.fs as fs
+import std.formats.json as json
+from std.formats.csv import CsvError
+from std.formats.json import Json
 
 fn rows_of(rows: list[list[string]]) -> Result[string, Error]:
     let found: list[Json] = []

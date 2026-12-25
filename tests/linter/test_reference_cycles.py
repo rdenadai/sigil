@@ -12,7 +12,7 @@ import pytest
 from src.linter import LintDiagnostic, lint_source
 from src.linter.config import LintConfig
 
-FOLDER = """from std.weak import Weak
+FOLDER = """from std.language.weak import Weak
 
 class Folder:
     pub parent: Option[Folder] = None

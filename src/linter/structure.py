@@ -27,7 +27,7 @@ CLAUSE_TYPES = {
 }
 MATCH_TYPES = {ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION}
 CATCH_ALL = ("_",)
-_SQLITE = qualified_codegen_name("std.sqlite", "")
+_SQLITE = qualified_codegen_name("std.data.sqlite", "")
 
 
 def structure_findings(program: list[ASTNode], source_lines: list[str]) -> list[LintDiagnostic]:
@@ -41,7 +41,7 @@ def structure_findings(program: list[ASTNode], source_lines: list[str]) -> list[
 
 
 def sql_findings(analyzed: list[ASTNode]) -> list[LintDiagnostic]:
-    """Report the values that a template puts into the SQL of std.sqlite. The analyzed tree has the types."""
+    """Report the values that a template puts into the SQL of std.data.sqlite. The analyzed tree has the types."""
     findings = []
     for call in walk_protected_nodes(analyzed):
         if call.type != ASTType.CALL_EXPRESSION or "sql" not in call.metadata.get("bound_argument_names", ()):

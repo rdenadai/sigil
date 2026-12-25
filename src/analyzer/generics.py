@@ -150,7 +150,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
     def _check_weak_target(self, target: SemanticType, node: ASTNode) -> None:
         """Accept a class: its objects have an identity, and a count that tells when they are gone."""
         base = target.base if isinstance(target, GenericType) else target
-        inside = isinstance(target, TypeParameterType) and self.module_name == "std.weak"  # type: ignore[attr-defined]
+        inside = isinstance(target, TypeParameterType) and self.module_name == "std.language.weak"  # type: ignore[attr-defined]
         if inside or isinstance(base, (ClassType, UnknownType)):
             return
         self._raise_error(  # type: ignore[attr-defined]

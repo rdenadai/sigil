@@ -1,4 +1,4 @@
-"""Native tests of std.log. Coverage program: docs/examples/02-intermediate/37-logging.sl."""
+"""Native tests of std.system.log. Coverage program: docs/examples/02-intermediate/37-logging.sl."""
 
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ from tests.e2e.native_harness import ASAN_OPTIONS, E2E_SKIP, binaries, run_with_
 pytestmark = E2E_SKIP
 
 HEAD = """
-import std.fs as fs
-import std.log as log
-import std.math as math
-from std.log import Format, Level
-from std.settings import Secret
+import std.files.fs as fs
+import std.system.log as log
+import std.numbers.math as math
+from std.system.log import Format, Level
+from std.system.settings import Secret
 
 """
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z")
@@ -154,10 +154,10 @@ def test_a_log_that_nobody_reads_stops_nothing(tmp_path: Path, target: str) -> N
 
 def test_lines_of_workers_do_not_mix(tmp_path: Path) -> None:
     source = f"""
-import std.log as log
-import std.worker as worker
-from std.log import Format
-from std.worker import Worker, WorkerError
+import std.system.log as log
+import std.concurrent.worker as worker
+from std.system.log import Format
+from std.concurrent.worker import Worker, WorkerError
 
 fn work(number: int32) -> int32:
     let mine = log.with_fields({{'worker': number}})

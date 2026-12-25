@@ -1,4 +1,4 @@
-"""Types, purity, wrong constants, and linking of `std.date`.
+"""Types, purity, wrong constants, and linking of `std.chrono.date`.
 
 Coverage program: docs/examples/02-intermediate/29-dates.sl.
 """
@@ -14,16 +14,14 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY, ModuleGraphError
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = (
-    "import std.date as date\nimport std.worker as worker\nfrom std.date import Date, DateError, Locale, TimeUnit\n\n"
-)
+IMPORTS = "import std.chrono.date as date\nimport std.concurrent.worker as worker\nfrom std.chrono.date import Date, DateError, Locale, TimeUnit\n\n"
 MAIN = "\nfn main() -> None:\n    print(1)\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
     analyze(
         tmp_path,
-        f"{IMPORTS}from std.time import Timestamp\n\nfn main() -> Result[None, Error]:\n"
+        f"{IMPORTS}from std.chrono.time import Timestamp\n\nfn main() -> Result[None, Error]:\n"
         "    let part: date.TimeUnit = date.TimeUnit.Day\n"
         "    let pattern: date.Pattern = 'DD/MM'\n"
         "    let locale: date.Locale = date.Locale.Pt\n"
@@ -109,13 +107,13 @@ def test_a_date_does_not_go_to_a_worker(tmp_path: Path) -> None:
 @pytest.mark.parametrize("name", ["zones", "patterns"])
 def test_a_part_of_the_module_is_not_a_module(tmp_path: Path, name: str) -> None:
     with pytest.raises(ModuleGraphError) as caught:
-        analyze(tmp_path, f"import std.date.{name} as part\n{MAIN}")
-    assert f"unknown standard module 'std.date.{name}'; available: std." in str(caught.value)
+        analyze(tmp_path, f"import std.chrono.date.{name} as part\n{MAIN}")
+    assert f"unknown standard module 'std.chrono.date.{name}'; available: std." in str(caught.value)
 
 
 def test_std_date_links_no_event_loop(tmp_path: Path) -> None:
     graph, analyses = analyze(
-        tmp_path, "import std.date as date\n\nfn main() -> None:\n    print(date.now().year() > 1)\n"
+        tmp_path, "import std.chrono.date as date\n\nfn main() -> None:\n    print(date.now().year() > 1)\n"
     )
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
     assert options == RuntimeParts(environment=True)

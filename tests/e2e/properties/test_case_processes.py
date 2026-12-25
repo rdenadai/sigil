@@ -21,7 +21,7 @@ from tests.e2e.properties.programs import property_binary, results
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-FORKS = """import std.process as process
+FORKS = """import std.system.process as process
 
 extern 'C' fn fork() -> int32
 
@@ -31,7 +31,7 @@ test 'forks'(number: int32):
             process.exit(0)
 """
 
-ENDLESS_GENERATOR = """from std.testing import Draw
+ENDLESS_GENERATOR = """from std.language.testing import Draw
 
 fn endless() -> int32 & {Draw}:
     let sum = 0
@@ -43,7 +43,7 @@ test 'draws for ever'(number: int32 from endless()):
     assert number == 0
 """
 
-LARGE = """from std.testing import Draw
+LARGE = """from std.language.testing import Draw
 
 fn many() -> int32 & {Draw}:
     let last = 0

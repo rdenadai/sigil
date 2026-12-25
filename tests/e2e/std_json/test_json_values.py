@@ -16,7 +16,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 def test_literals_conversions_and_reading(tmp_path: Path) -> None:
     source = """
-    from std.json import Json
+    from std.formats.json import Json
 
     fn kind(value: Json) -> string:
         return match value:
@@ -59,9 +59,9 @@ def test_literals_conversions_and_reading(tmp_path: Path) -> None:
 
 def test_json_goes_through_every_kind_of_code(tmp_path: Path) -> None:
     source = """
-    from std.json import Json
-    import std.worker as worker
-    from std.worker import WorkerError
+    from std.formats.json import Json
+    import std.concurrent.worker as worker
+    from std.concurrent.worker import WorkerError
 
     record Row:
         name: string
@@ -139,7 +139,7 @@ def test_json_goes_through_every_kind_of_code(tmp_path: Path) -> None:
 
 
 DEEP = """
-from std.json import Json
+from std.formats.json import Json
 
 fn deep(levels: int32) -> Json:
     let value: Json = None
@@ -191,7 +191,7 @@ fn main() -> None:
 
 def test_generated_values(tmp_path: Path) -> None:
     program = tmp_path / "program.sl"
-    program.write_text("""from std.json import Json
+    program.write_text("""from std.formats.json import Json
 
 test 'a copy is equal'(value: Json, fields: map[string, Json], items: list[Json]):
     assert_eq(value.clone(), value)

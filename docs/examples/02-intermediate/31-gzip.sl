@@ -1,9 +1,9 @@
 # Read and write gzip: bytes in memory, files, and data that arrives in pieces.
 
-import std.encoding as encoding
-import std.fs as fs
-import std.gzip as gzip
-from std.gzip import GzipError
+import std.formats.encoding as encoding
+import std.files.fs as fs
+import std.files.gzip as gzip
+from std.files.gzip import GzipError
 
 fn show(result: Result[list[byte], GzipError]) -> None:
     match result:

@@ -1,4 +1,4 @@
-"""Types, effects, and linking of `std.digest`. Coverage program: docs/examples/02-intermediate/36-digests.sl."""
+"""Types, effects, and linking of `std.files.digest`. Coverage program: docs/examples/02-intermediate/36-digests.sl."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from src.module_graph import ENTRY_MODULE_KEY
 from src.runtime_sources import RuntimeParts, runtime_link_options
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.digest as digest\nimport std.io as io\n\n"
+IMPORTS = "import std.files.digest as digest\nimport std.files.io as io\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:

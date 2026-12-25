@@ -1,4 +1,4 @@
-"""Types and linking of `std.log`. Coverage program: docs/examples/02-intermediate/37-logging.sl."""
+"""Types and linking of `std.system.log`. Coverage program: docs/examples/02-intermediate/37-logging.sl."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from src.module_graph import ENTRY_MODULE_KEY
 from src.runtime_sources import runtime_link_options
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.log as log\nfrom std.log import Format, Level, Logger\n\n"
+IMPORTS = "import std.system.log as log\nfrom std.system.log import Format, Level, Logger\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
@@ -35,7 +35,5 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
 
 
 def test_an_object_is_no_field(tmp_path: Path) -> None:
-    source = (
-        f"{IMPORTS}from std.settings import Secret\n\nfn main() -> None:\n    log.info('a', {{'b': Secret('x')}})\n"
-    )
+    source = f"{IMPORTS}from std.system.settings import Secret\n\nfn main() -> None:\n    log.info('a', {{'b': Secret('x')}})\n"
     assert "expects map[string, Json], got map[string, Secret]" in errors(tmp_path, source)

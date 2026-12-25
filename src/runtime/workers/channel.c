@@ -7,11 +7,11 @@
 
 #include <pthread.h>
 
-/* Channels of std.worker (SEP-045, SEP-070): many senders and receivers, and at most `capacity` messages between
- * them. Each message goes to one receiver, the one that waits longest.
+/* Channels of std.concurrent.worker (SEP-045, SEP-070): many senders and receivers, and at most `capacity` messages
+ * between them. Each message goes to one receiver, the one that waits longest.
  *
- * The channel and the messages belong to no worker. Each worker has handles of its own, whose counts only it
- * touches. A message is a value that nothing else refers to, so any thread can free it. */
+ * The channel and the messages belong to no worker. Each worker has handles of its own, whose counts only it touches. A
+ * message is a value that nothing else refers to, so any thread can free it. */
 
 enum { LARGEST_CAPACITY = 1 << 20 };
 

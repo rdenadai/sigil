@@ -169,7 +169,7 @@ PLACES = {"list": "let values: list[{kind}] = [1, 2]", "array": "let values: arr
 def test_a_refused_access_reports_its_position(tmp_path: Path, owner: str, kind: str, optimize: bool) -> None:
     program = tmp_path / "program.sl"
     program.write_text(
-        f"""import std.env as env
+        f"""import std.system.env as env
 
 fn main() -> None:
     let index = int64(env.args().get(1))

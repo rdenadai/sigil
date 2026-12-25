@@ -1,4 +1,4 @@
-"""Native tests of std.digest, with Python as the other side.
+"""Native tests of std.files.digest, with Python as the other side.
 
 Coverage program: docs/examples/02-intermediate/36-digests.sl.
 """
@@ -17,9 +17,9 @@ from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 pytestmark = E2E_SKIP
 
 HEAD = """
-import std.digest as digest
-import std.encoding as encoding
-import std.fs as fs
+import std.files.digest as digest
+import std.formats.encoding as encoding
+import std.files.fs as fs
 
 """
 

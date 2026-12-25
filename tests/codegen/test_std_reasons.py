@@ -15,7 +15,7 @@ IN_C = "\n".join((SRC / "runtime" / name).read_text() for name in ("std/results.
 
 
 def _in_sigil(module: str) -> tuple[str, list[str]]:
-    source = (SRC / "std" / f"{module}.sl").read_text()
+    source = next((SRC / "std").glob(f"*/{module}.sl")).read_text()
     [(name, body)] = re.findall(r"^export enum (\w+Reason):\n((?:    .+\n)+)", source, re.MULTILINE)
     return name, [line.strip() for line in body.splitlines()]
 

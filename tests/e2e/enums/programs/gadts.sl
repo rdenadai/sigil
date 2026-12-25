@@ -1,6 +1,6 @@
 # Variants with a result type, in functions that are generic over it. For docs/examples/03-advanced/15h-gadts.sl.
 
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 type Age = int32 where value >= 0
 

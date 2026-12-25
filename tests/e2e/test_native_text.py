@@ -487,7 +487,7 @@ fn main() -> None:
 def test_an_empty_text_works_everywhere(tmp_path: Path) -> None:
     # Its bytes were at a null address, which memcpy, memcmp, memchr and fwrite do not take, not even for zero bytes.
     source = """
-import std.fs as fs
+import std.files.fs as fs
 
 fn main() -> None:
     let empty = ' '.trim()

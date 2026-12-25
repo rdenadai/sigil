@@ -30,9 +30,9 @@ void sigil_matrix_write_shape(sigil_matrix_note *note, int64_t rank, const int64
     sigil_matrix_write(note, "]");
 }
 
-/* The position of the call that runs, for its report. A method and an operator say theirs. A function of std.matrix is
- * Sigil code around one native, so the program says the position of the call, and the native takes it: a call through a
- * function value has none. */
+/* The position of the call that runs, for its report. A method and an operator say theirs. A function of
+ * std.numbers.matrix is Sigil code around one native, so the program says the position of the call, and the native
+ * takes it: a call through a function value has none. */
 static _Thread_local const char *running_file, *called_file;
 static _Thread_local sigil_place running_place, called_place;
 

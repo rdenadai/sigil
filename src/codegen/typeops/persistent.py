@@ -86,11 +86,11 @@ class PersistentTypeOpsCodegenMixin:
         # The first type argument is the type of the keys, and a vector has none.
         key = next(iter(self._class_type_substitutions[layout].values()))
         return isinstance(key, PrimitiveType) or layout.startswith(
-            qualified_codegen_name("std.collections", "PersistentVector")
+            qualified_codegen_name("std.data.collections", "PersistentVector")
         )
 
     def _persistent_layout(self, semantic_type: SemanticType) -> str | None:
-        """Return the layout of a class of std.collections, or None for every other type."""
+        """Return the layout of a class of std.data.collections, or None for every other type."""
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
             name = self._specialized_class_name(  # type: ignore[attr-defined]
                 semantic_type.base.name, semantic_type.arguments

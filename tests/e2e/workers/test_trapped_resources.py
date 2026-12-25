@@ -17,13 +17,13 @@ from tests.e2e.workers.programs import build, run, run_with_tsan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # 300 workers break a contract, one after the other. Half of them have an event loop.
-OPEN = """import std.fs as fs
-import std.gzip as gzip
-import std.io as io
-import std.net as net
-import std.process as process
-import std.sqlite as sqlite
-import std.time as time
+OPEN = """import std.files.fs as fs
+import std.files.gzip as gzip
+import std.files.io as io
+import std.network.net as net
+import std.system.process as process
+import std.data.sqlite as sqlite
+import std.chrono.time as time
 
 const FOLDER = 'FOLDER_NAME'
 
@@ -97,12 +97,12 @@ def test_many_traps_leave_no_descriptor_and_no_lock(tmp_path: Path) -> None:
 
 # Every kind of operation waits when the worker traps, and other threads go on with them: a sender, a child worker, a
 # cancel, and the threads of libuv.
-BUSY = """import std.io as io
-import std.net as net
-import std.process as process
-import std.sqlite as sqlite
-import std.time as time
-from std.worker import Receiver, Sender
+BUSY = """import std.files.io as io
+import std.network.net as net
+import std.system.process as process
+import std.data.sqlite as sqlite
+import std.chrono.time as time
+from std.concurrent.worker import Receiver, Sender
 
 const FOLDER = 'FOLDER_NAME'
 

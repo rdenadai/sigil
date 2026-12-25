@@ -1,4 +1,4 @@
-"""Types of `std.cluster`, and the numbers that it refuses.
+"""Types of `std.numbers.cluster`, and the numbers that it refuses.
 
 Coverage program: docs/examples/02-intermediate/39-clusters.sl.
 """
@@ -11,9 +11,7 @@ import pytest
 
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = (
-    "import std.cluster as cluster\nfrom std.cluster import Clusters, Neighbor\nfrom std.stats import Distance\n\n"
-)
+IMPORTS = "import std.numbers.cluster as cluster\nfrom std.numbers.cluster import Clusters, Neighbor\nfrom std.numbers.stats import Distance\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:

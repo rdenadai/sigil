@@ -14,9 +14,9 @@ from tests.e2e.workers.programs import run_everywhere
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-ARGUMENTS = """import std.shared as shared
-from std.shared import SharedBuffer
-from std.worker import Sender
+ARGUMENTS = """import std.system.shared as shared
+from std.system.shared import SharedBuffer
+from std.concurrent.worker import Sender
 
 let mark = '.'
 
@@ -78,11 +78,11 @@ def test_an_entry_takes_arguments_as_a_call_does(tmp_path: Path) -> None:
     run_everywhere(tmp_path, ARGUMENTS, expected)
 
 
-ERRORS = """import std.io as io
-import std.time as time
-import std.fs as fs
-from std.io import IoError
-from std.worker import Receiver, Sender
+ERRORS = """import std.files.io as io
+import std.chrono.time as time
+import std.files.fs as fs
+from std.files.io import IoError
+from std.concurrent.worker import Receiver, Sender
 
 record TooLong:
     limit: int32

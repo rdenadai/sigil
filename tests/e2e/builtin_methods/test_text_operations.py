@@ -26,7 +26,7 @@ def _run_on_text(tmp_path: Path, text: str, body: str) -> str:
     """Run a program with the content of a file in `text`, and return what it writes to another one."""
     (tmp_path / "in.txt").write_text(text, encoding="utf-8", newline="")
     source = f"""
-    import std.fs as fs
+    import std.files.fs as fs
     fn main() -> None:
         let text = match fs.read_text('{tmp_path}/in.txt'):
             Ok(content) => content

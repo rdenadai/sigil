@@ -15,7 +15,7 @@ A built-in can only be called. Its name alone, as in `let f = len` or
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
 | `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/08-files.md#reading-standard-input). |
-| `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
+| `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.files.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `hash(value)` | `(T) -> int64` | A number that is equal for equal values. It can change between versions, so do not store it. Sets and maps use another one for the types of the language, with a secret of each run, so that nobody can send keys that make them slow. See [Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). |
 | `clone(value)` | `(T) -> T` | A copy that shares nothing that can change. A class takes part through a method `clone(self) -> Self`, which it can write or derive. See [Copies](../03-advanced/02-protocols.md#copies). |
 | `reversed(value)` | `(T) -> Iterator[U]` | Reads a list, array, `tuple[T, ...]`, string, or range from its end. A class takes part through a method `reversed(self) -> Iterator[U]`. See [Iteration](../03-advanced/02-protocols.md#iteration). |

@@ -1,4 +1,4 @@
-"""Native behaviour of `std.stats`, compared with exact fractions in Python, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.numbers.stats`, compared with exact fractions in Python, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/36-statistics.sl.
 """
@@ -18,11 +18,11 @@ from tests.e2e.native_harness import E2E_SKIP, asan_binary, run_asan_binary, run
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # Each line of the input is one row of values, as the bytes of its numbers. Two lines belong together.
-CALLS = """import std.binary as binary
-import std.encoding as encoding
-import std.io as io
-import std.stats as stats
-from std.stats import Distance
+CALLS = """import std.formats.binary as binary
+import std.formats.encoding as encoding
+import std.files.io as io
+import std.numbers.stats as stats
+from std.numbers.stats import Distance
 
 fn values_of(line: string) -> Result[list[float64], Error]:
     let data = binary.Reader(try encoding.from_hex(line))
@@ -169,9 +169,9 @@ def test_every_result_against_exact_numbers(tmp_path: Path) -> None:
 
 
 def test_matrices_of_each_type_and_shape(tmp_path: Path) -> None:
-    source = """import std.matrix as matrix
-import std.stats as stats
-from std.stats import Distance
+    source = """import std.numbers.matrix as matrix
+import std.numbers.stats as stats
+from std.numbers.stats import Distance
 
 fn main() -> None:
     let whole: Matrix[int32] = m![[1, 2], [3, 10]]
@@ -206,8 +206,8 @@ Summary { count: 4, mean: 4, deviation: 3.5355339059327378, min: 1, q1: 1.75, me
 
 
 def test_a_nan_and_infinity(tmp_path: Path) -> None:
-    source = """import std.stats as stats
-from std.stats import Distance
+    source = """import std.numbers.stats as stats
+from std.numbers.stats import Distance
 
 fn main() -> None:
     let zero = 0.0
@@ -253,7 +253,7 @@ nan
 )
 def test_a_mistake_in_the_call_ends_the_program(tmp_path: Path, line: str, contract: str) -> None:
     source = (
-        "import std.stats as stats\n\nfn main() -> None:\n    let empty: list[float64] = []\n"
+        "import std.numbers.stats as stats\n\nfn main() -> None:\n    let empty: list[float64] = []\n"
         f"    let one = [1.0]\n    print({line})\n    print(empty.len() + one.len())\n"
     )
     result = run_program(tmp_path, source, capture_native_output=True)
@@ -263,8 +263,8 @@ def test_a_mistake_in_the_call_ends_the_program(tmp_path: Path, line: str, contr
 
 
 def test_in_classes_generics_tasks_and_constants(tmp_path: Path) -> None:
-    source = """import std.stats as stats
-from std.stats import Distance, Summary
+    source = """import std.numbers.stats as stats
+from std.numbers.stats import Distance, Summary
 
 class Log:
     pub times: list[float64] = []

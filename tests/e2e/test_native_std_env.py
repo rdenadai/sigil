@@ -1,4 +1,4 @@
-"""Native behaviour of `std.env`, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.system.env`, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/22d-program-arguments.sl.
 """
@@ -31,8 +31,8 @@ BODY = """
             print(`{name}={found.get(name, '?')}`)
     return int32(env.args().len())
 """
-SYNC = f"import std.env as env\n\nfn main() -> int32:{BODY}"
-ASYNC = f"import std.env as env\nimport std.io as io\nimport std.time as time\n\nasync fn main() -> int32:\n    await time.sleep(time.milliseconds(0)){BODY}"
+SYNC = f"import std.system.env as env\n\nfn main() -> int32:{BODY}"
+ASYNC = f"import std.system.env as env\nimport std.files.io as io\nimport std.chrono.time as time\n\nasync fn main() -> int32:\n    await time.sleep(time.milliseconds(0)){BODY}"
 VARIABLES: dict[str, str | bytes] = {
     "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
     "SIGIL_SET": "olá mundo",
@@ -74,7 +74,7 @@ def test_arguments_and_variables(tmp_path: Path, source: str, arguments: list[st
 
 def test_module_initializers_see_the_arguments(tmp_path: Path) -> None:
     (tmp_path / "settings.sl").write_text(
-        "module settings\nimport std.env as env\n\nexport let FIRST = env.args().pop() ?? 'none'\n"
+        "module settings\nimport std.system.env as env\n\nexport let FIRST = env.args().pop() ?? 'none'\n"
     )
     source = "from settings import FIRST\n\nfn main() -> int32:\n    print(FIRST)\n    return 1\n"
     assert run_both(tmp_path, source, ["last"]) == "last\n"

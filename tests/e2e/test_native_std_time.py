@@ -1,4 +1,4 @@
-"""Native behaviour of `std.time`, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.chrono.time`, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/25-time.sl.
 """
@@ -14,7 +14,7 @@ from tests.e2e.native_harness import E2E_SKIP, require_libuv, run_asan, run_prog
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = "import std.time as time\nfrom std.time import Duration, Instant, Timestamp\n\n"
+HEADER = "import std.chrono.time as time\nfrom std.chrono.time import Duration, Instant, Timestamp\n\n"
 SMALLEST, LARGEST = -(2**63), 2**63 - 1
 
 
@@ -147,8 +147,8 @@ print('done')
 def test_a_worker_measures_and_waits_on_its_own(tmp_path: Path) -> None:
     require_libuv()
     source = """
-import std.time as time
-import std.worker as worker
+import std.chrono.time as time
+import std.concurrent.worker as worker
 
 async fn measured(count: int64) -> bool:
     let start = time.monotonic()

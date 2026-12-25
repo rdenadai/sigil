@@ -4,11 +4,11 @@
 not supported yet. See
 [SEP-056](../../proposals/056-files-and-io-buffers.md).
 
-`std.fs` reads and writes files:
+`std.files.fs` reads and writes files:
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 fn main() -> Result[None, IoError]:
     try fs.write_text('notes.txt', 'milk\nbread\n')
@@ -31,7 +31,7 @@ for complete programs.
 Writing creates a missing file, but not a missing directory. Text is UTF-8 and
 newlines are kept as they are. Reading text that is not UTF-8 is an error. To
 read it anyway, use `encoding.from_utf8_lossy(try fs.read_bytes(path))` of
-[`std.encoding`](../std/encoding.md), which replaces the bad bytes.
+[`std.formats.encoding`](../std/formats/encoding.md), which replaces the bad bytes.
 
 Pass `atomic=true` to `write_text` or `write_bytes` for a file that other
 programs read, or that must survive a crash. The new content is written beside
@@ -42,11 +42,11 @@ the file and then takes its name in one step, so nobody sees half of it.
 Open a file to read or write it in pieces. Each purpose has its own call:
 `fs.open` reads, `fs.create` writes a new file or empties an existing one,
 `fs.create_new` refuses an existing one, `fs.append` writes at the end, and
-`fs.edit` reads and writes. All return a [`File`](../std/io.md#file).
+`fs.edit` reads and writes. All return a [`File`](../std/files/io.md#file).
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 fn save(path: string, rows: list[string]) -> Result[None, IoError]:
     let file = try fs.create(path)
@@ -63,8 +63,8 @@ up only then.
 This loop reads a file of any size. `read_line` gives `None` at the end:
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 fn count(path: string) -> Result[int32, IoError]:
     let file = try fs.open(path)
@@ -82,7 +82,7 @@ one is a `PipelineError` and not an `IoError`, so the function returns `Error`, 
 stands for both:
 
 ```sigil
-import std.fs as fs
+import std.files.fs as fs
 
 fn longest(path: string) -> Result[int64, Error]:
     let file = try fs.open(path)
@@ -93,11 +93,11 @@ fn longest(path: string) -> Result[int64, Error]:
 ```
 
 For a file that is not text, `read_exact(count)` gives the next `count` bytes, or an error when there
-are fewer. [`std.binary`](../std/binary.md) takes numbers and text out of them.
+are fewer. [`std.formats.binary`](../std/formats/binary.md) takes numbers and text out of them.
 
 ## Buffers and standard streams
 
-`io.buffer(text='')` from `std.io` is a file in memory. It has the same methods
+`io.buffer(text='')` from `std.files.io` is a file in memory. It has the same methods
 to read and write, and `text()`, `bytes()`, `size()`, and `clear()` for all its
 content. `len(buffer)` is its size in bytes, like `size()`. `io.stdin()`,
 `io.stdout()`, and `io.stderr()` are files too. They share their buffers with
@@ -107,8 +107,8 @@ content. `len(buffer)` is its size in bytes, like `size()`. `io.stdin()`,
 for a `Writer`, and a test can pass a buffer:
 
 ```sigil
-import std.io as io
-from std.io import IoError, Writer
+import std.files.io as io
+from std.files.io import IoError, Writer
 
 fn report(out: Writer, rows: list[string]) -> Result[None, IoError]:
     for row in rows:
@@ -139,8 +139,8 @@ failure alike, so it suits short interactive programs. Use
 `io.stdin().read_line()` when the input can end, as from a pipe or a file:
 
 ```sigil
-import std.io as io
-from std.io import IoError
+import std.files.io as io
+from std.files.io import IoError
 
 fn main() -> Result[None, IoError]:
     let count = 0
@@ -174,8 +174,8 @@ runs before `async main`. Keeping to one family is up to the program.
 This program makes a tree of folders, finds a file in it, and removes the tree:
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 fn main() -> Result[None, IoError]:
     let root = try fs.temp_dir()
@@ -191,15 +191,15 @@ fn main() -> Result[None, IoError]:
 
 This prints `file of 5 bytes` and `false`. `fs.list_dir` gives the names in one
 directory, and `fs.walk` the path of everything below it. `fs.copy`, `fs.rename`,
-and `fs.remove` work on files. [`std.fs`](../std/fs.md) has the full list, and the
-[patterns](../std/fs.md#patterns-of-glob) that `glob` takes.
+and `fs.remove` work on files. [`std.files.fs`](../std/files/fs.md) has the full list, and the
+[patterns](../std/files/fs.md#patterns-of-glob) that `glob` takes.
 
 ## Paths
 
-`std.path` works on the text of a path and never looks at the disk:
+`std.files.path` works on the text of a path and never looks at the disk:
 
 ```sigil
-import std.path as path
+import std.files.path as path
 
 fn main() -> None:
     let report = path.join('data', 'report.tar.gz')
@@ -210,7 +210,7 @@ fn main() -> None:
 
 This prints `report.tar.gz`, `data/report.tar.zip`, and `../in/a.csv`.
 
-[`std.path`](../std/path.md) lists the other functions, with an example of each.
+[`std.files.path`](../std/files/path.md) lists the other functions, with an example of each.
 
 ## Errors
 
@@ -219,8 +219,8 @@ Every call but `exists`, `is_file`, and `is_dir` returns a `Result` with an
 `IoReason`:
 
 ```sigil
-import std.fs as fs
-from std.io import IoError, IoReason
+import std.files.fs as fs
+from std.files.io import IoError, IoReason
 
 fn load(path: string) -> Result[string, IoError]:
     let text = fs.read_text(path)
@@ -243,13 +243,13 @@ io error [IsDirectory]: read_text '/': Is a directory
 
 When `main` returns the error, the program exits with status 1. `NotFound`,
 `AlreadyExists`, and `PermissionDenied` are the reasons you will meet most;
-[`std.fs`](../std/fs.md#errors) lists them all.
+[`std.files.fs`](../std/files/fs.md#errors) lists them all.
 
 A `match` on the reason can tell the user what to do:
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 fn advice(error: IoError) -> string:
     return match error.reason:
@@ -282,7 +282,7 @@ Files stop the whole thread, so `async fn` cannot use them. The compiler
 reports the call. Async code awaits `io.read_text(path)`,
 `io.write_text(path, text)`, `io.read_bytes(path)`, and `io.write_bytes(path, data)` instead,
 which read and write whole files while other Tasks run; see [Async](../04-expert/02-async.md). A `Buffer` works
-everywhere, but not through a `Reader` or `Writer` in async code. `std.path` and
+everywhere, but not through a `Reader` or `Writer` in async code. `std.files.path` and
 `fs.current_dir` work everywhere too.
 
 [Previous: Match](07-match.md) | [Intermediate](README.md) | Next: [Testing](09-testing.md)

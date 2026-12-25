@@ -1,4 +1,4 @@
-"""Measure `std.process` and `std.shared` separately from the cost of compiling.
+"""Measure `std.system.process` and `std.system.shared` separately from the cost of compiling.
 
 Coverage programs: docs/examples/04-expert/21d-child-processes.sl and 21e-shared-memory.sl.
 """
@@ -97,7 +97,7 @@ def test_two_processes_add_to_one_counter(tmp_path: Path, name: str) -> None:
         "        Ok(ran) => process.success(ran.status)",
         "        _ => false)",
         "print(shared.atomic_load_i64(counter, 0))",
-        prelude="import std.process as process\n\n",
+        prelude="import std.system.process as process\n\n",
         is_async=True,
     )
     elapsed = timed(tmp_path, source, "true\ntrue\n2000000\n")

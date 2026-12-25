@@ -1,4 +1,4 @@
-"""Decides which types have the methods of std.json, and analyzes the calls of them."""
+"""Decides which types have the methods of std.formats.json, and analyzes the calls of them."""
 
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def _payload_problem(kind: SemanticType) -> _Problem | None:
 
 
 class JsonAnalyzerMixin:
-    """Decide which types have the methods of std.json, and write those of the records that derive them."""
+    """Decide which types have the methods of std.formats.json, and write those of the records that derive them."""
 
     def _json_protocol(self: Any, method: str) -> SemanticType:
         return ProtocolType(qualified_codegen_name(JSON_METHODS[method][2], JSON_METHODS[method][0]))
@@ -212,7 +212,7 @@ class JsonAnalyzerMixin:
         return None
 
     def _provides_json(self: Any, kind: SemanticType, name: str, method: FunctionSymbol) -> bool:
-        """Report whether a type has the method that a protocol requires as std.json declares it."""
+        """Report whether a type has the method that a protocol requires as std.formats.json declares it."""
         signature, own = method.type, json_signature(TypeParameterType("Self"), name)
         if not isinstance(signature, FunctionType):
             return False

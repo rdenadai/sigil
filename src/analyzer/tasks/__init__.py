@@ -292,7 +292,7 @@ class TaskAnalyzerMixin:
             self._raise_error(
                 "Blocking call in async fn would stop every Task",
                 node,
-                help="Await io.read_line() from std.io instead of calling input()"
+                help="Await io.read_line() from std.files.io instead of calling input()"
                 if node.value == "input"
                 else "The call reads input, uses files, or computes for long. Await io.read_line(), io.read_text() or "
                 "io.write_text() instead, or do it in a worker",

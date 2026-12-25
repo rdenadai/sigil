@@ -65,7 +65,7 @@ def test_a_literal_of_numbers_is_one_constant(tmp_path: Path) -> None:
     assert "constant [2 x i64] [i64 2, i64 2]" in ir_text
 
 
-@pytest.mark.parametrize("imports", ["", "import std.matrix as matrix\n\n"])
+@pytest.mark.parametrize("imports", ["", "import std.numbers.matrix as matrix\n\n"])
 def test_a_program_without_a_matrix_has_none_of_it(tmp_path: Path, imports: str) -> None:
     ir_text, options = compile_program(tmp_path, imports + "fn main() -> None:\n    let m = [[1, 2]]\n    print(m)\n")
     assert "sigil_matrix" not in ir_text

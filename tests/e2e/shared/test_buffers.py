@@ -1,4 +1,4 @@
-"""One process with a `std.shared` buffer: views, atomics, bounds, names, lifetime and errors, under ASan.
+"""One process with a `std.system.shared` buffer: views, atomics, bounds, names, lifetime and errors, under ASan.
 
 Coverage program: docs/examples/04-expert/21e-shared-memory.sl.
 """
@@ -240,7 +240,7 @@ def test_nothing_leaks_and_a_release_unmaps(tmp_path: Path, name: str) -> None:
         "print(word(opened_twice(name)))",
         "print(mapped(name))",
         prelude=(
-            "import std.fs as fs\n\n"
+            "import std.files.fs as fs\n\n"
             "fn open_files() -> int64:\n"
             "    let found = fs.list_dir('/proc/self/fd')\n"
             "    return match found:\n        Ok(names) => names.len()\n        _ => -1\n\n"
@@ -319,7 +319,7 @@ def test_memory_that_goes_away_ends_the_program_with_a_message(tmp_path: Path, n
         # The part that is left still works.
         "print(shared.get_i64(b, 4088))",
         f"print({access})",
-        prelude="import std.process as process\n\n",
+        prelude="import std.system.process as process\n\n",
         is_async=True,
     )
     for binary in binaries(tmp_path, source):
@@ -335,7 +335,7 @@ def test_another_sigbus_still_ends_the_program_by_signal(tmp_path: Path, name: s
         "print(shared.size(b))",
         "let sent = await process.run('kill', ['-BUS', string(process.id())])",
         "print('unreachable')",
-        prelude="import std.process as process\n\n",
+        prelude="import std.system.process as process\n\n",
         is_async=True,
     )
     result = run_program(tmp_path, source, capture_native_output=True)

@@ -1,4 +1,4 @@
-"""Types, purity, and linking of the functions of `std.json`.
+"""Types, purity, and linking of the functions of `std.formats.json`.
 
 Coverage program: docs/examples/02-intermediate/28b-json-documents.sl.
 """
@@ -14,7 +14,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.json as json\nfrom std.json import Json, JsonError\n\n"
+IMPORTS = "import std.formats.json as json\nfrom std.formats.json import Json, JsonError\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
@@ -52,7 +52,13 @@ def test_std_json_links_no_other_library(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "module"), [("FromJson", "json"), ("ToJson", "json"), ("FromRow", "sqlite"), ("Settings", "settings")]
+    ("name", "module"),
+    [
+        ("FromJson", "formats.json"),
+        ("ToJson", "formats.json"),
+        ("FromRow", "data.sqlite"),
+        ("Settings", "system.settings"),
+    ],
 )
 @pytest.mark.parametrize("field", ["Shape", "Option[Shape]"])
 def test_an_enum_is_a_field_only_when_it_is_a_name(tmp_path: Path, name: str, module: str, field: str) -> None:

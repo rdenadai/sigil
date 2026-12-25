@@ -1,7 +1,7 @@
 # Files: whole-file calls, directories, and errors as values
 
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 # Name the reasons that the program handles, and leave the others to `_`.
 fn explain(error: IoError) -> string:

@@ -1,4 +1,4 @@
-"""Native behaviour of `std.settings`, the feature of docs/examples/02-intermediate/33-settings.sl."""
+"""Native behaviour of `std.system.settings`, the feature of docs/examples/02-intermediate/33-settings.sl."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from tests.e2e.native_harness import E2E_SKIP, binaries, run_asan_binary, run_pr
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEAD = "import std.settings as settings\nfrom std.settings import Secret, Settings\n\n"
+HEAD = "import std.system.settings as settings\nfrom std.system.settings import Secret, Settings\n\n"
 SYSTEM = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
 
 FILE_READER = f"""{HEAD}
@@ -28,8 +28,8 @@ fn main() -> None:
         Err(error) => print(error.message)
 """
 
-TYPES = f"""import std.json as json
-from std.json import ToJson
+TYPES = f"""import std.formats.json as json
+from std.formats.json import ToJson
 {HEAD}
 type Port = int32 where value in 1..65536
 type Name = string where value.len() < 6
@@ -229,8 +229,8 @@ def test_a_wrong_setting_ends_the_program_with_the_message(tmp_path: Path) -> No
 
 
 def test_an_async_program_loads_before_main(tmp_path: Path) -> None:
-    source = f"""import std.io as io
-import std.time as time
+    source = f"""import std.files.io as io
+import std.chrono.time as time
 {HEAD}
 @derive(Settings)
 record App:
@@ -250,13 +250,13 @@ async fn main() -> Result[None, Error]:
 
 def test_the_record_and_its_conditions_come_from_another_module(tmp_path: Path) -> None:
     (tmp_path / "config.sl").write_text(
-        "module config\nfrom std.settings import Secret, Settings\n\ntype Port = int32 where value > 0\n\n"
+        "module config\nfrom std.system.settings import Secret, Settings\n\ntype Port = int32 where value > 0\n\n"
         "fn spare() -> Port:\n    return 81\n\n"
         "@derive(Settings)\nexport record App:\n"
         "    low: Port = 80\n    high: Port = spare()\n    token: Secret = Secret('dev')\n    invariant low <= high\n"
     )
     source = """
-    import std.settings as settings
+    import std.system.settings as settings
     from config import App
 
     fn show(prefix: string) -> None:

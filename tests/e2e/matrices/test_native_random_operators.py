@@ -213,7 +213,7 @@ class Program:
         self.expected.append(f"Ok({rows(result)})")
 
     def source(self) -> str:
-        helpers = ["import std.matrix as matrix", "from std.matrix import MatrixError", ""]
+        helpers = ["import std.numbers.matrix as matrix", "from std.numbers.matrix import MatrixError", ""]
         helpers += ["fn same[T](m: Matrix[T]) -> Matrix[T]:", "    return m", ""]
         helpers += ["fn code[T](result: Result[Matrix[T], MatrixError]) -> string:"]
         helpers += ["    return match result:", "        Ok(_) => 'ok'", "        Err(error) => `{error.reason}`", ""]

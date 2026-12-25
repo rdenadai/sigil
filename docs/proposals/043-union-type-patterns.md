@@ -501,7 +501,7 @@ as any other collection does. A `list[Union[Cat, Dog]]` in a place for a
 either order:
 
 ```sigil
-person.get('age') == 41            # Option of a union, as `Json` of std.json
+person.get('age') == 41            # Option of a union, as `Json` of std.formats.json
 41 != person.get('age')
 config.get('tags') == ['a', 'b']
 ```

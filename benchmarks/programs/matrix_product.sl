@@ -1,8 +1,8 @@
 # A matrix product written with `get` and `set`, and the one of `matmul`. The values are whole, so both are exact.
 
-import std.env as env
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.system.env as env
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 fn filled(size: int64, factor: int64) -> Result[Matrix[float64], MatrixError]:
     let made: Matrix[float64] = matrix.zeros([size, size])

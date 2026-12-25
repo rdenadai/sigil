@@ -36,7 +36,7 @@ is error `E0371`. A lambda that calls it is a value.
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), collections, records, classes, unions, `Option`, and `Result` at any depth ([SEP-058](058-core-protocols.md#what-each-type-has)). Floats use the float text rule below. |
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
-| `len(value)` | `(sized value) -> int64` | Unicode scalar-value count for strings; element count for arrays, `list`, `set`, `map`, and tuples; byte count for a `std.io` `Buffer`; for a class or protocol value, the result of its method `len(self) -> int64`. Any other argument is rejected with `E0307`. Before issue #171 the result was `int32`; that is a breaking change. |
+| `len(value)` | `(sized value) -> int64` | Unicode scalar-value count for strings; element count for arrays, `list`, `set`, `map`, and tuples; byte count for a `std.files.io` `Buffer`; for a class or protocol value, the result of its method `len(self) -> int64`. Any other argument is rejected with `E0307`. Before issue #171 the result was `int32`; that is a breaking change. |
 | `hash(value)` | `(T) -> int64` | The number that sets and maps use to find `value`; equal values have equal hashes. A class gives it with `hash(self) -> int64` ([SEP-058](058-core-protocols.md)). A value that cannot be a map key is rejected with `E0305`. |
 | `reversed(value)` | `(T) -> Iterator[U]` | Reads a list, array, variadic tuple, string, or range from its end, without a copy. A class gives it with `reversed(self) -> Iterator[U]` ([SEP-058](058-core-protocols.md#iteration)). Any other argument is rejected with `E0307`. |
 | `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
@@ -66,7 +66,7 @@ SEP-023 adds two global builtins:
 handle; it is valid only inside `async fn`. `cancel(task: Task[T]) -> None` is
 idempotent and valid anywhere. They are callable names, not new lexer
 keywords. Asynchronous file, stdin, timer, DNS, and TCP calls are instead
-members of the explicitly imported `std.io` and `std.net` modules of
+members of the explicitly imported `std.files.io` and `std.network.net` modules of
 SEP-040. Existing `input()` is synchronous and is rejected inside `async fn`,
 including through helpers and effect-bearing callable values: the analyzer
 infers the compiler-owned `Blocking` effect described by SEP-022. `print()`

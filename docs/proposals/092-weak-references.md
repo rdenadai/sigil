@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #615.
 
-**Guide:** [`std.weak`](../lang/std/weak.md). **Example:** [`11e-weak-references.sl`](../examples/02-intermediate/11e-weak-references.sl).
+**Guide:** [`std.language.weak`](../lang/std/language/weak.md). **Example:** [`11e-weak-references.sl`](../examples/02-intermediate/11e-weak-references.sl).
 
 ## Motivation
 
@@ -25,7 +25,7 @@ service that runs for months this fills the memory, and there is no good way to 
 `Weak[T]` refers to an object and does not keep it alive.
 
 ```sigil
-from std.weak import Weak
+from std.language.weak import Weak
 
 class Folder:
     pub name: string
@@ -64,7 +64,7 @@ There is nothing more. `weak.get() is None` tells whether the object is gone.
 ### Rules
 
 - **`T` is a class**, also a generic one such as `Weak[Tree[int32]]`, or a class of
-  `std.collections`. Other types are an error of the compiler (`E0372`). Records, tuples and
+  `std.data.collections`. Other types are an error of the compiler (`E0372`). Records, tuples and
   numbers are values without an identity. A list or a map can be a field of a class. The type
   parameter of another declaration is an error too, because it can be any type.
 - **`get` keeps the object alive** for as long as the program holds what it got, so an
@@ -124,11 +124,11 @@ the test fails:
 
 ```text
 2 objects are left that nothing can reach: 2 Folder
-help: objects that refer to each other are never freed; use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing
+help: objects that refer to each other are never freed; use `Weak` of std.language.weak for one direction, or call `allow_cycles()` of std.language.testing
 ```
 
 The count includes what only such objects refer to, but no `Weak`, which keeps nothing alive. A test that wants them calls `allow_cycles()` of
-`std.testing`. In a test with parameters each case is checked on its own, so the runner looks for the
+`std.language.testing`. In a test with parameters each case is checked on its own, so the runner looks for the
 smallest case that leaves objects. A test that fails for another reason shows only that. A normal
 program does not count, and pays nothing.
 
@@ -160,7 +160,7 @@ self.on_change = lambda text => rename(me, text)     # does not keep self alive
   second bit marks an object that a `Weak` refers to. Only when the count reaches zero
   does the runtime look at it, so a program without `Weak` has one test for each freed
   object, and its objects stay as large as they are.
-- A `Weak` is a class of `src/std/weak.sl` that holds a small counted cell (`src/runtime/weak.c`)
+- A `Weak` is a class of `src/std/language/weak.sl` that holds a small counted cell (`src/runtime/weak.c`)
   with the address of its object and its number, which gives equality and hash. A table of the
   runtime leads from an object with the bit to its cell, so that there is one cell for each
   object. The end of the last `Weak` removes the cell and the bit.

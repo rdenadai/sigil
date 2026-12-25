@@ -1,4 +1,4 @@
-"""Types of `std.stats`, and the numbers that it refuses.
+"""Types of `std.numbers.stats`, and the numbers that it refuses.
 
 Coverage program: docs/examples/02-intermediate/36-statistics.sl.
 """
@@ -11,7 +11,7 @@ import pytest
 
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.stats as stats\nfrom std.stats import Distance, Summary\n\n"
+IMPORTS = "import std.numbers.stats as stats\nfrom std.numbers.stats import Distance, Summary\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:

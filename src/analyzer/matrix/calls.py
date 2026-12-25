@@ -1,4 +1,4 @@
-"""Type arguments of the `std.matrix` functions that create a matrix.
+"""Type arguments of the `std.numbers.matrix` functions that create a matrix.
 
 Their element type is the one written in the call, else the expected one, else `float64`. It never comes from the
 arguments: `matrix.full([2], 1)` is a `Matrix[float64]`, as `m![1, 1]` is.
@@ -36,7 +36,7 @@ _SOURCES = {
     "from_flat": "values",
 }
 _CONSTRUCTORS = {
-    qualified_codegen_name("std.matrix", name): name
+    qualified_codegen_name("std.numbers.matrix", name): name
     for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like", "arange", "linspace", "eye")
 }
 # What the functions on existing matrices need from the elements.
@@ -46,13 +46,13 @@ _NEEDS = {
     **dict.fromkeys(("atan2", "isclose", "is_nan", "is_finite"), "floats"),
     **dict.fromkeys(("equal", "not_equal", "where")),
 }
-_OPERATIONS = {qualified_codegen_name("std.matrix", name): name for name in _NEEDS}
+_OPERATIONS = {qualified_codegen_name("std.numbers.matrix", name): name for name in _NEEDS}
 # These return a matrix of the element type that they take.
 _KEEPS_ELEMENT = {"add", "subtract", "multiply", "matmul", "minimum", "maximum", "atan2", "where"}
 # The names of the matrices, where they are not `a` and `b`.
 _OPERANDS = {"where": ("mask", "when_true", "when_false"), "atan2": ("y", "x"), "is_nan": ("m",), "is_finite": ("m",)}
 # These take a list of matrices.
-_JOINS = {qualified_codegen_name("std.matrix", name): name for name in ("concatenate", "stack")}
+_JOINS = {qualified_codegen_name("std.numbers.matrix", name): name for name in ("concatenate", "stack")}
 _LISTS = {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
 # The positions of the arguments that become elements.
 _ELEMENT_ARGUMENTS = {

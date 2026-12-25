@@ -1,4 +1,4 @@
-"""Types, purity, and linking of `std.uuid`.
+"""Types, purity, and linking of `std.formats.uuid`.
 
 Coverage program: docs/examples/02-intermediate/32-uuids.sl.
 """
@@ -14,7 +14,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.uuid as uuid\nfrom std.uuid import Uuid, UuidError\n\n"
+IMPORTS = "import std.formats.uuid as uuid\nfrom std.formats.uuid import Uuid, UuidError\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:

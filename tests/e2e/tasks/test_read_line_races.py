@@ -20,7 +20,7 @@ SCENARIOS = r"""
 static void loop_thread_lock(uv_mutex_t *lock);
 #undef _DEFAULT_SOURCE
 #define uv_mutex_lock(lock) loop_thread_lock(lock)
-#include "std/io.c"
+#include "std/files/io.c"
 #undef uv_mutex_lock
 
 static int input_writer;
@@ -132,8 +132,15 @@ int main(int argc, char **argv) {
 @pytest.fixture(scope="module", params=MODES)
 def binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("read-line")
-    # io.c shares the errors and the copying of files with std.fs.
-    sources = [FIBER, EXECUTOR, UV_BACKEND, RUNTIME / "std/fs.c", RUNTIME / "std/files.c", *sorted(RUNTIME.glob("*.c"))]
+    # io.c shares the errors and the copying of files with std.files.fs.
+    sources = [
+        FIBER,
+        EXECUTOR,
+        UV_BACKEND,
+        RUNTIME / "std/files/fs.c",
+        RUNTIME / "std/files/files.c",
+        *sorted(RUNTIME.glob("*.c")),
+    ]
     return build_c(directory, PRELUDE + SCENARIOS, sources, asan=request.param, libuv=True)
 
 

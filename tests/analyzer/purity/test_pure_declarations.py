@@ -449,17 +449,15 @@ export fn give() -> list[int32]:
     ],
 )
 def test_natives_that_work_outside_of_the_program_are_effects(purity_errors, body: str, text: str) -> None:
-    source = (
-        f"import std.io as io\nimport std.time as time\nimport std.env as env\npure {body} f() -> None:\n    {text}\n"
-    )
+    source = f"import std.files.io as io\nimport std.chrono.time as time\nimport std.system.env as env\npure {body} f() -> None:\n    {text}\n"
     assert [code for code, _, _ in purity_errors(source)] == ["E0390"]
 
 
 def test_natives_that_only_compute_are_pure(purity_errors) -> None:
-    source = """import std.encoding as encoding
-import std.io as io
-import std.time as time
-import std.math as math
+    source = """import std.formats.encoding as encoding
+import std.files.io as io
+import std.chrono.time as time
+import std.numbers.math as math
 pure fn f(x: float64, text: string) -> float64:
     let buffer = io.buffer('')
     let _ = buffer.write(text)

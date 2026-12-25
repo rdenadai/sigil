@@ -112,7 +112,7 @@ print(matrix.less(m![1, 5], 3).convert[int8]())
 
 def test_operands_and_results_have_one_owner(tmp_path: Path) -> None:
     source = """
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 let shared: Matrix[int32] = m![1, 2]
 
@@ -195,7 +195,7 @@ fn main() -> None:
 )
 def test_an_operation_without_a_result_stops_the_program(tmp_path: Path, line: str, message: str) -> None:
     source = f"""
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     let zero = 0.0
@@ -241,7 +241,7 @@ print(m)
 
 def test_optimized_elements(tmp_path: Path) -> None:
     source = """
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     let m = matrix.full([40, 50], 2.0).cumsum(1)

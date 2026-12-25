@@ -1,4 +1,4 @@
-"""How the server of std.http takes new clients: beside busy ones, up to its limit, and without a free descriptor.
+"""How the server of std.network.http takes new clients: beside busy ones, up to its limit, and without a free descriptor.
 
 Coverage program: docs/examples/04-expert/21m-http.sl.
 """
@@ -21,12 +21,12 @@ from tests.e2e.std_http.server_process import build, connect, read_all, running
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # A server and its clients in one loop, so the numbers do not depend on the speed of the machine.
-TOGETHER = """import std.encoding as encoding
-import std.env as env
-import std.http as http
-import std.net as net
-from std.http import Request, Response
-from std.net import NetError, TcpListener, TcpStream
+TOGETHER = """import std.formats.encoding as encoding
+import std.system.env as env
+import std.network.http as http
+import std.network.net as net
+from std.network.http import Request, Response
+from std.network.net import NetError, TcpListener, TcpStream
 
 const CLIENTS: int64 = 100
 
@@ -94,9 +94,9 @@ async fn main() -> Result[None, Error]:
     return words.len() == 1 ? await cancelled(listener) : await busy(listener, '')
 """
 
-SERVER = """import std.env as env
-import std.http as http
-from std.http import Request, Response
+SERVER = """import std.system.env as env
+import std.network.http as http
+from std.network.http import Request, Response
 
 async fn answer(request: Request) -> Result[Response, Error]:
     return Ok(http.text('hello'))

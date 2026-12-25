@@ -1,4 +1,4 @@
-"""Types of `std.linalg`: `float32` stays, and everything else becomes `float64`.
+"""Types of `std.numbers.linalg`: `float32` stays, and everything else becomes `float64`.
 
 Coverage program: docs/examples/02-intermediate/38-linear-algebra.sl.
 """
@@ -11,7 +11,7 @@ import pytest
 
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.linalg as linalg\nfrom std.linalg import LinalgError\n\n"
+IMPORTS = "import std.numbers.linalg as linalg\nfrom std.numbers.linalg import LinalgError\n\n"
 PARAMETERS = (
     "m: Matrix[float64], narrow: Matrix[float32], whole: Matrix[int32], small: Matrix[int8], "
     "either: Union[Matrix[float64], Matrix[float32]]"

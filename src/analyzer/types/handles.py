@@ -45,7 +45,7 @@ class MatrixType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class TcpStreamType(HandleType):
-    """The TCP connection that std.net opens."""
+    """The TCP connection that std.network.net opens."""
 
     kind: ClassVar[str] = "TcpStream"
     runtime: ClassVar[str] = "sigil_stream"
@@ -53,7 +53,7 @@ class TcpStreamType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class TcpListenerType(HandleType):
-    """A port at which std.net accepts clients."""
+    """A port at which std.network.net accepts clients."""
 
     kind: ClassVar[str] = "TcpListener"
     runtime: ClassVar[str] = "sigil_listener"
@@ -61,7 +61,7 @@ class TcpListenerType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ChildType(HandleType):
-    """A child process that std.process started."""
+    """A child process that std.system.process started."""
 
     kind: ClassVar[str] = "Child"
     runtime: ClassVar[str] = "sigil_process_child"
@@ -77,7 +77,7 @@ class PipeType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class SharedBufferType(HandleType):
-    """Bytes that several processes map, from std.shared."""
+    """Bytes that several processes map, from std.system.shared."""
 
     kind: ClassVar[str] = "SharedBuffer"
     runtime: ClassVar[str] = "sigil_shared_buffer"
@@ -85,7 +85,7 @@ class SharedBufferType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class FileHandleType(HandleType):
-    """The open file or memory buffer behind the classes File and Buffer of std.io."""
+    """The open file or memory buffer behind the classes File and Buffer of std.files.io."""
 
     kind: ClassVar[str] = "FileHandle"
     runtime: ClassVar[str] = "sigil_file"
@@ -93,7 +93,7 @@ class FileHandleType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GzipStreamType(HandleType):
-    """The state of zlib behind the Compressor and the Decompressor of std.gzip."""
+    """The state of zlib behind the Compressor and the Decompressor of std.files.gzip."""
 
     kind: ClassVar[str] = "Stream"
     runtime: ClassVar[str] = "sigil_gzip_stream"
@@ -101,7 +101,7 @@ class GzipStreamType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ArchivePackerType(HandleType):
-    """The compression and the encryption of an entry that std.archive writes into a ZIP."""
+    """The compression and the encryption of an entry that std.files.archive writes into a ZIP."""
 
     kind: ClassVar[str] = "Packer"
     runtime: ClassVar[str] = "sigil_archive_packer"
@@ -109,7 +109,7 @@ class ArchivePackerType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class DigestStateType(HandleType):
-    """What a digest of std.digest knows of the data so far."""
+    """What a digest of std.files.digest knows of the data so far."""
 
     kind: ClassVar[str] = "State"
     runtime: ClassVar[str] = "sigil_digest_state"
@@ -125,7 +125,7 @@ class WeakCellType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class SqliteConnectionType(HandleType):
-    """The database behind the classes of std.sqlite."""
+    """The database behind the classes of std.data.sqlite."""
 
     kind: ClassVar[str] = "Connection"
     runtime: ClassVar[str] = "sigil_sqlite_connection"
@@ -139,13 +139,13 @@ class SqliteRequestType(HandleType):
     runtime: ClassVar[str] = "sigil_sqlite_request"
 
 
-# What qualified_codegen_name puts before the names of std.worker.
-_WORKER_PREFIX = "sigil_module_3_std_6_worker___"
+# What qualified_codegen_name puts before the names of std.concurrent.worker.
+_WORKER_PREFIX = "sigil_module_3_std_10_concurrent_6_worker___"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class WorkerHandleType(HandleType):
-    """A handle of std.worker. It names the type of the values that cross between the workers."""
+    """A handle of std.concurrent.worker. It names the type of the values that cross between the workers."""
 
     element: SemanticType
 

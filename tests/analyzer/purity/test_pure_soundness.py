@@ -531,7 +531,7 @@ fn main() -> None:
 
 
 def test_numbers_and_strings_never_make_a_new_object_read_only(purity_errors) -> None:
-    source = """import std.path as path
+    source = """import std.files.path as path
 record Point:
     x: int32
     name: string

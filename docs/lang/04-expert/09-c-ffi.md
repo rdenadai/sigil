@@ -277,8 +277,8 @@ cc -Ibuild main.c build/libmathlib.a -lm -o main
 first call into the library sets the module's globals, such as `offset`. A
 library cannot define `main`. A C program can link several Sigil libraries
 built by the same compiler version; only their exports are visible to it. If a
-library waits with `std.io` or `std.net`, the C program must link libuv itself:
-add `-luv`. For [TLS](../std/net.md#tls), add `-lssl -lcrypto` too. If it uses `std.shared`, a C program on Linux with glibc before 2.34
+library waits with `std.files.io` or `std.network.net`, the C program must link libuv itself:
+add `-luv`. For [TLS](../std/network/net.md#tls), add `-lssl -lcrypto` too. If it uses `std.system.shared`, a C program on Linux with glibc before 2.34
 must also add `-lrt`.
 
 To use a C name that differs from the Sigil name, write it after `as`. This
@@ -312,7 +312,7 @@ libraries can live in one process, each with its own globals. Shared
 libraries are not supported with cl.exe yet.
 
 An export cannot perform effects. Call exports from one C thread at a time.
-In a library that uses [`std.worker`](16-workers.md), each C thread that calls an
+In a library that uses [`std.concurrent.worker`](16-workers.md), each C thread that calls an
 export has its own module variables. They are not released when the thread ends.
 An error inside Sigil code, such as a failed `assert`, ends the C program.
 

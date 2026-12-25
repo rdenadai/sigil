@@ -8,10 +8,10 @@ superseded-by:
 ---
 # Child Processes and Shared Buffers
 
-> **Status:** implemented on Linux: `std.process`, `std.shared`, and
+> **Status:** implemented on Linux: `std.system.process`, `std.system.shared`, and
 > `File.is_terminal`. macOS is best effort and Windows is future work.
 
-**Guide:** [Child Processes](../lang/04-expert/10-processes.md), [`std.process`](../lang/std/process.md), [Shared Memory](../lang/04-expert/11-shared-memory.md). **Example:** [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl), [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl).
+**Guide:** [Child Processes](../lang/04-expert/10-processes.md), [`std.system.process`](../lang/std/system/process.md), [Shared Memory](../lang/04-expert/11-shared-memory.md). **Example:** [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl), [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl).
 
 ## Motivation
 
@@ -30,9 +30,9 @@ without a name, between workers of one process.
 ## Overview
 
 ```sigil
-import std.encoding as encoding
-import std.process as process
-from std.process import Pipe, ProcessError, Stdio
+import std.formats.encoding as encoding
+import std.system.process as process
+from std.system.process import Pipe, ProcessError, Stdio
 
 async fn main() -> Result[None, ProcessError]:
     let listed = try await process.run('ls', ['-l', '/tmp'])
@@ -55,17 +55,17 @@ keyword or a global builtin.
 
 | Module | File | Contents | Needs libuv |
 |---|---|---|---|
-| `std.process` | `src/std/process.sl` | `run`, `start`, `Child`, `Pipe`, `wait`, `kill`, pipe I/O, `id`, `exit` | yes |
-| `std.shared` | `src/std/shared.sl` | `SharedBuffer`, typed views, atomics | no |
+| `std.system.process` | `src/std/system/process.sl` | `run`, `start`, `Child`, `Pipe`, `wait`, `kill`, pipe I/O, `id`, `exit` | yes |
+| `std.system.shared` | `src/std/system/shared.sl` | `SharedBuffer`, typed views, atomics | no |
 
 `SharedBuffer` lives in its own module because both this SEP and SEP-045 use
 it, and because a program that only shares memory must not link libuv.
 
 ```sigil
-import std.process as process
-from std.process import Child, ProcessError, ProcessResult
-import std.shared as shared
-from std.shared import SharedBuffer
+import std.system.process as process
+from std.system.process import Child, ProcessError, ProcessResult
+import std.system.shared as shared
+from std.system.shared import SharedBuffer
 ```
 
 Calls are written qualified (`process.start(...)`). Importing the bare names
@@ -73,14 +73,14 @@ follows SEP-013 name rules like any import.
 
 The function that starts a child is `start`, not `spawn`: `spawn` is the
 builtin that starts a Task (SEP-023), and a module function of the same name
-would hide it in `std.process` itself and in every program that imports it
+would hide it in `std.system.process` itself and in every program that imports it
 bare.
 
 Program arguments and environment variables of the running program are
-`std.env.args()`, `std.env.get(name)` and `std.env.vars()` (SEP-057). This SEP
+`std.system.env.args()`, `std.system.env.get(name)` and `std.system.env.vars()` (SEP-057). This SEP
 does not duplicate them.
 
-### `src/std/process.sl`
+### `src/std/system/process.sl`
 
 Every function that waits returns a cold Task (SEP-040 convention). `Child`
 and `Pipe` are compiler-owned opaque handle types, like `TcpStream`: no
@@ -89,7 +89,7 @@ handle type, they may be stored in records, classes, and collections, and
 captured by closures.
 
 ```sigil
-module std.process
+module std.system.process
 
 export enum ProcessReason:
     InvalidArgument
@@ -167,7 +167,7 @@ working directory as a string plus a flag, the environment as two lists, and
 booleans as `int32`. None of these natives carries an effect (SEP-040
 decision 1).
 
-### `src/std/shared.sl`
+### `src/std/system/shared.sl`
 
 `SharedBuffer` is a compiler-owned opaque handle type with the same rules as
 `Child`. Every function below is a native entry; the module's Sigil code is
@@ -175,7 +175,7 @@ only the error record. None of them carries the `Blocking` effect, so async
 code may call them: they work on memory and never wait for another process.
 
 ```sigil
-module std.shared
+module std.system.shared
 
 export enum SharedReason:
     InvalidArgument
@@ -207,7 +207,7 @@ export record SharedError:
 | `atomic_add_i32` / `atomic_add_i64` | `(buffer, offset: int64, delta) -> int32` / `int64`, the previous value |
 | `compare_exchange_i32` / `compare_exchange_i64` | `(buffer, offset: int64, expected, desired) -> int32` / `int64`, the previous value |
 
-## Semantics: `std.process`
+## Semantics: `std.system.process`
 
 ### Starting a child
 
@@ -358,10 +358,10 @@ still needs its `return`. The C function is declared `_Noreturn`.
 
 Issue #214 asked for a way to know whether a standard stream is a terminal,
 for example to decide whether to print colors or a progress bar. It is a
-method of `File` in `std.io` (SEP-056), not part of `std.process`:
+method of `File` in `std.files.io` (SEP-056), not part of `std.system.process`:
 
 ```sigil
-import std.io as io
+import std.files.io as io
 
 fn main() -> None:
     if io.stdout().is_terminal():
@@ -372,7 +372,7 @@ fn main() -> None:
 its descriptor is a terminal (`isatty`), false for regular files, pipes,
 `/dev/null`, and closed files. It does not carry `Blocking`, so async code may
 call it. Terminal size, colors, and raw mode are not included; a program
-reads `NO_COLOR` or `TERM` with `std.env.get` (SEP-057).
+reads `NO_COLOR` or `TERM` with `std.system.env.get` (SEP-057).
 
 ### No shell
 
@@ -383,7 +383,7 @@ A program that wants a shell writes it explicitly:
 `process.run('sh', ['-c', script])`, which makes the shell visible in the
 source.
 
-## Semantics: `std.shared`
+## Semantics: `std.system.shared`
 
 ### Creating and opening
 
@@ -510,9 +510,9 @@ E0307 signature mismatch.
 
 ## Runtime and ABI notes
 
-- Location: `src/runtime/std/process.c` (children, over libuv),
-  `src/runtime/std/streams/` (the stream code that `std.net` and pipes
-  share), and `src/runtime/std/shared.c` (POSIX only). All are
+- Location: `src/runtime/std/system/process.c` (children, over libuv),
+  `src/runtime/std/network/streams/` (the stream code that `std.network.net` and pipes
+  share), and `src/runtime/std/system/shared.c` (POSIX only). All are
   internal; nothing is exposed through SEP-038 FFI.
 - Spawning uses `uv_spawn` on the SEP-040 loop without
   `UV_PROCESS_DETACHED`. The child record has user aliases plus internal
@@ -540,8 +540,8 @@ E0307 signature mismatch.
 - Views and atomics lower to direct calls of small C functions
   (`sigil_shared_get_i64`, ...) that do the bounds check and the access.
   They are leaf calls with no refcount traffic.
-- Linking: importing `std.process` links libuv, like `std.net`. Importing
-  `std.shared` links no libuv; on Linux it adds `-lrt` (a stub on glibc 2.34
+- Linking: importing `std.system.process` links libuv, like `std.network.net`. Importing
+  `std.system.shared` links no libuv; on Linux it adds `-lrt` (a stub on glibc 2.34
   and later, required before). macOS needs no flag. A static library
   (SEP-038) leaves `-lrt` to the C program, as it does `-luv`.
 - Platforms: Linux in CI, macOS best effort, Windows deferred, as SEP-040
@@ -584,17 +584,17 @@ order-of-magnitude regressions, not noise. Tests live in
 
 The last two belong to stage 2. Their child programs are compiled from
 generated source with the buffer name written in, or read it with
-`std.env.args()`.
+`std.system.env.args()`.
 
 ## Implementation stages
 
 Each stage is one pull request with its tests.
 
-1. **`std.process` modules and native table.** `src/std/process.sl` with its
+1. **`std.system.process` modules and native table.** `src/std/system/process.sl` with its
    records, constants, and Sigil functions, the native table entries, the
    and the opaque types `Child` and `Pipe`. Tests:
    imports, signatures, defaults, `--check` on usage, opaque-type rules.
-2. **`std.shared`.** `src/std/shared.sl`, the opaque type `SharedBuffer`, the
+2. **`std.system.shared`.** `src/std/system/shared.sl`, the opaque type `SharedBuffer`, the
    C runtime and lowering for create, open, unlink, allocate, views, bounds
    and alignment traps, atomics. Tests: native programs for every function
    and trap message; two-process atomic counter; the view-throughput
@@ -623,8 +623,8 @@ Implemented on Linux, 2026-12-23, with native tests under AddressSanitizer in
 `tests/e2e/process/` and `tests/e2e/shared/`, and performance tests in
 `tests/performance/test_process_performance.py`:
 
-- stage 1: `std.process`, `Child`, and `Pipe`;
-- stage 2: `std.shared`, `SharedBuffer`, `SharedError` at `main` and
+- stage 1: `std.system.process`, `Child`, and `Pipe`;
+- stage 2: `std.system.shared`, `SharedBuffer`, `SharedError` at `main` and
   `async main`;
 - stage 3: `start`, `wait`, `kill`, `pid`, `id`, PATH resolution, argument
   checks, `kill_on_drop`, kill and reap at the end of `async main`;
@@ -640,7 +640,7 @@ Future work: macOS verification, and Windows.
 
 - **`process.shell(command)`.** Rejected; see "No shell".
 - **`process.spawn`.** Rejected: it would hide the `spawn` builtin of
-  SEP-023 in every program that imports it bare, and in `std.process`, whose
+  SEP-023 in every program that imports it bare, and in `std.system.process`, whose
   `run` needs that builtin.
 - **An `Options` record.** Rejected: named parameters with defaults give the
   same call sites (`process.start('ls', cwd='/', stdout=Stdio.Pipe)`) without
@@ -665,7 +665,7 @@ Future work: macOS verification, and Windows.
 - **Typed stdio modes (enum or union).** Rejected for now: enums are not
   implemented, and a union of three empty records costs more than a checked
   literal. When enums land, the literals can become their cases.
-- **`SharedBuffer` inside `std.process`.** Rejected: workers would import a
+- **`SharedBuffer` inside `std.system.process`.** Rejected: workers would import a
   module that links libuv just to share memory.
 - **`ftruncate` without reserving the memory.** Rejected on Linux: `/dev/shm`
   is often small in a container, and a full one would end the program at some

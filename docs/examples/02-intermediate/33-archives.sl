@@ -1,9 +1,9 @@
 # Write a ZIP and a TAR, look inside, take one entry, and unpack all of them.
 
-import std.archive as archive
-import std.fs as fs
-import std.path as path
-from std.archive import ArchiveError
+import std.files.archive as archive
+import std.files.fs as fs
+import std.files.path as path
+from std.files.archive import ArchiveError
 
 fn told(result: Result[None, ArchiveError]) -> string:
     return match result:

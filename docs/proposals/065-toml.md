@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #210 with the API of [SEP-063](063-json.md), which comes first.
 
-**Guide:** [`std.toml`](../lang/std/toml.md). **Example:** [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl).
+**Guide:** [`std.formats.toml`](../lang/std/formats/toml.md). **Example:** [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl).
 
 ## Motivation
 
@@ -19,14 +19,14 @@ TOML is the format of configuration files, `sigil.toml` among them. A Sigil prog
 its own configuration in it.
 
 A TOML table is a `map`, as a JSON object is. So the two modules have the same functions, and the
-same values: who knows `std.json` knows `std.toml`.
+same values: who knows `std.formats.json` knows `std.formats.toml`.
 
 ## Stage 1: maps
 
 ```sigil
-import std.fs as fs
-import std.toml as toml
-from std.json import Json
+import std.files.fs as fs
+import std.formats.toml as toml
+from std.formats.json import Json
 
 fn main() -> Result[None, Error]:
     let config = try toml.parse(try fs.read_text('app.toml'))   # map[string, Json]
@@ -57,7 +57,7 @@ TOML has one usual form.
 | boolean | `bool` |
 | date, time | `string`, as it is in the file |
 
-`Json` is the name of the type in `std.json`. A TOML document as JSON is
+`Json` is the name of the type in `std.formats.json`. A TOML document as JSON is
 `json.dump(try toml.parse(text))`, with no conversion between them.
 
 ### Reading
@@ -105,14 +105,14 @@ values, so a record that reads JSON reads TOML, and `@derive` learns nothing new
 `parse_as[T: FromJson](text)` gives `Result[T, TomlError]`, and `dump` takes a `ToJson` that gives
 a table; any other is an error when the program runs, because `to_json` gives a `Json` of any form.
 
-The error of a value has its `path`, and 0 as line and column. Its words are those of `std.json`, so
+The error of a value has its `path`, and 0 as line and column. Its words are those of `std.formats.json`, so
 a table is called an object there: `server: expected an object but got 3`.
 
 ## Implementation notes
 
-- `src/std/toml.sl` in Sigil. `parse` is declared `pure`. For the other two the compiler decides it at
-  each call, as in `std.json`, because the methods of a class can do anything.
-- What both modules need has one place, `src/std/document.sl`: positions, numbers, and quoted text.
+- `src/std/formats/toml.sl` in Sigil. `parse` is declared `pure`. For the other two the compiler decides it at
+  each call, as in `std.formats.json`, because the methods of a class can do anything.
+- What both modules need has one place, `src/std/formats/document.sl`: positions, numbers, and quoted text.
   The guide has no page for it, because no program needs it.
 - An array of tables counts as two levels of the 128: the list, and the table in it.
 - The compiler keeps its own reader for `sigil.toml`, which is Python.
@@ -125,7 +125,7 @@ a table is called an object there: `server: expected an object but got 3`.
   contains itself, and each function that works on a document would exist twice.
 - **`config.get('server.port')`** for a path. A key may contain a dot, and a map has one `get`.
 - **`None` as an error in `dump`.** Every optional field of a record would then need a check.
-- **Reading row by row**, as `std.csv` does. A table may go on at any place in the file, so
+- **Reading row by row**, as `std.formats.csv` does. A table may go on at any place in the file, so
   nothing is complete before its end, and configuration files are small.
 - **Keeping comments and layout.** It needs a document type with its own functions, not a map.
 

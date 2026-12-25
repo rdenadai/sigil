@@ -16,7 +16,7 @@ pytestmark = E2E_SKIP
 
 # Each expression with the functions that it calls. A program prints it from both evaluations.
 FUNCTIONS = """
-import std.math as math
+import std.numbers.math as math
 
 class Total:
     value: float64 = 0.0

@@ -1,6 +1,6 @@
 # Parse the same fields again on each iteration.
 
-import std.env as env
+import std.system.env as env
 
 fn main() -> None:
     let size = int32(env.args().get(0))

@@ -1,4 +1,4 @@
-"""Types, effects, and linking of `std.gzip`. Coverage program: docs/examples/02-intermediate/31-gzip.sl."""
+"""Types, effects, and linking of `std.files.gzip`. Coverage program: docs/examples/02-intermediate/31-gzip.sl."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.gzip as gzip\nimport std.io as io\nfrom std.gzip import GzipError\n\n"
+IMPORTS = "import std.files.gzip as gzip\nimport std.files.io as io\nfrom std.files.gzip import GzipError\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
@@ -43,7 +43,7 @@ def test_only_a_program_with_the_module_links_zlib(tmp_path: Path) -> None:
     found = options(f"{IMPORTS}fn main() -> None:\n    print(gzip.compress([]))\n")
     # The runtime adds the natives of files that those of gzip call.
     assert (found.gzip, found.files, found.event_loop) == (True, False, False)
-    assert not options("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n").gzip
+    assert not options("import std.files.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n").gzip
 
 
 def test_a_build_without_zlib_says_what_to_install() -> None:
@@ -56,4 +56,4 @@ def test_a_build_without_zlib_says_what_to_install() -> None:
         timeout=60,
     )
     assert built.returncode != 0
-    assert "std.gzip and std.archive need the zlib library: install zlib1g-dev" in built.stderr
+    assert "std.files.gzip and std.files.archive need the zlib library: install zlib1g-dev" in built.stderr

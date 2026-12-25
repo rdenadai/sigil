@@ -270,8 +270,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_entries_of_every_form(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 fn nothing(value: None) -> None:
     print('nothing')
@@ -315,7 +315,7 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_enums_cross_at_any_depth(tmp_path: Path) -> None:
     """docs/examples/03-advanced/15g-enums.sl"""
-    source = """from std.worker import Receiver, Sender
+    source = """from std.concurrent.worker import Receiver, Sender
 
 enum Tree[T]:
     Leaf

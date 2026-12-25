@@ -1,8 +1,8 @@
 # Paths, patterns, atomic writes, and temporary files
 
-import std.fs as fs
-import std.path as path
-from std.io import IoError
+import std.files.fs as fs
+import std.files.path as path
+from std.files.io import IoError
 
 fn fill(box: string) -> Result[None, IoError]:
     let notes = path.join(box, 'notes')
@@ -13,7 +13,7 @@ fn fill(box: string) -> Result[None, IoError]:
     return fs.make_link('notes/today.md', path.join(box, 'current'))
 
 fn main() -> Result[None, IoError]:
-    # std.path works on text only.
+    # std.files.path works on text only.
     print(path.name('/data/report.tar.gz'))
     print(path.stem('/data/report.tar.gz'))
     print(path.with_extension('notes/today.txt', '.md'))

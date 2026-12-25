@@ -102,7 +102,7 @@ that uses `for` over an iterator, or `try next(iterator)`, returns
 when it can fail in other ways too:
 
 ```sigil
-import std.fs as fs
+import std.files.fs as fs
 
 fn longest(path: string) -> Result[int64, Error]:
     let file = try fs.open(path)          # an IoError

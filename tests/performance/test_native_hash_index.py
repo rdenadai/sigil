@@ -30,7 +30,7 @@ def test_similar_keys_do_not_make_the_index_slow(tmp_path: Path, key: str, count
     program = tmp_path / "program.sl"
     # The persistent collections give their elements in the order of the hashes. Building them takes most of the
     # program and says nothing about the index, so the program measures only the rest.
-    program.write_text(f"""from std.collections import PersistentMap, PersistentSet
+    program.write_text(f"""from std.data.collections import PersistentMap, PersistentSet
 
 extern 'C' fn clock() -> int64
 

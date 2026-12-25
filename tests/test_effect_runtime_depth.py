@@ -28,7 +28,7 @@ def frame_program(tmp_path_factory: pytest.TempPathFactory) -> Path:
 #include <stdlib.h>
 #include <string.h>
 
-/* ownership.c has it, and this program links only effects.c. */
+/* ownership.c has it, which this program does not link. */
 uint8_t (*sigil_release_tracer)(void *object);
 
 typedef struct node { int id; struct node *child; } node;

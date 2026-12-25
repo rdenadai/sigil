@@ -1,4 +1,4 @@
-"""https in std.http and std.http_sync, against Python and the openssl command.
+"""https in std.network.http and std.network.http_sync, against Python and the openssl command.
 
 Coverage programs: docs/examples/04-expert/21m-http.sl and docs/examples/04-expert/21l-tls.sl.
 """
@@ -26,11 +26,11 @@ from tests.e2e.std_http.test_client import serving
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # With a certificate and a key, the server. Otherwise the client: what to do, the file of trust, and the URLs.
-PROGRAM = """import std.env as env
-import std.http as http
-import std.http_sync as sync
-import std.time as time
-from std.http import Client, HttpError, Request, Response
+PROGRAM = """import std.system.env as env
+import std.network.http as http
+import std.network.http_sync as sync
+import std.chrono.time as time
+from std.network.http import Client, HttpError, Request, Response
 
 fn shown(answer: Result[Response, HttpError]) -> string:
     return match answer:
@@ -81,8 +81,8 @@ async fn main() -> Result[None, Error]:
 """
 
 # A request with a base in its arguments, and a server without one
-SYNC = """import std.env as env
-import std.http_sync as http
+SYNC = """import std.system.env as env
+import std.network.http_sync as http
 
 fn answer(request: http.Request) -> Result[http.Response, Error]:
     return Ok(http.text(`sync {request.path()}`))
@@ -301,8 +301,8 @@ def test_without_async(tmp_path: Path, authority: Authority) -> None:
 
 def test_a_certificate_without_its_name_is_an_error(tmp_path: Path, authority: Authority) -> None:
     """Such a program has no OpenSSL, and must not serve in the open."""
-    source = """import std.env as env
-import std.http as http
+    source = """import std.system.env as env
+import std.network.http as http
 
 async fn answer(request: http.Request) -> Result[http.Response, Error]:
     return Ok(http.text('open'))

@@ -48,8 +48,8 @@ fn main() -> None:
 
 def test_fields_of_a_document(tmp_path: Path) -> None:
     source = """
-from std.json import FromJson, ToJson
-import std.json as json
+from std.formats.json import FromJson, ToJson
+import std.formats.json as json
 
 @derive(FromJson, ToJson)
 record Event:

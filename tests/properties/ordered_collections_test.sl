@@ -1,6 +1,6 @@
-# `std.collections` against a list or a map that does the same slowly. `tests/e2e/properties` runs this file.
+# `std.data.collections` against a list or a map that does the same slowly. `tests/e2e/properties` runs this file.
 # Coverage: docs/examples/02-intermediate/38-more-collections.sl
-from std.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet
+from std.data.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet
 
 fn small(value: int32) -> int32:
     return value % 40

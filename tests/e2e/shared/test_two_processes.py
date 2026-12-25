@@ -1,4 +1,4 @@
-"""Two or more programs that use one named `std.shared` buffer at the same time.
+"""Two or more programs that use one named `std.system.shared` buffer at the same time.
 
 Coverage program: docs/examples/04-expert/21e-shared-memory.sl.
 """
@@ -16,7 +16,7 @@ __all__ = ["name"]
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 PARENT = (
-    "import std.encoding as encoding\nimport std.env as env\nimport std.process as process\n\n"
+    "import std.formats.encoding as encoding\nimport std.system.env as env\nimport std.system.process as process\n\n"
     # The parent gets the path of the child program as its argument.
     "async fn child(role: string) -> string:\n"
     "    let ended = await process.run(env.args().get(0), [role])\n"
@@ -25,7 +25,7 @@ PARENT = (
     "        Err(error) => `{error.reason}`\n"
     "        _ => '?'\n\n"
 )
-CHILD = "import std.env as env\nimport std.process as process\n\n"
+CHILD = "import std.system.env as env\nimport std.system.process as process\n\n"
 
 
 def run_together(tmp_path: Path, name: str, parent: str, child: str, expected: str) -> None:

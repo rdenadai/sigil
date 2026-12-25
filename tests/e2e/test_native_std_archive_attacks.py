@@ -1,4 +1,4 @@
-"""std.archive with archives that somebody made to do harm, and with damaged ones.
+"""std.files.archive with archives that somebody made to do harm, and with damaged ones.
 
 Coverage program: docs/examples/02-intermediate/33-archives.sl.
 """

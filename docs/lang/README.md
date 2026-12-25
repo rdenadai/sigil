@@ -82,44 +82,70 @@ Control over when and how a program runs.
 
 ### [Standard library](std/README.md)
 
-- [`std.math`](std/math.md): roots, powers, logarithms, and angles
-- [`std.matrix`](std/matrix.md): create, join, compare, and convert matrices
-- [`std.collections`](std/collections.md): vectors, maps, and sets that keep their old versions, queues, maps in order, and a cache
-- [`std.fs`](std/fs.md): files and directories
-- [`std.path`](std/path.md): paths as text
-- [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
-- [`std.env`](std/env.md): program arguments and environment variables
-- [`std.log`](std/log.md): say what a program does, line by line
-- [`std.settings`](std/settings.md): the settings of a program as a record
-- [`std.json`](std/json.md): read and write JSON as maps and lists
-- [`std.csv`](std/csv.md): read and write CSV
-- [`std.url`](std/url.md): read, change, and write URLs
-- [`std.http`](std/http.md): an HTTP client and server, also without async
-- [`std.sqlite`](std/sqlite.md): keep data in a SQLite database
-- [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
-- [`std.time`](std/time.md): durations, clocks, and waiting
-- [`std.tasks`](std/tasks.md): work that ends together with all the Tasks that it started
-- [`std.date`](std/date.md): dates, patterns, and time zones
-- [`std.random`](std/random.md): random numbers and secure bytes
-- [`std.stats`](std/stats.md): statistics, and distances between points
-- [`std.series`](std/series.md): interpolation, areas, and convolution of measured values
-- [`std.linalg`](std/linalg.md): equations, least squares, and the inverse of a matrix
-- [`std.cluster`](std/cluster.md): the nearest rows, and groups of rows
-- [`std.fuzzy`](std/fuzzy.md): rules without exact limits, such as "if it is warm"
-- [`std.regex`](std/regex.md): search a text for a pattern
-- [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
-- [`std.binary`](std/binary.md): numbers and text in bytes
-- [`std.digest`](std/digest.md): digests, signed messages, and passwords
-- [`std.gzip`](std/gzip.md): compressed data and files
-- [`std.uuid`](std/uuid.md): names for rows and requests
-- [`std.weak`](std/weak.md): references that do not keep an object alive
-- [`std.archive`](std/archive.md): ZIP and TAR archives
-- [`std.process`](std/process.md): other programs
-- [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
-- [`std.worker`](std/worker.md): threads, and channels between them
-- [`std.testing`](std/testing.md): generators for property tests
-- [`std.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
-- [`std.net`](std/net.md): names, TCP clients and servers
+**Language**
+
+- [`std.language.testing`](std/language/testing.md): generators for property tests
+- [`std.language.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
+- [`std.language.weak`](std/language/weak.md): references that do not keep an object alive
+
+**Numbers**
+
+- [`std.numbers.math`](std/numbers/math.md): roots, powers, logarithms, and angles
+- [`std.numbers.random`](std/numbers/random.md): random numbers and secure bytes
+- [`std.numbers.matrix`](std/numbers/matrix.md): create, join, compare, and convert matrices
+- [`std.numbers.linalg`](std/numbers/linalg.md): equations, least squares, and the inverse of a matrix
+- [`std.numbers.stats`](std/numbers/stats.md): statistics, and distances between points
+- [`std.numbers.series`](std/numbers/series.md): interpolation, areas, and convolution of measured values
+- [`std.numbers.cluster`](std/numbers/cluster.md): the nearest rows, and groups of rows
+- [`std.numbers.fuzzy`](std/numbers/fuzzy.md): rules without exact limits, such as "if it is warm"
+
+**Data**
+
+- [`std.data.collections`](std/data/collections.md): vectors, maps, and sets that keep their old versions, queues, maps in order, and a cache
+- [`std.data.sqlite`](std/data/sqlite.md): keep data in a SQLite database
+
+**Formats**
+
+- [`std.formats.json`](std/formats/json.md): read and write JSON as maps and lists
+- [`std.formats.toml`](std/formats/toml.md): read and write TOML, the format of configuration files
+- [`std.formats.csv`](std/formats/csv.md): read and write CSV
+- [`std.formats.url`](std/formats/url.md): read, change, and write URLs
+- [`std.formats.regex`](std/formats/regex.md): search a text for a pattern
+- [`std.formats.encoding`](std/formats/encoding.md): hex, base64, and UTF-8
+- [`std.formats.binary`](std/formats/binary.md): numbers and text in bytes
+- [`std.formats.uuid`](std/formats/uuid.md): names for rows and requests
+
+**Files**
+
+- [`std.files.fs`](std/files/fs.md): files and directories
+- [`std.files.path`](std/files/path.md): paths as text
+- [`std.files.io`](std/files/io.md): open files, buffers, standard streams, and async waits
+- [`std.files.gzip`](std/files/gzip.md): compressed data and files
+- [`std.files.archive`](std/files/archive.md): ZIP and TAR archives
+- [`std.files.digest`](std/files/digest.md): digests, signed messages, and passwords
+
+**System**
+
+- [`std.system.env`](std/system/env.md): program arguments and environment variables
+- [`std.system.settings`](std/system/settings.md): the settings of a program as a record
+- [`std.system.log`](std/system/log.md): say what a program does, line by line
+- [`std.system.process`](std/system/process.md): other programs
+- [`std.system.shared`](04-expert/11-shared-memory.md): memory that several processes share
+
+**Time**
+
+- [`std.chrono.time`](std/chrono/time.md): durations, clocks, and waiting
+- [`std.chrono.date`](std/chrono/date.md): dates, patterns, and time zones
+
+**Concurrency**
+
+- [`std.concurrent.tasks`](std/concurrent/tasks.md): work that ends together with all the Tasks that it started
+- [`std.concurrent.worker`](std/concurrent/worker.md): threads, and channels between them
+
+**Network**
+
+- [`std.network.http`](std/network/http.md): an HTTP client and server, also without async
+- [`std.network.net`](std/network/net.md): names, TCP clients and servers
 
 ### [Tools](tools/README.md)
 

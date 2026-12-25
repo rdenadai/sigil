@@ -237,7 +237,7 @@ fn main() -> None:
     ),
     "persistent": (
         """
-from std.collections import PersistentVector, PersistentMap, PersistentSet
+from std.data.collections import PersistentVector, PersistentMap, PersistentSet
 
 @derive(Cloneable, Hashable)
 class P:

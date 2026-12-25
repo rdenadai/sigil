@@ -12,10 +12,10 @@ from tests.e2e.workers.programs import run_with_tsan
 pytestmark = E2E_SKIP
 
 HEAD = """
-import std.io as io
-import std.sqlite as sqlite
-import std.time as time
-from std.sqlite import FromRow
+import std.files.io as io
+import std.data.sqlite as sqlite
+import std.chrono.time as time
+from std.data.sqlite import FromRow
 
 const NUMBERS: string = 'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?) SELECT x FROM n'
 # It would take hours.
@@ -159,7 +159,7 @@ print(began.elapsed().seconds() < 20.0)
 
 def test_a_database_that_outlives_the_loop(tmp_path: Path) -> None:
     source = """
-import std.sqlite as sqlite
+import std.data.sqlite as sqlite
 
 let kept: list[sqlite.AsyncDatabase] = []
 let works: list[sqlite.AsyncTransaction] = []

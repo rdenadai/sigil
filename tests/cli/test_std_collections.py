@@ -11,7 +11,7 @@ import pytest
 
 from tests.cli.std_modules import analyze, errors
 
-IMPORT = "from std.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
+IMPORT = "from std.data.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
 MAIN = "fn main() -> None:\n    print(1)\n"
 CELL = "class Cell:\n    pub n: int32 = 0\n\n"
 
@@ -102,13 +102,15 @@ def test_a_key_without_a_hash_has_one_error(tmp_path: Path, call: str) -> None:
 )
 def test_the_errors_of_a_multimap_are_at_the_call(tmp_path: Path, body: str, message: str) -> None:
     # docs/examples/02-intermediate/29-multi-map.sl
-    found = errors(tmp_path, f"from std.collections import MultiMap\n\nfn main() -> None:\n    {body}\n    print(1)\n")
+    found = errors(
+        tmp_path, f"from std.data.collections import MultiMap\n\nfn main() -> None:\n    {body}\n    print(1)\n"
+    )
     assert message in found
     assert "at line 4," in found and "\n" not in found
 
 
 def test_a_multimap_is_an_object_with_content_that_changes(tmp_path: Path) -> None:
-    source = f"from std.collections import MultiMap\n\nrecord State:\n    held: MultiMap[string, int32]\n\n{MAIN}"
+    source = f"from std.data.collections import MultiMap\n\nrecord State:\n    held: MultiMap[string, int32]\n\n{MAIN}"
     assert "Record field cannot store 'MultiMap[string, int32]'" in errors(tmp_path, source)
 
 

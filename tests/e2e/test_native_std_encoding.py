@@ -1,4 +1,4 @@
-"""Native behaviour of `std.encoding`, compared with Python, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.formats.encoding`, compared with Python, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/27-encodings.sl.
 """
@@ -16,7 +16,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = "import std.encoding as encoding\nfrom std.encoding import EncodingError\n\n"
+HEADER = "import std.formats.encoding as encoding\nfrom std.formats.encoding import EncodingError\n\n"
 SHOW = """fn show(found: Result[list[byte], EncodingError]) -> None:
     match found:
         Ok(data) => print(`ok {encoding.hex(data)}`)

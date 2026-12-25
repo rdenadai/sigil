@@ -147,7 +147,7 @@ fn main() -> None:
 )
 def test_an_operation_without_a_result_stops_the_program(tmp_path: Path, line: str, message: str) -> None:
     source = f"""
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     let empty = matrix.zeros([0, 3])
@@ -176,7 +176,7 @@ print(matrix.matmul(a, a))
 
 def test_optimized_products(tmp_path: Path) -> None:
     source = """
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     let a = matrix.full([30, 40], 1.5)

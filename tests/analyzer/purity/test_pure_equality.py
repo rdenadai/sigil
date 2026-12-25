@@ -201,7 +201,7 @@ def test_assert_eq_compares(tmp_path: Path) -> None:
     assert "calls 'Loud.equals', which changes the module variable 'seen'" in message
 
 
-PERSISTENT = "from std.collections import PersistentMap, PersistentSet, PersistentVector\n"
+PERSISTENT = "from std.data.collections import PersistentMap, PersistentSet, PersistentVector\n"
 
 
 @pytest.mark.parametrize(

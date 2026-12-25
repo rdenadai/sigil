@@ -179,10 +179,10 @@ fail, and runs them first. This works for the code that
 | a [refinement type](../04-expert/15-refinement-types.md) of one of these | only values that satisfy the condition |
 
 Any other type needs a generator after `from`. That is an expression, usually a call
-of a function that performs `Draw` from [`std.testing`](../std/testing.md):
+of a function that performs `Draw` from [`std.language.testing`](../std/language/testing.md):
 
 ```sigil
-from std.testing import Draw
+from std.language.testing import Draw
 
 fn dice() -> int32 & {Draw}:
     return perform Draw.int32(1, 6)
@@ -253,12 +253,12 @@ test 'friends':
 
 ```text
 2 objects are left that nothing can reach: 2 Person
-help: objects that refer to each other are never freed; use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing
+help: objects that refer to each other are never freed; use `Weak` of std.language.weak for one direction, or call `allow_cycles()` of std.language.testing
 ```
 
 The count includes what only these objects refer to, but no `Weak`. What a module variable reaches is in use, not left.
-Use a [`Weak`](../std/weak.md) for one direction. A test that wants the cycle calls
-`allow_cycles()` of [`std.testing`](../std/testing.md#objects-left-behind) anywhere in its body.
+Use a [`Weak`](../std/language/weak.md) for one direction. A test that wants the cycle calls
+`allow_cycles()` of [`std.language.testing`](../std/language/testing.md#objects-left-behind) anywhere in its body.
 
 A test that fails for another reason shows only that. Objects of other
 [workers](../04-expert/16-workers.md) are not counted, and neither are those that a paused generator

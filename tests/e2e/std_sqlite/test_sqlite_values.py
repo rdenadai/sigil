@@ -1,4 +1,4 @@
-"""Native tests of the values and statements of std.sqlite, the feature of docs/examples/02-intermediate/30-sqlite.sl."""
+"""Native tests of the values and statements of std.data.sqlite, the feature of docs/examples/02-intermediate/30-sqlite.sl."""
 
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ fn told[T](result: Result[T, sqlite.SqliteError]) -> string:
 
 def test_every_type_goes_in_and_comes_back(tmp_path: Path) -> None:
     source = """
-    import std.encoding as encoding
-    import std.sqlite as sqlite
+    import std.formats.encoding as encoding
+    import std.data.sqlite as sqlite
 
     fn main() -> Result[None, Error]:
         let db = try sqlite.open(':memory:')
@@ -60,8 +60,8 @@ def test_every_type_goes_in_and_comes_back(tmp_path: Path) -> None:
 
 def test_values_that_do_not_match_the_sql_are_errors_that_do_not_show_them(tmp_path: Path) -> None:
     source = f"""
-import std.encoding as encoding
-import std.sqlite as sqlite
+import std.formats.encoding as encoding
+import std.data.sqlite as sqlite
 {MATCH}
 fn main() -> Result[None, Error]:
     let db = try sqlite.open(':memory:')
@@ -119,8 +119,8 @@ def test_rows_become_records(tmp_path: Path) -> None:
         for changed, other in broken
     ]
     source = f"""
-import std.sqlite as sqlite
-from std.sqlite import FromRow
+import std.data.sqlite as sqlite
+from std.data.sqlite import FromRow
 
 type Port = int32 where value > 0
 
@@ -181,7 +181,7 @@ def test_a_text_that_is_not_utf8_names_its_column(tmp_path: Path) -> None:
         db.execute("INSERT INTO t VALUES (CAST(x'ff61' AS TEXT))")
     db.close()
     source = f"""
-import std.sqlite as sqlite
+import std.data.sqlite as sqlite
 {MATCH}
 fn main() -> Result[None, Error]:
     let db = try sqlite.open('{tmp_path}/bad.db', mode=sqlite.OpenMode.Read)
@@ -194,7 +194,7 @@ fn main() -> Result[None, Error]:
 
 def test_many_statements_and_nested_rows(tmp_path: Path) -> None:
     source = """
-    import std.sqlite as sqlite
+    import std.data.sqlite as sqlite
 
     fn first(db: sqlite.Database) -> Result[Option[int64], Error]:
         for row in try db.rows('SELECT n FROM numbers ORDER BY n'):
@@ -225,7 +225,7 @@ def test_many_statements_and_nested_rows(tmp_path: Path) -> None:
 
 def test_rows_end_with_an_error_after_close(tmp_path: Path) -> None:
     source = """
-    import std.sqlite as sqlite
+    import std.data.sqlite as sqlite
 
     fn main() -> Result[None, Error]:
         let db = try sqlite.open(':memory:')
@@ -244,8 +244,8 @@ def test_rows_end_with_an_error_after_close(tmp_path: Path) -> None:
 
 def test_an_enum_is_the_name_of_its_variant(tmp_path: Path) -> None:
     source = """
-    import std.sqlite as sqlite
-    from std.sqlite import FromRow
+    import std.data.sqlite as sqlite
+    from std.data.sqlite import FromRow
 
     enum Level:
         Info

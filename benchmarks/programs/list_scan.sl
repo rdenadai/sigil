@@ -1,6 +1,6 @@
 # The work of `array_scan.sl` with a list, whose length can change.
 
-import std.env as env
+import std.system.env as env
 
 const LENGTH = 4096
 

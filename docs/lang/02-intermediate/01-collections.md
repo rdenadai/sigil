@@ -177,7 +177,7 @@ miss a value that is there.
 
 `pop_first()` takes out the first element, as `pop()` does with the last one. It moves all others,
 which is slow for a long list. For a queue, take a
-[`Deque`](../std/collections.md#deque).
+[`Deque`](../std/data/collections.md#deque).
 
 See [`08e-list-methods.sl`](../../examples/02-intermediate/08e-list-methods.sl).
 
@@ -281,7 +281,7 @@ list`, and a write to a field of a frozen object with `cannot change a frozen
 object`. See [SEP-009](../../proposals/009-collections.md#shared-elements).
 
 A program that needs the old version after a change, such as an undo history, can
-use the [persistent collections](../std/collections.md) instead of copying lists,
+use the [persistent collections](../std/data/collections.md) instead of copying lists,
 sets, or maps.
 
 ## Conversion

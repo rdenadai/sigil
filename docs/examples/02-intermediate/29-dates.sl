@@ -1,9 +1,9 @@
 # Compute with dates, write them for people, and read them back.
 
-import std.date as date
-import std.json as json
-from std.date import Date, Locale, TimeUnit
-from std.json import FromJson, ToJson
+import std.chrono.date as date
+import std.formats.json as json
+from std.chrono.date import Date, Locale, TimeUnit
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record Order:

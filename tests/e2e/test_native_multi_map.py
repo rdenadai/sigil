@@ -12,7 +12,7 @@ import pytest
 from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
-IMPORT = "from std.collections import MultiMap\n\n"
+IMPORT = "from std.data.collections import MultiMap\n\n"
 JOB = """class Job:
     pub name: string
 

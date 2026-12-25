@@ -197,7 +197,7 @@ def _tls_objects(*flags: str) -> list[str]:
 
 @lru_cache
 def _worker_objects(*flags: str) -> list[str]:
-    """Compile the threads of std.worker next to the runtime objects, only for a program that has them."""
+    """Compile the threads of std.concurrent.worker next to the runtime objects, only for a program that has them."""
     directory = _runtime_objects(*flags)
     cflags, _ = libuv_flags("cc")
     _compile_once(directory, "workers", ["cc", *flags, *cflags], list(worker_runtime_inputs()))
@@ -206,7 +206,7 @@ def _worker_objects(*flags: str) -> list[str]:
 
 @lru_cache
 def _gzip_objects(*flags: str) -> list[str]:
-    """Compile std.gzip and std.archive next to the runtime objects, only for a program that uses it."""
+    """Compile std.files.gzip and std.files.archive next to the runtime objects, only for a program that uses it."""
     directory = _runtime_objects(*flags)
     _compile_once(directory, "gzip", ["cc", *flags], list(gzip_runtime_inputs()))
     return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz", "-ldl"]
@@ -214,7 +214,7 @@ def _gzip_objects(*flags: str) -> list[str]:
 
 @lru_cache
 def _password_objects(*flags: str) -> list[str]:
-    """Compile the passwords of std.digest next to the runtime objects, only for a program that has them."""
+    """Compile the passwords of std.files.digest next to the runtime objects, only for a program that has them."""
     directory = _runtime_objects(*flags)
     cflags, openssl = openssl_flags()
     _compile_once(directory, "passwords", ["cc", *flags, *cflags], list(password_runtime_inputs()))
@@ -222,7 +222,7 @@ def _password_objects(*flags: str) -> list[str]:
 
 
 def _sqlite_objects(*flags: str) -> list[str]:
-    """Compile the natives of std.sqlite next to the runtime objects, only for a program that has them."""
+    """Compile the natives of std.data.sqlite next to the runtime objects, only for a program that has them."""
     directory = _runtime_objects(*flags)
     cflags, sqlite = sqlite_flags("cc")
     _compile_once(directory, "sqlite", ["cc", *flags, *cflags, *libuv_flags("cc")[0]], list(sqlite_runtime_inputs()))
@@ -231,8 +231,8 @@ def _sqlite_objects(*flags: str) -> list[str]:
 
 
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
-    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io,
-    std.net or std.sqlite.
+    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.files.io,
+    std.network.net or std.data.sqlite.
 
     A root Task comes from `async main` or an async test. These are the programs `sigilc` links with libuv.
     """
@@ -261,9 +261,9 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
 
 def _can_evaluate(program: Path) -> bool:
     """Whether the compiler runs code of this program: a `comptime` expression, or the condition of a refinement type,
-    which std.date has too."""
+    which std.chrono.date has too."""
     texts = [path.read_text() for path in program.parent.glob("*.sl") if path.is_file()]
-    return any("comptime" in text or " where " in text or "std.date" in text for text in texts)
+    return any("comptime" in text or " where " in text or "std.chrono.date" in text for text in texts)
 
 
 @lru_cache
@@ -313,9 +313,9 @@ def compile_program(
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.
     if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
         require_libuv()
-    if status != 0 and "std.gzip and std.archive need" in result.stderr:
+    if status != 0 and "std.files.gzip and std.files.archive need" in result.stderr:
         pytest.skip("the zlib library is not installed")
-    if status != 0 and "std.sqlite needs" in result.stderr:
+    if status != 0 and "std.data.sqlite needs" in result.stderr:
         pytest.skip("the SQLite library is not installed")
     return result
 

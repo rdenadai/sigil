@@ -26,7 +26,7 @@ from tests.e2e.properties.programs import counterexample, results, run
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-BUGS = """from std.testing import Draw, list_of, one_of, frequency
+BUGS = """from std.language.testing import Draw, list_of, one_of, frequency
 
 fn reversed(items: list[int64]) -> list[int64]:
     let out: list[int64] = []
@@ -173,7 +173,7 @@ GOLDEN_VALUES = """\
 4.137989888660098e-308
 []"""
 
-ENDINGS = """import std.process as process
+ENDINGS = """import std.system.process as process
 
 test 'exits'(number: int32):
     if number > 3:
@@ -274,9 +274,9 @@ def test_max_shrinks_limits_the_search(tmp_path: Path) -> None:
     assert unshrunk["counterexample"] != {"items": "[0, 0, 0, 0, 0]"}
 
 
-EVERYTHING = """import std.io as io
-import std.time as time
-from std.testing import Draw, list_of, one_of, frequency
+EVERYTHING = """import std.files.io as io
+import std.chrono.time as time
+from std.language.testing import Draw, list_of, one_of, frequency
 
 class Counter:
     total: int32
@@ -372,7 +372,7 @@ def test_every_type_and_kind_of_test_works(tmp_path: Path) -> None:
 
 
 LITERALS = """\
-from std.testing import Draw
+from std.language.testing import Draw
 type Port = int32 where value > 0
 fn port() -> Port:
     return 3
@@ -417,7 +417,7 @@ def test_generated_values_are_released(tmp_path: Path) -> None:
 
 
 def test_a_program_can_handle_draw_itself(tmp_path: Path) -> None:
-    source = """from std.testing import Draw, list_of
+    source = """from std.language.testing import Draw, list_of
 
 fn dice() -> int32 & {Draw}:
     return perform Draw.int32(1, 6)
@@ -447,7 +447,7 @@ def test_the_builtin_types_and_std_modules_keep_their_properties(tmp_path: Path,
 
 
 def test_a_counterexample_shows_the_large_fields_of_a_record(tmp_path: Path) -> None:
-    source = """from std.testing import Draw
+    source = """from std.language.testing import Draw
 
 record Leaf:
     name: string

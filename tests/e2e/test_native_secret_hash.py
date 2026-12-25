@@ -59,8 +59,8 @@ def test_texts_that_shared_a_slot_are_spread(tmp_path: Path) -> None:
 
 
 # The arguments are the second numbers of pairs whose first ones are 0, 1, and so on.
-PAIRS = """import std.env as env
-from std.collections import PersistentSet
+PAIRS = """import std.system.env as env
+from std.data.collections import PersistentSet
 
 extern 'C' fn clock() -> int64
 
@@ -120,8 +120,8 @@ def test_pairs_with_one_public_hash_are_spread(tmp_path: Path, kind: str, start:
     assert int(crowded) < 20 * (int(usual) + 100), result.stdout
 
 
-VISIBLE = """import std.json as json
-from std.collections import MultiMap, PersistentMap, PersistentSet
+VISIBLE = """import std.formats.json as json
+from std.data.collections import MultiMap, PersistentMap, PersistentSet
 
 record Point:
     x: int32

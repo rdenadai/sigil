@@ -1,8 +1,8 @@
 # Settings: a record filled from the environment, a file, and defaults
 
-import std.fs as fs
-import std.settings as settings
-from std.settings import Secret, Settings
+import std.files.fs as fs
+import std.system.settings as settings
+from std.system.settings import Secret, Settings
 
 type Port = int32 where value in 1..65536
 

@@ -1,7 +1,7 @@
 # Durations, a clock to measure with, and the clock of the system
 
-import std.time as time
-from std.time import Duration, Timestamp
+import std.chrono.time as time
+from std.chrono.time import Duration, Timestamp
 
 # A function that needs the date takes it as a parameter, so a test can choose one.
 fn expired(created: Timestamp, now: Timestamp) -> bool:

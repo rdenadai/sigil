@@ -1,6 +1,6 @@
 # Reads and writes of a map: how often each key occurs, with few and with many keys.
 
-import std.env as env
+import std.system.env as env
 
 fn count(size: int32, keys: int64) -> int64:
     let counts: map[int64, int64] = {}

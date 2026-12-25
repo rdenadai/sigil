@@ -1,4 +1,4 @@
-"""Semantic rules of std.worker: what can cross between workers, and what can start one."""
+"""Semantic rules of std.concurrent.worker: what can cross between workers, and what can start one."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ _ENTRY_HELP = "Declare a function at the top level of a module and pass its name
 
 class WorkerAnalyzerMixin:
     def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
-        if "std.worker" not in self.modules:
+        if "std.concurrent.worker" not in self.modules:
             return super()._visit_CallExpression(node)  # type: ignore[misc]
         symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
         native = symbol.native_intrinsic if isinstance(symbol, FunctionSymbol) else None

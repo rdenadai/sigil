@@ -1,4 +1,4 @@
-"""Types, derived records, and secrets of `std.settings`, the feature of docs/examples/02-intermediate/33-settings.sl."""
+"""Types, derived records, and secrets of `std.system.settings`, the feature of docs/examples/02-intermediate/33-settings.sl."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 from src.module_compiler import compile_module_graph
 from tests.cli.std_modules import analyze
 
-IMPORTS = "import std.settings as settings\nfrom std.settings import Secret, Settings, SettingsError\n\n"
+IMPORTS = "import std.system.settings as settings\nfrom std.system.settings import Secret, Settings, SettingsError\n\n"
 MAIN = "fn main() -> None:\n    print(1)\n"
 
 
@@ -54,7 +54,7 @@ fn use() -> Result[None, SettingsError]:
             record("port: int32", "fn new(port: int32):\n        self.port = port", head="class Bad:"),
             "None Declare a record",
         ),
-        (f"@derive(Settings)\nrecord Bad:\n    a: string\n\n{MAIN}", "`from std.settings import Settings`"),
+        (f"@derive(Settings)\nrecord Bad:\n    a: string\n\n{MAIN}", "`from std.system.settings import Settings`"),
         (
             f"{IMPORTS}record Plain:\n    a: string\n\nfn main() -> None:\n    print(settings.load[Plain]())\n",
             "Add `@derive(Settings)` to 'Plain'",
@@ -77,7 +77,7 @@ def test_load_blocks_async_code(tmp_path: Path) -> None:
 
 def test_a_record_can_derive_every_form(tmp_path: Path) -> None:
     source = (
-        f"{IMPORTS}from std.json import FromJson, ToJson\nfrom std.sqlite import FromRow\n\n"
+        f"{IMPORTS}from std.formats.json import FromJson, ToJson\nfrom std.data.sqlite import FromRow\n\n"
         "type Port = int32 where value > 0\n\n@derive(Settings, FromRow, FromJson, ToJson)\n"
         f"record Every:\n    port: Port\n    ratio: Option[float64]\n\n{MAIN}"
     )

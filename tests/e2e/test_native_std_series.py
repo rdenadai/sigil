@@ -1,4 +1,4 @@
-"""Native behaviour of `std.series`, compared with exact fractions in Python, in a plain build and under
+"""Native behaviour of `std.numbers.series`, compared with exact fractions in Python, in a plain build and under
 AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/40-series.sl.
@@ -19,11 +19,11 @@ from tests.e2e.native_harness import E2E_SKIP, asan_binary, run_asan_binary, run
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # Four lines of the input belong together: x, y, places, and a kernel, each as the bytes of its numbers.
-CALLS = """import std.binary as binary
-import std.encoding as encoding
-import std.io as io
-import std.series as series
-from std.series import Outside, Overlap
+CALLS = """import std.formats.binary as binary
+import std.formats.encoding as encoding
+import std.files.io as io
+import std.numbers.series as series
+from std.numbers.series import Outside, Overlap
 
 fn values_of(line: string) -> Result[list[float64], Error]:
     let data = binary.Reader(try encoding.from_hex(line))
@@ -135,8 +135,8 @@ def test_every_result_against_exact_numbers(tmp_path: Path) -> None:
 
 
 def test_lists_matrices_and_a_type_that_only_the_program_knows(tmp_path: Path) -> None:
-    source = """import std.series as series
-from std.series import Outside, Overlap
+    source = """import std.numbers.series as series
+from std.numbers.series import Outside, Overlap
 
 fn chosen(as_list: bool) -> Union[list[float64], Matrix[float64]]:
     if as_list:
@@ -180,8 +180,8 @@ fn main() -> None:
 
 
 def test_a_nan_stays_in_the_results_that_use_it(tmp_path: Path) -> None:
-    source = """import std.series as series
-from std.series import Outside
+    source = """import std.numbers.series as series
+from std.numbers.series import Outside
 
 fn main() -> None:
     let zero = 0.0
@@ -238,7 +238,7 @@ SHAPE = "in_a_row(x) and in_a_row(y)"
 )
 def test_a_mistake_in_the_call_ends_the_program(tmp_path: Path, line: str, contract: str) -> None:
     source = (
-        "import std.series as series\nfrom std.series import Overlap\n\nfn main() -> None:\n"
+        "import std.numbers.series as series\nfrom std.numbers.series import Overlap\n\nfn main() -> None:\n"
         "    let empty: list[float64] = []\n    let one = [1.0]\n    let zero = 0.0\n    let nan: float64 = zero / zero\n"
         f"    print({line})\n    print(nan + float64(empty.len() + one.len()))\n"
     )
@@ -249,8 +249,8 @@ def test_a_mistake_in_the_call_ends_the_program(tmp_path: Path, line: str, contr
 
 
 def test_in_classes_generics_tasks_and_constants(tmp_path: Path) -> None:
-    source = """import std.series as series
-from std.series import Outside, differences
+    source = """import std.numbers.series as series
+from std.numbers.series import Outside, differences
 
 record Line:
     values: list[float64]

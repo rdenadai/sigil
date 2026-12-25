@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #345.
 
-**Guide:** [`std.sqlite`](../lang/std/sqlite.md). **Example:** [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl).
+**Guide:** [`std.data.sqlite`](../lang/std/data/sqlite.md). **Example:** [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl).
 
 ## Motivation
 
@@ -21,7 +21,7 @@ server. Phones, browsers, and many websites use it.
 ## Proposal
 
 ```sigil
-import std.sqlite as sqlite
+import std.data.sqlite as sqlite
 
 @derive(FromRow)
 record User:
@@ -42,7 +42,7 @@ fn main() -> Result[None, Error]:
     return Ok(None)
 ```
 
-`FromRow` is imported from `std.sqlite` as well.
+`FromRow` is imported from `std.data.sqlite` as well.
 
 ### `Database`
 

@@ -72,8 +72,8 @@ fn ok(value: int32) -> int32:
 
 
 def test_a_trap_in_a_task_leaves_the_program_alone(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn child(value: int32) -> int32:
     await time.sleep(time.milliseconds(1))
@@ -193,8 +193,8 @@ def test_a_division_by_zero_in_the_main_thread_still_ends_it_with_a_signal(tmp_p
 
 
 def test_the_program_waits_for_its_workers(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn slow(name: string) -> list[string]:
     await time.sleep(time.milliseconds(20))
@@ -216,8 +216,8 @@ fn main() -> Result[None, WorkerError]:
 
 
 def test_a_join_waits_for_the_workers_of_the_worker(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn slow(name: string) -> None:
     await time.sleep(time.milliseconds(20))
@@ -235,8 +235,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_several_tasks_join_one_worker_and_share_the_result(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn slow(name: string) -> list[string]:
     await time.sleep(time.milliseconds(20))
@@ -265,8 +265,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_cancel_reaches_an_async_entry_and_its_tasks(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn child(name: string) -> None:
     try:
@@ -315,8 +315,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_cancel_reaches_the_tasks_that_an_entry_left_behind(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn endless() -> None:
     try:
@@ -340,8 +340,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_cancel_reaches_a_worker_whose_waits_all_finish_at_once(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn busy(name: string) -> Result[None, WorkerError]:
     let (tx, rx) = try worker.channel[int32](2)
@@ -366,8 +366,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_a_cancelled_main_cancels_its_workers(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
+    source = """import std.files.io as io
+import std.chrono.time as time
 
 async fn endless(name: string) -> None:
     try:
@@ -391,7 +391,7 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_process_exit_does_not_wait(tmp_path: Path) -> None:
-    source = """import std.process as process
+    source = """import std.system.process as process
 
 fn endless(value: int32) -> int32:
     loop true:
@@ -463,7 +463,7 @@ def _c_program(tmp_path: Path, library: Path, driver: str, kind: str) -> Path:
 def test_a_library_starts_workers_in_a_c_program(tmp_path: Path, kind: str) -> None:
     library = tmp_path / "jobs.sl"
     library.write_text(
-        """import std.worker as worker
+        """import std.concurrent.worker as worker
 
 let greeting: string = 'hello'
 
@@ -485,7 +485,7 @@ extern 'C' fn start(count: int32) -> int32:
 def test_each_thread_of_a_c_program_has_the_variables_of_a_library(tmp_path: Path) -> None:
     library = tmp_path / "jobs.sl"
     library.write_text(
-        """import std.worker as worker
+        """import std.concurrent.worker as worker
 
 let names: list[string] = ['a', 'b']
 
@@ -535,8 +535,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 # Starts workers that wait until all have started, and counts how each one ends.
-CROWD = """import std.io as io
-import std.time as time
+CROWD = """import std.files.io as io
+import std.chrono.time as time
 
 async fn wait(value: int32) -> int32:
     await time.sleep(time.milliseconds(300))

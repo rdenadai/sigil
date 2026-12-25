@@ -201,7 +201,7 @@ def test_a_set_looks_only_at_the_variants_of_the_type_argument(
     tmp_path: Path, kind: str, code: str | None, text: str
 ) -> None:
     source = (
-        "import std.worker as worker\n"
+        "import std.concurrent.worker as worker\n"
         "enum Expr[T]:\n    Num { value: int64 } -> Expr[int64]\n    Names { names: list[string] } -> Expr[list[string]]\n"
         f"    Wait {{ of: worker.Worker[int64] }} -> Expr[bool]\nlet seen: set[Expr[{kind}]] = {{}}\n"
     )
@@ -213,7 +213,7 @@ def test_a_set_looks_only_at_the_variants_of_the_type_argument(
 @pytest.mark.parametrize(("kind", "accepted"), [("int64", True), ("list[string]", True), ("bool", False)])
 def test_a_worker_takes_an_enum_by_the_variants_of_its_type_argument(tmp_path: Path, kind: str, accepted: bool) -> None:
     source = (
-        "import std.worker as worker\n"
+        "import std.concurrent.worker as worker\n"
         "enum Expr[T]:\n    Num { value: int64 } -> Expr[int64]\n    Names { names: list[string] } -> Expr[list[string]]\n"
         "    Wait { of: worker.Worker[int64] } -> Expr[bool]\n"
         f"fn work(e: Expr[{kind}]) -> int64:\n    return 1\n"
@@ -271,7 +271,7 @@ def test_a_copy_and_an_order_look_only_at_the_variants_of_the_type_argument(
     tmp_path: Path, kind: str, accepted: bool
 ) -> None:
     source = (
-        "import std.worker as worker\n"
+        "import std.concurrent.worker as worker\n"
         "enum Expr[T]:\n    Num { value: T }\n    Wait { of: worker.Worker[int64] } -> Expr[bool]\n"
         f"fn copy(e: Expr[{kind}]) -> Expr[{kind}]:\n    return e.clone()\n"
     )

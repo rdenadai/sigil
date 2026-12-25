@@ -18,7 +18,7 @@ from src.lexer import Lexer
 from src.module_graph import load_module_graph
 from src.parser import Parser
 
-PROGRAM = """import std.uuid as uuid
+PROGRAM = """import std.formats.uuid as uuid
 
 fn main() -> None:
     let id: uuid.Uuid = '6ba7b810-9dad-11d1-80b4-00c04fd4{number:04x}'

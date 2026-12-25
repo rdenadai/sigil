@@ -37,8 +37,8 @@ def test_codegen_emits_typed_main() -> None:
 def test_codegen_lowers_std_math_calls_and_callable_entry_point(tmp_path: Path) -> None:
     # docs/examples/02-intermediate/12b-standard-math.sl: direct calls use the intrinsic.
     source = tmp_path / "main.sl"
-    source.write_text("""import std.math as math
-from std.math import sqrt as root
+    source.write_text("""import std.numbers.math as math
+from std.numbers.math import sqrt as root
 
 fn main() -> None:
     print(math.sqrt(x=16))
@@ -51,9 +51,9 @@ fn main() -> None:
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyze_module_graph(graph)))
     llvm_module.verify()
     main = str(llvm_module.get_function("main"))
-    wrapper = str(llvm_module.get_function("sigil_module_3_std_4_math___sqrt"))
+    wrapper = str(llvm_module.get_function("sigil_module_3_std_7_numbers_4_math___sqrt"))
     assert main.count("call double @llvm.sqrt.f64") == 2
-    assert "@sigil_module_3_std_4_math___sqrt" in main
+    assert "@sigil_module_3_std_7_numbers_4_math___sqrt" in main
     assert wrapper.count("call double @llvm.sqrt.f64") == 1
 
 
@@ -66,7 +66,7 @@ def _compile_graph(source: Path) -> str:
 def test_codegen_lowers_std_math_c_symbols_without_exposing_them(tmp_path: Path) -> None:
     # docs/examples/02-intermediate/12b-standard-math.sl: a C symbol is only a lowering.
     source = tmp_path / "main.sl"
-    source.write_text("""import std.math as math
+    source.write_text("""import std.numbers.math as math
 
 fn atan2(value: int32) -> int32:
     return value
@@ -80,14 +80,14 @@ fn main() -> None:
     llvm_module = binding.parse_assembly(_compile_graph(source))
     llvm_module.verify()
     main = str(llvm_module.get_function("main"))
-    wrapper = str(llvm_module.get_function("sigil_module_3_std_4_math___atan2"))
+    wrapper = str(llvm_module.get_function("sigil_module_3_std_7_numbers_4_math___atan2"))
     assert main.count("call double @atan2(") == 1
     assert wrapper.count("call double @atan2(") == 1
     assert llvm_module.get_function("atan2").is_declaration
 
 
 def test_codegen_without_std_imports_emits_no_native_functions(tmp_path: Path) -> None:
-    # docs/examples/02-intermediate/12b-standard-math.sl: only programs that import std.math pay for it.
+    # docs/examples/02-intermediate/12b-standard-math.sl: only programs that import std.numbers.math pay for it.
     source = tmp_path / "main.sl"
     source.write_text("fn sin(x: float64) -> float64:\n    return x\n\nfn main() -> None:\n    print(sin(1.0))\n")
     ir_text = _compile_graph(source)

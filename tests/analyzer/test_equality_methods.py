@@ -86,7 +86,7 @@ def test_a_persistent_collection_is_a_key_only_with_its_elements(
     tmp_path: Path, statement: str, element: str, value: str
 ) -> None:
     source = dedent(f"""
-        from std.collections import PersistentVector
+        from std.data.collections import PersistentVector
         fn need[T: Hashable](value: T) -> int64:
             return value.hash()
         fn main() -> None:
