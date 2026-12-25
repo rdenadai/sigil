@@ -63,13 +63,17 @@ def name_locals_apart(nodes, symbols, narrows, *, has_local_defaults: bool) -> N
     ):
         return  # The module knows no effect, so nothing in it suspends.
     pending = list(nodes)
+    constructor_numbers = count()
     while pending:
         node = pending.pop()
         if node.type == ASTType.CLASS_DECLARATION:
             pending.extend(node.children)
         elif node.type == ASTType.CLASS_METHOD:
             function = ASTNode(ASTType.FUNCTION_DECLARATION, node.value.fn, node.children)
-            if _needs_own_names(function):
+            if node.value.fn.name == "new":
+                # A class joins the constructors of its parents into one function, so no two of them share a name.
+                _Names(symbols, narrows, constructor_numbers).function(function)
+            elif _needs_own_names(function):
                 _Names(symbols, narrows).function(function)
         elif isinstance(node.value, ASTFunctionDeclaration):
             if _needs_own_names(node):
@@ -80,11 +84,12 @@ def name_locals_apart(nodes, symbols, narrows, *, has_local_defaults: bool) -> N
 
 
 class _Names:
-    def __init__(self, module_names, narrows):
+    def __init__(self, module_names, narrows, constructor_numbers=None):
         self.taken = set(module_names)
         self.narrows = narrows
         self.views = set()
-        self.numbers = count()
+        self.in_constructor = constructor_numbers is not None
+        self.numbers = constructor_numbers or count()
         self.work = []
         self.read_by_defaults = set()
 
@@ -133,7 +138,7 @@ class _Names:
         if name == "_":
             return name
         unique = name
-        while unique in self.taken:
+        while unique in self.taken or self.in_constructor and not unique.startswith(_PREFIX):
             unique = f"{_PREFIX}{next(self.numbers)}.{source_name(name)}"
         self.taken.add(unique)
         scope[name] = unique
