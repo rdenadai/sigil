@@ -76,7 +76,8 @@ print(encoding.hex(sum.finish()))
 
 - SHA-1, SHA-2, MD5, HMAC, and CRC in C in the runtime, with the published test values and Python
   as the other side.
-- Passwords use scrypt from OpenSSL, loaded at the first use as for [TLS](072-tls.md).
+- Passwords use scrypt from OpenSSL, linked only into programs that use it, as for
+  [TLS](072-tls.md).
 
 ## Alternatives considered
 

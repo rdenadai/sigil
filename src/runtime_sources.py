@@ -51,11 +51,18 @@ EVENT_LOOP_SOURCES = (
     "std/io.c",
     "std/net.c",
     "std/listener.c",
-    "std/streams.c",
+    "std/streams/streams.c",
+    "std/streams/reads.c",
+    "std/streams/writes.c",
+    "std/streams/secure.c",
     "std/process.c",
     "std/stop.c",
 )
-EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|sqlite)_", re.MULTILINE)
+EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|sqlite|tls)_", re.MULTILINE)
+
+# TLS over OpenSSL, linked only into programs that can ask for it.
+TLS_RUNTIME_SOURCES = ("std/tls.c",)
+TLS_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_tls_", re.MULTILINE)
 
 # The natives that take the signals of the process, or end it. They need a program of their own.
 SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|finish_within)\"?\(", re.MULTILINE)
@@ -133,6 +140,12 @@ def event_loop_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in EVENT_LOOP_SOURCES]
 
 
+def tls_runtime_inputs() -> list[str]:
+    """Return the C sources of TLS; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in TLS_RUNTIME_SOURCES]
+
+
 def file_runtime_inputs() -> list[str]:
     """Return the C sources of std.fs; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -208,6 +221,7 @@ def runtime_link_options(
     return {
         "async_runtime": uses_async,
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
+        "tls": TLS_SYMBOLS.search(llvm_ir) is not None,
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
         "gzip": GZIP_SYMBOLS.search(llvm_ir) is not None,

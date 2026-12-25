@@ -522,7 +522,7 @@ E0307 signature mismatch.
 ## Runtime and ABI notes
 
 - Location: `src/runtime/std/process.c` (children, over libuv),
-  `src/runtime/std/streams.c` (the stream code that `std.net` and pipes
+  `src/runtime/std/streams/` (the stream code that `std.net` and pipes
   share), and `src/runtime/std/shared.c` (POSIX only). All are
   internal; nothing is exposed through SEP-038 FFI.
 - Spawning uses `uv_spawn` on the SEP-040 loop without

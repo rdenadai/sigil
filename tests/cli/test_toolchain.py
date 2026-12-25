@@ -11,7 +11,7 @@ import pytest
 
 import src.main as main_module
 from src.cli import command, toolchain
-from src.cli.toolchain import LinkOptions, libuv_flags, link_command
+from src.cli.toolchain import LinkOptions, libuv_flags, link_command, openssl_flags
 from src.runtime_build import cached_runtime_inputs
 
 OPTIONS = LinkOptions(libs=("m", "ssl"), search=("/opt/lib",), args=("-Wl,--as-needed",))
@@ -106,6 +106,31 @@ def test_libuv_falls_back_to_the_plain_library(monkeypatch: pytest.MonkeyPatch) 
     assert libuv_flags("cl.exe", missing_package) == ([], LinkOptions(libs=("uv",)))
 
 
+def test_openssl_comes_from_pkg_config() -> None:
+    answers = {"--cflags": "-I/opt/ssl/include\n", "--libs": "-L/opt/ssl/lib -lssl -lcrypto\n"}
+
+    def fake_run(command: list[str], **_: object) -> SimpleNamespace:
+        assert command[2] == "openssl >= 3"
+        return SimpleNamespace(stdout=answers[command[1]])
+
+    libraries = LinkOptions(args=("-L/opt/ssl/lib", "-lssl", "-lcrypto"))
+    assert openssl_flags(fake_run) == (["-I/opt/ssl/include"], libraries)
+
+
+@pytest.mark.parametrize("problem", [subprocess.CalledProcessError(1, "pkg-config"), FileNotFoundError("pkg-config")])
+def test_a_missing_openssl_ends_the_build(problem: Exception, capsys: pytest.CaptureFixture[str]) -> None:
+    # Programs from docs/examples/04-expert/21l-tls.sl need it.
+    def fake_run(command: list[str], **_: object) -> SimpleNamespace:
+        raise problem
+
+    with pytest.raises(SystemExit) as stopped:
+        openssl_flags(fake_run)
+    assert stopped.value.code == 1
+    message = capsys.readouterr().err
+    assert message.startswith("Error: this program uses TLS, which needs OpenSSL 3")
+    assert "sudo apt install libssl-dev pkg-config" in message
+
+
 def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     calls: list[list[str]] = []
 
@@ -144,6 +169,20 @@ def test_async_runtime_adds_its_sources_and_the_event_loop_adds_libuv(
         ["cc", program, "prebuilt.o", "async.o", "-lm", *platform, *output],
         ["cc", program, "prebuilt.o", "-lm", *platform, *output],
     ]
+
+
+def test_tls_adds_its_source_and_openssl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = patch_toolchain(monkeypatch)
+    monkeypatch.setattr(main_module, "tls_runtime_inputs", lambda: ["tls.o"])
+    monkeypatch.setattr(main_module, "openssl_flags", lambda: (["-I/ssl"], LinkOptions(args=("-lssl", "-lcrypto"))))
+    options = {"async_runtime": True, "event_loop": True, "tls": True}
+
+    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, LinkOptions(), **options)
+
+    [command] = calls
+    assert command[1:3] == ["-I/uv", "-I/ssl"]
+    assert "tls.o" in command
+    assert command.index("-luv") < command.index("-lssl")
 
 
 def test_async_and_generator_runtimes_link_the_fibers_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,7 +240,10 @@ def test_async_runtime_sources_live_in_subfolders() -> None:
         str(runtime / "std/io.c"),
         str(runtime / "std/net.c"),
         str(runtime / "std/listener.c"),
-        str(runtime / "std/streams.c"),
+        str(runtime / "std/streams/streams.c"),
+        str(runtime / "std/streams/reads.c"),
+        str(runtime / "std/streams/writes.c"),
+        str(runtime / "std/streams/secure.c"),
         str(runtime / "std/process.c"),
         str(runtime / "std/stop.c"),
     ]

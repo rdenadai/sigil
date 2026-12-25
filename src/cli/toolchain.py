@@ -124,6 +124,29 @@ def archive_command(compiler: str, objects: Sequence[str], output: str, *, platf
     return ["ar", "rcs", output, *objects]
 
 
+_NO_OPENSSL = """\
+Error: this program uses TLS, which needs OpenSSL 3 with its headers, and pkg-config does not find them.
+Debian, Ubuntu: sudo apt install libssl-dev pkg-config
+Fedora: sudo dnf install openssl-devel pkgconf
+macOS: brew install openssl@3 pkgconf"""
+
+
+def openssl_flags(
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> tuple[list[str], LinkOptions]:
+    """Return the compile flags and link options for OpenSSL. Without it, say what to install and end the build."""
+
+    def query(flag: str) -> list[str]:
+        command = ["pkg-config", flag, "openssl >= 3"]
+        return shlex.split(run(command, capture_output=True, text=True, timeout=30, check=True).stdout)
+
+    try:
+        return query("--cflags"), LinkOptions(args=tuple(query("--libs")))
+    except (OSError, subprocess.SubprocessError):
+        print(_NO_OPENSSL, file=sys.stderr)
+        raise SystemExit(1) from None
+
+
 def libuv_flags(
     compiler: str, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 ) -> tuple[list[str], LinkOptions]:

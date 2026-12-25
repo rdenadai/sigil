@@ -191,7 +191,7 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 - The Task of an `accept` can finish and its awaiter can be cancelled before it runs. The executor
   remembers whether an `await` gave a result out (`sigil_task_was_received`). A client that nobody
   received goes back to the listener.
-- Streams come from `streams.c` and do not change. `net.c` looks up the host.
+- Streams come from `streams/` and do not change. `net.c` looks up the host.
 - When a listener stops, the system drops the clients in its queue, also with `shared`: they do not
   go to the other listeners of the port.
 - Tests on the loopback device, with port 0: an echo, 200 clients at once, a busy port,
@@ -219,7 +219,7 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 
 ## Not included
 
-- TLS (#206), HTTP (#207), UDP, and Unix sockets.
+- TLS ([SEP-072](072-tls.md)), HTTP (#207), UDP, and Unix sockets.
 - Options such as `TCP_NODELAY` and the length of the queue.
 - Stopping at a signal such as `SIGTERM`: `std.process` can send signals, and no module can
   receive them.
