@@ -65,6 +65,7 @@ Empty modules are not added to reserve a name.
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 | `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
 | `std.stats` | [SEP-087](087-statistics.md) |
+| `std.series` | [SEP-088](088-series-of-measurements.md) |
 | `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.binary` | [SEP-085](085-binary-data.md) |
@@ -155,6 +156,7 @@ src/std/
   date.sl        std.date   (SEP-067)
   random.sl      std.random (SEP-060)
   stats.sl       std.stats (SEP-087)
+  series.sl      std.series (SEP-088)
   encoding.sl    std.encoding (SEP-062)
   binary.sl      std.binary (SEP-085)
   json.sl        std.json (SEP-063)

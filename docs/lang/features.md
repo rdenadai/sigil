@@ -126,6 +126,7 @@ Designs without a guide page are in the
 | [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Statistics and distances](std/stats.md) | [087](../proposals/087-statistics.md) | [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl) | implemented |
+| [Series of measurements](std/series.md) | [088](../proposals/088-series-of-measurements.md) | [`37-series.sl`](../examples/02-intermediate/37-series.sl) | implemented |
 | [Regular expressions](std/regex.md) | [073](../proposals/073-regular-expressions.md) | [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
 | [Binary data](std/binary.md) | [085](../proposals/085-binary-data.md) | [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl) | implemented |

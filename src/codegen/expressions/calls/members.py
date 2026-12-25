@@ -204,6 +204,7 @@ class MemberAccessCodegenMixin:
                 assert isinstance(function, ir.Function)
                 self._mark_matrix_call(function_name)  # type: ignore[attr-defined]
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
+                result = self._decided_result(member, result)  # type: ignore[attr-defined]
             self._release_call_temporaries(temporaries)
             return self._mark_owned_typeops_result(node, result)
         if node.metadata.get("module_member"):

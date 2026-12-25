@@ -114,6 +114,11 @@ class UnionTypeOpsCodegenMixin:
         builder.store(stored, slot)
         return slot
 
+    def _decided_result(self, call, result):
+        """Take the member out of a Union result when the analyzer knows from the arguments which one it is."""
+        decided = call.metadata.get("result_member")
+        return result if decided is None else self._union_member_value(self._builder, result, *decided)
+
     def _union_with_member(self, builder, value, union, member, member_value):
         index = union_inline_index(union, member)
         if index is None:

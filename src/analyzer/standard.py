@@ -25,6 +25,7 @@ from src.analyzer.types import (
     DigestStateType,
     GzipStreamType,
     IteratorType,
+    JunctionType,
     MapType,
     MatrixType,
     OptionType,
@@ -44,6 +45,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     WorkerType,
+    UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -82,7 +84,18 @@ DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", 
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
 # The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
 # of large values, so they refuse it.
-FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats",))
+FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats", "std.series"))
+# These functions return a Union, and each names the parameter that decides which member a call gets.
+_DECIDED_BY = {
+    qualified_codegen_name("std.series", name): parameter
+    for name, parameter in {
+        "interpolate": "at",
+        "differences": "values",
+        "moving_average": "values",
+        "convolve": "values",
+        "correlate": "values",
+    }.items()
+}
 _BYTES = CollectionType("list", BYTE)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
@@ -657,6 +670,20 @@ def called_form(native: FunctionSymbol, omitted: Sequence[bool]) -> FunctionSymb
     """
     plain, first = _WITHOUT_TLS.get(str(native.native_intrinsic), ("", 0))
     return replace(native, native_intrinsic=plain) if plain and all(omitted[first:]) else native
+
+
+def result_member(codegen_name: str, signature: FunctionType, given: Sequence[SemanticType | None]) -> SemanticType:
+    """The result of a call: a function that takes a list or a matrix can give the same kind of value back.
+
+    The result stays a Union when the type of the argument does not say which member it is.
+    """
+    parameter = _DECIDED_BY.get(codegen_name)
+    kind = given[signature.parameter_names.index(parameter)] if parameter else None
+    if kind is None or isinstance(kind, (UnionType, JunctionType, UnknownType)):
+        return signature.returns
+    if isinstance(kind, MatrixType):
+        return MatrixType(FLOAT64)
+    return CollectionType("list", FLOAT64) if isinstance(kind, CollectionType) else FLOAT64
 
 
 # The last parameters of some natives have a default.
