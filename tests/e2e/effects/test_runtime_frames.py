@@ -143,6 +143,7 @@ def _preflight_script() -> str:
         ("wrong-version", "expected opt from LLVM 20"),
         ("missing-libasan.so", "sanitizer runtime is unavailable"),
         ("missing-libubsan.so", "sanitizer runtime is unavailable"),
+        ("missing-libtsan.so", "sanitizer runtime is unavailable"),
     ],
 )
 def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scenario: str, error: str | None) -> None:
@@ -157,7 +158,7 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
     _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 20.0.0\\n'")
     if scenario == "shadowed-llc":
         _write_fake_tool(tools / "llc", "printf 'LLVM version 20.0.0\\n'")
-    for library in ("libasan.so", "libubsan.so"):
+    for library in ("libasan.so", "libubsan.so", "libtsan.so"):
         if scenario != f"missing-{library}":
             (tmp_path / library).touch()
     _write_fake_tool(tools / "cc", f'printf "%s\\n" "{tmp_path}/${{1#-print-file-name=}}"')
