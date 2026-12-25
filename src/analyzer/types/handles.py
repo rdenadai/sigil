@@ -148,7 +148,7 @@ class WorkerHandleType(HandleType):
 
 @dataclass(frozen=True, slots=True, eq=False, init=False)
 class WorkerType(WorkerHandleType):
-    """A started worker. The element is what its entry returns."""
+    """A started worker. The element is what a join gives."""
 
     kind: ClassVar[str] = "Worker"
     runtime: ClassVar[str] = "sigil_worker"
