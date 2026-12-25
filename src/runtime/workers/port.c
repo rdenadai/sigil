@@ -66,13 +66,16 @@ static void close_port(void) {
 
 void sigil_port_abandon(void) {
     if (here == NULL) return;
-    sigil_wake *wake = take_wakes(here, 0);
+    sigil_port *port = here;
+    /* From here on no other thread sends to the loop. */
+    sigil_wake *wake = take_wakes(port, 0);
     here = NULL;
     while (wake != NULL) {
         sigil_wake *next = wake->next;
         wake->drop(wake);
         wake = next;
     }
+    uv_close((uv_handle_t *)&port->async, async_closed);
 }
 
 const sigil_port *sigil_port_known(void) {

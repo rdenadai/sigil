@@ -20,8 +20,8 @@
 /* std.worker (SEP-045): each worker is a thread with a runtime of its own.
  *
  * The body of a worker runs on a fiber with the stack of a main thread. A trap goes from any fiber straight to the
- * stack of the thread, which reports it, closes what the worker had open and leaves the rest: its objects may be
- * half changed, so nothing releases them. */
+ * stack of the thread, which reports it, closes what the worker had open in the system and leaves the rest: its
+ * objects may be half changed, so nothing releases them. */
 
 #define WORKER_STACK_SIZE ((size_t)8 << 20)
 /* The thread itself only waits and cleans up. A sanitizer puts large thread-local data on its stack, too. */
@@ -123,6 +123,9 @@ static _Thread_local worker_runtime *own_runtime;
 static _Thread_local char trap_message[TRAP_MESSAGE_SIZE];
 /* The initializers of the modules run in every worker, so a worker that they start would start the next one. */
 static _Thread_local uint8_t initializing;
+/* What the trap of this worker closes: the files and the databases. */
+enum { TRAP_CLOSERS = 2 };
+static _Thread_local void (*trap_closers[TRAP_CLOSERS])(void);
 /* The process ends without its workers. */
 static atomic_uchar leaving;
 
@@ -226,7 +229,14 @@ static uint8_t cancel_waits(void) {
     return own_runtime != NULL && atomic_load_explicit(&own_runtime->self->cancel_requested, memory_order_relaxed);
 }
 
-static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_own, leave, cancel_waits};
+static void when_trapped(void (*close)(void)) {
+    size_t index = 0;
+    while (index < TRAP_CLOSERS && trap_closers[index] != NULL && trap_closers[index] != close) ++index;
+    if (index == TRAP_CLOSERS) abort();
+    trap_closers[index] = close;
+}
+
+static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_own, leave, cancel_waits, when_trapped};
 
 /* A failure that generated code finds. A program without workers has the trap instruction here. */
 _Noreturn void sigil_worker_trap(void) {
@@ -322,6 +332,17 @@ static void end_worker(worker_state *state, worker_outcome outcome) {
     pthread_mutex_unlock(&parent->lock);
 }
 
+/* Give back to the system what the worker has open. No code of the program runs, and none of its objects changes. */
+static void close_after_trap(void) {
+    if (sigil_uv_can_close()) sigil_task_forget_waits();
+    sigil_channels_stop();
+    sigil_port_abandon();
+    sigil_uv_abandon();
+    sigil_task_discard_stacks();
+    /* After the loop, whose threads can still use a database. */
+    for (size_t index = 0; index < TRAP_CLOSERS && trap_closers[index] != NULL; ++index) trap_closers[index]();
+}
+
 static void *worker_thread(void *argument) {
     worker_state *state = argument;
     worker_runtime runtime = {.self = state};
@@ -341,9 +362,7 @@ static void *worker_thread(void *argument) {
         fflush(stdout);
         fprintf(stderr, "worker trapped: %s\n", state->message);
         sigil_contract_report_clause();
-        sigil_channels_stop();
-        sigil_port_abandon();
-        sigil_uv_abandon();
+        close_after_trap();
     }
     sigil_channels_leave();
     if (outcome != RETURNED) cancel_workers(&runtime);

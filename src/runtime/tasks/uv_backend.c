@@ -14,23 +14,36 @@
  * Callbacks run on the loop thread and only queue Tasks; Sigil code never runs
  * inside them, and no Sigil retain or release happens on a libuv worker. */
 
-/* The loop of this thread, or NULL. A worker that traps leaves it as it is, so it cannot be a part of the thread. */
+/* The loop of this thread, or NULL. A worker that traps in a callback leaves it as it is, so it cannot be a part of
+ * the thread. */
 static _Thread_local uv_loop_t *loop;
+/* libuv runs, so the code that runs now is a callback. */
+static _Thread_local uint8_t running;
 /* One for the streams, one for the listeners, one for the child processes, one for the workers, one for the
  * end of a service. */
 enum { CLOSERS = 5 };
 static _Thread_local void (*close_open_handles[CLOSERS])(void);
 
-static void poll_loop(uint8_t block) {
-    uv_run(loop, block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
+static void run_loop(uv_run_mode mode) {
+    running = 1;
+    uv_run(loop, mode);
+    running = 0;
 }
 
-static void close_loop(void) {
+static void poll_loop(uint8_t block) {
+    run_loop(block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
+}
+
+static void close_handles_left(void) {
     for (size_t index = 0; index < CLOSERS && close_open_handles[index] != NULL; ++index) {
         close_open_handles[index]();
     }
-    /* Every Task has finished; this runs pending close callbacks and waits for DNS workers that cannot stop. */
-    uv_run(loop, UV_RUN_DEFAULT);
+}
+
+static void close_loop(void) {
+    close_handles_left();
+    /* No operation has a Task any more; this runs pending close callbacks and waits for DNS workers that cannot stop. */
+    run_loop(UV_RUN_DEFAULT);
     if (uv_loop_close(loop) != 0) abort();
     free(loop);
     loop = NULL;
@@ -89,12 +102,19 @@ static void reap_child(uv_handle_t *handle, void *argument) {
     if (handle->type == UV_PROCESS) waitpid(uv_process_get_pid((uv_process_t *)handle), NULL, 0);
 }
 
-/* The loop itself stays: its signal pipe is on a list of libuv, and only callbacks could take it off. */
+uint8_t sigil_uv_can_close(void) {
+    return loop != NULL && !running;
+}
+
 void sigil_uv_abandon(void) {
     if (loop == NULL) return;
-    for (size_t index = 0; index < CLOSERS && close_open_handles[index] != NULL; ++index) {
-        close_open_handles[index]();
+    if (!running) {
+        close_loop();
+        return;
     }
+    /* `uv_run` cannot start again, so the loop stays: its signal pipe is on a list of libuv, and only callbacks could
+     * take it off. */
+    close_handles_left();
     uv_walk(loop, reap_child, NULL);
     loop = NULL;
 }

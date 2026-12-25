@@ -392,14 +392,21 @@ A trap in a worker does not end the process. The worker prints
 `worker trapped: <message>` to stderr, stops, and its `join` returns
 `Err(Trapped)`. The objects it owned are leaked, not freed: they may be in an
 inconsistent state, and leaking a bounded amount once per trap is safer than
-running releases through half-updated objects. Each runtime keeps a list of
-its channel ends, and a trap closes them, so other runtimes see the channels
-close. Its sockets and pipes are closed, and its child processes are killed and
-reaped (SEP-044). Leaked with the objects are: the memory of its event loop, its
-open files, its mappings of a `SharedBuffer`, and a channel end inside a message
-that it built and never sent, or inside the result of a worker that it never
-joined. The workers that it started are cancelled, and `join` returns after they
-have ended.
+running releases through half-updated objects. What it has open in the system is
+closed, because the runtime has lists of it that no trap can leave half changed:
+
+- its channel ends, so other runtimes see the channels close;
+- its sockets, pipes and event loop, and its child processes, which are killed and
+  reaped (SEP-044). Operations that wait are cancelled as SEP-040 says, so `join` can
+  wait for a DNS lookup that cannot stop;
+- its open files. Text that waits in a buffer is lost, as when a contract ends a
+  program, and a gzip file gets no end;
+- its SQLite connections. An open transaction is undone, so the file is not locked.
+
+Leaked with the objects are: its mappings of a `SharedBuffer`, the stacks of paused
+generators, and a channel end inside a message that it built and never sent, or
+inside the result of a worker that it never joined. The workers that it started are
+cancelled, and `join` returns after they have ended.
 
 The list also closes the ends that a cycle of objects holds when a runtime ends
 normally.
@@ -557,10 +564,42 @@ the signal of arithmetic traps from `SIGILL` to `SIGABRT`; nothing needs that.
 
 A worker switches from the current fiber to the stack of the thread, and never
 goes back: no `longjmp` runs through frames that hold half-changed objects. The
-thread prints the message, closes what other runtimes can see, and gives the
-outcome to those who wait. An arithmetic trap is reported as `invalid operation`.
+thread prints the message, closes what the worker has open, and gives the
+outcome to those who wait. No code of the program runs there: no `finally`, no
+release of an object, and no Task.
+
+The event loop closes in this order. The operations that wait forget their Tasks, as
+for a cancellation. The port refuses wakes from other threads. Then libuv runs until
+its handles are closed and its threads are done with the requests of this loop. A
+trap inside a callback of libuv cannot do that, since `uv_run` does not start again
+in the middle of itself: the loop then stays, with five descriptors. No code of a
+program runs in a callback, so today nothing traps there.
+
+An arithmetic trap is reported as `invalid operation`.
 On the main thread it prints its reason and its position before the signal, such as
 `Runtime error: division by zero`.
+
+The memory of the objects stays. This was measured for a service that starts a worker
+again after each broken contract (Linux x86-64, `--optimize`; resident memory of the
+process, 3 MB at the start):
+
+| The worker has | Traps | Memory | Descriptors | Mappings |
+|---|---|---|---|---|
+| nothing | 1,000 | 4 MB | 10 | 51 |
+| an open file | 1,000 | 4 MB | 10 | 51 |
+| an event loop | 1,000 | 4 MB | 10 | 51 |
+| an event loop, before it was closed | 1,000 | 67 MB | 5,010 | 4,052 |
+| 1,000 objects with a string each | 1,000 | 168 MB | 10 | 52 |
+| 100,000 objects with a string each | 100 | 1,644 MB | 10 | 68 |
+
+So a trap costs what the worker had in memory, here about 165 bytes for each object,
+and nothing else that grows. Giving that back in one piece needs an allocator for
+each worker: the C library cannot free the memory of one thread, and libuv, OpenSSL
+and SQLite use the same `malloc`. It would also have to find what another runtime
+got from this one, such as a moved message or the result of a worker. Every
+allocation of every program with workers would pay for it. A trap is a mistake to
+repair, and a worker with much data can send it to others in parts, so the memory
+stays.
 
 A false clause of a contract or of a refinement type, and an assertion, end a worker
 in the same way. A trap inside a clause prints `inside contract:` with the clause
