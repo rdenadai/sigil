@@ -224,7 +224,7 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     """
     ir_text = program.read_text()
     uses_workers = "@sigil_worker_" in ir_text
-    natives = ("io", "net", "listener", "stream", "process", "sqlite", "tls")
+    natives = ("io", "net", "listener", "stream", "process", "http", "sqlite", "tls")
     uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in natives)
     if "@sigil_task_" not in ir_text and not uses_io:
         return []

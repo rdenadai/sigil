@@ -644,8 +644,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         `get(key)` gives an Option and `get(key, fallback)` a plain value, so one method cannot be both.
         """
         owner = class_symbol.owner(self._method_owner(class_symbol, "get_or") or "")
-        prefix = qualified_codegen_name("std.collections", "")
-        return owner is not None and owner.unique_name.startswith(prefix) and len(call.children) == 2
+        prefixes = tuple(qualified_codegen_name(module, "") for module in ("std.collections", "std.http.wire"))
+        return owner is not None and owner.unique_name.startswith(prefixes) and len(call.children) == 2
 
     def _validate_class_member_visibility(
         self,

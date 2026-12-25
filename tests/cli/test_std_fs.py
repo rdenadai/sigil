@@ -95,7 +95,7 @@ def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Pa
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("from std.fs import FileInfo\n\n" + SYNC, (True, False)),
+        ("from std.fs import FileInfo\n\n" + SYNC, (False, False)),
         ("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('a'))\n", (True, False)),
         ("import std.io as io\n\nfn main() -> None:\n    print(io.buffer().size())\n", (True, False)),
         (

@@ -455,6 +455,36 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
         "utf8_text": ({"data": _BYTES}, ResultType(STRING, INT64), "sigil_encoding_from_utf8"),
     },
+    "std.http.wire": {
+        "line_end": ({"data": _BYTES, "start": INT64}, INT64, "sigil_http_line_end"),
+        "append_bytes": (
+            {"target": _BYTES, "source": _BYTES, "start": INT64, "end": INT64},
+            NONE,
+            "sigil_http_append_bytes",
+        ),
+        "text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part"),
+        "is_silent": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_silent"),
+    },
+    # As in std.io and std.fs, but async code can call them.
+    "std.http.messages": {
+        "file_details": ({"path": STRING}, _io_result(FILE_INFO), "sigil_fs_stat_path"),
+        "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
+        "size_of": (_FILE, _io_result(INT64), "sigil_file_size"),
+        "read_part": ({**_FILE, "count": INT32}, _io_result(OptionType(_BYTES)), "sigil_file_read"),
+    },
+    "std.http.server": {
+        "log_line": ({"line": STRING}, NONE, "sigil_http_log"),
+        "is_open": ({"listener": TCP_LISTENER}, BOOL, "sigil_listener_is_open"),
+    },
+    "std.http.blocking": {
+        "run": ({"work": TaskType(NONE)}, NONE, "sigil_http_run"),
+        # Its server calls functions that can wait, one after the other. No other async code may do that.
+        "call": (
+            {"work": FunctionType("callable", (), NONE, effects=frozenset({"Blocking"}))},
+            NONE,
+            "sigil_http_call",
+        ),
+    },
     # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
     "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
     # A compiled pattern is a list of numbers, and so are the places of its matches: see src/runtime/regex/.
@@ -525,6 +555,10 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between")}
+    | {("std.http.wire", name) for name in _NATIVE_FUNCTIONS["std.http.wire"]}
+    | {("std.http.messages", name) for name in _NATIVE_FUNCTIONS["std.http.messages"]}
+    | {("std.http.blocking", name) for name in ("run", "call")}
+    | {("std.http.server", name) for name in ("log_line", "is_open")}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
@@ -566,6 +600,8 @@ def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
     if module_name == "std.fs":
         return name != "current_dir"  # The system answers it from memory.
+    if module_name == "std.http.blocking":
+        return name == "run"
     if module_name in {"std.gzip", "std.archive.shared"}:
         return name in {"open_file", "open_part"}
     if module_name == "std.sqlite":

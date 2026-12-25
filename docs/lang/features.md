@@ -132,6 +132,7 @@ Designs without a guide page are in the
 | [Archives](std/archive.md) | [077](../proposals/077-archives.md) | [`33-archives.sl`](../examples/02-intermediate/33-archives.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |
 | [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
+| [HTTP](std/http.md) | [082](../proposals/082-http.md) | [`21k-http.sl`](../examples/04-expert/21k-http.sl) | partial |
 | [URLs](std/url.md) | [081](../proposals/081-urls.md) | [`30-urls.sl`](../examples/02-intermediate/30-urls.sl) | implemented |
 | [SQLite](std/sqlite.md) | [078](../proposals/078-sqlite.md) | [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl), [`21k-async-sqlite.sl`](../examples/04-expert/21k-async-sqlite.sl) | implemented |
 | [TOML](std/toml.md) | [065](../proposals/065-toml.md) | [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl) | implemented |

@@ -16,6 +16,8 @@ with their signatures, their errors, and a small program.
 | [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
 | [`std.csv`](csv.md) | read and write CSV, also files larger than the memory | |
 | [`std.url`](url.md) | read, change, and write URLs | |
+| [`std.http`](http.md) | send requests to a server, and answer them | |
+| [`std.http_sync`](http.md) | the same without async | |
 | [`std.sqlite`](sqlite.md) | keep data in tables, in a single file | |
 | [`std.toml`](toml.md) | read and write TOML, the format of configuration files | |
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
@@ -74,6 +76,7 @@ example.
 | `RandomError` | `std.random` |
 | `EncodingError` | `std.encoding` |
 | `UrlError` | `std.url` |
+| `HttpError` | `std.http`, `std.http_sync` |
 | `GzipError` | `std.gzip` |
 | `ArchiveError` | `std.archive` |
 | `JsonError` | `std.json` |
