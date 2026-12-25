@@ -97,7 +97,8 @@ class SharedOwnershipCodegenMixin:
         function = self._new_type_ops_function(f".sigil.owned.{semantic_type}.{operation}", ir.VoidType(), (pointer,))
         if function.blocks:
             return function
-        function.linkage = "internal"
+        if operation == "acquire":
+            function.linkage = "internal"
         saved = self._builder
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         try:

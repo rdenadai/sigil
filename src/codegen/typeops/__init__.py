@@ -347,12 +347,17 @@ class TypeOpsCodegenMixin(
         return self._hash_function("sigil_hash_field", number, number, number)
 
     def _new_type_ops_function(self, name: str, return_type: ir.Type, arguments: tuple[ir.Type, ...]) -> ir.Function:
-        if self._module_name is not None:
+        # The name of a type says all that its values own, so the modules of a program share these two operations. The
+        # others can call the methods of a class, and a module has only the methods of the classes that it can see.
+        shared = name.endswith((".retain", ".release"))
+        if self._module_name is not None and not shared:
             name = f"{module_codegen_prefix(self._module_name)}__{name}"
         existing = self.module.globals.get(name)
         if isinstance(existing, ir.Function):
             return existing
         function = ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
+        if shared:
+            function.linkage = "linkonce_odr"
         if return_type == ir.IntType(1):
             # The C runtime calls these, and reads a whole byte.
             function.return_value.add_attribute("zeroext")

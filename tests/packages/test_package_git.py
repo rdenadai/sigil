@@ -189,6 +189,14 @@ def test_check_reports_a_locked_package_missing_from_the_cache(
     assert not any((cache / "src").iterdir())
 
 
+def test_check_accepts_two_requirements_of_a_package_that_is_not_locked(tmp_path: Path, mathx: Path, capsys) -> None:
+    needs = f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n'
+    write_files(tmp_path, {"wrap/sigil.toml": f'[package]\nname = "wrap"\n\n[dependencies]\n{needs}'})
+    folder = app(tmp_path, f'{needs}wrap = {{ path = "../wrap" }}\n')
+    [diagnostic] = check(folder / "main.sl", capsys)
+    assert diagnostic["message"] == "package 'mathx' has no matching lock entry; run `sigil fetch`"
+
+
 def test_add_and_remove_edit_the_manifest(
     tmp_path: Path, mathx: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -141,6 +141,7 @@ sigil add csv --version '^0.3'          # from the default index
 sigil add report --registry work --version 2.0
 sigil remove json
 sigil fetch            # fetch what sigil.lock names; lock new dependencies
+sigil fetch --locked   # the same, but fail when sigil.lock needs a change
 sigil update           # resolve every dependency again
 sigil update json      # resolve one dependency again
 sigil tree             # print the dependency tree and each package's source or index
@@ -150,6 +151,14 @@ sigil tree             # print the dependency tree and each package's source or 
 dependencies before they compile. Only `update` moves a locked version. If a
 fetched package does not match its checksum in `sigil.lock`, the command
 fails.
+
+Use `sigil fetch --locked` in CI, before the build. It never writes `sigil.lock`, and says
+what differs when the file is not up to date:
+
+```text
+error[E0343]: sigil.lock does not match the manifest; run `sigil fetch` and commit it:
+  'json' is locked as 1.2.0 from git+https://example.com/json.git#4f1c..., but sigil.toml requires ^2.0 from git+https://example.com/json.git
+```
 
 `sigil check` and `sigilc --check` never fetch and never write. A dependency
 that is not fetched yet is an error that tells you to run `sigil fetch`.
