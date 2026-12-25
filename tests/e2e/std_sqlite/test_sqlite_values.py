@@ -240,3 +240,42 @@ def test_rows_end_with_an_error_after_close(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert result.stdout == "{n: 1}\n"
     assert "the database is closed" in result.stderr
+
+
+def test_an_enum_is_the_name_of_its_variant(tmp_path: Path) -> None:
+    source = """
+    import std.sqlite as sqlite
+    from std.sqlite import FromRow
+
+    enum Level:
+        Info
+        Debug
+
+    @derive(FromRow)
+    record Entry:
+        level: Level
+        next: Option[Level]
+        last: Level = Level.Debug
+
+    fn show(db: sqlite.Database, first: sqlite.Value, second: sqlite.Value) -> None:
+        match db.query_as[Entry]('SELECT ? AS level, ? AS next', [first, second]):
+            Ok(rows) => print(rows)
+            Err(error) => print(error.message)
+
+    fn main() -> Result[None, Error]:
+        let db = try sqlite.open(':memory:')
+        show(db, 'Info', None)
+        show(db, string(Level.Debug), 'Info')
+        show(db, 'info', None)
+        show(db, 'Info', 7)
+        show(db, None, None)
+        return Ok(None)
+    """
+    names = "which is not one of 'Info', 'Debug'"
+    run_with_asan(
+        tmp_path,
+        source,
+        "[Entry { level: Info, next: None, last: Debug }]\n[Entry { level: Debug, next: Info, last: Debug }]\n"
+        f"the column 'level' has a TEXT, {names}\nthe column 'next' has an INTEGER, {names}\n"
+        f"the column 'level' has NULL, {names}\n",
+    )

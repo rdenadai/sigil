@@ -104,6 +104,9 @@ This prints `80` and `{"name":"web","address":{"host":"::1","port":80},"note":nu
 - These types have both protocols: `bool`, `byte`, every integer and float type, `string`,
   `Json`, and records that derive them. So do `Option[T]`, `list[T]`, and `map[string, T]` when
   `T` has them. A field of any other type is an error at the field.
+- An [enum](../03-advanced/08-enums.md) whose variants have no fields has both too: `Level.Debug` is
+  `"Debug"` in the document. Another name is an error with all of them:
+  `level: expected one of 'Info', 'Debug' but got a text`. An enum with a variant that has fields has neither.
 - A missing field takes its declared default. Without one, an `Option` is `None`, and any other
   field is an error. A field that the record does not have is ignored.
 - A number must fit its type, and a [refinement](../04-expert/15-refinement-types.md) and an

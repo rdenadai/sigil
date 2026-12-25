@@ -1,7 +1,7 @@
 module std.json
 
 import std.encoding as encoding
-from std.document import MAX_DEPTH, Cursor, TextError, float_text, is_digit, quoted
+from std.document import MAX_DEPTH, Cursor, TextError, float_text, is_digit, quoted, variant_named, variant_names
 from std.refinement import RefinementError
 
 # The place in the text: both numbers start at 1, and the column counts characters. An error that is about a value has 0
@@ -356,6 +356,18 @@ fn float32_from_json(value: Json) -> Result[float32, JsonError]:
     let number = float32(real)
     let lost = number - number != 0.0 and real - real == 0.0
     return lost ? Err(problem(`a float32 cannot hold {real}`)) : Ok(number)
+
+# An enum whose variants have no fields is the name of its variant.
+fn enum_from_json[T](value: Json) -> Result[T, JsonError]:
+    let found: Option[T] = match value:
+        text: string => variant_named[T](text)
+        _ => None
+    return match found:
+        None => Err(unfit(variant_names[T](), value))
+        variant: T => Ok(variant)
+
+fn enum_to_json[T](value: T) -> Json:
+    return string(value)
 
 fn bool_to_json(value: bool) -> Json:
     return value

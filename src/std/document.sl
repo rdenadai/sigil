@@ -2,8 +2,8 @@ module std.document
 
 import std.encoding as encoding
 
-# What std.json and std.toml share: a place in a text, its characters and numbers, and how both write them. It has no
-# page in the guide, because a program needs only those two modules.
+# What std.json and std.toml share: a place in a text, its characters and numbers, and how both write them. And how these,
+# std.sqlite, and std.settings read an enum. It has no page in the guide, because a program needs only those modules.
 
 # Values inside each other, so that a hostile text cannot use up the stack. `dump` has the limit of `parse`.
 export const MAX_DEPTH: int32 = 128
@@ -265,3 +265,21 @@ export fn quoted(text: string) -> string:
             found.append(next)
     found.append(b'"')
     return encoding.from_utf8_lossy(found)
+
+# The variant with this name of an enum whose variants have no fields
+export fn variant_named[T](name: string) -> Option[T]:
+    let place: int64 = 0
+    loop true:
+        let found = variant_at[T](place)
+        if found is None or string(found) == name:
+            return found
+        place += 1
+
+# `one of 'Info', 'Debug'`, for a message
+export fn variant_names[T]() -> string:
+    let names: list[string] = []
+    loop true:
+        let found = variant_at[T](names.len())
+        if found is None:
+            return `one of {', '.join(names)}`
+        names.append(`'{found}'`)
