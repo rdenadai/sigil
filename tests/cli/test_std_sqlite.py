@@ -41,7 +41,7 @@ def test_every_method_has_its_documented_type(tmp_path: Path) -> None:
     analyze(
         tmp_path,
         using(
-            "let opened: Result[sqlite.Database, SqliteError] = sqlite.open('a', mode='read', timeout=time.seconds(1), wal=true)",
+            "let opened: Result[sqlite.Database, SqliteError] = sqlite.open('a', mode=sqlite.OpenMode.Read, timeout=time.seconds(1), wal=true)",
             "let changed: Result[int64, SqliteError] = db.execute('x', [1, 'a', None, true, 2.5])",
             "let rows: Result[list[sqlite.Row], SqliteError] = db.query('x', {'a': 1, 'b': None})",
             "let users: Result[list[User], SqliteError] = db.query_as[User]('x')",
@@ -62,7 +62,7 @@ def test_every_method_has_its_documented_type(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("line", "message"),
     [
-        ("let _ = sqlite.open('a', mode='rw')", "must be one of the literals 'create', 'read', 'write'"),
+        ("let _ = sqlite.open('a', mode='read')", "expects OpenMode"),
         ("let _ = db.query('x', ['a', User { id: 1 }])", "User"),
         ("let _ = db.query_as[int64]('x')", "int64"),
         ("let _ = db.query_as[Option[User]]('x')", "Option[User]"),

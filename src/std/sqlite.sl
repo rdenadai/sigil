@@ -3,6 +3,11 @@ module std.sqlite
 from std.refinement import RefinementError
 from std.time import Duration, seconds
 
+export enum OpenMode:
+    Create
+    Write
+    Read
+
 export enum SqliteReason:
     Busy
     Constraint
@@ -33,19 +38,19 @@ const COMMIT: int32 = 7
 const ROLLBACK: int32 = 8
 const STEPS: int32 = 9
 
-# Opens a file, and makes it when `mode` is 'create'.
+# `OpenMode.Create` makes a file that is not there.
 export fn open(
-    path: string, mode: string = 'create', timeout: Duration = seconds(5), wal: bool = false
+    path: string, mode: OpenMode = OpenMode.Create, timeout: Duration = seconds(5), wal: bool = false
 ) -> Result[Database, SqliteError]:
-    let connection = try connection_of(path, mode, timeout, wal)
+    let connection = connection_of(path, mode, timeout, wal)
     try done(request_new(connection, OPEN, ''))
     return Ok(Database(connection))
 
 # As `open`, for async code. One connection does one call after the other.
 export async fn connect(
-    path: string, mode: string = 'create', timeout: Duration = seconds(5), wal: bool = false
+    path: string, mode: OpenMode = OpenMode.Create, timeout: Duration = seconds(5), wal: bool = false
 ) -> Result[AsyncDatabase, SqliteError]:
-    let connection = try connection_of(path, mode, timeout, wal)
+    let connection = connection_of(path, mode, timeout, wal)
     try await awaited(request_new(connection, OPEN, ''))
     return Ok(AsyncDatabase(connection))
 
@@ -191,12 +196,12 @@ export class AsyncRows:
 
 # Requests
 
-fn connection_of(path: string, mode: string, timeout: Duration, wal: bool) -> Result[Connection, SqliteError]:
-    let modes = ['read', 'write', 'create']
-    for number, name in modes:
-        if name == mode:
-            return Ok(connection_new(path, int32(number), int64(timeout.milliseconds()), wal))
-    return Err(SqliteError { reason: SqliteReason.Value, message: `the mode of a database is not '{mode}'` })
+fn connection_of(path: string, mode: OpenMode, timeout: Duration, wal: bool) -> Connection:
+    let number = match mode:
+        OpenMode.Read => 0
+        OpenMode.Write => 1
+        OpenMode.Create => 2
+    return connection_new(path, number, int64(timeout.milliseconds()), wal)
 
 fn request_of(connection: Connection, owner: Option[Request], kind: int32, sql: string, values: Values) -> Request:
     let request = request_new(connection, kind, sql)

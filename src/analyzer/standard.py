@@ -72,10 +72,6 @@ LITERAL_CHOICES: dict[str, dict[str, frozenset[str]]] = {
     qualified_codegen_name("std.process", "start"): dict.fromkeys(
         ("stdin", "stdout", "stderr"), frozenset({"inherit", "pipe", "null"})
     ),
-    **{
-        qualified_codegen_name("std.sqlite", name): {"mode": frozenset({"create", "write", "read"})}
-        for name in ("open", "connect")
-    },
 }
 _BYTES = CollectionType("list", BYTE)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.

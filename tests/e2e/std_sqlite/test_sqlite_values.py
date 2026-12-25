@@ -184,7 +184,7 @@ def test_a_text_that_is_not_utf8_names_its_column(tmp_path: Path) -> None:
 import std.sqlite as sqlite
 {MATCH}
 fn main() -> Result[None, Error]:
-    let db = try sqlite.open('{tmp_path}/bad.db', mode='read')
+    let db = try sqlite.open('{tmp_path}/bad.db', mode=sqlite.OpenMode.Read)
     print(told(db.query('SELECT name FROM t')))
     return Ok(None)
 """

@@ -37,12 +37,12 @@ A program with this module needs the SQLite library of the system, 3.37 or later
 ## Opening
 
 ```text
-fn open(path: string, mode: string = 'create', timeout: Duration = time.seconds(5), wal: bool = false)
+fn open(path: string, mode: OpenMode = OpenMode.Create, timeout: Duration = time.seconds(5), wal: bool = false)
     -> Result[Database, SqliteError]
 ```
 
-- `mode` is `'create'`, `'write'` for a file that has to be there, or `'read'`. The path
-  `':memory:'` is a database without a file.
+- `mode` is `OpenMode.Create`, `OpenMode.Write` for a file that has to be there, or
+  `OpenMode.Read`. The path `':memory:'` is a database without a file.
 - `timeout` is how long a call waits while another program writes. After it, the reason of the
   error is `Busy`.
 - `wal=true` lets others read while one writes. Turn it on for a server, or whenever several
@@ -211,7 +211,7 @@ the map.
 | `Busy` | another program had the lock until the timeout, or a transaction of this database is open |
 | `Constraint` | a rule of a table, such as two rows with one key |
 | `NotADatabase` | another kind of file, or a broken one |
-| `ReadOnly` | a change with `mode='read'`, or in a file that cannot be written |
+| `ReadOnly` | a change with `OpenMode.Read`, or in a file that cannot be written |
 | `Sql` | a mistake in the SQL, or a statement that is not allowed |
 | `Value` | a value that does not fit, or a wrong number of them |
 | `Closed` | the database is closed, or the transaction has ended |
