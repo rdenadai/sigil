@@ -168,6 +168,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                 result = ir.Constant(ir.IntType(8), 0)  # A call that returns None has no value.
             incoming.append((result, result_end))
             self._restore_local_scope(saved_scope)
+            self._apply_narrowing(arm.metadata.get("narrow_after", ()))  # type: ignore[attr-defined]
             self._builder.position_at_end(next_block)
 
         self._builder.unreachable()
@@ -247,6 +248,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
             if not self._builder.block.is_terminated:
                 self._builder.branch(merge_block)
             self._restore_local_scope(saved_scope)
+            self._apply_narrowing(arm.metadata.get("narrow_after", ()))  # type: ignore[attr-defined]
             self._builder.position_at_end(next_block)
 
         self._builder.unreachable()
