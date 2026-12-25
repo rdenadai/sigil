@@ -271,7 +271,13 @@ class FlowAnalyzerMixin(AnalyzerBase):
                 self._raise_error("Junction iteration requires one binding", node, TypeMismatchError, code="E0376")
             bindings = (self._value_type(iterable_node),)
         elif isinstance(iterable_type, MapType):
-            self._raise_error("map iteration is not supported", iterable, TypeMismatchError, code="E0381")
+            self._raise_error(
+                "map iteration is not supported",
+                iterable,
+                TypeMismatchError,
+                code="E0381",
+                help="Use `iter(...)`: each entry has a `key` and a `value`",
+            )
         elif isinstance(iterable_type, TupleType) and not iterable_type.variadic:
             self._raise_error(
                 f"A loop needs a tuple[T, ...], got {iterable_type}",

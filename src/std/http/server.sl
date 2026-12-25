@@ -259,7 +259,8 @@ fn short(status: int32) -> Response:
 fn excuse(incoming: Incoming, message: string) -> Response:
     let reader = incoming.reader
     if reader.refused != 0 and reader.why == message:
-        return short(reader.refused)
+        # Only the client can correct a wrong body, so it hears what is wrong.
+        return reader.refused == 400 ? text(message, 400) : short(reader.refused)
     log_line(`{incoming.name()}: {message}`)
     return short(500)
 
