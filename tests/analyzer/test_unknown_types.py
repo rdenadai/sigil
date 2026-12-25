@@ -138,6 +138,7 @@ protocol P:
         ("Option", "E0372", "Type 'Option' needs type arguments, as in `Option[int32]`"),
         ("list[Option]", "E0372", "Type 'Option' needs type arguments, as in `Option[int32]`"),
         ("list[Union]", "E0372", "Type 'Union' needs type arguments, as in `Union[int32, string]`"),
+        ("list[Callable]", "E0372", "Type 'Callable' needs type arguments, as in `Callable[int32, string]`"),
         ("list[Task]", "E0374", "Task requires a result type: Task[T]"),
         ("list[Option[int32, int32]]", "E0372", "Generic type 'Option' expects 1 argument(s), got 2"),
         ("map[string]", "E0372", "Generic type 'map' expects 2 argument(s), got 1"),

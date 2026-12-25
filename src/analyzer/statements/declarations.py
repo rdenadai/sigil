@@ -11,7 +11,6 @@ from src.analyzer.place_help import place_help
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol, discard_name, linkable_codegen_name
 from src.analyzer.types import (
-    CALLABLE,
     INT8,
     INT32,
     INT64,
@@ -24,7 +23,6 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
-    PrimitiveType,
     RecordType,
     ResultType,
     SemanticType,
@@ -82,7 +80,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
                 declared = self._declared_type(declaration, node)
         except SemanticError:
             return UNKNOWN
-        return UNKNOWN if declared == CALLABLE or self._contains_unknown(declared) else declared
+        return UNKNOWN if self._contains_unknown(declared) else declared
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
@@ -145,13 +143,6 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
                 and name != "_"
                 else value_type
             )
-        if isinstance(declared, PrimitiveType) and declared == "Callable":
-            self._raise_error(
-                "Bare Callable is not supported for variable declarations; use Callable[...]",
-                node,
-                code="E0381",
-            )
-
         if node.value.declared_type is not None and self._contains_unknown(declared):
             self._raise_error(f"Unknown type in declaration '{name}'", node, code="E0361")
         if isinstance(declared, OptionType) or value.type in {

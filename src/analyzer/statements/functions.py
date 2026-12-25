@@ -16,7 +16,6 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     OptionType,
-    PrimitiveType,
     ResultType,
     SemanticType,
     TypeParameterType,
@@ -269,12 +268,6 @@ class FunctionAnalyzerMixin(AnalyzerBase):
                 if param.declared_type is not None
                 else self._annotation_type(param.value, param.type_name, type_place(param, node))
             )
-            if isinstance(parameter_type, PrimitiveType) and parameter_type == "Callable":
-                self._raise_error(
-                    "Bare Callable is not supported for parameters; use Callable[...]",
-                    node,
-                    code="E0381",
-                )
             if param.type_name and param.declared_type is None:
                 parameter_type = self._validate_named_type(param.type_name, type_place(param, node))
             if param.name == "self" and self._class_stack:
