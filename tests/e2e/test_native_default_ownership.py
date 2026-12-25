@@ -267,3 +267,35 @@ fn main() -> None:
 """,
     )
     assert (result.returncode, result.stdout) == (0, "x\n"), result.stderr
+
+
+def test_a_lambda_default_captures_the_earlier_parameters_and_not_its_own(tmp_path: Path) -> None:
+    # docs/examples/01-basics/07-functions.sl
+    run_with_asan(
+        tmp_path,
+        """fn text(n: int32) -> string:
+    return `v{n}`
+
+fn joined(base: string, by: Callable[string, string] = lambda n => `{n} {base}`) -> string:
+    return by('x')
+
+fn plus(item: int32, by: Callable[int32, int32] = lambda item => item + 1) -> int32:
+    return by(10)
+
+fn kept[T](item: T, by: Callable[T, list[T]] = lambda n => [n, item]) -> Callable[T, list[T]]:
+    return by
+
+fn same[T](item: T, by: Callable[T, T] = lambda item => item) -> T:
+    return by(item)
+
+fn main() -> None:
+    let base = 'a variable of the caller'
+    print(joined(text(3)))
+    print(plus(5))
+    let by = kept(text(7))
+    print(by(text(8)))
+    print(same('s'))
+    print(base)
+""",
+        "x v3\n11\n[v8, v7]\ns\na variable of the caller\n",
+    )

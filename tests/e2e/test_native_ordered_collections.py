@@ -6,6 +6,7 @@ tests/properties/ordered_collections_test.sl compare each of them with a simple 
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -248,3 +249,114 @@ MANY = """fn main() -> None:
 def test_the_cost_does_not_grow_with_the_size(tmp_path: Path) -> None:
     ran = run_program(tmp_path, IMPORT + MANY, capture_native_output=True)
     assert ran.stdout == "0 0 100000 None 100000\n"
+
+
+# Every collection in generic code, which gets the types only from the calls in `main`.
+GENERIC = """\
+effect Ask:
+    fn ask() -> int32:
+        ...
+
+fn smallest[T: Comparable](items: list[T]) -> Option[T]:
+    let queue = PriorityQueue[T](items)
+    return queue.pop()
+
+fn first_by[T, K: Comparable](items: list[T], by: Callable[T, K]) -> Option[T]:
+    return PriorityQueue[T](items, by=by).pop()
+
+fn nested[T: Comparable](items: list[T]) -> Option[T]:
+    fn inner() -> Option[T]:
+        return PriorityQueue[T](items, descending=true).pop()
+    let least = lambda => PriorityQueue[T](items).pop()
+    assert least() == smallest(items)
+    return inner()
+
+fn waiting[T: Comparable](item: T, queue: PriorityQueue[T] = PriorityQueue[T]()) -> int64:
+    queue.add(item)
+    return queue.len()
+
+async fn later[T: Comparable](items: list[T]) -> Option[T]:
+    return PriorityQueue[T](items).pop()
+
+fn asked[T: Comparable](item: T) -> int64 & {Ask}:
+    let queue = PriorityQueue[T]()
+    for _i in range(perform Ask.ask()):
+        queue.add(item)
+    return queue.len()
+
+class Store[K: Comparable, V]:
+    queue: PriorityQueue[K] = PriorityQueue[K]()
+    sorted: SortedMap[K, V] = SortedMap[K, V]()
+    keys: SortedSet[K] = SortedSet[K]()
+    recent: Deque[V] = Deque[V](limit=1)
+    cache: LruCache[K, V] = LruCache[K, V](limit=1)
+
+    pub fn put(self, key: K, value: V) -> None:
+        self.queue.add(key)
+        self.sorted.set(key, value)
+        self.keys.add(key)
+        self.recent.append(value)
+        self.cache.set(key, value)
+
+    pub fn least(self, items: list[K]) -> Option[K]:
+        return PriorityQueue[K](items).pop()
+
+    pub fn show(self) -> None:
+        print(`{self.queue.pop()} {self.sorted.values()} {self.keys.to_list()}`)
+        print(`{self.recent.to_list()} {self.cache.to_map()}`)
+
+fn different[K: Comparable, V](items: map[K, V]) -> list[K]:
+    let found = SortedSet[K]()
+    for entry in SortedMap[K, V](items).to_list():
+        found.add(entry.key)
+    return found.to_list()
+
+fn newest[K, V](key: K, value: V) -> string:
+    let cache = LruCache[K, V](limit=1)
+    cache.set(key, value)
+    return `{Deque[V]([value, value], limit=1).to_list()} {cache.get(key)}`
+
+fn placed[T, K: Comparable](items: list[T], by: Callable[T, K]) -> list[T]:
+    items.sort(by=by)
+    return items
+
+fn position[T: Comparable](items: list[T], item: T) -> Option[int64]:
+    items.sort()
+    return items.search(item)
+
+async fn main() -> None:
+    print(`{smallest([3, 1, 2])} {smallest(['b', 'a'])}`)
+    print(`{first_by([3, 1, 2], lambda n => 0 - n)} {first_by(['cc', 'b'], lambda s => s.len())}`)
+    print(`{nested([3, 1, 2])} {nested(['b', 'a'])}`)
+    print(`{waiting(1)} {waiting('s')}`)
+    print(await later(['b', 'a']))
+    let count = handle asked('q'):
+        effect Ask.ask():
+            return resume 2
+    print(count)
+    let numbers = Store[int32, string]()
+    numbers.put(2, 'two')
+    numbers.put(1, 'one')
+    numbers.show()
+    let names = Store[string, int32]()
+    names.put('b', 2)
+    print(names.least(['z', 'y']))
+    names.show()
+    let keys = different({4: 'a', 3: 'b'})
+    print(`{keys} {newest('k', 5)}`)
+    print(`{placed(['cc', 'b'], lambda s => s.len())} {position(['x', 'w'], 'x')}`)
+"""
+
+
+@pytest.mark.parametrize("by_module", [False, True])
+def test_generic_code_uses_every_collection(tmp_path: Path, by_module: bool) -> None:
+    source = IMPORT + GENERIC
+    if by_module:
+        source = re.sub(r"\b(Deque|LruCache|PriorityQueue|SortedMap|SortedSet)\[", r"collections.\1[", GENERIC)
+        source = f"import std.collections as collections\n\n{source}"
+    run_with_asan(
+        tmp_path,
+        source,
+        "1 a\n3 b\n3 b\n1 1\na\n2\n1 [one, two] [1, 2]\n[one] {1: one}\ny\nb [2] [b]\n[2] {b: 2}\n"
+        "[3, 4] [5] 5\n[b, cc] 1\n",
+    )
