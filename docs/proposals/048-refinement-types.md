@@ -130,8 +130,7 @@ every type.
 
 1. **Literals and constant expressions.** When the expected type is `R`, the
    literal adopts the base type as today ([SEP-003](003-primitive-types.md)),
-   then the analyzer evaluates the predicate, with the constant folder of SEP-047 and
-   `len` of a string literal. This applies wherever a value enters `R`: a variable, an
+   then the analyzer evaluates the predicate, with the constant folder of SEP-047. This applies wherever a value enters `R`: a variable, an
    assignment, an argument, a default, a field, a `return`, a `yield`, a `resume`, an
    element of a collection literal, and each arm of `?:`, `match`, and `??`. A predicate
    that is `false` is a compile error:
@@ -140,9 +139,10 @@ every type.
    error[E0401]: 70000 is not a valid Port: requires 1 <= value <= 65535
    ```
 
-   The folder also knows the constants of the module, and the imported ones. When the
-   predicate calls a function or computes, it cannot decide it, and the compiler
-   evaluates the predicate for the literal as
+   The folder also knows the constants of the module, and the imported ones. It decides
+   `value in ['day', 'month']` and `value.len() == 1` too, so `--check` reports a wrong
+   literal without an evaluation. It cannot decide any other predicate, such as one that
+   calls a function or computes, and the compiler evaluates the predicate for the literal as
    [SEP-051](051-compile-time-execution.md) describes. A literal that satisfies it needs no
    check in the program. One whose evaluation fails, or takes too many steps,
    becomes a checked conversion at runtime, with the same trap as `R(x)`. So does each one
