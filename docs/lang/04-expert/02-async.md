@@ -47,6 +47,28 @@ spawn work that must finish.
 [`time.timeout(task, limit)`](../std/time.md#time-limits-timeout) cancels a Task that
 takes too long, and gives an `Err` to the one that waits.
 
+## Groups of Tasks
+
+A Task that is cancelled, or that has ended, leaves the Tasks that it spawned behind: they run
+until they end. [`tasks.group(work)`](../std/tasks.md) keeps them together:
+
+```sigil
+import std.tasks as tasks
+
+async fn page(user: int64) -> Result[string, Error]:
+    let profile = spawn(load_profile(user))
+    let rights = spawn(load_rights(user))
+    let name = try await profile        # Err: `rights` is cancelled
+    let level = try await rights
+    return Ok(`{name}: {level}`)
+
+async fn answer(user: int64) -> Result[string, Error]:
+    return await tasks.group(page(user))
+```
+
+The group waits for all the Tasks that `page` starts, and for those that they start. When
+`page` gives an `Err`, or something cancels the group, the others are cancelled.
+
 ## Tasks and errors
 
 A Task that can fail is a `Task[Result[T, E]]`, and `try await` unwraps it. An
@@ -64,7 +86,8 @@ key or set element. A record that holds a Task cannot become a protocol or row
 value, since those compare and hash the record.
 
 Async functions and Task types cannot declare effects; handle effects inside the
-async body. A `handle` waits for the Tasks spawned inside it before it returns.
+async body. A `handle` waits for the Tasks spawned inside it before it returns, as a
+[group](#groups-of-tasks) does.
 
 ## Waiting with `std.io`
 
@@ -166,4 +189,4 @@ I/O with `std.io`,
 
 [Previous: Effects](01-effects.md) | [Expert](README.md) | Next: [Iterators](07-iterators.md)
 
-Designed in: [SEP-023: Async and Await](../../proposals/023-async-await.md), [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md).
+Designed in: [SEP-023: Async and Await](../../proposals/023-async-await.md), [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md), [SEP-093: Groups of Tasks](../../proposals/093-groups-of-tasks.md).

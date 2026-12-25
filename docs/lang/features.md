@@ -128,6 +128,7 @@ Designs without a guide page are in the
 | [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
 | [Dates and time zones](std/date.md) | [067](../proposals/067-dates.md) | [`29-dates.sl`](../examples/02-intermediate/29-dates.sl) | implemented |
 | [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
+| [Groups of Tasks](std/tasks.md) | [093](../proposals/093-groups-of-tasks.md) | [`21n-task-groups.sl`](../examples/04-expert/21n-task-groups.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Statistics and distances](std/stats.md) | [087](../proposals/087-statistics.md) | [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl) | implemented |
 | [Series of measurements](std/series.md) | [088](../proposals/088-series-of-measurements.md) | [`40-series.sl`](../examples/02-intermediate/40-series.sl) | implemented |

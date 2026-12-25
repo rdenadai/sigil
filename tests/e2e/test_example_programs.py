@@ -546,6 +546,9 @@ EXPECTED_OUTPUTS = {
     "04-expert/21h-time-limits.sl": "no result after 50ms\nanswered\nhello Ana\nsoup: the kitchen is clean\n"
     "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
     "fish: the kitchen is clean\nno result after 100ms\n",
+    "04-expert/21n-task-groups.sl": "user 7: closed\nrights of 7: closed\nvisit counted\nuser 7, rights of 7\n"
+    "user 0: closed\nrights of 0: closed\nno such user\nuser 8: closed\nvisit counted\nrights of 8: closed\n"
+    "no result after 500ms\n",
     "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
     "04-expert/21m-http.sl": (
         '[{"name":"Bia","age":30}]\n210\n201 {"name":"Ana","age":41}\nBia is 30\nAna is 41\n400 false\n404\n'

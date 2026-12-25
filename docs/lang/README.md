@@ -98,6 +98,7 @@ Control over when and how a program runs.
 - [`std.sqlite`](std/sqlite.md): keep data in a SQLite database
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
+- [`std.tasks`](std/tasks.md): work that ends together with all the Tasks that it started
 - [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.stats`](std/stats.md): statistics, and distances between points
