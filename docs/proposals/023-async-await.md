@@ -153,9 +153,10 @@ stopped at the OS level may finish internally, but its result is discarded
 safely and cannot resume cancelled code. SEP-040 owns I/O shutdown and reactor
 lifecycle.
 
-Only `async main` and `handle` scopes join children. Cancelling a Task does
-not cancel children it spawned outside a `handle`; those children belong to
-the nearest enclosing `handle` scope, or to `async main`. An async `handle`
+Only `async main`, `handle` scopes, and `tasks.group`
+([SEP-093](093-groups-of-tasks.md)) join children. Cancelling a Task does
+not cancel children it spawned outside of these two; those children belong to
+the nearest enclosing `handle` scope or group, or to `async main`. An async `handle`
 waits without blocking the executor thread for children spawned under it; its
 effect handlers remain valid until those children complete or are cancelled,
 including children spawned during due cleanup. Normal exit joins until both

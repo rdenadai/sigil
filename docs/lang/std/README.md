@@ -22,6 +22,7 @@ with their signatures, their errors, and a small program.
 | [`std.sqlite`](sqlite.md) | keep data in tables, in a single file | |
 | [`std.toml`](toml.md) | read and write TOML, the format of configuration files | |
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
+| [`std.tasks`](tasks.md) | end work together with all the Tasks that it started | [Async](../04-expert/02-async.md#groups-of-tasks) |
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.stats`](stats.md) | summarize numbers, compare two rows of them, and measure distances | |

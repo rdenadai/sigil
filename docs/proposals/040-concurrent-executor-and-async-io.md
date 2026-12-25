@@ -292,8 +292,9 @@ suspended Task retains its frame, handler context, and managed values.
 `spawn` requires an active async executor and cannot silently enqueue work
 from a synchronous `main`. A `handle` inside a Task joins children spawned
 under its effect scope before it returns, suspending only the current Task.
-Only async `main` and `handle` scopes join children: cancelling a Task does
-not cancel children it spawned outside a `handle`.
+Only async `main`, `handle` scopes, and `tasks.group`
+([SEP-093](093-groups-of-tasks.md)) join children: cancelling a Task does
+not cancel children it spawned outside of a `handle` and a group.
 The executor may release an unobserved `Err` result from a spawned child, but
 does not implicitly turn it into a failure of `async main` (SEP-023).
 

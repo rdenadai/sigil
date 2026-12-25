@@ -185,6 +185,8 @@ async fn answer(client: TcpStream) -> Result[None, Error]:
 ```
 
 - For one limit over several steps, write them in one `async fn` and pass its Task.
+- The Tasks that the work spawned go on after the limit. To stop them too, give `timeout` a
+  [group](tasks.md#a-limit-for-the-whole-group).
 - When the caller is cancelled, so is the work, also when something else still holds it.
   When something else cancels the work, the caller is cancelled too, as with `await`.
 - The limit starts when `timeout` is spawned or awaited. With zero or less, only work that
