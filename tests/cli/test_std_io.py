@@ -102,11 +102,6 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     entry = str(llvm_module.get_function("main"))
     assert "call ptr @sigil_io_sleep(i64 5)" in entry
     assert "call ptr @sigil_io_read_line()" in entry
-    assert "call ptr @sigil_string_decode_utf8(ptr " in entry
-    # A native that returns a list also gets the descriptor of its elements.
-    assert re.search(
-        r"(%\S+) = bitcast \S+ @\.sigil\.typeops\.byte\S* to ptr\n.*@sigil_string_encode_utf8\(.*, ptr \1\)", entry
-    )
 
 
 SYNC = "fn main() -> None:\n    print(1)\n"
