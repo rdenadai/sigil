@@ -318,7 +318,6 @@ note s1!
 2
 note s1
 s1
-s1
 s12
 note s2
 note s2
@@ -333,7 +332,6 @@ note s2
 note s2!
 2
 note s2
-s2
 s2
 s22
 none
