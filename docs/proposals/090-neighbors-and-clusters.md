@@ -1,15 +1,15 @@
 ---
 sep: 090
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Neighbors and Clusters
 
-> **Status:** proposed. Answers #377. Uses `std.stats` (#371) for distances.
+> **Status:** accepted. Answers #377. Uses `std.stats` (#371) for distances.
 
 ## Motivation
 
@@ -38,7 +38,7 @@ A row is one thing, and a column one property of it.
 
 | Function | Result |
 |---|---|
-| `nearest(points, to, count=1, kind='euclidean')` | `list[Neighbor]`, the nearest first; `kind` as in `stats.distance` |
+| `nearest(points, to, count=1, kind=Distance.Euclidean)` | `list[Neighbor]`, the nearest first; `kind` is a `Distance` of `std.stats` |
 | `kmeans(points, count, seed=0, rounds=300)` | `Clusters` |
 
 | `Clusters` | |
@@ -71,9 +71,9 @@ A row is one thing, and a column one property of it.
 - **Two modules, options in a record, and errors with an enum**, as in the issue. All the errors
   are mistakes in the call.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | A fixed `seed`, or another start in each run? | fixed: a result that changes by itself looks like a bug |
 

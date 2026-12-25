@@ -8,13 +8,13 @@ memory that two processes share, see [Shared memory](11-shared-memory.md).
 and waits for them:
 
 ```sigil
-import std.io as io
+import std.encoding as encoding
 import std.process as process
 from std.process import ProcessError
 
 async fn main() -> Result[None, ProcessError]:
     let listed = try await process.run('ls', ['-l'])
-    print(io.decode_utf8(listed.stdout))
+    print(encoding.from_utf8_lossy(listed.stdout))
     print(process.success(listed.status))
     return Ok(None)
 ```
@@ -37,7 +37,7 @@ the pipes of `start` instead.
 `process.run(program, args=[], cwd=None, env={}, inherit_env=true, input=None)`
 starts the program, reads its output, waits for it, and returns a
 `ProcessResult` with `status`, `stdout`, and `stderr`. The output is bytes;
-`io.decode_utf8` turns it into text.
+[`encoding.from_utf8_lossy`](../std/encoding.md#text-and-bytes) turns it into text.
 
 A program that exits with a code other than 0 is still `Ok`. Look at the
 status:
@@ -65,12 +65,12 @@ error E0346.
 let child = try await process.start('cat', stdin='pipe', stdout='pipe')
 let input = process.stdin(child)
 if input is Pipe:
-    try await process.write(input, io.encode_utf8('ping'))
+    try await process.write(input, encoding.utf8('ping'))
     try await process.close(input)
 let output = process.stdout(child)
 if output is Pipe:
     let reply = try await process.read(output, 100)
-    print(io.decode_utf8(reply ?? []))
+    print(encoding.from_utf8_lossy(reply ?? []))
 let status = try await process.wait(child)
 ```
 

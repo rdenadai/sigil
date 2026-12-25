@@ -79,6 +79,9 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/24e-matrix-shapes.sl`](02-intermediate/24e-matrix-shapes.sl) | `arange`, `concatenate`, `stack`, `diagonal`, `unique`, and `isclose` | passing |
 | [`02-intermediate/25-time.sl`](02-intermediate/25-time.sl) | `std.time`: durations, measuring, the date, and waiting | passing |
 | [`02-intermediate/26-random.sl`](02-intermediate/26-random.sl) | `std.random`: numbers that a seed repeats, and secure bytes | passing |
+| [`02-intermediate/27-encodings.sl`](02-intermediate/27-encodings.sl) | `std.encoding`: UTF-8, hex and base64, and errors with a position | passing |
+| [`02-intermediate/28-json-values.sl`](02-intermediate/28-json-values.sl) | `Json` of `std.json`: maps and lists whose shape a program learns when it runs | passing |
+| [`02-intermediate/28b-json-documents.sl`](02-intermediate/28b-json-documents.sl) | `std.json`: `parse`, `parse_value`, `dump`, the place of an error, and a document that the compiler checks | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -124,6 +127,9 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/27-lazy-pipeline.sl`](04-expert/27-lazy-pipeline.sl) | Observe when a lazy pipeline runs and where `take` stops it | passing |
 | [`04-expert/27b-pipeline-stages.sl`](04-expert/27b-pipeline-stages.sl) | `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, `each`, and `next` | passing |
 | [`04-expert/21f-workers.sl`](04-expert/21f-workers.sl) | `std.worker`: threads that compute in parallel, a channel, shared memory, and a worker that fails | passing |
+| [`04-expert/21g-tcp-server.sl`](04-expert/21g-tcp-server.sl) | `std.net`: a server and its clients in one program, one Task for each client | passing |
+| [`04-expert/21h-time-limits.sl`](04-expert/21h-time-limits.sl) | `time.timeout`: a client that says nothing, and one limit for several steps | passing |
+| [`04-expert/21i-worker-pools.sl`](04-expert/21i-worker-pools.sl) | `std.worker`: workers that share one queue of jobs, and a new worker for one that failed | passing |
 | [`04-expert/28-c-ffi.sl`](04-expert/28-c-ffi.sl) | Call libc functions, name them with `as`, and export a Sigil function to C | passing |
 | [`04-expert/28b-c-callbacks.sl`](04-expert/28b-c-callbacks.sl) | Pass Sigil functions to `qsort` as C callbacks | passing |
 | [`04-expert/28c-c-structs.sl`](04-expert/28c-c-structs.sl) | `@repr(C)` structs, read and written through pointers in `unsafe:` | passing |
@@ -141,9 +147,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.
 
-`std.net` has no program here, because one needs a server to talk to. The
-example in [Async and Await](../lang/04-expert/02-async.md) is tested against a
-local server.
+The HTTP request in [Async and Await](../lang/04-expert/02-async.md) is not a program
+here, because it needs a network. It is tested against a local server.
 
 ## Tests
 

@@ -21,6 +21,7 @@ from src.analyzer.types import (
     TypeParameterType,
     can_assign,
     UnknownType,
+    is_json,
 )
 from src.parser.schema import ASTNode
 
@@ -31,6 +32,8 @@ class ProtocolConformanceMixin:
     def _protocol_self_type_in(self: Any, semantic_type: SemanticType) -> SemanticType | None:
         if isinstance(semantic_type, TypeParameterType) and semantic_type.name == "Self":
             return semantic_type
+        if is_json(semantic_type):
+            return None
         for attribute in ("parameters", "returns", "inner", "success", "error", "element", "key", "value"):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, SemanticType):

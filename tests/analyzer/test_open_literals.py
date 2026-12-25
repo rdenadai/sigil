@@ -199,7 +199,6 @@ _NO_LIST = "Cannot infer the type of '[]'"
         ("print([])", _NO_LIST),
         ("print({})", "Cannot infer the type of '{}'"),
         ("print(same([]))", _NO_LIST),
-        ("print(1 in [])", _NO_LIST),
         ("print((n == 1 ? None : []) ?? [])", _NO_LIST),
         # Two lists fit, and neither is a better guess.
         ("let a: Union[list[int32], list[string]] = []", _NO_LIST),

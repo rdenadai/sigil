@@ -38,6 +38,7 @@ from src.analyzer.types import (
     UnknownType,
     can_cast,
     is_printable,
+    is_json,
 )
 from src.lexer import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
@@ -68,6 +69,8 @@ def is_sized(kind: SemanticType) -> bool:
 
 def text_parts(kind: SemanticType) -> tuple[SemanticType, ...] | None:
     """Return the types of the values that the text of a built-in type shows, or None for a type without a text."""
+    if is_json(kind):
+        return ()  # It contains itself, and no value whose text a program decides.
     if isinstance(kind, OptionType):
         return (kind.inner,)
     if isinstance(kind, ResultType):

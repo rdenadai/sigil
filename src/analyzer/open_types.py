@@ -112,6 +112,8 @@ _ROUNDED = {(INT32, FLOAT32), (INT64, FLOAT64)}
 
 def _rounds(kind: SemanticType, other: SemanticType) -> bool:
     """Tell whether an integer in ``kind`` can lose digits in the place that ``other`` has for it."""
+    if kind == other:
+        return False
     if isinstance(other, OptionType):
         return _rounds(kind.inner if isinstance(kind, OptionType) else kind, other.inner)
     if isinstance(kind, (CollectionType, ArrayType)) and isinstance(other, (CollectionType, ArrayType)):

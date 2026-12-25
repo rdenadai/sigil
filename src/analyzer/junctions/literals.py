@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.expressions.comparisons import membership_targets
-from src.analyzer.expressions.literal_operands import literal_chain
+from src.analyzer.expressions.literal_operands import literal_chain, only_number
 from src.analyzer.junctions.calls import TASKS_IN_A_LIST
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol
@@ -201,13 +201,15 @@ class JunctionLiteralAnalyzerMixin:
         if len(kinds) != 1:
             return False
         (other,) = kinds
-        other = other.wide or other
+        other = other.wide or only_number(other) or other
         if node.type == ASTType.JUNCTION_LITERAL:
             if not any([self._adapt_literals(child, other) for child in node.children]):
                 return False
             members = tuple(self._node_type(child) for child in node.children)
             node.metadata["junction_resolved_member_types"] = members
             self._record_type(node, JunctionType(self._node_type(node).mode, members))
+            return True
+        if self._enter_literal(node, other):
             return True
         if other in _LITERAL_TYPES:
             return self._adopt_operand_type(node, other)

@@ -1,8 +1,9 @@
-# `std.time`: Durations and Clocks
+# `std.time`: Durations, Clocks and Time Limits
 
 **Status: implemented.**
 
-`std.time` measures how long something takes, reads the clock of the system, and waits:
+`std.time` measures how long something takes, reads the clock of the system, waits, and
+sets a limit for a Task:
 
 ```sigil
 import std.time as time
@@ -19,7 +20,8 @@ async fn main() -> None:
 | `Instant` | a moment to measure from |
 | `Timestamp` | a moment in the history of the world: seconds since 1970, in UTC |
 
-Run [`25-time.sl`](../../examples/02-intermediate/25-time.sl) for a complete program.
+Run [`25-time.sl`](../../examples/02-intermediate/25-time.sl) for a complete program, and
+[`21h-time-limits.sl`](../../examples/04-expert/21h-time-limits.sl) for time limits.
 
 ## `Duration`
 
@@ -76,7 +78,8 @@ fn plus(duration: Duration) -> Instant
 ```
 
 `monotonic()` reads a clock that only moves forward, so `elapsed()` is right even when
-someone sets the clock of the computer. For a time limit, compare two instants:
+someone sets the clock of the computer. To limit work that is not async, compare two
+instants:
 
 ```sigil
 let limit = time.monotonic().plus(time.seconds(5))
@@ -152,6 +155,43 @@ async fn main() -> None:
     print(start.elapsed())                  # a little over 50ms
 ```
 
+## Time limits: `timeout`
+
+```text
+async fn timeout[T](work: Task[T], limit: Duration) -> Result[T, TimeoutError]
+
+record TimeoutError:
+    message: string
+```
+
+```sigil
+match await time.timeout(report(), time.seconds(5)):
+    Ok(text) => print(text)
+    Err(error) => print(error.message)   # no result after 5s
+```
+
+The work can be any Task: a call of an `async fn`, a read from the network, a wait for a
+child process. At the limit it is cancelled: it stops at its `await`, and its `finally`
+blocks run before `timeout` returns. The Task that called `timeout` goes on, with a
+`TimeoutError`.
+
+Work that can fail has a `Result` of its own, inside the other one:
+
+```sigil
+async fn answer(client: TcpStream) -> Result[None, Error]:
+    let read = try await time.timeout(net.read(client, 1024), time.seconds(10))   # TimeoutError
+    let data = try read                                                           # NetError
+    return Ok(None)
+```
+
+- For one limit over several steps, write them in one `async fn` and pass its Task.
+- When the caller is cancelled, so is the work, also when something else still holds it.
+  When something else cancels the work, the caller is cancelled too, as with `await`.
+- The limit starts when `timeout` is spawned or awaited. With zero or less, only work that
+  has already ended gives `Ok`.
+- Work that computes without an `await` cannot be stopped. It holds the thread, and
+  `timeout` gives its result when it is done. Such work belongs in a [worker](worker.md).
+
 ## Where the clocks do not work
 
 A [`pure`](../04-expert/12-pure-functions.md) function and
@@ -161,4 +201,4 @@ both. An object of these types does not go to another [worker](worker.md): send 
 
 [Standard library](README.md)
 
-Designed in: [SEP-060: Time and Random Numbers](../../proposals/060-time-and-random.md).
+Designed in: [SEP-060: Time and Random Numbers](../../proposals/060-time-and-random.md), [SEP-068: Time Limits for Tasks](../../proposals/068-time-limits.md).

@@ -96,7 +96,7 @@ file, whose name starts with `.sigil-`.
 - Text is UTF-8. Invalid UTF-8 is `Err` with the reason `InvalidData`, unlike
   `input()`, which replaces it: reading a file, changing it, and writing it
   back must not damage it silently. For a lenient read, pass the result of
-  `fs.read_bytes` to `io.decode_utf8`.
+  `fs.read_bytes` to `encoding.from_utf8_lossy` ([SEP-062](062-binary-and-text-encodings.md)).
 - Newlines are never translated. `write_text` writes exactly the text given.
 - `read_lines` splits at `\n` and drops a `\r` before it.
   A final line without a newline counts. An empty file has no lines.
