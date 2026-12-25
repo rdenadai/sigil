@@ -664,6 +664,20 @@ def test_lexer_string_interpolation_escaped_braces():
     assert tokens[6].value == "`"
 
 
+@pytest.mark.parametrize(
+    ("source", "texts"),
+    [
+        (r"`a \\{name}`", [r"a \\", "name"]),
+        (r"`\\\{name\\\}`", [r"\\{name\\}"]),
+        (r"`{name}\\{name}`", ["name", r"\\", "name"]),
+    ],
+)
+def test_lexer_backslash_escape_before_interpolation(source: str, texts: list[str]) -> None:
+    """An escaped backslash does not escape the brace: docs/examples/01-basics/05-strings-and-interpolation.sl."""
+    tokens = Lexer(filename="backslash.sl", lines=[source]).tokenize()
+    assert [token.value for token in tokens[2:-3]] == texts
+
+
 def test_lexer_string_interpolation_unclosed_brace_raises():
     """Backtick inside an interpolation body (the `{identifier` never closes)
     is rejected at lex time per H7+H8."""

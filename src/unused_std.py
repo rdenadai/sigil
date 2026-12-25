@@ -76,7 +76,7 @@ class _Module:
 
 
 def _is_json_method(member: ASTNode) -> bool:
-    return member.type == ASTType.CLASS_METHOD and member.value.fn.name in JSON_METHODS
+    return member.type == ASTType.CLASS_METHOD and _DERIVED.get(member.value.fn.name) == JSON_MODULE
 
 
 def _without_json_methods(statement: ASTNode) -> ASTNode:

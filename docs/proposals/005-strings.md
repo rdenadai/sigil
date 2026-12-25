@@ -76,6 +76,9 @@ needs a variable or a field as the value, not a part of another value.
 This concrete call need not satisfy the pure `Stringable` protocol, whose
 method witnesses cannot add effects (SEP-017).
 
+In a template, `\{` and `\}` are the braces themselves. `\\` is a backslash and
+does not escape what follows it, so `\\{name}` is a backslash and the value.
+
 Supported string and character escapes are:
 
 | Escape | Meaning |
