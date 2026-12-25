@@ -1,15 +1,15 @@
 ---
 sep: 074
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # UUIDs
 
-> **Status:** proposed. Answers #212.
+> **Status:** accepted. Answers #212.
 
 ## Motivation
 
@@ -85,9 +85,9 @@ The constants are `DNS`, `URL`, `OID`, and `X500` for `v5` and `v3`, and `NIL` a
 - **`Result` for `v4()` and `v7()`.** A `try` in front of each, for something that does not
   happen.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | A checked `string`, or a type of its own? | the string: nothing to learn, and it works everywhere |
 | Without random bits, end the program or give an error? | end it |

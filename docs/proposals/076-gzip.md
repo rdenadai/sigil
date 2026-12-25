@@ -1,0 +1,99 @@
+---
+sep: 076
+status: accepted
+proposed: 2026-12-25
+approved: 2026-12-25
+implemented:
+superseded-by:
+---
+
+# Gzip
+
+> **Status:** accepted. Answers #343.
+
+## Motivation
+
+Logs and data files end in `.gz`, and web services send compressed answers. A Sigil program can
+read neither.
+
+## Proposal
+
+A module `std.gzip`. Bytes in memory:
+
+```sigil
+import std.gzip as gzip
+
+fn main() -> Result[None, Error]:
+    let small = gzip.compress(data)
+    let same = try gzip.decompress(small)
+    return Ok(None)
+```
+
+And files, which behave like every other open file ([SEP-056](056-files-and-io-buffers.md)):
+
+```sigil
+let log = try gzip.open('access.log.gz')
+for line in log.lines():
+    print(line)
+
+let out = try gzip.create('copy.gz')
+try out.write_line('hello')
+try out.close()
+```
+
+| Function | Result |
+|---|---|
+| `compress(data, level=6)` | `list[byte]`; `level` goes from 1, the fastest, to 9, the smallest |
+| `decompress(data, limit=100_000_000)` | `Result[list[byte], GzipError]` |
+| `open(path)` | `Result[File, IoError]`: reads what the file has inside |
+| `create(path, level=6)` | `Result[File, IoError]`: compresses what is written |
+
+A program that takes a `File` needs no change: `csv.read_rows` reads a `.csv.gz` line by line,
+without the whole file in memory.
+
+### Data that arrives in pieces
+
+For the network, where the pieces come from `net.read`:
+
+```sigil
+let unzip = gzip.Decompressor()
+...
+let plain = try unzip.add(piece)       # what can be read so far, maybe nothing
+...
+try unzip.finish()                     # an error if the end is missing
+```
+
+`gzip.Compressor(level=6)` has the same two methods: `add` gives the bytes that are ready, and
+`finish` the rest. They do not wait, so async code can use them.
+
+### Rules
+
+- **The limit.** A few kilobytes can become gigabytes, so `decompress` and
+  `Decompressor(limit=...)` stop with an error after 100 MB, unless the program gives another
+  number. A file has no limit, because it is never in memory as a whole.
+- Several gzip parts one after another are one text, as `gzip` itself reads them.
+- The checksum is always checked. `GzipError` has a `message` and a `reason`: `Damaged`,
+  `Incomplete`, or `TooLarge`. With a file, the same failures are an `IoError` that says which it
+  was.
+- A `File` from `open` cannot `seek`, `truncate`, or tell its `size`. One from `create` is
+  complete only after `close`.
+- `compress` writes no time and no name, so the same data gives the same bytes.
+
+## Implementation notes
+
+- zlib of the system, linked only when a program imports the module.
+- The `File` of the runtime gets a layer between its buffer and the system.
+- Tests: `gzip` and Python as the other side, empty and large data, a cut at each byte, a wrong
+  checksum, several parts, a bomb, and a cancelled Task; ASan.
+
+## Alternatives considered
+
+- **One module `std.compress`** for all formats. `gzip.compress` says more. Zstandard can be a
+  module with the same names.
+- **No limit unless asked for.** The safe way should be the short one.
+- **A mode for `fs.open`.** The file functions would need zlib in each program.
+
+## Not included
+
+- Archives with several files, such as `.zip` and `.tar`.
+- Whether HTTP unpacks an answer by itself. The HTTP proposal decides it (#207).
