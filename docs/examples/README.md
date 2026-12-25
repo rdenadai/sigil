@@ -102,6 +102,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/36-fuzzy/main.sl`](02-intermediate/36-fuzzy/main.sl) | The package `fuzzy`: sets with soft edges, and rules that give one number | passing |
 | [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
 | [`02-intermediate/37-series.sl`](02-intermediate/37-series.sl) | `std.series`: values between measurements, areas, differences, a moving average, convolution, and a pattern in a signal | passing |
+| [`02-intermediate/38-linear-algebra.sl`](02-intermediate/38-linear-algebra.sl) | `std.linalg`: equations, a line through points, the determinant, the inverse, and a singular matrix | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |

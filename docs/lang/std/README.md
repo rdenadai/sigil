@@ -26,6 +26,7 @@ with their signatures, their errors, and a small program.
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.stats`](stats.md) | summarize numbers, compare two rows of them, and measure distances | |
 | [`std.series`](series.md) | find values between measurements, areas below them, and smoother lines | |
+| [`std.linalg`](linalg.md) | solve equations, fit lines, and find the rank and the inverse of a matrix | |
 | [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.binary`](binary.md) | read and write numbers and text in bytes, as file formats and protocols do | |
