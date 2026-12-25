@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -153,7 +153,7 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     assert "call void @sigil_process_child_retain(" in ir_text
     assert "call void @sigil_process_child_release(" in ir_text
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text)
-    assert (options["async_runtime"], options["event_loop"]) == (True, True)
+    assert (options.async_runtime, options.event_loop) == (True, True)
 
 
 def test_is_terminal_does_not_block_async_code(tmp_path: Path) -> None:

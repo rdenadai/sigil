@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY, ModuleGraphError
 from tests.cli.std_modules import analyze, errors
@@ -50,4 +50,4 @@ def test_the_parts_of_the_module_are_private(tmp_path: Path) -> None:
 def test_a_program_with_the_module_links_zlib(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, f"{IMPORTS}fn main() -> None:\n    let _ = archive.open('a')\n")
     found = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert (found["gzip"], found["files"], found["event_loop"]) == (True, True, False)
+    assert (found.gzip, found.files, found.event_loop) == (True, True, False)

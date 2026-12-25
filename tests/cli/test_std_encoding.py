@@ -11,7 +11,7 @@ from pathlib import Path
 import llvmlite.binding as binding
 import pytest
 
-from src.main import runtime_link_options
+from src.runtime_sources import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -54,7 +54,7 @@ def test_the_natives_that_the_module_uses_are_private(tmp_path: Path, name: str)
 def test_std_encoding_links_nothing_more(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, f"{IMPORTS}fn main() -> None:\n    print(encoding.hex([byte(1)]))\n")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert not any(options.values())
+    assert options == RuntimeParts()
 
 
 def test_utf8_lowers_to_the_runtime_of_strings(tmp_path: Path) -> None:

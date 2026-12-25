@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from src import main, test_runner
+from src import runtime_sources, test_runner
 from tests.e2e.native_harness import E2E_SKIP, ROOT, _runtime_objects, compile_program
 
 
@@ -179,7 +179,9 @@ def test_same_file_names_in_two_folders_keep_their_own_binaries(tmp_path: Path) 
 def test_json_exit_of_a_signal_and_a_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     objects = _runtime_objects()
     monkeypatch.setattr(
-        main, "runtime_inputs", lambda: [str((objects / source).with_suffix(".o")) for source in main.RUNTIME_SOURCES]
+        runtime_sources,
+        "runtime_inputs",
+        lambda: [str((objects / source).with_suffix(".o")) for source in runtime_sources.RUNTIME_SOURCES],
     )
     monkeypatch.setattr(test_runner, "TEST_TIMEOUT", 1)
     program = tmp_path / "ends_test.sl"

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.main import MATRIX_RUNTIME_SOURCES, runtime_link_options
+from src.runtime_sources import MATRIX_RUNTIME_SOURCES, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze
@@ -46,7 +46,7 @@ def test_a_written_index_list_is_never_built(tmp_path: Path) -> None:
         "sigil_matrix_access_error",
         "sigil_trap_report",
     }
-    assert options["matrices"]
+    assert options.matrices
 
 
 def test_an_index_list_from_a_variable_uses_the_runtime(tmp_path: Path) -> None:
@@ -69,7 +69,7 @@ def test_a_literal_of_numbers_is_one_constant(tmp_path: Path) -> None:
 def test_a_program_without_a_matrix_has_none_of_it(tmp_path: Path, imports: str) -> None:
     ir_text, options = compile_program(tmp_path, imports + "fn main() -> None:\n    let m = [[1, 2]]\n    print(m)\n")
     assert "sigil_matrix" not in ir_text
-    assert not options["matrices"]
+    assert not options.matrices
 
 
 def test_every_source_is_linked() -> None:

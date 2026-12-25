@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import runtime_link_options
+from src.main import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -67,4 +67,4 @@ def test_wrong_uses_are_errors(tmp_path: Path, line: str, message: str) -> None:
 def test_a_program_needs_no_other_part_of_the_runtime(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, f"{IMPORTS}fn main() -> None:\n    print(Writer().to_bytes())\n")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert not any(options.values())
+    assert options == RuntimeParts()

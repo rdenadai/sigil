@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -263,7 +263,7 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
 def test_std_net_links_libuv_without_an_async_entry(tmp_path: Path, source: str, linked: bool) -> None:
     graph, analyses = analyze(tmp_path, source, net="export fn read(count: int32) -> int32:\n    return count\n")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert (options["async_runtime"], options["event_loop"]) == (linked, linked)
+    assert (options.async_runtime, options.event_loop) == (linked, linked)
 
 
 CONNECT = "Callable[string, int32, bool, string, Task[Result[TcpStream, NetError]]]"
@@ -287,7 +287,7 @@ CONNECT = "Callable[string, int32, bool, string, Task[Result[TcpStream, NetError
 def test_only_a_program_that_can_ask_for_tls_links_openssl(tmp_path: Path, lines: list[str], linked: bool) -> None:
     graph, analyses = analyze(tmp_path, using(*lines))
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert (options["tls"], options["event_loop"]) == (linked, True)
+    assert (options.tls, options.event_loop) == (linked, True)
 
 
 def test_the_form_of_a_call_does_not_depend_on_the_code_around_it(tmp_path: Path) -> None:
@@ -306,4 +306,4 @@ def test_the_form_of_a_call_does_not_depend_on_the_code_around_it(tmp_path: Path
         text = source.replace("connect('h', port)", f"{call}, port)" if not linked else f"{call} port)")
         graph, analyses = analyze(tmp_path, text + SYNC)
         options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-        assert options["tls"] is linked, text
+        assert options.tls is linked, text

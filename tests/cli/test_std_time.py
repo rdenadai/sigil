@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import runtime_link_options
+from src.runtime_sources import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -84,5 +84,4 @@ def test_only_a_program_that_waits_links_the_event_loop(tmp_path: Path, wait: st
         body = f"    let early = time.sleep(time.seconds(1))\n    let task = {wait}\n"
     graph, analyses = analyze(tmp_path, f"import std.time as time\n\nfn main() -> None:\n{body}")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    used = {name for name, value in options.items() if value}
-    assert used == ({"async_runtime", "event_loop"} if waits else {"environment"})
+    assert options == (RuntimeParts(async_runtime=True, event_loop=True) if waits else RuntimeParts(environment=True))

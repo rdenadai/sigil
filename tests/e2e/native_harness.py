@@ -21,7 +21,7 @@ import pytest
 from conftest import SESSION_RUNTIME_ENV
 from src.cli.toolchain import libuv_flags, openssl_flags, sqlite_flags
 from src.comptime.runner import Runner
-from src.main import (
+from src.runtime_sources import (
     ASYNC_RUNTIME_SOURCES,
     ENV_RUNTIME_SOURCES,
     EVENT_LOOP_SOURCES,
@@ -444,7 +444,11 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
-            *(_gzip_objects(*flags) if any(name in program_ll.read_text() for name in ("@sigil_gzip_", "@sigil_archive_")) else ()),
+            *(
+                _gzip_objects(*flags)
+                if any(name in program_ll.read_text() for name in ("@sigil_gzip_", "@sigil_archive_"))
+                else ()
+            ),
             "-no-pie",
             "-lm",
             "-o",
