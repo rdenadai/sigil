@@ -75,13 +75,18 @@ sigil add <name> [--path DIR | --git URL [--tag T | --rev R] | --registry NAME] 
 sigil publish [project] [--index PATH-OR-NAME] [--git URL] [--test]
 sigil publish [project] [--index PATH-OR-NAME] --yank VERSION | --unyank VERSION
 sigil remove <name>
-sigil fetch [project-or-script]
+sigil fetch [project-or-script] [--locked]
 sigil update [package...] [--target project-or-script]
 sigil tree [project-or-script]
 ```
 
 `fetch` fetches what `sigil.lock` names and resolves dependencies that are not
-locked yet. `add` without `--path` or `--git` adds a registry dependency, `*`
+locked yet. `fetch --locked` is for CI: it never writes the lock file and fetches
+nothing that the lock does not name. A missing lock file, or one that a plain
+`fetch` would change, is E0343, with a line for each package that differs. A tag
+that moved is not a difference: the lock names the commit.
+
+`add` without `--path` or `--git` adds a registry dependency, `*`
 when no `--version` is given. `new` creates a folder with a `sigil.toml`
 (`[package] name` is the folder name, which must be an identifier, and
 `version = "0.1.0"`), a `main.sl` that prints a greeting, and a `.gitignore`
@@ -523,7 +528,7 @@ Implemented:
 - `sigil.lock`, the content-addressed cache, verified when online resolution
   uses it, and offline `--check`.
 - `sigil new`, `lint` (SEP-036), `fetch`, `add`, `remove`, `update`, and
-  `tree`; `build`, `run`, and `test` fetch before they compile.
+  `tree`; `fetch --locked`; `build`, `run`, and `test` fetch before they compile.
 - The build cache.
 - Workspaces.
 - Script dependency blocks, and entry files without `main`.

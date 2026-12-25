@@ -141,7 +141,7 @@ versions. `build`, `run`, and `test` fetch what is missing.
 |---|---|
 | `sigil add NAME` | adds a package and fetches it |
 | `sigil remove NAME` | removes a package from `sigil.toml` |
-| `sigil fetch [FOLDER]` | fetches what `sigil.lock` names |
+| `sigil fetch [FOLDER]` | fetches what `sigil.lock` names; with `--locked`, fails when the file needs a change |
 | `sigil update [NAME...]` | picks new versions; `--target FOLDER` names the project |
 | `sigil tree [FOLDER]` | prints the packages and where they come from |
 
