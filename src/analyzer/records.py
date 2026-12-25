@@ -284,6 +284,7 @@ class RecordAnalyzerMixin:
                 self._validate_record_storage(field_type, member, record.noun)
         finally:
             self._pop_type_parameters()
+        self._close_json_fields(record)  # type: ignore[attr-defined]
         self._record_type(node, record.type)
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode, noun: str = "Record") -> None:

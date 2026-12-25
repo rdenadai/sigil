@@ -11,6 +11,7 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 from src.analyzer.core_methods import ARITHMETIC, NEW_FROM_FIELDS
+from src.analyzer.json_methods import JSON_PROTOCOLS
 from src.analyzer.schema import SemanticError
 from src.analyzer.static_values import has_declared_default
 from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol, VariableSymbol
@@ -183,8 +184,8 @@ class DeriveAnalyzerMixin:
                     return name
         return None
 
-    def _check_derived_name(self: Any, name: ASTNode, names: tuple[ASTNode, ...]) -> None:
-        if name.value in METHODS:
+    def _check_derived_name(self: Any, name: ASTNode, names: tuple[ASTNode, ...], *, known: bool = False) -> None:
+        if known or name.value in METHODS:
             if name is not next(other for other in names if other.value == name.value):
                 self._raise_error(
                     f"'{name.value}' is already in this @derive", name, code="E0410", help="Remove one of the two"
@@ -197,7 +198,9 @@ class DeriveAnalyzerMixin:
             note="A type decides what the product or the quotient of two of its values is"
             if name.value in _WRITTEN
             else None,
-            help=f"The protocols are {', '.join(METHODS)}",
+            help=f"Import it: `from std.json import {name.value}`"
+            if name.value in JSON_PROTOCOLS
+            else f"The protocols are {', '.join(METHODS)}",
         )
 
     def _check_derived_fields(self: Any, node: ASTNode, symbol: ClassSymbol) -> None:
@@ -344,6 +347,7 @@ class DeriveAnalyzerMixin:
 
     def _check_derived_layout(self: Any, node: ASTNode, symbol: RecordSymbol | EnumSymbol) -> None:
         noun = "record" if isinstance(symbol, RecordSymbol) else "enum"
+        self._check_json_layout(node, symbol)
         for name in node.metadata[DERIVE]:
             self._check_derived_name(name, node.metadata[DERIVE])
             makes = METHODS[name.value][0] in _MAKES

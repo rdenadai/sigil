@@ -148,14 +148,18 @@ class ProtocolConformanceMixin:
                 if error_code == "E0304":
                     return  # A bound: the specialized code calls the operation of the type.
                 self._reject_unboxed_value(bound, value_type, node)
+            json_note, advice = self._json_conformance_problem(protocol, value_type)
             self._raise_error(
                 f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
                 node,
                 code=error_code,
-                note=note,
-                help=f"Keep the {value_type} in a field of a record that has the fields of the protocol"
-                if isinstance(actual_type, EnumType) and getattr(protocol, "attributes", None)
-                else f"Provide a type that satisfies protocol '{protocol_type.name}'",
+                note=note or json_note,
+                help=advice
+                or (
+                    f"Keep the {value_type} in a field of a record that has the fields of the protocol"
+                    if isinstance(actual_type, EnumType) and getattr(protocol, "attributes", None)
+                    else f"Provide a type that satisfies protocol '{protocol_type.name}'"
+                ),
             )
         class_symbol = self.current_scope.lookup(actual_type.name) or self._lookup_symbol_by_codegen_name(
             actual_type.name
@@ -352,7 +356,7 @@ class ProtocolConformanceMixin:
             if core
             else f"Declare `{STATIC_METHODS[name][1]}` in '{class_symbol.name}'"
             if kind == "method" and name in STATIC_METHODS and protocol.methods[name].is_static
-            else None,
+            else self._json_conformance_problem(protocol, class_symbol.type)[1],
         )
 
     def _validate_protocol_fields(
@@ -456,6 +460,7 @@ class ProtocolConformanceMixin:
                     f"Protocol '{protocol_type.name}' method '{name}' has incompatible signature",
                     node,
                     code=error_code,
+                    note=self._json_conformance_problem(protocol_symbol, class_symbol.type)[0],
                 )
 
     def _accepts_receiver(self: Any, parameter: SemanticType, receiver: SemanticType) -> bool:
@@ -489,10 +494,9 @@ class ProtocolConformanceMixin:
         if not all(
             self._provides_requirement(value_type, name, method) for name, method in protocol_symbol.methods.items()
         ):
-            note, advice = ("default" in protocol_symbol.methods and self._static_problem(value_type, "default")) or (
-                None,
-                None,
-            )
+            note, advice = (
+                "default" in protocol_symbol.methods and self._static_problem(value_type, "default")
+            ) or self._json_conformance_problem(protocol_symbol, value_type)
             self._raise_error(
                 f"Record '{record_type.name}' cannot conform to protocol '{protocol_type.name}' with methods",
                 node,
@@ -500,13 +504,16 @@ class ProtocolConformanceMixin:
                 note=note,
                 help=advice,
             )
-        arithmetic = protocol_symbol.methods.keys() & ARITHMETIC
-        if arithmetic and error_code != "E0304":
+        # The code of a type parameter calls the function of the record. A witness has only the methods of a class.
+        bound_only = protocol_symbol.methods.keys() & {*ARITHMETIC, "to_json"}
+        if bound_only and error_code != "E0304":
             self._raise_error(
                 f"A value of type {value_type} cannot become a value of protocol '{protocol_type.name}'",
                 node,
                 code=error_code,
-                note="Two protocol values can have different types, so their protocol gives no arithmetic",
+                note="A protocol value has the 'to_json' of an object, and a record is none"
+                if "to_json" in bound_only
+                else "Two protocol values can have different types, so their protocol gives no arithmetic",
                 help=f"Take the value with a type parameter: [T: {protocol_type.name}]",
             )
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
@@ -548,7 +555,7 @@ class ProtocolConformanceMixin:
             else protocol_symbol.type
         )
         if (
-            not arithmetic and not protocol_symbol.is_bound_only
+            not bound_only and not protocol_symbol.is_bound_only
         ):  # No value of the record has such a type, so nothing needs a witness.
             self._record_implementation(record_symbol, protocol_symbol.type.name, value_type, implementation)
         if isinstance(value_type, GenericType):

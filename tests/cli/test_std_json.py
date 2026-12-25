@@ -34,7 +34,7 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
     ("line", "message"),
     [
         ("json.parse(1)", "expects string"),
-        ("json.dump((1, 2))", "expects Json"),
+        ("json.dump((1, 2))", "does not conform to protocol 'ToJson'"),
         ("json.dump(1, '  ')", "expects int32"),
         ("json.dump(1, -1)", "requires indent >= 0"),
         ("json.quoted('a')", "quoted"),

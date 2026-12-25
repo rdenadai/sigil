@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from src.analyzer.purity.calls import Arguments
 from src.analyzer.purity.cells import Cell, join
-from src.analyzer.purity.facts import BOUND_CALL, EFFECT, NOT_EFFECTS, Fact
+from src.analyzer.purity.facts import BOUND_CALL, EFFECT, NOT_EFFECTS, UNKNOWN, Fact
 from src.analyzer.static_values import default_parts, has_declared_default
 from src.analyzer.symbols import RecordSymbol
-from src.analyzer.types import GenericType, SemanticType
+from src.analyzer.types import JSON, GenericType, SemanticType
 from src.parser.schema import ASTNode
 
 
@@ -19,14 +20,25 @@ class StaticValueScannerMixin:
 
     def static_value(self: Any, node: ASTNode) -> Cell:
         kind, call = node.metadata["static_type"], node.children[0]
-        self.arguments(call, call.children)
+        arguments = self.arguments(call, call.children)
         if call.value == "default":
             text = self.calls(f"{kind}.default")
             if (parts := self.composed_default(kind)) is None:
                 self.bound_call((BOUND_CALL, "", "default"), kind, node, text, None)
             else:
                 self.run_defaults((BOUND_CALL, "", "default"), parts, kind, node, text)
+        elif call.value == "from_json":
+            return self.call_json(call, kind, arguments, node)
         return Cell()
+
+    def call_json(self: Any, call: ASTNode, kind: SemanticType, arguments: Arguments, node: ASTNode) -> Cell | None:
+        """Call the function behind `from_json` or `to_json` of a type that is no class."""
+        name = f"{kind}.{call.value}"
+        if (found := self.program.json_function(kind, str(call.value))) is None:
+            self.add((UNKNOWN,), node, self.calls(name))
+            return self.unfollowed(arguments.values(), node, JSON)
+        given = dict(zip(found[0].type.parameter_names, arguments.values(), strict=True))
+        return self.apply_unit(self.program.unit(found[0]), name, given, node, found[1])
 
     def composed_default(self: Any, kind: SemanticType) -> list[Any] | None:
         """Return the types and the field initializers that make a default, or None when a method gives it."""

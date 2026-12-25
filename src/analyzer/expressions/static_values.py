@@ -10,6 +10,7 @@ from typing import Any
 
 from src.analyzer.contracts.folding import constant
 from src.analyzer.expressions.text import base_type
+from src.analyzer.json_methods import json_signature
 from src.analyzer.static_values import (
     STATIC_METHODS,
     ZEROS,
@@ -85,7 +86,8 @@ class StaticValueAnalyzerMixin:
     def _visit_static_value(self: Any, node: ASTNode, member: ASTNode, kind: SemanticType) -> ASTNode:
         """Analyze a call on a type that is no class: `member` is the call, which can stand after a module."""
         name = str(member.value)
-        if name not in STATIC_METHODS or member.type != ASTType.CALL_EXPRESSION:
+        known = name in STATIC_METHODS or name == "from_json" and self._has_std_json()
+        if not known or member.type != ASTType.CALL_EXPRESSION:
             self._raise_error(
                 f"The type '{kind}' has no static method '{name}'"
                 if name not in STATIC_METHODS
@@ -100,19 +102,19 @@ class StaticValueAnalyzerMixin:
             self._raise_error(
                 f"The type '{kind}' has no '{name}'", member, code="E0362", note=problem[0], help=problem[1]
             )
-        signature = static_signature(kind, name)
+        signature = json_signature(kind, name) if name == "from_json" else static_signature(kind, name)
         self._check_call(member, signature, bound=False)
-        self._set_static_value(node, member, kind)
+        self._set_static_value(node, member, kind, signature)
         self._record_type(member, signature.returns)
         self._record_type(node, signature.returns)
         return node
 
     @staticmethod
-    def _set_static_value(node: ASTNode, member: ASTNode, kind: SemanticType) -> None:
+    def _set_static_value(node: ASTNode, member: ASTNode, kind: SemanticType, signature: FunctionType) -> None:
         node.type, node.children = ASTType.CLASS_MEMBER_ACCESS, [member]
         node.metadata = {"static_type": kind}
         member.metadata["receiver_type"] = kind
-        member.metadata["specialized_signature"] = static_signature(kind, str(member.value))
+        member.metadata["specialized_signature"] = signature
         if kind.wide is not None and member.value == "parse":
             node.metadata["static_conditions"] = tuple(
                 (check, entry.metadata["source_text"])
@@ -123,8 +125,9 @@ class StaticValueAnalyzerMixin:
         """Return the call of `default` on the type of a field, for a derived `default`."""
         member = ASTNode(ASTType.CALL_EXPRESSION, "default", [], token)
         node = ASTNode(ASTType.CLASS_MEMBER_ACCESS, str(kind), [member], token)
-        self._check_call(member, static_signature(kind, "default"), bound=False)
-        self._set_static_value(node, member, kind)
+        signature = static_signature(kind, "default")
+        self._check_call(member, signature, bound=False)
+        self._set_static_value(node, member, kind, signature)
         self._record_type(member, kind)
         self._record_type(node, kind)
         return node
@@ -135,6 +138,8 @@ class StaticValueAnalyzerMixin:
         """Say why a type does not have a static method, or return None when it has it."""
         if name == "default":
             return self._default_problem(kind)
+        if name == "from_json":
+            return self._json_problem(kind, name)
         if kind.wide is not None and name != "parse":
             return f"The ends of {kind.wide} can break the condition of '{kind}'", f"Use `{kind.wide}.{name}()`"
         return None if has_static_value(kind.wide or kind, name) else (None, None)
@@ -239,10 +244,10 @@ class StaticValueAnalyzerMixin:
 
     def _reject_refined_static(self: Any, kind: SemanticType, protocol: ProtocolSymbol, node: ASTNode) -> None:
         """Reject a refinement whose generic code, which is that of its base type, would make values without a check."""
-        for name in protocol.methods.keys() & STATIC_METHODS.keys():
+        for name in protocol.methods.keys() & {*STATIC_METHODS, "from_json"}:
             problem = (
-                self._default_problem(kind)
-                if name == "default"
+                self._static_problem(kind, name)
+                if name in {"default", "from_json"}
                 else (
                     f"Generic code for '{kind}' is that of {kind.wide}, which does not check the condition",
                     f"Call `{kind}.parse(text)` where the type is known" if name == "parse" else f"Use {kind.wide}",

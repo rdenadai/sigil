@@ -720,6 +720,8 @@ class AnalyzerBase(
         self._members_declared = True
         self._assumed_effects = self._effect_facts()
         for node in record_dependency_order(body):
+            if self._is_failed_json_function(node):  # type: ignore[attr-defined]
+                continue
             self._safe_visit(node)
             # Before the code that uses the type. A part that comes later leaves the answer to the check at the end.
             self._check_derived_layouts((node,))  # type: ignore[attr-defined]

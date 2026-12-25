@@ -1,12 +1,22 @@
 module std.json
 
 import std.encoding as encoding
+from std.refinement import RefinementError
 
-# Both start at 1, and the column counts characters. An error of `dump` has 0 in both.
+# The place in the text: both numbers start at 1, and the column counts characters. An error that is about a value has 0
+# in both, and `path` names the value inside the document: `address.city` or `tags[2]`. The message begins with either.
 export record JsonError:
     message: string
-    line: int64
-    column: int64
+    line: int64 = 0
+    column: int64 = 0
+    path: string = ''
+
+# A type with a value for some documents. The message of the error needs no path: the types around it add theirs.
+export protocol FromJson:
+    static fn from_json(value: Json) -> Result[Self, JsonError]
+
+export protocol ToJson:
+    fn to_json(self) -> Json
 
 # Values inside each other, so that a hostile text cannot use up the stack. `dump` has the limit of `parse`.
 const MAX_DEPTH: int32 = 128
@@ -28,6 +38,10 @@ export pure fn parse_value(text: string) -> Result[Json, JsonError]:
     let value = try reader.value('a value')
     try reader.finish()
     return Ok(value)
+
+# A document as a value of a type, such as a record with `@derive(FromJson)`.
+export fn parse_as[T: FromJson](text: string) -> Result[T, JsonError]:
+    return T.from_json(try parse_value(text))
 
 fn read(text: string) -> Reader:
     let data = encoding.utf8(text)
@@ -389,10 +403,10 @@ fn hex_digit(value: int32) -> byte:
     return byte(value < 10 ? value + b'0' : value - 10 + b'A')
 
 # `indent` is the number of spaces that each level adds. With 0, everything is on one line and without spaces.
-export pure fn dump(value: Json, indent: int32 = 0) -> Result[string, JsonError]:
+export fn dump[T: ToJson](value: T, indent: int32 = 0) -> Result[string, JsonError]:
     requires indent >= 0
     let writer = Writer(indent)
-    try writer.value(value, 0)
+    try writer.value(value.to_json(), 0)
     return Ok(''.join(writer.parts))
 
 class Writer:
@@ -416,7 +430,7 @@ class Writer:
     # Counts a new level.
     fn open(self, level: int32) -> Result[int32, JsonError]:
         if level == MAX_DEPTH:
-            return Err(no_place(`more than {MAX_DEPTH} values inside each other`))
+            return Err(problem(`more than {MAX_DEPTH} values inside each other`))
         return Ok(level + 1)
 
     fn new_line(self, level: int32) -> None:
@@ -457,16 +471,12 @@ class Writer:
         self.parts.append('}')
         return Ok(None)
 
-# An error that comes from a value and not from a text
-fn no_place(message: string) -> JsonError:
-    return JsonError { message: message, line: 0, column: 0 }
-
 # The shortest text that reads back to the same value, and to a float64 again
 fn float_text(value: float64) -> Result[string, JsonError]:
     if value != value:
-        return Err(no_place('NaN has no JSON form'))
+        return Err(problem('NaN has no JSON form'))
     if value - value != 0.0:
-        return Err(no_place('infinity has no JSON form'))
+        return Err(problem('infinity has no JSON form'))
     let text = string(value)
     return Ok(text.contains('.') or text.contains('e') ? text : `{text}.0`)
 
@@ -502,3 +512,197 @@ fn quoted(text: string) -> string:
             found.append(next)
     found.append(b'"')
     return encoding.from_utf8_lossy(found)
+
+# What follows turns a Json into a value of another type, and back. `src/analyzer/json_methods.py` has the function of
+# each type, and the functions that `@derive` writes for a record call the rest.
+
+fn problem(message: string) -> JsonError:
+    return JsonError { message: message }
+
+fn unfit(wanted: string, value: Json) -> JsonError:
+    let got = match value:
+        None => 'null'
+        flag: bool => string(flag)
+        number: int64 => string(number)
+        number: float64 => match float_text(number):
+            Ok(text) => text
+            Err(_) => string(number)
+        _: string => 'a text'
+        _: list[Json] => 'an array'
+        _: map[string, Json] => 'an object'
+    return problem(`expected {wanted} but got {got}`)
+
+# What a part of a value gives, with an error seen from the whole: `step` is a name, or an index in brackets.
+fn inside[T](step: string, found: Result[T, JsonError]) -> Result[T, JsonError]:
+    return match found:
+        Ok(value) => Ok(value)
+        Err(error) => Err(further(step, error))
+
+fn further(step: string, error: JsonError) -> JsonError:
+    let path = error.path == '' or error.path.starts_with('[') ? `{step}{error.path}` : `{step}.{error.path}`
+    let what = error.message
+    if error.path != '':
+        # The message begins with the path so far.
+        let parts = what.split(`{error.path}: `)
+        parts.remove(0)
+        what := `{error.path}: `.join(parts)
+    return JsonError { message: `{path}: {what}`, line: error.line, column: error.column, path: path }
+
+# `T.from_json` as a function.
+fn converted[T: FromJson](value: Json) -> Result[T, JsonError]:
+    return T.from_json(value)
+
+fn json_from_json(value: Json) -> Result[Json, JsonError]:
+    return Ok(value)
+
+fn bool_from_json(value: Json) -> Result[bool, JsonError]:
+    return match value:
+        flag: bool => Ok(flag)
+        _ => Err(unfit('true or false', value))
+
+fn string_from_json(value: Json) -> Result[string, JsonError]:
+    return match value:
+        text: string => Ok(text)
+        _ => Err(unfit('a text', value))
+
+fn int64_from_json(value: Json) -> Result[int64, JsonError]:
+    return match value:
+        number: int64 => Ok(number)
+        _ => Err(unfit('an integer', value))
+
+fn whole(value: Json, low: int64, high: int64, name: string) -> Result[int64, JsonError]:
+    let number = try int64_from_json(value)
+    return number < low or number > high ? Err(problem(`{name} cannot hold {number}`)) : Ok(number)
+
+fn byte_from_json(value: Json) -> Result[byte, JsonError]:
+    return Ok(byte(try whole(value, 0, 255, 'a byte')))
+
+fn int8_from_json(value: Json) -> Result[int8, JsonError]:
+    return Ok(int8(try whole(value, -128, 127, 'an int8')))
+
+fn int32_from_json(value: Json) -> Result[int32, JsonError]:
+    return Ok(int32(try whole(value, -2147483648, 2147483647, 'an int32')))
+
+fn float64_from_json(value: Json) -> Result[float64, JsonError]:
+    return match value:
+        real: float64 => Ok(real)
+        number: int64 => Ok(float64(number))
+        _ => Err(unfit('a number', value))
+
+fn float32_from_json(value: Json) -> Result[float32, JsonError]:
+    let real = try float64_from_json(value)
+    let number = float32(real)
+    let lost = number - number != 0.0 and real - real == 0.0
+    return lost ? Err(problem(`a float32 cannot hold {real}`)) : Ok(number)
+
+fn bool_to_json(value: bool) -> Json:
+    return value
+
+fn string_to_json(value: string) -> Json:
+    return value
+
+fn byte_to_json(value: byte) -> Json:
+    return int64(value)
+
+fn int8_to_json(value: int8) -> Json:
+    return int64(value)
+
+fn int32_to_json(value: int32) -> Json:
+    return int64(value)
+
+fn int64_to_json(value: int64) -> Json:
+    return value
+
+fn float32_to_json(value: float32) -> Json:
+    return float64(value)
+
+fn float64_to_json(value: float64) -> Json:
+    return value
+
+fn json_to_json(value: Json) -> Json:
+    return value
+
+fn option_from_json[T: FromJson](value: Json) -> Result[Option[T], JsonError]:
+    if value is None:
+        return Ok(None)
+    return Ok(try T.from_json(value))
+
+fn list_from_json[T: FromJson](value: Json) -> Result[list[T], JsonError]:
+    let found: list[T] = []
+    for item in try items_of(value):
+        found.append(try inside(`[{found.len()}]`, T.from_json(item)))
+    return Ok(found)
+
+fn map_from_json[T: FromJson](value: Json) -> Result[map[string, T], JsonError]:
+    let entries = try fields_of(value)
+    let found: map[string, T] = {}
+    for name in entries.keys():
+        found.set(name, try field[T](entries, name))
+    return Ok(found)
+
+fn option_to_json[T: ToJson](value: Option[T]) -> Json:
+    return match value:
+        None => None
+        inner: T => inner.to_json()
+
+fn list_to_json[T: ToJson](value: list[T]) -> Json:
+    let found: list[Json] = []
+    for item in value:
+        found.append(item.to_json())
+    return found
+
+fn map_to_json[T: ToJson](value: map[string, T]) -> Json:
+    let found: map[string, Json] = {}
+    let items = value.values()
+    let index: int64 = 0
+    for name in value.keys():
+        found.set(name, items.get(index).to_json())
+        index += 1
+    return found
+
+# The functions with `read` serve a type with a refinement inside too, which a type parameter would lose.
+
+fn read_option[T](value: Json, read: Callable[Json, Result[T, JsonError]] & {}) -> Result[Option[T], JsonError]:
+    if value is None:
+        return Ok(None)
+    return Ok(try read(value))
+
+fn read_items[T](value: Json, read: Callable[Json, Result[T, JsonError]] & {}) -> Result[list[T], JsonError]:
+    let found: list[T] = []
+    for item in try items_of(value):
+        found.append(try inside(`[{found.len()}]`, read(item)))
+    return Ok(found)
+
+fn read_entries[T](value: Json, read: Callable[Json, Result[T, JsonError]] & {}) -> Result[map[string, T], JsonError]:
+    let entries = try fields_of(value)
+    let found: map[string, T] = {}
+    for name in entries.keys():
+        found.set(name, try read_field(entries, name, read))
+    return Ok(found)
+
+fn items_of(value: Json) -> Result[list[Json], JsonError]:
+    return match value:
+        items: list[Json] => Ok(items)
+        _ => Err(unfit('an array', value))
+
+fn fields_of(value: Json) -> Result[map[string, Json], JsonError]:
+    return match value:
+        fields: map[string, Json] => Ok(fields)
+        _ => Err(unfit('an object', value))
+
+# A field that is missing reads as null, which an Option takes.
+fn field[T: FromJson](fields: map[string, Json], name: string) -> Result[T, JsonError]:
+    return field_result(name, name in fields, T.from_json(fields.get(name)))
+
+fn read_field[T](fields: map[string, Json], name: string, read: Callable[Json, Result[T, JsonError]] & {}) -> Result[T, JsonError]:
+    return field_result(name, name in fields, read(fields.get(name)))
+
+fn field_result[T](name: string, given: bool, found: Result[T, JsonError]) -> Result[T, JsonError]:
+    return match found:
+        Ok(made) => Ok(made)
+        Err(error) => Err(further(name, given ? error : problem('the field is missing')))
+
+fn checked[T](found: Result[T, RefinementError]) -> Result[T, JsonError]:
+    return match found:
+        Ok(value) => Ok(value)
+        Err(error) => Err(problem(`{error.type_name} {error.message}`))

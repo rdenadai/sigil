@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from src.analyzer.json_methods import json_function
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol
 from src.analyzer.type_parts import arm_is_live, component_types, too_deep_to_specialize
@@ -45,6 +46,8 @@ def requests_specialization(node: ASTNode) -> bool:
     metadata = node.metadata
     return bool(
         "static_receiver" in metadata
+        or "json_receiver" in metadata
+        or "static_type" in metadata
         or metadata.get("resolved_type_arguments")
         or metadata.get("junction_member_method_specializations")
         or any(metadata.get("bound_argument_defaults", ()))
@@ -216,6 +219,7 @@ class SpecializationClosure:
         if "static_receiver" in call.metadata:
             # `Box[int32].zero()` names a class that no expression has as its type.
             self.request_type(module, substitute_type(call.metadata["static_receiver"], bindings), call)
+        self._request_json(module, call, bindings)
         if call.type not in _CALLABLE_NODES:
             return
         defaults = {
@@ -228,6 +232,20 @@ class SpecializationClosure:
             if omitted:
                 self._request_default(module, default, defaults, call)
         self._request_target(module, call, bindings, call)
+
+    def _request_json(self, module: str, call: ASTNode, bindings: Bindings) -> None:
+        """Request the function that `T.from_json(value)` or `value.to_json()` calls for a type that is no class."""
+        kind, method = call.metadata.get("json_receiver"), "to_json"
+        if kind is None:
+            kind, method = call.metadata.get("static_type"), "from_json"
+        if kind is None or method == "from_json" and call.children[0].value != method:
+            return
+        target = json_function(substitute_type(kind, bindings), method)
+        if target is None or (owner := self.owners.get(target[0])) is None:
+            return
+        symbol = owner[2]
+        signature = substitute_type(symbol.type, dict(zip(symbol.type_parameters, target[1], strict=True)))
+        self.request_function(module, *target, signature, call)  # type: ignore[arg-type]
 
     def request_constructor(self, module: str, symbol: ClassSymbol) -> None:
         """Request what the constructor defaults of a class that is not generic use."""

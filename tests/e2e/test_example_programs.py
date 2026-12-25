@@ -235,6 +235,24 @@ EXPECTED_OUTPUTS = {
         "NaN has no JSON form\n"
         "[80, 443]\n"
     ),
+    "02-intermediate/28c-json-records.sl": (
+        "Server { name: web, address: Address { host: ::1, port: 80 }, note: None, tags: [] }\n"
+        '{"name":"web","address":{"host":"::1","port":80},"note":null,"tags":[]}\n'
+        "[\n"
+        "  {\n"
+        '    "host": "::1",\n'
+        '    "port": 80\n'
+        "  }\n"
+        "]\n"
+        "address: the field is missing\n"
+        "address.host: expected a text but got null\n"
+        "address.port: Port requires 1 <= value <= 65535\n"
+        "tags[1]: expected a text but got 2\n"
+        "Range breaks its invariant low <= high\n"
+        "high: an int32 cannot hold 3000000000\n"
+        '{"warm":["red","orange"]}\n'
+        "[1]: a color is a text\n"
+    ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\n"
