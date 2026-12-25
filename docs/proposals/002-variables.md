@@ -39,7 +39,8 @@ declaration dispatcher handles `let` and `const`.
 The parser stores the binding name, declaration kind, optional declared type,
 and initializer as separate AST fields. With an initializer, the parser can
 derive a basic annotation from the literal node when no type was written.
-Without an initializer, the parser may create a type-specific default node.
+Without an initializer, a name of a basic type, also under an alias, starts at `0`,
+`false`, or empty text. A name of any other type is error `E0300`.
 
 `=` is for the first write to a target. `:=` is an assignment expression for a
 target that is already initialized and evaluates to the assigned value.

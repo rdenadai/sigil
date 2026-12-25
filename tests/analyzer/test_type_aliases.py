@@ -23,6 +23,8 @@ MAIN = "\nfn main() -> None:\n    print(1)\n"
         "type Num = int32\nfn f() -> Row:\n    let low: Low = 3\n    return ![low, 1]",
         # A type parameter hides an alias.
         "type T = string\nfn f[T](x: T) -> T:\n    return x\nlet y: int32 = f(1)",
+        # A name of a basic type starts without a value.
+        "type Num = int32\ntype Count = Num\nlet n: Count\nfn f() -> int32:\n    let a: Num\n    return a + n",
         # The same type in both directions
         "type Names = list[string]\nfn f(x: Names) -> list[list[string]]:\n    let y: list[Names] = [x]\n    return y",
     ],

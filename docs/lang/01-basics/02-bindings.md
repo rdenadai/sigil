@@ -17,6 +17,9 @@ This prints `42`. A new value must fit the type of the variable. A name is visib
 in the block that declares it and in the blocks inside. See
 [`02-variables.sl`](../../examples/01-basics/02-variables.sl).
 
+Without a value, `let total: int32` starts at `0`. A `bool` starts as `false`, a `string` is
+empty, and a name of any other type needs a value.
+
 A constant array, list, set or map also keeps its content: a method that changes
 it, such as `append`, does not compile when called on the constant. The same
 applies to a `const` field of a class and to the fields of a record. Another

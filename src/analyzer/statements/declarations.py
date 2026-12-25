@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.analyzer.base import JOINED_VALUES, AnalyzerBase
+from src.analyzer.base import ANNOTATION_TYPES, JOINED_VALUES, AnalyzerBase
 from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.analyzer.contracts.folding import constant
 from src.analyzer.expressions.comparisons import is_protocol_value
@@ -33,6 +33,7 @@ from src.analyzer.types import (
 )
 from src.lexer.scanners import decode_integer_literal
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
+from src.parser.constants import TYPE_DEFAULT_FACTORIES
 from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
@@ -41,6 +42,9 @@ INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
     INT32: (-2147483648, 2147483647),
     INT64: (-9223372036854775808, 9223372036854775807),
 }
+
+# What the parser writes for a declaration without a value, when its type is not a basic one.
+NO_DEFAULTS = {ASTType.OBJECT_LITERAL, ASTType.NONE_LITERAL, ASTType.CALLABLE_LITERAL}
 
 
 class DeclarationAnalyzerMixin(AnalyzerBase):
@@ -82,6 +86,25 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             return UNKNOWN
         return UNKNOWN if self._contains_unknown(declared) else declared
 
+    def _default_value(self, node: ASTNode, declared: SemanticType) -> ASTNode:
+        """Return the value of a declaration without one: only an alias of a basic type has it."""
+        for annotation, factory in TYPE_DEFAULT_FACTORIES.items():
+            if annotation != TokenAnnotationTypes.OBJECT and declared == ANNOTATION_TYPES.get(annotation):
+                return factory()
+        if self._contains_unknown(declared):
+            return node.children[0]
+        self._raise_error(
+            f"'{node.value.name}' needs a value: a name of type {declared} cannot start without one",
+            node,
+            TypeMismatchError,
+            code="E0300",
+            help="Write a value that satisfies its condition"
+            if declared.wide is not None
+            else "Write `= None` to start without one"
+            if isinstance(declared, OptionType)
+            else None,
+        )
+
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
         if "ownership" in node.metadata:
@@ -121,6 +144,14 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             else None
         )
         self._declare_wide_literal(value_node, declared_hint)
+        # A static field starts without a value as any field does.
+        if (
+            declared_hint is not None
+            and value_node.token is None
+            and value_node.type in NO_DEFAULTS
+            and not node.metadata.get("static_field")
+        ):
+            value_node = self._default_value(node, declared_hint)
         try:
             value = self._safe_visit(value_node)
         finally:
@@ -155,13 +186,6 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             ASTType.MATCH_EXPRESSION,
         }:
             self._contextualize_literal(value, declared)  # type: ignore[attr-defined]
-        if declared.wide is not None and value.type == ASTType.OBJECT_LITERAL and value.token is None:
-            self._raise_error(
-                f"'{node.value.name}' needs a value: {declared} has no default",
-                node,
-                code="E0300",
-                help="Write a value that satisfies its condition",
-            )
         value_type = self._placed_type(value, declared)  # type: ignore[attr-defined]
         if isinstance(declared, OptionType) and value.type == ASTType.NONE_LITERAL:
             self._record_type(value, declared)
