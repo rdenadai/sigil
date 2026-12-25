@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.symbols import is_persistent_class, qualified_codegen_name
+from src.analyzer.symbols import is_persistent_class, is_value_class, qualified_codegen_name
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -104,7 +104,9 @@ class PersistentTypeOpsCodegenMixin:
     def _never_changes(self, semantic_type: SemanticType) -> bool:
         """Tell whether a copy may share the values of a type. Tuples and records hold frozen copies already."""
         if (layout := self._persistent_layout(semantic_type)) is not None:
-            return all(map(self._never_changes, self._class_type_substitutions[layout].values()))
+            return is_value_class(layout) or all(
+                map(self._never_changes, self._class_type_substitutions[layout].values())
+            )
         if isinstance(semantic_type, OptionType):
             return self._never_changes(semantic_type.inner)
         if isinstance(semantic_type, ResultType):

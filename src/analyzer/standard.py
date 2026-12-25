@@ -45,6 +45,7 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnionType,
+    WeakCellType,
     WorkerType,
     UnknownType,
 )
@@ -76,6 +77,7 @@ TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
 ARCHIVE_PACKER = ArchivePackerType(qualified_codegen_name("std.archive.shared", "Packer"))
 DIGEST_STATE = DigestStateType(qualified_codegen_name("std.digest", "State"))
+WEAK_CELL = WeakCellType(qualified_codegen_name("std.weak", "Cell"))
 GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.gzip", "Stream"))
 TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
@@ -487,6 +489,11 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
         "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
     },
+    "std.weak": {
+        "cell_of": ({"object": _T}, WEAK_CELL, "sigil_weak_cell_of"),
+        "object_of": ({"cell": WEAK_CELL}, OptionType(_T), "sigil_weak_object"),
+        "identity_of": ({"cell": WEAK_CELL}, INT64, "sigil_weak_identity"),
+    },
     "std.uuid": {"random_bits": ({}, INT64, "sigil_entropy_uuid")},
     # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
     "std.encoding": {
@@ -601,6 +608,10 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         }.items()
     },
 }
+_PRIVATE_MODULES = (
+    "std.archive.shared std.binary std.collections std.digest std.gzip std.http.messages std.http.wire "
+    "std.linalg std.log std.matrix std.regex std.sqlite std.testing std.weak"
+).split()
 # Natives that only the Sigil file of their module calls, because they need default values or back a method.
 _PRIVATE_NATIVES = frozenset(
     {
@@ -628,23 +639,11 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between"), ("std.document", "variant_at")}
-    | {("std.http.wire", name) for name in _NATIVE_FUNCTIONS["std.http.wire"]}
-    | {("std.http.messages", name) for name in _NATIVE_FUNCTIONS["std.http.messages"]}
     | {("std.http.blocking", name) for name in ("run", "call")}
     | {("std.http.server", name) for name in ("log_line", "is_open")}
-    | {("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]}
-    | {("std.log", name) for name in _NATIVE_FUNCTIONS["std.log"]}
-    | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
-    | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.collections.queues", "index_error")}
-    | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
-    | {("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]}
-    | {("std.digest", name) for name in _NATIVE_FUNCTIONS["std.digest"]}
-    | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
-    | {("std.archive.shared", name) for name in _NATIVE_FUNCTIONS["std.archive.shared"]}
-    | {("std.sqlite", name) for name in _NATIVE_FUNCTIONS["std.sqlite"]}
-    | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
+    | {(module, name) for module in _PRIVATE_MODULES for name in _NATIVE_FUNCTIONS[module]}
 )
 
 
@@ -658,13 +657,12 @@ PURE_NATIVES = frozenset(
         *(("std.math", name) for name in _NATIVE_FUNCTIONS["std.math"]),
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
         *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
-        ("std.csv", "text_between"),
         *(("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]),
-        ("std.document", "variant_at"),
         *(("std.digest", name) for name in ("digest_of", "signed", "equal_bytes", "checksum")),
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
-        ("std.collections.queues", "index_error"),
+        *(("std.collections.queues", "index_error"), ("std.csv", "text_between")),
+        *(("std.document", "variant_at"), ("std.weak", "identity_of")),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
         *(("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]),
     )
@@ -780,6 +778,7 @@ _PRIVATE_HANDLES = {
     "std.io": (FILE_HANDLE,),
     "std.gzip": (GZIP_STREAM,),
     "std.digest": (DIGEST_STATE,),
+    "std.weak": (WEAK_CELL,),
     "std.archive.shared": (FILE_HANDLE, ARCHIVE_PACKER),
 }
 

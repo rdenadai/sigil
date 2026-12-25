@@ -56,6 +56,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/11b-abstract-classes.sl`](02-intermediate/11b-abstract-classes.sl) | Abstract classes and abstract methods | passing |
 | [`02-intermediate/11c-generic-abstract-classes.sl`](02-intermediate/11c-generic-abstract-classes.sl) | Generic abstract classes with virtual generic methods | passing |
 | [`02-intermediate/11d-c3-next-method-resolution.sl`](02-intermediate/11d-c3-next-method-resolution.sl) | C3 next-method resolution when an intermediate base skips the override | passing |
+| [`02-intermediate/11e-weak-references.sl`](02-intermediate/11e-weak-references.sl) | `Weak[T]`: parents and children, a lambda that uses its object, and `Weak` in a set | passing |
 | [`02-intermediate/12-modules-and-imports.sl`](02-intermediate/12-modules-and-imports.sl) | Local module imports, aliases, and qualified functions and types | passing |
 | [`02-intermediate/12b-standard-math.sl`](02-intermediate/12b-standard-math.sl) | Standard math constants, helpers, and native functions | passing |
 | [`02-intermediate/13-decorators.sl`](02-intermediate/13-decorators.sl) | Function wrappers and class registration decorators | passing |
