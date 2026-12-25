@@ -52,7 +52,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         return node
 
     def _analyze_match(self, node: ASTNode, *, expression: bool) -> ASTNode:
-        subject = self._visit_expecting(node.value, None)
+        subject = self._visit_match_subject(node)  # type: ignore[attr-defined]
         subject_type = self._node_type(subject)
         result_types: list[SemanticType] = []
         previous_irrefutable = False

@@ -208,12 +208,11 @@ def test_fields_and_calls_are_tested_but_not_narrowed() -> None:
     assert any("len" in message for message in found), found
 
 
-def test_option_type_test_narrows_but_none_test_does_not() -> None:
+def test_a_type_test_and_a_none_test_narrow_an_option_of_a_union() -> None:
     header = "fn f(o: Option[Union[int64, string]]) -> int64:\n"
     analyze(indent("if o is string:\n    return len(o)\nreturn 0\n"), header)
     analyze(indent("if o is not int64:\n    let rest: Option[string] = o\nreturn 0\n"), header)
-    found = messages(indent("if o is not None:\n    return len(o)\nreturn 0\n"), header)
-    assert any("len" in message for message in found), found
+    analyze(indent("if o is not None:\n    let rest: Union[int64, string] = o\nreturn 0\n"), header)
 
 
 def test_a_new_binding_in_the_region_shadows_the_narrowed_name() -> None:

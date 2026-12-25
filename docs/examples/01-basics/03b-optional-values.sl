@@ -1,0 +1,56 @@
+# A value that can be absent: test it once, and then use it as the value that it is
+
+class Folder:
+    pub name: string
+    pub parent: Option[Folder]
+
+    fn new(name: string, parent: Option[Folder] = None):
+        self.name = name
+        self.parent = parent
+
+fn find(names: list[string], wanted: string) -> Option[int64]:
+    for index in 0..names.len():
+        if names.get(index) == wanted:
+            return index
+    return None
+
+# After the `if` leaves the function, `folder` is a `Folder`.
+fn title(folder: Option[Folder]) -> string:
+    if folder is None:
+        return 'nothing'
+    return `the folder {folder.name}`
+
+# The loop runs while there is a folder, and the assignment makes it optional again.
+fn path(start: Folder) -> string:
+    let names: list[string] = []
+    let place: Option[Folder] = start
+    loop place is not None:
+        names.append(place.name)
+        place := place.parent
+    return ' < '.join(names)
+
+fn between(low: Option[int32], high: Option[int32], number: int32) -> bool:
+    return (low is None or number >= low) and (high is None or number <= high)
+
+fn main() -> None:
+    let home = Folder('home')
+    let work = Folder('work', home)
+    print(title(work))
+    print(title(home.parent))
+    print(path(work))
+
+    print(between(1, None, 5))
+    print(between(1, 4, 5))
+
+    let place = find(['ana', 'bia'], 'bia')
+    print(place is not None ? place + 1 : 0)
+
+    # `??` gives another value for None, and `?.` uses a member only when there is a value.
+    print(find(['ana'], 'rui') ?? -1)
+    print(home.parent?.name ?? 'no parent')
+
+    # A `match` has an arm for each of them.
+    print(match place:
+        None => 'missing'
+        found: int64 => `at {found}`
+    )

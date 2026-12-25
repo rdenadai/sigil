@@ -97,19 +97,49 @@ fn main() -> None:
 This prints `1`, `false`, and `at 1`. To read the value:
 
 - `value ?? fallback` gives the value, or `fallback` for `None`.
-- `value is None` and `value is not None` test for a value.
-- `value == 3` compares without reading it first. It is false for `None`. It does not
-  narrow the type either.
-- `value is int32` tests for a value and, inside the `if`, lets the name be
-  used as an `int32`. `is not None` does not narrow the type.
+- `value is None` and `value is not None` test for a value. After the test, the name
+  [is the value](#test-for-none).
+- `value == 3` compares without reading it first. It is false for `None`, and it does not
+  change the type of the name.
 - A `match` arm with a type pattern, such as `position: int32 =>`, binds the
   value; a `None =>` arm handles the empty case.
 - `value?.member` calls a member only when the value is present. See
   [Operators](05-operators.md#optional-access-and-fallback).
 
 An `Option[T]` does not convert back to `T`, so `let n: int32 = limit` is
-rejected; unwrap it first with `??` or `match`. `print(limit)` writes the value,
-or `None`.
+rejected; test it first, or unwrap it with `??` or `match`. `print(limit)` writes the
+value, or `None`.
+
+### Test for None
+
+Where a test has shown that a local name is not `None`, the name has the type of its value:
+
+```sigil
+fn title(folder: Option[Folder]) -> string:
+    if folder is None:
+        return 'nothing'
+    return `the folder {folder.name}`          # a Folder from here on
+
+fn between(low: Option[int32], high: Option[int32], number: int32) -> bool:
+    return (low is None or number >= low) and (high is None or number <= high)
+```
+
+This works in the branches of an `if` and of `? :`, after an `if` that always leaves with
+`return`, `break` or `continue`, on the right side of `and` and `or`, in a `loop` with the
+test as its condition, and after an `assert`. An assignment to the name ends it. `!= None`
+is the same test.
+
+It works for local names and parameters. For a field, give it a name first:
+
+```sigil
+let parent = folder.parent
+if parent is not None:
+    print(parent.name)
+```
+
+`let other = folder` after the test declares a `Folder`, which cannot be `None` later. Write
+`let other: Option[Folder] = folder` when it has to be.
+[`03b-optional-values.sl`](../../examples/01-basics/03b-optional-values.sl) runs these examples.
 
 [Previous: Bindings](02-bindings.md) | [Basics](README.md) | Next: [Strings](04-strings.md)
 

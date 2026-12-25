@@ -18,6 +18,7 @@ EXPECTED_EXIT_CODES = {
     "01-basics/01-comments-and-layout.sl": 0,
     "01-basics/02-variables.sl": 0,
     "01-basics/03-primitive-types.sl": 0,
+    "01-basics/03b-optional-values.sl": 0,
     "01-basics/04-operators.sl": 0,
     "01-basics/05b-string-methods.sl": 0,
     "01-basics/06-control-flow.sl": 0,
@@ -63,6 +64,9 @@ EXPECTED_OUTPUTS = {
     "01-basics/01-comments-and-layout.sl": "hello\n6\n",
     "01-basics/03-primitive-types.sl": (
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
+    ),
+    "01-basics/03b-optional-values.sl": (
+        "the folder work\nnothing\nwork < home\ntrue\nfalse\n2\n-1\nno parent\nat 1\n"
     ),
     "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\ntrue\ntrue\n",
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\nnow: 21 C\n",
@@ -377,8 +381,7 @@ EXPECTED_OUTPUTS = {
         '"error","message":"payment failed","request":"a81f","reason":"time\\nout"}\n'
     ),
     "02-intermediate/40-series.sl": (
-        "200\n[300, 350]\n200\n3300 watt hours\n390\n[3, 8, 1]\n"
-        "[5, 5.5, 5, 5.5]\n[2.75, 5.25, 5.25, 5.25, 3.5]\n2\n"
+        "200\n[300, 350]\n200\n3300 watt hours\n390\n[3, 8, 1]\n[5, 5.5, 5, 5.5]\n[2.75, 5.25, 5.25, 5.25, 3.5]\n2\n"
     ),
     "02-intermediate/38-linear-algebra.sl": (
         "[4, 3]\n[11, 13]\n[2, 2]\ny = 0.85 + 2.10 x\n8\n[[0.5, 0],\n [0, 0.25]]\n"

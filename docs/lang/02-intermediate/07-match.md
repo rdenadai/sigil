@@ -250,7 +250,7 @@ assigns the name drops it for the whole loop. Fields, calls, and index
 expressions are tested but never narrowed; bind them to a local first.
 
 `is` on a value that is not a union, an `Option`, or a protocol value is error `E0323`. `is None`
-keeps its meaning on an `Option`; on a union it is error `E0322`, since a union
+on an `Option` narrows the name [in the same places](../01-basics/03-values.md#test-for-none); on a union it is error `E0322`, since a union
 never holds `None`. A union whose class members are related by inheritance,
 such as `Union[Base, Derived]`, is error `E0325`.
 

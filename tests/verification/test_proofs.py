@@ -72,6 +72,11 @@ def _found(report: Report) -> list[tuple[str, str, int, str | None]]:
         # An `Option` compares with a value of its type and with None.
         "pure fn f(x: Option[int32]) -> int32:\n    requires x == 3 or x == None\n"
         "    ensures x == 3 or result == 7\n    return x ?? 7\n",
+        # After a test for None the name is the value, also for `??` and in a loop.
+        "pure fn f(x: Option[int32]) -> int32:\n    requires x is None or x < 100\n    ensures x is None or result == x + 1\n"
+        "    if x is None:\n        return 0\n    return (x ?? 7) + 1\n",
+        "pure fn f(x0: Option[int32]) -> int32:\n    let x = x0\n    loop x is not None and x > 0:\n        invariant true\n"
+        "        decreases x is not None ? x : 0\n        x := x - 1\n    return 0\n",
         "pure fn f(x: int32) -> Option[int32]:\n    requires 3 == x\n    ensures 3 == result and result != None\n"
         "    return x == 3 ? x : None\n",
         "pure fn f(x: Option[int64], y: int32) -> int64:\n    requires x == y\n    ensures result == int64(y)\n"

@@ -16,7 +16,7 @@ Designs without a guide page are in the
 | [Destructuring and `...rest`](01-basics/02-bindings.md#destructuring) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Numbers, `bool`, `byte`, `char`, `complex`](01-basics/03-values.md) | [003](../proposals/003-primitive-types.md) | [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl) | implemented |
 | [`_` inside numbers](01-basics/03-values.md) | [031](../proposals/031-numeric-literal-separators.md) | [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl) | implemented |
-| [`Option` and `None`](01-basics/03-values.md#optional-values) | [003](../proposals/003-primitive-types.md) | [`17-managed-fields-and-main-status.sl`](../examples/02-intermediate/17-managed-fields-and-main-status.sl) | implemented |
+| [`Option` and `None`](01-basics/03-values.md#optional-values) | [003](../proposals/003-primitive-types.md) | [`03b-optional-values.sl`](../examples/01-basics/03b-optional-values.sl) | implemented |
 | [`?.` and `??`](01-basics/05-operators.md#optional-access-and-fallback) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Strings and `` `{templates}` ``](01-basics/04-strings.md) | [005](../proposals/005-strings.md) | [`05-strings-and-interpolation.sl`](../examples/01-basics/05-strings-and-interpolation.sl) | implemented |
 | [String methods](01-basics/04-strings.md#methods) | [005](../proposals/005-strings.md) | [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl) | implemented |

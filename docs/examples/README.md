@@ -24,6 +24,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/01-comments-and-layout.sl`](01-basics/01-comments-and-layout.sl) | Comments, indentation, and lines inside brackets | passing |
 | [`01-basics/02-variables.sl`](01-basics/02-variables.sl) | `let`, `const`, `:=` | passing |
 | [`01-basics/03-primitive-types.sl`](01-basics/03-primitive-types.sl) | int, float, byte, bool, string, complex, and the type a literal takes | passing |
+| [`01-basics/03b-optional-values.sl`](01-basics/03b-optional-values.sl) | `Option`: tests for `None`, after which a name is the value, `??`, `?.`, and `match` | passing |
 | [`01-basics/04-operators.sl`](01-basics/04-operators.sl) | Arithmetic, membership, identity, compound assignment, `:=` as an expression, bitwise, postfix | passing |
 | [`01-basics/05-strings-and-interpolation.sl`](01-basics/05-strings-and-interpolation.sl) | Strings, backtick templates, and classes with `to_string` | passing |
 | [`01-basics/05b-string-methods.sl`](01-basics/05b-string-methods.sl) | String methods that search, split, replace, trim, and join | passing |

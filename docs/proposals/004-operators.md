@@ -120,7 +120,8 @@ the method, and a type parameter with the bound
 `is` compares reference identity for class instances, collections, iterators
 and ranges. It compares equal-typed primitive values by value. `x is None`
 checks for absence when `x` is optional; a non-optional, non-`None` value is
-never `None`. `is not` negates the result. When the right operand names a type,
+never `None`. After the test, a local `x` has the type of its value where it is not
+`None` ([SEP-043](043-union-type-patterns.md#narrowing)). `is not` negates the result. When the right operand names a type,
 as in `value is Point`, `is` tests the member that a union or an `Option` holds
 ([SEP-043](043-union-type-patterns.md)). Other identity comparisons are rejected
 during analysis.
