@@ -125,7 +125,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [062](062-binary-and-text-encodings.md) | Binary and Text Encodings | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [063](063-json.md) | JSON | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [064](064-tcp-servers.md) | TCP Servers | accepted | 2026-12-24 | 2026-12-24 |  | |
-| [065](065-toml.md) | TOML | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [065](065-toml.md) | TOML | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [066](066-csv.md) | CSV | accepted | 2026-12-24 | 2026-12-24 |  | |
 | [067](067-dates.md) | Dates | accepted | 2026-12-24 | 2026-12-24 |  | |
 | [068](068-time-limits.md) | Time Limits for Tasks | accepted | 2026-12-25 | 2026-12-25 |  | |
