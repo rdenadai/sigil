@@ -66,7 +66,7 @@ def test_utf8_lowers_to_the_runtime_of_strings(tmp_path: Path) -> None:
     assert "call ptr @sigil_string_decode_utf8(ptr " in entry
     # A native that returns a list also gets the descriptor of its elements.
     assert re.search(
-        r"(%\S+) = bitcast \S+ @\.sigil\.typeops\.byte\S* to i8\*\n.*@sigil_string_encode_utf8\(.*, i8\* \1\)", entry
+        r"(%\S+) = bitcast \S+ @\.sigil\.typeops\.byte\S* to ptr\n.*@sigil_string_encode_utf8\(.*, ptr \1\)", entry
     )
 
 
