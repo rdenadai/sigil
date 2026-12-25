@@ -3,6 +3,9 @@ module std.math
 export const PI: float64 = 3.141592653589793
 export const TAU: float64 = 6.283185307179586
 export const E: float64 = 2.718281828459045
+# Twice the largest float64, and what no number is
+export const INFINITY: float64 = 2.0 * 1.7976931348623157e308
+export const NAN: float64 = INFINITY - INFINITY
 
 export fn is_nan(x: float64) -> bool:
     return not (x == x)
