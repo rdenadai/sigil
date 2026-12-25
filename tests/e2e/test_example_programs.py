@@ -196,7 +196,7 @@ EXPECTED_OUTPUTS = {
     ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
-        "finished\nquantity: 2\nfinished\nquantity: 0\n"
+        "finished\nquantity: 2\nfinished\nquantity: 0\nquantity: 1\n"
     ),
     "03-advanced/18-junctions.sl": (
         "true\nfalse\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"

@@ -30,9 +30,15 @@ fn show_quantity(result: Result[int32, string]) -> None:
         _ => print('Unexpected quantity result')
     return None
 
+# In a `match` or a ternary, `Ok(1)` takes the error type of the other arms.
+fn quantity_or_one(quantity: int32) -> Result[int32, string]:
+    let found = quantity == 0 ? Ok(1) : validate_quantity(quantity)
+    return found
+
 fn main() -> None:
     show_quantity(with_spare(2))
     show_quantity(with_spare(0))
     show_quantity(with_spare(2147483647))
     show_quantity(quantity_or_zero(2))
     show_quantity(quantity_or_zero(0))
+    show_quantity(quantity_or_one(0))

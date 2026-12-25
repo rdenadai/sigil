@@ -70,6 +70,15 @@ let success: Result[int32, string] = Ok(42)
 let failure: Result[int32, string] = Err('bad input')
 ```
 
+In a `match` or a ternary the other arms give it too. `Ok(0)` below takes the error type of
+`parse`, and two arms such as `Ok(1)` and `Err('odd')` complete each other:
+
+```sigil
+let number = text == '' ? Ok(0) : parse(text)        # the Result of `parse`
+```
+
+An `Ok` whose value does not fit the success type of the other arms is `E0307`.
+
 Application code can propagate a pipeline error with `try` from a compatible
 Result-returning function. A `main` return boundary reports process-facing
 errors:
