@@ -143,6 +143,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [080](080-more-collections.md) | More Collections | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [081](081-urls.md) | URLs | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [082](082-http.md) | HTTP | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [089](089-linear-algebra.md) | Linear Algebra | proposed | 2026-12-25 |  |  | |
 
 ## Platforms
 
