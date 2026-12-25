@@ -75,14 +75,14 @@ print(encoding.hex(sum.finish()))
 - `check_password` gives `false` for a text that is not from `hash_password`, and for one that asks
   for more than 1 GB.
 
-`hash_password` takes about 100 ms and 64 MB. In async code, call it in a worker
+`hash_password` takes about 250 ms and 64 MB, the least that OWASP recommends for scrypt. In async code, call it in a worker
 ([SEP-070](070-worker-pools.md)); it has the effect `Blocking`, so that the compiler reminds you.
 
 ## Implementation notes
 
 - SHA-1, SHA-2, MD5, HMAC, and CRC in C in the runtime, with the published test values and Python
   as the other side.
-- The text of a password has the PHC form, `$scrypt$ln=16,r=8,p=1$salt$key`, as passlib and others
+- The text of a password has the PHC form, `$scrypt$ln=16,r=8,p=2$salt$key`, as passlib and others
   write it.
 - The code of the digests is optimized in every build. Without that, 100 MB take 10 s and not 1 s.
 - Passwords use scrypt from OpenSSL, linked only into programs that use it, as for

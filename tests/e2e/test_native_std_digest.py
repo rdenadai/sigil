@@ -163,8 +163,8 @@ def test_python_reads_a_stored_password(tmp_path: Path) -> None:
     first, second = result.stdout.split()
     assert first != second
     _, name, settings, salt, key = first.split("$")
-    assert (name, settings) == ("scrypt", "ln=16,r=8,p=1")
+    assert (name, settings) == ("scrypt", "ln=16,r=8,p=2")
     made = hashlib.scrypt(
-        b"correct horse", salt=base64.b64decode(salt + "=="), n=2**16, r=8, p=1, maxmem=2**28, dklen=32
+        b"correct horse", salt=base64.b64decode(salt + "=="), n=2**16, r=8, p=2, maxmem=2**28, dklen=32
     )
     assert made == base64.b64decode(key + "=")

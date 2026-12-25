@@ -11,10 +11,10 @@ const SHA512: int32 = 3
 
 const PIECE: int32 = 65536
 
-# How much work a new password takes: 64 MB of memory, and about a tenth of a second
+# How much work a new password takes: 64 MB of memory, and about a quarter of a second
 const COST: int32 = 16
 const BLOCK: int32 = 8
-const LANES: int32 = 1
+const LANES: int32 = 2
 
 pure fn bytes_of(data: Union[string, list[byte]]) -> list[byte]:
     return match data:

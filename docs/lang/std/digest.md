@@ -94,10 +94,10 @@ Store the text that `hash_password` gives, and never the password. It has random
 two people with the same password have different texts:
 
 ```text
-$scrypt$ln=16,r=8,p=1$nvNliX+rjjwhPIPGfeYRhw$+wq5GT6jwOglfEuq6SwR5Qnfi/cVTA1ZPailayCjc10
+$scrypt$ln=16,r=8,p=2$l7qoHdx+XlN3kdeA8wKXwg$dEA4sP5XV2JBLXnAhg/pP5i8cJF4mIRuVOt7h5g3SIU
 ```
 
-- **Both functions are slow on purpose**, about a tenth of a second with 64 MB of memory. Somebody
+- **Both functions are slow on purpose**, about a quarter of a second with 64 MB of memory. Somebody
   who steals the database can then try only few passwords in a second.
 - In an `async` function they are an error, because all other Tasks would wait. Call them in a
   [worker](worker.md).
