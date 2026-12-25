@@ -72,6 +72,7 @@ STATEMENT_BLOCKS = frozenset(
 DISCARDED_TASK = "E0309"
 DISCARDED_RESULT = "E0437"
 EXPRESSION_STATEMENT = "expression_statement"
+MATCH_ARM_VALUE = "match_arm"
 DEFERRED_HANDLE_COMPARISON = "deferred_handle_comparison"
 DEFERRED_HANDLE_PROTOCOL_VALUE = "deferred_handle_protocol_value"
 TASK_SOURCES = frozenset(
@@ -104,11 +105,12 @@ class TaskAnalyzerMixin:
                 help="await it, spawn it, or discard it explicitly with 'let _ = ...'",
             )
         if _discards_result(node, self.node_types.get(id(node))):
+            place = "`let _ = match ...`" if node.metadata[EXPRESSION_STATEMENT] == MATCH_ARM_VALUE else "`let _ = ...`"
             self._raise_error(
                 "A failure would go unseen: this Result is discarded",
                 node,
                 code=DISCARDED_RESULT,
-                help="Pass the error on with 'try', look at it with 'match', or discard it on purpose with 'let _ = ...'",
+                help=f"Pass the error on with `try`, look at it with `match`, or discard it on purpose with {place}",
             )
         return result
 
@@ -429,10 +431,11 @@ def _tag_expression_statements(body: list[Any]) -> None:
         node = pending.pop()
         if not isinstance(node, ASTNode):
             continue
+        mark = MATCH_ARM_VALUE if node.type == ASTType.MATCH_STATEMENT else True
         for statements in _statement_lists(node):
             for statement in statements:
                 if isinstance(statement, ASTNode):
-                    statement.metadata[EXPRESSION_STATEMENT] = True
+                    statement.metadata[EXPRESSION_STATEMENT] = mark
         pending.extend(node.children)
         if isinstance(node.value, ASTNode):
             pending.append(node.value)

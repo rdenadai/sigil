@@ -96,3 +96,13 @@ def test_result_that_is_used_or_dropped_on_purpose(analyze, statement: str) -> N
 
 def test_discarded_task_keeps_its_own_error(analyze) -> None:
     assert codes(analyze, "later()") == ["E0309"]
+
+
+@pytest.mark.parametrize(
+    ("statement", "advice"),
+    [("save()", "`let _ = ...`"), ("match 1:\n        1 => save()\n        _ => print(1)", "`let _ = match ...`")],
+)
+def test_the_help_fits_the_place(analyze, statement: str, advice: str) -> None:
+    with pytest.raises(ExceptionGroup) as caught:
+        analyze(PROGRAM.replace("{statement}", statement))
+    assert caught.value.exceptions[0].help.endswith(f"discard it on purpose with {advice}")
