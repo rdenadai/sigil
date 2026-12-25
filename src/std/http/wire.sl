@@ -28,6 +28,8 @@ export const MAX_LINE: int64 = 8192
 export const MAX_HEADERS: int64 = 65536
 const MAX_NAMES: int64 = 200
 const PIECE: int64 = 65536
+# How much of a packed body becomes plain at once. A byte gives up to 1032, and the limit of a body sees them after that.
+const PACKED_PIECE: int64 = 4096
 # The size of a chunk and what follows it, which nobody reads and no limit of a body counts
 const MAX_SIZE_LINE: int64 = 256
 
@@ -270,6 +272,9 @@ export class BodyReader:
     pub at_end: Option[Callable[None]] = None
     # Gives the plain bytes of a piece. None at the end asks whether something is missing.
     pub unpack: Option[Callable[Option[list[byte]], Result[list[byte], HttpError]]] = None
+    # What came and is still packed, from `packed_at` on
+    packed: list[byte] = []
+    packed_at: int64 = 0
 
     fn new(connection: Connection, kind: BodyEnd, length: int64 = 0):
         self.connection = connection
@@ -289,10 +294,18 @@ export class BodyReader:
         let unpack = self.unpack
         if unpack is Callable[Option[list[byte]], Result[list[byte], HttpError]]:
             loop:
-                let packed = try await self.next_packed()
-                let plain = try unpack(packed)
-                if packed is None:
-                    return Ok(None)
+                if self.packed_at == self.packed.len():
+                    let found = try await self.next_packed()
+                    if found is None:
+                        let _ = try unpack(None)
+                        return Ok(None)
+                    self.packed := found ?? []
+                    self.packed_at := 0
+                let part: list[byte] = []
+                let end = min(self.packed_at + PACKED_PIECE, self.packed.len())
+                append_bytes(part, self.packed, self.packed_at, end)
+                self.packed_at := end
+                let plain = try unpack(part)
                 # The first bytes of a text can be too few to read any of it.
                 if plain.len() > 0:
                     return Ok(plain)

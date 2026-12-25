@@ -230,7 +230,7 @@ program with the message of an invalid list index. The other types need three:
 | Native | Lowering | Why |
 |---|---|---|
 | `popcount(bits: int64) -> int64` | `llvm.ctpop.i64` | HAMT child index from a bitmap; `int64` keeps bit 31 away from the sign |
-| `hash_of[T](value: T) -> int64` | runtime type-ops hash | HAMT needs the hash that `map` and `set` already use |
+| `hash_of[T](value: T) -> int64` | runtime type-ops hash | HAMT needs the hash of `hash(x)`, without the secret of `map` and `set` |
 | `values_equal[T](a: T, b: T) -> bool` | runtime type-ops equality | key comparison inside a generic body without a protocol bound |
 
 Updates in place need three more, which read a reference count: `object_held_once`,

@@ -46,7 +46,8 @@ class Server:
         self.handler = handler
         self.listener = listener
         self.port = listener.getsockname()[1]
-        self.results: list[object] = []
+        # The result of each connection, by the order in which they came
+        self.results: dict[int, object] = {}
         self.threads: list[threading.Thread] = []
         self.marker: object = None
         self.caught_up = threading.Event()
@@ -61,16 +62,16 @@ class Server:
                 connection.close()
                 self.caught_up.set()
                 continue
-            thread = threading.Thread(target=self.handle, args=(connection,), daemon=True)
+            thread = threading.Thread(target=self.handle, args=(connection, len(self.threads)), daemon=True)
             self.threads.append(thread)
             thread.start()
 
-    def handle(self, connection: socket.socket) -> None:
+    def handle(self, connection: socket.socket, number: int) -> None:
         with connection:
             connection.settimeout(20)
             result = self.handler(connection)
         if result is not None:
-            self.results.append(result)
+            self.results[number] = result
 
     def take_results(self) -> list[object]:
         """The results of every connection of the program that just ended."""
@@ -84,7 +85,8 @@ class Server:
         for thread in self.threads:
             thread.join(timeout=20)
             assert not thread.is_alive(), "the server still waits for the program"
-        results, self.results, self.threads = self.results, [], []
+        results = [self.results[number] for number in sorted(self.results)]
+        self.results, self.threads = {}, []
         return results
 
 

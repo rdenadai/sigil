@@ -23,10 +23,10 @@ export class Router:
     pub fn on(self, route: string, handler: Callable[Request, map[string, string], Task[Result[Response, Error]]]) -> None:
         self.routes.set(route, handler)
 
-    # Each request has five seconds, and one line in the log.
+    # Each request has 30 seconds, and one line in the log.
     pub async fn answer(self, request: Request) -> Result[Response, Error]:
         let started = time.monotonic()
-        let answer: Result[Response, Error] = match await time.timeout(self.find(request), time.seconds(5)):
+        let answer: Result[Response, Error] = match await time.timeout(self.find(request), time.seconds(30)):
             Ok(result) => result
             Err(_) => Ok(http.text('too slow', status=503))
         let status = match answer:

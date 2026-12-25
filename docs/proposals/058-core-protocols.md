@@ -956,7 +956,9 @@ compare values.
   that cannot change. Comparing the elements, as Python does, was the alternative: `0..3`
   would equal `0..=2`, and all empty ranges would be equal.
 - **`hash(x)` gives no promise between runs or versions.** It is only equal for
-  equal values in one run.
+  equal values in one run. Today it is the same in every run, and so anybody can compute
+  it. Sets and maps therefore use a hash with a secret, which each process draws at its
+  start ([SEP-009](009-collections.md#hash-index)).
 - **Tuples use the total order of `compare` for `<` too.** Comparing the float
   parts with the IEEE `<` was the alternative. Then `(nan, 1)` and `(nan, 2)` would
   have no order, and `<` and `sort` would disagree on the same two tuples.

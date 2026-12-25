@@ -294,7 +294,7 @@ def test_a_client_that_only_writes_loses_nothing(tmp_path: Path, authority: Auth
     ]
     with serve(secure(server_context(good(authority)), slow)) as server:
         source = main(authority, *lines, "try await net.close(s)")
-        check(tmp_path, server, source, "", results=[b"last words", b"", b"stay"])
+        check(tmp_path, server, source, "", results=[b"", b"last words", b"stay"])
 
 
 def test_wrong_bytes_break_the_connection(tmp_path: Path, authority: Authority) -> None:

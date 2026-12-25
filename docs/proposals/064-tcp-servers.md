@@ -74,7 +74,9 @@ Two reasons are new in `NetReason` ([SEP-061](061-errors-of-the-standard-library
 
 ### `accept`
 
-- Several Tasks can wait in `accept`. They get the clients in the order in which they asked.
+- Several Tasks can wait in `accept`. They get the clients in the order in which they asked,
+  and as many as wait get one in the same turn of the event loop. A server that is busy needs several:
+  with one, each new client waits for a whole round of the others.
 - Cancelling a Task that waits loses no client: the next `accept` gets it. This holds too when
   the client is there already and the Task has not run since.
 - A client that dropped the connection before it was accepted is skipped, not an error. One that

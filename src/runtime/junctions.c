@@ -1,4 +1,5 @@
 #include "runtime_internal.h"
+#include "hash.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -734,10 +735,8 @@ uint64_t sigil_junction_hash(const sigil_junction *junction) {
     uint64_t hash = 1469598103934665603ULL ^ junction->mode;
     for (uint64_t index = 0; index < junction->length; ++index) {
         const sigil_junction_member *member = &junction->members[index];
-        hash ^= sigil_hash_string(member->type_name);
-        hash *= 1099511628211ULL;
-        hash ^= member->ops->hash == NULL ? 0 : member->ops->hash(member->value);
-        hash *= 1099511628211ULL;
+        hash = sigil_hash_combine(hash, sigil_hash_string(member->type_name));
+        hash = sigil_hash_combine(hash, member->ops->hash == NULL ? 0 : member->ops->hash(member->value));
     }
     return hash ^ junction->length;
 }

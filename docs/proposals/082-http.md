@@ -112,6 +112,10 @@ only the client can correct it.
 | `finish_within` | 30 seconds, for the last answers after a stop |
 | `certificate`, `key`, `shared` | as in `net.listen` |
 
+The server accepts with up to 16 Tasks, each for one of the `max_clients` places. With a single one,
+a new client would wait for a round of all the requests that are ready, and at 500 busy connections
+some waited for seconds.
+
 The limits count pieces and not whole bodies, so a slow but steady upload is not cut. They do not
 limit the handler, which can take as long as it needs. A client that never reads its answer loses
 the connection, and does not hold one of the `max_clients` places for ever.
@@ -224,7 +228,8 @@ blocks.
 - A body that a server does not read, and that is not short, ends the connection. The server reads on
   for up to two seconds first, because the system can drop an answer when unread bytes are left.
 - A first line or headers that are too long give 431, and a request that is too slow 408.
-- The client asks for gzip and unpacks it (#343), within the limit. The server does not pack by
+- The client asks for gzip and unpacks it (#343), within the limit. It unpacks 4 KB at a time, so a
+  body goes at most about 4 MB over the limit before it stops. The server does not pack by
   itself.
 
 ## Implementation notes
