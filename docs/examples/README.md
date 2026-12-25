@@ -82,6 +82,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/27-encodings.sl`](02-intermediate/27-encodings.sl) | `std.encoding`: UTF-8, hex and base64, and errors with a position | passing |
 | [`02-intermediate/28-json-values.sl`](02-intermediate/28-json-values.sl) | `Json` of `std.json`: maps and lists whose shape a program learns when it runs | passing |
 | [`02-intermediate/28b-json-documents.sl`](02-intermediate/28b-json-documents.sl) | `std.json`: `parse`, `parse_value`, `dump`, the place of an error, and a document that the compiler checks | passing |
+| [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |

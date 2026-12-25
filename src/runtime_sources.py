@@ -50,6 +50,11 @@ EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|stream|process
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
+# The natives of std.gzip, linked with the zlib of the system only into programs that import it. It imports std.fs, so
+# those of files are there too.
+GZIP_SOURCES = ("std/gzip.c",)
+GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_gzip_", re.MULTILINE)
+
 # The natives of std.env, std.time and std.random that ask the system, linked only into programs that use one.
 ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
 ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy)_", re.MULTILINE)
@@ -117,6 +122,12 @@ def env_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
 
 
+def gzip_runtime_inputs() -> list[str]:
+    """Return the C source of std.gzip; tests can supply a prebuilt object instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in GZIP_SOURCES]
+
+
 def shared_memory_inputs() -> list[str]:
     """Return the C sources of std.shared; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -164,6 +175,7 @@ def runtime_link_options(
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
+        "gzip": GZIP_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
         "workers": workers,
         "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,

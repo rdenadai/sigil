@@ -121,6 +121,7 @@ Designs without a guide page are in the
 | [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
+| [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl) | partial |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |

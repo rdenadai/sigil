@@ -16,6 +16,7 @@ with their signatures, their errors, and a small program.
 | [`std.time`](time.md) | measure time, read the clock, and wait | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
+| [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -53,7 +54,7 @@ example.
 
 | Error | Modules |
 |---|---|
-| `IoError` | `std.fs`, `std.path`, `std.io` |
+| `IoError` | `std.fs`, `std.path`, `std.io`, `std.gzip` |
 | `NetError` | `std.net` |
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |
@@ -61,6 +62,7 @@ example.
 | `MatrixError` | `std.matrix` |
 | `RandomError` | `std.random` |
 | `EncodingError` | `std.encoding` |
+| `GzipError` | `std.gzip` |
 | `JsonError` | `std.json` |
 | `RefinementError` | `std.refinement` |
 

@@ -27,6 +27,7 @@ from src.main import (
     EVENT_LOOP_SOURCES,
     FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES,
+    GZIP_SOURCES,
     OPTIMIZED_RUNTIME,
     MATRIX_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
@@ -38,6 +39,7 @@ from src.main import (
     event_loop_inputs,
     file_runtime_inputs,
     generator_runtime_inputs,
+    gzip_runtime_inputs,
     matrix_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
@@ -117,7 +119,10 @@ def _compile_once(directory: Path, name: str, command: list[str], sources: list[
         # The other workers wait for these objects, so a few compilers can run at the same time.
         with ThreadPoolExecutor(3) as jobs:
             compiled = jobs.map(
-                lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=HANG_SECONDS), sources
+                lambda source: subprocess.run(
+                    [*command, "-c", source], cwd=directory, check=True, timeout=HANG_SECONDS
+                ),
+                sources,
             )
             list(compiled)
 
@@ -175,6 +180,14 @@ def _worker_objects(*flags: str) -> list[str]:
     cflags, _ = libuv_flags("cc")
     _compile_once(directory, "workers", ["cc", *flags, *cflags], list(worker_runtime_inputs()))
     return ["-pthread", *(str((directory / Path(source).name).with_suffix(".o")) for source in WORKER_RUNTIME_SOURCES)]
+
+
+@lru_cache
+def _gzip_objects(*flags: str) -> list[str]:
+    """Compile std.gzip next to the runtime objects, only for a program that uses it."""
+    directory = _runtime_objects(*flags)
+    _compile_once(directory, "gzip", ["cc", *flags], list(gzip_runtime_inputs()))
+    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz"]
 
 
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
@@ -255,6 +268,8 @@ def compile_program(
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.
     if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
         require_libuv()
+    if status != 0 and "std.gzip needs" in result.stderr:
+        pytest.skip("the zlib library is not installed")
     return result
 
 
@@ -294,7 +309,9 @@ def _asan_is_available() -> bool:
 
 @lru_cache(maxsize=1)
 def _asan_pipeline() -> str:
-    version = subprocess.run(["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS).stdout
+    version = subprocess.run(
+        ["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS
+    ).stdout
     match = re.search(r"LLVM version (\d+)", version)
     if match is None:
         raise RuntimeError("Could not determine LLVM opt version")
@@ -395,6 +412,7 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
+            *(_gzip_objects(*flags) if "@sigil_gzip_" in program_ll.read_text() else ()),
             "-no-pie",
             "-lm",
             "-o",

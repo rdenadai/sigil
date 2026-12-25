@@ -69,6 +69,7 @@ from src.analyzer.types.composite import (
 from src.analyzer.types.handles import (
     ChildType,
     FileHandleType,
+    GzipStreamType,
     HandleType,
     MatrixType,
     PipeType,
@@ -105,6 +106,7 @@ __all__ = [
     "FLOAT32",
     "FLOAT64",
     "FileHandleType",
+    "GzipStreamType",
     "FunctionType",
     "GenericType",
     "HandleType",
