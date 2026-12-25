@@ -84,7 +84,7 @@ store the checked integer or floating-point increment/decrement.
 
 `in` and `∈` search strings for a substring, lists, sets, arrays, and `tuple[T, ...]` for an
 equal element, and maps for an equal key (values are searched with
-`m.contains(value, by='value')`, see [SEP-009](009-collections.md#map-operations)). `x in 0..10` is true for the
+`m.contains(value, by=MapPart.Value)`, see [SEP-009](009-collections.md#map-operations)). `x in 0..10` is true for the
 numbers that a `for` loop over the range visits ([SEP-010](010-ranges.md)). An object answers with its method
 `contains(self, value: T) -> bool` ([SEP-058](058-core-protocols.md#iteration)). `not in` negates the result.
 Needles may use the same type as the stored element, a supported numeric

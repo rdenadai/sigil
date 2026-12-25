@@ -31,6 +31,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/05c-string-order.sl`](01-basics/05c-string-order.sl) | Comparing, sorting, and picking the first of strings and characters | passing |
 | [`01-basics/05d-text-operations.sl`](01-basics/05d-text-operations.sl) | Case, parts of a text, lines, columns, and what a character is | passing |
 | [`01-basics/06-control-flow.sl`](01-basics/06-control-flow.sl) | `if`, `loop`, `break`, `continue`, ternary | passing |
+| [`01-basics/06b-loops-over-pairs.sl`](01-basics/06b-loops-over-pairs.sl) | `for key, value` over a map, patterns in `for` | passing |
 | [`01-basics/07-functions.sl`](01-basics/07-functions.sl) | `fn`, `function`, lambdas and the types they take from their context | passing |
 | [`01-basics/07b-named-and-default-arguments.sl`](01-basics/07b-named-and-default-arguments.sl) | Named and default parameters | passing |
 | [`01-basics/07c-local-functions-captures-and-generics.sl`](01-basics/07c-local-functions-captures-and-generics.sl) | Local functions: captures, recursion, generic local functions, and bounds | passing |
@@ -172,7 +173,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/32b-verified-strings.sl`](04-expert/32b-verified-strings.sl) | Strings that `--verify` proves with z3 | passing |
 | [`04-expert/32c-lemmas.sl`](04-expert/32c-lemmas.sl) | `lemma fn`: proofs by induction that the solver cannot find alone | passing |
 | [`04-expert/33-comptime.sl`](04-expert/33-comptime.sl) | `comptime`: values, tables and records that the compiler computes, an array length from a function, and a fact that the build proves | passing |
-| [`04-expert/34-web-service/main.sl`](04-expert/34-web-service/main.sl) | A web service in four files: settings with a secret, a router with methods as handlers, JSON, a form, a file and a stream, SQLite, a password and a session, a log, time limits, and workers that share a port | passing |
+| [`04-expert/34-web-service/main.sl`](04-expert/34-web-service/main.sl) | A web service in four files: settings with a secret, a router with methods as handlers, JSON, a form, an upload, cookies, a file and a stream, SQLite, a password and a session, a log, time limits, and workers that share a port | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.

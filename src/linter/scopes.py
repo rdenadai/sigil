@@ -173,7 +173,8 @@ class NameRules:
             self.walk(node.children[len(targets)])
             self.scopes.append({})
             for target in targets:
-                if isinstance(target, ASTNode) and isinstance(target.value, str) and target.value != "_":
+                # A pattern has a hidden name, and its own names are declared in the body.
+                if isinstance(target, ASTNode) and isinstance(target.value, str) and target.value[0] not in "_.":
                     self.bind(target.value, target, UNUSED_VARIABLE)
             self.walk(node.metadata)
             for statement in node.children[len(targets) + 1 :]:

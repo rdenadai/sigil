@@ -2,47 +2,25 @@ module std.http.messages
 
 import std.encoding as encoding
 import std.json as format
-import std.path as path_names
+import std.time as time
 import std.url as urls
 from std.collections import MultiMap
-from std.http.wire import BodyReader, Headers, HttpError, HttpReason, append_all, failed, headers_of, lower
+from std.http.cookies import SameSite, cookie_line, new_cookies, sent_cookies
+from std.http.forms import FormData, is_kind, read_form
+from std.http.kinds import kind_of
+from std.http.wire import BodyReader, Headers, HttpError, HttpReason, append_all, failed, headers_of
 from std.fs import FileInfo
 from std.io import IoError, IoReason
 from std.json import FromJson, Json, JsonError, ToJson
 from std.net import Address
+from std.time import Duration
 from std.url import Url
 
 # What a program reads into memory at most, unless it says another limit
 export const MAX_ANSWER: int64 = 100000000
 const PIECE: int32 = 65536
-
-const TYPES: map[string, string] = {
-    '.css': 'text/css; charset=utf-8',
-    '.csv': 'text/csv; charset=utf-8',
-    '.gif': 'image/gif',
-    '.gz': 'application/gzip',
-    '.htm': 'text/html; charset=utf-8',
-    '.html': 'text/html; charset=utf-8',
-    '.ico': 'image/x-icon',
-    '.jpeg': 'image/jpeg',
-    '.jpg': 'image/jpeg',
-    '.js': 'text/javascript; charset=utf-8',
-    '.json': 'application/json',
-    '.md': 'text/markdown; charset=utf-8',
-    '.mjs': 'text/javascript; charset=utf-8',
-    '.mp3': 'audio/mpeg',
-    '.mp4': 'video/mp4',
-    '.pdf': 'application/pdf',
-    '.png': 'image/png',
-    '.svg': 'image/svg+xml',
-    '.txt': 'text/plain; charset=utf-8',
-    '.wasm': 'application/wasm',
-    '.webm': 'video/webm',
-    '.webp': 'image/webp',
-    '.woff2': 'font/woff2',
-    '.xml': 'application/xml',
-    '.zip': 'application/zip',
-}
+# More fields than any page has. Each one takes memory of its own.
+const MAX_FIELDS: int64 = 1000
 
 # What a request and a response share: headers, and a body that can be read once
 export class Message:
@@ -55,6 +33,9 @@ export class Message:
     limit: int64
     used: bool = false
     is_loaded: bool = false
+    # What is wrong with the body, and the status for it, or 0
+    why: string = ''
+    refused: int32 = 0
 
     fn new(headers: Headers, length: int64, data: list[byte], reader: Option[BodyReader], source: Option[Callable[Task[Result[Option[list[byte]], Error]]]], limit: int64):
         self.headers = headers
@@ -122,11 +103,49 @@ export class Message:
             Ok(found) => Ok(found)
             Err(error) => Err(self.wrong(error.message))
 
+    # The fields of a form without files
+    pub async fn form(self, limit: Option[int64] = None, max_fields: int64 = MAX_FIELDS) -> Result[MultiMap[string, string], HttpError]:
+        try self.expect('application/x-www-form-urlencoded')
+        let value = try await self.text(limit)
+        let count: int64 = 1
+        for letter in encoding.utf8(value):
+            if letter == b'&':
+                count += 1
+        if count > max_fields:
+            return Err(self.refuse(413, HttpReason.TooLarge, `the form has more than {max_fields} fields`))
+        return match urls.parse_query(value):
+            Ok(found) => Ok(found)
+            Err(error) => Err(self.wrong(error.message))
+
+    # The fields and the files of a form. All of it is in memory, at most `limit`, and `max_part` for each of them.
+    pub async fn form_data(self, limit: Option[int64] = None, max_parts: int64 = MAX_FIELDS, max_part: Option[int64] = None) -> Result[FormData, HttpError]:
+        try self.expect('multipart/form-data')
+        let data = try await self.bytes(limit)
+        return match read_form(data, self.headers.get('content-type', ''), max_parts, max_part ?? data.len()):
+            Ok(found) => Ok(found)
+            Err(error) => Err(self.refuse(error.reason == HttpReason.TooLarge ? 413 : 400, error.reason, error.message))
+
+    fn expect(self, kind: string) -> Result[None, HttpError]:
+        let given = self.headers.get('content-type', '')
+        if self.headers.get_all('content-type').len() != 1 or not is_kind(given, kind):
+            return Err(self.wrong(`expected a body of the type {kind} and not '{given}'`))
+        return Ok(None)
+
+    # The status that a client gets when the handler gives this error back: 400, 408, or 413 for what is wrong with the
+    # body of this request, and otherwise 500
+    pub fn status_of(self, error: Error) -> int32:
+        let reader = self.reader
+        if reader is BodyReader and reader.refused != 0 and reader.why == error.message:
+            return reader.refused
+        return self.refused != 0 and self.why == error.message ? self.refused : 500
+
     fn wrong(self, message: string) -> HttpError:
         return self.refuse(400, HttpReason.InvalidBody, message)
 
     # A server answers with this status when its handler gives this error back.
     fn refuse(self, status: int32, reason: HttpReason, message: string) -> HttpError:
+        self.refused := status
+        self.why := message
         let reader = self.reader
         if reader is BodyReader:
             reader.refuse(status, message)
@@ -149,6 +168,9 @@ export class Request(Message):
             Ok(path) => path
             Err(_) => self.url.path
 
+    pub fn cookies(self) -> map[string, string]:
+        return sent_cookies(self.headers)
+
 export class Response(Message):
     pub status: int32
     # Where the answer came from, after all redirects
@@ -161,6 +183,19 @@ export class Response(Message):
 
     pub fn ok(self) -> bool:
         return self.status >= 200 and self.status < 300
+
+    # Without `max_age`, the cookie lives as long as the browser does. JavaScript sees it only with `http_only=false`.
+    pub fn set_cookie(self, name: string, value: string, path: string = '/', max_age: Option[Duration] = None, secure: bool = true, http_only: bool = true, same_site: SameSite = SameSite.Lax) -> Result[None, HttpError]:
+        self.headers.add('set-cookie', try cookie_line(name, value, path, max_age, secure, http_only, same_site))
+        return Ok(None)
+
+    # `path` and `secure` have to be those of the cookie.
+    pub fn delete_cookie(self, name: string, path: string = '/', secure: bool = true) -> Result[None, HttpError]:
+        return self.set_cookie(name, '', path, time.seconds(0), secure)
+
+    # The cookies that this answer sets
+    pub fn cookies(self) -> map[string, string]:
+        return new_cookies(self.headers)
 
 fn data_of(body: Union[string, list[byte]]) -> list[byte]:
     return body is string ? encoding.utf8(body) : body
@@ -223,5 +258,4 @@ export fn file(path: string, status: int32 = 200, headers: Union[MultiMap[string
             return Err(failed(HttpReason.InvalidBody, `'{path}' became shorter`))
         left.set(0, wanted - piece.len())
         return Ok(piece)
-    let kind = TYPES.get(lower(path_names.extension(path)), 'application/octet-stream')
-    return Ok(Response(status, typed(kind, headers), source=next, length=size))
+    return Ok(Response(status, typed(kind_of(path), headers), source=next, length=size))

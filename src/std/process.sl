@@ -44,9 +44,9 @@ fn mode_of(stream: Stdio) -> int32:
 fn launch(program: string, args: list[string], cwd: Option[string], env: map[string, string], inherit_env: bool, stdin: Stdio, stdout: Stdio, stderr: Stdio, kill_on_drop: bool) -> Task[Result[Child, ProcessError]]:
     let names: list[string] = []
     let values: list[string] = []
-    for name in env.keys():
+    for name, value in env:
         names.append(name)
-        values.append(env.get(name, ''))
+        values.append(value)
     let has_cwd = cwd is None ? 0 : 1
     return start_child(program, args, cwd ?? '', has_cwd, names, values, inherit_env ? 1 : 0, mode_of(stdin), mode_of(stdout), mode_of(stderr), kill_on_drop ? 1 : 0)
 

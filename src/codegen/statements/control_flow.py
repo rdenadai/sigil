@@ -6,7 +6,8 @@ from llvmlite import ir
 
 from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.contracts.loops import body_of, checks_of
-from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, CollectionType, INT64
+from src.analyzer.iterables import iterated_element
+from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, CollectionType, INT64, MapType
 from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
 from src.codegen.element_access import access_function, length_function
 from src.codegen.statements.ownership import OwnershipCodegenMixin
@@ -23,13 +24,14 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._push_for_scope_snapshot(snapshot)
         previous_locals, previous_semantic_types = self._locals.copy(), self._local_semantic_types.copy()
         if node.metadata.get("generator_cursor"):
-            cursor = self._generator_cursor(iterable_node, iterable_type.element)  # type: ignore[attr-defined]
+            element = iterated_element(iterable_type)
+            cursor = self._generator_cursor(iterable_node, element)  # type: ignore[attr-defined]
             terminated = self._emit_for_iterator(iterators, cursor, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, RangeType):
             terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, ArrayType):
             terminated = self._emit_for_array(iterators, iterable_node, node, iterable_index, function_name, is_main)
-        elif isinstance(iterable_type, CollectionType):
+        elif isinstance(iterable_type, (CollectionType, MapType)):
             terminated = self._emit_for_collection(
                 iterators, iterable_node, node, iterable_index, function_name, is_main
             )
@@ -358,11 +360,11 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         return body_terminated and False
 
     def _emit_for_collection(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
-        """Lower `for x in list[T]` or `for idx, val in list[T]`."""
+        """Lower `for x in list[T]`, `for idx, val in list[T]`, `for key in map[K, V]`, or `for key, value in map[K, V]`."""
         element_type = self._analysis["node_types"].get(id(iterable_node))
-        collection_kind = "set" if element_type.name.startswith("set[") else "list"
-        if not element_type.name.startswith(("list[", "set[")):
-            raise self._error("Collection iteration requires list or set")
+        collection_kind = element_type.name.partition("[")[0]
+        if collection_kind not in {"list", "set", "map"}:
+            raise self._error("Collection iteration requires list, set, or map")
         collection_ptr = self._emit_expression(iterable_node, element_type)
         # The loop owns its collection: it may be a temporary, or a variable that the body reassigns.
         self._forget_expression_temporary(collection_ptr)  # type: ignore[attr-defined]
@@ -387,30 +389,23 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
-        element_llvm_type = self._collection_element_llvm_type(element_type.element)
-        get_runtime = access_function(self, collection_kind, "get", element_type.element)
-        element_slot = self._entry_alloca(element_llvm_type, "for_elem_storage")
-        self._builder.call(get_runtime, (collection_ptr, current_index, self._void_pointer(element_slot)))
-        element = self._builder.load(element_slot, name="for_elem")
-        if element_type.element == BOOL:
-            element = self._builder.trunc(element, ir.IntType(1), name="bool_element")
-        body_snapshot = self._cleanup_snapshot()
-        if len(iterators) == 2:
-            idx_slot = self._entry_alloca(ir.IntType(64), iterators[0].value)
-            self._builder.store(current_index, idx_slot)
-            self._locals[iterators[0].value] = idx_slot
-            self._local_semantic_types[iterators[0].value] = INT64
-            val_slot = self._entry_alloca(self._llvm_type(element_type.element), iterators[1].value)
-            self._builder.store(element, val_slot)
-            self._locals[iterators[1].value] = val_slot
-            self._local_semantic_types[iterators[1].value] = element_type.element
+        if isinstance(element_type, MapType):
+            values = self._emit_loop_entry(collection_ptr, current_index, element_type, len(iterators))
         else:
-            self._locals[iterators[0].value] = self._entry_alloca(
-                self._llvm_type(element_type.element), iterators[0].value
+            get_runtime = access_function(self, collection_kind, "get", element_type.element)
+            element_slot = self._entry_alloca(
+                self._collection_element_llvm_type(element_type.element), "for_elem_storage"
             )
-            self._builder.store(element, self._locals[iterators[0].value])
-            self._local_semantic_types[iterators[0].value] = element_type.element
-        self._track_managed_local(self._locals[iterators[-1].value], element_type.element)
+            self._builder.call(get_runtime, (collection_ptr, current_index, self._void_pointer(element_slot)))
+            element = self._load_loop_element(element_slot, element_type.element)
+            values = [(current_index, INT64), (element, element_type.element)][-len(iterators) :]
+        body_snapshot = self._cleanup_snapshot()
+        for iterator, (value, kind) in zip(iterators, values, strict=True):
+            value_slot = self._entry_alloca(self._llvm_type(kind), iterator.value)
+            self._builder.store(value, value_slot)
+            self._locals[iterator.value] = value_slot
+            self._local_semantic_types[iterator.value] = kind
+            self._track_managed_local(value_slot, kind)
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(body_of(node), function_name, is_main=is_main)
@@ -428,6 +423,23 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)
         return False
+
+    def _load_loop_element(self, slot, kind):
+        element = self._builder.load(slot, name="for_elem")
+        return self._builder.trunc(element, ir.IntType(1), name="bool_element") if kind == BOOL else element
+
+    def _emit_loop_entry(self, source, index, kind: MapType, count: int):
+        """Read the key of an entry, and its value for a loop with two names; the loop owns what it reads."""
+        kinds = (kind.key, kind.value)[:count]
+        pointer = ir.IntType(8).as_pointer()
+        stored = [self._collection_element_llvm_type(part) for part in kinds]  # type: ignore[attr-defined]
+        slots = [self._entry_alloca(part, "for_elem_storage") for part in stored]
+        places = [self._void_pointer(slot) for slot in slots]  # type: ignore[attr-defined]
+        if count == 1:
+            places.append(ir.Constant(pointer, None))
+        runtime = self._runtime_function("sigil_map_entry_at", ir.IntType(8), pointer, ir.IntType(64), pointer, pointer)  # type: ignore[attr-defined]
+        self._builder.call(runtime, (source, index, *places))
+        return [(self._load_loop_element(slot, part), part) for slot, part in zip(slots, kinds, strict=True)]
 
     def _emit_for_array(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         array_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)

@@ -51,7 +51,7 @@ body with every method.
 | Option | Meaning |
 |---|---|
 | `query`, `headers` | a `map[string, string]`, or a `MultiMap` for repeated names |
-| `json`, `form`, `text`, `body` | what to send: a `Json`, a map as a form sends it, a text, or bytes. At most one of them |
+| `json`, `form`, `text`, `body` | what to send: a `Json`, a map as a form sends it or a `FormData` with files, a text, or bytes. At most one of them |
 | `timeout=time.seconds(30)` | for the whole answer, its body included |
 | `redirects=10` | how many to follow. One more is an error, and with 0 the redirect is the answer |
 | `trust` | as in `net.connect`, for a server with a certificate of your own. A `Client` has it for all its requests, because they share connections |
@@ -156,7 +156,8 @@ async fn keep(port: int32) -> Result[None, WorkerError]:
 | `path()` | `ok()` | the path without the query, decoded |
 | `client` | | the address of the client |
 | `headers` | `headers` | |
-| `text()`, `bytes()`, `json()`, `json_as[T]()` | the same | the whole body, with `await` |
+| `cookies()` | `cookies()`, `set_cookie()`, `delete_cookie()` | |
+| `text()`, `bytes()`, `json()`, `json_as[T]()`, `form()`, `form_data()` | the same | the whole body, with `await` |
 | `read()` | `read()` | the next piece of the body, with `await`; `None` at the end |
 
 - **Headers** are a `MultiMap` whose names ignore the case, and which keeps their order.
@@ -181,6 +182,41 @@ something is missing.
 
 A handler can also return the answer of a client. The headers that belong to one connection, such as
 `transfer-encoding`, stay behind.
+
+## Cookies and forms
+
+```sigil
+async fn answer(request: Request) -> Result[Response, Error]:
+    if request.path() == '/login':
+        let form = try await request.form()                    # MultiMap[string, string]
+        let made = http.redirect('/')
+        try made.set_cookie('session', start(form.get('name', '')), max_age=time.hours(12))
+        return Ok(made)
+    let sent = try await request.form_data(max_parts=20, max_part=1000000)
+    let photo = sent.files.get('photo', Upload('', []))        # name, kind, and data
+    return Ok(http.text(`{request.cookies().get('session', '?')} {photo.name}`))
+```
+
+- **`request.cookies()`** and `answer.cookies()` give a `map[string, string]`. Of a name that comes twice in a
+  request, the first one wins, because browsers send the cookie with the longer path first.
+- **`answer.set_cookie(name, value)`** has the options `path='/'`, `max_age`, `secure=true`,
+  `http_only=true`, and `same_site=SameSite.Lax`. The defaults are the safe ones, and a server without `https`
+  says `secure=false`. The enum has `Strict`, `Lax`, and `Everywhere`, which is the `None` of browsers: `None` is a
+  reserved word, and the other name says what it does. Without `secure` it is an error, because browsers drop such
+  a cookie without a word. `answer.delete_cookie(name)` sets it with an age of 0.
+- A name that is no token, and a value or a path with a character that a cookie cannot have, is an error. It is not
+  encoded, because the other side would have to know that.
+- **`request.form()`** wants the type `application/x-www-form-urlencoded`, and **`request.form_data()`** wants
+  `multipart/form-data`. Everything else is 400. More fields than `max_fields`, more parts than `max_parts`, a part
+  above `max_part`, or a body above `limit` is 413.
+- **`Upload.name` is never a path.** It is the last part behind `/` and `\`, and empty for `.` and `..`. The
+  `kind` is the word of the client.
+- **What two programs could read in two ways is refused**, as in the rules for the wire: text around the
+  parts, a boundary behind a line end without `\r`, `filename*` next to `filename`, a parameter that comes twice, and
+  a `content-transfer-encoding`. So a filter in front of the service sees the same files.
+- The client sends a `FormData` with `form=`. Its boundary is random, so it cannot be in a file.
+- **`request.status_of(error)`** is the status that the client will get for this error, so that a log does not
+  show a 500 for a 400. The server uses the same function.
 
 ## Without async
 
@@ -263,6 +299,13 @@ blocks.
 - **An object `Server` with `route`.** Routes are the first thing in which frameworks differ.
 - **An error for each status from 400 on**, as some clients have it. Then the body, which says
   why, is lost or hidden in the error.
+- **One `form()` for both kinds of forms.** A handler that expects a password would then also read files, and the
+  `MultiMap` would need a type that is a text or a file.
+- **Parts as a stream**, for files that do not fit in memory. A client of your own can send such a file as the
+  body, which `read()` gives in pieces. It can be added next to `form_data`.
+- **An option `cookies=` for the client.** A `cookie` header is one line, and each option is in 14 functions.
+- **A field `status` in `HttpError`.** An error of an answer that the handler itself asked for is the same record, and
+  must not become the 400 of this request.
 - **Bodies in memory at once**, without `await`. A server would hold 10 MB for each client that
   sends slowly.
 - **`get` and `async_get` in one module.** Each program uses one of them.

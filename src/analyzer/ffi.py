@@ -382,12 +382,23 @@ class ForeignFunctionAnalyzerMixin:
         )
 
     def _reject_call_only_value(self: Any, symbol: object, node: ASTNode) -> None:
+        """A call through a value would show no `unsafe:` block, so only the call of a C function can name it."""
         function = getattr(symbol, "c_function", None)
-        if function is not None and function.variadic:
-            self._raise_error(f"Variadic extern '{function.symbol}' can only be called directly", node, code="E0337")
-        if function is not None and function.callback:
+        if function is not None and not function.export and not node.metadata.get("c_callback_argument"):
             self._raise_error(
-                f"Extern '{function.symbol}' takes a C callback and can only be called directly", node, code="E0337"
+                f"C function '{function.symbol}' can only be called directly",
+                node,
+                code="E0337",
+                help="Write a function that calls it in an unsafe: block, and use that function as the value",
+            )
+
+    def _check_import_call(self: Any, node: ASTNode, function: CFunction) -> None:
+        if not function.export and not self._unsafe_depth:
+            self._raise_error(
+                f"The call of the C function '{function.symbol}' needs an unsafe: block",
+                node,
+                code="E0353",
+                help="The compiler cannot see what C does with its arguments; mark the call with unsafe:",
             )
 
     def _reject_c_pointer_type_arguments(

@@ -101,12 +101,12 @@ def test_a_c_function_ends_a_pointer() -> None:
     source = (
         "extern 'C' fn malloc(size: int64) -> ptr[byte]\n"
         "@finishes(p)\nextern 'C' fn free(p: ptr[byte]) -> None\n\n"
-        "fn f() -> None:\n    linear let a = malloc(1)\n"
+        "fn f() -> None:\n    unsafe:\n        linear let a = malloc(1)\n"
     )
     (error,) = errors(source)
     assert error.help == "Call `free`, return it, or store it in another value"
-    assert messages(source + "    free(a)\n") == []
-    assert messages(source + "    free(a)\n    free(a)\n") == ["`a` was finished by `free` above"]
+    assert messages(source + "    unsafe:\n        free(a)\n") == []
+    assert messages(source + "    unsafe:\n        free(a)\n        free(a)\n") == ["`a` was finished by `free` above"]
 
 
 @pytest.mark.parametrize(

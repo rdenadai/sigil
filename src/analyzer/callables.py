@@ -281,9 +281,15 @@ class CallableAnalyzerMixin:
                 self._raise_error("input expects 0 arguments", node, code="E0306")
         else:
             c_function = getattr(symbol, "c_function", None)
+            if c_function is not None:
+                self._check_import_call(node, c_function)  # type: ignore[attr-defined]
             if c_function is not None and c_function.variadic:
                 signature = self._variadic_call_signature(node, signature)  # type: ignore[attr-defined]
             callbacks = c_function is not None and c_function.callback
+            if callbacks:
+                for argument in node.children:
+                    given = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
+                    given.metadata["c_callback_argument"] = True
             signature, own = self._call_instance(signature, symbol)  # type: ignore[attr-defined]
             visited = self._c_callback_view(signature) if callbacks else signature  # type: ignore[attr-defined]
             constructor = self._begin_matrix_call(node, symbol)  # type: ignore[attr-defined]

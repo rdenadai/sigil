@@ -1,4 +1,4 @@
-# Lay out records as C structs and read C memory in unsafe blocks.
+# Lay out records as C structs. Calls of C and access to C memory are in unsafe blocks.
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -24,7 +24,8 @@ fn by_points(left: ptr[Score], right: ptr[Score]) -> int32:
 
 fn main() -> int32:
     # Score is 16 bytes in C: an int32, 4 bytes of padding, a double.
-    let memory = calloc(3, 16)
+    unsafe:
+        let memory = calloc(3, 16)
     # ptr[T](pointer) views the same address as another pointer type.
     let scores = ptr[Score](memory)
     if scores.is_null():
@@ -36,14 +37,13 @@ fn main() -> int32:
         scores.offset(1).write(Score{player: 2, points: 9.25})
         scores.offset(2).write(Score{player: 3, points: 3.0})
 
-    qsort(scores, 3, 16, by_points)
-
-    unsafe:
+        qsort(scores, 3, 16, by_points)
         for index in range(3):
             let score = scores.offset(int64(index)).read()
             print(`player {score.player}: {score.points}`)
 
     # ptr[T]() is the null pointer.
     print(ptr[Score]().is_null())
-    free(memory)
+    unsafe:
+        free(memory)
     return 0

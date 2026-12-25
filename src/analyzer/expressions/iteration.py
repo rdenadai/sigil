@@ -11,7 +11,13 @@ from typing import Any
 from src.analyzer.expressions.text import base_type
 from src.analyzer.iterables import CONTAINER, NEEDLE, as_list, iterated_element
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ProtocolSymbol,
+    VariableSymbol,
+    module_codegen_prefix,
+)
 from src.analyzer.types import (
     BOOL,
     CALLABLE,
@@ -20,6 +26,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EntryType,
     FunctionType,
     GenericType,
     IteratorType,
@@ -96,6 +103,30 @@ class IterationAnalyzerMixin:
             return source
         call = ASTNode(type=ASTType.CALL_EXPRESSION, value="iter", token=source.token)
         return self._visit_method_of_call(call, source, "iter", visited=True)
+
+    def _loop_entries(self: Any, source: ASTNode, names: int) -> tuple[ASTNode, bool]:
+        """Return what a `for` over a visited value reads, and whether it gives entries that the names take apart.
+
+        A map of a class, whose `iter` gives entries, is read as a map: a key, or a key and its value. A MultiMap gives
+        each value of a key as an entry, so its class declares `iter_keys` for a loop with one name.
+        """
+        if names == 1 and self._has_repeated_keys(self._node_type(source)):
+            call = ASTNode(type=ASTType.CALL_EXPRESSION, value="iter_keys", token=source.token)
+            outside, self._writing_derived = self._writing_derived, True  # Only the compiler calls it.
+            try:
+                return self._visit_method_of_call(call, source, "iter_keys", visited=True), False
+            finally:
+                self._writing_derived = outside
+        found = self._iterated(source, "Value is not iterable", "E0300")
+        kind = self._node_type(found)
+        return found, found is not source and isinstance(kind, IteratorType) and isinstance(kind.element, EntryType)
+
+    def _has_repeated_keys(self: Any, kind: SemanticType) -> bool:
+        symbol = self._type_symbol(base_type(kind)) if isinstance(base_type(kind), ClassType) else None
+        if not isinstance(symbol, ClassSymbol):
+            return False
+        owner = symbol.owner(self._method_owner(symbol, "iter_keys") or "")
+        return owner is not None and owner.unique_name.startswith(module_codegen_prefix("std.collections"))
 
     def _iterate_source(self: Any, node: ASTNode, source: ASTNode) -> ASTNode:
         """Give a stage of a pipeline the iterator of an object that is its source."""

@@ -72,7 +72,7 @@ def test_every_operation_uses_equals(tmp_path: Path) -> None:
         ("names == {key(2): 'two', key(1): 'uno'}", "true"),
         ("names.remove(key(1))", "uno"),
         ("names.len()", "1"),
-        ("{1: key(1)}.contains(key(1), by='value')", "true"),
+        ("{1: key(1)}.contains(key(1), by=MapPart.Value)", "true"),
         ("{1: key(1)} == {1: key(1)}", "true"),
         ("seen.len()", "3"),
         ("seen.add(key(4))", "false"),

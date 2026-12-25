@@ -26,7 +26,7 @@ def rename_hidden_names(statements: list[ASTNode], is_hidden: Callable[[str], bo
     """Rename each hiding declaration and its uses in place; return the source name of each new name."""
     renamed = {}
     for index, statement in enumerate(statements):
-        for name in _declared_names(statement):
+        for name in declared_names(statement):
             if not is_hidden(name) or name == "_":
                 continue
             # The position tells two hiding declarations apart and keeps the generated code the same in every build.
@@ -49,7 +49,7 @@ def _undecorated(statement: ASTNode) -> ASTNode:
     return statement
 
 
-def _declared_names(statement: ASTNode) -> list[str]:
+def declared_names(statement: ASTNode) -> list[str]:
     statement = _undecorated(statement)
     if statement.type in DECLARATIONS:
         return [statement.value.name]

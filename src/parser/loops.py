@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword
+from src.lexer import TokenDelimiter, TokenKeyword
 from src.parser.base import ParserBase
 from src.parser.contracts import LOOP_CLAUSES
 from src.parser.schema import ASTNode, ASTType, ParserError
@@ -28,15 +28,14 @@ class LoopParserMixin(ParserBase):
         outer_depth = self._indentation_depth()
         metadata: dict[str, Any] = {}
         try:
-            iterator = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
-            iterators = [ASTNode(type=ASTType.IDENTIFIER, value=iterator.value, token=iterator)]
+            taken_apart: list[ASTNode] = []
+            iterators = [self._loop_binding(taken_apart)]
             if self._accept({TokenDelimiter.COMMA}):
-                item = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
-                iterators.append(ASTNode(type=ASTType.IDENTIFIER, value=item.value, token=item))
+                iterators.append(self._loop_binding(taken_apart))
             self._match({TokenKeyword.IN})
             iterable = self._expression()  # type: ignore[attr-defined]
             self._match({TokenDelimiter.COLON})
-            body = self._loop_body(metadata)
+            body = taken_apart + self._loop_body(metadata)
         except ParserError:
             self._synchronize_nested_block(outer_depth)
             raise
@@ -47,6 +46,20 @@ class LoopParserMixin(ParserBase):
             token=token,
             metadata=metadata,
         )
+
+    def _loop_binding(self, taken_apart: list[ASTNode]) -> ASTNode:
+        """Read a name of a `for`. A pattern gets a name of its own, which `let` takes apart when the body starts."""
+        pattern = self._destructuring_pattern()  # type: ignore[attr-defined]
+        token = pattern.token
+        if pattern.type == ASTType.IDENTIFIER_PATTERN:
+            return ASTNode(type=ASTType.IDENTIFIER, value=pattern.value, token=token)
+        if pattern.type == ASTType.WILDCARD_PATTERN:
+            return ASTNode(type=ASTType.IDENTIFIER, value="_", token=token)
+        # Not an identifier, so no name of the program can clash.
+        name = f".for.{token.line}.{token.column}"
+        value = ASTNode(type=ASTType.IDENTIFIER, value=name, token=token)
+        taken_apart.append(ASTNode(type=ASTType.DESTRUCTURING_DECLARATION, children=[value, pattern], token=token))
+        return ASTNode(type=ASTType.IDENTIFIER, value=name, token=token)
 
     def _loop_body(self, metadata: dict[str, Any]) -> list[ASTNode]:
         clauses: list[ASTNode] = []
