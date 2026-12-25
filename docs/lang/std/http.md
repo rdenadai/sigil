@@ -17,7 +17,8 @@ async fn main() -> Result[None, Error]:
 ```
 
 Run [`21m-http.sl`](../../examples/04-expert/21m-http.sl) for a server and its client in one
-program.
+program. [`34-web-service/`](../../examples/04-expert/34-web-service/main.sl) is a small service with
+a router, a login, SQLite, a log, and workers.
 
 ## The client
 
