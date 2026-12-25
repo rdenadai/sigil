@@ -1,15 +1,15 @@
 ---
 sep: 070
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Worker Pools
 
-> **Status:** proposed. Answers #505 with one change to [SEP-045](045-workers-and-isolates.md).
+> **Status:** accepted. Answers #505 with one change to [SEP-045](045-workers-and-isolates.md).
 
 ## Motivation
 
@@ -88,9 +88,12 @@ workers, somebody starts a new one:
 ```sigil
 async fn keep(inbox: Receiver[Job]) -> Result[None, WorkerError]:
     loop:
-        match await worker.join(try worker.spawn(work, inbox)):
-            Ok(result) => return result
-            Err(error) => print(`a worker ended: {error.message}`)
+        let failure = match await worker.join(try worker.spawn(work, inbox)):
+            Ok(_) => ''
+            Err(error) => error.message
+        if failure == '':
+            return Ok(None)
+        print(`a new worker starts, because one ended: {failure}`)
 ```
 
 `main` spawns one `keep` for each worker. Who waits for the lost answer needs a time limit. The
@@ -121,9 +124,9 @@ Sockets stay where they were accepted. Only the data of a job goes to the pool.
   all that the first does.
 - **Closures that move to another thread.** They share memory, which SEP-045 rules out.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Change every channel, or add an option `shared=true`? | every channel: there is nothing to choose |
 
