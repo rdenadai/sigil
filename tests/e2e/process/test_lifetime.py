@@ -55,17 +55,36 @@ def test_the_end_of_async_main_kills_children_that_still_run(tmp_path: Path) -> 
     check_ends_children(tmp_path, source, marker(2), "started\n")
 
 
-def test_kill_on_drop_kills_when_the_last_alias_goes(tmp_path: Path) -> None:
-    # Only the first child asks for it; the end of main kills the second.
+def test_kill_on_drop_kills_when_nothing_names_the_child(tmp_path: Path) -> None:
     source = program(
-        "let waits: list[Task[Result[ExitStatus, ProcessError]]] = []",
-        "for i in 0..2:",
-        f"    let child = try await process.start({sleeper('MARKER')}, kill_on_drop=i == 0)",
-        "    waits.append(spawn(process.wait(child)))",
-        "print(shown(try await waits.get(0)))",
-        "cancel(waits.get(1))",
+        "let (output, waiting) = started(try await process.start('sh', ['-c', 'echo a; read x; echo b; exec sleep 600'],"
+        " stdin='pipe', stdout='pipe', kill_on_drop=true))",
+        # The Task that waits names the child: it lives, and gets the end of its input.
+        "print(text((try await process.read(output, 2)) ?? []))",
+        "print(text((try await process.read(output, 2)) ?? []))",
+        "cancel(waiting)",
+        # Only the death of the child ends its output.
+        "print((try await process.read(output, 1)) is None)",
+        prelude="fn started(child: Child) -> tuple[Pipe, Task[Result[ExitStatus, ProcessError]]]:\n"
+        "    let output = process.stdout(child)\n"
+        "    assert output is Pipe\n"
+        "    return (output, process.wait(child))\n\n",
     )
-    check_ends_children(tmp_path, source, marker(3), "signal 9\n")
+    run_with_asan(tmp_path, source, "a\n\nb\n\ntrue\n")
+
+
+def test_a_task_keeps_a_child_or_a_pipe_without_a_name(tmp_path: Path) -> None:
+    source = program(
+        "print(shown(try await process.wait(try await process.start('sh', ['-c', 'exit 3'], kill_on_drop=true))))",
+        # The child gets the end of its input, although a Task waits for it.
+        "print(shown(try await process.wait(try await process.start('cat', stdin='pipe', kill_on_drop=true))))",
+        "print(text((try await output(try await process.start('echo', ['hi'], stdout='pipe'))) ?? []))",
+        prelude="fn output(child: Child) -> Task[Result[Option[list[byte]], ProcessError]]:\n"
+        "    let pipe = process.stdout(child)\n"
+        "    assert pipe is Pipe\n"
+        "    return process.read(pipe, 10)\n\n",
+    )
+    run_with_asan(tmp_path, source, "exit 3\nexit 0\nhi\n\n")
 
 
 def test_a_cancelled_wait_or_read_leaves_the_child_and_other_tasks_alone(tmp_path: Path) -> None:

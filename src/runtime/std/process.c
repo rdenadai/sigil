@@ -195,8 +195,17 @@ static uint8_t stdio_mode(launch *request, const sigil_string *mode, const char 
 
 /* children */
 
+/* Kill a child that asked for it once nobody has it: the only hold is the one of its native handle. */
+static void kill_unwanted(sigil_process_child *child) {
+    if (child->aliases == 0 && child->holds == 1 && child->running && child->kill_on_drop) {
+        uv_process_kill(&child->handle, SIGKILL);
+    }
+}
+
 static void drop_hold(sigil_process_child *child) {
-    if (--child->holds == 0 && child->aliases == 0) free(child);
+    --child->holds;
+    kill_unwanted(child);
+    if (child->holds == 0 && child->aliases == 0) free(child);
 }
 
 static void release_pipes(sigil_process_child *child) {
@@ -210,11 +219,12 @@ void sigil_process_child_retain(sigil_process_child *child) {
     if (child != NULL) ++child->aliases;
 }
 
-/* The last alias closes the pipes, so the child sees the end of its input, and kills a child that asked for it.
- * The native handle keeps the record until libuv reaps the child. */
+/* The last alias closes the pipes, so the child sees the end of its input. A Task that waits for the child has no use
+ * for them, and keeping them could make it wait forever. The native handle keeps the record until libuv reaps the
+ * child. */
 void sigil_process_child_release(sigil_process_child *child) {
     if (child == NULL || --child->aliases != 0) return;
-    if (child->running && child->kill_on_drop) uv_process_kill(&child->handle, SIGKILL);
+    kill_unwanted(child);
     release_pipes(child);
     if (child->holds == 0) free(child);
 }

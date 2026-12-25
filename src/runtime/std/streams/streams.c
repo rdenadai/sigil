@@ -20,10 +20,6 @@ cause sigil_net_cause(int status) {
     }
 }
 
-void sigil_stream_drop_hold(sigil_stream *stream) {
-    if (--stream->holds == 0 && stream->aliases == 0) free(stream);
-}
-
 static void handle_closed(uv_handle_t *handle) {
     sigil_stream *stream = handle->data;
     failure closed = stream_closed(stream, "read");
@@ -40,7 +36,8 @@ static void handle_closed(uv_handle_t *handle) {
         stream->closers = waiting->next;
         complete_none(waiting->task, &stream->outcome);
     }
-    sigil_stream_drop_hold(stream);
+    stream->has_handle = 0;
+    if (stream->aliases == 0) free(stream);
 }
 
 void sigil_stream_close_handle(sigil_stream *stream) {
@@ -76,7 +73,7 @@ static sigil_stream *new_stream(uint8_t pipe, uint8_t access) {
     stream->handle.tcp.data = stream;
     stream->pipe = pipe;
     stream->access = access;
-    stream->holds = 1;
+    stream->has_handle = 1;
     /* Without this, writing to a connection that the peer closed kills the program. */
     struct sigaction action;
     if (sigaction(SIGPIPE, NULL, &action) == 0 && action.sa_handler == SIG_DFL) {
@@ -129,8 +126,22 @@ void sigil_stream_retain(sigil_stream *stream) {
 
 void sigil_stream_release(sigil_stream *stream) {
     if (stream == NULL || --stream->aliases != 0) return;
+    if (stream->busy != 0) {
+        stream->dropped = 1;
+        return;
+    }
     if (stream->state == OPEN) sigil_stream_abandon(stream);
-    if (stream->holds == 0) free(stream);
+    if (!stream->has_handle) free(stream);
+}
+
+void sigil_stream_enter(sigil_stream *stream) {
+    ++stream->busy;
+}
+
+void sigil_stream_leave(sigil_stream *stream) {
+    if (--stream->busy != 0 || !stream->dropped) return;
+    stream->dropped = 0;
+    if (stream->aliases == 0 && stream->state == OPEN) sigil_stream_abandon(stream);
 }
 
 void sigil_stream_release_result(void *value) {
@@ -171,16 +182,16 @@ static void stop_close(void *env) {
 
 static void release_closer(void *env) {
     closer *waiting = env;
-    sigil_stream_drop_hold(waiting->stream);
+    sigil_stream_release(waiting->stream);
     free(waiting);
 }
 
 sigil_task *sigil_stream_close(sigil_stream *stream) {
     closer *waiting = allocate(sizeof(*waiting));
     waiting->stream = stream;
-    ++stream->holds;
+    sigil_stream_retain(stream);
     sigil_task *task = sigil_task_new_native(start_close, stop_close, waiting, release_closer, release_none_result);
-    /* The caller may drop its last alias next, which abandons a stream that no close has claimed. */
+    /* `spawn(net.close(stream))` closes before the next statement, so nothing after it uses the stream. */
     sigil_task_set_eager(task);
     return task;
 }
