@@ -346,3 +346,27 @@ async fn main() -> Result[None, Error]:
 """
     run_with_asan(tmp_path, source, "ab\n1 0.5\n-2 2.25\n23 1065353216\n")
 
+
+def test_a_writer_copies_the_bytes_that_it_gets(tmp_path: Path) -> None:
+    source = (
+        IMPORTS
+        + """fn main() -> None:
+    let out = Writer()
+    let part: list[byte] = []
+    out.bytes(part)
+    print(out.len())
+    for index in 0..300:
+        part.append(byte(index & 255))
+    let whole: list[byte] = []
+    for turn in 0..40:
+        out.bytes(part)
+        whole := [...whole, ...part]
+        part.set(turn, byte(7))
+    out.text('é')
+    out.bytes(encoding.utf8('z'))
+    part.append(byte(1))
+    print(out.to_bytes() == [...whole, byte(0xc3), byte(0xa9), byte(0x7a)])
+    print(`{out.len()} {part.len()}`)
+"""
+    )
+    run_with_asan(tmp_path, source, "0\ntrue\n12003 301\n")

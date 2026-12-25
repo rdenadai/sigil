@@ -187,3 +187,12 @@ sigil_list *sigil_encoding_part(const sigil_list *bytes, int64_t start, int64_t 
     if (part == NULL) sigil_abort_oom();
     return part;
 }
+
+/* Add the bytes from `start` up to `end` to another list. */
+void sigil_encoding_append_bytes(sigil_list *target, const sigil_list *source, int64_t start, int64_t end) {
+    if (start < 0 || end > (int64_t)source->length || start >= end) return;
+    sigil_list part = *source;
+    part.data = (uint8_t *)source->data + start;
+    part.length = (uint64_t)(end - start);
+    if (!sigil_list_extend(target, &part)) sigil_abort_oom();
+}
