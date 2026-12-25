@@ -581,7 +581,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     member,
                     code="E0368",
                 )
-            if method.is_static:
+            if method.is_static:  # type: ignore[union-attr]
                 # A constructor runs in the modules of its subclasses too, where the name can mean another class.
                 node.metadata["static_class_symbol"] = class_symbol
             if method.is_static and member_name == "default":
