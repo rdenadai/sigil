@@ -357,3 +357,62 @@ async fn main() -> Result[None, worker.WorkerError]:
     assert result.stdout == (
         '{"points":[{"x":1,"y":5,"size":3}]}\npoints[0].size: Small requires value < 10 | points[0].size 0 0\n'
     )
+
+
+def test_a_type_parameter_can_name_the_protocols_already(tmp_path: Path) -> None:
+    source = (
+        """import std.json as json
+from std.json import FromJson, Json, JsonError, ToJson, ToJson as Writable
+
+protocol Both(FromJson, ToJson):
+    fn label(self) -> string
+
+@derive(ToJson)
+record One[T: ToJson]:
+    item: T
+
+@derive(ToJson, FromJson)
+record Two[T: FromJson & ToJson]:
+    item: T
+    more: list[Option[T]]
+
+@derive(FromJson, ToJson)
+record Half[T: ToJson]:
+    item: T
+
+@derive(FromJson, ToJson)
+record Named[T: Hashable & Writable, U: json.ToJson]:
+    item: T
+    other: U
+
+@derive(FromJson, ToJson)
+record Other[K: Stringable & Hashable]:
+    item: K
+
+@derive(FromJson, ToJson)
+record Own[T: Both]:
+    item: T
+
+@derive(FromJson, ToJson)
+record Every[T: FromJson & Both & ToJson]:
+    item: T
+"""
+        + AGAIN
+        + """
+fn main() -> None:
+    print(json.dump(One { item: 1 }))
+    print(again[Two[int32]]('{"item":1,"more":[2,null]}'))
+    print(again[Two[int32]]('{"item":1,"more":[2,"x"]}'))
+    print(again[Half[string]]('{"item":"a"}'))
+    print(again[Named[string, int32]]('{"item":"a","other":2}'))
+    print(again[Other[int32]]('{"item":3}'))
+"""
+    )
+    expected = """Ok({"item":1})
+{"item":1,"more":[2,null]}
+more[1]: expected an integer but got a text | more[1] 0 0
+{"item":"a"}
+{"item":"a","other":2}
+{"item":3}
+"""
+    run_with_asan(tmp_path, source, expected)

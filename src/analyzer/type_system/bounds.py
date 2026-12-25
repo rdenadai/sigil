@@ -13,6 +13,9 @@ from src.analyzer.types import FunctionType, GenericType, ProtocolType, Semantic
 from src.parser.generics import type_text
 from src.parser.schema import ASTNode, ASTType
 
+# The metadata of a bound that a derive adds to those of the source, which can name the same protocol.
+ADDED_BOUND = "added_bound"
+
 
 def bound_text(bound: str | ASTNode | None) -> str | None:
     """Write a bound as text, so that the same bound of two declarations compares equal."""
@@ -318,8 +321,12 @@ class ProtocolBoundMixin:
             if protocol_base(kind) is None or is_row_type(kind):
                 self._raise_error(f"Type bound '{type_text(child)}' is not a protocol", child, code="E0372")
             if kind in parents:
+                if ADDED_BOUND in child.metadata:
+                    continue
                 self._raise_error(f"Bound '{type_text(child)}' is repeated", child, code="E0386")
             parents.append(kind)
+        if len(parents) == 1:
+            return self._protocol_symbol(protocol_base(parents[0]).name)
         root = self.current_scope
         while root.enclosing_scope is not None:
             root = root.enclosing_scope
