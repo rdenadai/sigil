@@ -60,8 +60,8 @@ fn plain(value: int64) -> Result[int64, Error]:
 async fn with_loop(value: int64) -> Result[int64, Error]:
     held.listeners.append(try await net.listen('127.0.0.1', 0))
     let _ = try await process.start('sleep', ['100'], stdout=process.Stdio.Pipe)
-    let waiting = spawn(io.sleep(100000))
-    await io.sleep(1)
+    let waiting = spawn(time.sleep(time.seconds(100)))
+    await time.sleep(time.milliseconds(1))
     let result = positive(value)
     cancel(waiting)
     return Ok(result)
@@ -101,6 +101,7 @@ BUSY = """import std.io as io
 import std.net as net
 import std.process as process
 import std.sqlite as sqlite
+import std.time as time
 from std.worker import Receiver, Sender
 
 const FOLDER = 'FOLDER_NAME'
@@ -111,7 +112,7 @@ record Job:
     full: Sender[int32]
 
 async fn soon(turn: int32) -> int32:
-    await io.sleep(turn % 4)
+    await time.sleep(time.milliseconds(turn % 4))
     return turn
 
 async fn take(numbers: Receiver[int32]) -> Result[None, WorkerError]:
@@ -145,7 +146,7 @@ async fn use_all(job: Job) -> Result[None, Error]:
     let read = spawn(io.read_bytes(`{FOLDER}/large`))
     let written = spawn(io.write_text(`{FOLDER}/{job.turn}.txt`, 'text', atomic=true))
     let found = spawn(net.resolve('localhost'))
-    await io.sleep(job.turn % 3)
+    await time.sleep(time.milliseconds(job.turn % 3))
     assert job.turn < 0
     return Ok(None)
 
@@ -164,7 +165,7 @@ async fn main() -> Result[None, Error]:
         let started = try worker.spawn(use_all, Job { turn: turn, numbers: numbers, full: full })
         let sending = spawn(send_until_closed(out))
         if turn % 4 == 3:
-            await io.sleep(turn % 5)
+            await time.sleep(time.milliseconds(turn % 5))
             worker.cancel(started)
         let ended = `{await worker.join(started)}`
         if ended.contains('reason: Trapped') or ended.contains('reason: Cancelled'):
