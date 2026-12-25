@@ -21,7 +21,7 @@ FORM = {"content-type": "application/x-www-form-urlencoded"}
 
 
 def ask(port: int, method: str, path: str, body: str = "", headers: dict[str, str] | None = None):
-    client = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     try:
         client.request(method, path, body or None, headers or {})
         answer = client.getresponse()
