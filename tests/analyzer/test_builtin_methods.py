@@ -144,6 +144,25 @@ def test_invalid_map_membership_is_rejected(body: str, message: str) -> None:
     assert message in errors(body)
 
 
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("let n: int32 = counts.get('a')", "Cannot assign Option[int32] to int32"),
+        ("counts.get(1)", "Argument 1 expects string, got int32"),
+        ("counts.get(fallback=1)", "Missing required argument 'key'"),
+        ("counts.get('a', 1, 2)", "expects 2 arguments, got 3"),
+        ("counts.get('a', default=1)", "Unknown argument 'default'"),
+        ("numbers.get(0, 'a')", "Argument 2 expects int32, got string"),
+        ("numbers.get(0, 1, 2)", "expects 2 arguments, got 3"),
+        ("numbers.get('a', 1)", "Argument 1 expects int64, got string"),
+        ("numbers.get()", "expects 1 arguments, got 0: missing 'index'"),
+    ],
+)
+def test_invalid_get_calls_are_rejected(body: str, message: str) -> None:
+    # Coverage program: docs/examples/02-intermediate/08j-get-and-remove.sl
+    assert message in errors(body)
+
+
 def test_map_contains_mode_has_a_code() -> None:
     with pytest.raises(ExceptionGroup) as raised:
         analyze("counts.contains(1, by=name)")

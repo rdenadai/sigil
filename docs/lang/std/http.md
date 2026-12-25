@@ -1,7 +1,6 @@
 # `std.http`: HTTP
 
-**Status: partial.** `https` is missing until [TLS](../../proposals/072-tls.md) is there: such a URL
-is an error, and nothing is sent.
+**Status: implemented.**
 
 `std.http` is a client, and a server that calls a function for each request. `std.http_sync` has
 the same without `async`.
@@ -10,7 +9,7 @@ the same without `async`.
 import std.http as http
 
 async fn main() -> Result[None, Error]:
-    let answer = try await http.get('http://example.com/users', query={'page': '2'})
+    let answer = try await http.get('https://example.com/users', query={'page': '2'})
     print(answer.status)                                # 200
     print(answer.headers.get('Content-Type'))           # application/json
     print(try await answer.json())
@@ -40,6 +39,7 @@ Each is `async` and gives a `Result[Response, HttpError]`. The `url` is a `strin
 | `text`, `body` | | a `string`, or a `list[byte]` |
 | `timeout` | 30 seconds | for the whole answer, its body included |
 | `redirects` | 10 | how many to follow. With 0, the redirect itself is the answer |
+| `trust` | | a file with the certificates to trust in place of those of the system, for a server of your own |
 
 A request has one of `json`, `form`, `text`, and `body`, and each sets its `content-type`.
 
@@ -50,19 +50,19 @@ A request has one of `json`, `form`, `text`, and `body`, and each sets its `cont
 A `Client` keeps its connections open, and has what all requests share:
 
 ```sigil
-let api = http.Client(base='http://localhost:8080/v1/', headers={'authorization': 'Bearer 1234'})
+let api = http.Client(base='https://api.example.com/v1/', headers={'authorization': 'Bearer 1234'})
 let users = try await api.get('users')
 let page = try await api.get('users', query={'page': '2'})
 ```
 
-It has the functions above as methods. A URL is relative to `base`, as a link on that page: `users`
+It has the functions above as methods. `trust` belongs to the `Client`, and not to a request. A URL is relative to `base`, as a link on that page: `users`
 stays in `/v1/`, and `/users` does not.
 
 ### What leaves the program
 
 - `authorization`, `cookie`, `proxy-authorization`, and a `host` of your own stay with their server. A redirect to another
   host or port loses them, and so do the shared headers of a `Client` for a URL of another server.
-- A redirect from `https` to `http` is an error.
+- `https` checks the server, and nothing turns that off. A redirect from `https` to `http` is an error.
 - After status 303, and for a POST also after 301 and 302, the next request is a GET without a body.
 - A server can close a connection that waits, just when the next request goes out. GET, HEAD, PUT,
   DELETE, and OPTIONS then go out once more, and a POST is an error.
@@ -92,8 +92,8 @@ async fn main() -> Result[None, Error]:
     return Ok(None)
 ```
 
-`serve` takes any function from a `Request` to a `Result[Response, Error]`. For a method, write
-`lambda request => app.answer(request)`.
+`serve` takes any function from a `Request` to a `Result[Response, Error]`, also a method of an object:
+`http.serve(app.answer)`.
 
 An `Err` becomes the answer 500 without a detail, and its message goes to stderr. The errors of a
 body are not yours to handle: give them back with `try`, and the answer is 400 for a text that is not
@@ -104,6 +104,7 @@ the JSON you asked for, 413 for a body that is too long, and 408 for one that st
 | `host` | `'127.0.0.1'` | this machine only. `'0.0.0.0'` or `'::'` is for every network |
 | `port` | `8080` | |
 | `shared` | `false` | several servers for one port, as in [`net.listen`](net.md) |
+| `certificate`, `key` | | two files, for `https` |
 | `max_body` | 10 MB | what `text()`, `bytes()`, and `json()` read |
 | `max_clients` | 10,000 | the next ones wait |
 | `read_timeout` | 30 seconds | for all headers, and then for each piece of the body |
@@ -131,6 +132,23 @@ async fn keep(port: int32) -> Result[None, WorkerError]:
             Err(_) => true
         if not failed:
             return Ok(None)
+```
+
+### `https`
+
+```sigil
+try await http.serve(answer, host='0.0.0.0', port=443, certificate='cert.pem', key='key.pem')
+```
+
+`request.url` then starts with `https`. The rules of [TLS](net.md#tls) hold: the files are read once,
+and a wrong one is an error of `serve`. Name the two arguments, as here: by their place alone they are
+an error. For `serve_on`, give them to `net.listen`.
+
+A server on port 80 that only sends people to the other one:
+
+```sigil
+async fn move(request: Request) -> Result[Response, Error]:
+    return Ok(http.redirect(`https://example.com{request.path()}`, status=308))
 ```
 
 ### Making a `Response`
@@ -189,7 +207,7 @@ handler without a network.
 import std.http_sync as http
 
 fn main() -> Result[None, Error]:
-    let answer = try http.get('http://example.com')
+    let answer = try http.get('https://example.com')
     print(try answer.text())
     return Ok(None)
 ```
@@ -207,15 +225,16 @@ It has the same names and options, and nothing has an `await`. These are the dif
 ## What it refuses
 
 A message that two programs could read in two ways is the way into a service behind a proxy. Both
-sides refuse it: two lengths, a length and chunks, a header that goes on in the next line, a space
-before the `:`, a line that ends without CR, a control character in a header, and a length behind a
-blank other than a space or a tab. The server also refuses an address with a `#`, a user, or bytes
-that are not UTF-8. It answers 400 and ends the connection. Its first line can have 8 KB (or it
-answers 431), and the headers 64 KB and 200 lines.
+sides refuse it: two lengths, also when they are the same, a length and chunks, a header that goes on
+in the next line, a space before the `:`, a line that ends without CR, a control character in a
+header, and a length behind a blank other than a space or a tab. The server also refuses an address
+with a `#`, a user, or bytes that are not UTF-8. It answers 400 and ends the connection. Its first
+line can have 8 KB (or it answers 431), and the headers 64 KB and 200 lines.
 
 A header that you send with a line end in it is an error, so nobody adds a header through a value.
 
-It speaks HTTP/1.1, and the server also HTTP/1.0. A path in the form `//name` or a query with raw
+It speaks HTTP/1.1, and the server also HTTP/1.0, whose connections end after one answer. The server
+takes no `CONNECT` and no `*` as an address, and its status line has no words behind the number. A path in the form `//name` or a query with raw
 `[` works, as browsers send them. There are no cookies that a client remembers, no proxies, and no
 WebSocket.
 
@@ -227,7 +246,7 @@ A record with a `message: string` and a `reason` of the enum `HttpReason`:
 |---|---|
 | `BadUrl` | the text is no URL, or not one of HTTP |
 | `InvalidArgument` | two bodies, a wrong method or header, or a body that was read before |
-| `Connection` | there is no connection, or it ended too early |
+| `Connection` | there is no connection, it ended too early, or the certificate is wrong. The message says which |
 | `Timeout` | the time is over |
 | `TooLarge` | the headers or the body |
 | `TooManyRedirects` | |

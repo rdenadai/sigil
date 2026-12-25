@@ -191,25 +191,7 @@ class ConstructorEntryCPSCodegenMixin:
                     else constructor.declaration.children
                 )
                 if any(
-                    statement.type
-                    not in {
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                        ASTType.CONDITIONAL_STATEMENT,
-                        ASTType.FOR_STATEMENT,
-                        ASTType.LOOP_STATEMENT,
-                        ASTType.MATCH_STATEMENT,
-                        ASTType.TRY_STATEMENT,
-                        ASTType.PERFORM_EXPRESSION,
-                        ASTType.ASSERT_STATEMENT,
-                        ASTType.VARIABLE_DECLARATION,
-                        ASTType.CONSTANT_DECLARATION,
-                        ASTType.CALL_EXPRESSION,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.SAFE_MEMBER_EXPRESSION,
-                    }
-                    or statement.type == ASTType.CALL_EXPRESSION
-                    and statement.value == "super"
-                    for statement in owner_body
+                    statement.type == ASTType.CALL_EXPRESSION and statement.value == "super" for statement in owner_body
                 ):
                     return False
                 if any(
@@ -238,8 +220,7 @@ class ConstructorEntryCPSCodegenMixin:
                             argument.type != ASTType.PERFORM_EXPRESSION
                             and self._cps_effectful_call(argument) is None
                             and self._cps_normalized_operands(argument) is None
-                            or parameter in (pooled or {})
-                            or parameter in parent_arguments
+                            or argument is not default
                         )
                     ):
                         return False
@@ -252,16 +233,8 @@ class ConstructorEntryCPSCodegenMixin:
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     later_bindings.append(binding)
                     later_renamed[parameter] = local_name
+                owner_body = self._cps_without_returns(owner_body, owner_index)
                 later_bindings.extend(self._rename_parent_parameter(check, later_renamed) for check in checks)
-                if any(
-                    child.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}
-                    or child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    and child.value.name in later_renamed
-                    or child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    and child.value.name in {parameter.name for parameter in declaration.params}
-                    for child in self._nodes(owner_body)
-                ):
-                    return False
                 if owner_super is not None:
                     # An argument that this call omits is the default of the next constructor.
                     left_out = self._cps_omitted_arguments(owner_super)
@@ -390,6 +363,7 @@ class ConstructorEntryCPSCodegenMixin:
         statements = contract
         inlined_parent = bool(parent_statements)
         body = node.children[1:] if explicit_super is not None else node.children
+        body = self._cps_without_returns(body, 0)
         parent_super = None
         if (
             inlined_parent
@@ -418,6 +392,7 @@ class ConstructorEntryCPSCodegenMixin:
                     self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 parent_super_bindings.append(binding)
                 staged_parent_arguments[names[position]] = identifier
+        parent_statements = self._cps_without_returns(parent_statements, 1)
         if renamed:
             parent_statements = [self._rename_parent_parameter(statement, renamed) for statement in parent_statements]
         later_statements = []
@@ -655,6 +630,7 @@ class ConstructorEntryCPSCodegenMixin:
                     "bound_arguments": bound,
                     "bound_argument_names": names,
                     "bound_argument_defaults": [False] * len(names),
+                    "evaluated_arguments": True,
                 },
             )
             self._synthetic_node_types[self._keep_synthetic_node(inherited)] = NONE

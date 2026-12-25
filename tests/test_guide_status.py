@@ -135,6 +135,7 @@ def test_proposal_index_matches_the_frontmatter():
 def as_documented(signature: str) -> str:
     """Write a function that returns a Task as an `async fn`, a type by its own name, and leave out `self`."""
     signature = re.sub(r"\bsigil_module_\w+___", "", signature).replace("[none", "[None").replace("-> none", "-> None")
+    signature = signature.replace("Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]", "Matrix")
     signature = signature.replace("(self, ", "(").replace("(self)", "()")
     return re.sub(r"^fn (.*) -> Task\[(.*)\]$", r"async fn \1 -> \2", signature)
 

@@ -94,6 +94,7 @@ Static arrays support these operations:
 |---|---|---|
 | `len()` | `int64` | returns the declared element count |
 | `get(index)` | `T` | returns an element; invalid indexes trap |
+| `get(index, fallback)` | `T` | the same, with `fallback` for an index that is not there ([SEP-079](079-one-rule-for-get-and-remove.md)) |
 | `set(index, value)` | `None` | replaces an element; requires a mutable array |
 | `contains(value)` | `bool` | `value in values`: accepts every element type that has `==` |
 
@@ -155,7 +156,7 @@ their literals are `(1,)` and `()` respectively. The empty tuple cannot
 initialize a homogeneous variadic `tuple[T, ...]`: write
 `Option[tuple[T, ...]]` for a place that can have no elements, as in the record
 field `scores: Option[tuple[int32, ...]] = None`.
-A variadic tuple has `get(index)`, `contains(value)`, and `in`, which work as those of a
+A variadic tuple has `get(index)`, `get(index, fallback)`, `contains(value)`, and `in`, which work as those of a
 list, and `len()`. Destructuring a variadic tuple with `(head, ...tail)` binds `tail` as
 `Option[tuple[T, ...]]`: it is `None` when no elements remain and a frozen
 tuple otherwise. See [SEP-033](033-surface-ergonomics.md).
@@ -340,6 +341,7 @@ to mutate nested collections.
 | `append(value)` | `None` | adds `value` to the end of the list |
 | `len()` | `int64` | returns the current element count |
 | `get(index)` | `T` | returns the element at `index`; an invalid index traps |
+| `get(index, fallback)` | `T` | the same, with `fallback` for an index that is not there ([SEP-079](079-one-rule-for-get-and-remove.md)) |
 | `set(index, value)` | `None` | replaces the element at `index`; an invalid index traps |
 | `insert(index, value)` | `None` | adds `value` before `index`; accepts `0` to `len()` and traps for other indexes |
 | `remove(index)` | `T` | removes and returns the element at `index`; an invalid index traps |
@@ -383,7 +385,7 @@ print(values.len())          # 2
 | Method | Return | Notes |
 |---|---|---|
 | `get(key, fallback)` | `V` | returns the value of `key`, or `fallback` when the key is absent |
-| `get(key)` | `V` | the same with the fallback `None`, only when `V` is an `Option` ([SEP-063](063-json.md)) |
+| `get(key)` | `Option[V]` | the value of `key`, or `None` ([SEP-079](079-one-rule-for-get-and-remove.md)). When `V` is an `Option`, the result is a `V`: one `None` for both |
 | `set(key, value)` | `None` | stores `value` under `key`; a present key keeps its position |
 | `contains(key)` | `bool` | reports whether the map has `key`; same as `key in map` |
 | `contains(value, by='value')` | `bool` | reports whether some entry has a value equal to `value` |
@@ -421,6 +423,7 @@ let counts: map[string, int32] = {'ana': 1, 'bia': 2}
 counts.set('caio', 3)
 print(counts.get('caio', 0))       # 3
 print(counts.get('zzz', 0))        # 0 (fallback)
+print(counts.get('zzz'))           # None
 
 let nicknames: map[string, Option[string]] = {'caio': 'Cacá', 'bia': None}
 print(nicknames.get('caio'))       # Cacá

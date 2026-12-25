@@ -277,6 +277,13 @@ uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination
     return 1;
 }
 
+/* The slot holds the fallback, which stays there when nothing has this index. */
+uint8_t sigil_list_get_or(const sigil_list *list, uint64_t index, void *slot) {
+    if (index >= sigil_list_len(list)) return 0;
+    if (list->ops.release != NULL) list->ops.release(slot);
+    return sigil_list_get(list, index, slot);
+}
+
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
     if (list == NULL || destination == NULL || sigil_refuse_change(list->frozen, list->held, "list") || index >= list->length) return 0;
     uint8_t *removed = sigil_list_at(list, index);

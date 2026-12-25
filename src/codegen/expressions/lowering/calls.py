@@ -193,8 +193,8 @@ def emit_named_call(
         is_ok = node.value == "Ok"
         payload_type = semantic_type.success if is_ok else semantic_type.error
         if payload_type == NONE:
-            if node.children[0].metadata.get("result_spread_payload"):
-                codegen._emit_expression(node.children[0], payload_type)
+            # The value has no content, but what gives it can do work or fail.
+            codegen._emit_expression(node.children[0], payload_type)
             payload = ir.Constant(ir.IntType(8), 0)
         else:
             payload = codegen._emit_expression(node.children[0], payload_type)
@@ -396,6 +396,7 @@ def emit_named_call(
         else:
             codegen._mark_matrix_call(function_name)  # type: ignore[attr-defined]
             result = builder.call(function, [codegen._null_environment(), *arguments], name="call")
+            result = codegen._decided_result(node, result)  # type: ignore[attr-defined]
         codegen._release_call_temporaries(temporaries)
         return codegen._mark_owned_typeops_result(node, result)
     if isinstance(symbol, VariableSymbol) and symbol.codegen_name is not None:

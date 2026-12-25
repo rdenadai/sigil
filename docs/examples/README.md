@@ -48,6 +48,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/08g-map-methods.sl`](02-intermediate/08g-map-methods.sl) | Map methods that query and remove entries | passing |
 | [`02-intermediate/08h-empty-literals.sl`](02-intermediate/08h-empty-literals.sl) | Empty lists and maps, and `None` arms, typed by the values beside them | passing |
 | [`02-intermediate/08i-shared-objects.sl`](02-intermediate/08i-shared-objects.sl) | One object in several collections, and a class with a list of itself | passing |
+| [`02-intermediate/08j-get-and-remove.sl`](02-intermediate/08j-get-and-remove.sl) | `get` and `remove` by key, position, value, and end, and what each does when nothing is there | passing |
 | [`02-intermediate/09-ranges.sl`](02-intermediate/09-ranges.sl) | `..`, `..=`, indexed `for` | passing |
 | [`02-intermediate/10-pipe-operator.sl`](02-intermediate/10-pipe-operator.sl) | `\|>`, `f`, `f(a)`, `_` | passing |
 | [`02-intermediate/11-classes.sl`](02-intermediate/11-classes.sl) | Classes, methods, `self`, inheritance | passing |
@@ -101,6 +102,9 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/35-methods-as-values.sl`](02-intermediate/35-methods-as-values.sl) | Methods as values: of an object, a class, a protocol, and a type of the language, also `async` and with effects | passing |
 | [`02-intermediate/36-fuzzy/main.sl`](02-intermediate/36-fuzzy/main.sl) | The package `fuzzy`: sets with soft edges, and rules that give one number | passing |
 | [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
+| [`02-intermediate/40-series.sl`](02-intermediate/40-series.sl) | `std.series`: values between measurements, areas, differences, a moving average, convolution, and a pattern in a signal | passing |
+| [`02-intermediate/38-linear-algebra.sl`](02-intermediate/38-linear-algebra.sl) | `std.linalg`: equations, a line through points, the determinant, the inverse, and a singular matrix | passing |
+| [`02-intermediate/39-clusters.sl`](02-intermediate/39-clusters.sl) | `std.cluster`: the nearest rows, groups with `kmeans`, and the best of some seeds | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |

@@ -42,6 +42,7 @@ Designs without a guide page are in the
 | [List methods](02-intermediate/01-collections.md#list-methods) | [009](../proposals/009-collections.md) | [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl) | implemented |
 | [Set methods](02-intermediate/01-collections.md#set-methods) | [009](../proposals/009-collections.md) | [`08f-set-methods.sl`](../examples/02-intermediate/08f-set-methods.sl) | implemented |
 | [Map methods](02-intermediate/01-collections.md#map-methods) | [009](../proposals/009-collections.md) | [`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl) | implemented |
+| [`get` with and without a fallback](02-intermediate/01-collections.md#look-up-a-position-or-a-key) | [079](../proposals/079-one-rule-for-get-and-remove.md) | [`08j-get-and-remove.sl`](../examples/02-intermediate/08j-get-and-remove.sl) | implemented |
 | [Shared objects in collections](02-intermediate/01-collections.md#objects-and-collections-inside-collections) | [009](../proposals/009-collections.md) | [`08i-shared-objects.sl`](../examples/02-intermediate/08i-shared-objects.sl) | implemented |
 | [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Persistent vectors, maps, and sets](std/collections.md) | [053](../proposals/053-persistent-collections.md) | [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl) | implemented |
@@ -126,6 +127,9 @@ Designs without a guide page are in the
 | [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Statistics and distances](std/stats.md) | [087](../proposals/087-statistics.md) | [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl) | implemented |
+| [Series of measurements](std/series.md) | [088](../proposals/088-series-of-measurements.md) | [`40-series.sl`](../examples/02-intermediate/40-series.sl) | implemented |
+| [Linear algebra](std/linalg.md) | [089](../proposals/089-linear-algebra.md) | [`38-linear-algebra.sl`](../examples/02-intermediate/38-linear-algebra.sl) | implemented |
+| [Neighbors and groups](std/cluster.md) | [090](../proposals/090-neighbors-and-clusters.md) | [`39-clusters.sl`](../examples/02-intermediate/39-clusters.sl) | implemented |
 | [Regular expressions](std/regex.md) | [073](../proposals/073-regular-expressions.md) | [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
 | [Binary data](std/binary.md) | [085](../proposals/085-binary-data.md) | [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl) | implemented |
@@ -137,7 +141,7 @@ Designs without a guide page are in the
 | [Archives](std/archive.md) | [077](../proposals/077-archives.md) | [`33-archives.sl`](../examples/02-intermediate/33-archives.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |
 | [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
-| [HTTP](std/http.md) | [082](../proposals/082-http.md) | [`21m-http.sl`](../examples/04-expert/21m-http.sl) | partial |
+| [HTTP](std/http.md) | [082](../proposals/082-http.md) | [`21m-http.sl`](../examples/04-expert/21m-http.sl) | implemented |
 | [URLs](std/url.md) | [081](../proposals/081-urls.md) | [`30-urls.sl`](../examples/02-intermediate/30-urls.sl) | implemented |
 | [SQLite](std/sqlite.md) | [078](../proposals/078-sqlite.md) | [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl), [`21k-async-sqlite.sl`](../examples/04-expert/21k-async-sqlite.sl) | implemented |
 | [TOML](std/toml.md) | [065](../proposals/065-toml.md) | [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl) | implemented |

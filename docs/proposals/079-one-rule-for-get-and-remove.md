@@ -1,15 +1,17 @@
 ---
 sep: 079
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # One Rule for `get` and `remove`
 
-> **Status:** accepted. Answers #193. Completes [SEP-009](009-collections.md).
+> **Status:** implemented. Answers #193. Completes [SEP-009](009-collections.md).
+
+**Guide:** [Collections](../lang/02-intermediate/01-collections.md#look-up-a-position-or-a-key). **Example:** [`08j-get-and-remove.sl`](../examples/02-intermediate/08j-get-and-remove.sl).
 
 ## Motivation
 
@@ -33,7 +35,7 @@ other methods give the new version instead.
 
 ## Proposal
 
-The table is true today except for two calls, which this SEP adds:
+The table was true before this SEP except for two calls, which it adds:
 
 ```sigil
 fn main() -> None:
@@ -47,19 +49,22 @@ fn main() -> None:
     print(items.get(5, 0))               # 0
 ```
 
-| Call | Today | New |
+| Call | Before | Now |
 |---|---|---|
 | `map.get(key)` | an error, except when the values are an `Option` | `Option[V]` |
 | `list.get(index, fallback)`, also for an array and a tuple of any length | an error | `T`: the fallback for a position that is not there |
 
 - `map.get(key)` of a map whose values are an `Option` stays as it is: one `None`, not one inside
   the other ([SEP-063](063-json.md)). Ask `key in map` to tell a missing key from a stored `None`.
-- `PersistentMap.get(key)` and `PersistentVector.get(index, fallback)` are the same.
+- `PersistentMap.get(key)` and `PersistentVector.get(index, fallback)` are the same. A `PersistentMap` or a
+  `MultiMap` whose values are an `Option` gives one `None` too. In a generic function, where the type of
+  the values is a parameter `V`, the result is an `Option[V]` for any `V`.
 - A position below zero is not there. It does not count from the end.
 - The fallback is always computed, as in `map.get` today. Use `??` when that is expensive:
   `stock.get('ink') ?? count_again()`.
 
-Nothing changes for programs of today.
+The second parameter has the name `fallback` everywhere. `map.get` called it `default`, against its own
+documentation, so a call that wrote `default=` changes. Nothing else changes for older programs.
 
 ### For new collections
 
@@ -70,7 +75,13 @@ Nothing changes for programs of today.
 
 ## Implementation notes
 
-- The type of `map.get(key)` exists since SEP-063 for some maps; the check for them goes away.
+- `map.get(key)` reads into an empty slot, and the status of the runtime says whether it is a value. With
+  a fallback, the slot holds that first. `list.get(index, fallback)` does the same, and is a check of the
+  position and a read, without a call, for numbers.
+- The classes of `std.collections` declare the form with a fallback as a private `get_or`, as in
+  [SEP-080](080-more-collections.md#implementation-notes).
+- A method read as a value, `stock.get` without parentheses, keeps its form of before: with the fallback for a
+  map, and without it for a list. A lambda gives the other one.
 - Tests: each collection of the table, with a value that is there, one that is not, and an empty
   collection; ownership of the fallback under ASan. The guide gets the table.
 

@@ -17,26 +17,26 @@ from std.url import Url
 const IDLE: Duration = time.seconds(30)
 const MOST_IDLE: int64 = 100
 
-export async fn request(method: string, url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Result[Response, HttpError]:
-    return await Client().request(method, url, query, headers, json, form, text, body, timeout, redirects)
+export async fn request(method: string, url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10, trust: string = '') -> Result[Response, HttpError]:
+    return await Client(trust=trust).request(method, url, query, headers, json, form, text, body, timeout, redirects)
 
-export async fn get(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Result[Response, HttpError]:
-    return await Client().get(url, query, headers, timeout, redirects)
+export async fn get(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, timeout: Duration = time.seconds(30), redirects: int32 = 10, trust: string = '') -> Result[Response, HttpError]:
+    return await Client(trust=trust).get(url, query, headers, timeout, redirects)
 
-export async fn head(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Result[Response, HttpError]:
-    return await Client().head(url, query, headers, timeout, redirects)
+export async fn head(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, timeout: Duration = time.seconds(30), redirects: int32 = 10, trust: string = '') -> Result[Response, HttpError]:
+    return await Client(trust=trust).head(url, query, headers, timeout, redirects)
 
-export async fn delete(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Result[Response, HttpError]:
-    return await Client().delete(url, query, headers, timeout, redirects)
+export async fn delete(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, timeout: Duration = time.seconds(30), redirects: int32 = 10, trust: string = '') -> Result[Response, HttpError]:
+    return await Client(trust=trust).delete(url, query, headers, timeout, redirects)
 
-export async fn post(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Result[Response, HttpError]:
-    return await Client().post(url, query, headers, json, form, text, body, timeout, redirects)
+export async fn post(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10, trust: string = '') -> Result[Response, HttpError]:
+    return await Client(trust=trust).post(url, query, headers, json, form, text, body, timeout, redirects)
 
-export async fn put(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Result[Response, HttpError]:
-    return await Client().put(url, query, headers, json, form, text, body, timeout, redirects)
+export async fn put(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10, trust: string = '') -> Result[Response, HttpError]:
+    return await Client(trust=trust).put(url, query, headers, json, form, text, body, timeout, redirects)
 
-export async fn patch(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Result[Response, HttpError]:
-    return await Client().patch(url, query, headers, json, form, text, body, timeout, redirects)
+export async fn patch(url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, json: Json = None, form: Option[Union[MultiMap[string, string], map[string, string]]] = None, text: Option[string] = None, body: Option[list[byte]] = None, timeout: Duration = time.seconds(30), redirects: int32 = 10, trust: string = '') -> Result[Response, HttpError]:
+    return await Client(trust=trust).patch(url, query, headers, json, form, text, body, timeout, redirects)
 
 # A connection between two requests
 class Waiting:
@@ -89,10 +89,12 @@ class Pool:
 export class Client:
     base: Union[string, Url]
     shared: Headers = Headers()
+    trust: string
     pool: Pool = Pool()
 
-    fn new(base: Union[string, Url] = '', headers: Union[MultiMap[string, string], map[string, string]] = {}):
+    fn new(base: Union[string, Url] = '', headers: Union[MultiMap[string, string], map[string, string]] = {}, trust: string = ''):
         self.base = base
+        self.trust = trust
         self.shared := headers_of(headers)
 
     pub fn get(self, url: Union[string, Url], query: Union[MultiMap[string, string], map[string, string]] = {}, headers: Union[MultiMap[string, string], map[string, string]] = {}, timeout: Duration = time.seconds(30), redirects: int32 = 10) -> Task[Result[Response, HttpError]]:
@@ -158,7 +160,7 @@ export class Client:
             if not again:
                 return answer
         let left = deadline.since(time.monotonic())
-        return await self.send(message, try await open(message.url, left), deadline)
+        return await self.send(message, try await open(message.url, self.trust, left), deadline)
 
     async fn send(self, message: Outgoing, connection: Connection, deadline: Instant) -> Result[Response, HttpError]:
         connection.deadline := deadline

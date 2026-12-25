@@ -25,14 +25,22 @@ const SHORT_TEXTS: map[int32, string] = {
 }
 
 # Answers requests until SIGTERM or Ctrl+C, and then finishes the last answers.
-export async fn serve(handler: Callable[Request, Task[Result[Response, Error]]], host: string = '127.0.0.1', port: int32 = 8080, shared: bool = false, max_body: int64 = 10000000, max_clients: int64 = 10000, read_timeout: Duration = time.seconds(30), write_timeout: Duration = time.seconds(30), idle_timeout: Duration = time.seconds(60), finish_within: Duration = time.seconds(30)) -> Result[None, HttpError]:
-    let listener = try with_reason(await net.listen(host, port, shared))
+export async fn serve(handler: Callable[Request, Task[Result[Response, Error]]], host: string = '127.0.0.1', port: int32 = 8080, shared: bool = false, certificate: string = '', key: string = '', max_body: int64 = 10000000, max_clients: int64 = 10000, read_timeout: Duration = time.seconds(30), write_timeout: Duration = time.seconds(30), idle_timeout: Duration = time.seconds(60), finish_within: Duration = time.seconds(30)) -> Result[None, HttpError]:
+    let is_plain = certificate == '' and key == ''
+    let listener = try with_reason(await (is_plain ? net.listen(host, port, shared) : listen_with_tls(host, port, shared, certificate, key)))
     let watching = spawn(stop_when_asked(listener))
     try:
         return await serve_on(handler, listener, max_body, max_clients, read_timeout, write_timeout, idle_timeout, finish_within)
     finally:
         cancel(watching)
         net.stop(listener)
+
+# The compiler keeps one of these two (src/unused_std.py): only a program with the word `certificate` links OpenSSL.
+async fn listen_with_tls(host: string, port: int32, shared: bool, certificate: string, key: string) -> Result[TcpListener, NetError]:
+    return await net.listen(host, port, shared, certificate=certificate, key=key)
+
+async fn listen_without_tls(host: string, port: int32, shared: bool, certificate: string, key: string) -> Result[TcpListener, NetError]:
+    return Err(NetError { reason: NetReason.InvalidArgument, message: 'listen: name the arguments, as in certificate=...' })
 
 async fn stop_when_asked(listener: TcpListener) -> None:
     let _ = await process.wait_for_stop()
@@ -214,13 +222,13 @@ async fn read_request(connection: Connection, client: Address, max_body: int64) 
     let length = try body_length(head.headers)
     if length == -1 and not is_new:
         return Err(refused('HTTP/1.0 has no chunks'))
-    let url = try url_of(words.get(1), hosts.len() == 0 or hosts.get(0) == '' ? 'localhost' : hosts.get(0))
+    let url = try url_of(connection.scheme(), words.get(1), hosts.len() == 0 or hosts.get(0) == '' ? 'localhost' : hosts.get(0))
     let reader = BodyReader(connection, length == -1 ? BodyEnd.Chunks : BodyEnd.Length, length < 0 ? 0 : length)
     reader.asks_first := is_new and has_token(head.headers, 'expect', '100-continue')
     let request = Request(words.get(0), url, head.headers, client=client, reader=reader, length=length == -2 ? 0 : length, limit=max_body)
     return Ok(Incoming(request, reader, is_new and not has_token(head.headers, 'connection', 'close'), is_new))
 
-fn url_of(target: string, host: string) -> Result[Url, HttpError]:
+fn url_of(scheme: string, target: string, host: string) -> Result[Url, HttpError]:
     for letter in encoding.utf8(host):
         if encoding.utf8('/?#@\\').contains(letter):
             return Err(refused('the host is wrong'))
@@ -237,8 +245,8 @@ fn url_of(target: string, host: string) -> Result[Url, HttpError]:
             plain.append(letter)
     let path = encoding.from_utf8_lossy(plain)
     if path.starts_with('/'):
-        path := `http://{host}{path}`
-    else if not path.starts_with('http://'):
+        path := `{scheme}://{host}{path}`
+    else if not path.starts_with(`{scheme}://`):
         return Err(refused('the address of the request is wrong'))
     return match urls.parse(path):
         Ok(url) => Ok(url)

@@ -146,6 +146,10 @@ export class PersistentVector[T]:
         self.check('PersistentVector.get', index)
         return self.chunk(index).get(index & 31)
 
+    # The compiler calls it for `get(index, fallback)`.
+    fn get_or(self, index: int64, fallback: T) -> T:
+        return 0 <= index < self.size ? self.chunk(index).get(index & 31) : fallback
+
     pub fn last(self) -> Option[T]:
         if self.size == 0:
             return None
@@ -495,7 +499,14 @@ export class PersistentMap[K, V]:
         let hash = hash_of(key)
         return self.root.holder(hash).find(key, hash) >= 0
 
-    pub fn get(self, key: K, fallback: V) -> V:
+    pub fn get(self, key: K) -> Option[V]:
+        let hash = hash_of(key)
+        let node = self.root.holder(hash)
+        let index = node.find(key, hash)
+        return index < 0 ? None : node.values.get(index)
+
+    # The compiler calls it for `get(key, fallback)`.
+    fn get_or(self, key: K, fallback: V) -> V:
         let hash = hash_of(key)
         let node = self.root.holder(hash)
         let index = node.find(key, hash)

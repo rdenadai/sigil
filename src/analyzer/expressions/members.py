@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.renamed_names import old_code_help, renamed_member_help
-from src.analyzer.expressions.builtin_members import BuiltinMemberAnalyzerMixin
+from src.analyzer.expressions.builtin_members import BuiltinMemberAnalyzerMixin, add_absent_fallback, is_only_key
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -18,12 +18,14 @@ from src.analyzer.symbols import (
     VariableSymbol,
     qualified_codegen_name,
 )
+from src.analyzer.standard import FLOAT_MODULES
 from src.analyzer.types import (
     EntryType,
     EnumType,
     FunctionType,
     GenericType,
     JunctionType,
+    OptionType,
     ProtocolType,
     RecordType,
     SemanticType,
@@ -567,7 +569,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
                 self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")
-            if member_name == "get" and self._takes_fallback(class_symbol, member):
+            if member_name == "get" and self._takes_fallback(class_symbol, receiver_type, member):
                 member_name = member.value = "get_or"
                 member.metadata["with_fallback"] = True
             method = self._find_method(class_symbol, member_name)
@@ -620,6 +622,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 self._visit_call_arguments(member, self._explicit_signature(member, signature, own), method, own)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
+            if str(class_name).startswith(FLOAT_MODULES):
+                self._visit_call_arguments(member, signature, method, own)  # type: ignore[attr-defined]
+                self._check_float_values(member, signature)  # type: ignore[attr-defined]
             self._check_call(member, signature, bound=not method.is_static)
             self._check_contract_call(member, method)  # type: ignore[attr-defined]
             self._check_effects(signature.effects, member)
@@ -656,14 +661,20 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         self._record_type(node, attribute_type)
         return node
 
-    def _takes_fallback(self, class_symbol: ClassSymbol, call: ASTNode) -> bool:
+    def _takes_fallback(self, class_symbol: ClassSymbol, kind: SemanticType, call: ASTNode) -> bool:
         """Report `get(key, fallback)` of a collection written in Sigil, which its class declares as `get_or`.
 
-        `get(key)` gives an Option and `get(key, fallback)` a plain value, so one method cannot be both.
+        `get(key)` gives an Option and `get(key, fallback)` a plain value, so one method cannot be both. Like a map,
+        a collection whose values are an Option gives one `None` for a missing key: the fallback is `None` there.
         """
         owner = class_symbol.owner(self._method_owner(class_symbol, "get_or") or "")
         prefixes = tuple(qualified_codegen_name(module, "") for module in ("std.collections", "std.http.wire"))
-        return owner is not None and owner.unique_name.startswith(prefixes) and len(call.children) == 2
+        if owner is None or not owner.unique_name.startswith(prefixes):
+            return False
+        values = kind.arguments[1] if isinstance(kind, GenericType) and len(kind.arguments) == 2 else None
+        if isinstance(values, OptionType) and is_only_key(call):
+            add_absent_fallback(call)
+        return len(call.children) == 2
 
     def _validate_class_member_visibility(
         self,

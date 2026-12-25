@@ -142,13 +142,17 @@ def test_a_form_that_is_not_supported_says_where(tmp_path: Path) -> None:
     program.write_text(
         PROGRAM.format(
             classes=ROOT
-            + OTHER.replace("        self.o = o + @\n", "        let n = @\n        self.o = o + n\n")
+            + OTHER.replace(
+                "        self.o = o + @\n",
+                "        self.o = o\n        match o:\n            n if n > 3 => self.o := n + @\n"
+                "            _ => self.o := 2\n",
+            )
             + last("A, O", "super(n=n, o=n)")
         ).replace("@", "perform Ask.ask()")
     )
     result = compile_program(program, tmp_path / "build")
     assert result.returncode == 1
     assert (
-        "The constructor of 'B' at program.sl:21:5, or one that it runs, performs an effect in a form that is not"
+        "The constructor of 'O' at program.sl:15:5, or one that it runs, performs an effect in a form that is not"
         " supported yet"
     ) in result.stderr

@@ -11,6 +11,7 @@ from src.analyzer.types import (
     ArchivePackerType,
     BOOL,
     BYTE,
+    FLOAT32,
     FLOAT64,
     INT32,
     INT64,
@@ -25,6 +26,7 @@ from src.analyzer.types import (
     DigestStateType,
     GzipStreamType,
     IteratorType,
+    JunctionType,
     MapType,
     MatrixType,
     OptionType,
@@ -44,6 +46,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     WorkerType,
+    UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -82,8 +85,29 @@ DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", 
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
 # The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
 # of large values, so they refuse it.
-FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats",))
+FLOAT_MODULES = tuple(
+    module_codegen_prefix(module) for module in ("std.stats", "std.series", "std.linalg", "std.cluster")
+)
+# These functions return a Union, and each names the parameters that decide which member a call gets.
+_DECIDED_BY = {
+    qualified_codegen_name(module, name): parameters
+    for module, name, *parameters in (
+        ("std.series", "interpolate", "at"),
+        ("std.series", "differences", "values"),
+        ("std.series", "moving_average", "values"),
+        ("std.series", "convolve", "values"),
+        ("std.series", "correlate", "values"),
+        ("std.linalg", "solve", "a", "b"),
+        ("std.linalg", "least_squares", "a", "b"),
+        ("std.linalg", "inverse", "a"),
+    )
+}
 _BYTES = CollectionType("list", BYTE)
+_APPEND_BYTES = (
+    {"target": _BYTES, "source": _BYTES, "start": INT64, "end": INT64},
+    NONE,
+    "sigil_encoding_append_bytes",
+)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
 DATABASE_ROW = MapType(STRING, DATABASE_VALUE)
@@ -252,6 +276,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "accept": ({"listener": TCP_LISTENER}, _net_task(TCP_STREAM), "sigil_listener_accept"),
         "peer_host": ({"stream": TCP_STREAM}, STRING, "sigil_stream_peer_host"),
         "peer_port": ({"stream": TCP_STREAM}, INT32, "sigil_stream_peer_port"),
+        "append_bytes": _APPEND_BYTES,
         "port": ({"listener": TCP_LISTENER}, INT32, "sigil_listener_port"),
         "stop": ({"listener": TCP_LISTENER}, NONE, "sigil_listener_stop"),
         "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
@@ -471,13 +496,10 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     "std.http.wire": {
         "line_end": ({"data": _BYTES, "start": INT64}, INT64, "sigil_http_line_end"),
-        "append_bytes": (
-            {"target": _BYTES, "source": _BYTES, "start": INT64, "end": INT64},
-            NONE,
-            "sigil_http_append_bytes",
-        ),
+        "append_bytes": _APPEND_BYTES,
         "text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part"),
         "is_silent": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_silent"),
+        "is_secure": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_secure"),
     },
     # As in std.io and std.fs, but async code can call them.
     "std.http.messages": {
@@ -503,6 +525,23 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.document": {"variant_at": ({"place": INT64}, OptionType(_T), "sigil_enum_variant_at")},
     # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
     "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
+    # Each takes the matrices as float64. `epsilon` is the distance between two numbers of the type that they had.
+    "std.linalg": {
+        "solved": (
+            {"a": MatrixType(FLOAT64), "b": MatrixType(FLOAT64), "epsilon": FLOAT64},
+            OptionType(MatrixType(FLOAT64)),
+            "sigil_linalg_solve",
+        ),
+        "closest": (
+            {"a": MatrixType(FLOAT64), "b": MatrixType(FLOAT64), "epsilon": FLOAT64},
+            OptionType(MatrixType(FLOAT64)),
+            "sigil_linalg_least_squares",
+        ),
+        "product_of": ({"a": MatrixType(FLOAT64)}, FLOAT64, "sigil_linalg_determinant"),
+        "rows_of": ({"a": MatrixType(FLOAT64), "epsilon": FLOAT64}, INT64, "sigil_linalg_rank"),
+        "length_of": ({"a": MatrixType(FLOAT64)}, FLOAT64, "sigil_linalg_norm"),
+        "narrowed": ({"a": MatrixType(FLOAT64)}, MatrixType(FLOAT32), "sigil_linalg_narrow"),
+    },
     # A compiled pattern is a list of numbers, and so are the places of its matches: see src/runtime/regex/.
     "std.regex": {
         "parse_program": ({"pattern": STRING}, ResultType(_PROGRAM, REGEX_ERROR), "sigil_regex_parse"),
@@ -519,6 +558,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "float_bits": ({"value": FLOAT64, "bytes": INT64}, INT64, "sigil_encoding_float_bits"),
         "float_of": ({"bits": INT64, "bytes": INT64}, FLOAT64, "sigil_encoding_float_of"),
         "part_of": ({"data": _BYTES, "start": INT64, "count": INT64}, _BYTES, "sigil_encoding_part"),
+        "append_bytes": _APPEND_BYTES,
     },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
@@ -579,7 +619,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
     | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
-    | {("std.net", name) for name in ("peer_host", "peer_port")}
+    | {("std.net", name) for name in ("peer_host", "peer_port", "append_bytes")}
     | {("std.date.zones", "zone_file")}
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
@@ -593,6 +633,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
+    | {("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]}
     | {("std.digest", name) for name in _NATIVE_FUNCTIONS["std.digest"]}
     | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
     | {("std.archive.shared", name) for name in _NATIVE_FUNCTIONS["std.archive.shared"]}
@@ -619,6 +660,7 @@ PURE_NATIVES = frozenset(
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
+        *(("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]),
     )
 )
 _READS_BUFFER = frozenset(
@@ -627,7 +669,9 @@ _READS_BUFFER = frozenset(
 
 
 def changes_its_argument(native: str) -> bool:
-    """Whether a native of PURE_NATIVES moves or changes the buffer it is given."""
+    """Whether a native of PURE_NATIVES moves or changes its first argument."""
+    if native == qualified_codegen_name("std.binary", "append_bytes"):
+        return True
     return native.startswith(qualified_codegen_name("std.io", "buffer_")) and native not in _READS_BUFFER
 
 
@@ -657,6 +701,26 @@ def called_form(native: FunctionSymbol, omitted: Sequence[bool]) -> FunctionSymb
     """
     plain, first = _WITHOUT_TLS.get(str(native.native_intrinsic), ("", 0))
     return replace(native, native_intrinsic=plain) if plain and all(omitted[first:]) else native
+
+
+def result_member(codegen_name: str, signature: FunctionType, given: Sequence[SemanticType | None]) -> SemanticType:
+    """The result of a call: a function that takes a list or a matrix can give the same kind of value back.
+
+    The result stays a Union when the types of the arguments do not say which member it is.
+    """
+    kinds = [given[signature.parameter_names.index(parameter)] for parameter in _DECIDED_BY.get(codegen_name, ())]
+    if not kinds or any(kind is None or isinstance(kind, (UnionType, JunctionType, UnknownType)) for kind in kinds):
+        return signature.returns
+    returns = signature.returns
+    union = returns.success if isinstance(returns, ResultType) else returns
+    member: SemanticType = FLOAT64
+    if isinstance(kinds[0], CollectionType):
+        member = CollectionType("list", FLOAT64)
+    elif isinstance(kinds[0], MatrixType):
+        narrow = MatrixType(FLOAT32)
+        keeps = narrow in component_types(union) and all(kind == narrow for kind in kinds)
+        member = narrow if keeps else MatrixType(FLOAT64)
+    return ResultType(member, returns.error) if isinstance(returns, ResultType) else member
 
 
 # The last parameters of some natives have a default.

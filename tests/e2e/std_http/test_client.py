@@ -8,6 +8,7 @@ from __future__ import annotations
 import gzip
 import os
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -71,7 +72,7 @@ async fn send(base: string) -> Result[None, Error]:
     print(shown(await http.get(`{base}/a`, headers={'x\\r\\nb': 'c'})))
     print(shown(await http.request('GET / HTTP/1.1\\r\\nx: y', base)))
     print(shown(await http.post(`{base}/a`, text='a', body=[])))
-    for url in ['', 'users', 'ftp://h/', 'https://h/', 'http://h/a b', 'http://h/\\r\\nx: y', 'http://h\\r\\n/']:
+    for url in ['', 'users', 'ftp://h/', 'http://h/a b', 'http://h/\\r\\nx: y', 'http://h\\r\\n/']:
         print(shown(await http.get(url)))
     return Ok(None)
 
@@ -208,17 +209,21 @@ def read_request(client: socket.socket) -> str:
 
 
 @contextmanager
-def serving(answer: Callable[[str, socket.socket], object], host: str = "127.0.0.1") -> Iterator[Peer]:
+def serving(
+    answer: Callable[[str, socket.socket], object], tls: ssl.SSLContext | None = None, host: str = "127.0.0.1"
+) -> Iterator[Peer]:
     """`answer` gets the target of a request, and gives the bytes to send, or something false to end the connection."""
     peer = Peer()
     listener = socket.create_server((host, 0))
-    peer.base = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    peer.base = f"{'https' if tls else 'http'}://127.0.0.1:{listener.getsockname()[1]}"
 
     def work(client: socket.socket) -> None:
         with client:
             client.settimeout(20)
             client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             try:
+                if tls:
+                    client = tls.wrap_socket(client, server_side=True)
                 while request := read_request(client):
                     peer.requests.append(request)
                     found = answer(request.split(" ")[1], client)
@@ -285,8 +290,7 @@ def test_what_goes_out(binary: Path) -> None:
     # The wrong ones do not reach a server.
     assert len(peer.requests) == 10
     assert lines[:3] == ["15", "", "Ana"]
-    assert [line.split(":")[0] for line in lines[3:]] == ["InvalidArgument"] * 4 + ["BadUrl"] * 7
-    assert lines[10] == "BadUrl: https is not supported yet, and nothing was sent"
+    assert [line.split(":")[0] for line in lines[3:]] == ["InvalidArgument"] * 4 + ["BadUrl"] * 6
 
 
 def test_redirects(binary: Path) -> None:
@@ -319,7 +323,7 @@ def test_redirects(binary: Path) -> None:
         f"/307 200 {base}/end",
         "/loop TooManyRedirects: more than 3 redirects",
         f"/long 200 {base}/end",
-        "/ftp BadUrl: expected a URL that starts with http:// and not 'ftp'",
+        "/ftp BadUrl: expected a URL that starts with http:// or https:// and not 'ftp'",
         "/bad BadMessage: a redirect to a wrong URL: expected an IPv6 address in brackets at position 7",
         f"/nowhere 302 {base}/nowhere",
     ]
