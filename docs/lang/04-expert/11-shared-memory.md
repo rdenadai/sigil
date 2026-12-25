@@ -86,8 +86,9 @@ the atomic calls for whatever two processes touch at the same time:
 The same calls exist with `_i32`. The offset must be a multiple of 4 for `_i32`
 and of 8 for `_i64`.
 
-Atomic calls also order the plain ones around them. Write the data, then
-store a flag; a process that loads the flag then sees all of the data:
+Atomic calls also give an order to the plain ones. Write the data, then
+store a flag; a process that loads the flag then sees all of the data. The page about
+[memory safety](19-memory-safety.md#workers-share-only-what-you-send) has all the rules:
 
 ```sigil
 shared.write_bytes(buffer, 8, data)

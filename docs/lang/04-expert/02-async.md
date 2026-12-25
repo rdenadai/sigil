@@ -26,7 +26,8 @@ This prints `4` and `9`.
 - `await` gives the result, and lets other Tasks run until it is there. It binds
   like `try`, so write `(await task) + 1` to await only `task`.
 - `spawn` starts a Task that runs beside the current one. One thread runs all
-  Tasks, so they take turns; each turn ends at an `await`.
+  Tasks, so they take turns; each turn ends at an `await` that has to wait. See
+  [where a turn ends](19-memory-safety.md#tasks-take-turns).
 - `await` and `spawn` work only inside an `async fn`. `await` is also rejected in
   `finally` and inside a `handle` expression.
 

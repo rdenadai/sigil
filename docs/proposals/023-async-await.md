@@ -108,7 +108,8 @@ Task joins a `handle` scope exactly when the `spawn` is written inside that
 Calling `async fn` creates a cold Task without executing its body. `spawn`
 queues the Task for execution and returns the same handle; a second `spawn` is
 idempotent. `await` queues a cold Task if necessary, suspends the awaiting
-Task, and produces `T` when the target completes. It does not implicitly wrap
+Task while the target has not ended, and produces `T`. It does not suspend for a target that has
+ended ([SEP-040](040-concurrent-executor-and-async-io.md#where-a-task-lets-others-run)). It does not implicitly wrap
 `T` in `Option` or `Result`: domain failures are values such as
 `Task[Result[T, IoError]]`. A Task runs once. Multiple awaiters may share its
 completed result according to ordinary Sigil alias/retain rules; managed

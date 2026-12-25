@@ -277,7 +277,7 @@ the close itself is cancelled.
 
 One event-loop thread executes all Sigil Task code. There is one scheduler: a
 C FIFO ready queue, with libuv used only as the wait backend. Tasks progress
-until an `await`, another suspension point, completion, or cancellation; the
+until a suspension point (see [Where a Task lets others run](#where-a-task-lets-others-run)) or completion; the
 ready queue runs FIFO without preempting CPU-bound code. Each Task runs on its
 own C stack (SEP-023: stackful Tasks), so existing CPS effects run unchanged
 inside a Task. Cancellation is delivered only at suspension points; a Task
@@ -317,6 +317,26 @@ an `Err`. A synchronous `input()` inside an async function is a
 compile-time error because it blocks the entire loop; `io.read_line()` is the
 replacement. Synchronous `print()` remains available but may block stdout and
 is not an async I/O guarantee. Foreign blocking calls are outside this SEP.
+
+### Where a Task lets others run
+
+A Task switches only inside these calls of the runtime:
+
+| Place | Call | It switches |
+|---|---|---|
+| `await` of a Task that has not ended, also a cold one | `sigil_task_await` | always |
+| `await` of a Task that has ended | `sigil_task_await` | no; but a cancelled Task stops here |
+| `await` of a `send` or `recv` of a channel, a `write` or `close` of a stream, or a write of a file | `sigil_task_await` | always, so that a loop of operations that end at once lets others run |
+| the end of a `handle` that spawns, or of `tasks.group` | `sigil_task_scope_close` | while a Task of the scope has not ended |
+| the work of `tasks.group` and `time.timeout` | `sigil_task_settle` | when it has not ended |
+| a call of `std.http_sync` in a handler of its `serve` | `sigil_task_settle` | when it has not ended; no other handler runs meanwhile |
+
+A call, `spawn`, `cancel`, `print`, `perform`, and the next value of a generator do not switch.
+A `spawn` of a `send`, `recv`, `write` or `close` starts the operation at once, and gives the turn to
+nobody. A cancellation is delivered at an `await` and at the end of a scope.
+
+Ready Tasks run in the order in which they became ready. There is no other promise of fairness: a
+Task that never reaches a switch keeps the thread.
 
 ## Toolchain and delivery gates
 

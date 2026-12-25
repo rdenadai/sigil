@@ -215,6 +215,14 @@ def test_chapter_pages_link_in_the_order_of_their_index():
             )
 
 
+def test_the_tests_of_the_memory_guarantees_exist():
+    page = ROOT / "docs" / "development" / "memory-guarantees.md"
+    named = re.findall(r"`(tests/\S+\.py)(?:::(\w+))?`", page.read_text())
+    assert named
+    for file, name in named:
+        assert f"def {name}" in (ROOT / file).read_text(), f"{file}::{name}"
+
+
 def options(parser: ArgumentParser) -> set[str]:
     return {name for action in parser._actions for name in action.option_strings} - {"-h", "--help"}
 
