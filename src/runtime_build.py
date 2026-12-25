@@ -243,7 +243,9 @@ def cached_runtime_inputs(
     if executable is None:
         return inputs  # Let the link command report the missing compiler.
     # The compile-time evaluator and `--emit=shared` need position-independent code, so all share one kind of objects.
-    command = [os.path.abspath(executable), *cflags, "-fPIC", "-c"]
+    # The link leaves out the sections that a program does not need.
+    sections = ("-ffunction-sections", "-fdata-sections")
+    command = [os.path.abspath(executable), *cflags, "-fPIC", *sections, "-c"]
     probe = run_command([*command, "-E", "-v", "-x", "c", os.devnull]).stderr
     request = _Request(command, [Path(path).absolute() for path in inputs], run_command, probe)
     if (shared := user_runtime_folder()) is not None:

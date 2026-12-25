@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
+
 from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol, protocol_implementation
@@ -21,14 +24,55 @@ from src.codegen.record_cells import RecordCellType
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.protocol_parents import ProtocolParentCodegenMixin, uses_self_argument
 
+# A protocol, the layout of a class or record, and the arguments of the protocol.
+type _WitnessKey = tuple[str, str, str]
+
+
+class Witnesses:
+    """The witness of each class and record that a module can see, for each of its protocols.
+
+    A module converts few of them, so a witness gets its functions only when some code refers to it.
+    """
+
+    def __init__(self) -> None:
+        self._known: dict[_WitnessKey, ir.GlobalVariable] = {}
+        self._contents: dict[_WitnessKey, Callable[[], list[ir.Value]]] = {}
+        self._wanted: list[_WitnessKey] = []
+
+    def declare(self, key: _WitnessKey, witness: ir.GlobalVariable, contents: Callable[[], list[ir.Value]]) -> None:
+        self._known[key] = witness
+        self._contents[key] = contents
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._known
+
+    def get(self, key: _WitnessKey, *, any_arguments: bool = False) -> ir.GlobalVariable | None:
+        """Return a witness for code that refers to it. `any_arguments` also takes the only one with other arguments."""
+        if key not in self._known and any_arguments:
+            matches = [known for known in self._known if known[:2] == key[:2]]
+            key = matches[0] if len(matches) == 1 else key
+        if key not in self._known:
+            return None
+        self._wanted.append(key)
+        return self._known[key]
+
+    def finish(self, module: ir.Module) -> None:
+        """Fill the witnesses that something refers to, also those that others need, and drop the rest."""
+        while self._wanted:
+            key = self._wanted.pop()
+            if (contents := self._contents.pop(key, None)) is not None:
+                witness = self._known[key]
+                witness.initializer = ir.Constant(witness.value_type, contents())
+        for key in self._contents:
+            del module.globals[self._known[key].name]
+
 
 class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
     def _declare_protocol_types(self) -> None:
         self._protocol_types: dict[str, ir.IdentifiedStructType] = {}
         self._protocol_witness_types: dict[str, ir.IdentifiedStructType] = {}
         self._protocol_slots: dict[str, dict[str, int]] = {}
-        self._protocol_witness_globals: dict[tuple[str, str, str], ir.GlobalVariable] = {}
-        self._class_witnesses: list[tuple[str, ClassSymbol, ProtocolSymbol, SemanticType, ir.GlobalVariable]] = []
+        self._witnesses = Witnesses()
         byte_pointer = ir.IntType(8).as_pointer()
         # A value may have a protocol type that this module never names, such as the result of `shapes.make()`.
         self._protocols: dict[str, ProtocolSymbol] = {
@@ -209,46 +253,48 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     global_value.global_constant = True
                     # The address tells whether two values have one class, so every module must see the same one.
                     global_value.linkage = "linkonce_odr" if uses_self_argument(protocol) else "internal"
-                    global_value.initializer = ir.Constant(witness_type, None)
-                    self._protocol_witness_globals[(protocol_name, specialized_class_name, instance_key)] = global_value
-                    self._class_witnesses.append(
-                        (specialized_class_name, class_symbol, protocol, implementation_type, global_value)
+                    contents = partial(
+                        self._class_witness_values, specialized_class_name, class_symbol, protocol, implementation_type
+                    )
+                    self._witnesses.declare(
+                        (protocol_name, specialized_class_name, instance_key), global_value, contents
                     )
 
-    def _emit_protocol_witnesses(self) -> None:
-        for class_name, class_symbol, protocol, implementation_type, global_value in self._class_witnesses:
-            values: list[ir.Value] = []
-            for method_name, method in protocol.methods.items():
+    def _class_witness_values(
+        self, class_name: str, class_symbol: ClassSymbol, protocol: ProtocolSymbol, implementation_type: SemanticType
+    ) -> list[ir.Value]:
+        values: list[ir.Value] = []
+        for method_name, method in protocol.methods.items():
+            values.append(
+                self._protocol_method_adapter(
+                    class_name, class_symbol, protocol, method_name, method, implementation_type
+                )
+            )
+        for field_name, field in protocol.attributes.items():
+            for write in (False, True):
                 values.append(
-                    self._protocol_method_adapter(
-                        class_name, class_symbol, protocol, method_name, method, implementation_type
+                    self._emit_protocol_field_adapter(
+                        class_name, class_symbol, protocol, field_name, field.type, write, implementation_type
                     )
                 )
-            for field_name, field in protocol.attributes.items():
-                for write in (False, True):
-                    values.append(
-                        self._emit_protocol_field_adapter(
-                            class_name, class_symbol, protocol, field_name, field.type, write, implementation_type
-                        )
-                    )
-            values.extend(self._parent_witnesses(protocol, implementation_type, class_name))
-            if self._shows_text(protocol):  # type: ignore[attr-defined]
-                writer = self._object_text_writer(class_name, class_symbol.type)  # type: ignore[attr-defined]
-                values.append(writer.bitcast(ir.IntType(8).as_pointer()))
-            class_freeze = self._emit_type_ops_callbacks(ClassType(class_name))[3]  # type: ignore[attr-defined]
-            values.append(class_freeze.bitcast(ir.IntType(8).as_pointer()))
-            root = self._equality_layout(class_name)  # type: ignore[attr-defined]
-            if root is None:
-                tag = ir.Constant(ir.IntType(8).as_pointer(), None)
-                equal = self._emit_class_protocol_equal(class_name)  # type: ignore[attr-defined]
-                hash_function = self._emit_protocol_identity(class_name)
-            else:
-                tag, equal, hash_function = self._emit_object_equality(root)  # type: ignore[attr-defined]
-            values.append(tag)
-            values.append(equal.bitcast(ir.IntType(8).as_pointer()))
-            values.append(self._emit_class_protocol_snapshot(class_name).bitcast(ir.IntType(8).as_pointer()))
-            values.append(hash_function.bitcast(ir.IntType(8).as_pointer()))
-            global_value.initializer = ir.Constant(global_value.value_type, values)
+        values.extend(self._parent_witnesses(protocol, implementation_type, class_name))
+        if self._shows_text(protocol):  # type: ignore[attr-defined]
+            writer = self._object_text_writer(class_name, class_symbol.type)  # type: ignore[attr-defined]
+            values.append(writer.bitcast(ir.IntType(8).as_pointer()))
+        class_freeze = self._emit_type_ops_callbacks(ClassType(class_name))[3]  # type: ignore[attr-defined]
+        values.append(class_freeze.bitcast(ir.IntType(8).as_pointer()))
+        root = self._equality_layout(class_name)  # type: ignore[attr-defined]
+        if root is None:
+            tag = ir.Constant(ir.IntType(8).as_pointer(), None)
+            equal = self._emit_class_protocol_equal(class_name)  # type: ignore[attr-defined]
+            hash_function = self._emit_protocol_identity(class_name)
+        else:
+            tag, equal, hash_function = self._emit_object_equality(root)  # type: ignore[attr-defined]
+        values.append(tag)
+        values.append(equal.bitcast(ir.IntType(8).as_pointer()))
+        values.append(self._emit_class_protocol_snapshot(class_name).bitcast(ir.IntType(8).as_pointer()))
+        values.append(hash_function.bitcast(ir.IntType(8).as_pointer()))
+        return values
 
     def _record_names_in_types(self) -> set[str]:
         """Return the records in the types of this module, also those that it does not name."""
@@ -256,8 +302,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
         parts = (part for kind in kinds.values() for part in component_types(kind))
         return {part.name for part in parts if isinstance(part, RecordType)}
 
-    def _emit_record_protocol_witnesses(self) -> None:
-        extended = []
+    def _declare_record_protocol_witnesses(self) -> None:
         named = {
             symbol.codegen_name or name: symbol
             for name, symbol in self._analysis["symbols"].items()
@@ -294,42 +339,46 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     global_value.global_constant = True
                     global_value.linkage = "internal"
                     record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
-                    # The analyzer lets a record conform to a method only when the compiler provides it.
-                    values = [
-                        self._emit_text_adapter(protocol, layout_name, record_type)  # type: ignore[attr-defined]
-                        if method == "to_string"
-                        else self._emit_record_clone_adapter(protocol, layout_name, record_type, global_value)  # type: ignore[attr-defined]
-                        if method == "clone"
-                        else self._emit_record_equality_adapter(protocol, layout_name, record_type, method)  # type: ignore[attr-defined]
-                        for method in protocol.methods
-                    ]
-                    for field_name, field in protocol.attributes.items():
-                        values.append(
-                            self._emit_record_protocol_field_adapter(
-                                layout_name, protocol, field_name, field.type, False, implementation
-                            )
-                        )
-                        values.append(
-                            self._emit_record_protocol_field_adapter(
-                                layout_name, protocol, field_name, field.type, True, implementation
-                            )
-                        )
-                    tag, equal, hash_function = self._emit_record_protocol_equality(layout_name, record_type)  # type: ignore[attr-defined]
-                    # A boxed record never changes, and other owners can share it.
-                    unchanged = self._emit_type_ops_callbacks(INT32)[3]  # type: ignore[attr-defined]
-                    values.extend((unchanged.bitcast(ir.IntType(8).as_pointer()), tag, equal))
-                    values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
-                    values.append(hash_function)
-                    extended.append((protocol, implementation, layout_name, record_type, global_value, values))
-                    self._protocol_witness_globals[(protocol_name, layout_name, instance_key)] = global_value
-        for protocol, implementation, layout_name, record_type, global_value, values in extended:
-            members = len(protocol.methods) + 2 * len(protocol.attributes)
-            inserted = self._parent_witnesses(protocol, implementation, layout_name)
-            if self._shows_text(protocol):  # type: ignore[attr-defined]
-                writer = self._object_text_writer(layout_name, record_type)  # type: ignore[attr-defined]
-                inserted.append(writer.bitcast(ir.IntType(8).as_pointer()))
-            values[members:members] = inserted
-            global_value.initializer = ir.Constant(global_value.value_type, values)
+                    contents = partial(
+                        self._record_witness_values, layout_name, record_type, protocol, implementation, global_value
+                    )
+                    self._witnesses.declare((protocol_name, layout_name, instance_key), global_value, contents)
+
+    def _record_witness_values(
+        self,
+        layout_name: str,
+        record_type: SemanticType,
+        protocol: ProtocolSymbol,
+        implementation: SemanticType,
+        witness: ir.GlobalVariable,
+    ) -> list[ir.Value]:
+        pointer = ir.IntType(8).as_pointer()
+        # The analyzer lets a record conform to a method only when the compiler provides it.
+        values = [
+            self._emit_text_adapter(protocol, layout_name, record_type)  # type: ignore[attr-defined]
+            if method == "to_string"
+            else self._emit_record_clone_adapter(protocol, layout_name, record_type, witness)  # type: ignore[attr-defined]
+            if method == "clone"
+            else self._emit_record_equality_adapter(protocol, layout_name, record_type, method)  # type: ignore[attr-defined]
+            for method in protocol.methods
+        ]
+        for field_name, field in protocol.attributes.items():
+            for write in (False, True):
+                values.append(
+                    self._emit_record_protocol_field_adapter(
+                        layout_name, protocol, field_name, field.type, write, implementation
+                    )
+                )
+        values.extend(self._parent_witnesses(protocol, implementation, layout_name))
+        if self._shows_text(protocol):  # type: ignore[attr-defined]
+            values.append(self._object_text_writer(layout_name, record_type).bitcast(pointer))  # type: ignore[attr-defined]
+        # A boxed record never changes, and other owners can share it.
+        unchanged = self._emit_type_ops_callbacks(INT32)[3]  # type: ignore[attr-defined]
+        tag, equal, hash_function = self._emit_record_protocol_equality(layout_name, record_type)  # type: ignore[attr-defined]
+        values.extend((unchanged.bitcast(pointer), tag, equal))
+        values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(pointer))
+        values.append(hash_function)
+        return values
 
     def _emit_record_protocol_field_adapter(
         self, layout_name, protocol, field_name, field_type, write, implementation_type
@@ -525,9 +574,9 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
         ]
         receiver = builder.bitcast(adapter.args[0], implementation_class_type.as_pointer(), name="protocol_receiver")
         call_arguments = []
-        expected_witness = self._protocol_witness_globals[
+        expected_witness = self._witnesses.get(
             (self._protocol_codegen_name(protocol), class_name, self._protocol_instance_key(implementation_type))
-        ]
+        )
         for index, parameter in enumerate(signature.parameters[1:], start=1):
             argument = adapter.args[index]
             if isinstance(parameter, TypeParameterType):
@@ -686,7 +735,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             borrowed = self._operand_is_borrowed(node)  # type: ignore[attr-defined]
             value = self._emit_expression(node, actual_type)
             data = self._box_record_value(value, layout_name, node)
-            witness = self._protocol_witness_globals.get(
+            witness = self._witnesses.get(
                 (self._protocol_global_name(protocol_type), layout_name, self._protocol_instance_key(protocol_type))
             )
             if witness is None:
@@ -710,17 +759,10 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             else self._specialized_class_name(actual_type.base.name, actual_type.arguments)
         )
         value = self._emit_expression(node, actual_type)
-        witness = self._protocol_witness_globals.get(
-            (self._protocol_global_name(protocol_type), class_name, self._protocol_instance_key(protocol_type))
+        witness = self._witnesses.get(
+            (self._protocol_global_name(protocol_type), class_name, self._protocol_instance_key(protocol_type)),
+            any_arguments=isinstance(protocol_type, ProtocolType),
         )
-        if witness is None and isinstance(protocol_type, ProtocolType):
-            matches = [
-                value
-                for (name, candidate_class, _), value in self._protocol_witness_globals.items()
-                if name == self._protocol_global_name(protocol_type) and candidate_class == class_name
-            ]
-            if len(matches) == 1:
-                witness = matches[0]
         if witness is None:
             raise self._error(
                 f"Class '{class_name}' has no witness for protocol '{self._protocol_global_name(protocol_type)}'"

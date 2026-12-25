@@ -73,7 +73,7 @@ class UnionTypeOpsCodegenMixin:
                 return target in self._protocol_ancestors(source)
             if isinstance(source.base if isinstance(source, GenericType) else source, RecordType):
                 key = (self._protocol_global_name(target), self._record_layout_name(source))
-                return (*key, self._protocol_instance_key(target)) in self._protocol_witness_globals
+                return (*key, self._protocol_instance_key(target)) in self._witnesses
             return self._junction_retype_supported(source, target)
         if isinstance(source, UnionType):
             return all(self._protocol_fits(member, target) for member in source.members)

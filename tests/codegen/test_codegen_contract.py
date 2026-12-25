@@ -288,6 +288,9 @@ def test_codegen_lowers_protocol_parameter_and_witness_dispatch() -> None:
 
         fn read(value: Sized) -> int32:
             return value.length
+
+        fn converted(value: Box) -> Sized:
+            return value
         """
     )
 
@@ -362,6 +365,9 @@ def test_codegen_lowers_associated_option_return_without_reboxing() -> None:
         class Box:
             fn get(self) -> Option[int32]:
                 return 41
+
+        fn converted(value: Box) -> Producer[Item=int32]:
+            return value
         """
     )
 
@@ -382,6 +388,9 @@ def test_codegen_lowers_compound_protocol_field_assignment() -> None:
         fn increment(counter: Counter) -> int32:
             counter.value += 1
             return counter.value
+
+        fn converted(value: Box) -> Counter:
+            return value
         """
     )
 
@@ -429,6 +438,9 @@ def test_codegen_lowers_protocol_field_assignment() -> None:
         fn update(value: Sized) -> int32:
             value.length := 42
             return value.length
+
+        fn converted(value: Box) -> Sized:
+            return value
         """
     )
 
@@ -448,6 +460,9 @@ def test_codegen_checks_protocol_self_arguments_at_erased_boundary() -> None:
         class Number:
             fn compare(self, other: Self) -> int32:
                 return 0
+
+        fn converted(value: Number) -> Comparable:
+            return value
         """
     )
 
@@ -469,6 +484,9 @@ def test_codegen_reboxes_protocol_self_return() -> None:
 
             fn clone(self) -> Box:
                 return self
+
+        fn converted(value: Box) -> Cloneable:
+            return value
         """
     )
 
@@ -491,6 +509,9 @@ def test_codegen_lowers_protocol_option_self_return() -> None:
 
         fn read(value: Cloneable) -> Option[Cloneable]:
             return value.clone()
+
+        fn converted(value: Box) -> Cloneable:
+            return value
         """
     )
 
@@ -561,6 +582,9 @@ def test_codegen_passes_protocol_data_and_witness_for_option_ownership() -> None
         fn keep(value: Option[Sized]) -> int32:
             let copy: Option[Sized] = value
             return 0
+
+        fn converted(value: Box) -> Sized:
+            return value
         """
     )
 

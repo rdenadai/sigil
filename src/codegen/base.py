@@ -344,7 +344,7 @@ class CodegenBase(LlvmTypeMixin):
                 self._decorated_function_slots[function_name] = slot
                 self._decorated_function_signatures[function_name] = symbol.type
                 self._decorated_function_source_names[function_name] = declaration.name
-        self._emit_record_protocol_witnesses()
+        self._declare_record_protocol_witnesses()  # type: ignore[attr-defined]
         self._declare_protocol_witnesses()  # type: ignore[attr-defined]
         self._emit_classes()  # type: ignore[attr-defined]
         for node in self._ast.get("body", []):
@@ -360,7 +360,6 @@ class CodegenBase(LlvmTypeMixin):
                 class_specializations = self._class_specializations(node.value)
                 for type_arguments in class_specializations:
                     self._emit_vtable(self._specialized_class_name(class_name, type_arguments))
-        self._emit_protocol_witnesses()
         function_specializations = None
         for node in self._ast.get("body", []):
             if node.type == ASTType.FUNCTION_DECLARATION:
@@ -435,6 +434,7 @@ class CodegenBase(LlvmTypeMixin):
             self._emit_test_main(tests)  # type: ignore[attr-defined]
         elif main is not None:
             self._emit_main(main)
+        self._witnesses.finish(self.module)  # type: ignore[attr-defined]
         self._emit_c_exports()  # type: ignore[attr-defined]
         self._emit_c_import_wrappers()  # type: ignore[attr-defined]
         if self._worker_program:
