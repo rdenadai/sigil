@@ -119,6 +119,7 @@ Designs without a guide page are in the
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
 | [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
+| [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |

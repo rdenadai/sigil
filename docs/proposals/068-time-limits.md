@@ -1,15 +1,17 @@
 ---
 sep: 068
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Time Limits for Tasks
 
-> **Status:** accepted. Answers #506. Needed by a web server (#207).
+> **Status:** implemented. Answers #506. Needed by a web server (#207).
+
+**Guide:** [`std.time`](../lang/std/time.md#time-limits-timeout). **Example:** [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl).
 
 ## Motivation
 
@@ -43,9 +45,9 @@ export record TimeoutError:
 - `Ok(value)` when the work ends in time. A result that is there when the limit is reached counts.
 - At the limit the work is cancelled, as with `cancel`: it stops at its `await`, and its `finally`
   blocks run. `timeout` returns after them. The caller is not cancelled.
-- When the caller is cancelled, the work is cancelled too.
-- Work that computes without an `await` cannot be stopped, and holds the thread. `timeout` returns
-  when it lets go. Such work belongs in a worker.
+- When the caller is cancelled, the work is cancelled too, also when something else still holds it.
+- Work that computes without an `await` cannot be stopped, and holds the thread. `timeout` gives its
+  result when it lets go, however late. Such work belongs in a worker.
 - If something else cancels the work, the caller is cancelled as well, as with `await`.
 - With a limit of zero or less, only work that has already ended gives `Ok`.
 - There is no `reason`: only one thing can go wrong
@@ -70,11 +72,13 @@ Give `timeout` the Task of an `async fn` that does all of them. A limit for a wh
 
 ## Implementation notes
 
-- A native like `sleep`, with the timer and the Task in one waiter, because Sigil code cannot
-  catch a cancelled Task.
-- Tests: ends before, at, and after the limit; `finally` that awaits; both cancelled at once;
-  nested limits, where the shorter one wins; a `read`, an `accept`, a `recv`, a child process, and
-  a file as the work, each under ASan; 10,000 timers.
+- `timeout` is Sigil code around one native, because Sigil code cannot survive the end of a
+  cancelled Task. The native waits until the work has ended in any way
+  (`sigil_task_settle`), while a timer that cancels the work runs beside it. An `await` of the work
+  then gives the result, so the rules of `await` hold for it.
+- Tests: ends before, at, and after the limit; a `finally`; both cancelled at once; nested limits,
+  where the shorter one wins; a `read`, an `accept`, a `recv`, a `send`, a child process, and a file
+  as the work; 1,000 limits at once; all of it under ASan.
 
 ## Alternatives considered
 

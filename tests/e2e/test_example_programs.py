@@ -343,6 +343,9 @@ EXPECTED_OUTPUTS = {
     "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nNotFound\n",
     "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nNotFound\n",
     "04-expert/21g-tcp-server.sl": "second: 42\nfirst: 6\nAddressInUse\nClosed\nConnectionRefused\n",
+    "04-expert/21h-time-limits.sl": "no result after 50ms\nanswered\nhello Ana\nsoup: the kitchen is clean\n"
+    "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
+    "fish: the kitchen is clean\nno result after 100ms\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
     "Trapped: Runtime error: list.get: index 2 out of range for length 2\n",

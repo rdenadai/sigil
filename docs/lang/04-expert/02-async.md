@@ -44,6 +44,9 @@ cancelled with it, and the `finally` blocks of the Task run before those of the
 call. A spawned Task, or one that something else still holds, keeps running, so
 spawn work that must finish.
 
+[`time.timeout(task, limit)`](../std/time.md#time-limits-timeout) cancels a Task that
+takes too long, and gives an `Err` to the one that waits.
+
 ## Tasks and errors
 
 A Task that can fail is a `Task[Result[T, E]]`, and `try await` unwraps it. An
@@ -143,8 +146,7 @@ between writes, so read until `None` or until you have what you need. An `Ok` fr
 them.
 
 A `TcpStream` closes by itself when nothing refers to it any more, but its
-unfinished writes are lost then. Call `net.close` when they have to be sent. There
-are no timeouts yet.
+unfinished writes are lost then. Call `net.close` when they have to be sent.
 
 [`std.net`](../std/net.md) lists the reasons of its errors and the rules for streams that
 several Tasks share. It also has [servers](../std/net.md#servers).

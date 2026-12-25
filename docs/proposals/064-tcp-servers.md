@@ -164,18 +164,12 @@ not touch the others, and a new version can start before the old one stops. They
 
 ## Time limits
 
-There is no time limit in `std.net` yet, neither here nor for a client. A program that closes
-the stream from another Task has one:
+No function of `std.net` has a limit of its own. `time.timeout` ([SEP-068](068-time-limits.md))
+gives one to any Task, and a server on the open network needs it for every client:
 
 ```sigil
-async fn close_after(client: TcpStream, limit: Duration) -> None:
-    await time.sleep(limit)
-    let _ = await net.close(client)
+let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 ```
-
-Start it before the read, and `cancel` it after. A server on the open network needs this for
-every client. A general `timeout(task, limit)` belongs to the Tasks of the language and not to
-each function of `std.net`; it should be the next proposal.
 
 ## Implementation notes
 

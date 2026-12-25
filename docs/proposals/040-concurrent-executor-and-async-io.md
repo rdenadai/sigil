@@ -358,7 +358,7 @@ safe-open proof. On Linux and macOS that proof is `open` with
 `O_NONBLOCK`.
 
 Timeouts and racing Tasks are deferred. There is no timeout or `select`
-primitive in this SEP; this is a known limitation.
+primitive in this SEP. [SEP-068](068-time-limits.md) adds `time.timeout`.
 
 Tests: `--run` has a 10 s timeout, so async tests that wait must use the
 native test harness.

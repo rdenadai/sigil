@@ -1,7 +1,7 @@
 # `std.net`: TCP Clients and Servers
 
 **Status: implemented.** Linux is tested, macOS is best effort, and Windows is
-not supported yet. There are no timeouts yet.
+not supported yet.
 
 `std.net` looks up names, talks to TCP servers and can be one, from async code. The
 [Async page](../04-expert/02-async.md#talking-to-a-server-with-stdnet) has a
@@ -181,8 +181,9 @@ have to be sent.
 
 - A wait can be stopped with `cancel`. A lookup that already runs keeps a
   background thread busy, and the program exits only when that thread is done.
-- Nothing ends a client that stays silent. A Task can sleep and then close its
-  stream; a server on an open network needs that for every client.
+- A client that stays silent is not closed by itself. A server on an open network needs
+  a [time limit](time.md#time-limits-timeout) for every client:
+  `time.timeout(net.read(client, 4096), time.seconds(10))`.
 - After the first connection, a program ignores `SIGPIPE`, so that a peer that
   leaves is an `Err` and not the end of the program. It also no longer ends by
   itself when the reader of its output goes away, as in `program | head -1`.

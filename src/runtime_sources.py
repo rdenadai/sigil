@@ -40,6 +40,7 @@ ASYNC_RUNTIME_SOURCES = (
     *FIBER_RUNTIME_SOURCES,
     "tasks/executor.c",
 )
+ASYNC_RUNTIME_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_task_", re.MULTILINE)
 # The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
 # loop or use such natives.
 EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c", "std/listener.c", "std/streams.c", "std/process.c")
@@ -157,7 +158,7 @@ def runtime_link_options(
     # A native that waits creates Tasks even when no Sigil code uses async syntax.
     workers = WORKER_SYMBOLS.search(llvm_ir) is not None
     waits = workers or EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
-    uses_async = waits or any(module.get("uses_async") for module in analyses.values())
+    uses_async = waits or ASYNC_RUNTIME_SYMBOLS.search(llvm_ir) is not None
     return {
         "async_runtime": uses_async,
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),

@@ -17,6 +17,8 @@ struct sigil_task {
     uint8_t eager;
     /* An await gave the result to its Task. */
     uint8_t received;
+    /* Parked in sigil_task_settle, which outlives the cancellation of its Task. */
+    uint8_t settling;
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -236,7 +238,7 @@ static void finish(sigil_task *task, uint8_t state) {
     while (task->waiters_head != NULL) {
         sigil_task *waiter = task->waiters_head;
         unlink_waiter(waiter);
-        if (state == SIGIL_TASK_CANCELLED) waiter->cancel_requested = 1;
+        if (state == SIGIL_TASK_CANCELLED && !waiter->settling) waiter->cancel_requested = 1;
         make_ready(waiter);
     }
     leave_scope(task);
@@ -292,23 +294,45 @@ void sigil_task_spawn(sigil_task *task) {
     if (task->state == SIGIL_TASK_COLD) start(task);
 }
 
+static uint8_t has_ended(const sigil_task *task) {
+    return task->state == SIGIL_TASK_DONE || task->state == SIGIL_TASK_CANCELLED;
+}
+
+static void park_on(sigil_task *self, sigil_task *task) {
+    self->state = SIGIL_TASK_WAITING;
+    self->awaited = task;
+    self->wait_prev = task->waiters_tail;
+    if (task->waiters_tail != NULL) {
+        task->waiters_tail->wait_next = self;
+    } else {
+        task->waiters_head = self;
+    }
+    task->waiters_tail = self;
+    sigil_fiber_suspend();
+}
+
+uint8_t sigil_task_settle(sigil_task *task) {
+    sigil_task *self = running_task("wait outside a running task");
+    if (self->cancel_requested) return 1;
+    if (task->state == SIGIL_TASK_COLD) start(task);
+    sigil_task_retain(task);
+    if (!has_ended(task)) {
+        self->settling = 1;
+        park_on(self, task);
+        self->settling = 0;
+    }
+    sigil_task_release(task);
+    return self->cancel_requested;
+}
+
 uint8_t sigil_task_await(sigil_task *task, void **result) {
     sigil_task *self = running_task("await outside a running task");
     if (self->cancel_requested) return deliver_cancel(self);
     if (task->state == SIGIL_TASK_COLD) start(task);
     /* The caller's pointer may be borrowed and released by another Task while this one waits. */
     sigil_task_retain(task);
-    if (task->state != SIGIL_TASK_DONE && task->state != SIGIL_TASK_CANCELLED) {
-        self->state = SIGIL_TASK_WAITING;
-        self->awaited = task;
-        self->wait_prev = task->waiters_tail;
-        if (task->waiters_tail != NULL) {
-            task->waiters_tail->wait_next = self;
-        } else {
-            task->waiters_head = self;
-        }
-        task->waiters_tail = self;
-        sigil_fiber_suspend();
+    if (!has_ended(task)) {
+        park_on(self, task);
     } else if (task->eager) {
         /* It may have finished inside the start above. Suspend anyway, so a loop that retries such an
          * operation lets other Tasks and the event loop run. */

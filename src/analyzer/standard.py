@@ -332,6 +332,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "clock_monotonic": ({}, INT64, "sigil_clock_monotonic"),
         "clock_system": ({}, INT64, "sigil_clock_system"),
         "sleep": ({"duration": _DURATION}, TaskType(NONE), "sigil_io_sleep_for"),
+        "ended_within": ({"work": TaskType(_T), "limit": _DURATION}, BOOL, "sigil_io_ended_within"),
     },
     "std.random": {
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
@@ -388,7 +389,7 @@ _PRIVATE_NATIVES = frozenset(
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
-    | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
+    | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
     | {("std.random", "system_seed")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
