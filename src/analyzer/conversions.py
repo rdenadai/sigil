@@ -73,6 +73,7 @@ _ELEMENT_OPERATIONS = {
     "list.contains",
     "list.get",
     "list.insert",
+    "list.search",
     "list.set",
     "map.contains",
     "map.get",

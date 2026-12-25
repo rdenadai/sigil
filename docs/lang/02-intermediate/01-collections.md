@@ -127,7 +127,7 @@ new list from a filter.
 | Type | Available now | Current limitation |
 |---|---|---|
 | `array[T, N]` | `len()`, `get(index)`, `get(index, fallback)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time, by a literal or a [`comptime`](../04-expert/18-comptime.md) value. |
-| `list[T]` | `append(value)`, `len()`, `get(index)`, `get(index, fallback)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains(value)` is `value in items`, for every element type with `==`. |
+| `list[T]` | `append(value)`, `len()`, `get(index)`, `get(index, fallback)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `pop_first()`, `contains(value)`, `search(value)`, `sort()`, `sort(by=..., descending=true)`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains(value)` is `value in items`, for every element type with `==`. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
 | `map[K, V]` | `get(key)`, `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
 | `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `len()`, `get(index)`, `get(index, fallback)`, `contains(value)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
@@ -148,8 +148,38 @@ fn main() -> None:
     print(names.pop() ?? 'empty')
 ```
 
-This prints `[Ana, Bia, Caio]`, `Ana`, and `Caio`. See
-[`08e-list-methods.sl`](../../examples/02-intermediate/08e-list-methods.sl).
+This prints `[Ana, Bia, Caio]`, `Ana`, and `Caio`.
+
+`sort` takes two arguments, and both can be left out:
+
+```sigil
+fn main() -> None:
+    let words = ['pear', 'fig', 'plum', 'apple']
+    words.sort(by=lambda word => word.len(), descending=true)
+    print(words)
+    words.sort(by=lambda word => (word.len(), word))
+    print(words)
+    words.sort()
+    print(words.search('pear'))
+```
+
+This prints `[apple, pear, plum, fig]`, `[fig, pear, plum, apple]`, and `2`.
+
+- `by` gives the value to sort by, which needs an order; the elements then need none. It runs once
+  for each element, performs no effect, and cannot change the list. A tuple sorts by one thing and
+  then by another.
+- `descending=true` puts the largest one first.
+- Elements that are equal in order stay as they were, also with `descending`.
+
+`search(value)` gives the first position of a value in a **sorted** list as an `Option[int64]`. It
+halves the list at each step, so it is much faster than a loop. In a list that is not sorted, it can
+miss a value that is there.
+
+`pop_first()` takes out the first element, as `pop()` does with the last one. It moves all others,
+which is slow for a long list. For a queue, take a
+[`Deque`](../std/collections.md#deque).
+
+See [`08e-list-methods.sl`](../../examples/02-intermediate/08e-list-methods.sl).
 
 ### Set Methods
 

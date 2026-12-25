@@ -25,13 +25,13 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnknownType,
     is_c_pointer,
 )
 from src.lexer.scanners import decode_string_value
 from src.parser.schema import ASTNode, ASTType
 
-# Element types that `list.sort` orders, at the positions that src/runtime/lists.c gives them.
-MUTATING_METHODS = {"add", "append", "clear", "insert", "pop", "remove", "reverse", "set", "sort"}
+MUTATING_METHODS = {"add", "append", "clear", "insert", "pop", "pop_first", "remove", "reverse", "set", "sort"}
 
 
 def _methods(owner: str, **signatures: tuple[dict[str, SemanticType], SemanticType]) -> dict[str, FunctionType]:
@@ -86,6 +86,7 @@ _PRIMITIVE_METHODS: dict[object, dict[str, FunctionType]] = {
 VALUE_METHODS = frozenset(name for methods in _PRIMITIVE_METHODS.values() for name in methods)
 # The arguments that a call can leave out. A `slice` without an end takes the rest: a position past the end is the end.
 _DEFAULTS: dict[str, dict[str, tuple[ASTType, object]]] = {
+    "list.sort": {"descending": (ASTType.BOOLEAN_LITERAL, False)},
     "string.slice": {"end": (ASTType.INTEGER_LITERAL, 2**63 - 1)},
     "string.pad_start": {"fill": (ASTType.CHAR_LITERAL, " ")},
     "string.pad_end": {"fill": (ASTType.CHAR_LITERAL, " ")},
@@ -159,11 +160,21 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
             insert=({"index": INT64, "value": element}, NONE),
             remove=({"index": INT64}, element),
             pop=({}, OptionType(element)),
+            pop_first=({}, OptionType(element)),
             contains=({"value": element}, BOOL),
-            sort=({}, NONE),
+            search=({"value": element}, OptionType(INT64)),
+            sort=({"descending": BOOL}, NONE),
             reverse=({}, NONE),
             clear=({}, NONE),
         )
+    return None
+
+
+def _sort_callback(call: ASTNode) -> ASTNode | None:
+    """Return the argument `by` of a `sort`: the one with this name, or the first one when it has none."""
+    for argument in call.children:
+        if argument.type not in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} or argument.value == "by":
+            return argument
     return None
 
 
@@ -227,9 +238,15 @@ class BuiltinMemberAnalyzerMixin:
             self._check_pointer_access(member, receiver_type)
         if isinstance(receiver_type, MatrixType):
             signature = self._matrix_signature(member, receiver_type, signature)
+        ordered = (f"{signature.name} does not support element type", getattr(receiver_type, "element", None))
+        by = _sort_callback(member) if signature.name == "list.sort" else None
+        if by is not None:
+            signature = self._sort_signature(by, receiver_type)
+            ordered = ("list.sort cannot order by type", signature.parameters[0].returns)
         if signature.name in _DEFAULTS:
             signature = self._signature_with_defaults(member, signature)
-        self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
+        kinds = dict(zip(signature.parameter_names, signature.parameters, strict=True))
+        self._visit_member_arguments(member, kinds, visited=by)
         if isinstance(receiver_type, MatrixType):
             self._check_matrix_arguments(node, member, receiver_type)
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
@@ -237,12 +254,11 @@ class BuiltinMemberAnalyzerMixin:
             "list.contains",
         }:
             self._check_handle_comparison("in", receiver_type.element, receiver_type.element, member)
-        if isinstance(receiver_type, CollectionType) and signature.name == "list.sort":
-            element = receiver_type.element
-            if isinstance(element, TypeParameterType) and self._order_problem(element) is not None:
-                member.metadata["deferred_sorted_element"] = element
+        if signature.name in {"list.sort", "list.search"}:
+            if isinstance(ordered[1], TypeParameterType) and self._order_problem(ordered[1]) is not None:
+                member.metadata["deferred_sorted_element"] = ordered
             else:
-                self._check_sorted_element(element, member)
+                self._check_sorted_element(*ordered, member)
         source = node.metadata.get("receiver_symbol", receiver)
         if changes_receiver(receiver_type, member.value) and isinstance(source, VariableSymbol) and source.is_const:
             kind = str(receiver_type).partition("[")[0]
@@ -269,13 +285,31 @@ class BuiltinMemberAnalyzerMixin:
                 self._visit_expecting(default, kind)
         return replace(signature, defaults=defaults)
 
-    def _check_sorted_element(self: Any, element: SemanticType, node: ASTNode) -> None:
-        self._require_order(element, node, f"list.sort does not support element type {element}")
+    def _check_sorted_element(self: Any, problem: str, kind: SemanticType, node: ASTNode) -> None:
+        self._require_order(kind, node, f"{problem} {kind}")
 
-    def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
+    def _sort_signature(self: Any, by: ASTNode, receiver_type: CollectionType) -> FunctionType:
+        """Read the type that `sort` orders from its argument `by`, as `transform` reads that of its callback."""
+        element = receiver_type.element
+        self._visit_expecting(by, FunctionType("<lambda>", (element,), UnknownType()))
+        callback = self._node_type(by.children[0] if by.type == ASTType.NAMED_ARGUMENT else by)
+        self._require_known(callback)
+        if not isinstance(callback, FunctionType) or len(callback.parameters) != 1:
+            self._raise_error("list.sort expects a function with one parameter as 'by'", by, code="E0307")
+        if callback.effects:
+            self._raise_error("list.sort needs a 'by' without effects", by, code="E0375")
+        self._require_known(callback.returns)
+        expected = FunctionType(callback.name, (element,), callback.returns)
+        return FunctionType("list.sort", (expected, BOOL), NONE, parameter_names=("by", "descending"))
+
+    def _visit_member_arguments(
+        self: Any, member: ASTNode, kinds: dict[str, SemanticType], visited: ASTNode | None = None
+    ) -> None:
         """Visit the arguments of a collection member with the types it stores."""
         ordered = tuple(kinds.values())
         for index, child in enumerate(member.children):
+            if child is visited:
+                continue
             if child.type == ASTType.NAMED_ARGUMENT:
                 kind, value = kinds.get(str(child.value)), child.children[0]
             else:

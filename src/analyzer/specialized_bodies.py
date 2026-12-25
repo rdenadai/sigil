@@ -62,10 +62,11 @@ class SpecializedBodyMixin:
                 body_type = self._substitute_type(body_type, bindings)
                 self._validate_complex_collection_types(body_type, call_node)
                 self._check_copies_end(body_type, body_node, call_node)
-            if (sorted_element := body_node.metadata.get("deferred_sorted_element")) is not None:
+            if (ordered := body_node.metadata.get("deferred_sorted_element")) is not None:
+                problem, sorted_element = ordered
                 sorted_element = self._substitute_type(sorted_element, bindings)
                 if not isinstance(sorted_element, TypeParameterType):
-                    self._check_sorted_element(sorted_element, call_node)
+                    self._check_sorted_element(problem, sorted_element, call_node)
             if (matrix_source := body_node.metadata.get("matrix_source")) is not None:
                 name, element, source = matrix_source
                 element, source = (self._substitute_type(kind, bindings) for kind in (element, source))

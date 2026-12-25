@@ -42,6 +42,27 @@ test 'sort does not depend on the first order'(items: list[string]):
     other.sort()
     assert_eq(items, other)
 
+test 'sort with a key orders as a sort of pairs'(items: list[int32], descending: bool):
+    let pairs: list[tuple[int32, int64]] = []
+    for i, item in items:
+        let key = item % 5
+        pairs.append((descending ? key * -1 : key, i))
+    pairs.sort()
+    let ordered = copied(items)
+    ordered.sort(by=lambda item => item % 5, descending=descending)
+    for i, pair in pairs:
+        let (_, place) = pair
+        assert_eq(ordered.get(i), items.get(place))
+
+test 'search finds the first position in a sorted list'(items: list[int32], other: int32):
+    items.sort()
+    for wanted in [other, ...items]:
+        let first: Option[int64] = None
+        for i in range(items.len()):
+            if first is None and items.get(i) == wanted:
+                first := i
+        assert_eq(items.search(wanted), first)
+
 test 'insert then remove changes nothing'(items: list[string], value: string, at: int32):
     let index = at == -2147483648 ? 0 : int64(abs(at)) % (items.len() + 1)
     let changed = copied(items)
