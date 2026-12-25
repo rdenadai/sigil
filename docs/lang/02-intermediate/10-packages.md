@@ -17,9 +17,6 @@ json = { git = "https://example.com/json.git", version = "^1.2" }
 csv = "^0.3"
 ```
 
-The Sigil repository has official packages in its folder `packages`, such as
-[`fuzzy`](../packages/fuzzy.md).
-
 ## Importing a package
 
 The first part of an import names a dependency. The rest is a module path

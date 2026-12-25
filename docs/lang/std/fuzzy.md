@@ -1,21 +1,12 @@
-# `fuzzy`: Fuzzy Logic
+# `std.fuzzy`: Fuzzy Logic
 
 **Status: implemented.**
 
 "If it is warm, run the fan fast" has no exact number for warm. Fuzzy logic gives each value a
 degree from 0 to 1, combines rules, and gets one number back.
 
-`fuzzy` is a [package](../02-intermediate/10-packages.md), and not a part of the standard library.
-It is in the folder [`packages/fuzzy`](../../../packages/fuzzy) of the Sigil repository. Add it to a
-project from the repository, or by its path in a clone:
-
-```sh
-sigil add fuzzy --git https://git.rdenadai.dev/rdenadai/sigil.git --folder packages/fuzzy --rev main
-sigil add fuzzy --path ../sigil/packages/fuzzy
-```
-
 ```sigil
-import fuzzy.logic as fuzzy
+import std.fuzzy as fuzzy
 
 record Room:
     heat: float64
@@ -47,8 +38,8 @@ fn triangle(left: float64, top: float64, right: float64) -> Curve
 fn trapezoid(left: float64, top_start: float64, top_end: float64, right: float64) -> Curve
 fn bell(center: float64, width: float64) -> Curve
 
-fn at(self, value: float64) -> float64
-fn over(self, values: Matrix[float64]) -> Matrix[float64]
+fn at(value: float64) -> float64
+fn over(values: Matrix[float64]) -> Matrix[float64]
 ```
 
 - `rises` goes from 0 at `start` to 1 at `end`, and stays there. `falls` goes from 1 to 0.
@@ -72,8 +63,8 @@ fn opposite(a: float64) -> float64
 ```text
 class Controller[T]:
     fn new(low: float64, high: float64, steps: int64 = 200) -> None
-    fn rule(self, when: Callable[T, float64], then: Curve) -> None
-    fn decide(self, now: T) -> Option[float64]
+    fn rule(when: Callable[T, float64], then: Curve) -> None
+    fn decide(now: T) -> Option[float64]
 
 fn center(places: list[float64], degrees: list[float64]) -> Option[float64]
 ```
@@ -96,6 +87,6 @@ of 0 to 1 end the program:
 contract violated: requires start < end
 ```
 
-[Packages](../02-intermediate/10-packages.md) | [Guide](../README.md)
+[Standard library](README.md)
 
 Designed in: [SEP-091: Fuzzy Logic](../../proposals/091-fuzzy-logic.md).
