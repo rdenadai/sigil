@@ -95,8 +95,9 @@ TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
 TYPE_LEXEMES.update({name: annotation for annotation, name in _TITLED_TYPES.items()})
 TYPE_LEXEMES["int"] = TokenAnnotationTypes.INT32
 TYPE_LEXEMES["float"] = TokenAnnotationTypes.FLOAT32
-KEYWORD_CASEFOLD = frozenset(key.lower() for key in KEYWORD_LEXEMES)
-TYPE_CASEFOLD = frozenset(key.lower() for key in TYPE_LEXEMES)
+# The right spelling of each reserved word, by its letters in lower case. Of `self` and `Self`, the first one wins.
+KEYWORD_CASEFOLD = {key.lower(): key for key in reversed(KEYWORD_LEXEMES)}
+TYPE_CASEFOLD = {key.lower(): key for key in TYPE_LEXEMES}
 
 # Map special keywords (non-ASCII) to their existing keyword tokens.
 KEYWORD_SPECIAL_MAP: dict[str, TokenKeyword | TokenKeywordSpecial] = {
