@@ -11,6 +11,7 @@ import sys
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import asdict
+from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -63,11 +64,13 @@ class Runner:
         wall_seconds: float = WALL_SECONDS,
         steps: int = UNLIMITED,
         total_steps: int = UNLIMITED,
+        quick_code: bool = False,
     ) -> list[dict[str, Any]] | None:
         """Return the outcome of each expression; None when a check cannot, or does not wait to, evaluate them.
 
         `seconds` is the processor time of all expressions, without the start of the child and its code generation.
-        `steps` limits each expression, and `total_steps` all of them.
+        `steps` limits each expression, and `total_steps` all of them. `quick_code` makes the machine code in less than
+        half the time. It is slower and uses more stack, so it is for short code whose failure is no error.
         """
         runtime = self.runtime(full=any(symbols.search(ir_text) for symbols in _OPTIONAL_SYMBOLS))
         if runtime is None:
@@ -80,6 +83,7 @@ class Runner:
             "size": SIZE,
             "steps": steps,
             "total_steps": total_steps,
+            "quick_code": quick_code,
             "sizes": {name: struct.calcsize(code) for name, code in FORMATS.items()},
             "expressions": list(expressions),
         }
@@ -154,9 +158,13 @@ class Runner:
         return library
 
     def _library(self, compiler: str, sources: list[str], flags: Sequence[str]) -> Path:
-        files = sorted(path for path in (_SOURCE / "runtime").rglob("*") if path.suffix in {".c", ".h"})
-        states = [file_state(path) for path in (*files, Path(compiler).resolve(), *map(Path, sources))]
+        states = [*self._runtime_states, *map(file_state, (Path(compiler).resolve(), *map(Path, sources)))]
         return self._folder / f"runtime-{sha256(repr((states, flags)).encode()).hexdigest()[:32]}.so"
+
+    @cached_property
+    def _runtime_states(self) -> list[tuple[str, int, int, int, int, int]]:
+        files = (_SOURCE / "runtime").rglob("*")
+        return [file_state(path) for path in sorted(files) if path.suffix in {".c", ".h"}]
 
     def _make_folder(self) -> None:
         if self._folder.is_symlink():
