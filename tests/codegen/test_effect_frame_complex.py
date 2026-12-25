@@ -20,6 +20,10 @@ class ComplexValue(ctypes.Structure):
 # The callbacks run here without the runtime, and no allocation fails.
 OUT_OF_MEMORY = ctypes.CFUNCTYPE(None)(lambda: None)
 binding.add_symbol("sigil_out_of_memory", ctypes.cast(OUT_OF_MEMORY, ctypes.c_void_p).value)
+HASH_FIELD = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64)(
+    lambda hash_value, field: hash_value * 1099511628211 % 2**64 ^ field
+)
+binding.add_symbol("sigil_hash_field", ctypes.cast(HASH_FIELD, ctypes.c_void_p).value)
 
 
 class OptionalComplex(ctypes.Structure):

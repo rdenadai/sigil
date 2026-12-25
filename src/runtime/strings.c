@@ -1,4 +1,5 @@
 #include "containers_internal.h"
+#include "hash.h"
 #include "unicode.h"
 
 #include <stdio.h>
@@ -240,6 +241,7 @@ uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *need
 uint64_t sigil_string_hash(const sigil_string *value) {
     uint64_t hash = 1469598103934665603ULL;
     if (value == NULL) return 0;
+    if (sigil_hash_secret_on) return sigil_hash_bytes(value->bytes, (size_t)value->byte_length);
     for (uint64_t index = 0; index < value->byte_length; index++) {
         hash ^= value->bytes[index];
         hash *= 1099511628211ULL;

@@ -178,7 +178,7 @@ class DispatchFrameCPSCodegenMixin:
         suspend.linkage = "private"
         groups = {}
         for operation, (parameters, returned) in layouts.items():
-            layout = (tuple(map(self._llvm_type, parameters)), self._result_payload_llvm_type(returned))
+            layout = (tuple(map(self._result_payload_llvm_type, parameters)), self._result_payload_llvm_type(returned))
             groups.setdefault(layout, []).append(operation)
         saved_builder = self._builder
         self._builder = ir.IRBuilder(suspend.append_basic_block("entry"))

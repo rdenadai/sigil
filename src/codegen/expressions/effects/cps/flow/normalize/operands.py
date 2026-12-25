@@ -159,8 +159,10 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             if not any(child.type == ASTType.SPREAD_EXPRESSION for child in expression.children):
                 supplied = {str(child.value) for child in expression.children}
                 # A generic template has no layout of its own; its specializations are checked when emitted.
-                fields = self._record_field_types.get(self._record_layout_name(self._record_literal_type(expression)))
-                if fields is not None and supplied != set(fields):
+                layout = self._record_layout_name(self._record_literal_type(expression))
+                fields = self._record_field_types.get(layout, ())
+                defaults = [self._record_defaults[layout].get(field) for field in fields if field not in supplied]
+                if any(default is not None and not self._handle_computation_is_pure(default) for default in defaults):
                     return None
             children = [
                 child.children[0]

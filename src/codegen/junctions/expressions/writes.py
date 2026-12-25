@@ -107,7 +107,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         else:
             previous = self._emit_junction_member_call(target)
         value_type = self._node_semantic_type(value_node)
-        value = ir.Constant(ir.IntType(8), 0) if value_type == NONE else self._emit_expression(value_node, value_type)
+        value = self._emit_expression(value_node, value_type)
         if self._type_ops_contains_complex(value_type):
             source_value = value
             value = self._acquire_value(value, value_type, track=True)  # type: ignore[attr-defined]
@@ -228,7 +228,9 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
             if case_type.is_opaque:
                 case_type.set_body(pointer, pointer, pointer)
             cases = builder.alloca(ir.ArrayType(case_type, len(receiver_type.members)))
-            source = builder.load(builder.bitcast(callback.args[1], self._llvm_type(value_type).as_pointer()))
+            source = builder.load(
+                builder.bitcast(callback.args[1], self._result_payload_llvm_type(value_type).as_pointer())  # type: ignore[attr-defined]
+            )
             for member_index, (member_type, field_type) in enumerate(
                 zip(receiver_type.members, result_type.members, strict=True)
             ):
@@ -242,7 +244,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
                         field_type.inner if operator != ":=" and isinstance(field_type, OptionType) else field_type
                     )
                     converted = self._coerce_junction_argument(builder, source, value_type, input_type)
-                    slot = builder.alloca(self._llvm_type(input_type))
+                    slot = builder.alloca(self._result_payload_llvm_type(input_type))  # type: ignore[attr-defined]
                     builder.store(converted, slot)
                     prepared = builder.bitcast(slot, pointer)
                     apply = self._emit_junction_field_write_callback(
@@ -329,7 +331,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
                     builder.ret_void()
                     return callback
                 receiver = builder.load(field_pointer)
-        target_llvm_type = self._llvm_type(field_type)
+        target_llvm_type = self._result_payload_llvm_type(field_type)  # type: ignore[attr-defined]
         if value_type == NONE:
             value = ir.Constant(target_llvm_type, None)
         else:
@@ -459,7 +461,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
             builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]),
             name="junction_protocol_field_write_pointer",
         )
-        function_type = ir.FunctionType(ir.VoidType(), (pointer, self._llvm_type(field_type)))
+        function_type = ir.FunctionType(ir.VoidType(), (pointer, self._result_payload_llvm_type(field_type)))  # type: ignore[attr-defined]
         callee = builder.bitcast(function_pointer, function_type.as_pointer())
         value = (
             ir.Constant(ir.IntType(8), 0)
@@ -470,7 +472,9 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
             previous_builder = self._builder
             self._builder = builder
             try:
-                old_value = builder.load(builder.bitcast(callback.args[2], self._llvm_type(field_type).as_pointer()))
+                old_value = builder.load(
+                    builder.bitcast(callback.args[2], self._result_payload_llvm_type(field_type).as_pointer())  # type: ignore[attr-defined]
+                )
                 value = self._emit_compound_value(operator, old_value, value, field_type, value_type)
             finally:
                 self._builder = previous_builder

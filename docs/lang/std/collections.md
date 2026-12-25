@@ -5,7 +5,14 @@
 | Type | For |
 |---|---|
 | `PersistentVector`, `PersistentMap`, `PersistentSet` | keep every old version: undo, snapshots |
+| [`Deque`](#deque) | adding and taking at both ends: a queue, the last 100 lines |
+| [`PriorityQueue`](#priorityqueue) | always the smallest item next |
+| [`SortedMap`, `SortedSet`](#sortedmap-and-sortedset) | keys in order, and questions such as "between" |
 | [`MultiMap`](#multimap) | several values for one key: headers, the parameters of a URL |
+| [`LruCache`](#lrucache) | a limited number of results, which forgets what was not used for longest |
+
+The persistent collections never change. The others are objects whose content changes, and they
+have [some rules in common](#rules-of-the-collections-that-change).
 
 ## Persistent collections
 
@@ -221,8 +228,7 @@ much faster than adding the entries one by one.
 
 ## `MultiMap`
 
-`MultiMap[K, V]` keeps several values for one key. Unlike the persistent collections, it is an
-object whose content changes:
+`MultiMap[K, V]` keeps several values for one key:
 
 ```sigil
 from std.collections import MultiMap
@@ -265,10 +271,259 @@ fn iter() -> Iterator[Entry[K, V]]
   were added, each with all its values, in their order.
 - `==` compares the content: the same keys, each with the same values in the same order. The order
   of the keys does not count, as for a `map`.
+
+## `Deque`
+
+`Deque[T]` adds and takes at both ends, and both cost the same for any size. A list is slow at its
+front.
+
+```sigil
+from std.collections import Deque
+
+fn main() -> None:
+    let line = Deque[string](['Ana'])
+    line.append('Bia')
+    line.append_first('Zoe')
+    print(line.pop_first())
+    print(line.to_list())
+
+    let last = Deque[int32](limit=3)
+    for number in 1..=5:
+        last.append(number)
+    print(last.to_list())
+```
+
+This prints `Zoe`, `[Ana, Bia]`, and `[3, 4, 5]`. `Deque[T](items=[], limit=0)` starts with the items
+of a list. With a `limit`, a new item pushes out the one at the other end; 0 means no limit.
+
+```text
+fn append(value: T) -> None
+fn append_first(value: T) -> None
+fn pop() -> Option[T]
+fn pop_first() -> Option[T]
+fn first() -> Option[T]
+fn last() -> Option[T]
+fn get(index: int64) -> T
+fn set(index: int64, value: T) -> None
+fn len() -> int64
+fn contains(value: T) -> bool
+fn clear() -> None
+fn equals(other: Deque[T]) -> bool
+fn to_list() -> list[T]
+fn iter() -> Iterator[T]
+```
+
+- `pop` and `pop_first` take an item out; `first` and `last` leave it there. All four give `None` for
+  an empty `Deque`.
+- `get(index)` and `set` take a position from the front, and stop the program for a wrong one, as in
+  a list. `get(index, fallback)` gives the fallback then.
+
+A search that visits the near places first, "breadth-first", needs a queue:
+
+```sigil
+from std.collections import Deque
+
+fn reachable(roads: map[string, list[string]], start: string) -> list[string]:
+    let seen = {start}
+    let next = Deque[string]([start])
+    let found: list[string] = []
+    loop next.len() > 0:
+        let place = next.pop_first() ?? ''
+        found.append(place)
+        for other in roads.get(place, []):
+            if seen.add(other):
+                next.append(other)
+    return found
+
+fn main() -> None:
+    print(reachable({'home': ['shop', 'park'], 'shop': ['park', 'port']}, 'home'))
+```
+
+This prints `[home, shop, park, port]`. With `next.pop()` it goes as far as it can first,
+"depth-first".
+
+## `PriorityQueue`
+
+`PriorityQueue[T]` always gives the smallest item next. `by` says what to compare:
+
+```sigil
+from std.collections import PriorityQueue
+
+record Job:
+    name: string
+    due: int32
+
+fn main() -> None:
+    let jobs = PriorityQueue[Job](by=lambda job => job.due)
+    jobs.add(Job { name: 'backup', due: 9 })
+    jobs.add(Job { name: 'email', due: 2 })
+    print(jobs.pop())
+    print(jobs.len())
+```
+
+This prints `Job { name: email, due: 2 }` and `1`. In full, it is
+`PriorityQueue[T](items=[], by=..., descending=false)`. Write the type of the items: they do not
+decide it. Without `by`, the items themselves need [an order](../03-advanced/02-protocols.md#order).
+
+```text
+fn add(item: T) -> None
+fn pop() -> Option[T]
+fn first() -> Option[T]
+fn len() -> int64
+fn contains(item: T) -> bool
+fn clear() -> None
+fn equals(other: PriorityQueue[T]) -> bool
+fn to_list() -> list[T]
+fn iter() -> Iterator[T]
+```
+
+- Of two equal items, the one that came first comes out first. `descending=true` gives the largest
+  item first.
+- `by` runs once for each item, when it is added. It performs no effect.
+- `to_list()` and a loop give the items in no order. Take them out with `pop` for that.
+- Two queues are equal when they would give equal items in the same order.
+- There is no `clone`, because a function such as `by` has no copy. No class can extend it.
+
+Dijkstra's search for the lowest cost goes on from the cheapest place that it knows:
+
+```sigil
+from std.collections import PriorityQueue
+
+record Stop:
+    place: string
+    cost: int32
+
+fn costs(roads: map[string, list[Stop]], start: string) -> map[string, int32]:
+    let best: map[string, int32] = {}
+    let next = PriorityQueue[Stop]([Stop { place: start, cost: 0 }], by=lambda stop => stop.cost)
+    loop next.len() > 0:
+        let stop = next.pop() ?? Stop { place: start, cost: 0 }
+        if stop.place not in best:
+            best.set(stop.place, stop.cost)
+            for road in roads.get(stop.place, []):
+                next.add(Stop { place: road.place, cost: stop.cost + road.cost })
+    return best
+
+fn main() -> None:
+    let home = [Stop { place: 'park', cost: 7 }, Stop { place: 'shop', cost: 2 }]
+    print(costs({'home': home, 'shop': [Stop { place: 'park', cost: 3 }]}, 'home'))
+```
+
+This prints `{home: 0, shop: 2, park: 5}`.
+
+## `SortedMap` and `SortedSet`
+
+They are a map and a set in the order of their keys, which need
+[an order](../03-advanced/02-protocols.md#order). They also answer what is between two keys:
+
+```sigil
+from std.collections import SortedMap, SortedSet
+
+fn main() -> None:
+    let sales = SortedMap[string, int32]({'2026-12-24': 70, '2026-11-02': 5, '2026-12-01': 12})
+    for entry in sales.between('2026-12-01', '2027-01-01'):
+        print(`{entry.key}: {entry.value}`)
+    print(sales.first())
+    print(SortedSet[string]({'maria', 'ana', 'marcos'}).starting_with('mar'))
+```
+
+This prints `2026-12-01: 12`, `2026-12-24: 70`, `(2026-11-02, 5)`, and `[marcos, maria]`.
+
+`SortedMap[K, V](items={})` starts with the entries of a map:
+
+```text
+fn get(key: K) -> Option[V]
+fn set(key: K, value: V) -> None
+fn remove(key: K) -> Option[V]
+fn first() -> Option[Entry[K, V]]
+fn last() -> Option[Entry[K, V]]
+fn pop_first() -> Option[Entry[K, V]]
+fn pop() -> Option[Entry[K, V]]
+fn between(start: K, end: K) -> list[Entry[K, V]]
+fn starting_with(prefix: K) -> list[Entry[K, V]]
+fn keys() -> list[K]
+fn values() -> list[V]
+fn len() -> int64
+fn contains(key: K) -> bool
+fn clear() -> None
+fn equals(other: SortedMap[K, V]) -> bool
+fn to_list() -> list[Entry[K, V]]
+fn to_map() -> map[K, V]
+fn iter() -> Iterator[Entry[K, V]]
+```
+
+`SortedSet[T](items={})` starts with the values of a set:
+
+```text
+fn add(value: T) -> bool
+fn remove(value: T) -> bool
+fn first() -> Option[T]
+fn last() -> Option[T]
+fn pop_first() -> Option[T]
+fn pop() -> Option[T]
+fn between(start: T, end: T) -> list[T]
+fn starting_with(prefix: T) -> list[T]
+fn len() -> int64
+fn contains(value: T) -> bool
+fn clear() -> None
+fn equals(other: SortedSet[T]) -> bool
+fn to_list() -> list[T]
+fn iter() -> Iterator[T]
+```
+
+- `pop_first` and `pop` take out the smallest and the largest one; `first` and `last` leave it there.
+- `between(start, end)` has `start` and not `end`.
+- `starting_with(prefix)` is only for keys that are a `string`. It completes what somebody types.
+- Two keys are the same when they are equal in order. For objects, that is a `compare` that gives 0,
+  and `equals` does not count.
+- Each operation on one key reads a few nodes of a tree, also for a million keys.
+
+## `LruCache`
+
+`LruCache[K, V]` keeps a limited number of entries. A new one pushes out the one that was not used for
+longest:
+
+```sigil
+from std.collections import LruCache
+
+fn main() -> None:
+    let pages = LruCache[string, string](limit=2)
+    pages.set('/', 'home')
+    pages.set('/about', 'about us')
+    print(pages.get('/'))
+    pages.set('/news', 'news')
+    print(pages.get('/about', 'forgotten'))
+```
+
+This prints `home` and `forgotten`. Without a number, the limit is 1000.
+
+```text
+fn get(key: K) -> Option[V]
+fn set(key: K, value: V) -> None
+fn remove(key: K) -> Option[V]
+fn len() -> int64
+fn contains(key: K) -> bool
+fn clear() -> None
+fn equals(other: LruCache[K, V]) -> bool
+fn to_map() -> map[K, V]
+fn iter() -> Iterator[Entry[K, V]]
+```
+
+- `get` and `set` count as a use, and `key in cache` does not. So a `get` during a loop over the cache
+  is a change of it.
+- `to_map()` and a loop start with the entry that was not used for longest.
+
+## Rules of the collections that change
+
+- `len(x)`, `value in x`, and `x == other` work for all of them. `in` tests the keys of a map.
+- `get(key, fallback)` gives a plain value: the fallback when there is none.
 - A loop over the object is a [loop over an iterator](../04-expert/07-iterators.md): its function
-  returns `Result[..., PipelineError]`, and a change of the `MultiMap` during the loop is an error.
-  Loop over `to_list()` to avoid both.
-- `clone()` gives an independent copy. A `MultiMap` cannot be a key or a field of a record.
+  returns `Result[..., PipelineError]`, and a change of the collection during the loop is an error.
+  Loop over `to_list()` or `to_map().keys()` to avoid both.
+- Two names can mean one collection. `clone()` gives an independent copy, when its content has one.
+- None of them can be a key, a field of a record, or a message to a worker. Send `to_list()`.
+
+Run [`38-more-collections.sl`](../../examples/02-intermediate/38-more-collections.sl) for all of them.
 
 [Standard library](README.md)
 

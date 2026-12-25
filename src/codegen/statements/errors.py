@@ -12,6 +12,14 @@ from src.parser.schema import ASTNode, ASTType
 class TryStatementCodegenMixin:
     """Lowers the paths of a `try` block, so that `finally` runs on each of them."""
 
+    def _emit_try_block(self, statements, function_name: str, is_main: bool) -> bool:
+        """Emit a block of a `try`, whose names and narrowed types end with it."""
+        scope = self._save_local_scope()  # type: ignore[attr-defined]
+        try:
+            return self._emit_function_block(statements, function_name, is_main)
+        finally:
+            self._restore_local_scope(scope)  # type: ignore[attr-defined]
+
     def _emit_try_statement(self, node, function_name: str, is_main: bool = False, *, cleanup: bool = False) -> bool:
         """Lower a Result handler without a finally clause."""
         catches = [clause for clause in node.children if clause.type == ASTType.CATCH_CLAUSE]
@@ -63,7 +71,7 @@ class TryStatementCodegenMixin:
         return_finally_emitted = False
         self._active_try_handler = handler_state
         try:
-            protected_terminated = self._emit_function_block(node.value, function_name, is_main)
+            protected_terminated = self._emit_try_block(node.value, function_name, is_main)
         finally:
             self._active_try_handler = previous_handler
         if not protected_terminated and not self._builder.block.is_terminated:
@@ -73,7 +81,7 @@ class TryStatementCodegenMixin:
         if finally_clause is not None:
             self._builder.position_at_end(normal_target)
             finally_snapshot = self._cleanup_snapshot()
-            finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+            finally_terminated = self._emit_try_block(finally_clause.children, function_name, is_main)
             if not finally_terminated and not self._builder.block.is_terminated:
                 self._release_tracked_since(finally_snapshot)
                 self._discard_tracked_since(finally_snapshot)
@@ -102,7 +110,7 @@ class TryStatementCodegenMixin:
             catch_block = self._builder.function.append_basic_block(f"try_catch_{index}")
             self._builder.cbranch(condition, catch_block, next_block)
             self._builder.position_at_end(catch_block)
-            saved_scope = self._save_local_scope()
+            saved_scope = self._save_local_scope()  # type: ignore[attr-defined]
             snapshot = self._cleanup_snapshot()
             if clause.value is not None:
                 catch_payload_pattern = self._catch_payload_pattern(clause.value)
@@ -120,7 +128,7 @@ class TryStatementCodegenMixin:
             handler_state["error_slot"] = catch_error_slot
             handler_state["catch_snapshot"] = snapshot
             try:
-                caught_terminated = self._emit_function_block(clause.children, function_name, is_main)
+                caught_terminated = self._emit_try_block(clause.children, function_name, is_main)
             finally:
                 handler_state["dispatch"] = saved_dispatch
                 handler_state["error_slot"] = saved_error_slot
@@ -138,7 +146,7 @@ class TryStatementCodegenMixin:
                     self._builder.branch(catch_finally)
                     self._builder.position_at_end(catch_finally)
                     finally_snapshot = self._cleanup_snapshot()
-                    finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+                    finally_terminated = self._emit_try_block(finally_clause.children, function_name, is_main)
                     if not finally_terminated and not self._builder.block.is_terminated:
                         self._release_tracked_since(finally_snapshot)
                         self._discard_tracked_since(finally_snapshot)
@@ -169,9 +177,7 @@ class TryStatementCodegenMixin:
                 terminal_snapshot = self._cleanup_snapshot()
                 self._track_saved_resources(resources)
                 try:
-                    terminal_finally_terminated = self._emit_function_block(
-                        finally_clause.children, function_name, is_main
-                    )
+                    terminal_finally_terminated = self._emit_try_block(finally_clause.children, function_name, is_main)
                     if not terminal_finally_terminated and not self._builder.block.is_terminated:
                         if release is not None:
                             self._release_exit_pending_values(*release)

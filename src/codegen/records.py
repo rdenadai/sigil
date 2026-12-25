@@ -131,7 +131,9 @@ class RecordCodegenMixin:
         for name in layouts:
             record_type = self._record_types[name]  # type: ignore[attr-defined]
             if record_type.is_opaque:
-                record_type.set_body(*(self._llvm_type(kind) for _, _, kind in self._stored_fields(name)))  # type: ignore[attr-defined]
+                record_type.set_body(
+                    *(self._result_payload_llvm_type(kind) for _, _, kind in self._stored_fields(name))  # type: ignore[attr-defined]
+                )  # type: ignore[attr-defined]
 
     def _collect_record_layouts(
         self,

@@ -64,6 +64,8 @@ Generic records can be [protocol values](../../examples/03-advanced/15b-generic-
 [`@derive(Default)`](02-protocols.md#values-that-a-type-creates) gives `Point.default()`.
 
 Records with hashable fields can be [map keys or set elements](../../examples/03-advanced/15c-hashable-record-keys.sl).
+A field can have the type `None`, as in a `Reply[None]` of a generic record: it holds the only value,
+and a call that returns nothing can give it.
 Collection fields are [copied and frozen](../../examples/03-advanced/15d-record-collection-immutability.sl)
 on construction, so mutating the original collection does not change the
 record. A field can also hold a union whose members are records, tuples, or

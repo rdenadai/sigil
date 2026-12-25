@@ -192,7 +192,8 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
         request, environment = function.args
         zero = ir.Constant(ir.IntType(32), 0)
         payload = builder.bitcast(
-            request, ir.LiteralStructType((pointer, pointer, *map(self._llvm_type, arguments))).as_pointer()
+            request,
+            ir.LiteralStructType((pointer, pointer, *map(self._result_payload_llvm_type, arguments))).as_pointer(),
         )
         passed = [ir.Constant(pointer, None), request, *((environment,) if captures else ())]
         for index in range(len(clause.value[2])):

@@ -44,8 +44,9 @@ class Math:
 
 `new` is the instance constructor; `Door.new(1)` is the same call as `Door(1)`. Its return type is implicitly `Self` when
 omitted. `-> Self` and the current class name are valid explicit return types;
-other return types are rejected. A missing or bare `return` in `new` returns
-`self`. In a parent constructor it ends only that constructor: the other parents and the body of the class still run.
+other return types are rejected (`E0378`). A missing or bare `return` in `new` returns
+`self`, and `return self` is the same. Any other returned value is an error (`E0378`): to choose or
+reuse an object, write a static method that returns it. In a parent constructor it ends only that constructor: the other parents and the body of the class still run.
 
 In the body of a class, `Self` also stands before a static member: `Self.empty()` and
 `Self.LIMIT` are those of the class that contains the code, with its own type arguments in a

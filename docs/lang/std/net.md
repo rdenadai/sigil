@@ -48,7 +48,13 @@ Gives the addresses of a name.
 A name can have several addresses. An address that does not answer in 250 ms, or
 that refuses, does not hold the next one, and the first connection wins. When all
 fail, `connect` gives the first refusal. If no address answers, that can take
-minutes: [`time.timeout`](time.md#time-limits-timeout) sets a limit.
+minutes. [`time.timeout`](time.md#time-limits-timeout) sets a limit, and gives up the connection:
+
+```sigil
+async fn call(host: string, port: int32) -> Result[TcpStream, Error]:
+    let found = try await time.timeout(net.connect(host, port), time.seconds(5))
+    return Ok(try found)
+```
 
 ### `read`
 
@@ -147,6 +153,10 @@ until `accept` takes them.
 Waits for the next client and gives its `TcpStream`. Tasks that wait together get
 the clients in the order in which they asked, so a fixed number of Tasks that accept
 and answer is a limit on the clients that are served at once.
+
+As many Tasks as wait get a client in the same turn of the event loop. With only one Task that
+accepts, a program with hundreds of busy clients lets a new one wait for a whole round of the
+others. [`std.http`](http.md) accepts with 16.
 
 A cancelled `accept` loses no client: the next `accept` gets it. This holds for the
 Task of `accept` itself: a function of yours that returns the client has its result

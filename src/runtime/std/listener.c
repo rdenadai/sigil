@@ -302,7 +302,30 @@ static void hand_over(sigil_listener *listener, int client, const struct sockadd
     complete_accept(take_first(listener), NULL, &error);
 }
 
-/* The loop calls this again while clients wait, so it takes one at a time. */
+/* Take a client from the queue of the system for the Task that waits longest. Returns whether more can be there. */
+static uint8_t take_client(sigil_listener *listener) {
+    /* Another thread can take the spare's descriptor while the spare is given up. */
+    if (listener->spare < 0) listener->spare = open_spare();
+    struct sockaddr_storage address;
+    int client = next_client(listener->descriptor, &address);
+    if (client >= 0) {
+        if (was_reset(client)) {
+            close(client);
+        } else {
+            hand_over(listener, client, (const struct sockaddr *)&address);
+        }
+        return 1;
+    }
+    if (client_is_gone(errno)) return errno != EAGAIN;
+    int status = uv_translate_sys_error(errno);
+    failure error = accept_failed(status);
+    if (status == UV_EMFILE || status == UV_ENFILE) turn_clients_away(listener);
+    complete_accept(take_first(listener), NULL, &error);
+    return 0;
+}
+
+/* Each Task that waits gets a client in this turn of the loop. With one for all of them, new clients of a busy
+ * program would wait for as many turns as there are clients before them. The loop calls this again while more wait. */
 static void client_waits(uv_poll_t *poll, int status, int events) {
     (void)events;
     sigil_listener *listener = poll->data;
@@ -314,23 +337,7 @@ static void client_waits(uv_poll_t *poll, int status, int events) {
         fail_all(listener, &error);
         return;
     }
-    /* Another thread can take the spare's descriptor while the spare is given up. */
-    if (listener->spare < 0) listener->spare = open_spare();
-    struct sockaddr_storage address;
-    int client = next_client(listener->descriptor, &address);
-    if (client >= 0) {
-        if (was_reset(client)) {
-            close(client);
-        } else {
-            hand_over(listener, client, (const struct sockaddr *)&address);
-        }
-        return;
-    }
-    if (client_is_gone(errno)) return;
-    status = uv_translate_sys_error(errno);
-    failure error = accept_failed(status);
-    if (status == UV_EMFILE || status == UV_ENFILE) turn_clients_away(listener);
-    complete_accept(take_first(listener), NULL, &error);
+    while (listener->first != NULL && take_client(listener)) {}
 }
 
 /* A client came back while Tasks wait. A release returned it, where no Task can finish, so it goes on from here. */

@@ -86,6 +86,12 @@ async fn main() -> None:
         _ => 16777217
     )
     print(wide)
+    let least: int8 = -(l > 1 ? 128 : 4)
+    let small: int8 = -(match l:
+        1 => 1
+        _ => l > 5 ? 128 : 2
+    )
+    print(`{least} {small} {first(-(l > 1 ? 128 : 4), s)} {first(-(l > 1 ? 0.1 : 4), x)} {- -(l > 1 ? 3 : 4)}`)
 """,
         """\
 0.1
@@ -115,5 +121,6 @@ async fn main() -> None:
 3
 -0.1
 -16777217
+-128 -128 -128 -0.1 3
 """,
     )

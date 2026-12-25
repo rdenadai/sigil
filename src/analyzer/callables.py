@@ -44,11 +44,12 @@ from src.analyzer.types import (
     can_assign,
 )
 from src.lexer.scanners import decode_string_value
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 
 # The builtins that read their first argument as an iterator.
 _STAGES = frozenset({"take", "skip", "transform", "filter", "to_list", "reduce", "each"})
+_PRIORITY_QUEUE = qualified_codegen_name("std.collections.queues", "PriorityQueue")
 _COMPILE_PATTERN = qualified_codegen_name("std.regex", "compile")
 
 
@@ -76,6 +77,26 @@ class CallableAnalyzerMixin:
             return False
         node.type, node.children = ASTType.CALL_EXPRESSION, call.children
         node.metadata["resolved_symbol"] = symbol
+        return True
+
+    def _becomes_queue_call(self: Any, node: ASTNode, symbol: ClassSymbol) -> bool:
+        """Turn `PriorityQueue[T](items, by=f)` into `PriorityQueue[T].ranked(items, by=f)`.
+
+        The type that `by` gives is a type parameter of that method: the class has none for it, and no constructor can.
+        """
+        if symbol.unique_name != _PRIORITY_QUEUE or node.type != ASTType.CALL_EXPRESSION:
+            return False
+        if "type_arguments" not in node.metadata:
+            help_text = "Write `PriorityQueue[T](...)`, with a type in place of T"
+            self._raise_error("PriorityQueue expects 1 type argument, got 0", node, code="E0372", help=help_text)
+        call = ASTNode(ASTType.CALL_EXPRESSION, "ranked", node.children, node.token, {"with_fallback": True})
+        names = [child.value if child.type == ASTType.NAMED_ARGUMENT else None for child in node.children]
+        if "by" not in names and names[1:2] != [None]:
+            item = ASTFunctionDeclaration("<lambda>", [ASTTypeValue("item", None)], None)
+            same = [ASTNode(ASTType.IDENTIFIER, "item", token=node.token)]
+            order = ASTNode(ASTType.LAMBDA_EXPRESSION, item, same, node.token)
+            call.children.append(ASTNode(ASTType.NAMED_ARGUMENT, "by", [order], node.token))
+        node.type, node.children = ASTType.CLASS_MEMBER_ACCESS, [call]
         return True
 
     def _visit_CallExpression(self, node: ASTNode) -> ASTNode:
@@ -110,6 +131,8 @@ class CallableAnalyzerMixin:
         if isinstance(symbol, RefinementSymbol):
             return self._visit_refinement_call(node, node, symbol)  # type: ignore[attr-defined]
         is_builtin_call = isinstance(symbol, FunctionSymbol) and symbol.is_builtin
+        if isinstance(symbol, ClassSymbol) and self._becomes_queue_call(node, symbol):
+            return self.visit(node)  # type: ignore[attr-defined]
         if isinstance(symbol, ClassSymbol):
             if symbol.codegen_name is not None:
                 node.metadata["codegen_name"] = symbol.codegen_name

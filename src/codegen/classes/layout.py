@@ -127,7 +127,7 @@ class ClassLayoutMixin:
                 ir.IntType(64),
                 vtable_type.as_pointer(),
                 ir.IntType(64),
-                *[self._llvm_type(attribute.type) for attribute in attributes.values()],
+                *[self._result_payload_llvm_type(attribute.type) for attribute in attributes.values()],  # type: ignore[attr-defined]
             )
         self._class_types[class_name] = class_type
         self._vtable_types[class_name] = vtable_type
@@ -193,7 +193,7 @@ class ClassLayoutMixin:
                 ir.IntType(64),
                 vtable_type.as_pointer(),
                 ir.IntType(64),
-                *[self._llvm_type(attribute.type) for attribute in attributes.values()],
+                *[self._result_payload_llvm_type(attribute.type) for attribute in attributes.values()],  # type: ignore[attr-defined]
             )
         self._vtable_types[class_name] = vtable_type
         self._vtable_slots[class_name] = {name: index + 1 for index, name in enumerate(methods)}

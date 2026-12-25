@@ -77,6 +77,9 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
         if keeps_values:
             release_kept_values(self, start)
         self._source_place = place
+        if isinstance(value.type, ir.VoidType):
+            # What gives a None can be a call. Its value has no content, and a place that holds one has a byte.
+            return ir.Constant(ir.IntType(8), 0)
         return value
 
     def _emit_narrowed_expression(self: Any, node: ASTNode, expected_type: object | None) -> ir.Value:

@@ -320,7 +320,7 @@ def test_constructor_rejects_return_type_other_than_current_class() -> None:
             """
         )
 
-    assert any("returning Counter" in str(item) for item in error.value.exceptions)
+    assert any("Constructor 'new' must return its class type" in str(item) for item in error.value.exceptions)
 
 
 def test_option_field_initializer_requires_inner_type() -> None:
@@ -879,3 +879,53 @@ def test_a_constructor_error_does_not_hide_the_other_methods(before: str, constr
     with pytest.raises(ExceptionGroup) as caught:
         analyze(source)
     assert [error.message for error in caught.value.exceptions] == [message]
+
+
+@pytest.mark.parametrize("value", ["Counter(2)", "other", "None", "5", "Counter.zero()", "self.value"])
+def test_constructor_rejects_a_returned_value(value: str) -> None:
+    # docs/examples/02-intermediate/11-classes.sl: a constructor returns the new object.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"""
+            class Counter:
+                value: int32
+                static fn zero() -> Counter:
+                    return Counter(0)
+                fn new(value: int32, other: Option[Counter] = None):
+                    self.value = value
+                    if value > 1:
+                        return {value}
+            """)
+    (found,) = error.value.exceptions
+    assert found.code == "E0378"
+    assert "A constructor returns the new object, and no other value" in str(found)
+    assert "static method" in found.help
+
+
+def test_constructor_rejects_another_declared_type_without_a_return() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""
+            class Counter:
+                value: int32
+                fn new(value: int32) -> int64:
+                    self.value = value
+            """)
+    assert [(item.code, str(item).split(": ", 1)[1].split(" at ")[0]) for item in error.value.exceptions] == [
+        ("E0378", "Constructor 'new' must return its class type")
+    ]
+
+
+def test_constructor_returns_self_or_nothing() -> None:
+    analyze("""
+        class Counter:
+            value: int32
+            fn new(value: int32):
+                fn twice(x: int32) -> int32:
+                    return x * 2
+                self.value = twice(value)
+                if value > 1:
+                    return self
+                else if value > 0:
+                    return
+                self.value := 0
+                return self
+        """)

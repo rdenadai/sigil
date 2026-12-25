@@ -1,4 +1,5 @@
 #include "containers_internal.h"
+#include "hash.h"
 
 static void sigil_array_hold(const sigil_array *array) {
     sigil_array *held = (sigil_array *)array;
@@ -207,7 +208,7 @@ uint64_t sigil_array_hash(const sigil_array *array) {
     sigil_array_hold(array);
     for (uint64_t index = 0; index < array->length; ++index) {
         uint64_t value = array->ops.hash == NULL ? 0 : array->ops.hash(array_at(array, index));
-        hash = (hash ^ value) * 1099511628211ULL;
+        hash = sigil_hash_combine(hash, value);
     }
     hash ^= array->length;
     sigil_array_drop(array);
