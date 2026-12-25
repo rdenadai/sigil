@@ -13,6 +13,7 @@ from src.analyzer.expressions.comparisons import (
     membership_targets,
     searched_element,
 )
+from src.analyzer.expressions.literal_operands import searched_literal_type
 from src.analyzer.expressions.static_values import COMPILER_TYPES
 from src.analyzer.open_literals import builds_result
 from src.analyzer.renamed_names import mark_compared_code
@@ -42,11 +43,13 @@ from src.analyzer.types import (
     GenericType,
     JunctionType,
     MatrixType,
+    OptionType,
     ProtocolType,
     RecordType,
     ResultType,
     SemanticType,
     TupleType,
+    UnionType,
     UnknownType,
     substitute_type,
 )
@@ -58,14 +61,24 @@ def _takes_type(needle: ASTNode) -> bool:
     return needle.type in COLLECTION_LITERALS | {ASTType.TUPLE_LITERAL} or builds_result(needle)
 
 
+def _has_place(operand: ASTNode) -> bool:
+    """Tell whether an operand of `==` is written like a value that takes the type of its place."""
+    return _takes_type(operand) or operand.type == ASTType.RECORD_LITERAL
+
+
 class JunctionOperatorAnalyzerMixin:
     def _visit_BinaryExpression(self: Any, node: ASTNode) -> ASTNode:
         mark_compared_code(node)
         previous_expected = self._expected_expression_type
-        membership = str(getattr(node.value, "value", node.value)).lower() in MEMBERSHIP_OPERATORS
-        container = self._visit_container_first(node) if membership else None
-        if container is not None:
-            self._expected_expression_type = searched_element(self._node_type(container))
+        operator = str(getattr(node.value, "value", node.value)).lower()
+        membership, equality = operator in MEMBERSHIP_OPERATORS, operator in {"==", "!="}
+        first = self._visit_right_first(node) if membership or equality and not _has_place(node.children[1]) else None
+        if first is not None:
+            kind = self._node_type(first)
+            if membership:
+                self._expected_expression_type = searched_element(kind)
+            else:
+                self._expected_expression_type = substitute_type(kind, TO_BASE)
         elif node.children[0].type == ASTType.MATRIX_LITERAL:
             self._expected_expression_type = None  # The other operand, or else the expected type, decides later.
         try:
@@ -78,16 +91,21 @@ class JunctionOperatorAnalyzerMixin:
         left_integer = self._constant_integer(left)  # type: ignore[attr-defined]
         if isinstance(left_type, (MatrixType, ResultType)) and left.type != ASTType.MATRIX_LITERAL:
             self._expected_expression_type = left_type
+        elif equality and _has_place(node.children[1]) and not _has_place(left):
+            self._expected_expression_type = substitute_type(left_type, TO_BASE)
+        elif membership and isinstance(left_type, (OptionType, UnionType)):
+            self._expected_expression_type = searched_literal_type(node.children[1], left_type) or previous_expected
         logical = node.type == ASTType.LOGICAL_EXPRESSION
         symbols = self._written_constant_symbols([node.children[1]]) if logical else []  # type: ignore[attr-defined]
         before = [symbol.compile_time_integer for symbol in symbols]
         try:
-            right = container or self._safe_visit(node.children[1])
+            right = first or self._safe_visit(node.children[1])
         finally:
             self._expected_expression_type = previous_expected
         right_type = self._node_type(right)
         if membership:
             left_type = self._enter_element(left, left_type, right_type)
+            right_type = self._enter_searched_literal(right, left_type)
         right_integer = self._constant_integer(right)  # type: ignore[attr-defined]
         if logical and left_type == BOOL and right_type == BOOL:
             literal = str(left.value).lower() if left.type == ASTType.BOOLEAN_LITERAL else None
@@ -132,12 +150,15 @@ class JunctionOperatorAnalyzerMixin:
         self._record_type(result, result_type)
         return result
 
-    def _visit_container_first(self: Any, node: ASTNode) -> ASTNode | None:
-        """Visit the right side of `[1] in lists`, which gives the literal its type, unless it writes a variable."""
-        needle, container = node.children
-        if not _takes_type(needle) or self._written_constant_symbols([container]):
+    def _visit_right_first(self: Any, node: ASTNode) -> ASTNode | None:
+        """Visit the right side of `[1] in lists` or `[1] == held` first, unless it writes a variable.
+
+        It gives the literal its type.
+        """
+        literal, other = node.children
+        if not _has_place(literal) or self._written_constant_symbols([other]):
             return None
-        return self._visit_expecting(container, None)
+        return self._visit_expecting(other, None)
 
     def _enter_element(self: Any, needle: ASTNode, kind: SemanticType, container: SemanticType) -> SemanticType:
         """Convert what `in` looks for to the element type, as the argument of `contains`."""

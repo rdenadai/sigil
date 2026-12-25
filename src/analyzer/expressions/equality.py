@@ -14,10 +14,12 @@ from src.analyzer.expressions.text import base_type, text_parts
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
 from src.analyzer.tasks import DEFERRED_HANDLE_COMPARISON
+from src.analyzer.type_parts import subject_members
 from src.analyzer.types import (
     BOOL,
     INT32,
     INT64,
+    NONE,
     ClassType,
     FunctionType,
     IteratorType,
@@ -71,6 +73,15 @@ class EqualityAnalyzerMixin:
         if problem is not None:
             self._comparable_types.discard(kind)
         return problem
+
+    @staticmethod
+    def _possible_types(left: SemanticType, right: SemanticType) -> str | None:
+        """Say what an Option or a union in a comparison that has no answer can be."""
+        for kind in (left, right):
+            if (members := subject_members(kind)) is not None:
+                names = ["None" if part == NONE else str(part) for part in members]
+                return f"{kind} can only be {', '.join(names[:-1])} or {names[-1]}"
+        return None
 
     def _require_equality(self: Any, kind: SemanticType, node: ASTNode) -> None:
         if problem := self._equality_problem(kind):

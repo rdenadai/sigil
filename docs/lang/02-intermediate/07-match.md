@@ -253,6 +253,9 @@ keeps its meaning on an `Option`; on a union it is error `E0322`, since a union
 never holds `None`. A union whose class members are related by inheritance,
 such as `Union[Base, Derived]`, is error `E0325`.
 
+To compare with one value, `==` is enough: `value == 'on'` is true when `value` holds that text. In
+a union with both `int64` and `float64`, `2` is the `int64`; write `2.0` to find the float.
+
 [`15f-union-patterns.sl`](../../examples/03-advanced/15f-union-patterns.sl)
 runs these examples.
 

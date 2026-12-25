@@ -48,3 +48,10 @@ fn main() -> None:
     let people: Json = ages
     let same: Json = {'Ana': 41}
     print(people == same)
+
+    # A plain value compares with what the `Json` holds. A missing field is `None`, which is not 8.
+    print(order.get('id') == 8)
+    print(order.get('missing') == 8)
+    print(order.get('tags') == ['new', 1.5])
+    if order.get('address') != None and order.get('id') != '8':
+        print('ready')
