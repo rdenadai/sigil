@@ -12,6 +12,7 @@ from src.analyzer.contracts.lowering import identifier_node
 from src.analyzer.static_values import has_declared_default
 from src.analyzer.symbols import RecordSymbol, qualified_codegen_name
 from src.analyzer.type_parts import holds_refinement
+from src.analyzer.type_system.bounds import ADDED_BOUND
 from src.analyzer.types import (
     JSON,
     STRING,
@@ -137,6 +138,7 @@ class RecordWriter:
         protocol = JSON_METHODS["to_json" if method == "to_json" else "from_json"][0]
         bound = identifier_node(protocol, token)
         bound.metadata["bound_type"] = ProtocolType(qualified_codegen_name(MODULE, protocol))
+        bound.metadata[ADDED_BOUND] = True
         node.value = ASTFunctionDeclaration(
             f"{self._record.name}${method}",
             [value],
@@ -147,7 +149,12 @@ class RecordWriter:
             tuple(
                 bound
                 if own is None
-                else ASTNode(ASTType.BOUND_LIST, f"{type_text(own)} & {protocol}", [own, bound], token)
+                else ASTNode(
+                    ASTType.BOUND_LIST,
+                    f"{type_text(own)} & {protocol}",
+                    [*(own.children if own.type == ASTType.BOUND_LIST else [own]), bound],
+                    token,
+                )
                 for own in bounds
             ),
         )
