@@ -15,7 +15,7 @@ from src.linter.config import LintConfig, parse_config, suppressions
 from src.linter.fix import fix_calls, fix_imports
 from src.linter.rules import COMPTIME_CANDIDATE, PURE_CANDIDATE, LintDiagnostic
 from src.linter.scopes import mark_variants, name_findings
-from src.linter.structure import structure_findings
+from src.linter.structure import sql_findings, structure_findings
 from src.main import MAX_INPUT_BYTES
 from src.packages import load_packages
 from src.module_compiler import analyze_module_graph
@@ -76,7 +76,7 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
     if errors:
         return errors
     allowed = suppressions(lines)
-    found = [*name_findings(program, lines), *structure_findings(program, lines)]
+    found = [*name_findings(program, lines), *structure_findings(program, lines), *sql_findings(analyzed["body"])]
     if config.level(PURE_CANDIDATE.name) != "allow":
         found += [pure_candidate(node) for node in analyses[graph.root_name]["purity"].candidates()]
     if known_calls is not None:
