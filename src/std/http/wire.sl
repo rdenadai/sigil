@@ -127,6 +127,10 @@ export class Connection:
         return Ok(self.at < self.data.len() or try await self.more())
 
     async fn more(self) -> Result[bool, HttpError]:
+        # A client can be quiet for long, and there are many of them.
+        if self.at == self.data.len():
+            self.data := []
+            self.at := 0
         let found = try await within(net.read(self.stream, int32(PIECE)), self.left())
         if found is None:
             return Ok(false)

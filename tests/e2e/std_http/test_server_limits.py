@@ -205,6 +205,25 @@ def test_an_answer_that_ends_after_the_stop(binary: Path) -> None:
         server.status = server.process.returncode
 
 
+def test_the_memory_of_a_client_that_waits(tmp_path: Path) -> None:
+    def memory(clients: int) -> int:
+        start = server.memory()
+        waiting = []
+        for _ in range(clients):
+            waiting.append(connect(server.port))
+            waiting[-1].sendall(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 60000\r\n\r\n" + b"x" * 60000)
+            assert waiting[-1].recv(1000).endswith(b"60000")
+        found = server.memory() - start
+        for client in waiting:
+            client.close()
+        return found // clients
+
+    # ASan keeps memory that is free.
+    with running(build(tmp_path, PROGRAM, asan=False), "1000", "60000") as server:
+        # Without the bytes of the last request, which were 60 KB more
+        assert memory(300) < 60
+
+
 def test_the_limit_for_the_last_answers(binary: Path) -> None:
     with running(binary, "100", "60000") as server:
         with connect(server.port) as client:
