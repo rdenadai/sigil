@@ -638,7 +638,7 @@ fn main() -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(any(7, 7))\n"
     ir_text = (tmp_path / "build" / "program.ll").read_text()
-    callback = re.search(r"^define void @[^\n]*\.sigil\.junction\.protocol\.field\.", ir_text, re.MULTILINE)
+    callback = re.search(r"^define internal void @[^\n]*\.sigil\.junction\.protocol\.field\.", ir_text, re.MULTILINE)
     assert callback is not None
     callback_start = callback.start()
     callback_end = ir_text.index("\n}", callback_start)
