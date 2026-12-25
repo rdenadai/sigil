@@ -313,7 +313,7 @@ class TextCodegenMixin:
         """
         if not self._has_text_method(ClassType(layout)):
             return None
-        return self._protocol_witness_globals.get((STRINGABLE.name, layout, self._protocol_instance_key(STRINGABLE)))
+        return self._witnesses.get((STRINGABLE.name, layout, self._protocol_instance_key(STRINGABLE)))
 
     def _write_protocol_text(self: Any, builder: ir.IRBuilder, kind: SemanticType, address: ir.Value) -> None:
         protocol = self._protocols[self._protocol_global_name(kind)]

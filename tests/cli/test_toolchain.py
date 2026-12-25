@@ -24,6 +24,7 @@ def test_gcc_link_without_options_is_unchanged() -> None:
         "cc",
         "a.o",
         "b.o",
+        "-Wl,--gc-sections",
         "-no-pie",
         "-lm",
         "-o",
@@ -82,7 +83,8 @@ def test_runtime_cache_compiles_with_the_requested_flags(tmp_path: Path, monkeyp
     first = cached_runtime_inputs([str(source)], tmp_path, "cc", fake_run, cflags=["-I/uv"])
     second = cached_runtime_inputs([str(source)], tmp_path, "cc", fake_run)
 
-    assert [command[1:-3] for command in compiles] == [["-I/uv", "-fPIC", "-c"], ["-fPIC", "-c"]]
+    flags = ["-fPIC", "-ffunction-sections", "-fdata-sections", "-c"]
+    assert [command[1:-3] for command in compiles] == [["-I/uv", *flags], flags]
     assert first != second
 
 
@@ -163,7 +165,7 @@ def test_async_runtime_adds_its_sources_and_the_event_loop_adds_libuv(
     assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user, RuntimeParts(async_runtime=True))
     assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user)
 
-    platform = ["-no-pie", "-lm"] if sys.platform.startswith("linux") else []
+    platform = ["-Wl,--gc-sections", "-no-pie", "-lm"] if sys.platform.startswith("linux") else []
     output = ["-o", str(tmp_path / "p")]
     program = str(tmp_path / "p.o")
     assert calls == [

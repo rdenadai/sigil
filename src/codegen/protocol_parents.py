@@ -27,14 +27,9 @@ class ProtocolParentCodegenMixin:
         witnesses = []
         for ancestor in self._protocol_ancestors(implementation):
             name = self._protocol_global_name(ancestor)  # type: ignore[attr-defined]
-            globals_ = self._protocol_witness_globals  # type: ignore[attr-defined]
-            witness = globals_.get((name, layout_name, self._protocol_instance_key(ancestor)))  # type: ignore[attr-defined]
-            if witness is None:
-                # The witness of a generic class has the bindings of its associated types in its key.
-                matches = [
-                    value for (found, layout, _), value in globals_.items() if (found, layout) == (name, layout_name)
-                ]
-                witness = matches[0] if len(matches) == 1 else None
+            key = (name, layout_name, self._protocol_instance_key(ancestor))  # type: ignore[attr-defined]
+            # The witness of a generic class has the bindings of its associated types in its key.
+            witness = self._witnesses.get(key, any_arguments=True)  # type: ignore[attr-defined]
             if witness is None:
                 raise self._error(f"'{layout_name}' has no witness for the parent protocol '{ancestor}'")  # type: ignore[attr-defined]
             witnesses.append(witness.bitcast(pointer))
