@@ -8,7 +8,9 @@ from __future__ import annotations
 import http.client
 import re
 import shutil
+import socket
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -156,6 +158,22 @@ def test_a_body_that_nobody_reads(server: Server) -> None:
     many = b"POST /none HTTP/1.1\r\nHost: h\r\nContent-Length: 70000\r\n\r\n" + b"x" * 70000
     answer = talk(server.port, many + GET + LAST)
     assert answer.count(b"HTTP/1.1 ") == 1 and b"connection: close" in answer
+
+
+def test_bytes_after_the_last_request(server: Server) -> None:
+    text = b"a" * 90_000
+    with socket.socket() as client:
+        # The end of the answer has to wait in the server.
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        client.settimeout(20)
+        client.connect(("127.0.0.1", server.port))
+        client.sendall(POST + b"Content-Length: 90000\r\n" + LAST + text + b"x" * 100_000)
+        time.sleep(0.3)
+        # A connection that ends with bytes that nobody read takes that end with it.
+        answer = read_all(client)
+    assert (
+        answer.count(b"HTTP/1.1 ") == 1 and text in answer and answer.endswith(b"content-length=90000|connection=close")
+    )
 
 
 REFUSED = {

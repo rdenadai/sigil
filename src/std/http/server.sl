@@ -163,7 +163,7 @@ class Server:
         connection.limit := self.read_timeout
         if keep:
             return await ends(incoming.reader)
-        if not incoming.reader.ended:
+        if not incoming.reader.ended or not connection.is_quiet():
             await linger(connection)
         return false
 
