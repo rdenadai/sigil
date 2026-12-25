@@ -3,7 +3,6 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +18,7 @@ from textwrap import dedent
 import pytest
 
 from conftest import SESSION_RUNTIME_ENV
+from src.cli.sanitizers import ASAN_FLAGS, instrument, instrument_addresses, missing_sanitizers
 from src.cli.toolchain import libuv_flags, openssl_flags, sqlite_flags
 from src.comptime.runner import Runner
 from src.runtime_sources import (
@@ -91,15 +91,6 @@ ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
 TSAN_FLAGS = ("-fsanitize=thread", "-pthread")
 # A folder that keeps the instrumented programs between test runs. CI leaves it unset and builds all of them.
 ASAN_CACHE_ENV = "SIGIL_ASAN_CACHE"
-# UndefinedBehaviorSanitizer checks the C runtime in the same programs. GCC leaves the conversion of a float that does not
-# fit out of `undefined`.
-UBSAN_FLAGS = (
-    "-fsanitize=undefined,float-cast-overflow",
-    "-fno-sanitize-recover=all",
-    "-include",
-    str(Path(__file__).with_name("ubsan_options.h")),
-)
-ASAN_FLAGS = ("-fsanitize=address", *UBSAN_FLAGS, "-fno-omit-frame-pointer")
 # A sanitizer finding exits 99, so a test that expects status 1 still sees it.
 # Only for a program or tool that hangs. A busy machine made the same program take 27 s instead of 5 s.
 HANG_SECONDS = 180
@@ -312,7 +303,8 @@ def compile_program(
         compiler = _compiler()
         assert compiler.stdin is not None and compiler.stdout is not None
         # `--optimize` also optimizes the runtime, so these programs test it.
-        objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
+        sanitizer = ASAN_FLAGS if "--sanitize=address" in options else ()
+        objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()), *sanitizer)
         if "--optimize" in options or _can_evaluate(program):
             _add_comptime_runtime(objects)
         print(json.dumps([str(objects), limits, arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
@@ -356,71 +348,30 @@ def run_program(
     return result
 
 
-@lru_cache(maxsize=1)
-def _asan_is_available() -> bool:
-    """Whether the runtimes of AddressSanitizer and of UndefinedBehaviorSanitizer are there."""
-    for library in ("libasan.so", "libubsan.so"):
-        found = subprocess.run(["cc", f"-print-file-name={library}"], capture_output=True, text=True, check=True)
-        if not Path(found.stdout.strip()).is_file():
-            return False
-    return True
+_missing_sanitizers = lru_cache(maxsize=1)(missing_sanitizers)
 
 
-@lru_cache(maxsize=1)
-def _asan_pipeline() -> str:
-    version = subprocess.run(
-        ["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS
-    ).stdout
-    match = re.search(r"LLVM version (\d+)", version)
-    if match is None:
-        raise RuntimeError("Could not determine LLVM opt version")
-    return "asan-pipeline" if int(match.group(1)) <= 15 else "asan"
+def _run_tool(command: list[str]) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=HANG_SECONDS)
+    assert result.returncode == 0, result.stderr
+    return result
 
 
 def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
-    return _instrument_ir(source, tmp_path, "sanitize_address", _asan_pipeline())
-
-
-def _instrument_ir(source: Path, tmp_path: Path, attribute: str, passes: str) -> Path:
-    instrument_input = tmp_path / "effect-asan-input.ll"
-    instrumented_ir = tmp_path / "effect-asan.ll"
     instrumented_object = tmp_path / "effect-asan.o"
-    llvm_ir = source.read_text()
-    instrument_input.write_text(re.sub(r"^(define .*) \{$", rf"\1 {attribute} {{", llvm_ir, flags=re.MULTILINE))
-    instrumented = subprocess.run(
-        ["opt", f"-passes={passes}", "-S", str(instrument_input), "-o", str(instrumented_ir)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=HANG_SECONDS,
-    )
-    assert instrumented.returncode == 0, instrumented.stderr
-    compiled = subprocess.run(
-        ["llc", "-O0", str(instrumented_ir), "-filetype=obj", "-o", str(instrumented_object)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=HANG_SECONDS,
-    )
-    assert compiled.returncode == 0, compiled.stderr
+    instrument_addresses(source, instrumented_object, _run_tool)
     return instrumented_object
 
 
 def require_asan() -> None:
-    if sys.platform != "linux":
-        pytest.skip("AddressSanitizer link flags are Linux-specific")
-    if not _asan_is_available():
-        pytest.skip("The runtime of AddressSanitizer or UndefinedBehaviorSanitizer is unavailable")
-    if shutil.which("opt") is None:
-        pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
+    if (problem := _missing_sanitizers("cc")) is not None:
+        pytest.skip(problem)
 
 
 @lru_cache(maxsize=1)
 def _asan_toolchain_key() -> bytes:
     """Digest of all that decides an instrumented program, except its IR: this build, the C runtime and the tools."""
-    digest = sha256(Path(__file__).read_bytes() + Path(__file__).with_name("ubsan_options.h").read_bytes())
+    digest = sha256(Path(__file__).read_bytes() + (ROOT / "src/cli/sanitizers.py").read_bytes())
     runtime = ROOT / "src/runtime"
     for path in sorted(path for path in runtime.rglob("*") if path.suffix in {".c", ".h"}):
         digest.update(f"{path.relative_to(runtime)}\0".encode() + sha256(path.read_bytes()).digest())
@@ -458,7 +409,9 @@ def _build_asan_binary(tmp_path: Path, program_ll: Path) -> Path:
 
 def tsan_binary(tmp_path: Path, program_ll: Path) -> Path:
     """Instrument compiled IR with ThreadSanitizer and link it with the runtime objects."""
-    instrumented_object = _instrument_ir(program_ll, tmp_path, "sanitize_thread", "tsan-module,function(tsan)")
+    instrumented_object = tmp_path / "effect-tsan.o"
+    passes = "tsan-module,function(tsan)"
+    instrument(program_ll, instrumented_object, _run_tool, attribute="sanitize_thread", passes=passes)
     return _link_instrumented(tmp_path / "effect-tsan", program_ll, instrumented_object, TSAN_FLAGS)
 
 

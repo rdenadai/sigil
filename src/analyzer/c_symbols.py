@@ -54,7 +54,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_idle_init", "uv_idle_start", "uv_idle_stop", "uv_inet_ntop", "uv_poll_stop", "uv_tcp_open",
         "uv_translate_sys_error",
         "deflate", "deflateEnd", "deflateInit2_", "deflateReset", "inflate", "inflateEnd", "inflateInit2_", "inflateReset",
-        "fopencookie", "setvbuf",
+        "fopencookie", "setvbuf", "atoi", "dirfd", "fork", "sigprocmask",
         "sqlite3_bind_blob64", "sqlite3_bind_double", "sqlite3_bind_int64", "sqlite3_bind_null",
         "sqlite3_bind_parameter_count", "sqlite3_bind_parameter_index", "sqlite3_bind_parameter_name",
         "sqlite3_bind_text64", "sqlite3_busy_handler", "sqlite3_changes64", "sqlite3_clear_bindings",

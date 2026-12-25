@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
+from src.cli.sanitizers import address_passes
 from tests.e2e import native_harness
 from tests.e2e.native_harness import E2E_SKIP, ROOT, instrument_asan_ir, run_with_asan
 
@@ -34,17 +35,9 @@ def _required_asan_cases() -> str:
 
 
 @pytest.mark.parametrize(("major", "expected"), [(14, "asan-pipeline"), (15, "asan-pipeline"), (16, "asan")])
-def test_asan_pipeline_matches_llvm_version(monkeypatch: pytest.MonkeyPatch, major: int, expected: str) -> None:
-    monkeypatch.setattr(
-        native_harness.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=f"LLVM version {major}.0.0\n"),
-    )
-    native_harness._asan_pipeline.cache_clear()
-    try:
-        assert native_harness._asan_pipeline() == expected
-    finally:
-        native_harness._asan_pipeline.cache_clear()
+def test_asan_pipeline_matches_llvm_version(major: int, expected: str) -> None:
+    version = subprocess.CompletedProcess([], 0, stdout=f"LLVM version {major}.0.0\n")
+    assert address_passes(lambda command: version) == expected
 
 
 @pytest.mark.parametrize(("cases", "expected"), [(1, 0), (0, 1), (2, 1)])
@@ -150,6 +143,7 @@ def _preflight_script() -> str:
         ("wrong-version", "expected opt from LLVM 20"),
         ("missing-libasan.so", "sanitizer runtime is unavailable"),
         ("missing-libubsan.so", "sanitizer runtime is unavailable"),
+        ("missing-libtsan.so", "sanitizer runtime is unavailable"),
     ],
 )
 def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scenario: str, error: str | None) -> None:
@@ -164,7 +158,7 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
     _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 20.0.0\\n'")
     if scenario == "shadowed-llc":
         _write_fake_tool(tools / "llc", "printf 'LLVM version 20.0.0\\n'")
-    for library in ("libasan.so", "libubsan.so"):
+    for library in ("libasan.so", "libubsan.so", "libtsan.so"):
         if scenario != f"missing-{library}":
             (tmp_path / library).touch()
     _write_fake_tool(tools / "cc", f'printf "%s\\n" "{tmp_path}/${{1#-print-file-name=}}"')
@@ -219,7 +213,7 @@ fn main() -> None:
 """,
         "7\n",
     )
-    instrumented = (tmp_path / "effect-asan.ll").read_text()
+    instrumented = (tmp_path / "effect-asan_checked.ll").read_text()
     continuations = re.findall(r"^define[^\n]*\.effect\.stage[^\n]*\{(.*?)^\}", instrumented, re.MULTILINE | re.DOTALL)
     assert any(re.search(r"call void @__asan_report_(?:load|store)", body) for body in continuations)
 
@@ -270,6 +264,9 @@ def test_cloned_frames_own_independent_slots_and_shared_heap(tmp_path: Path) -> 
     source = tmp_path / "frame_test.c"
     source.write_text("""#include "runtime_internal.h"
 #include <assert.h>
+
+/* ownership.c has it, and this program links only effects.c. */
+uint8_t (*sigil_release_tracer)(void *object);
 
 typedef struct { int local; int *shared; } payload;
 
@@ -345,6 +342,9 @@ def test_cloned_frame_graph_preserves_aliases_per_branch(tmp_path: Path) -> None
     source = tmp_path / "frame_graph.c"
     source.write_text("""#include "runtime_internal.h"
 #include <assert.h>
+
+/* ownership.c has it, and this program links only effects.c. */
+uint8_t (*sigil_release_tracer)(void *object);
 
 typedef struct { int value; } state;
 typedef struct { state *handler; state *continuation; } graph;
@@ -423,6 +423,9 @@ def test_parked_frame_wakes_once_or_runs_cleanup_when_dropped(tmp_path: Path) ->
     source = tmp_path / "park_test.c"
     source.write_text("""#include "runtime_internal.h"
 #include <assert.h>
+
+/* ownership.c has it, and this program links only effects.c. */
+uint8_t (*sigil_release_tracer)(void *object);
 
 static int cleanups;
 static int releases;

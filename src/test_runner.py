@@ -27,6 +27,7 @@ from src.build_cache import BuildCache, CachedBuild, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project, source_files
 from src.cli.proofs import chosen_solver
+from src.cli.sanitizers import instrument_addresses, missing_sanitizers
 from src.cli.toolchain import LinkOptions
 from src.comptime.runner import Runner
 from src.lexer import Lexer
@@ -110,6 +111,7 @@ def _build(
     link: LinkOptions,
     found: list[dict[str, Any]] | None = None,
     verify: bool = False,
+    sanitize: bool = False,
 ) -> TestBinary | None:
     """Compile one file in test mode; report its diagnostics and return None when it does not compile.
 
@@ -152,7 +154,7 @@ def _build(
             packages=packages,
             paths_by_name=paths,
         )
-        key = cache_key(graph, optimize=optimize, test_mode=True)
+        key = cache_key(graph, optimize=optimize, sanitize=sanitize, test_mode=True)
         cached = None if verify else build_cache.load(key)
         if cached is None:
             analyses = analyze_module_graph(graph, Runner(build_dir, check=False, optimize=optimize), optimize=optimize)
@@ -221,13 +223,16 @@ def _build(
             if optimize:
                 main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)])
             compiled = opt_path if optimize else ll_path
-            main.run_command(["llc", str(compiled), "-filetype=obj", "-o", str(obj_path)])
+            if sanitize:
+                instrument_addresses(compiled, obj_path, main.run_command)
+            else:
+                main.run_command(["llc", str(compiled), "-filetype=obj", "-o", str(obj_path)])
             parts = main.runtime_link_options(analyses, graph.root_name, llvm_ir, test_mode=True, optimize=optimize)
             build_cache.save(key, ll_path, opt_path, obj_path, parts)
         else:
             cached.write(ll_path, opt_path, obj_path)
             parts = cached.runtime_parts
-        built = main.link_program(obj_path, executable, build_dir, link, parts)
+        built = main.link_program(obj_path, executable, build_dir, link, parts, sanitize=sanitize)
     finally:
         files.publish(names_written, keep=stem)
         if not built:
@@ -347,6 +352,7 @@ def run_tests(
     json_output: bool = False,
     properties: PropertySettings | None = None,
     verify: bool = False,
+    sanitize: bool = False,
 ) -> int:
     """Compile every test file first, then run each selected test; return 0 only when all of them pass.
 
@@ -374,6 +380,7 @@ def run_tests(
             fail_fast=fail_fast,
             properties=properties or PropertySettings(secrets.randbits(64)),
             verify=verify,
+            sanitize=sanitize,
         )
     except SystemExit as stopped:
         # A failed opt, llc, or link reports on stderr and exits; JSON mode still owes its envelope.
@@ -399,17 +406,25 @@ def _run_all(
     fail_fast: bool,
     properties: PropertySettings,
     verify: bool,
+    sanitize: bool,
 ) -> int:
+    from src import main
+
     sources = discover(target)
     for source in sources:
         if (problem := _validate_source(source)) is not None:
             print(f"Error: {problem}", file=sys.stderr)
             return 1
+    if sanitize and (problem := missing_sanitizers(main.c_compiler())) is not None:
+        print(problem, file=sys.stderr)
+        return 1
     base = target if target.is_dir() else target.parent
     binaries: list[TestBinary] = []
     try:
         for source in sources:
-            binary = _build(source, base, build_dir, optimize=optimize, link=link, found=found, verify=verify)
+            binary = _build(
+                source, base, build_dir, optimize=optimize, link=link, found=found, verify=verify, sanitize=sanitize
+            )
             if binary is None:
                 return 1
             binaries.append(binary)

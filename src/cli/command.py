@@ -20,6 +20,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 from src.cli.proofs import add_removal_argument
+from src.cli.sanitizers import add_sanitize_argument
 from src.cli.toolchain import add_emit_argument, add_link_arguments, link_options
 from src.packages.commands import PACKAGE_COMMANDS, add_package_commands, prepare, run_package_command
 from src.properties import add_property_arguments, property_settings
@@ -68,6 +69,7 @@ def _parser() -> ArgumentParser:
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
     test.add_argument("--fail-fast", action="store_true", help="Stop after the first failing test")
     add_property_arguments(test)
+    add_sanitize_argument(test)
     _add_verify_argument(test, "Also let the solver look for arguments that make a test with parameters fail")
     test.add_argument("--format", choices=["text", "json"], default="text", help="Test result output format")
     test.add_argument("file", type=Path, help="Test file or directory")
@@ -122,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             json_output=args.format == "json",
             properties=property_settings(args),
             verify=args.verify,
+            sanitize=args.sanitize is not None,
         )
     pipeline = Namespace(
         file=args.file,
