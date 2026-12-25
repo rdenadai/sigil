@@ -140,7 +140,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [077](077-archives.md) | ZIP and TAR Archives | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [078](078-sqlite.md) | SQLite | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [079](079-one-rule-for-get-and-remove.md) | One Rule for `get` and `remove` | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [080](080-more-collections.md) | More Collections | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [080](080-more-collections.md) | More Collections | partial | 2026-12-25 | 2026-12-25 |  | |
 | [081](081-urls.md) | URLs | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [082](082-http.md) | HTTP | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [083](083-logging.md) | Logging | accepted | 2026-12-25 | 2026-12-25 |  | |
