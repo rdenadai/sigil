@@ -301,7 +301,7 @@ class RowWriter:
             if name not in row:
                 missing += 1
         if row.len() + missing > names.len():
-            for name in row.keys():
+            for name in row:
                 if not names.contains(name):
                     return Err(no_place(`row {self.row + 1} has the key '{name}', which the first row does not have`))
         let line = try self.line(values)

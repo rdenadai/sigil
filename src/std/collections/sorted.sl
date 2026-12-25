@@ -186,9 +186,8 @@ export class SortedMap[K: Comparable, V]:
     changes: int64 = 0
 
     fn new(items: map[K, V] = {}):
-        let values = items.values()
-        for index, key in items.keys():
-            self.set(key, values.get(index))
+        for key, value in items:
+            self.set(key, value)
 
     pub static fn default() -> SortedMap[K, V]:
         return SortedMap[K, V]()

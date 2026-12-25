@@ -11,6 +11,7 @@ from src.analyzer.types import (
     STRING,
     ArrayType,
     CollectionType,
+    MapType,
 )
 from src.analyzer.walk import assigns
 from src.codegen.element_access import access_function, length_function
@@ -182,6 +183,11 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             return False
         iterable = loop.children[len(iterators)]
         collection = self._node_semantic_type(iterable)
+        if isinstance(collection, MapType):
+            return iterable.type == ASTType.IDENTIFIER and all(
+                kind != NONE and self._cps_supported_operation_result(kind)
+                for kind in (collection.key, collection.value)[: len(iterators)]
+            )
         return (
             iterable.type == ASTType.IDENTIFIER
             and (
@@ -227,14 +233,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         iterators = loop.value
         iterable_name = loop.children[len(iterators)].value
         collection_type = self._node_semantic_type(loop.children[len(iterators)])
-        element_type = collection_type.element
-        collection_kind = (
-            "array"
-            if isinstance(collection_type, ArrayType)
-            else "set"
-            if collection_type.name.startswith("set[")
-            else "list"
-        )
+        collection_kind = "array" if isinstance(collection_type, ArrayType) else collection_type.name.partition("[")[0]
         break_loop = self._cps_loop_exit(suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue)
         loop_function = ir.Function(
             self.module,
@@ -283,23 +282,23 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._locals[index_name] = index_slot
             self._local_semantic_types[index_name] = INT64
             iteration_tracking = self._cleanup_snapshot()
-            get_runtime = access_function(self, collection_kind, "get", element_type)
-            element = self._entry_alloca(self._collection_element_llvm_type(element_type), "effect.list.element")
-            found = self._builder.call(
-                get_runtime,
-                (collection, index, self._void_pointer(element)),
-            )
-            if collection_kind == "array":
-                self._trap_on_runtime_failure(found, "array_get")
-            item = self._builder.load(element)
-            if element_type == BOOL:
-                item = self._builder.trunc(item, ir.IntType(1))
-            for iterator, value, semantic_type in zip(
-                iterators,
-                (index, item)[-len(iterators) :],
-                (INT64, element_type)[-len(iterators) :],
-                strict=True,
-            ):
+            if isinstance(collection_type, MapType):
+                bound = self._emit_loop_entry(collection, index, collection_type, len(iterators))
+            else:
+                element_type = collection_type.element
+                get_runtime = access_function(self, collection_kind, "get", element_type)
+                element = self._entry_alloca(self._collection_element_llvm_type(element_type), "effect.list.element")
+                found = self._builder.call(
+                    get_runtime,
+                    (collection, index, self._void_pointer(element)),
+                )
+                if collection_kind == "array":
+                    self._trap_on_runtime_failure(found, "array_get")
+                item = self._builder.load(element)
+                if element_type == BOOL:
+                    item = self._builder.trunc(item, ir.IntType(1))
+                bound = [(index, INT64), (item, element_type)][-len(iterators) :]
+            for iterator, (value, semantic_type) in zip(iterators, bound, strict=True):
                 slot = self._entry_alloca(self._llvm_type(semantic_type), iterator.value)
                 self._builder.store(value, slot)
                 self._locals[iterator.value] = slot

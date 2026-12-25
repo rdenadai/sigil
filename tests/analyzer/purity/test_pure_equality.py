@@ -100,7 +100,7 @@ BAD = [
     ("x: LoudHash, y: set[LoudHash]", "bool", "y.contains(x)"),
     ("x: LoudHash, y: map[LoudHash, int32]", "bool", "x in y"),
     ("x: LoudHash, y: map[LoudHash, int32]", "int32", "y.get(x, 1)"),
-    ("x: Loud, y: map[int32, Loud]", "bool", "y.contains(x, by='value')"),
+    ("x: Loud, y: map[int32, Loud]", "bool", "y.contains(x, by=MapPart.Value)"),
     ("x: LoudHash, y: int32", "int64", "hash(x)"),
     ("x: LoudHash, y: int32", "int64", "hash((x, 1))"),
     ("x: LoudHash, y: int32", "int64", "(x, 1).hash()"),

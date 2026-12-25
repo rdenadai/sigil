@@ -45,10 +45,9 @@ export class LruCache[K, V]:
         return self.entries == other.entries
 
     pub fn to_map(self) -> map[K, V]:
-        let values = self.entries.values()
         let entries: map[K, V] = {}
-        for index, key in self.entries.keys():
-            entries.set(key, values.get(index))
+        for key, value in self.entries:
+            entries.set(key, value)
         return entries
 
     # From the one that was not used for longest to the last one used

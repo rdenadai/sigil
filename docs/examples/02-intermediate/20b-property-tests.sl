@@ -19,8 +19,8 @@ fn merge(orders: list[Order]) -> list[Order]:
     for order in orders:
         counts.set(order.item, counts.get(order.item, 0) + order.count)
     let merged: list[Order] = []
-    for item in counts.keys():
-        merged.append(Order { item: item, count: counts.get(item, 0) })
+    for item, count in counts:
+        merged.append(Order { item: item, count: count })
     return merged
 
 # The values of parameters without `from` come from the generator of their type.

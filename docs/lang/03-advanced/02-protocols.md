@@ -533,6 +533,9 @@ fn main() -> Result[None, PipelineError]:
 | ranges | the integer | the integer | | | |
 | `Iterator[T]` | `T` | | | | |
 
+When `iter` gives entries, a `for` over the object gives the key, or `for key, value in shelf` the
+key and the value, as for a `map`. `for entry in shelf.iter()` gives the entries.
+
 [`16h-iterable.sl`](../../examples/03-advanced/16h-iterable.sl) shows all of them.
 
 ## Writing a requirement

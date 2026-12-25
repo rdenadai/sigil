@@ -6,10 +6,10 @@ fn main() -> None:
     print(scores.contains('bia'))
     print(scores.len())
 
-    # `in` tests the keys; `by='value'` makes `contains` test the values.
+    # `in` tests the keys; `by=MapPart.Value` makes `contains` test the values.
     print('ana' in scores)
     print('eva' not in scores)
-    print(scores.contains(30, by='value'))
+    print(scores.contains(30, by=MapPart.Value))
 
     # `remove` returns the value that the key had.
     print(scores.remove('bia') ?? 0)

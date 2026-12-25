@@ -31,7 +31,8 @@ def test_import_wrapper_converts_string_arguments() -> None:
         extern 'C' fn strlen(text: string) -> int64
 
         fn main() -> int32:
-            print(strlen('abc'))
+            unsafe:
+                print(strlen('abc'))
             return 0
         """
     )
@@ -54,7 +55,8 @@ def test_small_integers_carry_their_c_extension() -> None:
         extern 'C' fn widen(small: int8, unsigned: byte, flag: bool) -> int8
 
         fn main() -> int32:
-            print(widen(int8(1), byte(2), true))
+            unsafe:
+                print(widen(int8(1), byte(2), true))
             return 0
         """
     )
@@ -67,7 +69,8 @@ def test_variadic_call_passes_promoted_extra_arguments() -> None:
         extern 'C' fn printf(format: string, ...) -> int32
 
         fn main() -> int32:
-            printf('%d %ld %f %s', 1, int64(2), 1.5, 'x')
+            unsafe:
+                printf('%d %ld %f %s', 1, int64(2), 1.5, 'x')
             return 0
         """
     )
@@ -86,7 +89,8 @@ def test_pointer_null_check_and_cstring_conversion() -> None:
         extern 'C' fn env_name() -> cstring
 
         fn main() -> int32:
-            let value = getenv(env_name())
+            unsafe:
+                let value = getenv(env_name())
             if not value.is_null():
                 print(string(value))
             return 0
@@ -128,7 +132,8 @@ def test_import_of_a_compiler_c_function_shares_its_declaration() -> None:
         extern 'C' fn putchar(c: int32) -> int32
 
         fn main() -> int32:
-            putchar(65)
+            unsafe:
+                putchar(65)
             print((1, 2))
             return 0
         """
@@ -178,7 +183,7 @@ def test_variadic_call_through_a_module_member(tmp_path: Path) -> None:
     ir_text = _generate_program(
         tmp_path,
         "export extern 'C' fn printf(format: string, ...) -> int32\n",
-        "import clib\n\nfn main() -> int32:\n    clib.printf('%d %f\\n', 1, 2.5)\n    return 0\n",
+        "import clib\n\nfn main() -> int32:\n    unsafe:\n        clib.printf('%d %f\\n', 1, 2.5)\n    return 0\n",
     )
     assert re.search(r'call i32 \(ptr, \.\.\.\) @"?printf"?\(ptr %"?[\w.]+"?, i32 1, double 2\.5', ir_text)
     assert "sigil_ffi_cstring" in ir_text
@@ -208,9 +213,10 @@ def test_callback_passes_a_c_entry_point_without_environment() -> None:
             print(index)
 
         fn main() -> int32:
-            each(2, visit)
-            each(2, visit)
-            each(1, lambda index, flag => print(flag))
+            unsafe:
+                each(2, visit)
+                each(2, visit)
+                each(1, lambda index, flag => print(flag))
             return 0
         """
     )
@@ -251,7 +257,8 @@ def test_unsafe_pointer_access_loads_stores_and_moves_by_element() -> None:
         extern 'C' fn malloc(size: int64) -> ptr[byte]
 
         fn main() -> int32:
-            let numbers = ptr[float64](malloc(32))
+            unsafe:
+                let numbers = ptr[float64](malloc(32))
             unsafe:
                 numbers.offset(2).write(1.5)
                 print(numbers.read())

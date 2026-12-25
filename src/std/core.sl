@@ -1,4 +1,4 @@
-# The protocols, and the error of an iterator, that every program sees without an import.
+# The protocols, the error of an iterator, and the enum of `map.contains`, that every program sees without an import.
 #
 # The compiler connects them with its built-in functions. The built-in types
 # conform to them as docs/proposals/058-core-protocols.md says.
@@ -55,6 +55,11 @@ export protocol Error:
 export record PipelineError:
     code: string
     message: string
+
+# What m.contains(value, by=...) searches: the keys of the map, or its values.
+export enum MapPart:
+    Key
+    Value
 
 # A value that has to be closed, such as a File. The close can write what is left, so it can block and fail.
 export protocol Closeable[E]:
