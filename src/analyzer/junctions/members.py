@@ -513,8 +513,8 @@ class JunctionMemberAnalyzerMixin:
 
     def _copy_analyzed_node(self: Any, node: ASTNode, analyzed: ASTNode) -> None:
         node.metadata.update(analyzed.metadata)
-        if analyzed.type == ASTType.CHAR_LITERAL:
-            node.type, node.value = analyzed.type, analyzed.value  # `'.'` for a `char` was read as `c'.'`.
+        if node.type != analyzed.type:  # `'.'` for a `char` was read as `c'.'`, and `Color.Red` as a record.
+            node.type, node.value, node.children = analyzed.type, analyzed.value, analyzed.children
         if id(analyzed) in self.node_types:  # The name of an argument, and its other syntax, has no type.
             self._record_type(node, self._value_type(analyzed))
         for child, analyzed_child in zip(node.children, analyzed.children, strict=False):

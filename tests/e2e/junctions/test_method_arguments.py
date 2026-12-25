@@ -91,3 +91,26 @@ false
 def test_a_method_that_changes_a_collection_takes_no_junction(tmp_path: Path) -> None:
     result = run_program(tmp_path, "fn main() -> None:\n    let xs = [1]\n    xs.append(any(1, 2))\n")
     assert "error[E0307]: Argument 1 expects int32, got any[int32, int32]" in result.stderr
+
+
+def test_a_method_of_a_junction_takes_a_variant(tmp_path) -> None:
+    # Coverage program: docs/examples/03-advanced/18-junctions.sl
+    source = """enum Color:
+    Red
+    Blue
+
+class Shelf:
+    color: Color
+
+    pub fn new(color: Color) -> Shelf:
+        self.color = color
+
+    pub fn has(self, color: Color) -> bool:
+        return self.color == color
+
+fn main() -> None:
+    print(any([Color.Red], [Color.Blue]).contains(Color.Red))
+    let shelves = all(Shelf(Color.Red), Shelf(Color.Red))
+    print(shelves.has(color=Color.Red))
+"""
+    run_with_asan(tmp_path, source, "any(true, false)\nall(true, true)\n")
