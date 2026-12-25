@@ -251,7 +251,7 @@ def test_an_error_in_a_later_class_is_reported_once_at_its_place() -> None:
         analyze(f"{source}\nfn main() -> None:\n    print('ok')\n")
 
     assert isinstance(caught.value, SemanticExceptionGroup)
-    assert [(error.code, error.line) for error in caught.value.exceptions] == [("E0300", 10)]
+    assert [(error.code, error.line) for error in caught.value.exceptions] == [("E0361", 10)]
 
 
 def test_a_call_to_a_later_class_has_the_effects_of_its_method() -> None:

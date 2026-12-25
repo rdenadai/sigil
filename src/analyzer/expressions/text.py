@@ -113,9 +113,6 @@ class TextAnalyzerMixin:
             return symbol.methods.get("to_string")
         return self._find_method(symbol, "to_string") if isinstance(symbol, ClassSymbol) else None
 
-    def _type_symbol(self: Any, base: SemanticType) -> object:
-        return self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
-
     def _text_problem(self: Any, kind: SemanticType, seen: set[SemanticType] | None = None) -> str | None:
         """Say why a value has no text, or return None when it has one.
 

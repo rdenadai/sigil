@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import os
 import resource
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, asan_binary, require_asan
+from tests.e2e.native_harness import E2E_SKIP, asan_binary, require_asan, run_limited
 from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
 
 ROOT = Path(__file__).parents[3]
@@ -501,18 +502,6 @@ async fn main() -> Result[None, WorkerError]:
     run_everywhere(tmp_path, source, f"4\n{message}\n")
 
 
-def _limited(binary: Path, limit: int, value: int) -> subprocess.CompletedProcess[str]:
-    """Run a program with a lower limit of the system."""
-    command = [sys.executable, "-c", _LIMITED, str(limit), str(value), str(binary)]
-    return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
-
-
-_LIMITED = """import os, resource, sys
-limit, value, binary = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-resource.setrlimit(limit, (value, resource.getrlimit(limit)[1]))
-os.execv(binary, [binary])
-"""
-
 # Starts workers that wait until all have started, and counts how each one ends.
 CROWD = """import std.io as io
 
@@ -543,19 +532,29 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_workers_without_file_descriptors_trap_with_a_message(tmp_path: Path) -> None:
-    result = _limited(build(tmp_path, CROWD.replace("COUNT", "40")), resource.RLIMIT_NOFILE, 64)
+    result = run_limited(build(tmp_path, CROWD.replace("COUNT", "40")), resource.RLIMIT_NOFILE, 64)
     assert (result.returncode, result.stdout.splitlines()[:3]) == (0, ["true", "true", "true"]), result.stderr
     lines = set(result.stderr.splitlines())
     assert lines == {"worker trapped: cannot open an event loop: too many open files"}
 
 
 def test_spawn_reports_that_main_has_no_event_loop(tmp_path: Path) -> None:
-    result = _limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NOFILE, 4)
+    result = run_limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NOFILE, 4)
     assert result.stdout.splitlines()[-2:] == ["Other { errno: 24 }"] * 2, result.stderr
 
 
 def test_spawn_reports_that_a_worker_has_no_stack(tmp_path: Path) -> None:
-    result = _limited(build(tmp_path, CROWD.replace("COUNT", "100")), resource.RLIMIT_AS, 400 << 20)
+    # `main` needs less than 2 MiB, and the stack of a worker 8, so no thread starts.
+    result = run_limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_DATA, 6 << 20)
+    assert (result.returncode, result.stdout.splitlines()[-2:]) == (0, ["Other { errno: 12 }"] * 2), result.stderr
+
+
+def test_workers_that_use_all_the_memory_end_with_a_message(tmp_path: Path) -> None:
+    result = run_limited(build(tmp_path, CROWD.replace("COUNT", "100")), resource.RLIMIT_AS, 400 << 20)
+    if result.returncode == -signal.SIGABRT:
+        # The order of the threads decides which allocation is the first to fail. A small one ends the program.
+        assert "Runtime error: out of memory" in result.stderr.splitlines()
+        return
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
     # ENOMEM from the memory of the stack, or EAGAIN from the thread.
@@ -564,5 +563,5 @@ def test_spawn_reports_that_a_worker_has_no_stack(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="the limit does not hold for root")
 def test_spawn_reports_that_no_thread_can_start(tmp_path: Path) -> None:
-    result = _limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NPROC, 1)
+    result = run_limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NPROC, 1)
     assert (result.returncode, result.stdout.splitlines()[-2:]) == (0, ["Other { errno: 11 }"] * 2), result.stderr

@@ -247,14 +247,10 @@ class JunctionOperatorAnalyzerMixin:
                     base_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
                     field_name = str(operand_node.children[0].value)
                     if isinstance(base_type, ClassType):
-                        owner = self.current_scope.lookup(base_type.name) or self._lookup_symbol_by_codegen_name(
-                            base_type.name
-                        )
+                        owner = self._type_symbol(base_type)
                         attribute = self._find_attribute(owner, field_name) if isinstance(owner, ClassSymbol) else None
                     elif isinstance(base_type, ProtocolType):
-                        owner = self.current_scope.lookup(base_type.name) or self._lookup_symbol_by_codegen_name(
-                            base_type.name
-                        )
+                        owner = self._type_symbol(base_type)
                         attribute = owner.attributes.get(field_name) if isinstance(owner, ProtocolSymbol) else None
                     else:
                         attribute = None
@@ -403,7 +399,7 @@ class JunctionOperatorAnalyzerMixin:
         while member is not None and types[-1] is not None:
             owner_type = types[-1]
             base = owner_type.base if isinstance(owner_type, GenericType) else owner_type
-            owner = self.current_scope.lookup(base.name) if isinstance(base, (RecordType, ClassType)) else None
+            owner = self._type_symbol(base) if isinstance(base, (RecordType, ClassType)) else None
             field_type = None
             if isinstance(owner, ClassSymbol) and self._find_attribute(owner, str(member.value)) is not None:
                 field_type = self._member_type(owner, owner_type, str(member.value))

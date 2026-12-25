@@ -372,6 +372,16 @@ class SymbolTable:
     def contains_local(self, name: str) -> bool:
         return name in self._symbols
 
+    def lookup_type(self, name: str) -> Symbol | None:
+        """Find a type past the variables and the functions that hide its name."""
+        scope: SymbolTable | None = self
+        while scope is not None:
+            symbol = scope._symbols.get(name)
+            if symbol is not None and not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
+                return symbol
+            scope = scope.enclosing_scope
+        return self.fallback.get(name)
+
     def lookup(self, name: str) -> Symbol | None:
         symbol = self._symbols.get(name)
         if symbol is not None:
