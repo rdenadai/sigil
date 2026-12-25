@@ -280,12 +280,25 @@ class ParserBase:
             return token
         if error := self._reserved_keyword_error(token):
             raise error
+        expected = _describe_expected(expected_types)
+        advice = ", a reserved word: choose another name" if expected == "a name" and self._is_taken_name(token) else ""
         raise ParserError(
-            f"Expected {_describe_expected(expected_types)} but got {_describe_token(token)}",
+            f"Expected {expected} but got {_describe_token(token)}{advice}",
             token.type if token else None,
             token.value if token else None,
             token.line if token else None,
             token.column if token else None,
+        )
+
+    def _is_taken_name(self, token: Token | None) -> bool:
+        """Report whether a word of the language stands where a program gives a name, as in `let set = 1`."""
+        return (
+            token is not None
+            and str(token.value).isidentifier()
+            and token.type not in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF}
+            # A string literal compares equal to the type `string`; see LITERALS_EQUAL_TO_TYPES.
+            and (type(token.type) is not TokenLiteral or token.type == TokenLiteral.NONE)
+            and getattr(self._next_token(), "type", None) != TokenIdentifier.IDENTIFIER
         )
 
     def _method_name(self) -> Token:
