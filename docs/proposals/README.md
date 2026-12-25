@@ -124,11 +124,11 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [061](061-errors-of-the-standard-library.md) | Errors of the Standard Library | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [062](062-binary-and-text-encodings.md) | Binary and Text Encodings | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [063](063-json.md) | JSON | partial | 2026-12-24 | 2026-12-24 |  | |
-| [064](064-tcp-servers.md) | TCP Servers | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [064](064-tcp-servers.md) | TCP Servers | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [065](065-toml.md) | TOML | accepted | 2026-12-24 | 2026-12-24 |  | |
 | [066](066-csv.md) | CSV | accepted | 2026-12-24 | 2026-12-24 |  | |
 | [067](067-dates.md) | Dates | accepted | 2026-12-24 | 2026-12-24 |  | |
-| [068](068-time-limits.md) | Time Limits for Tasks | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [068](068-time-limits.md) | Time Limits for Tasks | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [069](069-stopping-a-service.md) | Stopping a Service | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [070](070-worker-pools.md) | Worker Pools | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [071](071-text-operations.md) | Text Operations | accepted | 2026-12-25 | 2026-12-25 |  | |
