@@ -1,4 +1,5 @@
 #include "runtime_internal.h"
+#include "hash.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -122,7 +123,7 @@ static uint64_t range_hash(struct SigilRange64 range) {
     const uint64_t parts[] = {(uint64_t)range.start, (uint64_t)range.stop, (uint64_t)range.step, range.inclusive};
     uint64_t hash = 14695981039346656037ULL;
     for (size_t index = 0; index < sizeof(parts) / sizeof(*parts); ++index) {
-        hash = (hash ^ parts[index]) * 1099511628211ULL;
+        hash = sigil_hash_combine(hash, parts[index]);
     }
     return hash;
 }

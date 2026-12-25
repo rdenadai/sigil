@@ -1,3 +1,4 @@
+#include "hash.h"
 #include "lists_internal.h"
 
 #include <stdbool.h>
@@ -11,10 +12,6 @@ static void sigil_value_release(const sigil_type_ops *ops, void *value) {
 
 static uint8_t sigil_values_freeze(const sigil_type_ops *ops, void *value) {
     return ops->freeze == NULL || ops->freeze(value);
-}
-
-static uint64_t sigil_hash_combine(uint64_t hash, uint64_t value) {
-    return (hash ^ value) * 1099511628211ULL;
 }
 
 static uint8_t sigil_list_compare(const sigil_list *left, const sigil_list *right, uint8_t content) {

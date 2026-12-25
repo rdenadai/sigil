@@ -319,6 +319,21 @@ were first added. The methods are documented under
 [Map operations](#map-operations). Lazy map iteration yields immutable
 `Entry[K, V]` values in insertion order under SEP 028.
 
+### Hash index
+
+Sets and maps find a value through an index of hashes. The hash there depends on a
+secret that each process draws from the system at its start, so that nobody can send
+keys, for example the names of a JSON object, that all share one place of the index and
+make each search read all of them. Text goes through SipHash-1-3, and numbers, tuples and
+records through a multiplication with parts of the secret. The order of a set and of a
+map is the order of insertion, so a program does not see the secret, and
+`hash(x)` ([SEP-058](058-core-protocols.md)) does not use it.
+
+The secret does not reach two places. A `hash` method of a class, also one of
+`@derive(Hashable)`, gives a number that the class can keep, so it is the same in every
+run: objects whose methods give one number share one place. And `PersistentMap` and
+`PersistentSet` use `hash(x)` ([SEP-053](053-persistent-collections.md#what-is-sigil-and-what-is-native)).
+
 ### Iterator invalidation
 
 Mutable collections maintain a mutation version for active iterators. Any

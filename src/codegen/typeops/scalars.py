@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 class ScalarTypeOpsCodegenMixin:
     if TYPE_CHECKING:
         _emit_type_ops_callbacks: Callable[[SemanticType], tuple[ir.Function, ...]]
+        _hash_field_function: Callable[[], ir.Function]
         _new_type_ops_function: Callable[[str, ir.Type, tuple[ir.Type, ...]], ir.Function]
         _type_ops_llvm_type: Callable[[SemanticType], ir.Type]
 
@@ -179,8 +180,10 @@ class ScalarTypeOpsCodegenMixin:
         imag_bits = builder.select(
             builder.fcmp_ordered("==", builder.extract_value(value, 1), zero), ir.Constant(ir.IntType(64), 0), imag_bits
         )
-        hash_value = builder.mul(real_bits, ir.Constant(ir.IntType(64), 1099511628211))
-        builder.ret(builder.xor(hash_value, imag_bits))
+        result: ir.Value = ir.Constant(ir.IntType(64), 0)
+        for bits in (real_bits, imag_bits):
+            result = builder.call(self._hash_field_function(), (result, bits))
+        builder.ret(result)
         return copy, retain, release, freeze, equal, hash_function
 
     @memoized_by_type

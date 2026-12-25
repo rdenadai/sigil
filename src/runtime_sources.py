@@ -22,6 +22,7 @@ RUNTIME_SOURCES = (
     "junctions.c",
     "effects.c",
     "arrays.c",
+    "hash.c",
     "lists.c",
     "sets.c",
     "tuples.c",
