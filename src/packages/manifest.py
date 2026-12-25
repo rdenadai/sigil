@@ -21,7 +21,7 @@ _USERINFO = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?([^/@]*)@")
 _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*")
 _URL_SCHEMES = {"https", "ssh", "file"}
 _INSECURE_SCHEMES = {"http", "git"}
-_DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version", "registry"}
+_DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version", "registry", "folder"}
 _SOLVER = re.compile(r"(z3|cvc5)( [0-9]+(\.[0-9]+)*)?")
 _TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
 SCRIPT_START = "# /// sigil"
@@ -121,13 +121,19 @@ def member_path_problem(path: object) -> str | None:
     """Explain why an entry of `members` is not the relative path of a folder in the workspace."""
     if not isinstance(path, str) or not path:
         return "every member is the path of a folder"
-    if not path.isprintable():
-        return f"member {path!r} has a control character"
-    if any(char in path for char in "*?["):
+    problem = _folder_problem(path, "member")
+    if problem is None and any(char in path for char in "*?["):
         return f"member '{path}' cannot have a pattern; list each folder"
+    return problem
+
+
+def _folder_problem(path: str, label: str) -> str | None:
+    """Explain why `path` is not the plain relative path of a folder."""
+    if not path.isprintable():
+        return f"{label} {path!r} has a control character"
     pure = PurePosixPath(path)
     if pure.is_absolute() or ".." in pure.parts or "\\" in path or str(pure) != path or path == ".":
-        return f"member '{path}' must be a plain relative path such as 'libs/text'"
+        return f"{label} '{path}' must be a plain relative path such as 'libs/text'"
     return None
 
 
@@ -206,6 +212,10 @@ def _dependency(name: str, value: object, display: str, line: int | None, regist
     for key in ("tag", "rev"):
         if key in value and (value[key].startswith("-") or any(char.isspace() for char in value[key])):
             raise fail(f"invalid {key} '{value[key]}'")
+    folder = value.get("folder")
+    folder_problem = _folder_problem(folder, "folder") if folder is not None else None
+    if folder_problem is not None:
+        raise fail(folder_problem)
     return Dependency(
         name,
         git=value["git"],
@@ -213,6 +223,7 @@ def _dependency(name: str, value: object, display: str, line: int | None, regist
         rev=value.get("rev"),
         version=_range(value.get("version", "*"), fail),
         line=line,
+        folder=folder,
     )
 
 
@@ -220,8 +231,8 @@ def _registry_dependency(
     name: str, value: dict[str, str], line: int | None, registries: dict[str, str], fail: Callable[[str], PackageError]
 ) -> Dependency:
     """`{ version = "1.2", registry = "name" }`: a version from a declared index; never a fallback to another."""
-    if "tag" in value or "rev" in value:
-        raise fail("'tag' and 'rev' need 'git'")
+    if any(key in value for key in ("tag", "rev", "folder")):
+        raise fail("'tag', 'rev', and 'folder' need 'git'")
     if "version" not in value:
         raise fail("give one of 'path', 'git', and 'version'")
     registry = value.get("registry")
