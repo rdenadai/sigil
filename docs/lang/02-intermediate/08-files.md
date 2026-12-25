@@ -55,7 +55,8 @@ fn save(path: string, rows: list[string]) -> Result[None, IoError]:
     return file.close()
 ```
 
-A file closes itself when nothing refers to it any more. Call `close()` to know
+A file closes itself when nothing refers to it any more. A file that you
+[ignore with `let _`](../01-basics/02-bindings.md#ignore-a-value) closes at once. Call `close()` to know
 that the last bytes were written: writes are buffered, so a full disk can show
 up only then.
 
