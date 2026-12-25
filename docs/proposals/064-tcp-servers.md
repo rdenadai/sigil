@@ -62,13 +62,13 @@ it: no fields, no `==`, no text.
 - When it returns, clients can connect. The system keeps up to 128 that nobody has accepted
   yet; more have to wait or are refused.
 - The port is free again as soon as the program ends, also when old connections are still
-  winding down (`SO_REUSEADDR`). Two programs cannot have the same port.
+  winding down (`SO_REUSEADDR`). Two listeners cannot have the same port, unless both say `shared=true`.
 
 Two reasons are new in `NetReason` ([SEP-061](061-errors-of-the-standard-library.md)):
 
 | Variant | Cause |
 |---|---|
-| `AddressInUse` | another program listens at the port |
+| `AddressInUse` | another listener has the port |
 | `PermissionDenied` | a port under 1024 without the right to use it |
 
 ### `accept`
@@ -184,7 +184,7 @@ each function of `std.net`; it should be the next proposal.
   queue of the system and not in memory. `uv_listen` takes one before anyone calls `accept`, and
   with no free descriptor it closes the queue and tells nobody, so `accept` could not give an `Err`.
 - Each listener keeps one spare descriptor. When no other is free, it gives that one up to take
-  the clients in the queue and close them.
+  the clients in the queue and close them. `listen` fails when it cannot open the spare.
 - The Task of an `accept` can finish and its awaiter can be cancelled before it runs. The executor
   remembers whether an `await` gave a result out (`sigil_task_was_received`). A client that nobody
   received goes back to the listener.
