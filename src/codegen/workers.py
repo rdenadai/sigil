@@ -12,6 +12,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.core_protocols import ERROR
 from src.analyzer.symbols import FunctionSymbol, module_initializer_name
 from src.analyzer.standard import WORKER_ERROR
 from src.analyzer.types import (
@@ -43,6 +44,7 @@ from src.analyzer.types import (
     TaskType,
     TupleType,
     UnionType,
+    WorkerType,
 )
 from src.codegen.record_cells import RecordCellType
 from src.analyzer.workers import SEND, SPAWN
@@ -60,7 +62,7 @@ _INT64 = ir.IntType(64)
 _PART = ir.LiteralStructType((_INT64, _POINTER))
 _SHAPE = ir.LiteralStructType((_INT32, _INT32, _POINTER, _POINTER, _POINTER))
 _MESSAGE = ir.LiteralStructType((_POINTER, _POINTER, ir.IntType(8)))
-_ENTRY = ir.LiteralStructType((_POINTER, _POINTER, _POINTER, _POINTER, _POINTER, ir.IntType(8)))
+_ENTRY = ir.LiteralStructType((*(_POINTER,) * 7, ir.IntType(8), ir.IntType(8)))
 _REPLY = ir.LiteralStructType((_POINTER, _INT64, _INT64, _INT64))
 _PLAIN = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64})
 _CHANNEL_ENDS = (SenderType, ReceiverType)
@@ -106,31 +108,27 @@ class WorkerCodegenMixin:
         """Call a native of std.worker, which writes a Result that it returns directly through a last pointer."""
         native = symbol.native_intrinsic
         assert native is not None and symbol.signature is not None
+        if native == SPAWN:
+            return self._emit_worker_spawn(arguments, temporaries, types)
         bindings = dict(zip(symbol.type_parameters, types, strict=True))
         returned = self._substitute_type(symbol.signature.returns, bindings)
-        crosses = native in {SPAWN, SEND}
-        if crosses:
-            # The runtime takes the value, and copies it when anything else still refers to it. So the call gets
-            # references of its own, and the temporaries go before it.
-            receiver, value = arguments
-            value = self._retain_task_value(value, types[0])
-            if native == SEND:
-                self._retain_managed(receiver, SenderType(types[0]))
-            self._release_call_temporaries(temporaries)
-            slot = self._entry_alloca(value.type, "worker_value")
-            self._builder.store(value, slot)
-            value = self._builder.bitcast(slot, _POINTER)
-            if native == SPAWN:
-                function = self._builder.bitcast(self._builder.extract_value(receiver, 0), _POINTER)
-                arguments = [self._worker_entry(*types), function, value]
-            else:
-                arguments = [receiver, value, self._worker_reply(NONE)]
+        if native == SEND:
+            sender, value = arguments
+            self._retain_managed(sender, SenderType(types[0]))
+            value = self._crossing_value([value], types[:1], temporaries)
+            arguments = [sender, value, self._worker_reply(NONE)]
         elif native == "sigil_worker_join":
             arguments = [*arguments, self._worker_reply(types[0])]
         elif native == "sigil_worker_recv":
             arguments = [*arguments, self._worker_reply(OptionType(types[0]))]
         elif native == "sigil_worker_channel":
             arguments = [*arguments, self._message_type(types[0])]
+        result = self._call_worker_runtime(native, arguments, returned)
+        if native != SEND:
+            self._release_call_temporaries(temporaries)
+        return result
+
+    def _call_worker_runtime(self: Any, native: str, arguments: list[ir.Value], returned: SemanticType) -> ir.Value:
         result_type, slot = self._llvm_type(returned), None
         if isinstance(returned, ResultType):
             slot = self._entry_alloca(result_type, "worker_result")
@@ -138,9 +136,38 @@ class WorkerCodegenMixin:
             result_type = ir.VoidType()
         function = self._task_runtime(native, result_type, tuple(argument.type for argument in arguments))
         result = self._builder.call(function, arguments)
-        if not crosses:
-            self._release_call_temporaries(temporaries)
         return result if slot is None else self._builder.load(slot, name="worker_result")
+
+    def _crossing_value(
+        self: Any,
+        values: list[ir.Value],
+        kinds: tuple[SemanticType, ...],
+        temporaries: list[tuple[ir.Value, SemanticType]],
+    ) -> ir.Value:
+        """Put values that go to another worker as one message in a slot, and return its address.
+
+        The runtime takes the message, and copies it when anything else still refers to it. So the message gets
+        references of its own, and the temporaries go before the call.
+        """
+        values = [self._retain_task_value(value, kind) for value, kind in zip(values, kinds, strict=True)]
+        self._release_call_temporaries(temporaries)
+        slot = self._entry_alloca(self._result_payload_llvm_type(_message_of(kinds)), "worker_value")
+        for index, value in enumerate(values):
+            self._builder.store(value, _place(self._builder, slot, index, len(values)))
+        return self._builder.bitcast(slot, _POINTER)
+
+    def _emit_worker_spawn(
+        self: Any,
+        arguments: list[ir.Value],
+        temporaries: list[tuple[ir.Value, SemanticType]],
+        types: tuple[SemanticType, ...],
+    ) -> ir.Value:
+        """Start a worker. The types are those of the parameters, what the entry returns, and what a join gives."""
+        *parameters, returned, given = types
+        function = self._builder.bitcast(self._builder.extract_value(arguments[0], 0), _POINTER)
+        entry = self._worker_entry(tuple(parameters), returned, given)
+        message = self._crossing_value(arguments[1:], tuple(parameters), temporaries)
+        return self._call_worker_runtime(SPAWN, [entry, function, message], ResultType(WorkerType(given), WORKER_ERROR))
 
     def _worker_constant(self: Any, name: str, layout: ir.Type) -> tuple[ir.GlobalVariable, bool]:
         """Return the constant of a name, and whether it still needs a value."""
@@ -152,35 +179,80 @@ class WorkerCodegenMixin:
         constant.global_constant = True
         return constant, True
 
-    def _worker_entry(self: Any, kind: SemanticType, returned: SemanticType) -> ir.Constant:
-        """Describe how a worker calls an entry of this signature."""
-        constant, is_new = self._worker_constant(f".sigil.worker.entry.{kind}.{returned}", _ENTRY)
+    def _worker_entry(
+        self: Any, parameters: tuple[SemanticType, ...], returned: SemanticType, given: SemanticType
+    ) -> ir.Constant:
+        """Describe how a worker calls an entry of this signature, and what crosses back."""
+        is_async = isinstance(returned, TaskType)
+        result = returned.result if isinstance(returned, TaskType) else returned
+        # The Result of the entry is that of the join.
+        is_whole = result != given
+        signature = f"{', '.join(map(str, parameters))} -> {returned}"
+        name = f"{signature}{' whole' if is_whole else ''}"
+        constant, is_new = self._worker_constant(f".sigil.worker.entry.{name}", _ENTRY)
         if is_new:
-            is_async = isinstance(returned, TaskType)
-            result = returned.result if isinstance(returned, TaskType) else returned
+            crosses = ResultType(given, WORKER_ERROR) if is_whole else result
             pointers = (
-                self._worker_thunk(kind, returned).bitcast(_POINTER),
+                self._worker_thunk(name, FunctionType("callable", parameters, returned)).bitcast(_POINTER),
                 self._runtime_function(WORKER_START, ir.VoidType()).bitcast(_POINTER),
                 self._runtime_function(WORKER_END, ir.VoidType()).bitcast(_POINTER),
-                self._message_type(kind),
-                self._message_type(result),
+                self._message_type(_message_of(parameters)),
+                self._type_ops_descriptor(result, allow_complex=True).bitcast(_POINTER),
+                self._message_type(crosses),
+                self._error_crossing(result).bitcast(_POINTER) if crosses != result else _NULL,
             )
-            constant.initializer = ir.Constant(_ENTRY, [*pointers, ir.Constant(ir.IntType(8), int(is_async))])
+            flags = (ir.Constant(ir.IntType(8), int(flag)) for flag in (is_async, is_whole))
+            constant.initializer = ir.Constant(_ENTRY, [*pointers, *flags])
         return constant.bitcast(_POINTER)
 
-    def _worker_thunk(self: Any, kind: SemanticType, returned: SemanticType) -> ir.Function:
-        """Emit the function that calls an entry with the argument in one slot, and puts its result in another."""
-        thunk = ir.Function(self.module, _THUNK, name=f".sigil.worker.call.{kind}.{returned}")
+    def _worker_thunk(self: Any, name: str, signature: FunctionType) -> ir.Function:
+        """Emit the function that calls an entry with the message in one slot, and puts its result in another."""
+        thunk = ir.Function(self.module, _THUNK, name=f".sigil.worker.call.{name}")
         thunk.linkage = "internal"
         builder = ir.IRBuilder(thunk.append_basic_block("entry"))
-        function, argument, result = thunk.args
-        entry_type = self._callable_function_type(FunctionType("callable", (kind,), returned))
-        parameter = builder.load(builder.bitcast(argument, entry_type.args[1].as_pointer()))
-        value = builder.call(builder.bitcast(function, entry_type.as_pointer()), (_NULL, parameter))
-        if returned != NONE:
+        function, message, result = thunk.args
+        entry_type = self._callable_function_type(signature)
+        count = len(signature.parameters)
+        slot = builder.bitcast(message, self._result_payload_llvm_type(_message_of(signature.parameters)).as_pointer())
+        values = [builder.load(_place(builder, slot, index, count)) for index in range(count)]
+        value = builder.call(builder.bitcast(function, entry_type.as_pointer()), (_NULL, *values))
+        if signature.returns != NONE:
             builder.store(value, builder.bitcast(result, value.type.as_pointer()))
         builder.ret_void()
         return thunk
+
+    def _error_crossing(self: Any, result: ResultType) -> ir.Function:
+        """Emit the function that turns a Result[T, Error] into a Result[T, WorkerError] in its place.
+
+        An Error can be any object, so only its message crosses. Both errors are two pointers.
+        """
+        name = f".sigil.worker.error.{result}"
+        known = self.module.globals.get(name)
+        if isinstance(known, ir.Function):
+            return known
+        function = ir.Function(self.module, ir.FunctionType(ir.VoidType(), (_POINTER,)), name=name)
+        function.linkage = "internal"
+
+        def emit(builder: ir.IRBuilder) -> None:
+            zero = ir.Constant(_INT32, 0)
+            value = builder.bitcast(function.args[0], self._llvm_type(result).as_pointer())
+            tag = builder.load(builder.gep(value, [zero, zero]))
+            with builder.if_then(builder.icmp_unsigned("==", tag, ir.Constant(tag.type, 0))):
+                place = builder.gep(value, [zero, ir.Constant(_INT32, 2)])
+                error = builder.load(place)
+                data, witness = builder.extract_value(error, 0), builder.extract_value(error, 1)
+                slot = ir.Constant(_INT32, self._protocol_slots[ERROR.name]["message.read"])
+                reader = ir.FunctionType(_POINTER, (_POINTER,)).as_pointer()
+                read = builder.bitcast(builder.load(builder.gep(witness, [zero, slot])), reader)
+                message = builder.call(read, (data,))
+                self._retain_managed(message, STRING)
+                self._release_managed(error, ERROR)
+                failed = self._task_runtime("sigil_worker_failed", ir.VoidType(), (_POINTER, _POINTER))
+                builder.call(failed, (builder.bitcast(place, _POINTER), message))
+            builder.ret_void()
+
+        self._with_builder(function, emit)
+        return function
 
     def _worker_reply(self: Any, returned: SemanticType) -> ir.Constant:
         """Describe the Result that a Task of std.worker completes with. That of `recv` holds an Option."""
@@ -288,6 +360,18 @@ class WorkerCodegenMixin:
     ) -> list[tuple[ir.Constant, SemanticType]]:
         layout = self._llvm_type(kind)
         return [(_offset(layout, index), part) for index, part in parts]
+
+
+def _message_of(kinds: tuple[SemanticType, ...]) -> SemanticType:
+    """The type of the one message that holds the arguments of an entry."""
+    if len(kinds) > 1:
+        return TupleType(kinds)
+    return kinds[0] if kinds else NONE
+
+
+def _place(builder: ir.IRBuilder, message: ir.Value, index: int, count: int) -> ir.Value:
+    """Return the address of one argument in a message: a single argument is the message."""
+    return message if count == 1 else builder.gep(message, [ir.Constant(_INT32, 0), ir.Constant(_INT32, index)])
 
 
 def _offset(layout: ir.Type, index: int) -> ir.Constant:

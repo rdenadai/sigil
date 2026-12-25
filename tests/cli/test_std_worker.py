@@ -49,7 +49,7 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
     analyze(
         tmp_path,
         program(
-            "let started: Result[Worker[int32], WorkerError] = worker.spawn(entry=double, argument=1)",
+            "let started: Result[Worker[int32], WorkerError] = worker.spawn(double, x=1)",
             "let w: Worker[int32] = try started",
             "let joined: Result[int32, WorkerError] = await worker.join(worker=w)",
             "worker.cancel(worker=w)",
@@ -104,9 +104,9 @@ def test_the_name_of_a_top_level_function_starts_a_worker(tmp_path: Path, call: 
         ("fn inner(x: int32) -> int32:", "    return x", "let _ = worker.spawn(inner, 1)"),
         ("let a = Runner(1)", "let _ = worker.spawn(a.run, 1)"),
         ("let _ = worker.spawn(tripled, 1)",),
-        ("let _ = worker.spawn(two, 1)",),
-        ("let _ = worker.spawn(nothing, 1)",),
-        ("let _ = worker.spawn(entry=two, argument=1)",),
+        ("let _ = worker.spawn(entry=double, x=1)",),
+        ("let _ = worker.spawn(...(double, 1))",),
+        ("let _ = worker.spawn()",),
     ],
 )
 def test_no_other_value_starts_a_worker(tmp_path: Path, lines: tuple[str, ...]) -> None:
@@ -117,6 +117,52 @@ def test_no_other_value_starts_a_worker(tmp_path: Path, lines: tuple[str, ...]) 
         "@wrap\nfn tripled(x: int32) -> int32:\n    return x * 3\n\n"
     )
     assert "E0330" in errors(tmp_path, program(*lines, declarations=declarations))
+
+
+@pytest.mark.parametrize(
+    ("call", "code", "text"),
+    [
+        ("worker.spawn(two, 1)", "E0306", "'y'"),
+        ("worker.spawn(two, x=1)", "E0306", "'y'"),
+        ("worker.spawn(nothing, 1)", "E0306", ""),
+        ("worker.spawn(two, 1, 2, 3)", "E0306", ""),
+        ("worker.spawn(two, 1, z=2)", "E0363", "'z'"),
+        ("worker.spawn(two, 1, x=2)", "E0363", "'x'"),
+        ("worker.spawn(two, 1, 'a')", "E0307", "string"),
+        ("worker.spawn(identity, 1)", "E0372", "identity"),
+        ("worker.spawn[int32, int32](double, 1)", "E0372", "worker.spawn"),
+    ],
+)
+def test_the_arguments_are_those_of_the_entry(tmp_path: Path, call: str, code: str, text: str) -> None:
+    message = errors(tmp_path, program(f"let _ = {call}"))
+    assert message.startswith(code) and text in message
+
+
+def test_an_error_of_the_entry_is_one_of_the_join(tmp_path: Path) -> None:
+    entries = (
+        "async fn open(x: int32) -> Result[int32, Error]:\n    return Ok(x)\n\n"
+        "fn send(x: int32) -> Result[None, WorkerError]:\n    return Ok(None)\n\n"
+        "fn check(x: int32) -> Result[int32, string]:\n    return Ok(x)\n\n"
+        "fn first[T](x: T) -> Result[T, Error]:\n    return Ok(x)\n\n"
+        "fn begin[T](x: T) -> Result[Worker[T], WorkerError]:\n    return worker.spawn(first[T], x)\n\n"
+        "fn failed() -> Result[int32, Error]:\n    return Ok(1)\n\n"
+    )
+    lines = (
+        "let a: Worker[int32] = try worker.spawn(open, 1)",
+        "let b: Worker[None] = try worker.spawn(send, 1)",
+        "let c: Worker[Result[int32, string]] = try worker.spawn(check, 1)",
+        "let d: Worker[string] = try begin('a')",
+        # The caller has a type for the Result of an entry that gives any value.
+        "let e: Worker[Result[int32, WorkerError]] = try worker.spawn(identity[Result[int32, WorkerError]], Ok(1))",
+        "let f: Result[int32, WorkerError] = worker.sendable(failed())",
+    )
+    analyze(tmp_path, program(*lines, declarations=entries))
+
+
+@pytest.mark.parametrize("result", ["Option[Result[int32, Error]]", "Result[Error, Error]", "Result[Account, Error]"])
+def test_an_error_crosses_only_as_the_error_of_the_entry(tmp_path: Path, result: str) -> None:
+    entry = f"fn work(x: int32) -> {result}:\n    return work(x)\n\n"
+    assert "E0329" in errors(tmp_path, program("let _ = worker.spawn(work, 1)", declarations=entry))
 
 
 def test_an_entry_with_an_effect_is_rejected(tmp_path: Path) -> None:
