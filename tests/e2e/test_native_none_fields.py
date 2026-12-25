@@ -182,3 +182,45 @@ async fn main() -> None:
         "job\nsame\nPair { first: None, second: 2 }\nobject\nagain\na\nc\nPair { first: None, second: 7 } true\nfield\n"
         "new\nd\ne\ntrue\nf\n(None, 7)\n12\n",
     )
+
+
+def test_a_protocol_value_and_a_bound_with_a_none_field(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        SAID
+        + """
+protocol Holder:
+    kept: None
+    name: string
+
+class Keeper:
+    pub kept: None
+    pub name: string
+
+    fn new(kept: None, name: string):
+        self.kept = kept
+        self.name = name
+
+record Plain:
+    kept: None
+    name: string
+
+fn shown(holder: Holder) -> bool:
+    print(holder.name)
+    return holder.kept == None
+
+fn kept_of[T: Holder](holder: T) -> None:
+    return holder.kept
+
+fn main() -> None:
+    let keeper = Keeper(None, 'a')
+    let holders: list[Holder] = [keeper, Plain { kept: None, name: 'b' }]
+    for holder in holders:
+        print(shown(holder))
+    print(kept_of(keeper) == None)
+    let one: Holder = keeper
+    one.kept := said('c')
+    print(any(one, one).kept == None)
+""",
+        "a\ntrue\nb\ntrue\ntrue\nc\nany(true, true)\n",
+    )
