@@ -12,14 +12,14 @@ from pathlib import Path
 from tests.e2e.native_harness import binaries, run_asan_binary
 
 IMPORTS = (
-    "import std.io as io\nimport std.net as net\nfrom std.io import IoError\n"
+    "import std.encoding as encoding\nimport std.io as io\nimport std.net as net\nfrom std.io import IoError\n"
     "from std.net import NetError, TcpStream\n\n"
     "async fn pause(ms: int64) -> None:\n    let slept = await io.sleep(ms)\n\n"
     # One word for the outcome of an operation.
     "fn word(result: Result[None, NetError]) -> string:\n"
     "    return match result:\n        Err(e) => `{e.reason}`\n        _ => 'ok'\n\n"
     "fn content(data: Option[list[byte]]) -> string:\n"
-    "    if data is list[byte]:\n        return `'{io.decode_utf8(data)}'`\n"
+    "    if data is list[byte]:\n        return `'{encoding.from_utf8_lossy(data)}'`\n"
     "    return 'EOF'\n\n"
     "fn shown(result: Result[Option[list[byte]], NetError]) -> string:\n"
     "    return match result:\n        Err(e) => `{e.reason}`\n        Ok(data) => content(data)\n        _ => ''\n\n"
@@ -30,7 +30,7 @@ DOUBLED = (
     "fn doubled(text: string, times: int32) -> list[byte]:\n"
     "    let result = text\n"
     "    for i in 0..times:\n        result := `{result}{result}`\n"
-    "    return io.encode_utf8(result)\n\n"
+    "    return encoding.utf8(result)\n\n"
 )
 # The same, after it builds `zeros`: 16 MiB, more than the socket buffers of both ends hold, so writing them waits
 # for the peer.

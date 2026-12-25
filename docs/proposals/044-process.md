@@ -30,19 +30,19 @@ without a name, between workers of one process.
 ## Overview
 
 ```sigil
-import std.io as io
+import std.encoding as encoding
 import std.process as process
 from std.process import Pipe, ProcessError
 
 async fn main() -> Result[None, ProcessError]:
     let listed = try await process.run('ls', ['-l', '/tmp'])
-    print(io.decode_utf8(listed.stdout))
+    print(encoding.from_utf8_lossy(listed.stdout))
     print(process.success(listed.status))
 
     let child = try await process.start('cat', stdin='pipe', stdout='pipe')
     let input = process.stdin(child)
     if input is Pipe:
-        try await process.write(input, io.encode_utf8('ping'))
+        try await process.write(input, encoding.utf8('ping'))
         try await process.close(input)
     let status = try await process.wait(child)
     return Ok(None)
@@ -307,7 +307,7 @@ with `SIGKILL`, reaps it, and releases the pipes.
 
 A child that exits non-zero is still `Ok`; inspect `result.status`.
 `Err` means the child could not be started or its pipes failed. To read the
-output as text, use `io.decode_utf8(result.stdout)` (SEP-040), which replaces
+output as text, use `encoding.from_utf8_lossy(result.stdout)` ([SEP-062](062-binary-and-text-encodings.md)), which replaces
 bytes that are not UTF-8.
 
 `run` reads each stream to its end, so a child that leaves a background
