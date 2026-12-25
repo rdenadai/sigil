@@ -4,7 +4,6 @@
 
 #include <signal.h>
 #include <stdatomic.h>
-#include <stdio.h>
 #include <stdlib.h>
 #ifdef _WIN32
 #include <io.h>
@@ -72,12 +71,11 @@ void sigil_contract_leave(const char *outer) {
 }
 
 /* `place` names the call of a `requires`, or the literal that an `invariant` rejects. */
-void sigil_contract_fail(const char *message, const char *place_name, const char *place, const char *blame) {
-    /* Keep the output printed before the failure: abort does not flush stdio. */
-    fflush(stdout);
-    fprintf(stderr, "contract violated: %s\n", message);
-    if (place != NULL) fprintf(stderr, "  %s: %s\n", place_name, place);
-    fprintf(stderr, "  blame: %s\n", blame);
-    fflush(stderr);
-    abort();
+_Noreturn void sigil_contract_fail(const char *message, const char *place_name, const char *place, const char *blame) {
+    if (place == NULL) {
+        sigil_report("contract violated: %s\n  blame: %s", message, blame);
+    } else {
+        sigil_report("contract violated: %s\n  %s: %s\n  blame: %s", message, place_name, place, blame);
+    }
+    sigil_stop(SIGIL_ABORT);
 }

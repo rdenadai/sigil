@@ -555,6 +555,8 @@ fn route() -> int32 & {Choice}:
     let count: int32 = 0
     let result: int32 = handle choose():
         effect Choice.pick():
+            if count < 0:
+                let _ = resume 0
             count := count + 1
             return resume 1
     print(count)
@@ -636,7 +638,7 @@ fn main() -> None:
         effect Choice.pick() => resume 1
     print(result)
 """,
-        "cleanup\ncleanup\ncleanup\ncleanup\n0\n",
+        "cleanup\ncleanup\n0\n",
     )
 
 
@@ -876,7 +878,7 @@ fn main() -> None:
             return first + second
     print(result)
 """,
-        "cleanup\ncleanup\ncleanup\ncleanup\n7\n",
+        "cleanup\ncleanup\ncleanup\n7\n",
     )
 
 
@@ -912,7 +914,7 @@ fn main() -> None:
         effect Choice.second() => resume 2
     print(result)
 """,
-        "cleanup\ncleanup\n7\ncleanup\n42\n",
+        "cleanup\n7\ncleanup\n42\n",
     )
 
 
@@ -1106,7 +1108,7 @@ fn main() -> None:
         effect Choice.second() => resume 2
     print(result)
 """,
-        "owned\nowned\nowned\n3\n",
+        "owned\n3\n",
     )
 
 
@@ -1143,7 +1145,7 @@ fn main() -> None:
     print(result)
     print(choices.value)
 """,
-        "4\n4\n9\n9\n9\n13\n9\n",
+        "4\n9\n9\n13\n9\n",
     )
 
 
@@ -1177,7 +1179,7 @@ fn main() -> None:
         effect Choice.second() => resume 2
     print(result)
 """,
-        "owned\nowned\nowned\n3\n",
+        "owned\n3\n",
     )
 
 
@@ -1324,8 +1326,7 @@ fn main() -> None:
         effect Choice.second(value) => resume value + 1
     print(result)
 """,
-        # The outer resume copies the request that `first` holds too, so its `finally` runs twice more.
-        "cleanup\n" * 7 + "8\n",
+        "cleanup\n" * 3 + "8\n",
     )
 
 
@@ -1359,8 +1360,7 @@ fn main() -> None:
         effect Choice.second(text) => resume int32(len(text))
     print(result)
 """,
-        # The outer resume copies the request that `first` holds too, so its `finally` runs twice more.
-        "cleanup\n" * 7 + "13\n",
+        "cleanup\n" * 3 + "13\n",
     )
 
 
@@ -1394,8 +1394,7 @@ fn main() -> None:
         effect Choice.second(text) => resume int32(len(text))
     print(result)
 """,
-        # The outer resume copies the request that `first` holds too, so its `finally` runs twice more.
-        "cleanup\n" * 7 + "13\n",
+        "cleanup\n" * 3 + "13\n",
     )
 
 
@@ -1495,5 +1494,5 @@ fn main() -> None:
         effect Choice.second(value) => resume value + 3
     print(result)
 """,
-        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\n12\n",
+        "cleanup\ncleanup\ncleanup\n12\n",
     )

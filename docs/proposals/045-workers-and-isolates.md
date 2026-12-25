@@ -506,6 +506,10 @@ outcome to those who wait. An arithmetic trap is reported as `invalid operation`
 On the main thread it prints its reason and its position before the signal, such as
 `Runtime error: division by zero`.
 
+A false clause of a contract or of a refinement type, and an assertion, end a worker
+in the same way. A trap inside a clause prints `inside contract:` with the clause
+after the message, as on the main thread.
+
 ## Ownership and safety
 
 - No Sigil object is reachable from two threads at once, so non-atomic

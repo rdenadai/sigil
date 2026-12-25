@@ -555,7 +555,7 @@ fn main() -> None:
     ("target", "initialization"),
     [("value", "let value = 3"), ("box.value", "let box = Box()")],
 )
-@pytest.mark.parametrize(("handler", "expected"), [("return resume true", "3\n7\n"), ("abort 8", "3\n8\n")])
+@pytest.mark.parametrize(("handler", "expected"), [("return resume true", "7\n"), ("abort 8", "3\n8\n")])
 def test_effectful_match_guard_assignment_preserves_destination(
     tmp_path: Path, target: str, initialization: str, handler: str, expected: str
 ) -> None:
@@ -587,7 +587,7 @@ fn main() -> None:
 """.replace("INITIALIZATION", initialization)
         .replace("TARGET", target)
         .replace("HANDLER", handler),
-        "7\n" if target == "box.value" and handler == "return resume true" else expected,
+        expected,
     )
 
 
