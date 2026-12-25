@@ -5,6 +5,7 @@ Coverage program: docs/examples/04-expert/21m-http.sl.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,11 @@ def test_a_worker_that_traps_gets_a_successor(tmp_path: Path) -> None:
     with running(build(tmp_path, PROGRAM, asan=False)) as server:
         for _ in range(5):
             assert ask(2) == b""
+            # The other worker may not have opened its port yet, and this one needs some milliseconds to come back.
+            end = time.monotonic() + 20
+            while not ask(1):
+                assert time.monotonic() < end, "no worker answers"
+                time.sleep(0.01)
             answers = [ask(1) for _ in range(20)]
             # The connections that waited in the worker that ended are lost, too.
             assert sum(answer.endswith(b"\r\n\r\n2") for answer in answers) >= 10
