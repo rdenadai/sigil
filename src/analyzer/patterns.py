@@ -61,6 +61,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
         fallthrough = before.copy()
         outcomes = []
         coverage = self._start_member_coverage(subject_type)  # type: ignore[attr-defined]
+        start = len(self._ended_regions())  # type: ignore[attr-defined]
+        ended: set[tuple[str, int]] = set()
         for index, arm in enumerate(node.children):
             for symbol, value in zip(written, fallthrough, strict=True):
                 self._set_compile_time_integer(symbol, value)
@@ -98,6 +100,9 @@ class PatternAnalyzerMixin(AnalyzerBase):
                             merged_integer(original, changed)
                             for original, changed in zip(fallthrough, guarded, strict=True)
                         ]
+                    # What a guard assigns holds in the arms after it too.
+                    arm.metadata["narrow_after"] = [(name, None) for name, _ in sorted(self._ended_since(start))]  # type: ignore[attr-defined]
+                    start = len(self._ended_regions())  # type: ignore[attr-defined]
                 # The value of the arm runs only when its guard is true.
                 facts = self._narrowing_facts(arm.children[1])[0] if len(arm.children) == 3 else {}  # type: ignore[attr-defined]
                 result = self._visit_narrowed(  # type: ignore[attr-defined]
@@ -108,7 +113,11 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 result_types.append(self._node_type(result))
             outcomes.append([symbol.compile_time_integer for symbol in written])
             self._leave_scope(previous_scope)
+            left = self._leave_path(start)  # type: ignore[attr-defined]
+            if self._falls_through(arm.children[-1:]):  # type: ignore[attr-defined]
+                ended |= left
             previous_irrefutable = len(arm.children) == 2 and self._is_irrefutable_pattern(pattern)
+        self._join_paths(ended)  # type: ignore[attr-defined]
         self._mark_direct_elements(subject, [arm.children[0] for arm in node.children])  # type: ignore[attr-defined]
         for index, symbol in enumerate(written):
             values = [outcome[index] for outcome in outcomes]

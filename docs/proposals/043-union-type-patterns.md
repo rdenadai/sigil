@@ -623,16 +623,40 @@ Narrowing ends:
 - **With its block.** What a `try`, a `catch`, a `finally`, a loop body or a branch says about `x`
   holds only there, also when the rest of that block always exits.
 - **On assignment.** After `x := ...` or a compound assignment, `x` has its
-  declared type again, for the rest of the narrowed region.
-- **In loops.** If a loop inside the narrowed region assigns `x` anywhere in
-  its body or condition, `x` has its declared type in the whole loop and
-  after it, because the next iteration may see the new value.
+  declared type again in the code that can run after it. An `else`, the other
+  arms of a `match`, and the code after a block that always exits cannot, so
+  `x` keeps its narrower type there.
+- **Where paths meet.** After an `if`, a `match`, a `? :` or a `try`, `x` is still
+  narrowed only if no path that reaches that point assigned it. What the body of
+  a `try` assigns counts for its `catch` and `finally`, because an error can
+  leave the body at any point. What a condition or a guard assigns counts for
+  every branch and arm after it.
+- **In loops.** If a path of the body that comes back to its start, by its end or by
+  `continue`, assigns `x`, then `x` has its declared type in the whole loop and
+  after it, because the next iteration may see the new value. An assignment on a
+  path that leaves by `break` counts only after the loop, and one on a path that
+  always leaves the function counts nowhere else. A `for` reads its source once,
+  before the body, so there `x` still has the narrower type.
 - **Closures.** Closures capture by value and cannot assign a captured name
   ([SEP-007](007-functions.md)). A lambda or local function created inside the
   narrowed region captures the narrowed value and keeps the narrowed type. A
   closure created before the test does not.
-- **Effects.** A `perform` inside the region does not end narrowing. A
-  handler cannot assign the caller's locals, and resumption restores them.
+- **Effects.** A `perform` inside the region does not end narrowing, because the
+  handlers of the callers cannot assign a local of this function. A clause of a
+  `handle` in the function itself can: `x` then has its declared type in the
+  computation, in the clauses, and after the `handle`.
+
+```sigil
+fn label(start: Option[Folder], limit: int32) -> string:
+    let folder = start
+    if folder is None:
+        return 'nothing'
+    if folder.size > limit:
+        folder := None                 # an Option again, in this block
+    else:
+        return folder.name             # still a Folder: the assignment did not run
+    return folder?.name ?? 'too big'   # an Option: only the first block gets here
+```
 
 What reads an `Option` still takes a name that is narrowed to its value, so adding a
 test in front of old code does not break it:
@@ -948,7 +972,7 @@ Each stage lands as its own change with tests.
    other subjects.
 4. **Analyzer: narrowing.** Flow facts on local symbols for `if`, `else if`,
    `else`, early exits, `loop`, `and`, `or`, `not`, ternaries, and `assert`;
-   invalidation on assignment and in loops; closures created in a narrowed
+   invalidation by an assignment on each path that goes through it; closures created in a narrowed
    region.
 5. **Codegen.** Tag tests and `switch` lowering, payload extraction, subset
    union rebinding, `Option` presence tests, narrowed reads, and binding

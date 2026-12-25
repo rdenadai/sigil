@@ -29,7 +29,6 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
         origins = self.__dict__.get("_narrowing_origin_table")
         if origins is None:
             origins = self.__dict__["_narrowing_origin_table"] = {}
-            self.__dict__["_ended_narrowing_slots"] = set()
         return origins
 
     def _apply_narrowing(self: Any, entries) -> None:
@@ -41,7 +40,6 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
             root_slot, root_type = origins.get(id(slot), (slot, self._local_semantic_types.get(name)))
             if kind is None:
                 if root_slot is not slot:
-                    self._ended_narrowing_slots.add(id(slot))
                     self._locals[name], self._local_semantic_types[name] = root_slot, root_type
                 continue
             kind = self._substitute_type(kind, self._type_substitutions)
@@ -58,22 +56,14 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
             origins[id(view)] = (root_slot, root_type)
             self._locals[name], self._local_semantic_types[name] = view, kind
 
-    def _restore_local_scope(self: Any, saved_scope) -> None:
-        super()._restore_local_scope(saved_scope)  # type: ignore[misc]
-        ended = self.__dict__.get("_ended_narrowing_slots")
-        if not ended:
-            return
-        # An assignment inside a nested block ended the narrowing for the rest of the region.
-        origins = self._narrowing_origins()
-        for name, slot in list(self._locals.items()):
-            if id(slot) in ended:
-                self._locals[name], self._local_semantic_types[name] = origins[id(slot)]
-
     def _emit_expression(self: Any, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         place = self._enter_source_place(node)
         keeps_values = KEEPS_VALUES in node.metadata
         start = len(self._expression_temporaries)
         value = self._emit_narrowed_expression(node, expected_type)
+        for name, kind in node.metadata.get("narrow_after", ()):
+            if kind is None:  # an arm or a branch in the expression assigns the name
+                self._apply_narrowing(((name, None),))
         if keeps_values:
             release_kept_values(self, start)
         self._source_place = place

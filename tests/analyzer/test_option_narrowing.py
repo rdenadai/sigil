@@ -95,6 +95,102 @@ def test_the_name_stays_an_option(body: str) -> None:
     assert "Type 'Option[Folder]' has no members" in errors(body, "x: Option[Folder], n: int32", "int32")
 
 
+KNOWN = "let y = x\nif y is None:\n    return 0\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "if n > 1:\n    y := None\nelse:\n    return y.size\nreturn 0",
+        "if n > 1:\n    y := None\nelse if y.size > 2:\n    print(1)\nreturn 0",
+        "if n > 1:\n    y := None\n    return 1\nreturn y.size",
+        "if n > 1:\n    if n > 2:\n        y := None\n        return 1\n    print(y.size)\nreturn y.size",
+        "match n:\n    1 => y := None\n    _ => print(y.size)\nreturn 0",
+        "match n:\n    1 => match n:\n        1 => y := None\n        _ => print(y.size)\n    _ => print(y.size)\nreturn 0",
+        "let z = match n:\n    1 => y := Folder()\n    _ => y.next\nreturn 0",
+        "let z = n == 1 ? (y := None) : y\nreturn 0",
+        "for i in 0..n:\n    if i == 2:\n        y := None\n        return 1\n    print(y.size)\nreturn y.size",
+        "for i in 0..n:\n    if i == 2:\n        y := None\n        break\n    print(y.size)\nreturn 0",
+        "loop y.size > n:\n    if n == 2:\n        y := None\n        break\nreturn 0",
+        "for i in 0..n:\n    for j in 0..n:\n        if j == i:\n            y := None\n            return 1\n"
+        "    print(y.size)\nreturn y.size",
+        "for c in y.name:\n    y := None\nreturn 0",
+        "for i in 0..n:\n    loop:\n        y := None\n        return 1\nreturn y.size",
+        "try:\n    if n == 1:\n        y := None\n        return 1\n    print(y.size)\nfinally:\n    print(1)\nreturn y.size",
+        "if n > 1:\n    y := None\n    return 1\nlet later = lambda => y.size\nreturn later()",
+    ],
+)
+def test_an_assignment_ends_it_only_for_the_code_after_it(body: str) -> None:
+    analyze(KNOWN + body, "x: Option[Folder], n: int32", "int32")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "if n > 1:\n    y := None\nreturn y.size",
+        "if n > 1:\n    print(1)\nelse:\n    y := None\nreturn y.size",
+        "if n > 1:\n    y := None\n    print(y.size)\nreturn 0",
+        "if n > 1:\n    if n > 2:\n        y := None\n    else:\n        return 1\nreturn y.size",
+        "if n > 1 and (y := None) is None and n > 2:\n    print(1)\nelse:\n    return y.size\nreturn 0",
+        "match n:\n    1 => y := None\n    _ => print(1)\nreturn y.size",
+        "match n:\n    1 if (y := None) is None and n > 2 => print(1)\n    _ => print(y.size)\nreturn 0",
+        "match n:\n    1 => match n:\n        1 => y := None\n        _ => print(1)\n    _ => print(2)\nreturn y.size",
+        "let z = n == 1 ? (y := None) : y\nreturn y.size",
+        "for i in 0..n:\n    print(y.size)\n    y := None\nreturn 0",
+        "for i in 0..n:\n    print(y.size)\n    if i == 2:\n        y := None\n        continue\nreturn 0",
+        "for i in 0..n:\n    if i == 2:\n        y := None\n        break\nreturn y.size",
+        "loop y.size > n:\n    y := y.next\nreturn 0",
+        "loop n > 2:\n    if n == 4:\n        y := None\n        break\nreturn y.size",
+        "for i in 0..n:\n    print(y.size)\n    for j in 0..n:\n        if j == i:\n            y := None\n            break\n"
+        "return 0",
+        "try:\n    y := None\nfinally:\n    print(y.size)\nreturn 0",
+        "try:\n    print(1)\nfinally:\n    y := None\nreturn y.size",
+        "try:\n    y := None\nfinally:\n    y := None\nreturn y.size",
+        "for i in 0..n:\n    try:\n        if i == 2:\n            break\n        return 1\n    finally:\n        y := None\n"
+        "return y.size",
+        "for i in 0..n:\n    print(y.size)\n    try:\n        if i == 2:\n            continue\n        return 1\n"
+        "    finally:\n        y := None\nreturn 0",
+    ],
+)
+def test_an_assignment_ends_it_on_each_path_that_goes_through_it(body: str) -> None:
+    assert "Type 'Option[Folder]' has no members" in errors(KNOWN + body, "x: Option[Folder], n: int32", "int32")
+
+
+@pytest.mark.parametrize(
+    ("body", "narrowed"),
+    [
+        ("try:\n    let a = try g(n)\n    y := None\n    return Ok(1)\ncatch e:\n    return Ok(y.size)", False),
+        (
+            "try:\n    let a = try g(n)\n    y := None\n    return Ok(1)\ncatch e:\n    print(e)\nreturn Ok(y.size)",
+            False,
+        ),
+        ("try:\n    let a = try g(n)\ncatch e:\n    y := None\nreturn Ok(y.size)", False),
+        ("try:\n    let a = try g(n)\ncatch e:\n    y := None\n    return Ok(2)\nreturn Ok(y.size)", True),
+        (
+            "try:\n    let a = try g(n)\ncatch e:\n    y := None\n    return Ok(2)\nfinally:\n    print(y.size)\nreturn Ok(1)",
+            False,
+        ),
+    ],
+)
+def test_an_error_can_leave_a_try_before_or_after_an_assignment(body: str, narrowed: bool) -> None:
+    source = f"{CLASS}fn g(n: int32) -> Result[int32, string]:\n    return n > 1 ? Err('bad') : Ok(n)\n\n"
+    source += "fn f(x: Option[Folder], n: int32) -> Result[int32, string]:\n"
+    source += indent(KNOWN.replace("return 0", "return Ok(0)") + body, "    ")
+    tree = Parser(Lexer("narrow.sl", source.splitlines()).tokenize()).parse()
+    if narrowed:
+        SemanticAnalyzer(tree).analyze()
+        return
+    with pytest.raises(ExceptionGroup, match="Semantic") as found:
+        SemanticAnalyzer(tree).analyze()
+    assert ["Type 'Option[Folder]' has no members"] == [item.message for item in found.value.exceptions]
+
+
+def test_what_a_block_finds_out_stays_in_the_block() -> None:
+    found = "if n > 1:\n    assert y is not None\nelse:\n    assert y is not None\n"
+    body = f"let y = x\n{found}return y.size"
+    assert "Type 'Option[Folder]' has no members" in errors(body, "x: Option[Folder], n: int32", "int32")
+
+
 def test_a_field_does_not_narrow() -> None:
     body = "if x.next is None:\n    return 0\nreturn x.next.size"
     assert "Type 'Option[Folder]' has no members" in errors(body, "x: Folder", "int32")

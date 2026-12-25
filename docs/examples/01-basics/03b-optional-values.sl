@@ -29,6 +29,17 @@ fn path(start: Folder) -> string:
         place := place.parent
     return ' < '.join(names)
 
+# An assignment makes the name optional again, but only for the code that runs after it.
+fn near_root(start: Folder) -> string:
+    let place = start.parent
+    if place is None:
+        return 'a root'
+    if place.parent is not None:
+        place := place.parent
+    else:
+        return `right under {place.name}`
+    return `somewhere under {place?.name ?? 'nothing'}`
+
 fn between(low: Option[int32], high: Option[int32], number: int32) -> bool:
     return (low is None or number >= low) and (high is None or number <= high)
 
@@ -45,6 +56,8 @@ fn main() -> None:
     print(title(work))
     print(title(home.parent))
     print(path(work))
+    print(near_root(work))
+    print(near_root(Folder('today', work)))
 
     print(between(1, None, 5))
     print(between(1, 4, 5))
