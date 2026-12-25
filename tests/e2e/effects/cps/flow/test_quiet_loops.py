@@ -184,7 +184,7 @@ def test_quiet_iterations_after_multishot_resume(tmp_path: Path) -> None:
 
 
 def test_quiet_iterations_inside_finally_scope(tmp_path: Path) -> None:
-    # docs/examples/04-expert/20-effects.sl: cleanup runs once per clone and once for the original frame.
+    # docs/examples/04-expert/20-effects.sl: cleanup runs once.
     body = """fn choose() -> int32 & {Choice}:
     try:
         let total: int32 = 0
@@ -197,7 +197,7 @@ def test_quiet_iterations_inside_finally_scope(tmp_path: Path) -> None:
     finally:
         print('cleanup')
 """
-    run_with_asan(tmp_path, _program(body), f"cleanup\ncleanup\n{ITERATIONS + 4}\n")
+    run_with_asan(tmp_path, _program(body), f"cleanup\n{ITERATIONS + 4}\n")
 
 
 def test_abort_after_quiet_iterations(tmp_path: Path) -> None:

@@ -415,7 +415,7 @@ fn main() -> None:
         effect Choice.second() => resume 3
     print(result)
 """,
-        "cleanup\n" * 5 + "11\n",
+        "cleanup\n" * 3 + "11\n",
     )
 
 

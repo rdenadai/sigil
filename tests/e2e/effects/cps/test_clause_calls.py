@@ -357,7 +357,7 @@ fn main() -> None:
     print(handle f('p'):
         effect Out.o(k) => resume k)
 """,
-        "fin\nfin\nB.x\n",
+        "fin\nB.x\n",
     ),
     "class_ternary": (
         """class C:

@@ -4,8 +4,8 @@ A program is a tree of tuples. Expressions: ("text", s), ("name", n), ("join", p
 ("perform", effect, arguments), ("resume", value), ("handle", computation, {effect: (parameters, block)}) and
 ("method", m, omitted, [receiver, argument]): when the argument is `omitted`, it is the default of the parameter.
 Statements: ("let", n, value), ("set", n, value), ("print", value), ("return", value), ("loop", count, block),
-("drop", value), ("if", n, text, block, block) and ("match", call, n, statement, statement). Every value is a
-string. An object of the class `Item` is the string in its field, in a variable whose name starts with "o".
+("drop", value), ("if", n, text, block, block), ("match", call, n, statement, statement) and ("try", block, value),
+whose `finally` prints the value. Every value is a string. An object of the class `Item` is the string in its field, in a variable whose name starts with "o".
 """
 
 import copy
@@ -96,9 +96,38 @@ class _Frame:
         return copied
 
 
+def _resumes(node):
+    """Report a `resume` in a part of a clause. One in a nested clause belongs to that clause."""
+    if isinstance(node, list):
+        return any(map(_resumes, node))
+    if node[0] == "resume":
+        return True
+    children = node[1:2] if node[0] == "handle" else node[1:]
+    return any(_resumes(child) for child in children if isinstance(child, (list, tuple)))
+
+
+def _last_resumes(block, resumed=False):
+    """Return the ids of the `return resume` values before which no other `resume` of the clause can run.
+
+    One in a loop or in a `try`, which has a `finally`, is not the last step of its clause.
+    """
+    found = set()
+    for statement in block:
+        if statement[0] == "return" and statement[1][0] == "resume" and not resumed and not _resumes(statement[1][1]):
+            found.add(id(statement[1]))
+        elif statement[0] == "if":
+            found |= _last_resumes(statement[3], resumed) | _last_resumes(statement[4], resumed)
+            # A block that ends with a `return` does not reach what follows.
+            resumed |= any(_resumes(inner) for inner in statement[3:] if inner[-1][0] != "return")
+            continue
+        resumed |= _resumes(statement)
+    return found
+
+
 class Interpreter:
     def __init__(self, functions):
         self.functions, self.stack, self.printed = {**functions, **_methods()[1]}, [], []
+        self.last = set()
 
     def run(self, block):
         self._enter(block, _Scope())
@@ -112,7 +141,40 @@ class Interpreter:
         raise TooLong
 
     def _enter(self, block, scope):
-        self.stack += [_Frame("function"), _Frame("block", block, scope)]
+        self.stack += [_Frame("function", scope=scope), _Frame("block", block, scope)]
+
+    def _leave(self, frame):
+        """Run what a frame that ends or is dropped still has to do."""
+        if frame.kind == "finally":
+            self.printed.append(self._evaluate(frame.node, frame.scope))
+        elif frame.kind == "function" and frame.scope.suspended is not None:
+            self._drop(frame.scope)
+
+    def _drop(self, scope):
+        """Drop the computation that a clause did not continue, its newest frame first."""
+        suspended, scope.suspended = scope.suspended, None
+        for frame in reversed(suspended):
+            self._leave(frame)
+
+    def _drop_finished(self, suspended):
+        """Drop the originals of the clauses that only wait to return a resumed copy: an outer handler takes over."""
+        for index in reversed(range(len(suspended))):
+            frame = suspended[index]
+            if frame.kind != "function" or frame.scope.suspended is None:
+                continue
+            waiting = []
+            for above in suspended[index + 1 :]:
+                if above.kind in {"function", "handle"}:
+                    break
+                waiting.append(above)
+            if (
+                index + len(waiting) + 1 < len(suspended)
+                and waiting[-1].kind == "statement"
+                and waiting[-1].node[0] == "return"
+                and waiting[-1].node[1][0] == "resume"
+                and not any(above.kind == "finally" for above in waiting)
+            ):
+                self._drop(frame.scope)
 
     def _statement(self):
         """Start the next statement of the block on the stack. Return the value it starts with, or None."""
@@ -122,8 +184,8 @@ class Interpreter:
                 frame.count, frame.position = frame.count - 1, 0
                 return None
             self.stack.pop()
-            if self.stack[-1].kind == "function":  # Only `main` ends without a `return`.
-                self.stack.pop()
+            while self.stack and self.stack[-1].kind in {"finally", "function"}:
+                self._leave(self.stack.pop())  # Only `main` ends without a `return`.
             return None
         statement = frame.node[frame.position]
         frame.position += 1
@@ -133,6 +195,8 @@ class Interpreter:
             _, name, text, taken, skipped = statement
             block = taken if frame.scope.owner(name)[name] == text else skipped
             self.stack.append(_Frame("block", block, frame.scope))
+        elif statement[0] == "try":
+            self.stack += [_Frame("finally", statement[2], frame.scope), _Frame("block", statement[1], frame.scope)]
         else:
             self.stack.append(_Frame("statement", statement, frame.scope))
             return self._evaluate(statement[1] if statement[0] == "match" else statement[-1], frame.scope)
@@ -140,6 +204,8 @@ class Interpreter:
 
     def _evaluate(self, node, scope):
         """Return the value of an expression, or None when a statement must run first."""
+        if node[0] == "shown":  # The value that a `finally` prints reads only variables.
+            return "".join(self._evaluate(part, scope) for part in node[1])
         while node[0] in {"resume", "handle"}:
             self.stack.append(_Frame(node[0], node, scope))
             node = node[1]
@@ -162,7 +228,7 @@ class Interpreter:
             return self._apply(frame.node, frame.values)
         self.stack.pop()
         if frame.kind == "resume":
-            return self._resume(frame.scope, value)
+            return self._resume(frame.node, frame.scope, value)
         if frame.kind == "statement":
             return self._finish(frame.node, frame.scope, value)
         return value
@@ -181,16 +247,23 @@ class Interpreter:
             )
             suspended = self.stack[handler:]
             del self.stack[handler:]
+            self._drop_finished(suspended)
             parameters, block = suspended[0].node[2][node[1]]
+            self.last |= _last_resumes(block)
             scope = _Scope(suspended[0].scope, suspended)
         scope.update(zip(parameters, values, strict=True))
         self._enter(block, scope)
         return None
 
-    def _resume(self, scope, value):
-        """Run a copy of the computation. It shares the variables that belong to what is around the handler."""
-        while scope.suspended is None:
-            scope = scope.parent
+    def _resume(self, node, scope, value):
+        """Go on with the computation when this is the last step of the clause, and with a copy of it otherwise.
+
+        A copy shares the variables that belong to what is around the handler.
+        """
+        if id(node) in self.last:
+            suspended, scope.suspended = scope.suspended, None
+            self.stack += suspended
+            return value
         shared = {}
         for around in (*(frame.scope for frame in self.stack), scope.suspended[0].scope):
             while around is not None:
@@ -212,8 +285,9 @@ class Interpreter:
         elif statement[0] == "drop":
             pass
         else:
-            while self.stack.pop().kind != "function":
-                pass
+            while (left := self.stack.pop()).kind != "function":
+                self._leave(left)
+            self._leave(left)
             return value
         return None
 
@@ -343,16 +417,31 @@ class Generator:
                 block.append(("print", self._expression(names, 2, clause)))
             elif choice < 0.8:
                 block.append(self._match(names, assigned, clause))
+            elif depth > 0 and choice > 0.95:
+                block.append(("try", self._block(names, assigned, depth - 1, clause, nested=True), self._shown(names)))
             elif depth > 0:
                 inner = [self._block(names, assigned, depth - 1, clause, nested=True) for _ in range(2)]
                 # A variable to assign to always exists here, and it holds a string.
                 condition = self.random.choice(assigned), self.random.choice(LETTERS)
                 block.append(("loop", 2, inner[0]) if choice < 0.9 else ("if", *condition, *inner))
         if not nested:
-            block.append(
-                ("return", self._expression(names, 2, clause) if clause else self._value(names, assigned, depth, False))
-            )
+            if clause and assigned and self.random.random() < 0.3:
+                early = [("return", ("resume", self._expression(names, 1, clause)))]
+                condition = self.random.choice(assigned), self.random.choice(LETTERS)
+                block.append(("if", *condition, early, self._block(names, assigned, 0, clause, nested=True)))
+            if clause:
+                value = self._expression(names, 2, clause)
+                value = ("resume", value) if self.random.random() < 0.4 else value
+            else:
+                value = self._value(names, assigned, depth, False)
+            last = ("return", value)
+            block.append(("try", [last], self._shown(names)) if self.random.random() < 0.4 else last)
         return block or [("print", self._atom(names))]
+
+    def _shown(self, names):
+        """Return what a `finally` prints: a mark of its own, and a variable."""
+        self.names += 1
+        return "shown", [("text", f"end{self.names} "), self._atom(names)]
 
     def _main(self):
         """Handle a call of each function in a value that also reads a variable that the clauses change."""
@@ -389,7 +478,7 @@ def _expression_source(node, indent, template=True):
             lines.append(f"{indent}    effect {effect}.{EFFECTS[effect][0]}({', '.join(parameters)}):")
             lines += _block_source(block, f"{indent}        ")
         return "\n".join(lines)
-    if kind == "join" and template:
+    if kind in {"join", "shown"} and template:
         parts = (part[1] if part[0] == "text" else f"{{{_expression_source(part, indent, False)}}}" for part in node[1])
         return f"`{''.join(parts)}`"
     operands = [_expression_source(operand, indent, template) for operand in node[-1]]
@@ -416,6 +505,9 @@ def _block_source(block, indent):
             _, name, text, taken, skipped = statement
             lines += [f"{indent}if {name} == '{text}':", *_block_source(taken, f"{indent}    ")]
             lines += [f"{indent}else:", *_block_source(skipped, f"{indent}    ")]
+        elif kind == "try":
+            lines += [f"{indent}try:", *_block_source(statement[1], f"{indent}    "), f"{indent}finally:"]
+            lines.append(f"{indent}    print({_expression_source(statement[2], indent)})")
         elif kind == "match":
             lines.append(f"{indent}match {_expression_source(statement[1], indent)}:")
             for name, arm in zip(("Ok", "Err"), statement[3:], strict=True):

@@ -85,7 +85,7 @@ fn main() -> None:
         effect Ask.ask() => resume `asked {1}`
     print(result)
 """,
-        "asked 1 inner\n[outer 1]\n2\n[outer 1]\nouter 1 asked 1\n",
+        "asked 1 inner\n[outer 1]\n2\nouter 1 asked 1\n",
     )
 
 
