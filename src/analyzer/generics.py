@@ -10,6 +10,7 @@ from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.type_parts import component_types, holds_refinement
 from src.analyzer.types import (
+    JSON,
     NONE,
     AssociatedType,
     ArrayType,
@@ -280,6 +281,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
             self._infer_from_present_values(values, own.values(), inferred, node)  # type: ignore[attr-defined]
             self._infer_from_bounds(symbol, own, inferred, node)
             bindings = {name: inferred[unique] for name, unique in own.items() if unique in inferred}
+            self._widen_to_json(symbol, bindings, zip(parameters, argument_nodes, strict=True))  # type: ignore[attr-defined]
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType) or self._is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
@@ -540,6 +542,8 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                 kind = self._sent_parameters((parameters[0], kind), [seen[0][1]])[1]  # type: ignore[attr-defined]
             elif generic is not None and value.type in _HOLDS_A_MATCH:
                 kind = self._known_parameter(node, generic, signature.returns, hints)
+            if self._is_json_argument(value, kind, symbol):  # type: ignore[attr-defined]
+                kind = JSON
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
                 seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]

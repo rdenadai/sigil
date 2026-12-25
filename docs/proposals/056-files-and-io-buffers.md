@@ -191,8 +191,8 @@ fn count(path: string) -> Result[int64, IoError]:
 failure reaches the program as a `PipelineError`
 ([SEP-028](028-iterator-values-and-consumption.md)) with the code `closed`,
 `invalid_data` or `io_failure`. Its message does not name the file. A `for`
-loop over it needs a function that returns `Result[_, PipelineError]`. Use
-`read_line` where the function returns `IoError`.
+loop over it needs a function that returns `Result[_, PipelineError]` or
+`Result[_, Error]`. Use `read_line` where the function returns `IoError`.
 
 ## `std.fs`: directories and names
 

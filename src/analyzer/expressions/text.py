@@ -274,10 +274,14 @@ class TextAnalyzerMixin:
     def _visit_provided_method(self: Any, node: ASTNode, receiver: object, kind: Any) -> ASTNode | None:
         """Analyze `x.to_string()`, `x.len()`, `x.hash()`, `x.iter()` and the others of the compiler."""
         member = node.children[0] if node.children else None
-        if member is None or member.type != ASTType.CALL_EXPRESSION or member.value not in PROVIDED_METHODS:
+        if member is None or member.type != ASTType.CALL_EXPRESSION:
+            return None
+        if member.value not in PROVIDED_METHODS and member.value != "to_json":
             return None
         if isinstance(receiver, ClassSymbol) and node.value != "self":
             return None
+        if member.value == "to_json":
+            return self._visit_to_json(node, member, kind)
         if member.value in DERIVED and node.value != "self":
             self._require_derived(kind, member.value, member, "E0305")
         if member.value in {"equals", "hash", "compare"}:
@@ -330,6 +334,8 @@ class TextAnalyzerMixin:
         """Report whether the compiler gives a type the method that a protocol requires."""
         signature = self._substitute_type(method.type, bindings) if bindings else method.type
         if method.is_static:
+            if name == "from_json":
+                return self._provides_json(kind, name, method)
             return name in STATIC_METHODS and self._provides_static(kind, name, method)
         if not isinstance(signature, FunctionType):
             return False
@@ -343,6 +349,8 @@ class TextAnalyzerMixin:
             return self._provides_iteration(kind, name, signature)
         if signature.parameter_names != ("self",):
             return False
+        if name == "to_json":
+            return self._provides_json(kind, name, method)
         if name == "clone":
             return self._provides_clone(kind, signature)
         if name == "len":

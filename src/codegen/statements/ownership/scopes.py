@@ -450,8 +450,6 @@ class OwnedScopesCodegenMixin:
             self._set_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, MapType):
             self._map_locals.append((slot, semantic_type))
-        elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
-            return
         elif isinstance(semantic_type, ClassType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):

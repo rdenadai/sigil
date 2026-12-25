@@ -207,9 +207,10 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
 
 
 def _can_evaluate(program: Path) -> bool:
-    """Whether the compiler runs code of this program: a `comptime` expression, or the condition of a refinement type."""
+    """Whether the compiler runs code of this program: a `comptime` expression, or the condition of a refinement type,
+    which std.date has too."""
     texts = [path.read_text() for path in program.parent.glob("*.sl") if path.is_file()]
-    return any("comptime" in text or " where " in text for text in texts)
+    return any("comptime" in text or " where " in text or "std.date" in text for text in texts)
 
 
 @lru_cache

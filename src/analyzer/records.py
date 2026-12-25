@@ -5,6 +5,7 @@ from __future__ import annotations
 from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
+from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.renamed_names import old_code_help
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
@@ -286,6 +287,7 @@ class RecordAnalyzerMixin:
                 self._validate_record_storage(field_type, member, record.noun)
         finally:
             self._pop_type_parameters()
+        self._close_json_fields(record)  # type: ignore[attr-defined]
         self._record_type(node, record.type)
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode, noun: str = "Record") -> None:
@@ -293,14 +295,9 @@ class RecordAnalyzerMixin:
             return
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error(f"{noun} field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
-        if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
-            self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         held = persistent_arguments(semantic_type)
-        if (
-            held is None
-            and isinstance(semantic_type, GenericType)
-            and isinstance(semantic_type.base, (ClassType, ProtocolType))
-        ):
+        base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+        if held is None and (isinstance(base, (ClassType, ProtocolType, FunctionType)) or base == CALLABLE):
             self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         nested = held or ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
@@ -366,6 +363,13 @@ class RecordAnalyzerMixin:
             self._raise_error(f"Unknown record '{node.value}'", node, code="E0361")
         if "contract_checked" in node.metadata and id(node) in self.node_types:  # type: ignore[attr-defined]
             return node  # The call of its check visits it again, as an argument.
+        if record.type == PIPELINE_ERROR and not self.module_name.startswith("std."):  # type: ignore[attr-defined]
+            self._raise_error(  # type: ignore[attr-defined]
+                "A program cannot build a PipelineError",
+                node,
+                code="E0300",
+                help="Declare a record with a `message`, and return it as an Error",
+            )
         enum = record.enum
         if enum:
             self._check_variant_literal(record, node)  # type: ignore[attr-defined]
