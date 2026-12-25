@@ -173,11 +173,17 @@ class GeneratorAnalyzerMixin:
         if self._active_generator_element() is None:
             return
         bindings = node.value if isinstance(node.value, list) else []
-        if self._in_finally or not _yields_below(node.children[len(bindings) + 1 :]):
+        if not self._consumer_runs_in_loop(node):
             return
         if isinstance(self._node_type(node.children[len(bindings)]), (ArrayType, CollectionType)):
             # The consumer runs between pulls and may change the source: check it like an iterator.
             node.metadata["generator_cursor"] = True
+
+    def _consumer_runs_in_loop(self: Any, node: ASTNode) -> bool:
+        """Report whether a loop yields, so that the code that pulls from the generator runs between its steps."""
+        if self._active_generator_element() is None or self._in_finally:
+            return False
+        return bool(_yields_below(node.children[len(node.value) + 1 :]))
 
     def _visit_LambdaExpression(self: Any, node: ASTNode) -> ASTNode:
         self._yield_contexts.append(LAMBDA)

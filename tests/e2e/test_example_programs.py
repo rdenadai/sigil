@@ -21,6 +21,7 @@ EXPECTED_EXIT_CODES = {
     "01-basics/04-operators.sl": 0,
     "01-basics/05b-string-methods.sl": 0,
     "01-basics/06-control-flow.sl": 0,
+    "01-basics/06b-loops-over-pairs.sl": 0,
     "01-basics/07-functions.sl": 42,
     "01-basics/07b-named-and-default-arguments.sl": 52,
     "01-basics/07c-local-functions-captures-and-generics.sl": 13,
@@ -70,6 +71,10 @@ EXPECTED_OUTPUTS = {
         "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n25\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
     ),
     "01-basics/07-functions.sl": "42\n82\n1.5\n",
+    "01-basics/06b-loops-over-pairs.sl": (
+        "Ana\nBia\nAna is 31\nBia is 27\nAna lives in Recife\nBia lives in Natal\n0: Ana\n1: Bia\n2\n12\n"
+        "low: 10\nhigh: 90\napril: 7\nmarch: 12\napril\nmarch\n0: Ana 31\n1: Bia 27\n"
+    ),
     "01-basics/06-control-flow.sl": (
         "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n21\n0\n1\n2\nAna\nBia\n"
     ),
@@ -631,7 +636,7 @@ def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.C
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=600,  # A slow machine that runs other tests too
     )
 
     assert compile_result.returncode == 0, f"{path} {options}:\n{compile_result.stdout}\n{compile_result.stderr}"

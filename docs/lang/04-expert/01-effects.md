@@ -59,7 +59,7 @@ expression or a loop, for example to keep the best of several results.
 An iterator is one of the shared objects. When a `for` over an object or an
 iterator (also `iter(m)` of a map) performs in its body, the first copy
 reads the rest of the values, and the next copy finds none. A loop directly over
-a list or a set keeps its own position in each copy.
+a list, a set, or a map keeps its own position in each copy.
 See [`20-effects.sl`](../../examples/04-expert/20-effects.sl) for examples of both, and
 [`20b-effects-result-catch.sl`](../../examples/04-expert/20b-effects-result-catch.sl)
 for effects together with `try` and `catch`.

@@ -261,7 +261,7 @@ fn run() -> Result[None, PipelineError]:
     print(p.x)
     let keyed = PersistentMap({Identity(): [1]})
     let again = clone(keyed)
-    for entry in again:
+    for entry in again.iter():
         entry.value.append(entry.key.x)
         print(again.contains(entry.key))
         print(keyed.contains(entry.key))

@@ -224,8 +224,8 @@ export fn parse_query(text: string) -> Result[MultiMap[string, string], UrlError
 export fn query(values: Union[MultiMap[string, string], map[string, string]]) -> string:
     let pieces: list[string] = []
     if values is map[string, string]:
-        for name in values.keys():
-            pieces.append(`{encode(name)}={encode(values.get(name, ''))}`)
+        for name, value in values:
+            pieces.append(`{encode(name)}={encode(value)}`)
     else:
         for pair in values.to_list():
             pieces.append(`{encode(pair.key)}={encode(pair.value)}`)

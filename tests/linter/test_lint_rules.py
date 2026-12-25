@@ -80,6 +80,17 @@ def test_pattern_bindings_follow_the_variable_rules(tmp_path: Path) -> None:
     assert lint(tmp_path, source) == [("unused-variable", 2), ("unused-variable", 3), ("unused-variable", 6)]
 
 
+def test_a_name_in_the_pattern_of_a_loop_follows_the_variable_rules(tmp_path: Path) -> None:
+    # Coverage program: docs/examples/01-basics/06b-loops-over-pairs.sl
+    source = """fn main() -> None:
+    for (name, age) in [('Ana', 31)]:
+        print(name)
+    for index, (_, age) in [('Ana', 31)]:
+        print(`{index} {age}`)
+"""
+    assert lint(tmp_path, source) == [("unused-variable", 2)]
+
+
 def test_exported_module_names_and_parameters_are_never_unused(tmp_path: Path) -> None:
     source = (
         "export let shared: int32 = 1\n"
