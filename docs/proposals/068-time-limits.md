@@ -46,6 +46,8 @@ export record TimeoutError:
 - At the limit the work is cancelled, as with `cancel`: it stops at its `await`, and its `finally`
   blocks run. `timeout` returns after them. The caller is not cancelled.
 - When the caller is cancelled, the work is cancelled too, also when something else still holds it.
+  A caller that is cancelled before `timeout` first runs is the exception, as with `group`
+  ([SEP-093](093-groups-of-tasks.md)): work that ran already goes on.
 - Work that computes without an `await` cannot be stopped, and holds the thread. `timeout` gives its
   result when it lets go, however late. Such work belongs in a worker.
 - If something else cancels the work, the caller is cancelled as well, as with `await`.
@@ -68,7 +70,9 @@ async fn answer(client: TcpStream) -> Result[None, Error]:
 ### Several steps with one limit
 
 Give `timeout` the Task of an `async fn` that does all of them. A limit for a whole connection is
-`time.timeout(answer(client), time.minutes(1))` in the function that accepts.
+`time.timeout(answer(client), time.minutes(1))` in the function that accepts. The limit does not
+reach the Tasks that this work spawned; with `time.timeout(tasks.group(answer(client)), limit)` it
+does ([SEP-093](093-groups-of-tasks.md)).
 
 ## Implementation notes
 
@@ -105,3 +109,4 @@ Give `timeout` the Task of an `async fn` that does all of them. A limit for a wh
 
 - [SEP-023: Async and Await](023-async-await.md)
 - [SEP-060: Time and Random Numbers](060-time-and-random.md)
+- [SEP-093: Groups of Tasks](093-groups-of-tasks.md)

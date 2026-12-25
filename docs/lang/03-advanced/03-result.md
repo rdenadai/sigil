@@ -34,6 +34,22 @@ integer would stop the program, and `try` only handles a returned `Result`.
 When the errors have several types, return `Result[T, Error]`: `try` converts a record or an
 object with a `message` to it. See [Errors and resources](02-protocols.md#errors-and-resources).
 
+## Ignore a Result on Purpose
+
+A call that can fail cannot stand alone, because its error would disappear:
+
+```sigil
+fn save(text: string) -> Result[None, string]:
+    return text == '' ? Err('nothing to save') : Ok(None)
+
+fn main():
+    let _ = save('')     # `save('')` alone is error E0437
+```
+
+`let _ =` says that the program does not care. The same holds for `await save_later()`, for
+`spawn(save_later())`, and for `names |> each(show)`, which are written with `try` where the
+function can pass the error on.
+
 ## Recover Locally or Inspect the Result
 
 Use `try:` and `catch` when this function can decide what to do about an error.

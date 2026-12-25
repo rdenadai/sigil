@@ -98,12 +98,14 @@ Control over when and how a program runs.
 - [`std.sqlite`](std/sqlite.md): keep data in a SQLite database
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
+- [`std.tasks`](std/tasks.md): work that ends together with all the Tasks that it started
 - [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.stats`](std/stats.md): statistics, and distances between points
 - [`std.series`](std/series.md): interpolation, areas, and convolution of measured values
 - [`std.linalg`](std/linalg.md): equations, least squares, and the inverse of a matrix
 - [`std.cluster`](std/cluster.md): the nearest rows, and groups of rows
+- [`std.fuzzy`](std/fuzzy.md): rules without exact limits, such as "if it is warm"
 - [`std.regex`](std/regex.md): search a text for a pattern
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.binary`](std/binary.md): numbers and text in bytes
@@ -118,12 +120,6 @@ Control over when and how a program runs.
 - [`std.testing`](std/testing.md): generators for property tests
 - [`std.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
 - [`std.net`](std/net.md): names, TCP clients and servers
-
-### Official packages
-
-They come with the Sigil repository. A project adds them by their path.
-
-- [`fuzzy`](packages/fuzzy.md): rules without exact limits, such as "if it is warm"
 
 ### [Tools](tools/README.md)
 

@@ -117,8 +117,11 @@ class Lexer:
         if lexeme == "Match":
             return TokenIdentifier.IDENTIFIER
         lowered = lexeme.lower()
-        if lowered in KEYWORD_CASEFOLD or lowered in TYPE_CASEFOLD:
-            self._record_error(f"Invalid casing for reserved word '{lexeme}'", index)
+        spelling = KEYWORD_CASEFOLD.get(lowered) or TYPE_CASEFOLD.get(lowered)
+        if spelling is not None:
+            self._record_error(
+                f"Invalid casing for reserved word '{lexeme}': write '{spelling}', or choose another name", index
+            )
             return TokenIdentifier.IDENTIFIER
         if lexeme in KEYWORD_SPECIAL_MAP:
             return KEYWORD_SPECIAL_MAP[lexeme]

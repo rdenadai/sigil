@@ -122,10 +122,11 @@ fn main() -> Result[None, IoError]:
 
 def test_a_discarded_task_goes_on(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 from std.io import IoError
 
 async fn say(text: string) -> Result[string, IoError]:
-    try await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     print(text)
     return Ok(text)
 

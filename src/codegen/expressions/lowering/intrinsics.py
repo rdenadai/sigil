@@ -67,6 +67,9 @@ def emit_native_intrinsic(
     if type_argument is not None and any(isinstance(kind, TypeParameterType) for kind in symbol.signature.parameters):
         values = [codegen._store_member_operand(argument, type_argument, "native_value") for argument in arguments]
         arguments = [codegen._void_pointer(value) for value in (codegen._type_ops_descriptor(type_argument), *values)]
+    if name == "sigil_task_run_group":
+        fallible = isinstance(type_argument, ResultType)
+        arguments = [*arguments, ir.Constant(ir.IntType(8), int(fallible))]
     for element in _returned_elements(returns):
         descriptor = codegen._type_ops_descriptor(element)
         arguments = [*arguments, builder.bitcast(descriptor, ir.IntType(8).as_pointer())]

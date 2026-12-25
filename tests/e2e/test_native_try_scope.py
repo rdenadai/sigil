@@ -50,8 +50,8 @@ fn work(input: string) -> Result[string, string]:
     return Ok(item)
 
 fn main() -> None:
-    work('good')
-    work('bad')
+    let _ = work('good')
+    let _ = work('bad')
 """,
         "good 0 good 0?\n[good 0]\n1\nouter good!\ngood 1 good 1?\n[good 1]\n2\nouter good!\n"
         "[no bad 0, outer bad]\n1\nouter bad!\n[no bad 1, outer bad]\n2\nouter bad!\n",

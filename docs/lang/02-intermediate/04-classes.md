@@ -40,6 +40,16 @@ class, write the type arguments: `Box[int32].of(3)`. It cannot use `self` or `su
 (`E0361`), and the defaults of the parameters of `new` cannot either: they run before
 there is an object.
 
+A class with no members of its own has `pass` as its body:
+
+```sigil
+class Shape:
+    pass
+
+class Square(Shape):
+    pub side: int32 = 1
+```
+
 The order of the members does not matter: a method may call one that the class
 declares later. Functions and methods may also use a class that follows them in
 the file.

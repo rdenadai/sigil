@@ -70,6 +70,15 @@ let success: Result[int32, string] = Ok(42)
 let failure: Result[int32, string] = Err('bad input')
 ```
 
+In a `match` or a ternary the other arms give it too. `Ok(0)` below takes the error type of
+`parse`, and two arms such as `Ok(1)` and `Err('odd')` complete each other:
+
+```sigil
+let number = text == '' ? Ok(0) : parse(text)        # the Result of `parse`
+```
+
+An `Ok` whose value does not fit the success type of the other arms is `E0307`.
+
 Application code can propagate a pipeline error with `try` from a compatible
 Result-returning function. A `main` return boundary reports process-facing
 errors:
@@ -153,6 +162,27 @@ block. A name declared in the `try` block is not visible in its `catch` and
 `finally` clauses or after the statement: the block may have stopped before
 the declaration, so the name could hold no value. Declare the name before the
 `try` to use it there. A block may hide a name of the enclosing scope.
+
+### Discarded results
+
+A statement cannot drop a `Result` (`E0437`): a failure would disappear without a word.
+
+```sigil
+save()               # E0437
+try save()           # an `Err` goes to the caller
+let _ = save()       # dropped on purpose
+```
+
+- The rule is for every statement whose value is a `Result`: a call of a function, a method, or
+  a value, an `await`, a pipe such as `xs |> each(f)`, a conditional expression, and an arm of a
+  `match` statement.
+- `spawn(work())` as a statement keeps no handle, so nobody could see the `Err` of a Task that
+  gives a `Result`. It is the same error; write `let _ = spawn(work())`.
+- A value whose type is a type parameter is not a `Result` for the generic function, also when a
+  caller uses it with one.
+- Any other value can be dropped, such as the `Option` of `map.remove`. There is no mark for
+  functions whose value matters.
+- A name that holds a `Result` and is never read is for the linter (`unused-variable`).
 
 ## Type naming
 

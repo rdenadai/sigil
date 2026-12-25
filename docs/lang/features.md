@@ -16,7 +16,7 @@ Designs without a guide page are in the
 | [Destructuring and `...rest`](01-basics/02-bindings.md#destructuring) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Numbers, `bool`, `byte`, `char`, `complex`](01-basics/03-values.md) | [003](../proposals/003-primitive-types.md) | [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl) | implemented |
 | [`_` inside numbers](01-basics/03-values.md) | [031](../proposals/031-numeric-literal-separators.md) | [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl) | implemented |
-| [`Option` and `None`](01-basics/03-values.md#optional-values) | [003](../proposals/003-primitive-types.md) | [`17-managed-fields-and-main-status.sl`](../examples/02-intermediate/17-managed-fields-and-main-status.sl) | implemented |
+| [`Option` and `None`](01-basics/03-values.md#optional-values) | [003](../proposals/003-primitive-types.md) | [`03b-optional-values.sl`](../examples/01-basics/03b-optional-values.sl) | implemented |
 | [`?.` and `??`](01-basics/05-operators.md#optional-access-and-fallback) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Strings and `` `{templates}` ``](01-basics/04-strings.md) | [005](../proposals/005-strings.md) | [`05-strings-and-interpolation.sl`](../examples/01-basics/05-strings-and-interpolation.sl) | implemented |
 | [String methods](01-basics/04-strings.md#methods) | [005](../proposals/005-strings.md) | [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl) | implemented |
@@ -128,6 +128,7 @@ Designs without a guide page are in the
 | [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
 | [Dates and time zones](std/date.md) | [067](../proposals/067-dates.md) | [`29-dates.sl`](../examples/02-intermediate/29-dates.sl) | implemented |
 | [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
+| [Groups of Tasks](std/tasks.md) | [093](../proposals/093-groups-of-tasks.md) | [`21n-task-groups.sl`](../examples/04-expert/21n-task-groups.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Statistics and distances](std/stats.md) | [087](../proposals/087-statistics.md) | [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl) | implemented |
 | [Series of measurements](std/series.md) | [088](../proposals/088-series-of-measurements.md) | [`40-series.sl`](../examples/02-intermediate/40-series.sl) | implemented |
@@ -164,7 +165,7 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | implemented |
-| [Fuzzy logic, the package `fuzzy`](packages/fuzzy.md) | [091](../proposals/091-fuzzy-logic.md) | [`36-fuzzy/`](../examples/02-intermediate/36-fuzzy/main.sl) | implemented |
+| [Fuzzy logic](std/fuzzy.md) | [091](../proposals/091-fuzzy-logic.md) | [`36-fuzzy.sl`](../examples/02-intermediate/36-fuzzy.sl) | implemented |
 | [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | implemented |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
 | [Property tests](02-intermediate/09-testing.md#property-tests) | [054](../proposals/054-property-based-testing.md) | [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl) | implemented |

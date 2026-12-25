@@ -64,7 +64,7 @@ def test_cancelling_runs_kills_their_children_at_once(tmp_path: Path) -> None:
         "let tasks: list[Task[Result[ProcessResult, ProcessError]]] = []",
         "for i in 0..50:",
         "    tasks.append(spawn(process.run('sleep', ['30'])))",
-        "let slept = await io.sleep(100)",
+        "await time.sleep(time.milliseconds(100))",
         "for task in tasks:",
         "    cancel(task)",
         "print(tasks.len())",

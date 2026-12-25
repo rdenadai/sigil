@@ -49,7 +49,7 @@ fn text_of(body: Result[string, HttpError]) -> string:
         Err(error) => `{error.reason}: {error.message}`
 
 async fn show(url: string) -> None:
-    let answer = await http.get(url, timeout=time.seconds(5))
+    let answer = await http.get(url, timeout=time.seconds(30))
     match answer:
         Ok(found) => print(`{found.status} {text_of(await found.text())}`)
         Err(_) => print(shown(answer))

@@ -1,6 +1,7 @@
 # Whole files in async code. Other Tasks run while a file is read or written.
 
 import std.io as io
+import std.time as time
 from std.io import IoError
 
 # With `atomic`, the target has its old content or all the new one, whatever happens.
@@ -15,9 +16,9 @@ async fn main() -> Result[None, IoError]:
     try await io.write_text(first, 'olá')
 
     let copied = spawn(copy(first, second))
-    let pause = spawn(io.sleep(1))
+    let pause = spawn(time.sleep(time.milliseconds(1)))
     print(try await copied)
-    try await pause
+    await pause
     print(try await io.read_text(second))
 
     match await io.read_text('/tmp'):

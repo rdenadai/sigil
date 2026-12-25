@@ -96,11 +96,11 @@ shared.atomic_store_i32(buffer, 0, 1)
 
 ```sigil
 loop shared.atomic_load_i32(buffer, 0) == 0:
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
 let data = shared.read_bytes(buffer, 8, 100)
 ```
 
-There is no call that waits for a change: check with `io.sleep` as above, or
+There is no call that waits for a change: check with `time.sleep` as above, or
 send a byte through a pipe.
 
 Every process that can open a buffer can also change it at any time, so check

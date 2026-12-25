@@ -158,7 +158,8 @@ type_argument = [ identifier, equal ], type;
    through the active MRO rather than a hard-coded direct parent. *)
 class_block = indent, { class_member }, dedent;
 class_member = { member_modifier }, class_attribute
-             | [ finishes_method ], { member_modifier }, method_declaration;
+             | [ finishes_method ], { member_modifier }, method_declaration
+             | ( ellipsis | "pass" ), newline;
 (* A method takes no decorator. `@finishes` is a compiler attribute: the call
    ends the object, for a `linear` or `affine` variable (SEP-025). It does not
    go on `new` or a static method. *)

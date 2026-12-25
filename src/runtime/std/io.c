@@ -28,27 +28,6 @@ typedef struct {
 
 /* sleep */
 
-/* Every sleep returns this one; nothing writes to it. */
-static none_result slept = {.ok = 1};
-
-static void reject_sleep(sigil_task *task, void *env) {
-    (void)env;
-    none_result *result = allocate(sizeof(*result));
-    result->error = new_error(because(IO_INVALID_ARGUMENT), text("sleep: milliseconds must not be negative"));
-    sigil_task_complete(task, result);
-}
-
-static void nothing_to_stop(void *env) {
-    (void)env; /* a rejected sleep finishes as soon as it starts */
-}
-
-sigil_task *sigil_io_sleep(int64_t milliseconds) {
-    if (milliseconds < 0) {
-        return sigil_task_new_native(reject_sleep, nothing_to_stop, NULL, NULL, release_none_result);
-    }
-    return sigil_task_sleep((uint64_t)milliseconds, &slept);
-}
-
 /* The timer counts milliseconds, so the rest rounds up: a sleep never ends early. */
 static uint64_t whole_milliseconds(const duration *length) {
     enum { MILLISECOND = 1000000 };

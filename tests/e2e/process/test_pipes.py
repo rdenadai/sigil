@@ -106,7 +106,7 @@ def test_no_child_is_left_a_zombie_even_when_nobody_waits(tmp_path: Path) -> Non
         "let waited = try await process.start('true')",
         "pids.append(`{process.pid(waited)}`)",
         "let status = try await process.wait(waited)",
-        "let slept = await io.sleep(200)",
+        "await time.sleep(time.milliseconds(200))",
         "let script = `for p in {' '.join(pids)}; do test -e /proc/$p && echo $p; done; true`",
         "let found = try await process.run('sh', ['-c', script])",
         "print(`[{text(found.stdout)}]`)",

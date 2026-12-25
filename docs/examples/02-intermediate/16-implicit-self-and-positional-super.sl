@@ -18,7 +18,7 @@ class Herd(Animal):
     extras: int32
 
     fn new(count: int32, extras: int32):
-        super(count)            # positional -> Animal.new(count)
+        super(count)  # positional -> Animal.new(count)
         self.extras = extras
 
     # `override` is required when a method redeclares an inherited name.
@@ -26,6 +26,10 @@ class Herd(Animal):
     override fn size() -> int32:
         return self.count + self.extras
 
+# A class that adds nothing has the constructor and the methods of its base.
+class Flock(Animal):
+    pass
+
 fn main() -> int32:
     let h: Herd = Herd(3, 5)
-    return h.size()
+    return h.size() + Flock(2).size()

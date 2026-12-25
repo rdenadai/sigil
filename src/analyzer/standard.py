@@ -244,7 +244,6 @@ _INDEX_ERROR: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] = {
 # Every std.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
     "std.io": {
-        "sleep": ({"milliseconds": INT64}, _io_task(NONE), "sigil_io_sleep"),
         "read_line": ({}, _io_task(OptionType(STRING)), "sigil_io_read_line"),
         "read_bytes": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_bytes"),
         "read_text": ({"path": STRING}, _io_task(STRING), "sigil_io_read_text"),
@@ -485,6 +484,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "sleep": ({"duration": _DURATION}, TaskType(NONE), "sigil_io_sleep_for"),
         "ended_within": ({"work": TaskType(_T), "limit": _DURATION}, BOOL, "sigil_io_ended_within"),
     },
+    "std.tasks": {"run_group": ({"work": TaskType(_T)}, NONE, "sigil_task_run_group")},
     "std.date.zones": {"zone_file": ({"path": STRING}, _BYTES, "sigil_clock_zone_file")},
     "std.random": {
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
@@ -635,6 +635,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
     | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
+    | {("std.tasks", "run_group")}
     | {("std.net", name) for name in ("peer_host", "peer_port", "append_bytes")}
     | {("std.date.zones", "zone_file")}
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}

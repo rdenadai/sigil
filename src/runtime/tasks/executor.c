@@ -470,6 +470,25 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
     return suspended && self->cancel_requested ? deliver_cancel(self) : 0;
 }
 
+void sigil_task_run_group(sigil_task *work, uint8_t fallible) {
+    sigil_task *self = running_task("group outside a running task");
+    sigil_task_scope *scope = sigil_task_scope_open();
+    if (sigil_task_settle(work)) {
+        sigil_task_cancel(work);
+        sigil_task_scope_close(scope, 1);
+        /* Work that started elsewhere is no member of the scope, so its cleanup needs a wait of its own. */
+        if (!has_ended(work)) {
+            self->settling = 1;
+            park_on(self, work);
+            self->settling = 0;
+        }
+        return;
+    }
+    /* The tag of a Result comes first in its box. */
+    uint8_t failed = work->state == SIGIL_TASK_CANCELLED || (fallible && *(const uint8_t *)work->result == 0);
+    sigil_task_scope_close(scope, failed);
+}
+
 void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(void)) {
     executor.poll = poll;
     executor.shutdown = shutdown;

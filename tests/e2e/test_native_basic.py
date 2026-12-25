@@ -1069,7 +1069,7 @@ fn run(step: int32) -> Result[None, PipelineError]:
     return Ok(None)
 
 fn main() -> None:
-    run(0)
+    let _ = run(0)
 """)
     build = tmp_path / "build"
     compiled = compile_program(source, build)

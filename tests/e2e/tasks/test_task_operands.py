@@ -14,6 +14,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 DECLARATIONS = """import std.io as io
+import std.time as time
 class Box:
     pub task: Task[string]
     fn new(task: Task[string]):
@@ -21,7 +22,7 @@ class Box:
     fn take(self) -> Task[string]:
         return self.task
 async fn id(s: string) -> string:
-    let _ = await io.sleep(0)
+    await time.sleep(time.milliseconds(0))
     return `{s}!`
 async fn quick(s: string) -> string:
     return `{s}?`

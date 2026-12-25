@@ -25,6 +25,8 @@ def test_path_git_and_registry_dependencies() -> None:
         'json = { git = "https://example.com/json.git", version = "^1.2" }\n'
         'pinned = { git = "file:///srv/pinned", tag = "v2.0.0" }\n'
         'exact = { git = "git@example.com:exact.git", rev = "abc123" }\n'
+        'nested = { git = "https://example.com/all.git", folder = "libs/my text", version = "^1.2" }\n'
+        'nested_tag = { git = "https://example.com/all.git", folder = "libs/a&b#c", tag = "v2" }\n'
         'later = "0.5.1"\n'
     )
     assert (found["local"].path, found["local"].line) == ("../local", 6)
@@ -33,6 +35,8 @@ def test_path_git_and_registry_dependencies() -> None:
     assert found["json"].git_source == "git+https://example.com/json.git"
     assert found["pinned"].git_source == "git+file:///srv/pinned?tag=v2.0.0"
     assert found["exact"].git_source == "git+git@example.com:exact.git?rev=abc123"
+    assert found["nested"].git_source == "git+https://example.com/all.git?folder=libs/my%20text"
+    assert found["nested_tag"].git_source == "git+https://example.com/all.git?folder=libs/a%26b%23c&tag=v2"
     assert (found["later"].path, found["later"].git, found["later"].version) == (None, None, parse_range("0.5.1"))
 
 
@@ -51,6 +55,16 @@ def test_table_form_records_its_header_line() -> None:
         ('x = { path = "a", git = "/srv/a" }', "exactly one of 'path' and 'git'"),
         ('x = { branch = "main" }', "unknown key 'branch'"),
         ('x = { git = "/srv/a", tag = "v1", rev = "abc" }', "at most one"),
+        ('x = { path = "a", folder = "b" }', "takes only 'path'"),
+        ('x = { version = "1.0", folder = "b" }', "'folder' need 'git'"),
+        ('x = { git = "/srv/a", folder = "" }', "non-empty string"),
+        ('x = { git = "/srv/a", folder = "." }', "folder '.' must be a plain relative path"),
+        ('x = { git = "/srv/a", folder = "../b" }', "folder '../b' must be a plain relative path"),
+        ('x = { git = "/srv/a", folder = "b/../../c" }', "must be a plain relative path"),
+        ('x = { git = "/srv/a", folder = "/b" }', "folder '/b' must be a plain relative path"),
+        ('x = { git = "/srv/a", folder = "b/" }', "folder 'b/' must be a plain relative path"),
+        ('x = { git = "/srv/a", folder = "b\\\\c" }', "must be a plain relative path"),
+        ('x = { git = "/srv/a", folder = "b\\u0007" }', "has a control character"),
         ('x = { git = "--upload-pack=touch /tmp/pwned" }', "invalid git URL"),
         ('x = { git = "ext::sh -c touch% /tmp/pwned" }', "invalid git URL"),
         ('x = { git = "ext::helper" }', "invalid git URL"),

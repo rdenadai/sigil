@@ -100,7 +100,7 @@ def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Pa
         ("import std.io as io\n\nfn main() -> None:\n    print(io.buffer().size())\n", (True, False)),
         (
             "import std.fs as fs\nimport std.io as io\n\nfn main() -> None:\n"
-            "    let pause = io.sleep\n    print(fs.exists('a'))\n",
+            "    let read = io.read_line\n    print(fs.exists('a'))\n",
             (True, True),
         ),
         ("fn main() -> None:\n    print('@sigil_io_x @sigil_net_x @sigil_fs_x')\n", (False, False)),
@@ -148,7 +148,7 @@ def test_std_fs_exports_the_file_type_of_std_io(tmp_path: Path) -> None:
     )
 
 
-BUFFERED = "    let out = io.buffer('a')\n    out.write('b')\n    print(out.size())\n"
+BUFFERED = "    let out = io.buffer('a')\n    let _ = out.write('b')\n    print(out.size())\n"
 
 
 def test_async_code_can_use_buffers_but_not_files(tmp_path: Path) -> None:
@@ -189,7 +189,7 @@ def test_async_code_can_use_paths(tmp_path: Path) -> None:
     analyze(
         tmp_path,
         "import std.fs as fs\nimport std.path as path\n\nasync fn main() -> None:\n"
-        "    path.absolute(path.join('a', 'b'))\n    fs.current_dir()\n",
+        "    let _ = path.absolute(path.join('a', 'b'))\n    let _ = fs.current_dir()\n",
     )
     for call in ("walk('a')", "glob('a')", "temp_file()", "write_text('a', 'b', atomic=true)"):
         source = f"import std.fs as fs\n\nasync fn main() -> None:\n    fs.{call}\n"
