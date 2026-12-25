@@ -1,15 +1,15 @@
 ---
 sep: 068
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Time Limits for Tasks
 
-> **Status:** proposed. Answers #506. Needed by a web server (#207).
+> **Status:** accepted. Answers #506. Needed by a web server (#207).
 
 ## Motivation
 
@@ -86,9 +86,9 @@ Give `timeout` the Task of an `async fn` that does all of them. A limit for a wh
   `reason` of a `NetError`.
 - **A block**, `with timeout(...)`. New syntax for what a function does.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Work that can fail: one `Result` inside the other, or one flat `Result[T, Error]`? | inside: the type of each error stays |
 
