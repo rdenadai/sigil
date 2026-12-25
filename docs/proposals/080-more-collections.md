@@ -1,15 +1,15 @@
 ---
 sep: 080
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # More Collections
 
-> **Status:** proposed. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
+> **Status:** accepted. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
 
 ## Motivation
 
@@ -151,9 +151,9 @@ let place = numbers.search(42)                    # in a sorted list
   lists already say `append` and `pop`.
 - **Everything of the issue.** Each type is something to learn and to keep.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Are the six enough for the start? | yes |
 | `append_first` or `prepend`? | `append_first`, next to `pop_first` |

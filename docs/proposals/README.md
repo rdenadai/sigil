@@ -134,7 +134,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [071](071-text-operations.md) | Text Operations | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [076](076-gzip.md) | Gzip | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [080](080-more-collections.md) | More Collections | proposed | 2026-12-25 |  |  | |
+| [080](080-more-collections.md) | More Collections | accepted | 2026-12-25 | 2026-12-25 |  | |
 
 ## Platforms
 
