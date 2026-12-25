@@ -25,6 +25,11 @@ fn port_of(config: map[string, Json]) -> Json:
         server: map[string, Json] => server.get('port', 80)
         _ => 80
 
+pure fn port_in(text: string) -> int64:
+    return match toml.parse_as[Server](text):
+        Ok(server) => server.port
+        Err(_) => 0
+
 fn show(text: string) -> None:
     match toml.parse_as[Config](text):
         Ok(config) => print(config)
@@ -56,6 +61,9 @@ fn main() -> Result[None, Error]:
 
     # A field that is None is left out.
     print(try toml.dump({'limits': [1, 0.5], 'note': None, 'log': {'level': 'info'}}))
+
+    # The compiler can read a document that the program contains.
+    print(comptime port_in('port = 0x50\nhosts = []'))
 
     show('title = "Shop" "x"')
     show('title = "Shop"\ntitle = "Bar"')

@@ -277,6 +277,7 @@ EXPECTED_OUTPUTS = {
         "[log]\n"
         'level = "info"\n'
         "\n"
+        "80\n"
         "line 1, column 16: expected the end of the line but got a text\n"
         'line 2, column 1: the key "title" has a value already\n'
         "server.hosts[1]: expected a text but got 2\n"

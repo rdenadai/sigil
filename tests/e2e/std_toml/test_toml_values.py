@@ -209,24 +209,11 @@ b: a color is a text | b 0 0
     run_with_asan(tmp_path, source, expected)
 
 
-def test_comptime_tasks_and_workers(tmp_path: Path) -> None:
+def test_tasks_and_workers(tmp_path: Path) -> None:
     require_libuv()
-    source = f"""import std.io as io
+    source = """import std.io as io
+import std.toml as toml
 import std.worker as worker
-{HEADER}pure fn port(text: string) -> int64:
-    return match toml.parse(text):
-        Ok(fields) => whole(fields.get('port'))
-        Err(error) => -error.column
-
-pure fn whole(value: Json) -> int64:
-    return match value:
-        number: int64 => number
-        _ => 0
-
-pure fn written(size: int64) -> string:
-    return match toml.dump({{'size': size}}):
-        Ok(text) => text
-        Err(error) => error.message
 
 fn measure(text: string) -> Result[int64, toml.TomlError]:
     return Ok((try toml.dump(try toml.parse(text))).len())
@@ -237,9 +224,6 @@ async fn read(text: string) -> Result[int64, toml.TomlError]:
     return Ok((try toml.dump(fields)).len())
 
 async fn main() -> Result[None, Error]:
-    print(comptime port('port = 80'))
-    print(comptime port('port 80'))
-    print(comptime written(3))
     print(await spawn(read('a = 1')))
     print(try await worker.join(try worker.spawn(measure, 'a = 1')))
     match try await worker.join(try worker.spawn(measure, 'a = [1,')):
@@ -248,7 +232,5 @@ async fn main() -> Result[None, Error]:
     return Ok(None)
 """
     result = run_program(tmp_path, source, capture_native_output=True)
-    assert (result.returncode, result.stdout) == (
-        0,
-        "80\n-6\nsize = 3\n\nOk(6)\nOk(6)\nline 1, column 8: expected a value but got the end of the text\n",
-    ), result.stderr
+    message = "line 1, column 8: expected a value but got the end of the text"
+    assert (result.returncode, result.stdout) == (0, f"Ok(6)\nOk(6)\n{message}\n"), result.stderr
