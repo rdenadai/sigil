@@ -158,6 +158,9 @@ A `string` argument would dangle: its copy is freed when the call returns.
 A borrowed `cstring` can also change or be freed by later C calls, so copy it
 with `string(...)` while it is valid.
 
+`sigil test --sanitize=address` finds many of these errors:
+[Memory errors of C code](../02-intermediate/09-testing.md#memory-errors-of-c-code).
+
 ## Declare a C Struct
 
 `@repr(C)` before a record lays it out as a C struct, field by field, with
@@ -234,6 +237,8 @@ Pass the library to the linker:
 ```sh
 bin/sigil build --link-lib=counter --link-search=./lib app.sl
 ```
+
+`--link-arg=counter.c` compiles a C file with the program.
 
 A C function that the program never uses does not need to exist at link
 time.

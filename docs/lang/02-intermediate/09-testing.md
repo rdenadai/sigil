@@ -3,7 +3,8 @@
 **Status: implemented.** Test declarations, `assert_eq`, `assert_ne`,
 `assert_matches`, and the `sigil test` runner with `--fail-fast` and JSON
 results work, including test bodies that use `await` or `spawn`, and so do
-[property tests](#property-tests). Fixtures,
+[property tests](#property-tests) and
+[checks of C memory](#memory-errors-of-c-code). Fixtures,
 snapshot tests, documentation tests, and coverage are not available yet. See
 [SEP-037](../../proposals/037-test-runner.md).
 
@@ -264,6 +265,46 @@ A test that fails for another reason shows only that. Objects of other
 holds. When the search takes more than 5 seconds, the test passes with a `note:` under its name that
 says so. An ordinary program does not count anything, and does not get slower.
 
+## Memory errors of C code
+
+In an [`unsafe:` block](../04-expert/09-c-ffi.md#read-and-write-c-memory), and in the C functions that it
+calls, a wrong access can go unnoticed. On Linux, `--sanitize=address` looks for it while the tests run:
+
+```sh
+sigil test parser_test.sl --sanitize=address --link-arg=parser.c
+```
+
+```text
+---- the last number (parser_test.sl) ----
+--- stderr ---
+==2590158==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x718319de001c ...
+READ of size 4 at 0x718319de001c thread T0
+    #0 0x0000004803f4 in third parser.c:4
+...
+SUMMARY: AddressSanitizer: heap-buffer-overflow parser.c:4 in third
+exit status 99
+```
+
+A finding ends the test, which fails with status 99. The checks are:
+
+- an access outside a block of memory, or after `free`, a second `free`, and a `NULL` pointer;
+- memory that C code allocated and nobody freed;
+- undefined behavior in C, such as a shift by 40 bits of an `int32_t`.
+
+C files after `--link-arg` get all the checks, and a report names their lines. For Sigil code it names the function. A
+library from `--link-lib`, or a `.o` file, is not compiled again: there, only calls such as `free` and `memcpy` are
+checked. Memory that was allocated but never written is not checked. With `--optimize`, LLVM can remove
+a wrong access before the checks are added, so look for errors without it.
+
+Each kind of error has one report. [Objects left behind](#objects-left-behind) are named by class, as in every run, and
+the leak report leaves them out, with all that they hold. A cycle that `allow_cycles()` permits is no leak either. Only a
+cycle in another worker, which the first search does not see, is a leak.
+
+A loop runs about seven times slower, and the first build compiles the C runtime once more. It needs `opt` of LLVM,
+and the libraries of the C compiler: `sudo dnf install libasan libubsan` on Fedora, while Debian and Ubuntu have them
+with `gcc`. `ASAN_OPTIONS` and `UBSAN_OPTIONS` change the
+[options of the sanitizers](https://github.com/google/sanitizers/wiki/AddressSanitizerFlags).
+
 ## Running tests
 
 ```sh
@@ -272,6 +313,7 @@ sigil test tests/ --filter add
 sigil test math_test.sl --no-capture
 sigil test tests/ --fail-fast
 sigil test tests/ --format=json
+sigil test tests/ --sanitize=address
 ```
 
 `sigilc --test <file-or-directory>` and `python -m src.main --test` take the

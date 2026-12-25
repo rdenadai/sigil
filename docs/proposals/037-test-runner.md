@@ -10,7 +10,7 @@ superseded-by:
 
 > **Status:** implemented. Test declarations, `assert_eq`, `assert_ne`,
 > `assert_matches`, located `assert` failures, and the `sigil test` runner
-> with `--filter`, `--no-capture`, `--fail-fast`, and JSON results work end to
+> with `--filter`, `--no-capture`, `--fail-fast`, `--sanitize=address`, and JSON results work end to
 > end, including async test bodies. Fixtures, snapshot tests, documentation
 > tests, and coverage are follow-ups for new SEPs.
 
@@ -64,6 +64,7 @@ sigil test <file-or-directory> --filter=add
 sigil test <file-or-directory> --no-capture
 sigil test <file-or-directory> --fail-fast
 sigil test <file-or-directory> --format=json
+sigil test <file-or-directory> --sanitize=address
 ```
 
 `sigilc --test <file-or-directory>` takes the same options.
@@ -159,6 +160,28 @@ test output, so `--no-capture` with `--format=json` is rejected. The
 A test body that uses `await` or the builtin `spawn` runs under the executor,
 like an async `main`.
 
+### Memory errors
+
+`--sanitize=address` is for `unsafe:` blocks and the C code that they call (#625). It works on Linux.
+
+- LLVM's `opt` adds the checks of AddressSanitizer to the generated code, after `-O3` with `--optimize`.
+- The C runtime and the C files of `--link-arg` are compiled with AddressSanitizer and UndefinedBehaviorSanitizer. The
+  second one costs no option of its own: a program that wants one check of C code wants both.
+- The objects of both kinds of build stay in the same caches with different keys. A normal build does not change.
+- A finding ends the program with status 99, so a failed test looks the same in the text and in the JSON report. In a
+  property test, it is the failure of a case, and is shrunk like any other. A leak is known only after the
+  last case, so its report has no counterexample.
+- Without `opt`, or without the libraries of the C compiler, no test runs, and the error says what to install.
+
+Two searches look at what a test leaves behind, and each thing is reported once. The search for unreachable objects
+([SEP-092](092-weak-references.md#finding-cycles)) speaks about objects of classes, because it can name them and give
+advice, and a test can allow them. The leak checker of AddressSanitizer speaks about everything else: memory of C, and
+workers, whose objects the first search does not count. No code decides this: the table of living objects refers to all of
+them, so the leak checker finds nothing that is lost.
+
+There is no value `undefined` or `thread` until somebody needs one alone. A run of a normal program has no such option:
+the tests are where a program looks for its errors.
+
 ### Mocking
 
 Effect handlers are the mocking model. A test installs a handler with the
@@ -241,7 +264,7 @@ None. Resolved:
 Implemented: the `test` declaration through parser, analyzer, and codegen,
 `assert_eq`, `assert_ne`, `assert_matches`, located `assert` failures, and the
 `sigil test` runner with discovery, isolation, `--filter`, `--no-capture`,
-`--fail-fast`, `sigilc.tests/1` JSON results, and exit status. In a project,
+`--fail-fast`, `--sanitize=address`, `sigilc.tests/1` JSON results, and exit status. In a project,
 the folder that holds `sigil.toml` is the module root of test files.
 
 Follow-ups for new SEPs: fixtures and teardown, snapshot tests, documentation

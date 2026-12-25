@@ -4,6 +4,7 @@ Coverage program: docs/examples/02-intermediate/20-tests.sl
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import pytest
 
 import src.main as main_module
 import src.test_runner as test_runner_module
+from src.cli import sanitizers
 from src.cli.command import main as sigil
 from src.cli.project import display_path
 from src.test_runner import discover
@@ -44,12 +46,47 @@ def test_test_mode_rejects_other_modes(tmp_path, monkeypatch, capsys, option) ->
     assert "--test cannot be combined" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("option", ["--filter=x", "--no-capture", "--fail-fast"])
+@pytest.mark.parametrize("option", ["--filter=x", "--no-capture", "--fail-fast", "--sanitize=address"])
 def test_runner_options_require_test_mode(tmp_path, monkeypatch, capsys, option) -> None:
     program = tmp_path / "a.sl"
     program.write_text("fn main():\n    pass\n")
     assert run_main(monkeypatch, str(program), option) == 1
-    assert "require --test" in capsys.readouterr().err
+    assert re.search("requires? --test", capsys.readouterr().err)
+
+
+@pytest.mark.parametrize(
+    ("platform", "tools", "message"),
+    [
+        ("darwin", {}, "Error: --sanitize=address works only on Linux\n"),
+        ("linux", {"cc": "exit 0"}, "Error: --sanitize=address needs `opt` of LLVM, beside `llc`\n"),
+        ("linux", {"opt": ""}, "Command not found: cc\n"),
+        ("linux", {"opt": "", "cc": "echo 'cannot find -lasan' >&2; exit 1"}, "dnf install libasan libubsan\n"),
+        ("linux", {"opt": "", "cc": "echo 'cannot find -lasan' >&2; exit 1"}, "said:\ncannot find -lasan\n"),
+    ],
+)
+def test_sanitize_says_what_is_missing(tmp_path, monkeypatch, capsys, platform, tools, message) -> None:
+    program = tmp_path / "a_test.sl"
+    program.write_text("test 'x':\n    assert true\n")
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for name, body in tools.items():
+        (folder / name).write_text(f"#!/bin/sh\n{body}\n")
+        (folder / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(folder))
+    monkeypatch.setattr(sanitizers.sys, "platform", platform)
+    monkeypatch.setattr(main_module, "c_compiler", lambda: "cc")
+    assert sigil(["test", str(program), "--sanitize=address", "--format=json"]) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["results"] == []
+    assert message in captured.err
+    assert not (tmp_path / "build").exists()
+
+
+def test_address_is_the_only_sanitizer(tmp_path, capsys) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        sigil(["test", str(tmp_path), "--sanitize=thread"])
+    assert stopped.value.code == 2
+    assert "invalid choice: 'thread'" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("name", ["missing.sl", "missing_dir"])

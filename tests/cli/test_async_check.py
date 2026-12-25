@@ -78,7 +78,7 @@ def record_links(monkeypatch: pytest.MonkeyPatch, *, generators: bool = False) -
     """
     links: list[tuple[bool, ...]] = []
 
-    def link_program(*args) -> bool:
+    def link_program(*args, **_) -> bool:
         parts = args[-1]
         flags = (parts.async_runtime, parts.event_loop, parts.generators)
         links.append(flags if generators else flags[:2])

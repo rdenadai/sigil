@@ -131,10 +131,11 @@ def test_the_key_covers_every_module_and_option(tmp_path: Path, tools: Path) -> 
     others = [
         cache_key(graph, optimize=True),
         cache_key(graph, optimize=False, test_mode=True),
+        cache_key(graph, optimize=False, test_mode=True, sanitize=True),
         cache_key(_graph(tmp_path / "app", main + "\n", lib="export let value = 1\n"), optimize=False),
         cache_key(_graph(tmp_path / "app", main, lib="export let value = 2\n"), optimize=False),
     ]
-    assert len({key, *others}) == 5
+    assert len({key, *others}) == 6
 
 
 def test_the_key_covers_the_llvm_tools(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -156,6 +157,14 @@ def test_the_key_covers_the_llvm_tools(tmp_path: Path, tools: Path, monkeypatch:
     assert None not in keys and len(set(keys)) == 6
     (tools / "llc").unlink()
     assert cache_key(graph, optimize=False) is None
+
+
+def test_the_checks_of_a_sanitizer_come_from_opt(tmp_path: Path, tools: Path) -> None:
+    graph = _graph(tmp_path / "app", "fn main():\n    pass\n")
+    keys = [cache_key(graph, optimize=False, sanitize=sanitize) for sanitize in (False, True)]
+    (tools / "opt").write_text("#!/bin/sh\n# another version\n")
+    assert cache_key(graph, optimize=False, sanitize=False) == keys[0]
+    assert cache_key(graph, optimize=False, sanitize=True) != keys[1]
 
 
 def test_the_key_covers_the_compiler(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch) -> None:

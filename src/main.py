@@ -34,6 +34,7 @@ from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
 from src.cli.proofs import REMOVE, add_removal_argument, proof_request
 from src.cli.entry import complete_entry, has_c_exports
+from src.cli.sanitizers import ASAN_FLAGS, add_sanitize_argument
 from src.cli.toolchain import (
     LinkOptions,
     add_emit_argument,
@@ -110,18 +111,23 @@ def link_program(
     build_dir: Path,
     link: LinkOptions,
     parts: RuntimeParts = RuntimeParts(),
+    *,
+    sanitize: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready."""
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
     inputs, cflags, libraries = parts.sources(compiler)
+    cflags = [*cflags, *ASAN_FLAGS] if sanitize else cflags
     link = link.extended(libraries)
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return False
+    # `--link-arg` can name C files. A report shows their lines, and only the functions of the runtime.
+    cflags = [*cflags, "-g"] if sanitize else cflags
     command = link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags)
     link_with_runtime(command, runtime_objects, run_command)
     return True
@@ -226,6 +232,7 @@ def build_parser() -> ArgumentParser:
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
     parser.add_argument("--fail-fast", action="store_true", help="With --test, stop after the first failing test")
     add_property_arguments(parser)
+    add_sanitize_argument(parser, "with --test, ")
     add_link_arguments(parser)
     add_emit_argument(parser)
     return parser
@@ -282,7 +289,11 @@ def main(argv: list[str] | None = None) -> int:
             json_output=args.format == "json",
             properties=property_settings(args),
             verify=args.verify,
+            sanitize=args.sanitize is not None,
         )
+    if args.sanitize is not None:
+        print("Error: --sanitize requires --test", file=sys.stderr)
+        return 1
     if args.filter is not None or args.no_capture or args.fail_fast:
         print("Error: --filter, --no-capture, and --fail-fast require --test", file=sys.stderr)
         return 1

@@ -94,6 +94,7 @@ sigil test .                 # every file with tests in this folder
 | `--cases N` | run each [property test](../02-intermediate/09-testing.md#property-tests) with N cases (default 100) |
 | `--seed S` | make the same cases as an earlier run with this seed (default: random, and printed) |
 | `--max-shrinks N` | try at most N simpler cases for each failure (default 1000) |
+| `--sanitize=address` | on Linux, fail a test with a [memory error of C code](../02-intermediate/09-testing.md#memory-errors-of-c-code) |
 | `--verify` | also let the solver z3 look for arguments that make a property test fail |
 
 It exits 1 when a test fails. It also takes the [build options](#build-options),
@@ -180,7 +181,7 @@ withdraws a published version, and `--unyank VERSION` offers it again. See
 | `--build-dir FOLDER` | write the build files there; a relative path starts at the folder of the source file. Default: `build` |
 | `--link-lib NAME` | link the C library `NAME` |
 | `--link-search FOLDER` | look for C libraries there |
-| `--link-arg=ARG` | pass `ARG` to the linker; keep the `=` when it starts with `-` |
+| `--link-arg=ARG` | pass `ARG` to the linker, or a C file to compile with the program; keep the `=` when it starts with `-` |
 | `--optimize` | optimize with LLVM at `-O3`, and the C runtime at `-O2` (experimental); the first build takes longer |
 | `--verbose` | print the tokens, the syntax tree, the analysis, and the LLVM IR; not for `test` |
 
@@ -204,7 +205,7 @@ stable; use `sigil` for everything else.
 
 - `--run` stops the program after 10 seconds, and needs the `--` before arguments.
 - `--test` takes `--filter`, `--fail-fast`, `--no-capture`, `--format=json`,
-  `--cases`, `--seed`, and `--max-shrinks`.
+  `--cases`, `--seed`, `--max-shrinks`, and `--sanitize=address`.
 - `--emit`, `--build-dir`, `--link-lib`, `--link-search`, `--link-arg`,
   `--optimize` (or `--optm`), `--verify`, `--verify=remove`, and `--verbose` work as above.
 - The file must end in `.sl`.

@@ -18,7 +18,7 @@ from textwrap import dedent
 import pytest
 
 from conftest import SESSION_RUNTIME_ENV
-from src.cli.sanitizers import ASAN_FLAGS, instrument, instrument_addresses
+from src.cli.sanitizers import ASAN_FLAGS, instrument, instrument_addresses, missing_sanitizers
 from src.cli.toolchain import libuv_flags, openssl_flags, sqlite_flags
 from src.comptime.runner import Runner
 from src.runtime_sources import (
@@ -303,7 +303,8 @@ def compile_program(
         compiler = _compiler()
         assert compiler.stdin is not None and compiler.stdout is not None
         # `--optimize` also optimizes the runtime, so these programs test it.
-        objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
+        sanitizer = ASAN_FLAGS if "--sanitize=address" in options else ()
+        objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()), *sanitizer)
         if "--optimize" in options or _can_evaluate(program):
             _add_comptime_runtime(objects)
         print(json.dumps([str(objects), limits, arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
@@ -347,14 +348,7 @@ def run_program(
     return result
 
 
-@lru_cache(maxsize=1)
-def _asan_is_available() -> bool:
-    """Whether the runtimes of AddressSanitizer and of UndefinedBehaviorSanitizer are there."""
-    for library in ("libasan.so", "libubsan.so"):
-        found = subprocess.run(["cc", f"-print-file-name={library}"], capture_output=True, text=True, check=True)
-        if not Path(found.stdout.strip()).is_file():
-            return False
-    return True
+_missing_sanitizers = lru_cache(maxsize=1)(missing_sanitizers)
 
 
 def _run_tool(command: list[str]) -> subprocess.CompletedProcess[str]:
@@ -370,12 +364,8 @@ def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
 
 
 def require_asan() -> None:
-    if sys.platform != "linux":
-        pytest.skip("AddressSanitizer link flags are Linux-specific")
-    if not _asan_is_available():
-        pytest.skip("The runtime of AddressSanitizer or UndefinedBehaviorSanitizer is unavailable")
-    if shutil.which("opt") is None:
-        pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
+    if (problem := _missing_sanitizers("cc")) is not None:
+        pytest.skip(problem)
 
 
 @lru_cache(maxsize=1)

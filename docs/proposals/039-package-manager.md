@@ -70,7 +70,7 @@ One `sigil` command holds every tool:
 sigil run <file.sl> [args...]     compile and run (implemented)
 sigil build <file.sl>             compile to a native executable (implemented)
 sigil check <file.sl>             stop after semantic analysis (implemented)
-sigil test <file-or-directory>    run tests, SEP-037 (implemented)
+sigil test <file-or-directory>    run tests, SEP-037 (implemented); --sanitize=address checks C memory
 sigil fmt [path]                  SEP-035 (implemented)
 sigil lint [path]                 SEP-036 (implemented)
 sigil new <folder>

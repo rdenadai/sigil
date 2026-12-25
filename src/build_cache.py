@@ -98,7 +98,9 @@ def cache_key(graph: ModuleGraph, *, optimize: bool, **options: bool) -> str | N
 
     `options` are the other settings of the build that change the generated code.
     """
-    tools = [_tool_states(name) for name in (("opt", "llc") if optimize else ("llc",))]
+    # `opt` also adds the checks of `sigil test --sanitize`.
+    names = ("opt", "llc") if optimize or options.get("sanitize") else ("llc",)
+    tools = [_tool_states(name) for name in names]
     modules = [(name, graph.modules[name].filename, graph.modules[name].digest) for name in graph.initialization_order]
     if None in tools or not all(digest for *_, digest in modules):
         return None

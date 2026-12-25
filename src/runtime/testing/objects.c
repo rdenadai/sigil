@@ -15,7 +15,10 @@ typedef struct {
     uint8_t in_use;
 } living_object;
 
-/* Open addressing; empty where `object` is NULL. */
+/* Open addressing; empty where `object` is NULL.
+
+   The leak checker of `sigil test --sanitize` reaches every object from this table. So only the search speaks about
+   objects of classes, with their names, and a cycle that a test allows is no leak. */
 static _Thread_local living_object *living;
 static _Thread_local size_t living_capacity;
 static _Thread_local size_t living_count;
