@@ -1458,8 +1458,8 @@ fn main() -> None:
     )
 
 
-def test_c3_same_named_super_parameters_are_bound_to_owner(tmp_path: Path) -> None:
-    # docs/examples/04-expert/20-effects.sl: nested super targets its lexical owner.
+def test_c3_a_super_value_goes_to_the_first_parameter_of_its_name(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: the order of the built class decides, as without effects.
     run_with_asan(
         tmp_path,
         """effect Choice:
@@ -1493,7 +1493,7 @@ fn main() -> None:
     print(result.value)
     print(result.root)
 """,
-        "3\n7\n4\n",
+        "4\n7\n1\n",
     )
 
 
