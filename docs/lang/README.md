@@ -92,6 +92,7 @@ Control over when and how a program runs.
 - [`std.json`](std/json.md): read and write JSON as maps and lists
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
+- [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.process`](std/process.md): other programs

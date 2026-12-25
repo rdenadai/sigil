@@ -15,6 +15,7 @@ with their signatures, their errors, and a small program.
 | [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
 | [`std.toml`](toml.md) | read and write TOML, the format of configuration files | |
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
+| [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
@@ -60,6 +61,7 @@ example.
 | `SharedError` | `std.shared` |
 | `WorkerError` | `std.worker` |
 | `MatrixError` | `std.matrix` |
+| `DateError` | `std.date` |
 | `RandomError` | `std.random` |
 | `EncodingError` | `std.encoding` |
 | `JsonError` | `std.json` |

@@ -1,6 +1,6 @@
 ---
 sep: 067
-status: accepted
+status: partial
 proposed: 2026-12-24
 approved: 2026-12-24
 implemented:
@@ -9,7 +9,10 @@ superseded-by:
 
 # Dates
 
-> **Status:** accepted. Answers #208. Comes before the TOML proposal (#210), whose files have dates.
+> **Status:** partial. Answers #208. Comes before the TOML proposal (#210), whose files have dates.
+> `FromJson` and `ToJson` for `Date` wait for these protocols of [SEP-063](063-json.md).
+
+**Guide:** [`std.date`](../lang/std/date.md). **Example:** [`29-dates.sl`](../examples/02-intermediate/29-dates.sl).
 
 ## Motivation
 
@@ -56,8 +59,11 @@ A `Date` is a moment, and the time zone in which people read it. A day alone is 
 `parse` without a pattern reads ISO 8601, as databases, JSON, and TOML write it: `2026-12-24`,
 `2026-12-24T21:30`, `2026-12-24 21:30:00.250`, and the last two with `Z` or `-03:00`. With a pattern
 it reads what `format` writes: `date.parse('24/12/2026', 'DD/MM/YYYY')`. It never guesses whether
-`03/04` is in March or in April. Without a zone in the text, the time is of the zone of the
-computer.
+`03/04` is in March or in April. What a pattern leaves out on the left is the present one, and on
+the right the first one: `DD/MM` is of this year, `HH:mm` of today, and `YYYY` January 1. `YY` reads
+69 to 99 as 1969 to 1999, and the others as 2000 to 2068. `MMMM` and `ddd` read the names of every
+locale, and a day of the week that is not the one of the date is an error. Without a zone in the
+text, the time is of the zone of the computer.
 
 ### Working with a date
 
@@ -84,8 +90,10 @@ A `Date` never changes: each method gives a new one.
   error when the program is compiled.
 - `<`, `==`, and the others compare the moments, whatever the zones are. A `Date` can be the key of
   a map.
-- `print` and templates write ISO 8601, which `parse` reads back.
-- The years go from 1 to 9999.
+- `print` and templates write ISO 8601, which `parse` reads back. The second has a fraction only when
+  there is one, with 3 or 9 digits.
+- The years go from 1 to 9999. A result outside of them breaks a contract, and so does `timestamp()`
+  outside of 1677 to 2262, where a `Timestamp` ends.
 
 ### Patterns
 
@@ -101,7 +109,8 @@ A `Date` never changes: each method gives a new one.
 
 Text in brackets stays as it is: `now.format('D [de] MMMM [de] YYYY', locale='pt')` gives
 `24 de dezembro de 2026`. Another letter outside of brackets breaks the contract, so a wrong
-pattern does not print nonsense.
+pattern does not print nonsense. The parameters have the types `Pattern = string where ...` and
+`Locale = string where value in ['en', 'pt']`, so a wrong constant does not compile.
 
 The locales are `'en'` and `'pt'`. They change the names of months and days, and the words of
 `from_now`.
@@ -114,9 +123,11 @@ The locales are `'en'` and `'pt'`. They change the names of months and days, and
   day with a clock change, `add(1, 'day')` and `add(24, 'hours')` are therefore different.
 - **A time that a clock change skips** moves forward by the length of the change. One that happens
   twice is the first of the two.
+- `start_of('hour')` on a day when the clock goes back is the start of the hour that the moment is in,
+  the first or the second one.
 - **A week** starts on Monday, as in ISO 8601.
 - `diff` counts whole parts and drops the rest, so 36 hours are 1 day. It is negative when `other`
-  is later.
+  is later. `diff` and `is_same` read both dates in the zone of the first one.
 - `from_now` rounds to the nearest number of the largest part that fits. Under 10 seconds it says
   `just now`.
 - There are no leap seconds, as in the clock of the system.
@@ -157,13 +168,17 @@ the same with its dates.
 ## Implementation notes
 
 - `src/std/date.sl` in Sigil: a class with the moment, in seconds and nanoseconds, and its zone.
-  The calendar is arithmetic on days.
+  The calendar is arithmetic on days. `src/std/date/zones.sl` has the calendar and the zones, and
+  `src/std/date/patterns.sl` the patterns: the compiler evaluates that small module alone to check a
+  constant pattern ([SEP-051](051-compile-time-execution.md)). Programs cannot import these two.
+- The only native reads a zone file. A file that is broken counts as none.
 - The zones are the files of the system, `/usr/share/zoneinfo`, so that updates of the system
   reach the program. `TZ` and `/etc/localtime` name the local one, and without them it is UTC. A
   small container may have no such files: `to_zone` then gives `UnknownZone`, and UTC and offsets
-  work.
-- Reading the clock or a zone looks outside of the program, so `now`, `today`, `of`, `parse`, and
-  `to_zone` are not `pure`. The other methods are.
+  work. `TZDIR` names another folder, as for the C library. `TZ` can also have a rule of its own, such as
+  `EST5EDT,M3.2.0,M11.1.0`. Each zone is read once.
+- Reading the clock or a zone looks outside of the program, so `now`, `today`, `of`, `parse`,
+  `from_timestamp`, `from_now`, `to_local`, and `to_zone` are not `pure`. The other methods are.
 - As a class, a `Date` does not go to another worker. Send its text or its timestamp.
 - Stages: the calendar, patterns, and `from_now` in UTC and with offsets; then the zones; then
   JSON.
