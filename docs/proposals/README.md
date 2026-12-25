@@ -133,7 +133,16 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [070](070-worker-pools.md) | Worker Pools | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [071](071-text-operations.md) | Text Operations | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [073](073-regular-expressions.md) | Regular Expressions | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [074](074-uuids.md) | UUIDs | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [075](075-settings.md) | Settings | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [076](076-gzip.md) | Gzip | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [077](077-archives.md) | ZIP and TAR Archives | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [078](078-sqlite.md) | SQLite | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [079](079-one-rule-for-get-and-remove.md) | One Rule for `get` and `remove` | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [080](080-more-collections.md) | More Collections | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [081](081-urls.md) | URLs | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [082](082-http.md) | HTTP | accepted | 2026-12-25 | 2026-12-25 |  | |
 
 ## Platforms
 

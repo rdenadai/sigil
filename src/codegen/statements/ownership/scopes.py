@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 from llvmlite import ir
 
+from src.analyzer.symbols import is_discard
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -432,6 +433,14 @@ class OwnedScopesCodegenMixin:
         del self._option_locals[option_count:]
         for name in set(self._closure_locals) - closure_names:
             del self._closure_locals[name]
+
+    def _own_local(self, name, slot, semantic_type) -> None:
+        """Release a declared value at the end of the scope, or now if it is a `let _`, which nothing can name."""
+        before = self._cleanup_snapshot() if is_discard(name) else None
+        self._track_managed_local(slot, semantic_type)
+        if before is not None:
+            self._release_tracked_since(before, clear=True)
+            self._discard_tracked_since(before)
 
     def _track_managed_local(self, slot, semantic_type) -> None:
         """Track a managed local for cleanup."""
