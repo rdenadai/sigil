@@ -39,6 +39,7 @@ src/
   codegen/       LLVM IR generation (llvmlite); C helpers in src/runtime/
   main.py        CLI: sigilc
   diagnostics.py structured JSON envelope (schema sigilc.diagnostics/1)
+packages/        official packages in Sigil, each with its own `*_test.sl`
 tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
   properties/       tests of the language in Sigil, run by e2e/properties

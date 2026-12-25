@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from src.analyzer.types import NONE, ClassType, FunctionType
-from src.codegen.contracts import split_contract
+from src.codegen.contracts import called_from, split_contract
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType, ASTTypeValue
 
 
@@ -57,6 +57,12 @@ class ConstructorEntryCPSCodegenMixin:
         staged_parent_arguments = {}
         inlined_owners = set()
         renamed = {}
+        # The `super(...)` that the next check of a contract blames, and the one that starts the constructors which
+        # are not a part of this entry.
+        caller = explicit_super if explicit_super is not None and "contract_call" in explicit_super.metadata else None
+        chain_caller = None
+        # Without a `super(...)` and a contract of its own, the first check of a parent takes the call of the class.
+        is_open = explicit_super is None and not contract
         base_bindings = self._mro_substitutions(layout_name, self._class_type_substitutions.get(layout_name, {}))
         for owner_index, owner in enumerate(class_symbol.mro[1:], start=1):
             base = self._class_mro_symbol(class_symbol, owner)
@@ -71,11 +77,16 @@ class ConstructorEntryCPSCodegenMixin:
             taken_before = set(taken)
             if owner_index > 1:
                 taken.update(constructor.type.parameter_names)
-            constructor_source = ASTNode(
-                ASTType.FUNCTION_DECLARATION, constructor.declaration.value.fn, constructor.declaration.children
-            )
-            if constructor.declaration.metadata.get("requires") and constructor.type.effects - {"Blocking"}:
-                return False
+            checks, unchecked = split_contract(constructor.declaration)
+            constructor = replace(constructor, declaration=unchecked)
+            constructor_source = ASTNode(ASTType.FUNCTION_DECLARATION, unchecked.value.fn, unchecked.children)
+            called_by = caller
+            if checks:
+                checks = checks if is_open and called_by is None else called_from(called_by, checks)
+                caller, is_open = None, False
+            first = unchecked.children[0] if unchecked.children else None
+            if first is not None and first.value == "super" and "contract_call" in first.metadata:
+                caller = first
             performs = self._function_has_perform(constructor_source) or self._function_has_indirect_effect(
                 constructor.declaration
             )
@@ -203,6 +214,7 @@ class ConstructorEntryCPSCodegenMixin:
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     later_bindings.append(binding)
                     later_renamed[parameter] = local_name
+                later_bindings.extend(self._rename_parent_parameter(check, later_renamed) for check in checks)
                 if any(
                     child.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}
                     or child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
@@ -305,8 +317,11 @@ class ConstructorEntryCPSCodegenMixin:
                     self._synthetic_node_types[self._keep_synthetic_node(binding)] = parameter_type
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     parent_bindings.append(binding)
+                parent_bindings.extend(self._rename_parent_parameter(check, renamed) for check in checks)
                 parent_statements.extend(constructor.declaration.children)
-            elif explicit_super is None and any(
+                continue
+            chain_caller = chain_caller or called_by
+            if explicit_super is None and any(
                 default is None
                 for name, default in zip(constructor.type.parameter_names, constructor.type.defaults, strict=True)
                 if name != "self"
@@ -621,8 +636,10 @@ class ConstructorEntryCPSCodegenMixin:
                 ASTType.CALL_EXPRESSION,
                 "super",
                 children=bound,
+                token=chain_caller.token if chain_caller is not None else None,
                 metadata={
                     **(explicit_super.metadata if explicit_super is not None else {}),
+                    **(chain_caller.metadata if chain_caller is not None else {}),
                     "specialized_signature": FunctionType("fn", (), NONE),
                     "bound_arguments": bound,
                     "bound_argument_names": names,

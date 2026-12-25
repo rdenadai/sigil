@@ -151,7 +151,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [088](088-series-of-measurements.md) | Series of Measurements | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [089](089-linear-algebra.md) | Linear Algebra | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [090](090-neighbors-and-clusters.md) | Neighbors and Clusters | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [091](091-fuzzy-logic.md) | Fuzzy Logic | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [091](091-fuzzy-logic.md) | Fuzzy Logic | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 
 ## Platforms
 
