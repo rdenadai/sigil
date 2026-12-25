@@ -799,3 +799,20 @@ fn main() -> None:
 
     assert result.stderr == ""
     assert result.stdout.splitlines() == ["plain <plain>", "box <box>", "box <box>"]
+
+
+def test_an_imported_class_that_nothing_uses(tmp_path: Path) -> None:
+    """Its protocol witnesses copy its objects, with the classes of their fields."""
+    (tmp_path / "parts.sl").write_text(
+        "class Rule:\n    pub hours: int32 = 1\n\n"
+        "export class Zone:\n    pub rule: Option[Rule] = None\n    pub names: list[Rule] = []\n"
+    )
+    (tmp_path / "days.sl").write_text(
+        "from parts import Zone\n\nexport class Day:\n    pub zone: Zone = Zone()\n"
+        "    pub fn equals(self, other: Day) -> bool:\n        return true\n"
+        "    pub fn hash(self) -> int64:\n        return 1\n"
+        "    pub fn to_string(self) -> string:\n        return 'day'\n"
+    )
+    result = run_program(tmp_path, "import days\n\nfn main() -> None:\n    print(1)\n")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"

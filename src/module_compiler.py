@@ -43,6 +43,7 @@ from src.analyzer.types import (
 from src.module_graph import ModuleGraph, ModuleUnit, attach_filename
 from src.parser import ASTType
 from src.specialization.base_fields import displaced_fields
+from src.specialization.discovery import iter_class_symbols
 from src.specialization.graph import propagate_module_specializations, share_inherited_types
 
 if TYPE_CHECKING:
@@ -161,6 +162,8 @@ def analyze_module_graph(
             for semantic_type in analysis["node_types"].values()
             for class_name in _class_type_names(semantic_type)
         }
+        # The witnesses of an imported class copy its objects, also when the module never names it.
+        referenced_class_names |= {symbol.codegen_name or symbol.name for _, symbol in iter_class_symbols(analysis)}
         referenced_class_names = _with_related_classes(referenced_class_names, class_symbols)
         analysis["displaced_fields"] = displaced
         analysis["core_methods"] = methods
