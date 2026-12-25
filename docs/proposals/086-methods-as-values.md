@@ -68,7 +68,9 @@ a function. The message then says `did you mean user.is_ready()?`. `print(user.n
 - `unit` is no longer reserved. Nothing in the language uses it.
 - `handle` starts an effect handler, so it is still no variable. It can be the name of a method
   and of a field, as every reserved word ([SEP-073](073-regular-expressions.md)):
-  `app.handle(request)`.
+  `app.handle(request)`. A field is one where a colon follows its name: `type: string` in a class,
+  a record, an enum, or a protocol, `Event { type: 'push' }`, and the pattern `{ type: kind }`.
+  Parameters are variables, so a class with `new` needs a value for such a field.
 
 ## Implementation notes
 
