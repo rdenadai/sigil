@@ -233,6 +233,7 @@ class ConstructorEntryCPSCodegenMixin:
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     later_bindings.append(binding)
                     later_renamed[parameter] = local_name
+                owner_body = self._cps_without_returns(owner_body, owner_index)
                 later_bindings.extend(self._rename_parent_parameter(check, later_renamed) for check in checks)
                 if owner_super is not None:
                     # An argument that this call omits is the default of the next constructor.
@@ -362,6 +363,7 @@ class ConstructorEntryCPSCodegenMixin:
         statements = contract
         inlined_parent = bool(parent_statements)
         body = node.children[1:] if explicit_super is not None else node.children
+        body = self._cps_without_returns(body, 0)
         parent_super = None
         if (
             inlined_parent
@@ -390,6 +392,7 @@ class ConstructorEntryCPSCodegenMixin:
                     self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 parent_super_bindings.append(binding)
                 staged_parent_arguments[names[position]] = identifier
+        parent_statements = self._cps_without_returns(parent_statements, 1)
         if renamed:
             parent_statements = [self._rename_parent_parameter(statement, renamed) for statement in parent_statements]
         later_statements = []
