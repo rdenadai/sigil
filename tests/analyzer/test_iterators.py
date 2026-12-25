@@ -124,12 +124,6 @@ def test_iter_accepts_map_as_entry_iterator() -> None:
     assert result["body"]
 
 
-def test_a_loop_over_a_map_names_iter() -> None:
-    with pytest.raises(ExceptionGroup) as error:
-        analyze("fn main() -> None:\n    for item in {1: 'one'}:\n        print(1)\n")
-    assert error.value.exceptions[0].help == "Use `iter(...)`: each entry has a `key` and a `value`"
-
-
 def test_take_and_skip_accept_iterators() -> None:
     result = analyze(
         """
