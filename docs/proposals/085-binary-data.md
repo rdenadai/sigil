@@ -37,7 +37,7 @@ fn main() -> Result[None, Error]:
     return Ok(None)
 ```
 
-| `Reader(data, order='big')` | `Writer(order='big')` | |
+| `Reader(data, order=Order.Big)` | `Writer(order=Order.Big)` | |
 |---|---|---|
 | `uint(bytes)` | `uint(value, bytes)` | a whole number from 0 on, in 1 to 8 bytes |
 | `int(bytes)` | `int(value, bytes)` | one with a sign |
@@ -48,7 +48,7 @@ fn main() -> Result[None, Error]:
 
 - Numbers are an `int64` or a `float64`, whatever they take in the data. Sigil needs no new types
   for that.
-- `order` is `'big'`, as networks write, or `'little'`, as most computers do. A method takes
+- The enum `Order` has `Big`, as networks write, and `Little`, as most computers do. A method takes
   `order=` too, for data that mixes both.
 - **Everything that reads gives a `Result`.** `BinaryError` has a `message` and the `position`.
   Its `reason` is `TooShort`, `DoesNotFit` for 8 bytes over the largest `int64`, or `NotText`.
@@ -86,7 +86,7 @@ give all the bytes, or an error when there are fewer.
 
 | Question | Decision |
 |---|---|
-| `'big'` when nothing is said? | yes: formats that others made mostly use it |
+| `Order.Big` when nothing is said? | yes: formats that others made mostly use it |
 
 ## Not included
 

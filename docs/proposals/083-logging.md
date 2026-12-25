@@ -20,9 +20,10 @@ tool can search. Every service writes its own function for that.
 
 ```sigil
 import std.log as log
+from std.log import Level
 
 fn main() -> None:
-    log.setup(level='debug')
+    log.setup(level=Level.Debug)
     log.info('listening', {'port': 8080})
     log.warn('disk almost full', {'free_mb': 120})
 
@@ -42,9 +43,10 @@ fn main() -> None:
 |---|---|
 | `debug`, `info`, `warn`, `error` | write one line: a message, and a `map[string, Json]` if you like |
 | `with_fields(fields)` | a `Logger` with the same four functions, which adds the fields to each line |
-| `setup(level='info', format='text', file='')` | what to write, how, and where. Without it, `info` and above go to the standard error output |
+| `setup(level=Level.Info, format=Format.Text, file='')` | what to write, how, and where. Without it, `info` and above go to the standard error output |
 
-`format='json'` writes one JSON object for each line, for tools that collect them:
+The enum `Level` has `Debug`, `Info`, `Warn`, and `Error`. `Format.Json` writes one
+JSON object for each line, for tools that collect them:
 `{"time":"...","level":"info","message":"done","request":"a81f","status":200,"ms":12}`.
 
 ### Rules
@@ -58,7 +60,7 @@ fn main() -> None:
 - A `Secret` ([SEP-075](075-settings.md)) is `***`.
 - A log never stops the program. When a line cannot be written, it is dropped.
 - A level that is off costs one comparison, but its fields are computed. Where they are expensive,
-  ask `log.enabled('debug')` first.
+  ask `log.enabled(Level.Debug)` first.
 - The file is opened for appending. When another program moves it away, as `logrotate` does, the
   next line starts a new one.
 
