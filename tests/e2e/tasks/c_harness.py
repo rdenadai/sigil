@@ -11,14 +11,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import ROOT, pkg_config_libuv
+from tests.e2e.native_harness import ASAN_FLAGS, ROOT, pkg_config_libuv
 
 RUNTIME = ROOT / "src/runtime"
 FIBER = RUNTIME / "fiber/fiber.c"
 EXECUTOR = RUNTIME / "tasks/executor.c"
 UV_BACKEND = RUNTIME / "tasks/uv_backend.c"
 
-# Every harness runs plain and under AddressSanitizer with fiber annotations.
+# Every harness runs plain, and under AddressSanitizer with fiber annotations and UndefinedBehaviorSanitizer.
 MODES = [pytest.param(False, id="plain"), pytest.param(True, id="asan")]
 
 
@@ -28,7 +28,7 @@ TSAN_SUPPRESSIONS = "race:sigil_uv_loop\n"
 TSAN_HARNESS = "harness-tsan"
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _sanitizer_available(library: str) -> bool:
     if sys.platform != "linux":
         return False
@@ -98,8 +98,8 @@ def build_c(
     optimize: bool = False,
 ) -> Path:
     """Compile `source` with the given runtime files; skip when a required tool is unavailable."""
-    if asan and not _sanitizer_available("libasan"):
-        pytest.skip("AddressSanitizer runtime is unavailable")
+    if asan and not (_sanitizer_available("libasan") and _sanitizer_available("libubsan")):
+        pytest.skip("The runtime of AddressSanitizer or UndefinedBehaviorSanitizer is unavailable")
     if tsan:
         require_tsan()
     flags: tuple[str, ...] = ()
@@ -111,7 +111,7 @@ def build_c(
     program = directory / "harness.c"
     program.write_text(source)
     output = directory / (TSAN_HARNESS if tsan else "harness")
-    sanitizer = ["-fsanitize=address", "-fno-omit-frame-pointer"] if asan else []
+    sanitizer = [*ASAN_FLAGS] if asan else []
     if tsan:
         sanitizer = ["-fsanitize=thread", "-pthread"]
     if optimize:
