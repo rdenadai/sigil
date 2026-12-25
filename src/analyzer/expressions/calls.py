@@ -196,6 +196,8 @@ class CallArgumentAnalyzerMixin(AnalyzerBase):
             argument = bound_arguments[index]
             argument_type = self._value_type(argument)  # type: ignore[arg-type]
             if not supplied[index]:
+                # An error in this type belongs to the call; the default can be in another file.
+                self._validate_complex_collection_types(expected, node)  # type: ignore[attr-defined]
                 argument_type = self._substitute_type(
                     argument_type, node.metadata.get("default_type_substitutions", {})
                 )
