@@ -26,8 +26,9 @@ FORKS = """import std.process as process
 extern 'C' fn fork() -> int32
 
 test 'forks'(number: int32):
-    if number > 3 and fork() != 0:
-        process.exit(0)
+    unsafe:
+        if number > 3 and fork() != 0:
+            process.exit(0)
 """
 
 ENDLESS_GENERATOR = """from std.testing import Draw

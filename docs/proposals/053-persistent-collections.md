@@ -225,12 +225,13 @@ trie descent, path copying, and HAMT bitmap indexing. Each
 node holds its children in a list that no code changes after the node is built.
 
 `PersistentVector` needs a private native, `index_error`, which stops the
-program with the message of an invalid list index. The other types need three:
+program with the message of an invalid list index. The other types need four:
 
 | Native | Lowering | Why |
 |---|---|---|
 | `popcount(bits: int64) -> int64` | `llvm.ctpop.i64` | HAMT child index from a bitmap; `int64` keeps bit 31 away from the sign |
 | `hash_of[T](value: T) -> int64` | runtime type-ops hash | HAMT needs the hash of `hash(x)`, without the secret of `map` and `set` |
+| `secret_hash_of[T](value: T) -> int64` | the same, with the secret | the levels below the bits of the first hash |
 | `values_equal[T](a: T, b: T) -> bool` | runtime type-ops equality | key comparison inside a generic body without a protocol bound |
 
 Updates in place need three more, which read a reference count: `object_held_once`,
@@ -241,8 +242,17 @@ natives; SEP-045 made an exception for `std.worker`, whose lowering receives
 the type-ops descriptor of each type argument. This SEP asks for the same
 exception for these two natives. All natives of the module are private to it.
 
-Five bits of the hash choose a child at each level. Keys whose hashes are equal
-in all 64 bits share one node at level 13, which is searched from start to end.
+Five bits of the hash choose a child at each level. That hash is public and the same in
+every run, so the order of the entries is, too. But anybody can choose texts or tuples
+that share all 64 bits of it, for example as the names in a request. So from level 13 on,
+the tree uses the bits of a second hash, which depends on the secret of the process
+([SEP-009](009-collections.md#hash-index)). It is computed only for a key that reaches
+these levels. Such a crowd has a tree of its own, at the end of a path of 13 nodes, and
+its order differs from run to run. Without the second hash all of it shared one node,
+which was searched from start to end: 3,000 chosen keys took 0.9 s to add, and now 0.03 s.
+
+Objects whose `hash` method gives one number also have one second hash. They share a node
+at level 26, which is searched from start to end, as in a `map`.
 `PersistentSet[T]` wraps a `PersistentMap[T, bool]`.
 
 If benchmarks show that class nodes in Sigil are too slow, nodes can move to

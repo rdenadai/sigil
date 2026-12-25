@@ -31,7 +31,7 @@ export class Router:
             Err(_) => Ok(http.text('too slow', status=503))
         let status = match answer:
             Ok(found) => found.status
-            Err(_) => 500  # or 400 or 413, when the body was wrong
+            Err(error) => request.status_of(error)
         let took = started.elapsed().milliseconds()
         log.info('request', {'method': request.method, 'path': request.path(), 'status': status, 'ms': took})
         return answer

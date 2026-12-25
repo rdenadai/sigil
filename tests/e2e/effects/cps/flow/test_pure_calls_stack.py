@@ -429,7 +429,7 @@ fn main() -> None:
         effect Choice.first() => resume 0
     print(result)
 """,
-        "cleanup\nowned\ncleanup\ncleanup\n13\n",
+        "cleanup\nowned\ncleanup\n13\n",
         input_data="owned\n",
     )
 
@@ -508,7 +508,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize("iterations", [2, 50000])
 def test_long_stateful_handler_preserves_finally(tmp_path: Path, iterations: int) -> None:
-    # docs/examples/04-expert/20-effects.sl: each abandoned frame runs cleanup.
+    # docs/examples/04-expert/20-effects.sl: a last `resume` continues the computation.
     run_with_asan(
         tmp_path,
         """effect Choice:
@@ -533,7 +533,7 @@ fn main() -> None:
     print(count)
     print(result)
 """.replace("ITERATIONS", str(iterations)),
-        "cleanup\n" * (iterations + 1) + f"{iterations}\n{iterations}\n",
+        f"cleanup\n{iterations}\n{iterations}\n",
     )
 
 

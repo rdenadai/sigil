@@ -1,7 +1,7 @@
 module std.collections
 
 from std.collections.cache import LruCache
-from std.collections.queues import Deque, PriorityQueue
+from std.collections.queues import Deque, PriorityQueue, unchanged
 from std.collections.sorted import SortedMap, SortedSet
 
 export Deque
@@ -17,8 +17,8 @@ export SortedSet
 # The compiler calls `x.append_in_place(v)` for `x := x.append(v)`, and the same for the other updates, when `x` is the
 # only reference to its collection. The old version would end there, so it becomes the new one. Its nodes and lists can
 # still belong to other versions: `object_held_once`, `item_held_once` and `list_held_once` tell, and what is shared is
-# copied first. Code of the program can run in `hash_of`, in `values_equal` and when a value is released, and it can
-# read `x`. So the key is found before the first change, and an old value lives until the last one.
+# copied first. Code of the program can run in the two hashes, in `values_equal` and when a value is released, and it
+# can read `x`. So the key is found before the first change, and an old value lives until the last one.
 #
 # `list.set` is avoided even on a new list: it compares the old value with the new one, which can read two whole lists
 # when the elements are lists.
@@ -274,8 +274,11 @@ export class PersistentVector[T]:
 
 # A node of a map holds the entries and the children of up to 32 slots; five bits of the hash choose the slot.
 # Bit n of `entry_bits` or `child_bits` says that slot n has an entry or a child, and the lists follow the order of
-# the bits. Keys whose hashes are equal in all 64 bits share a node at the last level, which has no bits.
-const LAST_LEVEL: int64 = 13
+# the bits. That hash is the same in every run, which keeps the order of the entries, but anybody can choose keys that
+# share all 64 bits of it. So the levels below it use the bits of a second hash, with the secret of the process. Only
+# objects whose `hash` gives one number share a node at the last level, which has no bits.
+const SECRET_LEVEL: int64 = 13
+const LAST_LEVEL: int64 = 26
 
 class MapNode[K, V]:
     pub level: int64
@@ -288,8 +291,18 @@ class MapNode[K, V]:
     fn new(level: int64):
         self.level = level
 
+    # `hash` is the one that this level uses.
     fn bit(self, hash: int64) -> int64:
-        return int64(1) << (hash >> (5 * self.level) & 31)
+        let level = self.level < SECRET_LEVEL ? self.level : self.level - SECRET_LEVEL
+        return int64(1) << (hash >> (5 * level) & 31)
+
+    # The hash of `key` that the children of this node use.
+    fn child_hash(self, key: K) -> int64:
+        return self.level + 1 < SECRET_LEVEL ? hash_of(key) : secret_hash_of(key)
+
+    # The same, when `hash` is the one that this node uses.
+    fn next_hash(self, key: K, hash: int64) -> int64:
+        return self.level + 1 == SECRET_LEVEL ? secret_hash_of(key) : hash
 
     # Where `key` is in `keys`, or -1.
     pub fn find(self, key: K, hash: int64) -> int64:
@@ -304,12 +317,28 @@ class MapNode[K, V]:
         let index = popcount(self.entry_bits & (bit - 1))
         return values_equal(self.keys.get(index), key) ? index : -1
 
-    # The deepest node on the path of `hash`, the only one that can hold its key.
-    pub fn holder(self, hash: int64) -> MapNode[K, V]:
+    # The deepest node on the path of `key`, the only one that can hold it. This node is the root.
+    pub fn holder(self, key: K, hash: int64) -> MapNode[K, V]:
         let node = self
-        loop node.child_bits != 0 and node.child_bits & node.bit(hash) != 0:
-            node := node.children.get(popcount(node.child_bits & (node.bit(hash) - 1)))
+        let rest = hash
+        loop node.child_bits != 0:
+            let bit = int64(1) << (rest & 31)
+            if node.child_bits & bit == 0:
+                break
+            node := node.children.get(popcount(node.child_bits & (bit - 1)))
+            rest := node.level == SECRET_LEVEL ? secret_hash_of(key) : rest >> 5
         return node
+
+    # The index of `key` in this node, its holder, or -1.
+    pub fn index_of(self, key: K, hash: int64) -> int64:
+        return self.find(key, self.level < SECRET_LEVEL ? hash : secret_hash_of(key))
+
+    # The level of the holder of `key`, the hash that it uses, and the index there. An update in place needs all three
+    # before its first change, and no reference to the holder, which would make a copy of it.
+    pub fn place(self, key: K, hash: int64) -> tuple[int64, int64, int64]:
+        let holder = self.holder(key, hash)
+        let last = holder.level < SECRET_LEVEL ? hash : secret_hash_of(key)
+        return (holder.level, last, holder.find(key, last))
 
     fn with_entries(self, bits: int64, keys: list[K], values: list[V]) -> MapNode[K, V]:
         let node = MapNode[K, V](self.level)
@@ -335,7 +364,7 @@ class MapNode[K, V]:
         let bit = self.bit(hash)
         let slot = popcount(self.child_bits & (bit - 1))
         if self.child_bits & bit != 0:
-            let child = self.children.get(slot).put(key, value, hash)
+            let child = self.children.get(slot).put(key, value, self.next_hash(key, hash))
             return self.with_children(self.child_bits, replaced(self.children, slot, child))
         let index = popcount(self.entry_bits & (bit - 1))
         if self.entry_bits & bit == 0:
@@ -344,8 +373,9 @@ class MapNode[K, V]:
             )
         # Another key has the slot, so both move to a new child.
         let other = self.keys.get(index)
-        let child = MapNode[K, V](self.level + 1).put(other, self.values.get(index), hash_of(other))
-        let node = self.with_children(self.child_bits | bit, inserted(self.children, slot, child.put(key, value, hash)))
+        let child = MapNode[K, V](self.level + 1).put(other, self.values.get(index), self.child_hash(other))
+        let both = child.put(key, value, self.next_hash(key, hash))
+        let node = self.with_children(self.child_bits | bit, inserted(self.children, slot, both))
         return node.with_entries(self.entry_bits ^ bit, without(self.keys, index), without(self.values, index))
 
     # The node without `key`, which it holds. A child that keeps one entry gives it back to its parent.
@@ -355,7 +385,7 @@ class MapNode[K, V]:
         if found >= 0:
             return self.with_entries(self.entry_bits & ~bit, without(self.keys, found), without(self.values, found))
         let slot = popcount(self.child_bits & (bit - 1))
-        let child = self.children.get(slot).without_key(key, hash)
+        let child = self.children.get(slot).without_key(key, self.next_hash(key, hash))
         if child.keys.len() != 1 or child.children.len() > 0:
             return self.with_children(self.child_bits, replaced(self.children, slot, child))
         let index = popcount(self.entry_bits & (bit - 1))
@@ -406,8 +436,8 @@ class MapNode[K, V]:
             return
         # Another key has the slot, so both move to a new child.
         let other = self.keys.get(index)
-        let child = MapNode[K, V](self.level + 1).put(other, self.values.get(index), hash_of(other))
-        child := child.put(key, value, hash)
+        let child = MapNode[K, V](self.level + 1).put(other, self.values.get(index), self.child_hash(other))
+        child := child.put(key, value, self.next_hash(key, hash))
         if not list_held_once(self.children):
             self.children := [...self.children]
         self.children.insert(popcount(self.child_bits & (bit - 1)), child)
@@ -416,8 +446,9 @@ class MapNode[K, V]:
         self.values.remove(index)
         self.entry_bits := self.entry_bits ^ bit
 
-    # Remove the entry at `found` of the holder of `hash`. A child that keeps one entry gives it back to its parent.
-    pub fn drop_entry(self, hash: int64, found: int64) -> None:
+    # Remove the entry at `found` of the holder of a key. `hash` is the one that this level uses, and `secret` the one
+    # of the levels from SECRET_LEVEL on. A child that keeps one entry gives it back to its parent.
+    pub fn drop_entry(self, hash: int64, secret: int64, found: int64) -> None:
         let bit = self.level == LAST_LEVEL ? int64(0) : self.bit(hash)
         if not self.leads_on(hash):
             self.own_entries()
@@ -426,7 +457,7 @@ class MapNode[K, V]:
             self.entry_bits := self.entry_bits & ~bit
             return
         let child = self.own_child(hash)
-        child.drop_entry(hash, found)
+        child.drop_entry(child.level < SECRET_LEVEL ? hash : secret, secret, found)
         if child.keys.len() == 1 and child.children.len() == 0:
             self.own_entries()
             let index = popcount(self.entry_bits & (bit - 1))
@@ -446,7 +477,10 @@ fn map_node[K, V](
             node.keys.append(keys.get(index))
             node.values.append(values.get(index))
         return node
-    let shift = 5 * level
+    if level == SECRET_LEVEL:
+        for index in order:
+            hashes.set(index, secret_hash_of(keys.get(index)))
+    let shift = 5 * (level < SECRET_LEVEL ? level : level - SECRET_LEVEL)
     # The slots that one entry has, and those that several entries share.
     let used: int64 = 0
     let shared: int64 = 0
@@ -507,19 +541,19 @@ export class PersistentMap[K, V]:
 
     pub fn contains(self, key: K) -> bool:
         let hash = hash_of(key)
-        return self.root.holder(hash).find(key, hash) >= 0
+        return self.root.holder(key, hash).index_of(key, hash) >= 0
 
     pub fn get(self, key: K) -> Option[V]:
         let hash = hash_of(key)
-        let node = self.root.holder(hash)
-        let index = node.find(key, hash)
+        let node = self.root.holder(key, hash)
+        let index = node.index_of(key, hash)
         return index < 0 ? None : node.values.get(index)
 
     # The compiler calls it for `get(key, fallback)`.
     fn get_or(self, key: K, fallback: V) -> V:
         let hash = hash_of(key)
-        let node = self.root.holder(hash)
-        let index = node.find(key, hash)
+        let node = self.root.holder(key, hash)
+        let index = node.index_of(key, hash)
         return index < 0 ? fallback : node.values.get(index)
 
     pub fn set(self, key: K, value: V) -> PersistentMap[K, V]:
@@ -533,27 +567,27 @@ export class PersistentMap[K, V]:
 
     fn set_in_place(self, key: K, value: V) -> PersistentMap[K, V]:
         let hash = hash_of(key)
-        let found = self.root.holder(hash).find(key, hash)
+        let (last, secret, found) = self.root.place(key, hash)
         if not object_held_once(self.root):
             self.root := self.root.copy()
         let node = self.root
-        loop node.leads_on(hash):
-            node := node.own_child(hash)
-        node.put_entry(key, value, hash, found)
+        loop node.level < last:
+            node := node.own_child(node.level < SECRET_LEVEL ? hash : secret)
+        node.put_entry(key, value, secret, found)
         if found < 0:
             self.size := self.size + 1
         return self
 
     fn remove_in_place(self, key: K) -> PersistentMap[K, V]:
         let hash = hash_of(key)
-        let found = self.root.holder(hash).find(key, hash)
+        let (_, secret, found) = self.root.place(key, hash)
         if found < 0:
             return self
-        let old_key = self.root.holder(hash).keys.get(found)
-        let old_value = self.root.holder(hash).values.get(found)
+        let old_key = self.root.holder(key, hash).keys.get(found)
+        let old_value = self.root.holder(key, hash).values.get(found)
         if not object_held_once(self.root):
             self.root := self.root.copy()
-        self.root.drop_entry(hash, found)
+        self.root.drop_entry(hash, secret, found)
         self.size := self.size - 1
         return self
 
@@ -646,7 +680,7 @@ export class PersistentSet[T]:
 
     pub fn to_set(self) -> set[T]:
         let items: set[T] = {}
-        for key in self.entries.to_map().keys():
+        for key in self.entries.to_map():
             items.add(key)
         return items
 
@@ -662,8 +696,8 @@ export class MultiMap[K, V]:
     entries: map[K, list[V]] = {}
 
     fn new(items: map[K, list[V]] = {}):
-        for key in items.keys():
-            for value in items.get(key, []):
+        for key, values in items:
+            for value in values:
                 self.add(key, value)
 
     pub static fn default() -> MultiMap[K, V]:
@@ -711,12 +745,19 @@ export class MultiMap[K, V]:
 
     pub fn to_list(self) -> list[Entry[K, V]]:
         let items: list[Entry[K, V]] = []
-        for key in self.entries.keys():
-            for value in self.entries.get(key, []):
+        for key, values in self.entries:
+            for value in values:
                 items.append((key, value))
         return items
 
     pub fn iter(self) -> Iterator[Entry[K, V]]:
-        for entry in iter(self.entries):
-            for value in iter(self.entries.get(entry.key, [])):
-                yield (entry.key, value)
+        for key, values in self.entries:
+            for value in values:
+                yield (key, value)
+
+    # The compiler calls it for a loop with one name, which gives a key with several values once.
+    fn iter_keys(self) -> Iterator[K]:
+        let size = self.size
+        for key in self.entries:
+            yield key
+            try unchanged(self.size == size)  # `add` to a key that is there changes only its list

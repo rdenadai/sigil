@@ -12,7 +12,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 @pytest.mark.parametrize(
     ("handler", "expected"),
-    [("resume true", "hello\ncleanup\ncleanup\n1\n"), ("abort 7", "cleanup\n7\n")],
+    [("resume true", "hello\ncleanup\n1\n"), ("abort 7", "cleanup\n7\n")],
 )
 def test_clause_finally_after_effectful_match_guard(tmp_path: Path, handler: str, expected: str) -> None:
     run_with_asan(
@@ -845,7 +845,7 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("outer", "expected"),
     [
-        ("effect Choice.second() => resume 2", "cleanup\ncleanup\n3\n"),
+        ("effect Choice.second() => resume 2", "cleanup\n3\n"),
         (
             "effect Choice.second():\n            let first: int32 = resume 2\n            let second: int32 = resume 3\n            return first + second",
             "cleanup\ncleanup\ncleanup\n7\n",
@@ -949,8 +949,12 @@ fn route(callback: Callable[int32] & {Choice}, label: string) -> int32 & {Choice
 
 fn main() -> None:
     let result: int32 = handle route(choose, 'owned'):
-        effect Choice.first() => resume 99
-        effect Choice.second() => resume 2
+        effect Choice.first():
+            let last = resume 99
+            return last
+        effect Choice.second():
+            let last = resume 2
+            return last
     print(result)
 """,
         "owned\nouter\nowned\nouter\n3\n",
@@ -986,7 +990,7 @@ fn main() -> None:
         effect Choice.second() => resume 2
     print(result)
 """,
-        "owned\nowned\n3\n",
+        "owned\n3\n",
     )
 
 
@@ -1021,7 +1025,7 @@ fn main() -> None:
         effect Choice.second() => resume 2
     print(result)
 """,
-        "yes\nyes\n3\n",
+        "yes\n3\n",
     )
 
 
@@ -1086,8 +1090,12 @@ fn route(callback: Callable[int32] & {Choice}, label: list[string]) -> int32 & {
 fn main() -> None:
     let label: list[string] = ['owned']
     let result: int32 = handle route(choose, label):
-        effect Choice.first() => resume 99
-        effect Choice.second() => resume 2
+        effect Choice.first():
+            let last = resume 99
+            return last
+        effect Choice.second():
+            let last = resume 2
+            return last
     print(result)
 """,
         "owned\nowned\n3\n",
@@ -1124,7 +1132,7 @@ fn main() -> None:
         effect Choice.second() => resume 2
     print(result)
 """,
-        "owned\nowned\n77\n",
+        "owned\n77\n",
     )
 
 
@@ -1196,7 +1204,7 @@ fn main() -> None:
         effect Choice.second() => resume 2
     print(result)
 """,
-        "owned\nowned\nowned\n",
+        "owned\nowned\n",
     )
 
 
@@ -1236,7 +1244,7 @@ fn main() -> None:
             return resume 3
     print(result)
 """,
-        "third\nowned\nowned\nowned\n6\n",
+        "third\nowned\n6\n",
     )
 
 
@@ -1273,7 +1281,7 @@ fn main() -> None:
     print(result)
     print(len(shared))
 """,
-        "2\n2\n3\n2\n",
+        "2\n3\n2\n",
     )
 
 
@@ -1346,7 +1354,9 @@ fn choose() -> Result[int32, string] & {Choice}:
 
 fn main() -> None:
     let result: Result[int32, string] = handle choose():
-        effect Choice.pick() => resume 7
+        effect Choice.pick():
+            let last = resume 7
+            return last
     match result:
         Ok(value) => print(value)
         _ => print('unexpected')
@@ -1378,7 +1388,9 @@ fn choose() -> Result[int32, string] & {Choice}:
 
 fn main() -> None:
     let result: Result[int32, string] = handle choose():
-        effect Choice.pick() => resume 7
+        effect Choice.pick():
+            let last = resume 7
+            return last
     match result:
         Ok(value) => print(value)
         _ => print('unexpected')
@@ -1389,7 +1401,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize(
     ("terminal", "expected"),
-    [("continue", "0\ninner\n1\ninner\n0\ninner\n1\ninner\n7\n"), ("break", "0\ninner\n0\ninner\n7\n")],
+    [("continue", "0\ninner\n1\ninner\n7\n"), ("break", "0\ninner\n7\n")],
 )
 def test_finally_loop_nested_finally_runs_on_exit(tmp_path: Path, terminal: str, expected: str) -> None:
     run_with_asan(

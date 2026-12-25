@@ -107,7 +107,8 @@ def test_float_text_ignores_the_locale_of_c_code(tmp_path: Path) -> None:
     start = f"""extern 'C' fn setlocale(category: int32, name: string) -> int64
 
 fn main() -> None:
-    assert(setlocale({locale.LC_ALL}, '{_comma_locale()}') != 0)
+    unsafe:
+        assert(setlocale({locale.LC_ALL}, '{_comma_locale()}') != 0)
 """
     result = run_program(
         tmp_path,
@@ -119,7 +120,7 @@ fn main() -> None:
 
     result = run_program(tmp_path, start + "    print(float64('1,5'))\n", capture_native_output=True)
     assert result.returncode == -signal.SIGABRT, result.stdout
-    assert result.stderr == "cannot parse '1,5' as float64\n  --> program.sl:5:11\n"
+    assert result.stderr == "cannot parse '1,5' as float64\n  --> program.sl:6:11\n"
 
 
 @pytest.fixture(scope="module")

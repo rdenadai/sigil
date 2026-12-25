@@ -51,7 +51,9 @@ function that returns `Option[string]` can return a `handle` that ends in a
 A handler can also stop the computation: `abort value` gives the result of the
 `handle`, and the rest of the computation does not run. A handler can also resume
 the same operation more than once. Each `resume` runs a copy of the function that
-waits, with its own local variables. The copies share objects, such as lists and
+waits, with its own local variables. A `resume` that is the only one of its path and
+the last step of the clause, as in all the examples above, needs no copy: it continues
+the function itself. The copies share objects, such as lists and
 class values. The handler stays active in each copy.
 A clause can use the value a `resume` returns, also inside a larger
 expression or a loop, for example to keep the best of several results.
@@ -59,7 +61,7 @@ expression or a loop, for example to keep the best of several results.
 An iterator is one of the shared objects. When a `for` over an object or an
 iterator (also `iter(m)` of a map) performs in its body, the first copy
 reads the rest of the values, and the next copy finds none. A loop directly over
-a list or a set keeps its own position in each copy.
+a list, a set, or a map keeps its own position in each copy.
 See [`20-effects.sl`](../../examples/04-expert/20-effects.sl) for examples of both, and
 [`20b-effects-result-catch.sl`](../../examples/04-expert/20b-effects-result-catch.sl)
 for effects together with `try` and `catch`.
@@ -109,8 +111,29 @@ thousands of iterations: its time and memory grow with the square of the length.
 A function with effects, or a clause, may declare local functions, with or without
 effects of their own. They keep the values they captured while the function waits.
 
-Because each `resume` runs a copy, a `finally` can run more than once: once for
-each copy, and once for the function that waited, when it is dropped. Below,
+A `finally` in the function that waits runs once when the clause ends with its only
+`resume`. The function that waited goes on, and there is no copy. This prints `closed`
+one time:
+
+```sigil
+fn asks() -> int32 & {Ask}:
+    try:
+        return perform Ask.ask()
+    finally:
+        print('closed')
+
+let answer: int32 = handle asks():
+    effect Ask.ask() => resume 5
+```
+
+The same is true for `return resume x`, also in each branch of an `if` or a `match`,
+and for a clause that does not resume, or that aborts: the function is dropped, and its
+`finally` runs once.
+
+Every other `resume` runs a copy: when the clause uses its value, as in
+`let r = resume 1`, when another `resume` may run before it, or when it is in a loop
+or in a `try` with a `finally`. Then the `finally` runs once for
+each copy, and once more for the function that waited, when it is dropped. Below,
 `guarded` prints a line in a `finally`, and performs `Limit.check` only when the
 picked value is 2. The first copy completes and prints the line. The second one
 performs `Limit.check`, whose clause aborts: this drops the second copy and the
@@ -127,25 +150,14 @@ let stopped: int32 = handle guarded():
 print(stopped)
 ```
 
-One `resume` is enough for a second run: below, the copy prints `closed`, and so does
-the function that waited. A `return` or `break` in a `catch` does not change this.
+A function cannot know which handler will answer it. Close a file or give back a lock in
+its `finally` only when each handler of the effect ends with its only `resume`. If one of
+them resumes in another way, do it in the function that holds the `handle`, whose
+`finally` runs once.
 
-```sigil
-fn asks() -> int32 & {Ask}:
-    try:
-        return perform Ask.ask()
-    finally:
-        print('closed')
-
-let answer: int32 = handle asks():
-    effect Ask.ask() => resume 5
-```
-
-So do not close a file or give back a lock in a `finally` that a `perform` can reach:
-do it in the function that holds the `handle`, whose `finally` runs once.
-
-The same count holds when a clause performs an operation of an outer handler,
-as `answer` does above: the outer `resume` runs a copy of all that is suspended,
+The same rule holds when a clause performs an operation of an outer handler,
+as `answer` does above. If the outer clause ends with its only `resume`, everything that
+waits goes on. If not, its `resume` runs a copy of all that is suspended,
 the clause included, and the original runs its `finally` when it is dropped.
 
 The full program is in

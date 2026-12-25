@@ -21,6 +21,7 @@ EXPECTED_EXIT_CODES = {
     "01-basics/04-operators.sl": 0,
     "01-basics/05b-string-methods.sl": 0,
     "01-basics/06-control-flow.sl": 0,
+    "01-basics/06b-loops-over-pairs.sl": 0,
     "01-basics/07-functions.sl": 42,
     "01-basics/07b-named-and-default-arguments.sl": 52,
     "01-basics/07c-local-functions-captures-and-generics.sl": 13,
@@ -70,6 +71,10 @@ EXPECTED_OUTPUTS = {
         "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n25\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
     ),
     "01-basics/07-functions.sl": "42\n82\n1.5\n",
+    "01-basics/06b-loops-over-pairs.sl": (
+        "Ana\nBia\nAna is 31\nBia is 27\nAna lives in Recife\nBia lives in Natal\n0: Ana\n1: Bia\n2\n12\n"
+        "low: 10\nhigh: 90\napril: 7\nmarch: 12\napril\nmarch\n0: Ana 31\n1: Bia 27\n"
+    ),
     "01-basics/06-control-flow.sl": (
         "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n21\n0\n1\n2\nAna\nBia\n"
     ),
@@ -513,7 +518,7 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": (
-        "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n"
+        "hello, mocked\nfallback\nchoice cleanup\n15\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n"
         "guarded cleanup\nguarded cleanup\nguarded cleanup\n-2\n"
     ),
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
@@ -544,10 +549,11 @@ EXPECTED_OUTPUTS = {
     ),
     "04-expert/21l-tls.sl": "hello Ana\nTlsFailed: the certificate of '127.0.0.1' is for another name\n"
     "TlsFailed: the certificate of 'localhost' comes from nobody that this program trusts\ndone\n",
-    "04-expert/21i-worker-pools.sl": "1479\na new worker starts\nno result after 200ms\n(12, 9)\n",
+    "04-expert/21i-worker-pools.sl": "1479\nErr(WorkerError { reason: Failed, message: 501 is more than 500 })\n"
+    "a new worker starts\nno result after 200ms\nOk(9)\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
-    "Trapped: Runtime error: list.get: index 2 out of range for length 2\n",
+    "Trapped: Runtime error: list.get: index 2 out of range for length 2\n9\nFailed: no numbers\n",
     "04-expert/21k-async-sqlite.sl": "1\n2\n[Note { id: 2, text: read a book }]\n{text: water the plants}\n"
     "{text: read a book}\n[{notes: 2}]\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
@@ -572,11 +578,11 @@ EXPECTED_OUTPUTS = {
     "04-expert/32a-verified-lists.sl": "12 to 95\n1\n-1\n[2, 200]\n[4, 3]\n",
     "04-expert/32b-verified-strings.sl": "30\n2\n1\nUser { name: nobody, city: unknown }\n",
     "04-expert/32c-lemmas.sl": "5050\n5050\n9\n10\n",
-    "04-expert/34-web-service/main.sl": "401\n403\n1 milk\n2 bread\n"
+    "04-expert/34-web-service/main.sl": "401\n403\n1 milk\n2 bread\n2 new notes\n"
     'notes?limit=1: 200 [{"id":1,"text":"milk"}]\n'
     "notes?limit=x: 400 limit: cannot parse 'x' as int64\n"
     'notes/2: 200 {"id":2,"text":"bread"}\n'
-    "notes/9: 404 no such note\nnowhere: 404 not found\nsave: 200 milk\nbread\n"
+    "notes/9: 404 no such note\nnowhere: 404 not found\nsave: 200 milk\nbread\neggs\nflour\n"
     'about: 200 [package]\nname = "notes"\nversion = "0.1.0"\n'
     "400 text: expected a text but got 1\n",
 }
@@ -631,7 +637,7 @@ def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.C
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=600,  # A slow machine that runs other tests too
     )
 
     assert compile_result.returncode == 0, f"{path} {options}:\n{compile_result.stdout}\n{compile_result.stderr}"

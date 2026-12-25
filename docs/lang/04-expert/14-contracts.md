@@ -74,6 +74,8 @@ does the same with and without its clauses. An `assert` may assign.
 If an operation fails inside a clause, such as a division by zero, the program stops and
 the message adds `inside contract:` with the clause.
 
+In a [worker](16-workers.md#when-a-worker-fails), both end only the worker.
+
 ## When clauses run
 
 - `requires` runs when the call has all its arguments, before the first statement.

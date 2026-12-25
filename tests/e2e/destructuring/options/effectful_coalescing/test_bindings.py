@@ -244,7 +244,7 @@ fn main() -> None:
             abort `abort {2}`
     print(second)
 """,
-        "cleanup\ncleanup\nvalue 1\ncleanup\nabort 2\n",
+        "cleanup\nvalue 1\ncleanup\nabort 2\n",
     )
 
 

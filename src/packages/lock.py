@@ -36,6 +36,11 @@ class LockEntry:
         """The commit of a git source, or the index commit of a registry source: the text after its last `#`."""
         return self.source.rpartition("#")[2] if self.source.startswith(("git+", "registry+")) else None
 
+    @property
+    def label(self) -> str:
+        """The version and the source, for a message."""
+        return f"{self.version} from {self.source}" if self.version is not None else self.source
+
 
 def render_lock(entries: Iterable[LockEntry]) -> str:
     """Return the lock text: packages sorted by name, keys in a fixed order, so equal input gives equal bytes."""

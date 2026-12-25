@@ -92,7 +92,7 @@ OPERATIONS = [
     ("names.contains(one)", "true"),
     ("names.remove(one)", "name 3"),
     ("names == {one: 'other'}", "false"),
-    ("places.contains(one, by='value')", "true"),
+    ("places.contains(one, by=MapPart.Value)", "true"),
     ("places == {3: key(3)}", "false"),
     ("maybe.equals(maybe)", "true"),
     ("either == key(3)", "true"),
@@ -127,7 +127,7 @@ def test_a_method_can_replace_every_variable(tmp_path: Path) -> None:
         ("seen.clear()", "set", ["seen.remove(one)"]),
         ("names.set(Item(9, 'new'), 'x')", "map", ["names.get(one, '')", "names.contains(one)"]),
         ("names.clear()", "map", ["names.remove(one)"]),
-        ("places.clear()", "map", ["places.contains(one, by='value')"]),
+        ("places.clear()", "map", ["places.contains(one, by=MapPart.Value)"]),
     ],
 )
 def test_a_collection_cannot_change_under_its_own_operation(

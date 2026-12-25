@@ -109,7 +109,7 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("outer", "expected"),
     [
-        ("return resume 2", "read\nowned\ncleanup\ncleanup\n7\n"),
+        ("return resume 2", "read\nowned\ncleanup\n7\n"),
         (
             "let first: Result[int32, string] = resume 2\n            let second: Result[int32, string] = resume 3\n            return first",
             "read\nowned\ncleanup\nowned\ncleanup\ncleanup\n7\n",
@@ -244,7 +244,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """.replace("SUFFIX", suffix),
-        "owned\nowned\n5\n",
+        "owned\n5\n",
     )
 
 
@@ -463,7 +463,7 @@ fn main() -> None:
         Err(error) => print(error)
         _ => print('unexpected')
 """,
-        "owned\nowned\nfailed\n",
+        "owned\nfailed\n",
     )
 
 
@@ -813,7 +813,7 @@ fn main() -> None:
         Err(error) => print(error)
         _ => print('unexpected')
 """,
-        "owned\nowned\nfailed\n",
+        "owned\nfailed\n",
     )
 
 
@@ -948,9 +948,8 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        # The clause resumed by the outer handler runs its cleanup, and then the one it was cloned from.
-        ("Err('failed')", "catch:prefix:owned\n" + "finally:prefix:owned\n" * 2 + "7\n"),
-        ("Ok(2)", "finally:prefix:owned\n" * 2 + "2\n"),
+        ("Err('failed')", "catch:prefix:owned\nfinally:prefix:owned\n7\n"),
+        ("Ok(2)", "finally:prefix:owned\n" + "2\n"),
     ],
 )
 def test_clause_catch_retains_managed_prefix_across_outer_result(tmp_path: Path, source: str, expected: str) -> None:

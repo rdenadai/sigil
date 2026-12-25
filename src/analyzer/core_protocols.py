@@ -1,4 +1,4 @@
-"""The protocols and the record of src/std/core.sl, which every module sees without an import."""
+"""The protocols, the record and the enum of src/std/core.sl, which every module sees without an import."""
 
 from __future__ import annotations
 
@@ -8,7 +8,15 @@ from typing import Any
 
 from src.analyzer.core_methods import runs_by_itself
 from src.analyzer.ownership.marks import finished_parameter
-from src.analyzer.symbols import FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol, qualified_codegen_name
+from src.analyzer.symbols import (
+    EnumSymbol,
+    FunctionSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    Symbol,
+    VariableSymbol,
+    qualified_codegen_name,
+)
 from src.analyzer.types import GenericType, ProtocolType, RecordType, SemanticType, TypeParameterType
 from src.lexer import Lexer
 from src.parser import Parser
@@ -65,8 +73,8 @@ class CoreProtocolMixin:
             help="Remove @finishes, or give the method another name",
         )
 
-    def _core_protocol(self: Any, name: str) -> ProtocolSymbol:
-        """Return a core protocol, also in a module that hides its name."""
+    def _core_symbol(self: Any, name: str) -> Any:
+        """Return what core.sl declares with this name, also in a module that hides it."""
         return self.current_scope.lookup(qualified_codegen_name(CORE_MODULE, name))
 
     def _names_core_protocol(self: Any, name: str) -> bool:
@@ -89,8 +97,24 @@ class CoreProtocolMixin:
         }
         symbol = RecordSymbol(node.value, RecordType(qualified), fields=fields, declaration=node)
         symbol.codegen_name = qualified
+        self._declare_when_named(symbol, hidden)
+
+    def _declare_core_enum(self: Any, node: ASTNode, hidden: set[str]) -> None:
+        qualified = qualified_codegen_name(CORE_MODULE, node.value)
+        symbol = EnumSymbol(node.value, SemanticType(node.value), declaration=node, codegen_name=qualified)
+        symbol.type = symbol.applied(())
+        for declaration in node.children:
+            name = str(declaration.value)
+            kind = RecordType(qualified_codegen_name(CORE_MODULE, name.replace(".", "::")))
+            variant = RecordSymbol(name, kind, declaration=declaration, codegen_name=kind.name, enum=symbol)
+            symbol.variants[name.rsplit(".", 1)[1]] = variant
+        self._declare_when_named(symbol, hidden)
+
+    def _declare_when_named(self: Any, symbol: Symbol, hidden: set[str]) -> None:
+        """Declare a symbol when something names it, so that other programs do not carry it."""
+        qualified = str(symbol.codegen_name)
         fallback = self.current_scope.fallback
-        fallback[qualified if node.value in hidden else node.value] = fallback[qualified] = symbol
+        fallback[qualified if symbol.name in hidden else symbol.name] = fallback[qualified] = symbol
 
     def _declare_core_protocols(self: Any) -> None:
         self.current_scope.fallback = {}
@@ -99,6 +123,9 @@ class CoreProtocolMixin:
         for node in _core_declarations():
             if node.type == ASTType.RECORD_DECLARATION:
                 self._declare_core_record(node, hidden)
+                continue
+            if node.type == ASTType.ENUM_DECLARATION:
+                self._declare_core_enum(node, hidden)
                 continue
             name = node.value.name
             qualified = qualified_codegen_name(CORE_MODULE, name)
@@ -113,10 +140,8 @@ class CoreProtocolMixin:
             for parent in reversed(parents):
                 symbol.methods = {**parent.methods, **symbol.methods}
             declared[name] = symbol
-            shown = qualified if name in hidden else name
             if symbol.type == STRINGABLE:
                 # Each class with a `to_string` has a witness for it, which `print` of a list calls.
-                self.current_scope.define(shown, symbol)
+                self.current_scope.define(qualified if name in hidden else name, symbol)
                 continue
-            # Declared when something names it, so that other programs do not carry it.
-            self.current_scope.fallback[shown] = self.current_scope.fallback[qualified] = symbol
+            self._declare_when_named(symbol, hidden)

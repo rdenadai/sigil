@@ -394,7 +394,7 @@ async fn main() -> Result[None, WorkerError]:
     let got = try await worker.recv(answers)
     print(describe(got ?? Command.Stop))
     worker.close(tx)
-    print(try await worker.join(server))
+    print(await worker.join(server))
     print(leaf)
     let long = try await worker.join(try worker.spawn(build, 300000))
     print(length(long))

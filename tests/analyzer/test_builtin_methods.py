@@ -120,7 +120,9 @@ def test_invalid_map_calls_are_rejected(body: str, message: str) -> None:
     assert message in errors(body)
 
 
-@pytest.mark.parametrize("body", ["print('a' in counts)", "print(counts.contains(1, by='value'))", "print(1 in [1])"])
+@pytest.mark.parametrize(
+    "body", ["print('a' in counts)", "print(counts.contains(1, by=MapPart.Value))", "print(1 in [1])"]
+)
 def test_map_membership_searches_keys_unless_asked_for_values(body: str) -> None:
     # Coverage program: docs/examples/02-intermediate/08g-map-methods.sl
     analyze(body)
@@ -131,11 +133,11 @@ def test_map_membership_searches_keys_unless_asked_for_values(body: str) -> None
     [
         ("print(1 in counts)", "Cannot check membership of int32 in map[string, int32]"),
         ("print(1 not in counts)", "Cannot check membership of int32 in map[string, int32]"),
-        ("counts.contains('a', by='value')", "Argument 1 expects int32, got string"),
-        ("counts.contains(1, by='values')", "'by' must be the literal 'key' or 'value'"),
-        ("counts.contains(1, 'Value')", "'by' must be the literal 'key' or 'value'"),
-        ("counts.contains(1, by=name)", "'by' must be the literal 'key' or 'value'"),
-        ("counts.contains(1, by=1)", "'by' must be the literal 'key' or 'value'"),
+        ("counts.contains('a', by=MapPart.Value)", "Argument 1 expects int32, got string"),
+        ("counts.contains(1, by='values')", "'by' must be written as MapPart.Key or MapPart.Value"),
+        ("counts.contains(1, 'Value')", "'by' must be written as MapPart.Key or MapPart.Value"),
+        ("counts.contains(1, by=name)", "'by' must be written as MapPart.Key or MapPart.Value"),
+        ("counts.contains(1, by=1)", "'by' must be written as MapPart.Key or MapPart.Value"),
         ("counts.contains(value=1)", "Unknown argument 'value'"),
     ],
 )
@@ -245,3 +247,19 @@ def test_junction_members_accept_queries() -> None:
 
 def test_list_arguments_widen_to_the_element_type() -> None:
     analyze("let small: int32 = 1\nwide.set(0, small)\nwide.insert(0, small)\nprint(wide.contains(small))")
+
+
+def test_a_type_of_the_module_with_the_name_of_the_map_part_wins() -> None:
+    # Coverage program: docs/examples/02-intermediate/08g-map-methods.sl
+    own = "values.len()\n\nenum MapPart:\n    Value\n    Third"
+    analyze("let part: MapPart = MapPart.Third\nprint(counts.contains('a'))", own)
+    with pytest.raises(ExceptionGroup) as raised:
+        analyze("print(counts.contains(1, by=MapPart.Value))", own)
+    (error,) = raised.value.exceptions
+    assert "'by' must be written as MapPart.Key or MapPart.Value" in str(error)
+    assert error.help == "This module has its own MapPart; give it another name"
+
+
+def test_the_map_part_is_an_enum_as_every_other() -> None:
+    # Coverage program: docs/examples/02-intermediate/08g-map-methods.sl
+    analyze("let part = MapPart.Value\nprint(part == MapPart.Key)")
