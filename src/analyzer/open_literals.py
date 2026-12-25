@@ -137,6 +137,11 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             return [(arm.children[-1], kind) for arm in node.children]
         if node.type == ASTType.COALESCE_EXPRESSION:
             return [(node.children[0], OptionType(kind)), (node.children[1], kind)]
+        if "spread_index" in node.metadata:  # One element of a tuple that a call spreads.
+            source = node.metadata["spread_source"]
+            return (
+                [(source.children[node.metadata["spread_index"]], kind)] if source.type == ASTType.TUPLE_LITERAL else []
+            )
         if node.type in {ASTType.SPREAD_EXPRESSION, ASTType.NAMED_ARGUMENT}:
             return [(node.children[0], kind)]
         if isinstance(kind, TupleType) and node.type == ASTType.TUPLE_LITERAL:

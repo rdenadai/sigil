@@ -6,6 +6,11 @@ Built-ins provide common operations without imports. They are type checked like
 ordinary calls and are available from every source file. Pass their arguments by
 position: `min(a=1, b=2)` is an error.
 
+A built-in can only be called. Its name alone, as in `let f = len` or
+`transform(numbers, abs)`, is error `E0371`: write a lambda that calls it,
+`transform(numbers, lambda n => abs(n))`. A stage of a pipe is a call, so
+`names |> len` is allowed.
+
 | Function | Signature | Behavior |
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
