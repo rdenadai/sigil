@@ -31,7 +31,10 @@ from src.analyzer.types import (
     SemanticType,
     TaskType,
     TypeParameterType,
+    UnionType,
     UnknownType,
+    JSON_NAME,
+    is_json,
 )
 from src.analyzer.core_protocols import ERROR
 from src.analyzer.type_system.rows import is_row_type
@@ -184,7 +187,11 @@ class TaskAnalyzerMixin:
         self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
     ) -> None:
         # Comparing an Option with None tests presence, not the handle itself.
-        if operator in {"==", "!="} and NONE in (left, right):
+        if (
+            operator in {"==", "!="}
+            and NONE in (left, right)
+            and not isinstance(right if left == NONE else left, UnionType)
+        ):
             return
         if kind := self._held_handle(left) or self._held_handle(right):
             self._raise_error(f"{kind} values have no ==", node, TypeMismatchError, code="E0300")
@@ -239,6 +246,14 @@ class TaskAnalyzerMixin:
             )
 
     def _reject_handle_type_value(self: Any, symbol: object, node: ASTNode) -> None:
+        if isinstance(symbol, HandleSymbol) and is_json(symbol.type):
+            self._raise_error(
+                f"{symbol.name} is a type, not a value",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                help=f"Write the value where a {symbol.name} is expected, as in `let note: {symbol.name} = 'text'`",
+            )
         if isinstance(symbol, HandleSymbol):
             self._raise_error(
                 f"{symbol.name} is an opaque type: it cannot be constructed or used as a value",
@@ -397,7 +412,7 @@ def _tag_expression_statements(body: list[Any]) -> None:
 
 def all_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
     yield semantic_type
-    if not isinstance(semantic_type, FunctionType):
+    if not isinstance(semantic_type, FunctionType) and semantic_type.name != JSON_NAME:
         for part in _type_parts(semantic_type):
             yield from all_parts(part)
 

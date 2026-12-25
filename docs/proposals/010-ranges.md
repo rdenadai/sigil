@@ -28,6 +28,10 @@ Range operators bind below logical expressions and above ternary and
 assignment expressions in the current parser. The parser accepts expressions
 on both sides, subject to its normal expression rules.
 
+After `in` and `not in` the range is the whole operand, and its end stops before `and` and
+`or`: `x in 0..10 and ready` is `(x in (0..10)) and ready`. The other reading would make a
+range of a `bool`, which is never valid.
+
 ## Semantics
 
 `..` records an exclusive endpoint and `..=` records an inclusive endpoint.
@@ -39,6 +43,11 @@ A range is a value that cannot change, so `==` compares its content: the start, 
 the step, and whether the stop is included, as the program gives them. `0..3` and `0..=2`
 have the same elements and are different, and so are the empty ranges `0..0` and `1..1`.
 Equal ranges have equal hashes, so a range can be a map key. `is` compares the identity.
+`x in 0..10` tests a number with the meaning of the `for` loop: it is true when the loop would
+visit `x`. The end is excluded with `..` and included with `..=`, `10..0` counts down, and a
+range with a step has only the numbers that it reaches. `x` and the bounds are integers of any
+size. A range that is written in place is not built: the test compares the numbers. It works in
+the condition of a type (`int32 where value in 1..=12`), in contracts, and in proofs.
 A range does not convert to a fixed array. `range(...) |> to_list()` gives a list
 ([SEP-029](029-lazy-pipeline-operations.md)).
 
@@ -51,6 +60,7 @@ for i in 0..3:
 let exclusive = 1..4
 let inclusive = 1..=4
 let computed = start..limit + 1
+let is_month = number in 1..=12
 ```
 
 ## Edge cases

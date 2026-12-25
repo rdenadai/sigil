@@ -151,6 +151,9 @@ class BuiltinMemberAnalyzerMixin:
             )
         if signature.name == "map.contains":
             signature = self._map_contains_signature(member, receiver_type)
+        if isinstance(receiver_type, MapType) and isinstance(receiver_type.value, OptionType):
+            if signature.name == "map.get":
+                self._add_absent_fallback(member)
         if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
             self._check_pointer_access(member, receiver_type)
         if isinstance(receiver_type, MatrixType):
@@ -194,6 +197,19 @@ class BuiltinMemberAnalyzerMixin:
                 self._visit_expecting(child, kinds.get(str(child.value)))
             else:
                 self._visit_expecting(child, ordered[index] if index < len(ordered) else None)
+
+    @staticmethod
+    def _add_absent_fallback(member: ASTNode) -> None:
+        """Write the fallback `None` of `map.get(key)`: the values are an Option, which says that nothing is there."""
+        if len(member.children) != 1:
+            return
+        key = member.children[0]
+        absent = ASTNode(ASTType.NONE_LITERAL, None, token=member.token)
+        if key.type == ASTType.NAMED_ARGUMENT and key.value == "key":
+            absent = ASTNode(ASTType.NAMED_ARGUMENT, "default", [absent], member.token)
+        elif key.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+            return
+        member.children.append(absent)
 
     def _map_contains_signature(self: Any, member: ASTNode, receiver_type: MapType) -> FunctionType:
         """Read what `map.contains` searches from its `by` argument: the literal 'key' (default) or 'value'.

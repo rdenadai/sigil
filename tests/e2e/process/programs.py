@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 PRELUDE = (
-    "import std.io as io\nimport std.process as process\n"
+    "import std.encoding as encoding\nimport std.io as io\nimport std.process as process\n"
     "from std.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult\n\n"
     # One word for the outcome of an operation.
     "fn word[T](result: Result[T, ProcessError]) -> string:\n"
@@ -15,7 +15,7 @@ PRELUDE = (
     "fn shown(status: ExitStatus) -> string:\n"
     "    if status.code is None:\n        return `signal {status.signal ?? -1}`\n"
     "    return `exit {status.code ?? -1}`\n\n"
-    "fn text(data: list[byte]) -> string:\n    return io.decode_utf8(data)\n\n"
+    "fn text(data: list[byte]) -> string:\n    return encoding.from_utf8_lossy(data)\n\n"
 )
 MAIN = "async fn main() -> Result[None, ProcessError]:\n"
 

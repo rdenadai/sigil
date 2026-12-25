@@ -1,9 +1,11 @@
 # Facts about the standard library that hold for every value. `tests/e2e/properties` runs this file.
 
+import std.encoding as encoding
 import std.io as io
 import std.math as math
 import std.path as path
 import std.shared as shared
+from std.encoding import EncodingError
 from std.testing import Draw, list_of, one_of
 
 fn letter() -> string & {Draw}:
@@ -33,12 +35,53 @@ fn path_part() -> string & {Draw}:
     return one_of([slash, letter, dots])
 
 test 'utf-8 survives the way there and back'(text: string):
-    assert_eq(io.decode_utf8(io.encode_utf8(text)), text)
+    assert_eq(encoding.from_utf8_lossy(encoding.utf8(text)), text)
 
 test 'bytes that are not utf-8 decode to text'(data: list[byte]):
-    let text = io.decode_utf8(data)
+    let text = encoding.from_utf8_lossy(data)
     assert text.len() <= data.len()
-    assert_eq(io.decode_utf8(io.encode_utf8(text)), text)
+    assert_eq(encoding.from_utf8_lossy(encoding.utf8(text)), text)
+
+test 'the strict reader accepts what the writer of utf-8 makes'(text: string):
+    let found = match encoding.from_utf8(encoding.utf8(text)):
+        Ok(read) => read
+        Err(error) => error.message
+    assert_eq(found, text)
+
+test 'the strict and the lossy reader agree on utf-8'(data: list[byte]):
+    let lossy = encoding.from_utf8_lossy(data)
+    match encoding.from_utf8(data):
+        Ok(text) => assert_eq(lossy, text)
+        Err(error) => assert_eq(int32(data.get(error.position)) >= 128, true)
+
+fn same(found: Result[list[byte], EncodingError], data: list[byte]) -> bool:
+    return match found:
+        Ok(read) => read == data
+        _ => false
+
+test 'hex survives the way there and back'(data: list[byte]):
+    let text = encoding.hex(data)
+    assert_eq(text.len(), 2 * data.len())
+    assert same(encoding.from_hex(text), data)
+    assert same(encoding.from_hex(text.replace('a', 'A').replace('f', 'F')), data)
+
+test 'base64 survives the way there and back'(data: list[byte]):
+    let text = encoding.base64(data)
+    assert_eq(text.len(), (data.len() + 2) // 3 * 4)
+    assert same(encoding.from_base64(text), data)
+
+test 'base64 for urls survives the way there and back'(data: list[byte]):
+    let text = encoding.base64_url(data)
+    assert not text.contains('=')
+    assert same(encoding.from_base64_url(text), data)
+    let standard = encoding.base64(data)
+    assert_eq(standard.replace('+', '-').replace('/', '_').replace('=', ''), text)
+    assert same(encoding.from_base64_url(standard.replace('+', '-').replace('/', '_')), data)
+
+test 'a text that is read is the one that is written'(text: string):
+    match encoding.from_base64(text):
+        Ok(data) => assert_eq(encoding.base64(data), text)
+        Err(error) => assert_eq(error.position <= text.len(), true)
 
 test 'a buffer gives back its lines'(lines: list[int32]):
     let buffer = io.buffer()
