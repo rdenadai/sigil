@@ -17,6 +17,7 @@ from src.analyzer.symbols import (
 from src.analyzer.type_parts import subject_members
 from src.analyzer.types import BOOL, NONE, OptionType, SemanticType, UnionType, UnknownType, is_json
 from src.analyzer.unions.members import UnionMemberMixin, remaining_type
+from src.analyzer.unions.protocol_tests import hides_type
 from src.parser.schema import ASTNode, ASTType
 
 _TYPE_SYMBOLS = (AliasSymbol, ClassSymbol, EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol, RefinementSymbol)
@@ -108,14 +109,24 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
         """Visit the subject of a match, whose arms can test a narrowed name for None or for a type."""
         subject = self._visit_expecting(node.value, None)
         patterns = [arm.children[0] for arm in node.children]
-        tests = {part.type for pattern in patterns for part in _alternatives(pattern)}
-        if ASTType.NONE_LITERAL in tests or (
-            ASTType.TYPE_PATTERN in tests
-            and subject_members(self._node_type(subject)) is None
+        parts = [part for pattern in patterns for part in _alternatives(pattern)]
+        tested = [part.metadata["pattern_type"] for part in parts if part.type == ASTType.TYPE_PATTERN]
+        if any(part.type == ASTType.NONE_LITERAL for part in parts) or (
+            tested
+            and self._names_the_whole(self._node_type(subject), tested)
             and self._is_irrefutable_pattern(patterns[-1])  # type: ignore[attr-defined]
         ):
             self._read_as_option(node.value)
         return subject
+
+    def _names_the_whole(self, kind: SemanticType, tested: list[ASTNode]) -> bool:
+        """Whether a test can only be for the type of the value itself, which an Option of it answers.
+
+        A union has members to test for, and so has the value of a protocol: the classes and records behind it.
+        """
+        if hides_type(kind):
+            return any(self._pattern_type(node, kind) == kind for node in tested)  # type: ignore[attr-defined]
+        return subject_members(kind) is None
 
     def _names_type(self, name: str) -> bool:
         if self._lookup_type_parameter(name) is not None:
@@ -126,7 +137,7 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
         subject = node.children[0]
         name = str(subject.value) if subject.type == ASTType.IDENTIFIER else None
         subject = self._visit_expecting(subject, None)
-        if name is not None and subject_members(self._node_type(subject)) is None:
+        if name is not None and self._names_the_whole(self._node_type(subject), [node.metadata["test_type"]]):
             self._read_as_option(subject)
         subject_type = self._node_type(subject)
         self._record_type(node, BOOL)
