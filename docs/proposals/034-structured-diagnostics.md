@@ -123,7 +123,6 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0343` | Invalid dependency declaration, lock file, or script block ([SEP-039](039-package-manager.md)) |
 | `E0344` | `by` argument of `map.contains` is not the literal `'key'` or `'value'` ([SEP-009](009-collections.md#map-operations)) |
 | `E0345` | Package source URL refused: `http://` or `git://`, or credentials, a query or a fragment in the URL ([SEP-039](039-package-manager.md)) |
-| `E0346` | stdio mode of `process.start` is not the literal `'inherit'`, `'pipe'`, or `'null'` ([SEP-044](044-process.md#starting-a-child)) |
 | `E0350` | Invalid C callback type or argument ([SEP-038](038-ffi.md#callbacks)) |
 | `E0351` | C callback with effects, or async ([SEP-038](038-ffi.md#callbacks)) |
 | `E0352` | Invalid `@repr(C)` record ([SEP-038](038-ffi.md#c-structs)) |
@@ -274,7 +273,6 @@ Coded errors include:
   and C pointers, and E0350-E0354 for C callbacks, C structs and `unsafe:` (SEP 038).
 - E0339-E0343 and E0345 for package dependencies (SEP 039).
 - E0344 for the `by` argument of `map.contains` (SEP 009).
-- E0346 for the stdio modes of `process.start` (SEP 044).
 - E0360-E0387 for every other analyzer error, grouped by kind of mistake,
   and E0387 for modules that cannot be loaded or imported.
 - E0388 for text after the end of a statement, the first parser error with a code.

@@ -12,6 +12,12 @@ export record ProcessError:
     reason: ProcessReason
     message: string
 
+# Where a standard stream of a child goes: to that of this program, to a pipe, or nowhere
+export enum Stdio:
+    Inherit
+    Pipe
+    Null
+
 # Exactly one field is set: `code` when the child exited, `signal` when a signal ended it.
 export record ExitStatus:
     code: Option[int32] = None
@@ -28,18 +34,23 @@ export const SIGQUIT: int32 = 3
 export const SIGKILL: int32 = 9
 export const SIGTERM: int32 = 15
 
+fn mode_of(stream: Stdio) -> int32:
+    return match stream:
+        Stdio.Inherit => 0
+        Stdio.Pipe => 1
+        Stdio.Null => 2
+
 # The natives take flat values: C has no layout for an Option argument or a map.
-fn launch(program: string, args: list[string], cwd: Option[string], env: map[string, string], inherit_env: bool, stdin: string, stdout: string, stderr: string, kill_on_drop: bool) -> Task[Result[Child, ProcessError]]:
+fn launch(program: string, args: list[string], cwd: Option[string], env: map[string, string], inherit_env: bool, stdin: Stdio, stdout: Stdio, stderr: Stdio, kill_on_drop: bool) -> Task[Result[Child, ProcessError]]:
     let names: list[string] = []
     let values: list[string] = []
     for name in env.keys():
         names.append(name)
         values.append(env.get(name, ''))
     let has_cwd = cwd is None ? 0 : 1
-    return start_child(program, args, cwd ?? '', has_cwd, names, values, inherit_env ? 1 : 0, stdin, stdout, stderr, kill_on_drop ? 1 : 0)
+    return start_child(program, args, cwd ?? '', has_cwd, names, values, inherit_env ? 1 : 0, mode_of(stdin), mode_of(stdout), mode_of(stderr), kill_on_drop ? 1 : 0)
 
-# Each stdio mode must be the literal 'inherit', 'pipe' or 'null': the compiler checks it.
-export fn start(program: string, args: list[string] = [], cwd: Option[string] = None, env: map[string, string] = {}, inherit_env: bool = true, stdin: string = 'inherit', stdout: string = 'inherit', stderr: string = 'inherit', kill_on_drop: bool = false) -> Task[Result[Child, ProcessError]]:
+export fn start(program: string, args: list[string] = [], cwd: Option[string] = None, env: map[string, string] = {}, inherit_env: bool = true, stdin: Stdio = Stdio.Inherit, stdout: Stdio = Stdio.Inherit, stderr: Stdio = Stdio.Inherit, kill_on_drop: bool = false) -> Task[Result[Child, ProcessError]]:
     return launch(program, args, cwd, env, inherit_env, stdin, stdout, stderr, kill_on_drop)
 
 fn pipe_of(child: Child, index: int32) -> Option[Pipe]:
@@ -65,7 +76,7 @@ async fn feed(child: Child, data: list[byte]) -> Result[None, ProcessError]:
     return Ok(None)
 
 export async fn run(program: string, args: list[string] = [], cwd: Option[string] = None, env: map[string, string] = {}, inherit_env: bool = true, input: Option[list[byte]] = None) -> Result[ProcessResult, ProcessError]:
-    let child = try await launch(program, args, cwd, env, inherit_env, input is None ? 'null' : 'pipe', 'pipe', 'pipe', true)
+    let child = try await launch(program, args, cwd, env, inherit_env, input is None ? Stdio.Null : Stdio.Pipe, Stdio.Pipe, Stdio.Pipe, true)
     # Both streams are read at once, so a child that fills one pipe cannot wait forever on the other.
     let output = spawn(read_all(try child_pipe(child, 1)))
     let errors = spawn(read_all(try child_pipe(child, 2)))

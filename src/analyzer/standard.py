@@ -80,13 +80,6 @@ PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
 SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
 DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", "Connection"))
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
-# Parameters whose argument must be one of these string literals, because no enum type can name the choice.
-# The runtime checks the value again for a call through a Callable value.
-LITERAL_CHOICES: dict[str, dict[str, frozenset[str]]] = {
-    qualified_codegen_name("std.process", "start"): dict.fromkeys(
-        ("stdin", "stdout", "stderr"), frozenset({"inherit", "pipe", "null"})
-    ),
-}
 _BYTES = CollectionType("list", BYTE)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
@@ -272,9 +265,9 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
                 "names": CollectionType("list", STRING),
                 "values": CollectionType("list", STRING),
                 "inherit_env": INT32,
-                "stdin": STRING,
-                "stdout": STRING,
-                "stderr": STRING,
+                "stdin": INT32,
+                "stdout": INT32,
+                "stderr": INT32,
                 "kill_on_drop": INT32,
             },
             _process_task(CHILD),
