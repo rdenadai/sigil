@@ -111,6 +111,12 @@ Control over when and how a program runs.
 - [`std.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
 - [`std.net`](std/net.md): names, TCP clients and servers
 
+### Official packages
+
+They come with the Sigil repository. A project adds them by their path.
+
+- [`fuzzy`](packages/fuzzy.md): rules without exact limits, such as "if it is warm"
+
 ### [Tools](tools/README.md)
 
 - [Every `sigil` command](tools/README.md)
