@@ -42,7 +42,7 @@ class StringTemplateAnalyzerMixin(AnalyzerBase):
                     continue
             if not self._depends_on_type_parameter(value_type):  # type: ignore[attr-defined]
                 self._require_text(  # type: ignore[attr-defined]
-                    value_type, child, f"string interpolation does not support value type {value_type}", "E0300"
+                    value_type, child, f"string interpolation does not support value type {value_type}", "E0300", child
                 )
             self._wrap_text(child, value_type)  # type: ignore[attr-defined]
         self._record_type(node, STRING)
