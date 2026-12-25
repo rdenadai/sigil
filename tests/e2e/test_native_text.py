@@ -1,10 +1,11 @@
 """The text of values in `print`, `string` and interpolation, and the core protocols as bounds."""
 
+import signal
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import run_program, run_with_asan
+from tests.e2e.native_harness import asan_binary, require_asan, run_asan_binary, run_program, run_with_asan
 
 # Coverage: docs/examples/03-advanced/16e-text-of-values.sl
 
@@ -481,3 +482,30 @@ fn main() -> None:
 """,
         "made\nKeeper { kept: None, count: 3 }\nNone\nNone true <None>\n",
     )
+
+
+def test_an_empty_text_works_everywhere(tmp_path: Path) -> None:
+    # Its bytes were at a null address, which memcpy, memcmp, memchr and fwrite do not take, not even for zero bytes.
+    source = """
+import std.fs as fs
+
+fn main() -> None:
+    let empty = ' '.trim()
+    print(empty)
+    print(empty == `{empty}`)
+    print([empty, 'a', empty])
+    print(empty.join([empty, 'a', empty]))
+    print({empty: 1}.get(empty) ?? 0)
+    print(fs.exists(empty))
+    match fs.read_text(empty):
+        Err(error) => print(error.message)
+        _ => print('read')
+    print(int32(empty))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    expected = "\ntrue\n[, a, ]\na\n1\nfalse\nread_text '': Invalid argument\n"
+    assert (result.returncode, result.stdout) == (-signal.SIGABRT, expected)
+    assert result.stderr == "cannot parse '' as int32\n  --> program.sl:15:11\n"
+    require_asan()
+    checked = run_asan_binary(asan_binary(tmp_path, tmp_path / "build/program.ll"))
+    assert (checked.returncode, checked.stdout, checked.stderr) == (result.returncode, result.stdout, result.stderr)

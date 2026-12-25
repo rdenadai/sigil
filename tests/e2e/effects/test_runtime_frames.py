@@ -137,7 +137,7 @@ def _write_fake_tool(path: Path, body: str) -> None:
 
 def _preflight_script() -> str:
     workflow = (ROOT / ".forgejo/workflows/python-tests.yml").read_text()
-    preflight = workflow.split("- name: Verify native ASan prerequisites", 1)[1].split("- name:", 1)[0]
+    preflight = workflow.split("- name: Verify native sanitizer prerequisites", 1)[1].split("- name:", 1)[0]
     return re.sub(r"^ +", "", preflight.split("run: |", 1)[1], flags=re.MULTILINE)
 
 
@@ -148,11 +148,12 @@ def _preflight_script() -> str:
         ("missing-opt", "expected opt at"),
         ("shadowed-llc", "expected llc at"),
         ("wrong-version", "expected opt from LLVM 20"),
-        ("missing-asan", "AddressSanitizer runtime is unavailable"),
+        ("missing-libasan.so", "sanitizer runtime is unavailable"),
+        ("missing-libubsan.so", "sanitizer runtime is unavailable"),
     ],
 )
 def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scenario: str, error: str | None) -> None:
-    # docs/examples/04-expert/20-effects.sl: CI requires the pinned LLVM toolchain and ASan.
+    # docs/examples/04-expert/20-effects.sl: CI requires the pinned LLVM toolchain and the sanitizers.
     pinned = tmp_path / "llvm-20" / "bin"
     pinned.mkdir(parents=True)
     tools = tmp_path / "tools"
@@ -163,13 +164,13 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
     _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 20.0.0\\n'")
     if scenario == "shadowed-llc":
         _write_fake_tool(tools / "llc", "printf 'LLVM version 20.0.0\\n'")
-    runtime = tmp_path / "libasan.so"
-    if scenario != "missing-asan":
-        runtime.touch()
-    _write_fake_tool(tools / "cc", 'printf "%s\\n" "$ASAN_RUNTIME"')
+    for library in ("libasan.so", "libubsan.so"):
+        if scenario != f"missing-{library}":
+            (tmp_path / library).touch()
+    _write_fake_tool(tools / "cc", f'printf "%s\\n" "{tmp_path}/${{1#-print-file-name=}}"')
     result = subprocess.run(
         ["/bin/bash", "--noprofile", "--norc", "-euo", "pipefail", "-c", _preflight_script()],
-        env={"PATH": f"{tools}{os.pathsep}{pinned}", "LLVM_BIN": str(pinned), "ASAN_RUNTIME": str(runtime)},
+        env={"PATH": f"{tools}{os.pathsep}{pinned}", "LLVM_BIN": str(pinned)},
         capture_output=True,
         text=True,
         check=False,
@@ -177,7 +178,8 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
     if error is None:
         assert result.returncode == 0, result.stderr
         assert result.stdout.count("LLVM version 20.0.0") == 2
-        assert f"native ASan runtime: {runtime}" in result.stdout
+        assert f"sanitizer runtime: {tmp_path}/libasan.so" in result.stdout
+        assert f"sanitizer runtime: {tmp_path}/libubsan.so" in result.stdout
     else:
         assert result.returncode != 0, result.stdout
         assert error in result.stderr, result.stderr
@@ -309,8 +311,7 @@ int main(void) {
     linked = subprocess.run(
         [
             "cc",
-            "-fsanitize=address",
-            "-fno-omit-frame-pointer",
+            *native_harness.ASAN_FLAGS,
             "-I",
             str(ROOT / "src/runtime"),
             str(source),
@@ -387,8 +388,7 @@ int main(void) {
     linked = subprocess.run(
         [
             "cc",
-            "-fsanitize=address",
-            "-fno-omit-frame-pointer",
+            *native_harness.ASAN_FLAGS,
             "-I",
             str(ROOT / "src/runtime"),
             str(source),
@@ -465,8 +465,7 @@ int main(void) {
             "-Wall",
             "-Wextra",
             "-Werror",
-            "-fsanitize=address",
-            "-fno-omit-frame-pointer",
+            *native_harness.ASAN_FLAGS,
             "-I",
             str(ROOT / "src/runtime"),
             str(source),

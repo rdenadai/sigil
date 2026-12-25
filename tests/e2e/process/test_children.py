@@ -3,11 +3,14 @@
 Coverage program: docs/examples/04-expert/21d-child-processes.sl.
 """
 
+import os
+import signal
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, binaries, run_asan_binary, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, binaries, run_asan_binary, run_program, run_with_asan
 from tests.e2e.process.programs import PRELUDE, program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -121,3 +124,28 @@ def test_path_lookup_skips_empty_and_relative_entries(tmp_path: Path) -> None:
         # The program runs next to `bin`, so a relative entry would find the script.
         result = run_asan_binary(binary, cwd=tmp_path)
         assert (result.returncode, result.stdout) == (0, expected), result.stderr
+
+
+def test_no_memory_for_the_environment_ends_the_program(tmp_path: Path) -> None:
+    # Without a check, the child got only the variables before the one that did not fit.
+    source = program("print(text((try await process.run('sh', ['-c', 'echo $SIGIL_LOST'])).stdout))")
+    assert run_program(tmp_path, source, capture_native_output=True).stdout == "\n\n"
+    library = tmp_path / "full.so"
+    (tmp_path / "full.c").write_text(
+        "#include <stdlib.h>\n#include <string.h>\n"
+        "char *strdup(const char *text) {\n"
+        '    if (strncmp(text, "SIGIL_LOST=", 11) == 0) return NULL;\n'
+        "    char *copy = malloc(strlen(text) + 1);\n"
+        "    return copy == NULL ? NULL : strcpy(copy, text);\n}\n"
+    )
+    subprocess.run(["cc", "-shared", "-fPIC", tmp_path / "full.c", "-o", library], check=True, timeout=60)
+    result = subprocess.run(
+        [tmp_path / "build/program"],
+        env={**os.environ, "SIGIL_LOST": "kept", "LD_PRELOAD": str(library)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == -signal.SIGABRT
+    assert (result.stdout, result.stderr) == ("", "Runtime error: out of memory\n")
