@@ -484,7 +484,7 @@ fn main() -> None:
         pytest.param(COMPLEX_ARGUMENT, "1+2i\n1+2i\n1+2i\n2\n", id="complex_argument"),
         pytest.param(ABSENT, "true\ntrue\n", id="absent"),
         pytest.param(GUARDS, GUARDS_OUTPUT, id="guards"),
-        pytest.param(GENERIC_CLEANUP, "1\n1\n1\n5\ns\ns\ns\n5\n", id="generic_cleanup"),
+        pytest.param(GENERIC_CLEANUP, "1\n1\n5\ns\ns\n5\n", id="generic_cleanup"),
         pytest.param(
             CONVERTED,
             "t5 t5 t5 t5\nt5 t5 t5 t5\n5 5 5 5\nchild5 child5 child5 child5\nchild5 child5 child5 child5\n5 5 5 5\n",

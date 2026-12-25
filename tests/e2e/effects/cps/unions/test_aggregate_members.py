@@ -129,8 +129,8 @@ def test_union_clause_locals_survive_resumes(tmp_path: Path, kind: str) -> None:
 
 @pytest.mark.parametrize("kind", KIND_NAMES)
 def test_union_abort_and_finally(tmp_path: Path, kind: str) -> None:
-    # docs/examples/04-expert/20-effects.sl: an abort discards the original frame and its resumed clone,
-    # and each runs its `finally` once.
+    # docs/examples/04-expert/20-effects.sl: an abort discards the computation that a last `resume`
+    # continued, which runs its `finally` once.
     computation = """    try:
         let first: U = perform Choice.pick(1)
         let seen: int32 = perform Choice.check(first)
@@ -148,7 +148,7 @@ def test_union_abort_and_finally(tmp_path: Path, kind: str) -> None:
     print(result == make(7))
     print(result == make(-7))
 """
-    run_with_asan(tmp_path, _program(kind, main, computation), "true\ncleanup\ncleanup\ntrue\nfalse\n")
+    run_with_asan(tmp_path, _program(kind, main, computation), "true\ncleanup\ntrue\nfalse\n")
 
 
 @pytest.mark.parametrize("kind", KIND_NAMES)

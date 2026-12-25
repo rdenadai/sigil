@@ -262,7 +262,6 @@ async fn main() -> Result[None, PipelineError]:
 
 
 def test_handlers_and_effectful_cleanup_use_generic_local_functions(tmp_path: Path) -> None:
-    # The original frame runs its `finally` as well as the resumed copy.
     run_with_asan(
         tmp_path,
         ASK
@@ -286,7 +285,7 @@ fn run(q: string) -> int32:
 fn main() -> None:
     print(run(`t{1}`))
 """,
-        "r1\nr1\nt1\nk1\nt1\nk1\nr1\n5\n",
+        "r1\nr1\nt1\nk1\nr1\n5\n",
     )
 
 
@@ -318,7 +317,9 @@ def test_closures_of_an_effectful_cleanup_are_released_once(tmp_path: Path) -> N
             f(2)
 fn main() -> None:
     let r: int32 = handle body(`t{3}`, true):
-        effect Ask.ask() => resume 5
+        effect Ask.ask():
+            let answer = resume 5
+            return answer
     print(r)
 """,
         2 * "t3\nk1\n1\nk1\n[t3]\nk1\ninner1\ninner1\n" + "5\n",
@@ -355,5 +356,5 @@ fn main() -> None:
     print(run(`s{1}`))
     print(run(3))
 """,
-        "[[s1]]\n[s1]\nk1\n[s1]\nk1\n5\ns1\n[[3]]\n[3]\nk1\n[3]\nk1\n5\n3\n",
+        "[[s1]]\n[s1]\nk1\n5\ns1\n[[3]]\n[3]\nk1\n5\n3\n",
     )

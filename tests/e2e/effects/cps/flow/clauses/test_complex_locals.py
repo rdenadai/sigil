@@ -72,8 +72,7 @@ def _source(body: str, point: str = ONCE) -> str:
         ),
         (
             "try:\n    let y: complex = perform Choice.point()\n    print(y)\nfinally:\n    print(saved)",
-            # The resumed clone and the discarded original frame each run their finally.
-            "3+4i\n1+2i\n1+2i\n1+2i\n5\n",
+            "3+4i\n1+2i\n1+2i\n5\n",
         ),
         ("let r: int32 = resume 2\nprint(r)", "2\n1+2i\n5\n"),
     ],

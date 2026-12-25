@@ -471,11 +471,9 @@ def test_each_statement_form_runs_in_a_finally_block(tmp_path: Path) -> None:
         source += f"fn do{index}(s: string) -> Result[string, string] & {{G}}:\n{LOCALS}    try:\n"
         source += f"        return Ok(perform G.next(s))\n    finally:\n{indent(statements, ' ' * 8)}\n"
         lines = printed.split("|") if printed else []
-        # A resume runs the block for its copy and for the original.
-        for clause, runs in (("resume 'end'", 2), ("abort Ok('end')", 1)):
-            main += (
-                f"    print('{name}')\n    print(handle do{index}('a'):\n        effect G.next(t) => {clause}\n    )\n"
-            )
+        # A resume that is not the last step runs the block for its copy and for the original.
+        for clause, runs in (("let r = resume 'end'\n            return r", 2), ("return abort Ok('end')", 1)):
+            main += f"    print('{name}')\n    print(handle do{index}('a'):\n        effect G.next(t):\n            {clause}\n    )\n"
             expected += "".join(f"{line}\n" for line in [name, *lines * runs, "Ok(end)"])
     run_with_asan(tmp_path, source + main, expected)
 
@@ -513,4 +511,4 @@ fn main() -> None:
     )
     print(total)
 """
-    run_with_asan(tmp_path, source, "x?a..\nx?aa..\nx\n5\n")
+    run_with_asan(tmp_path, source, "x?a..\nx\n5\n")

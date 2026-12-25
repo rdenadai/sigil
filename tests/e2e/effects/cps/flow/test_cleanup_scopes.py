@@ -122,7 +122,7 @@ fn main() -> None:
         effect Choice.pick() => resume 1
     print(result)
 """.replace("LOOP", loop),
-        "0\n1\ninner\nouter\nouter\n1\n",
+        "0\n1\ninner\nouter\n1\n",
     )
 
 
@@ -152,7 +152,7 @@ fn main() -> None:
         effect Choice.pick() => resume 1
     print(result)
 """,
-        "a\nb\ninner\nouter\nouter\n1\n",
+        "a\nb\ninner\nouter\n1\n",
     )
 
 
@@ -184,7 +184,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "0\n1\ninner\nouter\nouter\n1\n",
+        "0\n1\ninner\nouter\n1\n",
     )
 
 
@@ -264,7 +264,7 @@ fn main() -> None:
         effect Choice.pick() => resume 1
     print(result)
 """,
-        "cleanup\ncleanup\n2\n",
+        "cleanup\n2\n",
     )
 
 
@@ -292,7 +292,7 @@ fn main() -> None:
         effect Choice.pick() => resume 1
     print(result)
 """,
-        "inner\nouter\ninner\nouter\nouter\n2\n",
+        "inner\nouter\n2\n",
     )
 
 
@@ -372,7 +372,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "owned\nowned\n2\n",
+        "owned\n2\n",
     )
     assert "unsupported_effect:" not in (tmp_path / "build/program.ll").read_text()
 
@@ -397,7 +397,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "1\n1\n2\n",
+        "1\n2\n",
     )
     assert "unsupported_effect:" not in (tmp_path / "build/program.ll").read_text()
 
@@ -422,7 +422,7 @@ fn main() -> None:
     print(len(shared))
     print(result)
 """,
-        "3\n2\n",
+        "2\n2\n",
     )
     assert "unsupported_effect:" not in (tmp_path / "build/program.ll").read_text()
 
@@ -451,7 +451,7 @@ fn main() -> None:
         effect Choice.pick() => resume 7
     print(result)
 """,
-        "7\n8\n1\n8\n",
+        "7\n8\n8\n",
     )
 
 
@@ -479,7 +479,7 @@ fn main() -> None:
         effect Choice.pick() => resume 7
     print(result)
 """,
-        "branch\nnew\nold\n7\n",
+        "branch\nnew\n7\n",
         input_data="old\n",
     )
 
@@ -538,7 +538,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "owned\nowned\n2\n",
+        "owned\n2\n",
     )
     assert "unsupported_effect:" not in (tmp_path / "build/program.ll").read_text()
 
@@ -565,7 +565,9 @@ fn choose(label: string) -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose('LABEL'):
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """.replace("LABEL", label),
         expected,
@@ -618,7 +620,9 @@ fn choose(label: string) -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose('owned'):
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "owned\nouter\nowned\nouter\n2\n",
@@ -641,7 +645,9 @@ fn choose() -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose():
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "cleanup\ncleanup\n2\n",
@@ -666,7 +672,9 @@ fn choose(value: Option[string]) -> int32 & {Choice}:
 fn main() -> None:
     let source: Option[string] = 'owned'
     let result: int32 = handle choose(source):
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "true\ntrue\n2\n",
@@ -691,7 +699,9 @@ fn choose(value: int32) -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose(SELECTED):
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """.replace("SELECTED", selected),
         expected,
@@ -718,7 +728,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "owned\nowned\n2\n",
+        "owned\n2\n",
     )
 
 
@@ -739,7 +749,9 @@ fn choose(shared: list[string]) -> int32 & {Choice}:
 fn main() -> None:
     let shared: list[string] = ['owned']
     let result: int32 = handle choose(shared):
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "owned\nowned\n2\n",
@@ -762,7 +774,9 @@ fn choose() -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose():
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "0\n1\n0\n1\n2\n",
@@ -792,7 +806,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "0\n0\n2\n",
+        "0\n2\n",
     )
 
 
@@ -814,7 +828,9 @@ fn choose() -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose():
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "0\n1\n0\n1\n2\n",
@@ -846,7 +862,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "bad\nbad\n2\n",
+        "bad\n2\n",
     )
 
 
@@ -876,7 +892,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "bad\nbad\n2\n",
+        "bad\n2\n",
     )
 
 
@@ -898,7 +914,9 @@ fn choose() -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose():
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "inner\nafter inner\ninner\nafter inner\n2\n",
@@ -927,7 +945,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "owned\nowned\nowned\nowned\n2\n",
+        "owned\nowned\n2\n",
     )
 
 
@@ -954,7 +972,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """.replace("SOURCE", source),
-        "first\nsecond\n2\n",
+        "first\n2\n",
         input_data="first\nsecond\n",
     )
 
@@ -980,7 +998,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "first\nother\n2\n",
+        "first\n2\n",
         input_data="first\nsecond\n",
     )
 
@@ -1004,7 +1022,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "input:first\ninput:second\n2\n",
+        "input:first\n2\n",
         input_data="first\nsecond\n",
     )
 
@@ -1029,7 +1047,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "first\nother\n2\n",
+        "first\n2\n",
         input_data="first\nsecond\n",
     )
 
@@ -1057,7 +1075,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "first\nsecond\n2\n",
+        "first\n2\n",
         input_data="first\nsecond\n",
     )
 
@@ -1084,7 +1102,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "first\nsecond\n2\n",
+        "first\n2\n",
         input_data="first\nsecond\n",
     )
 
@@ -1108,7 +1126,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "go\ngo\n2\n",
+        "go\n2\n",
         input_data="go\nstop\ngo\nstop\n",
     )
 
@@ -1155,7 +1173,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "a\nb\nc\n2\n",
+        "a\nb\n2\n",
         input_data="ab\nc\n",
     )
 
@@ -1178,7 +1196,9 @@ fn choose(label: string) -> int32 & {Choice}:
 
 fn main() -> None:
     let result: int32 = handle choose('owned'):
-        effect Choice.pick() => resume 2
+        effect Choice.pick():
+            let last = resume 2
+            return last
     print(result)
 """,
         "owned\nowned\n2\n",
@@ -1205,5 +1225,5 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "owned\nowned\n2\n",
+        "owned\n2\n",
     )

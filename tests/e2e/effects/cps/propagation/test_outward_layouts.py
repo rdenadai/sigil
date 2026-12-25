@@ -72,7 +72,7 @@ fn main() -> None:
                 return resume value
             finally:
                 print('done')""",
-            "5000000000\n5000000000\n" + "done\n" * 5 + "7\n",
+            "5000000000\n5000000000\n" + "done\n" * 2 + "7\n",
             id="try_body",
         ),
         pytest.param(

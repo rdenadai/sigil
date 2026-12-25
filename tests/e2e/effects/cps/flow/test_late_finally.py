@@ -9,7 +9,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-# docs/examples/04-expert/20-effects.sl: a frame runs its cleanup once per clone and once for the original.
+# docs/examples/04-expert/20-effects.sl: a last `resume` runs the cleanup once, and so does an abort.
 SOURCE = """effect Ask:
     fn next(key: string) -> string:
         ...
@@ -39,28 +39,22 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize(
-    ("body", "states", "aborted"),
+    ("body", "state"),
     [
-        ("if tag == 'a':\n            out := perform Ask.next('w')", ["waua", "o"], ["o"]),
-        ("match tag:\n            'a' => print(perform Ask.next('w'))\n            _ => print(tag)", None, ["o"]),
-        ("for i in 0..2:\n            out := perform Ask.next(`{i}`)", ["1aua", "0a", "o"], ["o"]),
-        ("for item in [tag, tag]:\n            out := perform Ask.next(item)", ["aaua", "aa", "o"], ["o"]),
-        ("for item in 'xy':\n            out := perform Ask.next(`{item}`)", ["yaua", "xa", "o"], ["o"]),
-        ("loop out.len() < 3:\n            out := `{out}{perform Ask.next('w')}`", ["owaua", "o"], ["o"]),
+        ("if tag == 'a':\n            out := perform Ask.next('w')", "waua"),
+        ("match tag:\n            'a' => print(perform Ask.next('w'))\n            _ => print(tag)", None),
+        ("for i in 0..2:\n            out := perform Ask.next(`{i}`)", "1aua"),
+        ("for item in [tag, tag]:\n            out := perform Ask.next(item)", "aaua"),
+        ("for item in 'xy':\n            out := perform Ask.next(`{item}`)", "yaua"),
+        ("loop out.len() < 3:\n            out := `{out}{perform Ask.next('w')}`", "owaua"),
     ],
 )
-def test_finally_runs_once_per_frame_after_a_branch_or_loop(
-    tmp_path: Path, body: str, states: list[str] | None, aborted: list[str]
-) -> None:
-    printed = "" if states is not None else "wa\n"
-    states = states or ["oua", "o"]
+def test_finally_runs_once_after_a_branch_or_loop(tmp_path: Path, body: str, state: str | None) -> None:
+    printed = "" if state is not None else "wa\n"
+    state = state or "oua"
     run_with_asan(
         tmp_path,
         SOURCE.replace("BODY", body),
-        printed
-        + "".join(f"finally {state}\n" for state in states)
-        + f"{states[0]}\n"
-        + "".join(f"finally {state}\n" for state in aborted)
-        + "aborted\n",
+        f"{printed}finally {state}\n{state}\nfinally o\naborted\n",
         input_data="a\n",
     )

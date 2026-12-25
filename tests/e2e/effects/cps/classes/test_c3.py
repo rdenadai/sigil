@@ -588,7 +588,7 @@ fn main() -> None:
         effect Choice.pick() => resume 7
     print(result.value)
 """,
-        "left\ncleanup\ncleanup\n7\n",
+        "left\ncleanup\n7\n",
     )
 
 

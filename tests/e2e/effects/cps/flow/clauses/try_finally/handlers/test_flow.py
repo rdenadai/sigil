@@ -19,9 +19,9 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
-        ("return resume 3", "2\n3\ncleanup\nafter\ncleanup\ncleanup\n1\n"),
-        ("resume 3\n            return resume 4", "2\n3\ncleanup\nafter\n2\n4\ncleanup\nafter\ncleanup\ncleanup\n1\n"),
-        ("abort 7", "cleanup\ncleanup\n7\n"),
+        ("return resume 3", "2\n3\ncleanup\nafter\n1\n"),
+        ("resume 3\n            return resume 4", "2\n3\ncleanup\nafter\n2\n4\ncleanup\nafter\ncleanup\n1\n"),
+        ("abort 7", "cleanup\n7\n"),
     ],
 )
 def test_finally_with_perform_and_call_combinations(
@@ -99,15 +99,15 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """,
-        "2\nfirst cleanup\n2\nsecond cleanup\nafter\nsecond cleanup\nfirst cleanup\n1\n",
+        "2\nfirst cleanup\n2\nsecond cleanup\nafter\n1\n",
     )
 
 
 @pytest.mark.parametrize(
     ("action", "expected"),
     [
-        ("break", "0\n2\ncleanup\nafter\ncleanup\n1\n"),
-        ("continue", "0\n2\ncleanup\n1\n2\ncleanup\nafter\ncleanup\ncleanup\n1\n"),
+        ("break", "0\n2\ncleanup\nafter\n1\n"),
+        ("continue", "0\n2\ncleanup\n1\n2\ncleanup\nafter\n1\n"),
     ],
 )
 def test_handler_loop_control_runs_finally_before_exit(tmp_path: Path, action: str, expected: str) -> None:
@@ -179,7 +179,7 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """,
-        "1\n2\ncleanup\nafter\n2\ncleanup\nafter\ncleanup\ncleanup\n1\n",
+        "1\n2\ncleanup\nafter\n2\ncleanup\nafter\n1\n",
     )
 
 
@@ -210,14 +210,14 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """,
-        "cleanup\nafter\ncleanup\n1\n",
+        "cleanup\nafter\n1\n",
     )
 
 
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
-        ("return resume 2", "2\ninner\n2\nouter\ninner\nouter\nouter\n1\n"),
+        ("return resume 2", "2\ninner\n2\nouter\n1\n"),
         ("abort 7", "outer\n7\n"),
     ],
 )
@@ -256,9 +256,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("handler", "expected"), [("return resume 2", "2\nprefix\nprefix\n1\n"), ("abort 7", "prefix\n7\n")]
-)
+@pytest.mark.parametrize(("handler", "expected"), [("return resume 2", "2\nprefix\n1\n"), ("abort 7", "prefix\n7\n")])
 def test_handler_finally_captures_binding_before_suspension(tmp_path: Path, handler: str, expected: str) -> None:
     run_with_asan(
         tmp_path,
@@ -318,7 +316,7 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """,
-        "0\n2\ncleanup\n1\n2\ncleanup\nafter loop\ncleanup\ncleanup\n1\n",
+        "0\n2\ncleanup\n1\n2\ncleanup\nafter loop\n1\n",
     )
 
 
@@ -355,7 +353,7 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """,
-        "1\n2\ncleanup\nafter\n2\ncleanup\nafter\ncleanup\ncleanup\n1\n",
+        "1\n2\ncleanup\nafter\n2\ncleanup\nafter\n1\n",
     )
 
 
@@ -398,15 +396,15 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """.replace("GUARD", guard).replace("PREFIX", prefix),
-        ("1\n" if guard else "") + "2\ncleanup\nafter\ncleanup\n1\n",
+        ("1\n" if guard else "") + "2\ncleanup\nafter\n1\n",
     )
 
 
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
-        ("return resume 3", "1\n2\n3\ncleanup\nafter\ncleanup\ncleanup\n1\n"),
-        ("abort 7", "1\ncleanup\ncleanup\n7\n"),
+        ("return resume 3", "1\n2\n3\ncleanup\nafter\n1\n"),
+        ("abort 7", "1\ncleanup\n7\n"),
     ],
 )
 def test_finally_with_two_suspensions(tmp_path: Path, handler: str, expected: str) -> None:

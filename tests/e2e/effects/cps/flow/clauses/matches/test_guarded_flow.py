@@ -99,7 +99,7 @@ fn main() -> None:
         (
             "try:\n                let (value, _) = (perform Choice.next(), 2)\n                print(value)"
             "\n            finally:\n                print(3)\n            print(4)",
-            "1\n2\n3\n4\n3\n1\n",
+            "1\n2\n3\n4\n1\n",
         ),
         (
             "loop true:\n                let (value, _) = (2, 3)\n                print(value)\n                break",
