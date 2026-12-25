@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from src.module_compiler import compile_module_graph
+from src.comptime.runner import Runner
+from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import declaration_of
 from src.parser.schema import ASTType
 from tests.cli.std_modules import analyze, errors
@@ -30,7 +31,8 @@ def test_every_function_of_a_module_compiles(tmp_path: Path, module: str) -> Non
     source = f"import std.{module} as {module}\n\nfn main() -> None:\n    print('{' '.join(declared)}')\n"
     graph, analyses = analyze(tmp_path, source)
     assert _kept(analyses, f"std.{module}") == set(declared)
-    compile_module_graph(graph, analyses)
+    # Some modules compute their tables with `comptime`.
+    compile_module_graph(graph, analyze_module_graph(graph, Runner(tmp_path / "build", check=False)))
 
 
 @pytest.mark.parametrize(

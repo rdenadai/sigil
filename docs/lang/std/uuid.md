@@ -61,6 +61,13 @@ fn v3(namespace: Uuid, name: string) -> Uuid
 A namespace is any `Uuid`. `DNS`, `URL`, `OID`, and `X500` are the ones that everybody
 uses:
 
+```text
+const DNS: Uuid
+const URL: Uuid
+const OID: Uuid
+const X500: Uuid
+```
+
 ```sigil
 print(uuid.v5(uuid.URL, 'https://example.com'))   # 4fd35a71-71ef-5a55-a9d9-aa75c889a6d0
 ```
@@ -87,6 +94,11 @@ fn from_bytes(data: list[byte]) -> Result[Uuid, UuidError]
 - `version` gives 1 to 8, or 0 when the text follows no version, as with `NIL`.
 - `to_bytes` gives the 16 bytes in the order of the text. `from_bytes` reads them, and
   another number of bytes is an error.
+
+```text
+const NIL: Uuid
+const MAX: Uuid
+```
 
 `NIL` has only zeros, and `MAX` only `f`. They stand for "none" and for "after all others".
 
