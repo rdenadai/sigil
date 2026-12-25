@@ -116,15 +116,22 @@ class TypeAliasMixin:
                 declared.bases, declared.type = bases, ClassType(declared.codegen_name, bases)
 
     def _write_renamed_bounds(self: Any) -> None:
-        """Resolve each bound that names a protocol by an alias, which another module cannot look up."""
+        """Resolve each bound that names a protocol by an alias or behind its module, which another module cannot look up."""
+        symbols = dict(self.current_scope.symbols)
+        named = [(name, symbol) for name, symbol in symbols.items() if symbol.name != name]
+        for name, symbol in symbols.items():
+            if isinstance(symbol, ModuleSymbol):
+                named += [(f"{name}.{member}", kind) for member, kind in symbol.members.items()]
         renamed = {
             name: ASTNode(ASTType.IDENTIFIER, symbol.name, [], None, {"bound_type": symbol.type})
-            for name, symbol in self.current_scope.symbols.items()
-            if isinstance(symbol, ProtocolSymbol) and symbol.name != name and not symbol.type_parameters
+            for name, symbol in named
+            if isinstance(symbol, ProtocolSymbol) and not symbol.type_parameters
         }
         # A lookup can add a protocol of the language to the symbols.
-        for name, symbol in list(self.current_scope.symbols.items()):
-            if isinstance(symbol, AliasSymbol) and (bound := self._protocol_alias(symbol)) is not None:
+        for name, symbol in list(self._visible_aliases()):
+            if "." not in name and self.current_scope.lookup(name) is not symbol:
+                continue  # Not imported
+            if (bound := self._protocol_alias(symbol)) is not None:
                 renamed[name] = bound
         if not renamed:
             return

@@ -110,3 +110,32 @@ fn use(a: A) -> None:
     assert errors(tmp_path, f"{source}{MAIN}", shows=shows) == []
     found = errors(tmp_path, f"{source}    let box = Box[A]()\n{MAIN}", shows=shows)
     assert [(code, line) for code, line, _ in found] == [("E0304", 29)]
+
+
+def test_a_bound_behind_the_name_of_its_module(tmp_path: Path) -> None:
+    shows = (
+        "export protocol Plain:\n    fn show(self) -> string\n"
+        "export protocol Show[T]:\n    fn show(self) -> T\nexport type Text = Show[string]\n"
+    )
+    uses = """import shows
+
+export fn one[T: shows.Plain](x: T) -> string:
+    return x.show()
+
+export fn two[T: shows.Text](x: T) -> string:
+    return x.show()
+"""
+    source = """import uses
+
+class A:
+    pub fn show(self) -> string:
+        return 'a'
+
+fn use(a: A) -> None:
+    print(uses.one(a))
+    print(uses.two(a))
+"""
+    assert errors(tmp_path, source + MAIN, shows=shows, uses=uses) == []
+    # An import of one name does not bring the others.
+    uses = "from shows import Plain\nexport fn one[T: Text](x: T) -> None:\n    print(1)\n"
+    assert errors(tmp_path, uses + MAIN, shows=shows)[0][::2] == ("E0361", "Unknown protocol bound 'Text'")
