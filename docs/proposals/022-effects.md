@@ -120,7 +120,7 @@ what happens when the program runs:
 | `=> resume x` | the original |
 | `return resume x` | the original |
 | the value of a branch of a returned `match` or ternary | the original |
-| any of these in a branch of an `if`, or in a `try` that has no `finally` or its `catch` | the original |
+| any of these in a branch of an `if`, or in a `try` without a `finally`, also in its `catch` | the original |
 | any of these when another `resume` may run before it, also in its own argument | a copy |
 | in a loop, also as `return resume x` | a copy |
 | in a `try` with a `finally`: the clause still has to run it | a copy |
