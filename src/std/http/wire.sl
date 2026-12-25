@@ -211,7 +211,20 @@ export async fn read_head(connection: Connection) -> Result[Head, HttpError]:
         # A space before the colon, or at the start for a line that goes on, is no part of a name.
         if colon < 1 or not is_token(text_between(data, 0, colon)):
             return Err(refused('a header has a wrong name'))
-        headers.add(text_between(data, 0, colon), text_between(data, colon + 1, data.len()).trim())
+        headers.add(text_between(data, 0, colon), trimmed(data, colon + 1))
+
+# HTTP has two kinds of blanks. With the others of Unicode, a length means nothing to the program in front of this one.
+fn trimmed(data: list[byte], from_place: int64) -> string:
+    let start = from_place
+    let end = data.len()
+    loop start < end and is_blank(data.get(start)):
+        start += 1
+    loop start < end and is_blank(data.get(end - 1)):
+        end -= 1
+    return text_between(data, start, end)
+
+pure fn is_blank(letter: byte) -> bool:
+    return letter == b' ' or letter == b'\t'
 
 export pure fn is_token(text: string) -> bool:
     for letter in encoding.utf8(text):
@@ -338,7 +351,7 @@ fn chunk_size(line: string) -> Result[int64, HttpError]:
 export fn has_token(headers: Headers, name: string, token: string) -> bool:
     for value in headers.get_all(name):
         for word in value.split(','):
-            if lower(word.trim()) == token:
+            if lower(trimmed(encoding.utf8(word), 0)) == token:
                 return true
     return false
 

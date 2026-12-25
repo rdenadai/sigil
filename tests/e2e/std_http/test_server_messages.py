@@ -166,6 +166,8 @@ REFUSED = {
     "a length that does not fit": POST + b"Content-Length: 18446744073709551621\r\n\r\nabcde",
     "another coding": POST + b"Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
     "a wrong coding": POST + b"Transfer-Encoding: xchunked\r\n\r\n0\r\n\r\n",
+    "a length after another space": POST + b"Content-Length:\xc2\xa05\r\n\r\nabcde",
+    "a coding after another space": POST + b"Transfer-Encoding:\xe2\x80\x83chunked\r\n\r\n0\r\n\r\n",
     "two codings": POST + b"Transfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n0\r\n\r\n",
     "a coding with a control character": POST + b"Transfer-Encoding: \x0bchunked\r\n\r\n0\r\n\r\n",
     "chunks in HTTP/1.0": b"POST /show HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
