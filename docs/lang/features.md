@@ -21,6 +21,7 @@ Designs without a guide page are in the
 | [Strings and `` `{templates}` ``](01-basics/04-strings.md) | [005](../proposals/005-strings.md) | [`05-strings-and-interpolation.sl`](../examples/01-basics/05-strings-and-interpolation.sl) | implemented |
 | [String methods](01-basics/04-strings.md#methods) | [005](../proposals/005-strings.md) | [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl) | implemented |
 | [Operators](01-basics/05-operators.md) | [004](../proposals/004-operators.md) | [`04-operators.sl`](../examples/01-basics/04-operators.sl) | implemented |
+| [Case, parts, and columns](01-basics/04-strings.md#case-parts-and-columns) | [071](../proposals/071-text-operations.md) | [`05d-text-operations.sl`](../examples/01-basics/05d-text-operations.sl) | implemented |
 | [Order of strings and characters](01-basics/04-strings.md#order) | [005](../proposals/005-strings.md) | [`05c-string-order.sl`](../examples/01-basics/05c-string-order.sl) | implemented |
 | [Chained comparisons, `a < b < c`](01-basics/05-operators.md) | [032](../proposals/032-chained-comparisons.md) | [`09-chained-comparisons.sl`](../examples/01-basics/09-chained-comparisons.sl) | implemented |
 | [`if`, `loop`, `for`](01-basics/06-control-flow.md) | [006](../proposals/006-control-flow.md) | [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl) | implemented |

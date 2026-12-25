@@ -16,6 +16,8 @@ from src.analyzer.static_values import STATIC_METHODS
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
+    FLOAT32,
+    FLOAT64,
     INT64,
     NONE,
     STRING,
@@ -302,6 +304,8 @@ class TextAnalyzerMixin:
         else:
             if isinstance(kind, (TypeParameterType, UnknownType)) or not isinstance(kind, SemanticType):
                 return None
+            if member.children and kind in {FLOAT32, FLOAT64}:
+                return self._visit_builtin_member(node, receiver, kind)
             if self._text_method(kind) is not None or self._declares_member(kind, "to_string"):
                 return None
             if self._depends_on_type_parameter(kind):
