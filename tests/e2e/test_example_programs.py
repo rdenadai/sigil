@@ -59,6 +59,7 @@ EXPECTED_EXIT_CODES = {
 }
 
 EXPECTED_OUTPUTS = {
+    "03-advanced/20-generics.sl": "[0.1, 0.25]\n",
     "01-basics/01-comments-and-layout.sl": "hello\n6\n",
     "01-basics/03-primitive-types.sl": (
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
