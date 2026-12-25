@@ -52,37 +52,40 @@ static uint64_t count_scalars(const uint8_t *bytes, uint64_t length) {
     return count;
 }
 
-static sigil_string *string_handle(uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length, uint8_t owns_bytes) {
+static sigil_string *string_handle(uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length,
+                                   sigil_bytes_storage storage) {
     sigil_string *value = malloc(sizeof(*value));
     if (value == NULL) {
-        if (owns_bytes) free(bytes);
         sigil_abort_oom();
     }
     value->bytes = bytes;
     value->byte_length = byte_length;
     value->scalar_length = scalar_length;
     value->refcount = 1;
-    value->owns_bytes = owns_bytes;
+    value->storage = (uint8_t)storage;
     return value;
 }
 
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length) {
-    uint8_t *copy = NULL;
-    if (byte_length > SIZE_MAX) sigil_abort_oom();
-    if (byte_length > 0) {
-        copy = malloc((size_t)byte_length);
-        if (copy == NULL) sigil_abort_oom();
-        memcpy(copy, bytes, (size_t)byte_length);
-    }
+    if (byte_length > SIZE_MAX - sizeof(sigil_string)) sigil_abort_oom();
+    /* The bytes follow the handle, so that a text is one allocation. */
+    sigil_string *value = malloc(sizeof(*value) + (size_t)byte_length);
+    if (value == NULL) sigil_abort_oom();
+    uint8_t *copy = byte_length > 0 ? (uint8_t *)(value + 1) : NULL;
+    if (byte_length > 0) memcpy(copy, bytes, (size_t)byte_length);
     if (scalar_length == UINT64_MAX) scalar_length = count_scalars(copy, byte_length);
-    return string_handle(copy, byte_length, scalar_length, 1);
+    *value = (sigil_string){copy, byte_length, scalar_length, 1, SIGIL_BYTES_INSIDE};
+    return value;
 }
 
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length) {
-    return string_handle((uint8_t *)bytes, byte_length, scalar_length, 0);
+    return string_handle((uint8_t *)bytes, byte_length, scalar_length, SIGIL_BYTES_STATIC);
 }
 
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length) {
+    uint64_t bad_offset;
+    sigil_string *valid = sigil_string_from_utf8(bytes, byte_length, &bad_offset);
+    if (valid != NULL) return valid;
     if (byte_length > (SIZE_MAX - 1) / 3) sigil_abort_oom();
     uint8_t *normalized = malloc((size_t)(byte_length * 3 + 1));
     uint64_t input = 0;
@@ -113,7 +116,7 @@ sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length
         }
         scalars++;
     }
-    sigil_string *result = string_handle(normalized, output, scalars, 1);
+    sigil_string *result = string_handle(normalized, output, scalars, SIGIL_BYTES_APART);
     return result;
 }
 
@@ -122,6 +125,11 @@ sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length,
     uint64_t offset = 0;
     uint64_t scalars = 0;
     while (offset < byte_length) {
+        if (bytes[offset] < 0x80) {
+            ++offset;
+            ++scalars;
+            continue;
+        }
         uint64_t before = offset;
         uint32_t scalar;
         if (decode_scalar(bytes, byte_length, &offset, &scalar) < 0) {
@@ -181,7 +189,7 @@ void sigil_string_retain(sigil_string *value) {
 
 void sigil_string_release(sigil_string *value) {
     if (value == NULL || value->refcount == 0 || --value->refcount != 0) return;
-    if (value->owns_bytes) free(value->bytes);
+    if (value->storage == SIGIL_BYTES_APART) free(value->bytes);
     free(value);
 }
 
@@ -278,7 +286,7 @@ sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t co
         memcpy(joined + offset, values[index]->bytes, (size_t)values[index]->byte_length);
         offset += values[index]->byte_length;
     }
-    return string_handle(joined, bytes, scalars, 1);
+    return string_handle(joined, bytes, scalars, SIGIL_BYTES_APART);
 }
 
 /* UTF-8 text never matches inside a scalar value, so byte positions found here are scalar boundaries. */
@@ -360,7 +368,7 @@ sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string
     }
     if (length != 0) memcpy(target, bytes, (size_t)length);
     uint64_t scalars = value->scalar_length - count * old->scalar_length + count * replacement->scalar_length;
-    return string_handle(result, total, scalars, 1);
+    return string_handle(result, total, scalars, SIGIL_BYTES_APART);
 }
 
 /* The Unicode White_Space property. */
