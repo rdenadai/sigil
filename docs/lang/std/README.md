@@ -24,6 +24,7 @@ with their signatures, their errors, and a small program.
 | [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.binary`](binary.md) | read and write numbers and text in bytes, as file formats and protocols do | |
+| [`std.digest`](digest.md) | check data, sign messages, and store passwords | |
 | [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
 | [`std.archive`](archive.md) | read and write ZIP and TAR archives | |
@@ -65,7 +66,7 @@ of what is wrong. A `UuidError` and a `SettingsError` have only the message.
 
 | Error | Modules |
 |---|---|
-| `IoError` | `std.fs`, `std.path`, `std.io`, `std.gzip` |
+| `IoError` | `std.fs`, `std.path`, `std.io`, `std.gzip`, `std.digest` |
 | `NetError` | `std.net` |
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |

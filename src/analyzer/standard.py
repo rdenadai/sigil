@@ -22,6 +22,7 @@ from src.analyzer.types import (
     CollectionType,
     FileHandleType,
     FunctionType,
+    DigestStateType,
     GzipStreamType,
     IteratorType,
     MapType,
@@ -71,6 +72,7 @@ STD_ERRORS: dict[SemanticType, str] = {
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
 ARCHIVE_PACKER = ArchivePackerType(qualified_codegen_name("std.archive.shared", "Packer"))
+DIGEST_STATE = DigestStateType(qualified_codegen_name("std.digest", "State"))
 GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.gzip", "Stream"))
 TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
@@ -323,6 +325,21 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "packer_crc": ({"packer": ARCHIVE_PACKER}, INT64, "sigil_archive_packer_crc"),
         "pack": ({"packer": ARCHIVE_PACKER, "data": _BYTES, "last": BOOL}, _BYTES, "sigil_archive_pack"),
     },
+    "std.digest": {
+        "digest_of": ({"kind": INT32, "data": _BYTES}, _BYTES, "sigil_digest_of"),
+        "signed": ({"key": _BYTES, "data": _BYTES}, _BYTES, "sigil_digest_hmac_sha256"),
+        "equal_bytes": ({"first": _BYTES, "second": _BYTES}, BOOL, "sigil_digest_same"),
+        "checksum": ({"data": _BYTES}, INT64, "sigil_digest_crc32"),
+        "state_new": ({"kind": INT32}, DIGEST_STATE, "sigil_digest_state_new"),
+        "state_add": ({"state": DIGEST_STATE, "data": _BYTES}, NONE, "sigil_digest_add"),
+        "state_finish": ({"state": DIGEST_STATE}, _BYTES, "sigil_digest_finish"),
+        "new_salt": ({}, _BYTES, "sigil_password_salt"),
+        "scrypt": (
+            {"password": _BYTES, "salt": _BYTES, "cost": INT32, "block": INT32, "lanes": INT32},
+            _BYTES,
+            "sigil_password_scrypt",
+        ),
+    },
     "std.gzip": {
         "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
         "stream_new": ({}, GZIP_STREAM, "sigil_gzip_stream_new"),
@@ -538,6 +555,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
+    | {("std.digest", name) for name in _NATIVE_FUNCTIONS["std.digest"]}
     | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
     | {("std.archive.shared", name) for name in _NATIVE_FUNCTIONS["std.archive.shared"]}
     | {("std.sqlite", name) for name in _NATIVE_FUNCTIONS["std.sqlite"]}
@@ -559,6 +577,7 @@ PURE_NATIVES = frozenset(
         ("std.csv", "text_between"),
         *(("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]),
         ("std.document", "variant_at"),
+        *(("std.digest", name) for name in ("digest_of", "signed", "equal_bytes", "checksum")),
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
@@ -582,6 +601,8 @@ def _blocks(module_name: str, name: str) -> bool:
         return name in {"open_file", "open_part"}
     if module_name == "std.sqlite":
         return name == "now"
+    if module_name == "std.digest":
+        return name == "scrypt"  # It works for a tenth of a second.
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
@@ -648,6 +669,7 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
 _PRIVATE_HANDLES = {
     "std.io": (FILE_HANDLE,),
     "std.gzip": (GZIP_STREAM,),
+    "std.digest": (DIGEST_STATE,),
     "std.archive.shared": (FILE_HANDLE, ARCHIVE_PACKER),
 }
 

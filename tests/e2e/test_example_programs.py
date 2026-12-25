@@ -353,6 +353,10 @@ EXPECTED_OUTPUTS = {
         "NotText at 2: text: the byte at position 2 is not UTF-8\n1\n"
         "DoesNotFit: uint: with bytes=2 the value is from 0 to 65535, not 70000\n"
     ),
+    "02-intermediate/36-digests.sl": (
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\ntrue\ntrue\n"
+        "true\nfalse\ntrue\nfalse\n907060870\n"
+    ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"

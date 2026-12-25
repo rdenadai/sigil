@@ -70,6 +70,9 @@ def use_objects(objects: Path) -> None:
     runtime_sources.regex_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.REGEX_RUNTIME_SOURCES
     ]
+    runtime_sources.digest_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.DIGEST_SOURCES
+    ]
     runtime_sources.async_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.ASYNC_RUNTIME_SOURCES
     ]
