@@ -23,8 +23,13 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-import src.codegen  # noqa: F401 (the compiler imports it on demand, which would repeat in each fork)
+# The compiler imports these on demand, which would repeat in each fork.
+import src.codegen
+import src.comptime.evaluate
+import src.runtime_build  # noqa: F401
 from src import main, runtime_sources, test_runner
+from src.analyzer.core_protocols import core_declarations
+from src.build_cache import compiler_states
 from src.comptime.runner import Runner
 from src.properties import process, runner
 
@@ -117,6 +122,9 @@ def use_limits(case_seconds: float, attempt_seconds: float) -> None:
 
 
 if __name__ == "__main__":
+    # The same for every program, and kept by the compiler: the core module and the state of the compiler's own files.
+    core_declarations()
+    compiler_states()
     gc.freeze()
     for request in sys.stdin:
         objects, limits, *rest = json.loads(request)
