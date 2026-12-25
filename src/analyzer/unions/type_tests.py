@@ -57,7 +57,13 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
         name = str(subject.value) if subject.type == ASTType.IDENTIFIER else None
         node.metadata.pop("narrow_test", None)
         hooks = self._narrowing_hooks()  # type: ignore[attr-defined]
-        hooks[id(subject)] = lambda visit: self._visit_as_option(subject, visit)
+
+        def read(visit: Callable[[], ASTNode]) -> ASTNode:
+            visited = visit()
+            self._read_as_option(subject)
+            return visited
+
+        hooks[id(subject)] = read
         try:
             result = super()._visit_LogicalExpression(node)  # type: ignore[misc]
         finally:
@@ -75,22 +81,20 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
             node.metadata["narrow_test"] = (name, root, *facts)
         return result
 
-    def _visit_as_option(self, node: ASTNode, visit: Callable[[], ASTNode]) -> ASTNode:
-        """Visit an operand that has to be an Option.
+    def _read_as_option(self, node: ASTNode) -> None:
+        """Take a visited operand that has to be an Option.
 
         A name that is known not to be None becomes an Option again there, so `x ?? y` stays correct when somebody
         adds a test in front of it.
         """
-        result = visit()
         kind = self._node_type(node)
         symbol = self.current_scope.lookup(str(node.value)) if node.type == ASTType.IDENTIFIER else None
         declared = getattr(getattr(symbol, "original", None), "type", None)
         if not isinstance(declared, OptionType) or is_json(declared) or isinstance(kind, UnknownType):
-            return result
+            return
         if not isinstance(kind, OptionType) or is_json(kind):
             self._wrap_conversion(node, kind)  # type: ignore[attr-defined]
             self._record_type(node, OptionType(kind))
-        return result
 
     def _visit_match_subject(self, node: ASTNode) -> ASTNode:
         """Visit the subject of a match, whose arms can test a narrowed name for None or for a type."""
@@ -102,7 +106,7 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
             and subject_members(self._node_type(subject)) is None
             and self._is_irrefutable_pattern(patterns[-1])  # type: ignore[attr-defined]
         ):
-            return self._visit_as_option(node.value, lambda: subject)
+            self._read_as_option(node.value)
         return subject
 
     def _names_type(self, name: str) -> bool:
@@ -115,7 +119,7 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
         name = str(subject.value) if subject.type == ASTType.IDENTIFIER else None
         subject = self._visit_expecting(subject, None)
         if name is not None and subject_members(self._node_type(subject)) is None:
-            subject = self._visit_as_option(subject, lambda: subject)
+            self._read_as_option(subject)
         subject_type = self._node_type(subject)
         self._record_type(node, BOOL)
         if isinstance(subject_type, UnknownType):
