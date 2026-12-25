@@ -126,6 +126,7 @@ Designs without a guide page are in the
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Regular expressions](std/regex.md) | [073](../proposals/073-regular-expressions.md) | [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
+| [Binary data](std/binary.md) | [085](../proposals/085-binary-data.md) | [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl) | implemented |
 | [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
 | [UUIDs](std/uuid.md) | [074](../proposals/074-uuids.md) | [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl) | implemented |
 | [Settings](std/settings.md) | [075](../proposals/075-settings.md) | [`33-settings.sl`](../examples/02-intermediate/33-settings.sl) | implemented |

@@ -456,6 +456,12 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "group_named": ({"program": _PROGRAM, "name": STRING}, INT64, "sigil_regex_group_named"),
         "group_numbered": ({"program": _PROGRAM, "number": INT64}, INT64, "sigil_regex_group_numbered"),
     },
+    # `bits` has the number in its lowest `bytes`, 4 or 8. `part_of` stays inside the list.
+    "std.binary": {
+        "float_bits": ({"value": FLOAT64, "bytes": INT64}, INT64, "sigil_encoding_float_bits"),
+        "float_of": ({"bits": INT64, "bytes": INT64}, FLOAT64, "sigil_encoding_float_of"),
+        "part_of": ({"data": _BYTES, "start": INT64, "count": INT64}, _BYTES, "sigil_encoding_part"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -513,6 +519,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between")}
+    | {("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
@@ -535,6 +542,7 @@ PURE_NATIVES = frozenset(
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
         *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         ("std.csv", "text_between"),
+        *(("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]),
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),

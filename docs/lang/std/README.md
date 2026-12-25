@@ -23,6 +23,7 @@ with their signatures, their errors, and a small program.
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
+| [`std.binary`](binary.md) | read and write numbers and text in bytes, as file formats and protocols do | |
 | [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
 | [`std.archive`](archive.md) | read and write ZIP and TAR archives | |
@@ -58,9 +59,9 @@ is a record with a `reason` for the program and a `message` for people. The `rea
 of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
 Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
 type in place of a reason. A `JsonError`, a `TomlError`, and a `CsvError` have the line and the column of
-the text, or the path of a field, and an `EncodingError` and a `UrlError` the position of what is wrong.
-A `UuidError` and a `SettingsError` have only the message. [Errors of files](../02-intermediate/08-files.md#errors) has an
-example.
+the text, or the path of a field, and an `EncodingError`, a `BinaryError`, and a `UrlError` the position
+of what is wrong. A `UuidError` and a `SettingsError` have only the message.
+[Errors of files](../02-intermediate/08-files.md#errors) has an example.
 
 | Error | Modules |
 |---|---|
@@ -73,6 +74,7 @@ example.
 | `DateError` | `std.date` |
 | `RandomError` | `std.random` |
 | `EncodingError` | `std.encoding` |
+| `BinaryError` | `std.binary` |
 | `UrlError` | `std.url` |
 | `GzipError` | `std.gzip` |
 | `ArchiveError` | `std.archive` |
