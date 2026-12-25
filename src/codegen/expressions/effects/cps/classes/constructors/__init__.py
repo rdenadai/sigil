@@ -13,10 +13,10 @@ from .entry import ConstructorEntryCPSCodegenMixin
 
 class ConstructorCPSCodegenMixin(ConstructorEntryCPSCodegenMixin):
     def _rename_parent_parameter(self, node, renamed):
-        if node.type == ASTType.LAMBDA_EXPRESSION:
-            renamed = {
-                name: value for name, value in renamed.items() if name not in {p.name for p in node.value.params}
-            }
+        if isinstance(node.value, ASTFunctionDeclaration):
+            # Its own parameters hide the renamed ones.
+            own = {parameter.name for parameter in node.value.params}
+            renamed = {name: value for name, value in renamed.items() if name not in own}
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             value = renamed.get(node.value, node.value)
 
