@@ -99,8 +99,24 @@ fn describe(value: Json) -> string:
 A value whose type fits a part of the union becomes a `Json` where one is expected: an
 `int32`, a `list[string]`, a `map[string, int64]`, an `Option[string]`.
 
-Two `Json` can be compared with `==`. To compare one with a plain value, take the value out
-first, as `describe` does. A `Json` has no order and cannot be a map key.
+Compare a `Json` with a plain value directly:
+
+```sigil
+import std.json as json
+
+fn main() -> Result[None, Error]:
+    let person = try json.parse('{"age": 41, "tags": ["new"], "score": 2.0}')
+    print(person.get('age') == 41)          # true
+    print(person.get('tags') == ['new'])    # true
+    print(person.get('city') == 'Rio')      # false: there is no such field
+    print(person.get('score') == 2)         # false: 2.0 in the document is a float64
+    print(person.get('score') == 2.0)       # true
+    return Ok(None)
+```
+
+A value of another type is not equal, so the result is false and never an error at run time. To
+use the value after the test, take it out as `describe` does. A `Json` has no order and cannot be a
+map key.
 
 A map or a list can hold itself, as after `order.set('self', order)`. Printing, copying, or
 comparing such a value ends the program with `Runtime error: stack overflow`. So does a value of
