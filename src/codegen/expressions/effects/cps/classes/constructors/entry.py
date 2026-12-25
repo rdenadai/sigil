@@ -220,8 +220,7 @@ class ConstructorEntryCPSCodegenMixin:
                             argument.type != ASTType.PERFORM_EXPRESSION
                             and self._cps_effectful_call(argument) is None
                             and self._cps_normalized_operands(argument) is None
-                            or parameter in (pooled or {})
-                            or parameter in parent_arguments
+                            or argument is not default
                         )
                     ):
                         return False
