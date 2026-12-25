@@ -138,3 +138,27 @@ def test_a_check_evaluates_only_with_the_library_of_a_build(
     assert not empty.exists()
     found = errors(tmp_path, Runner(comptime_folder, check=True), source, check=True)
     assert [error.code for error in found] == ["E0401"]
+
+
+@pytest.mark.parametrize(
+    ("condition", "good", "bad"),
+    [
+        ("string where value == 'a' ? true : false", "'a'", "'x'"),
+        ("string where value in ['a', ...['b']]", "'b'", "'x'"),
+        ("string where value.contains('a')", "'ab'", "'x'"),
+        ("string where value.trim().len() == 1", "' a'", "' ab'"),
+        ("string where value in NAMES", "'a'", "'x'"),
+        ("int32 where value in {1: 'a'}", "1", "2"),
+        ("char where value == c'a'", "c'a'", "c'x'"),
+        ("char where value in [c'a', c'b']", "c'b'", "c'x'"),
+        ("byte where value == b'a'", "b'a'", "b'x'"),
+    ],
+)
+def test_a_condition_alone_that_the_constant_folder_does_not_know(
+    tmp_path: Path, runner: Runner, condition: str, good: str, bad: str
+) -> None:
+    source = f"const NAMES = ['a']\ntype W = {condition}\n\nfn main() -> None:\n    let w: W = "
+    assert checks(tmp_path, runner, f"{source}{good}\n    print(w)\n") == 0
+    (error,) = errors(tmp_path, runner, f"{source}{bad}\n    print(w)\n")
+    assert (error.code, error.line) == ("E0401", 5)
+    assert error.message.endswith(f"is not a valid W: requires {condition.partition(' where ')[2]}")

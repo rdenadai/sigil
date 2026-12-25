@@ -7,6 +7,8 @@ dispatch in ``ParserBase.parse``) resolve through the public
 ``Parser`` class.
 """
 
+from collections.abc import Callable
+
 from src.lexer import (
     TokenAnnotationTypes,
     TokenDelimiter,
@@ -293,6 +295,8 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                     metadata={"test_type": test_type},
                 )
             right = self._bitwise_or_expression()
+            if operator in {TokenKeyword.IN, "not in"}:
+                right = self._range_from(right, self._bitwise_or_expression)
             operands.append(right)
             operators.append(operator)
             operator_tokens.append(token)
@@ -390,13 +394,16 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
         stores `value = TokenOperator.RANGE | RANGE_INCLUSIVE` so consumers
         can tell exclusive from inclusive without inspecting the lexeme.
         """
-        node = self._logical_or_expression()
+        return self._range_from(self._logical_or_expression(), self._logical_or_expression)
+
+    def _range_from(self, node: ASTNode, bound: Callable[[], ASTNode]) -> ASTNode:
+        """Parse the rest of a range that starts with ``node``. After ``in``, a bound ends before ``and``."""
         while (token := self._current_token()) and token.type in {
             TokenOperator.RANGE,
             TokenOperator.RANGE_INCLUSIVE,
         }:
             self._advance()
-            end = self._logical_or_expression()
+            end = bound()
             node = ASTNode(
                 type=ASTType.RANGE_EXPRESSION,
                 value=token.type,

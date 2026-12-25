@@ -383,6 +383,7 @@ print(values.len())          # 2
 | Method | Return | Notes |
 |---|---|---|
 | `get(key, fallback)` | `V` | returns the value of `key`, or `fallback` when the key is absent |
+| `get(key)` | `V` | the same with the fallback `None`, only when `V` is an `Option` ([SEP-063](063-json.md)) |
 | `set(key, value)` | `None` | stores `value` under `key`; a present key keeps its position |
 | `contains(key)` | `bool` | reports whether the map has `key`; same as `key in map` |
 | `contains(value, by='value')` | `bool` | reports whether some entry has a value equal to `value` |
@@ -420,6 +421,10 @@ let counts: map[string, int32] = {'ana': 1, 'bia': 2}
 counts.set('caio', 3)
 print(counts.get('caio', 0))       # 3
 print(counts.get('zzz', 0))        # 0 (fallback)
+
+let nicknames: map[string, Option[string]] = {'caio': 'Cacá', 'bia': None}
+print(nicknames.get('caio'))       # Cacá
+print(nicknames.get('zzz'))        # None
 print(counts.remove('ana') ?? 0)   # 1
 print(counts.keys())               # [bia, caio]
 ```
@@ -523,8 +528,18 @@ The order does not matter, and the rule reaches into nested literals:
 | Arms of a `match` or a ternary | `n == 1 ? [] : [n]` | `list[int32]` |
 | Elements of a literal | `[[1], []]`, `{'a': {}, 'b': {1}}` | `list[list[int32]]`, `map[string, set[int32]]` |
 | Fallback chain of `??` | `(n == 1 ? None : []) ?? [1]` | `list[int32]` |
-| Operands of `==` and `!=` | `values == []` | the type of `values` |
+| Operands of `==` and `!=` | `values == []` | the type of `values`, or of the member that an `Option` or a union has for it |
+| The literal after `in` and `not in` | `id in [1, 4]` for an `int64` | `list[int64]` |
 | Arguments of one generic call, fields of one generic record | `pick({}, {'a': 1})` for `fn pick[A](a: A, b: A)` | `map[string, int32]` |
+
+Beside `==`, `!=` and `in`, this is not only for empty literals. Any list, set, map, array,
+tuple or generic record or enum literal takes the type that it would have in a declaration of the
+other side: `rates == [1, 0.5]` for a `list[float64]`, `order == {'id': 7, 'note': None}` for a
+`map[string, Json]`. After `in`, this happens only when the literal cannot be searched with
+its own type, so `small in [1, 300]` stays valid for an `int8`. A tuple literal after `in` is a
+`tuple[T, ...]`, so `id in (1, 4)` is the same test as `id in [1, 4]`. `id in []` is false. A condition of a refinement
+is no part of the type here: a literal that breaks it is not equal, and no error. Two
+variables of different element types are still an error.
 
 A literal of a generic record takes part too: `n == 1 ? G { v: [] } : G { v: [1] }`
 is a `G[int32]`. `{}` becomes a map or a set to match the other value. When the other arms have

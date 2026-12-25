@@ -1,4 +1,4 @@
-"""The value of a clause that no run can change: literals, comparisons, and `and`, `or` and `not` of them."""
+"""The value of a clause that no run can change: literals, comparisons, membership, and `and`, `or` and `not` of them."""
 
 from collections.abc import Callable, Mapping
 from itertools import product
@@ -28,6 +28,8 @@ COMPARISONS = {
 }
 # Of two positive numbers, so that no type can overflow or round in another way.
 _DIVISIONS = {TokenOperator.MOD: mod, TokenOperator.FLOOR_DIV: floordiv}
+_NOT_IN = "not in"
+_COLLECTIONS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.TUPLE_LITERAL}
 
 
 def _compare_floats(comparison: Callable[[Any, Any], bool], left: Constant, right: Constant) -> bool | None:
@@ -54,9 +56,34 @@ def _compare(operator: object, left: Constant | None, right: Constant | None) ->
         return _compare_floats(comparison, left, right)
     if type(left) is not type(right):
         return None
-    if isinstance(left, bool | str) and comparison not in (eq, ne):
+    if isinstance(left, bool) and comparison not in (eq, ne):
         return None
     return comparison(left, right)
+
+
+def _contains(item: Constant | None, container: ASTNode, values: Mapping[str, Constant]) -> bool | None:
+    """Whether a literal list or set, a range, or a string holds a value."""
+    if item is None:
+        return None
+    if container.type in _COLLECTIONS:
+        answers = [_compare(TokenOperator.EQUAL_EQUAL, item, constant(child, values)) for child in container.children]
+        return None if None in answers else True in answers
+    if container.type == ASTType.RANGE_EXPRESSION and len(container.children) == 2:
+        start, end = (constant(child, values) for child in container.children)
+        if not (type(item) is int and type(start) is int and type(end) is int):
+            return None
+        if item == end:
+            return container.value == TokenOperator.RANGE_INCLUSIVE
+        return start <= item < end or end < item <= start  # A range can count down.
+    text = constant(container, values)
+    return item in text if isinstance(item, str) and isinstance(text, str) else None
+
+
+def _is_length(node: ASTNode) -> bool:
+    """Whether a node is `name.len()`."""
+    return node.type == ASTType.CLASS_MEMBER_ACCESS and [
+        (child.type, child.value, child.children) for child in node.children
+    ] == [(ASTType.CALL_EXPRESSION, "len", [])]
 
 
 def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
@@ -84,6 +111,12 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
     if node.type == ASTType.CALL_EXPRESSION and node.value == "len" and LENGTHS in values and len(node.children) == 1:
         text = constant(node.children[0], values)
         return len(text) if isinstance(text, str) else None
+    if _is_length(node):
+        text = values.get(str(node.value))
+        return len(text) if isinstance(text, str) else None
+    if node.type == ASTType.LOGICAL_EXPRESSION and node.value in {TokenKeyword.IN, _NOT_IN}:
+        found = _contains(constant(node.children[0], values), node.children[1], values)
+        return None if found is None else found is (node.value == TokenKeyword.IN)
     if node.type not in {
         ASTType.UNARY_EXPRESSION,
         ASTType.LOGICAL_EXPRESSION,
@@ -122,12 +155,33 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
     return _compare(operator, left, right)
 
 
+_DECIDED_LITERALS = {
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.STRING_LITERAL,
+    ASTType.INTEGER_LITERAL,
+    ASTType.FLOAT_LITERAL,
+}
+_DECIDED_PARTS = {
+    ASTType.UNARY_EXPRESSION,
+    ASTType.LOGICAL_EXPRESSION,
+    ASTType.CHAINED_COMPARISON_EXPRESSION,
+}
+
+
 def is_decided(condition: ASTNode) -> bool:
-    """Whether `constant` can tell what a condition of `value` gives for every literal."""
-    if condition.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.BINARY_EXPRESSION, ASTType.JUNCTION_LITERAL}:
-        return False
-    if condition.type == ASTType.CALL_EXPRESSION and condition.value != "len":
-        return False
-    if condition.type == ASTType.IDENTIFIER and condition.value != "value":
-        return False
-    return all(map(is_decided, condition.children))
+    """Whether `constant` can tell what a condition of `value` gives for every literal.
+
+    A condition without this answer is evaluated for each literal, so what `constant` learns has to be added here, and
+    anything else is not decided.
+    """
+    if condition.type in _DECIDED_LITERALS:
+        return True
+    if condition.type == ASTType.IDENTIFIER or _is_length(condition):
+        return condition.value == "value"
+    if condition.type == ASTType.LOGICAL_EXPRESSION and condition.value in {TokenKeyword.IN, _NOT_IN}:
+        item, container = condition.children
+        parts = container.children if container.type in {*_COLLECTIONS, ASTType.RANGE_EXPRESSION} else [container]
+        return is_decided(item) and all(map(is_decided, parts))
+    if condition.type == ASTType.CALL_EXPRESSION:
+        return condition.value == "len" and all(map(is_decided, condition.children))
+    return condition.type in _DECIDED_PARTS and all(map(is_decided, condition.children))

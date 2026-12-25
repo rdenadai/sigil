@@ -50,6 +50,8 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     TypeParameterType,
+    JSON_NAME,
+    is_json,
 )
 from src.analyzer.type_system import (
     ANNOTATION_TYPES,
@@ -405,7 +407,7 @@ class AnalyzerBase(
             value = getattr(semantic_type, attribute, None)
             if isinstance(value, tuple) and any(self._contains_unknown(item) for item in value):
                 return True
-            if isinstance(value, SemanticType) and self._contains_unknown(value):
+            if isinstance(value, SemanticType) and semantic_type.name != JSON_NAME and self._contains_unknown(value):
                 return True
         return False
 
@@ -416,7 +418,7 @@ class AnalyzerBase(
         if semantic_type == COMPLEX:
             return True
         if isinstance(semantic_type, OptionType):
-            return self._contains_complex_value(semantic_type.inner, seen_records)
+            return semantic_type.name != JSON_NAME and self._contains_complex_value(semantic_type.inner, seen_records)
         if isinstance(semantic_type, ResultType):
             return self._contains_complex_value(semantic_type.success, seen_records) or self._contains_complex_value(
                 semantic_type.error, seen_records
@@ -511,7 +513,8 @@ class AnalyzerBase(
             self._validate_complex_collection_types(semantic_type.key, node, checked=True)
             self._validate_complex_collection_types(semantic_type.value, node, checked=True)
         elif isinstance(semantic_type, OptionType):
-            self._validate_complex_collection_types(semantic_type.inner, node, checked=checked)
+            if semantic_type.name != JSON_NAME:
+                self._validate_complex_collection_types(semantic_type.inner, node, checked=checked)
         elif isinstance(semantic_type, ResultType):
             self._validate_complex_collection_types(semantic_type.success, node, checked=checked)
             self._validate_complex_collection_types(semantic_type.error, node, checked=checked)
@@ -546,7 +549,11 @@ class AnalyzerBase(
             value = getattr(semantic_type, attribute, None)
             if isinstance(value, tuple) and any(self._contains_type_parameter(item) for item in value):
                 return True
-            if isinstance(value, SemanticType) and self._contains_type_parameter(value):
+            if (
+                isinstance(value, SemanticType)
+                and semantic_type.name != JSON_NAME
+                and self._contains_type_parameter(value)
+            ):
                 return True
         return False
 
@@ -578,6 +585,8 @@ class AnalyzerBase(
             return bool(kind.arguments)
         if isinstance(kind, GenericType):
             return isinstance(kind.base, ClassType)
+        if is_json(kind):
+            return False
         nested = [getattr(kind, name, None) for name in ("inner", "success", "error", "element", "key", "value")]
         return any(
             self._selects_generic_class(item)

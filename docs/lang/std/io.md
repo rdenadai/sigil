@@ -131,15 +131,6 @@ async fn write_text(path: string, text: string, atomic: bool = false) -> Result[
   reach the file. A cancelled write can leave part of the file written; one with
   `atomic=true` leaves the old file.
 
-## Text and bytes
-
-```text
-fn encode_utf8(text: string) -> list[byte]
-fn decode_utf8(data: list[byte]) -> string
-```
-
-`decode_utf8` puts `U+FFFD` in the place of bytes that are not UTF-8.
-
 ## `IoError`
 
 A record with `reason: IoReason` and `message: string`. The

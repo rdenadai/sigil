@@ -453,13 +453,14 @@ def test_natives_that_work_outside_of_the_program_are_effects(purity_errors, bod
 
 
 def test_natives_that_only_compute_are_pure(purity_errors) -> None:
-    source = """import std.io as io
+    source = """import std.encoding as encoding
+import std.io as io
 import std.math as math
 pure fn f(x: float64, text: string) -> float64:
     let buffer = io.buffer('')
     let _ = buffer.write(text)
     return math.sqrt(x) + math.floor(x)
 pure fn g(text: string) -> list[byte]:
-    return io.encode_utf8(text.trim())
+    return encoding.utf8(text.trim())
 """
     assert purity_errors(source) == []

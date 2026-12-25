@@ -1,15 +1,15 @@
 ---
 sep: 086
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Methods as Values
 
-> **Status:** proposed. Answers #507.
+> **Status:** accepted. Answers #507.
 
 ## Motivation
 
@@ -78,8 +78,8 @@ a function. The message then says `did you mean user.is_ready()?`. `print(user.n
 - **A sign for it**, `users::show`. One more thing to learn, to prevent a mistake that the types
   already find.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | `handle` as the name of a variable as well? | no: `handle(x)` would mean two things |

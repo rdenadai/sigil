@@ -50,6 +50,9 @@ void sigil_task_retain(sigil_task *task);
 /* Dropping the last handle of a pending Task that was awaited but never spawned cancels it. */
 void sigil_task_release(sigil_task *task);
 uint8_t sigil_task_status(const sigil_task *task);
+/* Whether an await gave out the result of the Task. An awaiter that is cancelled after the Task has finished
+ * does not get it. */
+uint8_t sigil_task_was_received(const sigil_task *task);
 
 /* Queue a cold Task in the current join scope; a no-op once started. */
 void sigil_task_spawn(sigil_task *task);
@@ -59,6 +62,9 @@ void sigil_task_spawn(sigil_task *task);
  * caller's pointer may be borrowed; the result stays valid only while the caller holds
  * its own reference to `task`. */
 uint8_t sigil_task_await(sigil_task *task, void **result);
+/* Like an await that leaves the result where it is, and does not cancel the current Task when `task` is cancelled.
+ * Returns 1 when the current Task itself is cancelled; its next await delivers that. */
+uint8_t sigil_task_settle(sigil_task *task);
 /* Idempotent; a no-op on finished Tasks. A cold Task is cancelled at once. */
 void sigil_task_cancel(sigil_task *task);
 
@@ -91,7 +97,7 @@ struct uv_loop_s *sigil_uv_loop(void);
 /* Open the loop of this thread if it has none. Return 0, or the libuv status when the system refuses. */
 int sigil_uv_open(void);
 /* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
- * Registering the same function again changes nothing; the runtime registers at most three. */
+ * Registering the same function again changes nothing; the runtime registers at most four. */
 void sigil_uv_before_close(void (*close_handles)(void));
 /* Close what the loop of this thread has open, after a trap: no callback runs and no Task goes on. */
 void sigil_uv_abandon(void);
@@ -99,5 +105,7 @@ void sigil_uv_abandon(void);
  * `result`, so it must be static or NULL. The std layer validates the duration: values near
  * UINT64_MAX sleep almost forever. */
 sigil_task *sigil_task_sleep(uint64_t milliseconds, void *result);
+/* A sleep that cancels `work` when it ends. The caller cancels it before it drops `work`. */
+sigil_task *sigil_task_alarm(uint64_t milliseconds, sigil_task *work);
 
 #endif
