@@ -146,6 +146,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [083](083-logging.md) | Logging | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [084](084-digests-and-passwords.md) | Digests and Passwords | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [085](085-binary-data.md) | Binary Data | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [086](086-methods-as-values.md) | Methods as Values | accepted | 2026-12-25 | 2026-12-25 |  | |
 
 ## Platforms
 
