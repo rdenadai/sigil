@@ -28,6 +28,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.analyzer.symbols import is_discard
 from src.parser.schema import ASTType
 
 
@@ -223,6 +224,9 @@ class AssignmentsCodegenMixin:
             ):
                 self._forget_expression_temporary(value)
             self._builder.store(value, global_value)
+            if is_discard(declaration.name):
+                self._release_slot(global_value, declared_type, "discarded_value")
+                self._builder.store(ir.Constant(global_value.type.pointee, None), global_value)
             return
         managed_slot = (
             isinstance(
@@ -308,7 +312,7 @@ class AssignmentsCodegenMixin:
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type
-        self._track_managed_local(slot, declared_type)
+        self._own_local(declaration.name, slot, declared_type)
 
     def _emit_local_function_declaration(self, node) -> None:
         """Emit and bind a named local function closure."""

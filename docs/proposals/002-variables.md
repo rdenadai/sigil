@@ -46,6 +46,25 @@ target that is already initialized and evaluates to the assigned value.
 Compound assignments also require an initialized target. The analyzer checks
 target existence, mutability, initialization state, and type compatibility.
 
+`let _ = value` evaluates the value and drops it at once, as the statement
+`value` does, because nothing can name it. A file, a socket or a lock that only
+this value held is released there, not at the end of the block. If something
+else holds the value, it stays. This is true at module scope too. `const _` is
+the same. The other places that take `_`:
+
+| Place | The value is dropped |
+| --- | --- |
+| `let (_, b) = value`, and record, class and nested patterns | at the end of the statement |
+| `Ok(_)` and other `match` patterns | when the `match` has finished with its subject |
+| `for _ in values` | at the end of each iteration; a collection keeps its elements |
+| `let _ = spawn(f())` | the handle at once; the Task goes on ([SEP-023](023-async-await.md)) |
+| `let _ = f()` with an async `f` | at once; the body never runs |
+
+One limit: in a function that performs an [effect](022-effects.md), a value that
+an expression only passes through, as the `Result` in `let _ = try perform f()`
+or the tuple in `let (_, b) = (perform f(), 1)`, stays until the function
+returns. `let _ = perform f()` has no such value and drops at once.
+
 ## Examples
 
 ```sigil

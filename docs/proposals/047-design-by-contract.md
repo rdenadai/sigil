@@ -233,8 +233,9 @@ Even without SEP-055, the analyzer reports a clause that it can decide with
 constant folding: `requires` violated at a call with literal arguments is a
 compile error, and a clause that is constant `true` is dropped. This uses the
 existing constant folder only, not a general evaluator: literals, comparisons,
-`and`, `or`, `not`, a minus sign, and `%` and `//` of numbers that are not
-negative. The name of a constant has its value: a number, `bool` or `string`, of the
+`and`, `or`, `not`, a minus sign, `%` and `//` of numbers that are not
+negative, the length of a string, and `in` and `not in` with a literal list or set, a
+range, or a string. The name of a constant has its value: a number, `bool` or `string`, of the
 module or imported. A function inside another one reads the names of that
 function, so there only its literals are known. The same holds for the `invariant` of a
 record literal.
