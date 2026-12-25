@@ -63,7 +63,7 @@ def test_utf8_lowers_to_the_runtime_of_strings(tmp_path: Path) -> None:
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     entry = str(llvm_module.get_function("main"))
-    assert "call i8* @sigil_string_decode_utf8(i8* " in entry
+    assert "call ptr @sigil_string_decode_utf8(ptr " in entry
     # A native that returns a list also gets the descriptor of its elements.
     assert re.search(
         r"(%\S+) = bitcast \S+ @\.sigil\.typeops\.byte\S* to i8\*\n.*@sigil_string_encode_utf8\(.*, i8\* \1\)", entry

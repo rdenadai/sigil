@@ -10,15 +10,20 @@ You need:
 
 - **Python 3.13 or later** and [uv](https://docs.astral.sh/uv/), which run the
   compiler;
-- **[LLVM](https://releases.llvm.org/)**, with `llc` and `opt` on your `PATH`;
+- **[LLVM](https://releases.llvm.org/) 20 or later**, with `llc` and `opt` on your
+  `PATH`; `llc --version` shows what you have;
 - **a C compiler**: `cc` on Linux, `clang` on macOS;
 - **libuv** and `pkg-config`, only for programs with `async` code.
 
-On Debian and Ubuntu:
+On Ubuntu 24.04:
 
 ```sh
-sudo apt install git build-essential llvm libuv1-dev pkg-config
+sudo apt install git build-essential llvm-20 libuv1-dev pkg-config
+export PATH="/usr/lib/llvm-20/bin:$PATH"
 ```
+
+On another system, check the version of its `llvm` package first: many are older.
+The [LLVM packages for Debian and Ubuntu](https://apt.llvm.org/) have the new ones.
 
 Then get the compiler, and put its `sigil` command on your `PATH`:
 
