@@ -240,10 +240,20 @@ def test_a_body_that_is_too_long(server: Server) -> None:
     assert body(talk(server.port, size)) == "3000000"
 
 
-@pytest.mark.parametrize("text", [b"{", b'{"nme": "Ana"}', b'{"name": 1}', b"\xff", b""])
-def test_a_body_that_is_not_the_json(server: Server, text: bytes) -> None:
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (b"{", "line 1, column 2: "),
+        (b'{"nme": "Ana"}', "name: the field is missing"),
+        (b'{"name": 1}', "name: expected a text but got 1"),
+        (b"\xff", "expected a character at position 0"),
+        (b"", "line 1, column 1: "),
+    ],
+)
+def test_a_body_that_is_not_the_json(server: Server, text: bytes, reason: str) -> None:
     message = b"POST /user HTTP/1.1\r\nHost: h\r\nContent-Length: %d\r\n" % len(text) + LAST + text
-    assert talk(server.port, message).startswith(b"HTTP/1.1 400 ")
+    answer = talk(server.port, message)
+    assert answer.startswith(b"HTTP/1.1 400 ") and reason in body(answer)
 
 
 def test_a_body_is_read_once(server: Server) -> None:

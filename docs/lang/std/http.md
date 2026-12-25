@@ -97,7 +97,7 @@ async fn main() -> Result[None, Error]:
 
 An `Err` becomes the answer 500 without a detail, and its message goes to stderr. The errors of a
 body are not yours to handle: give them back with `try`, and the answer is 400 for a text that is not
-the JSON you asked for, 413 for a body that is too long, and 408 for one that stopped coming.
+the JSON you asked for, with the place of the mistake as its text, 413 for a body that is too long, and 408 for one that stopped coming.
 
 | Option | Default | |
 |---|---|---|
