@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, matrix_methods
-from src.analyzer.symbols import VariableSymbol
+from src.analyzer.symbols import EnumSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     CHAR,
@@ -335,21 +335,42 @@ class BuiltinMemberAnalyzerMixin:
         return FunctionType(signature.name, (receiver_type.key,), found, parameter_names=("key",))
 
     def _map_contains_signature(self: Any, member: ASTNode, receiver_type: MapType) -> FunctionType:
-        """Read what `map.contains` searches from its `by` argument: the literal 'key' (default) or 'value'.
+        """Read what `map.contains` searches from its `by` argument: `MapPart.Key` (default) or `MapPart.Value`.
 
-        The mode picks the needle type and the runtime search, so it must be known at compile time.
+        The part picks the needle type and the runtime search, so it must be known at compile time.
         """
         named = ASTType.NAMED_ARGUMENT
         positional = [child for child in member.children if child.type != named]
         by = next((child.children[0] for child in member.children if child.type == named and child.value == "by"), None)
         if by is None and len(positional) > 1:
             by = positional[1]
-        mode = "key" if by is None else by.value if by.type == ASTType.STRING_LITERAL else None
-        if mode not in {"key", "value"}:
-            self._raise_error("map.contains argument 'by' must be the literal 'key' or 'value'", by, code="E0344")
+        mode = "key"
+        if by is not None:
+            part = self._core_symbol("MapPart")
+            mode = self._written_variant(by, part)
+            if mode is None:
+                hidden = self.current_scope.lookup("MapPart") is not part
+                self._raise_error(
+                    "map.contains argument 'by' must be written as MapPart.Key or MapPart.Value",
+                    by,
+                    code="E0344",
+                    help="This module has its own MapPart; give it another name" if hidden else None,
+                )
         member.metadata["map_contains_by"] = mode
         needle = receiver_type.key if mode == "key" else receiver_type.value
         if mode == "value":
             self._check_handle_comparison("in", needle, needle, member)
-        names = (str(mode), "by") if by is not None else (str(mode),)
-        return FunctionType("map.contains", (needle, STRING)[: len(names)], BOOL, parameter_names=names)
+        if by is None:
+            return FunctionType("map.contains", (needle,), BOOL, parameter_names=(mode,))
+        return FunctionType("map.contains", (needle, part.type), BOOL, parameter_names=(mode, "by"))
+
+    def _written_variant(self: Any, node: ASTNode, enum: EnumSymbol) -> str | None:
+        """The variant of the enum that the program writes here, in lower case."""
+        if node.type == ASTType.RECORD_LITERAL:  # a visit has read it before
+            name = str(node.value).rpartition(".")[2]
+        elif node.type == ASTType.CLASS_MEMBER_ACCESS and len(node.children) == 1 and not node.children[0].children:
+            name = str(node.children[0].value)
+        else:
+            return None
+        written = str(node.value).partition(".")[0]
+        return name.lower() if name in enum.variants and self.current_scope.lookup(written) is enum else None

@@ -59,7 +59,7 @@ fn main() -> None:
     print(![1, 2].contains(any(2, 9)))
     let ages = {'ana': 1}
     print(ages.contains(any('ana', 'bia')))
-    print(ages.contains(any(1, 7), by='value'))
+    print(ages.contains(any(1, 7), by=MapPart.Value))
     let more: tuple[int32, ...] = (1, 2)
     print(more.contains(any(2, 7)))
     print('banana'.contains(any('nan', 'x')))

@@ -699,7 +699,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         )
         self._writing_derived = "derived" in node.metadata
         if function.name in ARITHMETIC and self._writing_derived and class_symbol.type_parameters:
-            self._derived_bound = self._core_protocol(node.metadata["derived"])  # type: ignore[attr-defined]
+            self._derived_bound = self._core_symbol(node.metadata["derived"])  # type: ignore[attr-defined]
         try:
             help = BEFORE_OBJECT_HELP if "before_object" in node.metadata else STATIC_HELP
             with self._without_object(help) if node.value.is_static else nullcontext():

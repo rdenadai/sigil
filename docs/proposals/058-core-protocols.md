@@ -690,7 +690,7 @@ generate the same code as today.
 - `list.contains`, `in`, sets, and map keys follow the new `==` of a class.
 - A subclass of a class with a core `clone` needs its own, and a core method cannot have
   `@finishes`. Both compiled before.
-- `Default`, `Parsable`, and `Bounded` are names of every module, which a declaration hides.
+- `Default`, `Parsable`, `Bounded`, and `MapPart` are names of every module, which a declaration hides.
 - `clone` is a built-in name. A function or an import of a program with that name hides it.
 
 ## Current state

@@ -129,7 +129,7 @@ new list from a filter.
 | `array[T, N]` | `len()`, `get(index)`, `get(index, fallback)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time, by a literal or a [`comptime`](../04-expert/18-comptime.md) value. |
 | `list[T]` | `append(value)`, `len()`, `get(index)`, `get(index, fallback)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `pop_first()`, `contains(value)`, `search(value)`, `sort()`, `sort(by=..., descending=true)`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains(value)` is `value in items`, for every element type with `==`. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
-| `map[K, V]` | `get(key)`, `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
+| `map[K, V]` | `get(key)`, `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by=MapPart.Value)`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
 | `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `len()`, `get(index)`, `get(index, fallback)`, `contains(value)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
 
 ### List Methods
@@ -214,18 +214,19 @@ fn main() -> None:
 This prints `{ink: 4}`.
 
 `key in m` and `m.contains(key)` test the keys of a map, as in Python. To test
-the values, write `m.contains(value, by='value')`. The argument of `by` must be
-the literal `'key'` (the default) or `'value'`; any other argument, such as a
-variable, is a compile-time error (`E0344`). The needle has the key type, or
-the value type with `by='value'`. A search by value reads every entry; a search
+the values, write `m.contains(value, by=MapPart.Value)`. The argument of `by` must
+be written as `MapPart.Key` (the default) or `MapPart.Value`; any other argument,
+such as a variable, is a compile-time error (`E0344`). `MapPart` is an enum that
+needs no import. The needle has the key type, or
+the value type with `by=MapPart.Value`. A search by value reads every entry; a search
 by key does not.
 
 ```sigil
 fn main() -> None:
     let ages: map[string, int32] = {'ana': 31, 'bia': 27}
-    print('ana' in ages)                     # true
-    print('eva' not in ages)                 # true
-    print(ages.contains(27, by='value'))     # true
+    print('ana' in ages)                         # true
+    print('eva' not in ages)                     # true
+    print(ages.contains(27, by=MapPart.Value))   # true
 ```
 
 Here `31 in ages` does not compile, because `int32` is not the key type. See

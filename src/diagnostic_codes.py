@@ -62,7 +62,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0343", "Invalid dependency declaration, lock file, or script block", "039-package-manager.md"),
     (
         "E0344",
-        "`by` argument of `map.contains` is not the literal `'key'` or `'value'`",
+        "`by` argument of `map.contains` is not written as `MapPart.Key` or `MapPart.Value`",
         "009-collections.md#map-operations",
     ),
     (

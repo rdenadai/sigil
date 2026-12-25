@@ -80,7 +80,7 @@ fn main() -> Result[None, PipelineError]:
     s.add(Shape.Named { name: `k{1}` })
     s.remove(Shape.Empty)
     print(s)
-    print(m.contains([Shape.Empty], by='value'))
+    print(m.contains([Shape.Empty], by=MapPart.Value))
     let z = Shape.Named { name: `cap{1}` }
     let f = lambda => z
     let arr = ![z, Shape.Empty]
