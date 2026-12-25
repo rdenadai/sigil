@@ -97,7 +97,7 @@ void sigil_sqlite_request_release(request *dropped) {
 
 /* The values that go in. */
 
-static parameter *bind(request *asked, const sigil_string *name, int kind) {
+static parameter *bind_one(request *asked, const sigil_string *name, int kind) {
     if (asked->parameter_count == asked->parameter_capacity) {
         asked->parameter_capacity = asked->parameter_capacity == 0 ? 4 : asked->parameter_capacity * 2;
         parameter *grown = realloc(asked->parameters, (size_t)asked->parameter_capacity * sizeof(*grown));
@@ -111,25 +111,25 @@ static parameter *bind(request *asked, const sigil_string *name, int kind) {
 }
 
 void sigil_sqlite_bind_null(request *asked, const sigil_string *name) {
-    bind(asked, name, SQLITE_NULL);
+    bind_one(asked, name, SQLITE_NULL);
 }
 
 void sigil_sqlite_bind_int(request *asked, const sigil_string *name, int64_t value) {
-    bind(asked, name, SQLITE_INTEGER)->integer = value;
+    bind_one(asked, name, SQLITE_INTEGER)->integer = value;
 }
 
 void sigil_sqlite_bind_real(request *asked, const sigil_string *name, double value) {
-    bind(asked, name, SQLITE_FLOAT)->real = value;
+    bind_one(asked, name, SQLITE_FLOAT)->real = value;
 }
 
 void sigil_sqlite_bind_text(request *asked, const sigil_string *name, const sigil_string *value) {
-    parameter *added = bind(asked, name, SQLITE_TEXT);
+    parameter *added = bind_one(asked, name, SQLITE_TEXT);
     added->length = sigil_string_byte_length(value);
     added->bytes = copied(sigil_string_bytes(value), added->length);
 }
 
 void sigil_sqlite_bind_bytes(request *asked, const sigil_string *name, const sigil_list *value) {
-    parameter *added = bind(asked, name, SQLITE_BLOB);
+    parameter *added = bind_one(asked, name, SQLITE_BLOB);
     added->length = value->length;
     added->bytes = copied(value->data, added->length);
 }
