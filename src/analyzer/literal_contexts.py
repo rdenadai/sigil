@@ -21,6 +21,7 @@ from src.analyzer.types import (
     UnionType,
     can_assign,
     entered_type,
+    is_json,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -29,6 +30,8 @@ def _holds_int8(kind: object) -> bool:
     """Tell whether ``kind`` stores an ``int8``, the one integer type narrower than a literal."""
     if kind == INT8:
         return True
+    if is_json(kind):
+        return False
     nested = [getattr(kind, name, None) for name in ("inner", "element", "key", "value")]
     return any(
         _holds_int8(item)

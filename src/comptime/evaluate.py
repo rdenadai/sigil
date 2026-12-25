@@ -271,7 +271,7 @@ def probe_function(index: int | str) -> str:
 
 def reject_effects(program: ModuleGraph, analyses: dict[str, Any]) -> None:
     """Reject an operand that does more than return a value, and one that reads a constant made that way."""
-    if any(analysis.get("uses_async") for analysis in analyses.values()):
+    if any(analysis.get("uses_async") for name, analysis in analyses.items() if not name.startswith("std.")):
         raise Problem("async code cannot run at compile time", HAS_EFFECT)
     for name in program.initialization_order:
         if name.startswith("std."):

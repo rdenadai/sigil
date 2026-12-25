@@ -293,16 +293,20 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
     if (list == NULL || value == NULL || sigil_refuse_change(list->frozen, list->held, "list") || list->length == UINT64_MAX) {
         return 0;
     }
-    uint8_t *temporary = sigil_alloc_payload(1, (size_t)list->ops.size, list->ops.alignment);
+    /* The value can be an element of this list, so it is copied before the elements move. */
+    _Alignas(max_align_t) uint8_t small[64];
+    int fits = list->ops.size <= sizeof(small) && list->ops.alignment <= _Alignof(max_align_t);
+    uint8_t *temporary = fits ? small : sigil_alloc_payload(1, (size_t)list->ops.size, list->ops.alignment);
     if (temporary == NULL) return 0;
     sigil_value_copy(&list->ops, temporary, value);
-    if (!sigil_list_reserve(list, list->length + 1)) {
+    uint8_t reserved = sigil_list_reserve(list, list->length + 1);
+    if (reserved) {
+        memcpy(sigil_list_at(list, list->length), temporary, (size_t)list->ops.size);
+    } else {
         sigil_value_release(&list->ops, temporary);
-        free(temporary);
-        return 0;
     }
-    memcpy(sigil_list_at(list, list->length), temporary, (size_t)list->ops.size);
-    free(temporary);
+    if (!fits) free(temporary);
+    if (!reserved) return 0;
     ++list->length;
     ++list->mutation_version;
     return 1;

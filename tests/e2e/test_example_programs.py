@@ -62,7 +62,7 @@ EXPECTED_OUTPUTS = {
     "01-basics/03-primitive-types.sl": (
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
     ),
-    "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\n",
+    "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\ntrue\ntrue\n",
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\nnow: 21 C\n",
     "01-basics/05b-string-methods.sl": (
         "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n25\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
@@ -97,7 +97,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
-    "a\nb\ntrue\nfalse\n",
+    "a\nb\ntrue\nfalse\ntrue\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\nopen\nclosed\n3\n",
@@ -106,7 +106,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/20-tests.sl": "5\n32\n",
     "02-intermediate/20b-property-tests.sl": "200 pad\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
-    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
+    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
         "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\ntrue\n"
@@ -216,6 +216,34 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/26-random.sl": (
         "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
         "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\nInvalidArgument\n"
+    ),
+    "02-intermediate/28b-json-documents.sl": (
+        "Hello, Ana!\n"
+        "Hello, nobody!\n"
+        "line 2, column 8: expected ':' but got a number\n"
+        "line 1, column 1: expected '{' but got '['\n"
+        '{"name":"Ana","age":42,"tags":["new","gift"],"note":null}\n'
+        "{\n"
+        '  "id": 7,\n'
+        '  "price": 2.0,\n'
+        '  "address": {\n'
+        '    "city": "São Paulo",\n'
+        '    "lines": []\n'
+        "  }\n"
+        "}\n"
+        "true\n"
+        "NaN has no JSON form\n"
+        "[80, 443]\n"
+    ),
+    "02-intermediate/28-json-values.sl": (
+        "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
+        "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
+    ),
+    "02-intermediate/27-encodings.sl": (
+        "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
+        "from_hex: expected a digit at position 3 but got the end\n"
+        "from_base64: expected a digit at position 4 but got ' '\n4 bytes\no\ufffdk\n"
+        "from_utf8: expected a character at position 1 but got the byte 0xff (position 1)\n"
     ),
     "02-intermediate/22b-open-files.sl": "- milk\n- bread\n- coffee\ntrue\n- milk\n4\n- MILK\n- bread\n- coffee\n- tea\n\n",
     "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nno such file\n",
@@ -342,6 +370,11 @@ EXPECTED_OUTPUTS = {
     "04-expert/21c-async-files.sl": "4\nolá\nIsDirectory\n",
     "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nNotFound\n",
     "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nNotFound\n",
+    "04-expert/21g-tcp-server.sl": "second: 42\nfirst: 6\nAddressInUse\nClosed\nConnectionRefused\n",
+    "04-expert/21h-time-limits.sl": "no result after 50ms\nanswered\nhello Ana\nsoup: the kitchen is clean\n"
+    "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
+    "fish: the kitchen is clean\nno result after 100ms\n",
+    "04-expert/21i-worker-pools.sl": "1479\na new worker starts\nno result after 200ms\n(12, 9)\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
     "Trapped: Runtime error: list.get: index 2 out of range for length 2\n",

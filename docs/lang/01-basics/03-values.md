@@ -94,6 +94,8 @@ This prints `1`, `false`, and `at 1`. To read the value:
 
 - `value ?? fallback` gives the value, or `fallback` for `None`.
 - `value is None` and `value is not None` test for a value.
+- `value == 3` compares without reading it first. It is false for `None`. It does not
+  narrow the type either.
 - `value is int32` tests for a value and, inside the `if`, lets the name be
   used as an `int32`. `is not None` does not narrow the type.
 - A `match` arm with a type pattern, such as `position: int32 =>`, binds the
