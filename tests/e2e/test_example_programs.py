@@ -106,7 +106,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/20-tests.sl": "5\n32\n",
     "02-intermediate/20b-property-tests.sl": "200 pad\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
-    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
+    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
         "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\ntrue\n"
@@ -237,7 +237,7 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
-        "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\n"
+        "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
     ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"

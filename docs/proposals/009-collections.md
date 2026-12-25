@@ -528,7 +528,7 @@ The order does not matter, and the rule reaches into nested literals:
 | Arms of a `match` or a ternary | `n == 1 ? [] : [n]` | `list[int32]` |
 | Elements of a literal | `[[1], []]`, `{'a': {}, 'b': {1}}` | `list[list[int32]]`, `map[string, set[int32]]` |
 | Fallback chain of `??` | `(n == 1 ? None : []) ?? [1]` | `list[int32]` |
-| Operands of `==` and `!=` | `values == []` | the type of `values` |
+| Operands of `==` and `!=` | `values == []` | the type of `values`, or of the member that an `Option` or a union has for it |
 | Arguments of one generic call, fields of one generic record | `pick({}, {'a': 1})` for `fn pick[A](a: A, b: A)` | `map[string, int32]` |
 
 A literal of a generic record takes part too: `n == 1 ? G { v: [] } : G { v: [1] }`

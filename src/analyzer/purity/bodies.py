@@ -39,6 +39,7 @@ from src.analyzer.purity.static_values import StaticValueScannerMixin
 from src.analyzer.purity.texts import COMPARE, EQUALS, TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
+    NONE,
     STRING,
     ArrayType,
     CollectionType,
@@ -586,6 +587,8 @@ class BodyScanner(
             return
         run: Callable[..., None] = self.order if operator in ORDER_OPERATORS else self.compare
         kinds = [self.type_of(operand) for operand in operands]
+        if NONE in kinds:
+            return  # Only the presence of a value is read.
         if kinds[0] == kinds[1]:
             run(*values, kinds[0], node)
             return

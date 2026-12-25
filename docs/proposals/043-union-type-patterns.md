@@ -493,6 +493,40 @@ A collection of unions follows [SEP-009](009-collections.md#implicit-conversion)
 as any other collection does. A `list[Union[Cat, Dog]]` in a place for a
 `list[Animal]` gives a new list that holds the same objects.
 
+### Comparison
+
+`==` and `!=` take an `Option` or a union on one side and a value that it can hold on the other, in
+either order:
+
+```sigil
+person.get('age') == 41            # Option of a union, as `Json` of std.json
+41 != person.get('age')
+config.get('tags') == ['a', 'b']
+```
+
+- The result is true when the value holds that member and the two are equal. `None == 41` is
+  false, a member of another type is false, and `!=` is the opposite of `==`.
+- The other side converts to the type that holds it as in a declaration, so an `int32` is compared
+  with the `int64` of an `Option[int64]`, an object of a subclass with one of its base class, and
+  `Option[string]` with an `Option[Union[int64, string]]`. `value == None` means `value is None`
+  on an `Option`.
+- **A literal takes the type of the member.** `0.1` is a `float64` beside an `Option[float64]`, and
+  `['a', 'b']` a `list[Json]` beside a `Json`. When the only member that is a number is a
+  `float64`, `2` is a `float64` too.
+- **An integer is not a float when the type holds both.** With `Union[int64, float64]`, and so with
+  `Json`, `2` selects the `int64`, and a value of `2.0` is not equal to it. `2 in values` on a list
+  of that type gives the same answer, and so does a `match`. Write `2.0` to find the float.
+- The member decides how the values are equal: a class with its `equals`, a list by its elements. A
+  `NaN` is not equal to itself.
+- A type that the value can never hold is error `E0300`, whose note names the types that it can hold.
+  `<` and the other comparisons need two plain values.
+- The test does not narrow the name: after `if age == 41:`, `age` keeps its type.
+- The member is read in place. Nothing is copied.
+
+`==` was only between two values of one `Option` type until 2026-12-24. An error was considered safer,
+because it makes a program say what `None` means. `==` has one answer for `None`, though: it is not 41.
+And `41 in values` accepted the same two types.
+
 ### Bindings and ownership
 
 A binding introduced by a type pattern is an immutable local of the member

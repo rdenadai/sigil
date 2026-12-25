@@ -1,4 +1,4 @@
-"""Lower membership, identity, aggregate equality, and widened union equality comparisons."""
+"""Lower membership, identity, aggregate equality, and widened equality comparisons."""
 
 from __future__ import annotations
 
@@ -48,20 +48,55 @@ def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) ->
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
 
 
-def emit_union_equality(codegen: CodeGenerator, node: ASTNode, operator: str, union: UnionType) -> ir.Value:
-    """Compare a union with a member value or a narrower union by widening it to ``union``."""
+def emit_widened_equality(
+    codegen: CodeGenerator, node: ASTNode, operator: str, wide: OptionType | UnionType
+) -> ir.Value:
+    """Compare an Option or a union with a value that converts to it."""
     values, types, temporaries = emit_owned_operands(codegen, node)
-    # The conversion returns a reference of its own.
-    widened = [
-        value if kind == union else codegen._prepare_destructuring_assignment_value(value, kind, union)
-        for value, kind in zip(values, types, strict=True)
-    ]
-    result = codegen._emit_typeops_equality(widened[0], widened[1], union)
-    for value, original in zip(widened, values, strict=True):
-        if value is not original:
-            codegen._release_expression_temporary(value, union)
+    side = 0 if types[0] == wide else 1
+    result = _emit_held_equality(codegen, values[side], wide, values[1 - side], types[1 - side])
     codegen._release_expression_temporaries(temporaries)
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
+
+
+def _emit_held_equality(
+    codegen: CodeGenerator, held: ir.Value, wide: SemanticType, value: ir.Value, kind: SemanticType
+) -> ir.Value:
+    """Compare ``value`` with what an Option or a union holds, in place: only a value of another type is converted."""
+    builder = codegen._builder
+    if isinstance(wide, OptionType) and kind == NONE:
+        return builder.not_(builder.extract_value(held, 0), name="is_absent")
+    member = None
+    if kind != wide and not isinstance(kind, (OptionType, UnionType)):
+        member = wide.inner if isinstance(wide, OptionType) else None
+        if isinstance(wide, UnionType):
+            member = codegen._union_member_for(kind, wide)
+    if member is None:
+        converted = value if kind == wide else codegen._prepare_destructuring_assignment_value(value, kind, wide)
+        result = codegen._emit_typeops_equality(held, converted, wide)
+        if kind != wide:
+            codegen._release_expression_temporary(converted, wide)  # The conversion returns a reference of its own.
+        return result
+    present = builder.extract_value(held, 0, name="held_tag")
+    if isinstance(wide, UnionType):
+        present = builder.icmp_unsigned("==", present, ir.Constant(present.type, wide.members.index(member)))
+    start = builder.block
+    compare = builder.function.append_basic_block("compare_held")
+    done = builder.function.append_basic_block("compare_done")
+    builder.cbranch(present, compare, done)
+    builder.position_at_end(compare)
+    if isinstance(wide, UnionType):
+        payload = codegen._union_member_value(builder, held, wide, member)
+    else:
+        payload = builder.extract_value(held, 1)
+    equal = _emit_held_equality(codegen, payload, member, value, kind)
+    end = builder.block
+    builder.branch(done)
+    builder.position_at_end(done)
+    result = builder.phi(ir.IntType(1), name="held_equal")
+    result.add_incoming(ir.Constant(ir.IntType(1), 0), start)
+    result.add_incoming(equal, end)
+    return result
 
 
 def emit_owned_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:

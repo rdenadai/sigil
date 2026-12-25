@@ -99,10 +99,10 @@ and equal elements in the same order. Sets are equal when they have the same
 size and every element of one is in the other. Maps are equal when they have
 the same size and every key maps to an equal value in both, in any order.
 Elements use their own `==`, so a `NaN` element makes a collection unequal to
-itself. Both operands must have the same collection type. When one operand is a union and the other is one of its
-member types or a narrower union, the other operand widens to that union, so
-the comparison is true only when the active members match and their values are
-equal. Membership tests widen a needle into a union element type the same way.
+itself. Both operands must have the same collection type. When one operand is an `Option` or a union, the other can be a value that
+it holds, `None`, or a narrower one: `person.get('age') == 41` is true only when there is a value,
+it has that type, and the two are equal. [SEP-043](043-union-type-patterns.md#comparison) has the
+rules. Membership tests widen a needle into a union element type the same way.
 
 `<`, `<=`, `>`, and `>=` take two operands of the same type: a number other than
 `complex`, a `char`, a `string`, a tuple of them, or an object whose class has

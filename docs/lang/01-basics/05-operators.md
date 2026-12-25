@@ -41,9 +41,11 @@ union values by content. Lists, arrays, sets, maps and [ranges](../02-intermedia
 order; sets and maps ignore order. Use `is` to test whether two names refer to
 the same collection. Two objects of a class are equal when they are the same object,
 or when the method `equals` of the class says so: see
-[Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). A union also compares with one of its member values
-or with a narrower union, so `u == 3` is true only when `u` holds an `int32`
-equal to `3`. The same rule finds member values in collections of unions, as
+[Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing).
+
+An `Option` or a union also compares with a value that it can hold: `u == 3` is true only when `u`
+holds an `int32` equal to `3`. For `None`, or a value of another type, it is false. A type
+that `u` can never hold is error `E0300`. The same rule finds values in collections, as
 in `3 in values`. See
 [`15e-union-members.sl`](../../examples/03-advanced/15e-union-members.sl).
 

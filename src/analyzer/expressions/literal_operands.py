@@ -2,14 +2,36 @@
 
 from __future__ import annotations
 
-from src.analyzer.base import AnalyzerBase
-from src.analyzer.types import COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, JunctionType, SemanticType
+from src.analyzer.base import COLLECTION_LITERALS, AnalyzerBase
+from src.analyzer.open_literals import is_open
+from src.analyzer.type_parts import subject_members
+from src.analyzer.types import (
+    COMPLEX,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    JunctionType,
+    OptionType,
+    SemanticType,
+    UnionType,
+    can_assign,
+)
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 _INTEGERS = {INT8, INT32, INT64}
 _FLOATS = {FLOAT32, FLOAT64}
+
+
+def only_number(kind: SemanticType) -> SemanticType | None:
+    """Return the number type in an `Option` or a union that has one, which a number literal beside it takes."""
+    if not isinstance(kind, (OptionType, UnionType)):
+        return None
+    numbers = [member for member in subject_members(kind) or () if member in _INTEGERS | _FLOATS]
+    return numbers[0] if len(numbers) == 1 else None
 
 
 def literal_chain(node: ASTNode) -> list[ASTNode] | None:
@@ -72,6 +94,24 @@ class LiteralOperandAnalyzerMixin(AnalyzerBase):
         if self._node_type(first) == left and self._adopt_operand_type(first, right):
             return right, right
         return left, right
+
+    def _compared_literal_types(
+        self, node: ASTNode, left: SemanticType, right: SemanticType
+    ) -> tuple[SemanticType, SemanticType]:
+        """Give a literal compared with an `Option` or a union the type that it has as a value of that type."""
+        kinds = [left, right]
+        for index, literal in enumerate(node.children if len(node.children) == 2 else ()):
+            kind, other = kinds[index], kinds[1 - index]
+            if not isinstance(other, (OptionType, UnionType)) or self._node_type(literal) != kind or kind == other:
+                continue
+            if (number := only_number(other)) is not None and self._adopt_operand_type(literal, number):
+                kinds[index] = number
+            elif literal.type in COLLECTION_LITERALS or literal.type == ASTType.TUPLE_LITERAL or is_open(kind):
+                self._close_literal(literal, other)  # type: ignore[attr-defined]
+                if can_assign(other, self._node_type(literal)):
+                    self._convert_storage(literal, other)  # type: ignore[attr-defined]
+                kinds[index] = self._node_type(literal)
+        return kinds[0], kinds[1]
 
     def _writes_junction_field(self, node: ASTNode) -> bool:
         """Tell whether ``node`` assigns a field of every junction member, as the junction visitor does."""
