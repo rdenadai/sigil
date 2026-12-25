@@ -171,7 +171,7 @@ async fn main() -> Result[None, Error]:
     print((try try await time.timeout(worker.recv(receiver), time.minutes(1))) ?? 'none')
     print(`recv {{await brief(worker.recv(receiver))}}`)
 
-    let child = try await process.start('/bin/cat', [], stdin='pipe')
+    let child = try await process.start('/bin/cat', [], stdin=process.Stdio.Pipe)
     print(`wait {{await brief(process.wait(child))}}`)
     try process.kill(child, process.SIGKILL)
     print(process.success(try try await time.timeout(process.wait(child), time.minutes(1))))

@@ -87,22 +87,15 @@ class StaticValueAnalyzerMixin:
         """Analyze a call on a type that is no class: `member` is the call, which can stand after a module."""
         name = str(member.value)
         known = name in STATIC_METHODS or name in JSON_STATIC and self._has_json_method(name)
-        if not known or member.type != ASTType.CALL_EXPRESSION:
-            self._raise_error(
-                f"The type '{kind}' has no static method '{name}'"
-                if name not in STATIC_METHODS
-                else f"The method '{name}' of a type has to be called",
-                member,
-                code="E0362",
-                help=f"Write `{kind}.{name}(...)`, in a lambda where a function is needed"
-                if name in STATIC_METHODS
-                else None,
-            )
+        if not known or member.children and member.type != ASTType.CALL_EXPRESSION:
+            self._raise_error(f"The type '{kind}' has no static method '{name}'", member, code="E0362")
         if (problem := self._static_problem(kind, name)) is not None:
             self._raise_error(
                 f"The type '{kind}' has no '{name}'", member, code="E0362", note=problem[0], help=problem[1]
             )
         signature = json_signature(kind, name) if name in JSON_STATIC else static_signature(kind, name)
+        if member.type != ASTType.CALL_EXPRESSION:
+            self._read_method(member, signature, on_type=True)
         self._check_call(member, signature, bound=False)
         self._set_static_value(node, member, kind, signature)
         self._record_type(member, signature.returns)

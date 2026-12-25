@@ -21,8 +21,9 @@ import pytest
 from conftest import SESSION_RUNTIME_ENV
 from src.cli.toolchain import libuv_flags, openssl_flags, sqlite_flags
 from src.comptime.runner import Runner
-from src.main import (
+from src.runtime_sources import (
     ASYNC_RUNTIME_SOURCES,
+    DIGEST_SOURCES,
     ENV_RUNTIME_SOURCES,
     EVENT_LOOP_SOURCES,
     FILE_RUNTIME_SOURCES,
@@ -31,6 +32,7 @@ from src.main import (
     OPTIMIZED_RUNTIME,
     MATRIX_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
+    PASSWORD_SOURCES,
     PROPERTY_RUNTIME_SOURCES,
     REGEX_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
@@ -38,6 +40,7 @@ from src.main import (
     TLS_RUNTIME_SOURCES,
     WORKER_RUNTIME_SOURCES,
     async_runtime_inputs,
+    digest_runtime_inputs,
     env_runtime_inputs,
     event_loop_inputs,
     file_runtime_inputs,
@@ -45,6 +48,7 @@ from src.main import (
     gzip_runtime_inputs,
     matrix_runtime_inputs,
     runtime_inputs,
+    password_runtime_inputs,
     property_runtime_inputs,
     regex_runtime_inputs,
     shared_memory_inputs,
@@ -65,6 +69,7 @@ NATIVE_RUNTIME_SOURCES = tuple(
             *MATRIX_RUNTIME_SOURCES,
             *PROPERTY_RUNTIME_SOURCES,
             *REGEX_RUNTIME_SOURCES,
+            *DIGEST_SOURCES,
             *GENERATOR_RUNTIME_SOURCES,
         )
     )
@@ -150,6 +155,7 @@ def _runtime_objects(*flags: str) -> Path:
         *matrix_runtime_inputs(),
         *property_runtime_inputs(),
         *regex_runtime_inputs(),
+        *digest_runtime_inputs(),
         *generator_runtime_inputs(),
         *async_runtime_inputs(),
     ]
@@ -205,6 +211,15 @@ def _gzip_objects(*flags: str) -> list[str]:
     directory = _runtime_objects(*flags)
     _compile_once(directory, "gzip", ["cc", *flags], list(gzip_runtime_inputs()))
     return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz", "-ldl"]
+
+
+@lru_cache
+def _password_objects(*flags: str) -> list[str]:
+    """Compile the passwords of std.digest next to the runtime objects, only for a program that has them."""
+    directory = _runtime_objects(*flags)
+    cflags, openssl = openssl_flags()
+    _compile_once(directory, "passwords", ["cc", *flags, *cflags], list(password_runtime_inputs()))
+    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in PASSWORD_SOURCES), *openssl.args]
 
 
 def _sqlite_objects(*flags: str) -> list[str]:
@@ -444,7 +459,12 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
-            *(_gzip_objects(*flags) if any(name in program_ll.read_text() for name in ("@sigil_gzip_", "@sigil_archive_")) else ()),
+            *(
+                _gzip_objects(*flags)
+                if any(name in program_ll.read_text() for name in ("@sigil_gzip_", "@sigil_archive_"))
+                else ()
+            ),
+            *(_password_objects(*flags) if "@sigil_password_" in program_ll.read_text() else ()),
             "-no-pie",
             "-lm",
             "-o",

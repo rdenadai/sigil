@@ -75,8 +75,8 @@ with the name of the column. A missing column gives a field its default, when it
 one, as in `FromJson`. A column without a field is ignored. Two columns with one name are an error,
 because a `Row` could hold only one of them.
 
-A field has one of the types above, a smaller number type, a refinement type of one of them, or an
-`Option` of these. The record has no type parameters.
+A field has one of the types above, a smaller number type, a refinement type of one of them, an enum
+whose variants have no fields, or an `Option` of these. An enum is a `TEXT` with the name of the variant. The record has no type parameters.
 
 **Values never go into the text of the SQL.** Each `?` takes the next item of the list, or `:name`
 takes the item of a map: `db.query('... WHERE id = :id', {'id': 7})`. So a name like `'; DROP

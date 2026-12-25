@@ -1,9 +1,11 @@
 """Build and run C programs against the fiber and Task runtime."""
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,6 +25,7 @@ MODES = [pytest.param(False, id="plain"), pytest.param(True, id="asan")]
 # libuv closes files with a direct system call. ThreadSanitizer does not see it, and reports the next loop that
 # gets the same descriptor number.
 TSAN_SUPPRESSIONS = "race:sigil_uv_loop\n"
+TSAN_HARNESS = "harness-tsan"
 
 
 @lru_cache(maxsize=2)
@@ -33,9 +36,34 @@ def _sanitizer_available(library: str) -> bool:
     return Path(found.stdout.strip()).is_file()
 
 
+def run_until_started[Outcome: tuple[int, str, str]](run: Callable[[], Outcome]) -> Outcome:
+    """Run a program built with ThreadSanitizer again while it ends before its first statement.
+
+    Where the kernel picks addresses from a wide range, as in CI, the library often cannot place its memory. Then it
+    refuses to start, or crashes without a word, and only the next start has other addresses.
+    """
+    outcome = run()
+    for _ in range(60):
+        status, output, errors = outcome
+        crashed = status == -signal.SIGSEGV and errors == ""
+        if output != "" or not crashed and "FATAL: ThreadSanitizer: unexpected memory mapping" not in errors:
+            break
+        outcome = run()
+    return outcome
+
+
+def _run(command: list[str], environment: dict[str, str] | None = None) -> tuple[int, str, str]:
+    done = subprocess.run(command, capture_output=True, text=True, env=environment, check=False, timeout=60)
+    return done.returncode, done.stdout, done.stderr
+
+
+def run_tsan(command: list[str], environment: dict[str, str]) -> tuple[int, str, str]:
+    """The status, stdout, and stderr of a program built with ThreadSanitizer."""
+    return run_until_started(lambda: _run(command, environment))
+
+
 @lru_cache(maxsize=1)
 def _threads_run_under_tsan() -> bool:
-    """ThreadSanitizer refuses to start where the kernel gives addresses that it does not expect."""
     if not _sanitizer_available("libtsan"):
         return False
     with tempfile.TemporaryDirectory() as directory:
@@ -44,7 +72,7 @@ def _threads_run_under_tsan() -> bool:
         built = subprocess.run(
             ["cc", "-fsanitize=thread", "-x", "c", "-", "-o", str(program)], input=source, text=True, check=False
         )
-        return built.returncode == 0 and subprocess.run([str(program)], check=False).returncode == 0
+        return built.returncode == 0 and run_until_started(lambda: _run([str(program)]))[0] == 0
 
 
 def require_tsan() -> None:
@@ -82,7 +110,7 @@ def build_c(
         flags = found
     program = directory / "harness.c"
     program.write_text(source)
-    output = directory / "harness"
+    output = directory / (TSAN_HARNESS if tsan else "harness")
     sanitizer = ["-fsanitize=address", "-fno-omit-frame-pointer"] if asan else []
     if tsan:
         sanitizer = ["-fsanitize=thread", "-pthread"]
@@ -104,9 +132,10 @@ def run_binary(binary: Path, *args: str) -> subprocess.CompletedProcess[str]:
         **tsan_environment(binary.parent),
         "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1:detect_stack_use_after_return=1",
     }
-    return subprocess.run(
-        [str(binary), *args], capture_output=True, text=True, env=environment, check=False, timeout=60
-    )
+    command = [str(binary), *args]
+    run = run_tsan if binary.name == TSAN_HARNESS else _run
+    status, output, errors = run(command, environment)
+    return subprocess.CompletedProcess(command, status, output, errors)
 
 
 def run_c(

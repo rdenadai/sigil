@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
+from src.analyzer.symbols import FunctionSymbol, HandleSymbol, module_codegen_prefix, qualified_codegen_name
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     ArchivePackerType,
@@ -22,6 +22,7 @@ from src.analyzer.types import (
     CollectionType,
     FileHandleType,
     FunctionType,
+    DigestStateType,
     GzipStreamType,
     IteratorType,
     MapType,
@@ -71,6 +72,7 @@ STD_ERRORS: dict[SemanticType, str] = {
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
 ARCHIVE_PACKER = ArchivePackerType(qualified_codegen_name("std.archive.shared", "Packer"))
+DIGEST_STATE = DigestStateType(qualified_codegen_name("std.digest", "State"))
 GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.gzip", "Stream"))
 TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
@@ -78,13 +80,9 @@ PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
 SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
 DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", "Connection"))
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
-# Parameters whose argument must be one of these string literals, because no enum type can name the choice.
-# The runtime checks the value again for a call through a Callable value.
-LITERAL_CHOICES: dict[str, dict[str, frozenset[str]]] = {
-    qualified_codegen_name("std.process", "start"): dict.fromkeys(
-        ("stdin", "stdout", "stderr"), frozenset({"inherit", "pipe", "null"})
-    ),
-}
+# The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
+# of large values, so they refuse it.
+FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats",))
 _BYTES = CollectionType("list", BYTE)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
@@ -116,6 +114,7 @@ _STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] 
     "read_line": (_FILE, _io_result(OptionType(STRING)), "sigil_file_read_line"),
     "read_text": (_FILE, _io_result(STRING), "sigil_file_read_text"),
     "read_bytes": (_FILE, _io_result(_BYTES), "sigil_file_read_bytes"),
+    "read_exact": ({**_FILE, "count": INT64}, _io_result(_BYTES), "sigil_file_read_exact"),
     "lines": (_FILE, IteratorType(STRING), "sigil_file_lines"),
     "write": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write"),
     "write_line": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write_line"),
@@ -269,9 +268,9 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
                 "names": CollectionType("list", STRING),
                 "values": CollectionType("list", STRING),
                 "inherit_env": INT32,
-                "stdin": STRING,
-                "stdout": STRING,
-                "stderr": STRING,
+                "stdin": INT32,
+                "stdout": INT32,
+                "stderr": INT32,
                 "kill_on_drop": INT32,
             },
             _process_task(CHILD),
@@ -321,6 +320,21 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         ),
         "packer_crc": ({"packer": ARCHIVE_PACKER}, INT64, "sigil_archive_packer_crc"),
         "pack": ({"packer": ARCHIVE_PACKER, "data": _BYTES, "last": BOOL}, _BYTES, "sigil_archive_pack"),
+    },
+    "std.digest": {
+        "digest_of": ({"kind": INT32, "data": _BYTES}, _BYTES, "sigil_digest_of"),
+        "signed": ({"key": _BYTES, "data": _BYTES}, _BYTES, "sigil_digest_hmac_sha256"),
+        "equal_bytes": ({"first": _BYTES, "second": _BYTES}, BOOL, "sigil_digest_same"),
+        "checksum": ({"data": _BYTES}, INT64, "sigil_digest_crc32"),
+        "state_new": ({"kind": INT32}, DIGEST_STATE, "sigil_digest_state_new"),
+        "state_add": ({"state": DIGEST_STATE, "data": _BYTES}, NONE, "sigil_digest_add"),
+        "state_finish": ({"state": DIGEST_STATE}, _BYTES, "sigil_digest_finish"),
+        "new_salt": ({}, _BYTES, "sigil_password_salt"),
+        "scrypt": (
+            {"password": _BYTES, "salt": _BYTES, "cost": INT32, "block": INT32, "lanes": INT32},
+            _BYTES,
+            "sigil_password_scrypt",
+        ),
     },
     "std.gzip": {
         "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
@@ -486,6 +500,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
             "sigil_http_call",
         ),
     },
+    # The variant of an enum without fields in this place, or None after the last one.
+    "std.document": {"variant_at": ({"place": INT64}, OptionType(_T), "sigil_enum_variant_at")},
     # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
     "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
     # A compiled pattern is a list of numbers, and so are the places of its matches: see src/runtime/regex/.
@@ -499,10 +515,23 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "group_named": ({"program": _PROGRAM, "name": STRING}, INT64, "sigil_regex_group_named"),
         "group_numbered": ({"program": _PROGRAM, "number": INT64}, INT64, "sigil_regex_group_numbered"),
     },
+    # `bits` has the number in its lowest `bytes`, 4 or 8. `part_of` stays inside the list.
+    "std.binary": {
+        "float_bits": ({"value": FLOAT64, "bytes": INT64}, INT64, "sigil_encoding_float_bits"),
+        "float_of": ({"bits": INT64, "bytes": INT64}, FLOAT64, "sigil_encoding_float_of"),
+        "part_of": ({"data": _BYTES, "start": INT64, "count": INT64}, _BYTES, "sigil_encoding_part"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
         "vars": ({}, MapType(STRING, STRING), "sigil_env_vars"),
+    },
+    "std.log": {
+        "start": ({"level": INT32, "format": INT32, "file": STRING}, NONE, "sigil_log_setup"),
+        "lowest_level": ({}, INT32, "sigil_log_lowest"),
+        "format_number": ({}, INT32, "sigil_log_form"),
+        "now": ({}, STRING, "sigil_log_now"),
+        "write": ({"line": STRING}, NONE, "sigil_log_write"),
     },
     "std.math": {
         name: (dict.fromkeys(parameters, FLOAT64), FLOAT64, lowering)
@@ -555,14 +584,17 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.date.zones", "zone_file")}
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
-    | {("std.csv", "text_between")}
+    | {("std.csv", "text_between"), ("std.document", "variant_at")}
     | {("std.http.wire", name) for name in _NATIVE_FUNCTIONS["std.http.wire"]}
     | {("std.http.messages", name) for name in _NATIVE_FUNCTIONS["std.http.messages"]}
     | {("std.http.blocking", name) for name in ("run", "call")}
     | {("std.http.server", name) for name in ("log_line", "is_open")}
+    | {("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]}
+    | {("std.log", name) for name in _NATIVE_FUNCTIONS["std.log"]}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
+    | {("std.digest", name) for name in _NATIVE_FUNCTIONS["std.digest"]}
     | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
     | {("std.archive.shared", name) for name in _NATIVE_FUNCTIONS["std.archive.shared"]}
     | {("std.sqlite", name) for name in _NATIVE_FUNCTIONS["std.sqlite"]}
@@ -582,6 +614,9 @@ PURE_NATIVES = frozenset(
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
         *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         ("std.csv", "text_between"),
+        *(("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]),
+        ("std.document", "variant_at"),
+        *(("std.digest", name) for name in ("digest_of", "signed", "equal_bytes", "checksum")),
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
@@ -607,6 +642,8 @@ def _blocks(module_name: str, name: str) -> bool:
         return name in {"open_file", "open_part"}
     if module_name == "std.sqlite":
         return name == "now"
+    if module_name == "std.digest":
+        return name == "scrypt"  # It works for a tenth of a second.
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
@@ -673,6 +710,7 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
 _PRIVATE_HANDLES = {
     "std.io": (FILE_HANDLE,),
     "std.gzip": (GZIP_STREAM,),
+    "std.digest": (DIGEST_STATE,),
     "std.archive.shared": (FILE_HANDLE, ARCHIVE_PACKER),
 }
 

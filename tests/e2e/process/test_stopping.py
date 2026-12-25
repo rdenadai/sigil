@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.native_harness import ASAN_OPTIONS, E2E_SKIP, asan_binary, compile_program, require_asan, tsan_binary
-from tests.e2e.tasks.c_harness import require_tsan, tsan_environment
+from tests.e2e.tasks.c_harness import require_tsan, run_until_started, tsan_environment
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -63,7 +63,10 @@ def run(
         for index, number in enumerate(numbers):
             deadline = time.monotonic() + 20
             while index == 0 and not catches(process, number):
-                assert process.poll() is None and time.monotonic() < deadline, process.communicate(timeout=5)
+                if process.poll() is not None:
+                    output, errors = process.communicate(timeout=5)
+                    return process.returncode, output, errors
+                assert time.monotonic() < deadline
                 time.sleep(0.01)
             time.sleep(pause)
             process.send_signal(number)
@@ -84,7 +87,8 @@ def run_everywhere(tmp_path: Path, source: str, *numbers: int, expected: tuple[i
     environment = tsan_environment(tmp_path)
     # Its own wait at the end would be the second that finish_within leaves.
     environment["TSAN_OPTIONS"] += ":atexit_sleep_ms=0"
-    assert run([str(tsan_binary(tmp_path, program_ll))], *numbers, environment=environment) == expected
+    command = [str(tsan_binary(tmp_path, program_ll))]
+    assert run_until_started(lambda: run(command, *numbers, environment=environment)) == expected
 
 
 SERVICE = """async fn answer(client: TcpStream) -> Result[None, NetError]:

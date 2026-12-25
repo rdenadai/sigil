@@ -1,6 +1,6 @@
 """std.http_sync: the same client and server for programs without async.
 
-Coverage program: docs/examples/04-expert/21k-http.sl.
+Coverage program: docs/examples/04-expert/21m-http.sl.
 """
 
 from __future__ import annotations

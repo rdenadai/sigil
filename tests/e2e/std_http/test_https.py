@@ -1,6 +1,6 @@
 """https in std.http and std.http_sync, against Python and the openssl command.
 
-Coverage programs: docs/examples/04-expert/21k-http.sl and docs/examples/04-expert/21l-tls.sl.
+Coverage programs: docs/examples/04-expert/21m-http.sl and docs/examples/04-expert/21l-tls.sl.
 """
 
 from __future__ import annotations

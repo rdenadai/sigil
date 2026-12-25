@@ -29,6 +29,7 @@ server starts at 1. More programs:
 async fn resolve(host: string) -> Result[list[string], NetError]
 async fn connect(host: string, port: int32, tls: bool = false, trust: string = '') -> Result[TcpStream, NetError]
 async fn read(stream: TcpStream, count: int32) -> Result[Option[list[byte]], NetError]
+async fn read_exact(stream: TcpStream, count: int64) -> Result[list[byte], NetError]
 async fn write(stream: TcpStream, data: list[byte]) -> Result[None, NetError]
 async fn close(stream: TcpStream) -> Result[None, NetError]
 async fn listen(host: string, port: int32, shared: bool = false, certificate: string = '', key: string = '') -> Result[TcpListener, NetError]
@@ -42,12 +43,32 @@ fn peer(stream: TcpStream) -> Address
 
 Gives the addresses of a name.
 
+### `connect`
+
+A name can have several addresses. An address that does not answer in 250 ms, or
+that refuses, does not hold the next one, and the first connection wins. When all
+fail, `connect` gives the first refusal. If no address answers, that can take
+minutes: [`time.timeout`](time.md#time-limits-timeout) sets a limit.
+
 ### `read`
 
 Gives 1 to `count` bytes as soon as some arrive, or `None` when the peer has
 finished. One read is not one message: TCP keeps the order of the bytes, not the
 borders between writes. A read of 0 bytes returns an empty list at once, or
 `None` after the end.
+
+### `read_exact`
+
+Waits until all of `count` bytes are there, for a protocol that says how long its parts are:
+
+```sigil
+let head = binary.Reader(try await net.read_exact(stream, 4))
+let body = try await net.read_exact(stream, try head.uint(bytes=4))
+```
+
+When the peer finishes before, it is `Closed`. The bytes that came are gone, also when the
+call is cancelled. A count from the peer takes no memory before its bytes arrive, but a peer
+can send that many: check it against a limit. [`std.binary`](binary.md) has the `Reader`.
 
 ### `write`
 
@@ -217,9 +238,10 @@ worker. Every copy names the same connection or listener.
 When the last copy of a `TcpListener` goes away, it stops by itself. A Task that
 waits in `accept` has a copy.
 
-When the last copy of a `TcpStream` goes away, the connection closes by itself: pending reads end
-with `Closed`, and unfinished writes are cancelled. Call `close` when your writes
-have to be sent.
+When the last copy of a `TcpStream` goes away, the connection closes by itself. A
+Task of `read`, `write`, or `close` has a copy until it ends, so a spawned `read`
+keeps the connection open while it waits: cancel it to stop it. Call `close` when
+you want to know that your writes were sent.
 
 ## Errors
 
@@ -253,4 +275,4 @@ have to be sent.
 
 [Standard library](README.md)
 
-Designed in: [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md), [SEP-072: TLS](../../proposals/072-tls.md).
+Designed in: [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md), [SEP-072: TLS](../../proposals/072-tls.md), [SEP-085: Binary Data](../../proposals/085-binary-data.md).

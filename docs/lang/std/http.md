@@ -16,7 +16,7 @@ async fn main() -> Result[None, Error]:
     return Ok(None)
 ```
 
-Run [`21k-http.sl`](../../examples/04-expert/21k-http.sl) for a server and its client in one
+Run [`21m-http.sl`](../../examples/04-expert/21m-http.sl) for a server and its client in one
 program.
 
 ## The client

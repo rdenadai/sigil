@@ -56,12 +56,8 @@ def test_a_child_that_cannot_start_is_an_error_of_the_start(tmp_path: Path) -> N
         "print(word(await process.run('true', env={'A=B': 'c'})))",
         "print(word(await process.run('true', env={'': 'c'})))",
         "print(word(await process.run('true', env={'A': 'c\\u{0}'})))",
-        # A call through a value escapes the compile-time check of the mode; the runtime checks it again.
-        "let starter = process.start",
-        "let mode = 'file'",
-        "print(word(await starter('true', [], None, {}, true, 'inherit', mode, 'inherit', false)))",
     )
-    expected = "NotFound\nNotFound\nPermissionDenied\nNotFound\nNotFound\n" + "InvalidArgument\n" * 7
+    expected = "NotFound\nNotFound\nPermissionDenied\nNotFound\nNotFound\n" + "InvalidArgument\n" * 6
     run_with_asan(tmp_path, source, expected)
 
 

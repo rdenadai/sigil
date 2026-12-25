@@ -81,7 +81,7 @@ def test_what_a_module_passes_on_goes_with_its_use(tmp_path: Path) -> None:
 
 
 def test_a_word_of_its_own_brings_nothing_of_a_module(tmp_path: Path) -> None:
-    """A server as in docs/examples/04-expert/21k-http.sl calls its parameter `request`, as a function of the client."""
+    """A server as in docs/examples/04-expert/21m-http.sl calls its parameter `request`, as a function of the client."""
     source = (
         "import std.http as http\n\n"
         "async fn answer(request: http.Request) -> Result[http.Response, Error]:\n"

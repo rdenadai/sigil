@@ -23,6 +23,7 @@ from src.analyzer.types import (
     STRING,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     MapType,
@@ -69,6 +70,13 @@ def part_of(kind: SemanticType) -> tuple[str, SemanticType] | None:
     return ("map", kind.value) if isinstance(kind, MapType) and kind.key == STRING else None
 
 
+def has_names(kind: SemanticType) -> bool:
+    """Tell whether a type is an enum whose values are only names: no variant has fields."""
+    if not isinstance(kind, EnumType):
+        return False
+    return not any(kind.symbol.variants[name].declaration.children for name in kind.variants())
+
+
 def json_function(kind: SemanticType, method: str) -> tuple[str, tuple[SemanticType, ...]] | None:
     """Return the name in the generated code and the type arguments of the function for a type, or None for a class."""
     if method in RECORD_ONLY:
@@ -76,6 +84,8 @@ def json_function(kind: SemanticType, method: str) -> tuple[str, tuple[SemanticT
     kind = kind.wide or kind
     if is_json(kind) or kind in JSON_SCALARS:
         return qualified_codegen_name(MODULE, f"{'json' if is_json(kind) else kind}_{method}"), ()
+    if isinstance(kind, EnumType):
+        return qualified_codegen_name(MODULE, f"enum_{method}"), (kind,)
     if (part := part_of(kind)) is not None:
         return qualified_codegen_name(MODULE, f"{part[0]}_{method}"), (part[1],)
     base = kind.base if isinstance(kind, GenericType) else kind

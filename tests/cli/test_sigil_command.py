@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import src.main as main_module
+from src import runtime_sources
 from src.cli import main as sigil
 
 ROOT = Path(__file__).parents[2]
@@ -29,7 +30,7 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], di
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
-    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
+    monkeypatch.setattr(runtime_sources, "runtime_inputs", lambda: ["prebuilt.o"])
     return calls
 
 

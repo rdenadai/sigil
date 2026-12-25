@@ -10,11 +10,17 @@ record Address:
     host: string
     port: Port = 80
 
+# The name of the variant is its text in a document.
+enum Zone:
+    Europe
+    America
+
 @derive(FromJson, ToJson)
 record Server:
     name: string
     address: Address
     note: Option[string]
+    zone: Zone = Zone.Europe
     tags: list[string] = []
 
 @derive(FromJson, ToJson)
@@ -56,6 +62,8 @@ fn main() -> Result[None, Error]:
     show[Server]('{"name": "web", "address": {"host": null}}')
     show[Server]('{"name": "web", "address": {"host": "a", "port": 70000}}')
     show[Server]('{"name": "web", "address": {"host": "a"}, "tags": ["x", 2]}')
+    show[Server]('{"name": "web", "address": {"host": "a"}, "zone": "America"}')
+    show[Server]('{"name": "web", "address": {"host": "a"}, "zone": "Mars"}')
     show[Range]('{"low": 5, "high": 1}')
     show[Range]('{"low": 5, "high": 3000000000}')
     show[map[string, list[Color]]]('{"warm": ["red", "orange"]}')

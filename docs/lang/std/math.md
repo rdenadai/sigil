@@ -34,6 +34,8 @@ Every parameter is `float64`, and so is every result but those of `is_nan` and
 const PI: float64
 const TAU: float64
 const E: float64
+const INFINITY: float64
+const NAN: float64
 
 fn sqrt(x: float64) -> float64
 fn cbrt(x: float64) -> float64
@@ -65,6 +67,10 @@ fn is_nan(x: float64) -> bool
 fn is_finite(x: float64) -> bool
 ```
 
+- `INFINITY` is above every other number, and `-INFINITY` below, so they are good first values for
+  the smallest and the largest of a list.
+- `NAN` stands for no number. It is not equal to anything, not even to itself: ask with
+  `is_nan(x)`.
 - The trigonometric functions use radians. `radians` and `degrees` convert.
 - `log` is the natural logarithm.
 - `round` sends ties to the even integer: `round(2.5)` is `2`.

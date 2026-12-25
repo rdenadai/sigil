@@ -57,12 +57,13 @@ empty.
 ## Start a program and talk to it
 
 `process.start` returns a `Child` once the program runs. Each of its standard
-streams is `'inherit'` (shared with your program, the default), `'pipe'`, or
-`'null'`. The mode must be written as one of these literals; anything else is
-error E0346.
+streams is `Stdio.Inherit` (shared with your program, the default),
+`Stdio.Pipe`, or `Stdio.Null`, which reads nothing and drops what is written.
 
 ```sigil
-let child = try await process.start('cat', stdin='pipe', stdout='pipe')
+from std.process import Pipe, Stdio
+
+let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe)
 let input = process.stdin(child)
 if input is Pipe:
     try await process.write(input, encoding.utf8('ping'))
@@ -91,8 +92,8 @@ the bytes already written.
 - A child that nobody waits for is still reaped: it never becomes a zombie.
 - When `async main` ends, the children that still run are killed.
 - `process.start(..., kill_on_drop=true)` kills the child as soon as your
-  program no longer refers to it. `run` always does this, so cancelling a
-  `run` Task stops its program.
+  program no longer refers to it. A Task of `wait` does, until it ends. `run`
+  always asks for this, so cancelling a `run` Task stops its program.
 - When your program no longer refers to a `Child`, its pipes close.
 
 ## Exit status of your program

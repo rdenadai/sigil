@@ -208,7 +208,8 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n0.25\n",
     "02-intermediate/21-packages/main.sl": "[** sigil **]\n",
     "02-intermediate/21b-workspace/app/main.sl": "== workspace ==\n",
-    "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n",
+    "02-intermediate/36-fuzzy/main.sl": "0.5\n[0, 0.25, 1]\n83.3\n66.4\n16.7\nNone\n",
+    "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n-1.5\ntrue\n",
     "02-intermediate/22c-paths-and-names.sl": (
         "report.tar.gz\nreport.tar\nnotes/today.md\na/c\n../in/a.csv\ntrue\ncurrent\nnotes\nnotes/old.md\n"
         "notes/today.md\nold.md\ntoday.md\nnotes/today.md\nmilk\n9\n"
@@ -247,8 +248,8 @@ EXPECTED_OUTPUTS = {
         "[80, 443]\n"
     ),
     "02-intermediate/28c-json-records.sl": (
-        "Server { name: web, address: Address { host: ::1, port: 80 }, note: None, tags: [] }\n"
-        '{"name":"web","address":{"host":"::1","port":80},"note":null,"tags":[]}\n'
+        "Server { name: web, address: Address { host: ::1, port: 80 }, note: None, zone: Europe, tags: [] }\n"
+        '{"name":"web","address":{"host":"::1","port":80},"note":null,"zone":"Europe","tags":[]}\n'
         "[\n"
         "  {\n"
         '    "host": "::1",\n'
@@ -259,6 +260,8 @@ EXPECTED_OUTPUTS = {
         "address.host: expected a text but got null\n"
         "address.port: Port requires 1 <= value <= 65535\n"
         "tags[1]: expected a text but got 2\n"
+        '{"name":"web","address":{"host":"a","port":80},"note":null,"zone":"America","tags":[]}\n'
+        "zone: expected one of 'Europe', 'America' but got a text\n"
         "Range breaks its invariant low <= high\n"
         "high: an int32 cannot hold 3000000000\n"
         '{"warm":["red","orange"]}\n'
@@ -323,9 +326,9 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/33-settings.sl": (
         "127.0.0.1:9000\n[a.com, b.com]\nshop #1.db\n***\ntrue\n"
-        "AppConfig { host: 127.0.0.1, port: 9000, level: info, hosts: [a.com, b.com], timeout: None, "
+        "AppConfig { host: 127.0.0.1, port: 9000, level: Info, hosts: [a.com, b.com], timeout: None, "
         "database_url: shop #1.db, api_token: *** }\n5 settings are wrong\n"
-        "  SHOP_PORT: requires value in 1..65536\n  SHOP_LEVEL: requires value in ['info', 'debug']\n"
+        "  SHOP_PORT: requires value in 1..65536\n  SHOP_LEVEL: expected one of 'Info', 'Debug'\n"
         "  SHOP_TIMEOUT: expected a float64\n  SHOP_DATABASE_URL is missing\n"
         "  SHOP_DATABSE_URL in build/example-settings/shop.env: did you mean SHOP_DATABASE_URL?\n"
         "  SHOP_API_TOKEN is missing\nbuild/example-settings/shop.env, line 1: expected NAME=value\n"
@@ -342,6 +345,29 @@ EXPECTED_OUTPUTS = {
     )
     * 2
     + "day,total\n",
+    "02-intermediate/35-methods-as-values.sl": (
+        "Ana, Bia\nUsers: Ana, Bia\nhammer\n2\n4\na,b\nc\nOk(41)\n[q, w]\n(5, true)\nadd 1\n6\nlater: 4\n"
+    ),
+    "02-intermediate/34-binary-data.sl": (
+        "38\nDRAW\n1\nPoint { name: café, x: -3, y: 0.5 }\nPoint { name: b, x: 300, y: -2.25 }\n"
+        "TooShort at 0: uint: expected 4 bytes at position 0 but the data ends after 3\n5\n"
+        "NotText at 2: text: the byte at position 2 is not UTF-8\n1\n"
+        "DoesNotFit: uint: with bytes=2 the value is from 0 to 65535, not 70000\n"
+    ),
+    "02-intermediate/36-digests.sl": (
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\ntrue\ntrue\n"
+        "true\nfalse\ntrue\nfalse\n907060870\n"
+    ),
+    "02-intermediate/36-statistics.sl": (
+        "mean 32, median 13.5\nthree of four took less than 33.75 ms\n4 values from 11 to 90\n"
+        "1.25\n1.6666666666666667\n1\ntrue\n5\n7\n[[0.3999999999999999],\n [1.5999999999999996]]\nvirginica\n"
+        "[[4],\n [2]]\n[[4.5, 6, 3]]\n"
+    ),
+    "02-intermediate/37-logging.sl": (
+        'false\n"info","message":"listening","port":8080}\n"warn","message":"disk almost full","free_mb":120}\n'
+        '"debug","message":"started","request":"a81f","password":"***"}\n'
+        '"error","message":"payment failed","request":"a81f","reason":"time\\nout"}\n'
+    ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"
@@ -492,7 +518,7 @@ EXPECTED_OUTPUTS = {
     "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
     "fish: the kitchen is clean\nno result after 100ms\n",
     "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
-    "04-expert/21k-http.sl": (
+    "04-expert/21m-http.sl": (
         '[{"name":"Bia","age":30}]\n210\n201 {"name":"Ana","age":41}\nBia is 30\nAna is 41\n400 false\n404\n'
         "/users\nBadUrl\nstopped\n"
     ),

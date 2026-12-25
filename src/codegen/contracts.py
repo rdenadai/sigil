@@ -26,6 +26,15 @@ def split_contract(constructor: ASTNode) -> tuple[list[ASTNode], ASTNode]:
     return checks, ASTNode(constructor.type, constructor.value, rest, constructor.token, constructor.metadata)
 
 
+def called_from(call: ASTNode | None, checks: list[ASTNode]) -> list[ASTNode]:
+    """Return the checks of a constructor for a place inside another one, where no call runs them."""
+    place = None if call is None or call.token is None else place_of(call)
+    return [
+        ASTNode(check.type, check.value, check.children, check.token, {**check.metadata, "called_from": place})
+        for check in checks
+    ]
+
+
 class ContractCodegenMixin:
     def _contract_runtime(self: Any, name: str, returns: ir.Type, *parameters: ir.Type) -> ir.Function:
         return self.module.globals.get(name) or ir.Function(
@@ -104,7 +113,10 @@ class ContractCodegenMixin:
         function = self._builder.function
         # In a function with a `requires`, the place of the call that runs it.
         calls: dict[ir.Function, ir.Value] = self.__dict__.setdefault("_contract_calls", {})
-        if node.metadata.get("takes_call"):
+        if "called_from" in node.metadata:
+            place = node.metadata["called_from"]
+            calls[function] = ir.Constant(TEXT, None) if place is None else self._static_string(place)
+        elif node.metadata.get("takes_call"):
             take = self._contract_runtime("sigil_contract_take_call", TEXT)
             calls[function] = self._builder.call(take, (), name="contract_call")
         text = clause.metadata["source_text"]

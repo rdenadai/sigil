@@ -33,7 +33,8 @@ An instance method may name its receiver as the first parameter, `fn
 current(self)`, or leave it out, `fn current()`; the compiler supplies `self`
 either way. Fields and other methods are still reached through it: write
 `self.value` and `self.reset()`, since a bare `reset()` is not a method call.
-A method can have the name of a reserved word, such as `match`; a field or a function cannot.
+A method can have the name of a reserved word, such as `match`, and so can a field with a written
+type, `type: string = ''`. A function, a variable, and a parameter cannot.
 A `static` method has no receiver and is called on the class. On a generic
 class, write the type arguments: `Box[int32].of(3)`. It cannot use `self` or `super`
 (`E0361`), and the defaults of the parameters of `new` cannot either: they run before

@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The natives of std.encoding. For hex and base64, the same loops in Sigil read and write less than 50 MB in a second.
+/* The natives of std.encoding, and at the end those of std.binary. For hex and base64, the same loops in Sigil read and write less than 50 MB in a second.
  *
  * A text with a wrong digit gives its position, and encoding.sl writes the message. The characters before a wrong
  * one are digits, so this position in bytes is also the one in characters. */
@@ -153,4 +153,37 @@ void sigil_encoding_from_utf8(const sigil_list *data, decoded_text *result) {
     result->text = sigil_string_from_utf8(data->data, data->length, &bad_offset);
     result->ok = result->text != NULL;
     result->position = (int64_t)bad_offset;
+}
+
+/* std.binary, where `bytes` is 4 or 8 */
+
+int64_t sigil_encoding_float_bits(double value, int64_t bytes) {
+    if (bytes == 8) {
+        int64_t bits;
+        memcpy(&bits, &value, sizeof(bits));
+        return bits;
+    }
+    float narrow = (float)value;
+    uint32_t bits;
+    memcpy(&bits, &narrow, sizeof(bits));
+    return bits;
+}
+
+double sigil_encoding_float_of(int64_t bits, int64_t bytes) {
+    if (bytes == 8) {
+        double value;
+        memcpy(&value, &bits, sizeof(value));
+        return value;
+    }
+    uint32_t low = (uint32_t)bits;
+    float narrow;
+    memcpy(&narrow, &low, sizeof(narrow));
+    return narrow;
+}
+
+sigil_list *sigil_encoding_part(const sigil_list *bytes, int64_t start, int64_t count, const sigil_type_ops *byte_ops) {
+    /* An empty list can have no storage. */
+    sigil_list *part = sigil_list_new(byte_ops, count > 0 ? (const uint8_t *)bytes->data + start : NULL, (uint64_t)count);
+    if (part == NULL) sigil_abort_oom();
+    return part;
 }

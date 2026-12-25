@@ -64,8 +64,10 @@ Empty modules are not added to reserve a name.
 | `std.matrix` | [SEP-059](059-numeric-matrices.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 | `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
+| `std.stats` | [SEP-087](087-statistics.md) |
 | `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
+| `std.binary` | [SEP-085](085-binary-data.md) |
 | `std.json` | [SEP-063](063-json.md) |
 | `std.uuid` | [SEP-074](074-uuids.md) |
 | `std.settings` | [SEP-075](075-settings.md) |
@@ -152,7 +154,9 @@ src/std/
   time.sl        std.time   (SEP-060)
   date.sl        std.date   (SEP-067)
   random.sl      std.random (SEP-060)
+  stats.sl       std.stats (SEP-087)
   encoding.sl    std.encoding (SEP-062)
+  binary.sl      std.binary (SEP-085)
   json.sl        std.json (SEP-063)
   uuid.sl        std.uuid (SEP-074)
   settings.sl    std.settings (SEP-075)
@@ -225,7 +229,6 @@ name has no value and no constructor.
 an editor can list the right ones, and a `match` on the value has to handle each.
 The parameter has a default where one value is the usual one. A text stays for
 what is open, such as a pattern, a delimiter, or the name of a time zone.
-`std.date` and `std.process` are older than this rule, and change with #561.
 
 ## Compiling and linking
 
@@ -290,13 +293,15 @@ let narrow: float32 = float32(math.sqrt(f))      # the result needs a cast
 
 ### Constants
 
-Written in Sigil. Each is the `float64` nearest to the real value.
+Written in Sigil. The first three are the `float64` nearest to the real value.
 
 | Name | Value |
 |---|---|
 | `PI` | `3.141592653589793` |
 | `TAU` | `6.283185307179586` |
 | `E` | `2.718281828459045` |
+| `INFINITY` | infinity |
+| `NAN` | NaN |
 
 ### Roots and powers
 
@@ -397,6 +402,8 @@ module std.math
 
 export const PI: float64 = 3.141592653589793
 export const TAU: float64 = 6.283185307179586
+export const INFINITY: float64 = 2.0 * 1.7976931348623157e308
+export const NAN: float64 = INFINITY - INFINITY
 export const E: float64 = 2.718281828459045
 
 export fn is_nan(x: float64) -> bool:

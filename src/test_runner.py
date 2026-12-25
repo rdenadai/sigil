@@ -220,14 +220,12 @@ def _build(
                 main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)])
             compiled = opt_path if optimize else ll_path
             main.run_command(["llc", str(compiled), "-filetype=obj", "-o", str(obj_path)])
-            runtime_options = main.runtime_link_options(
-                analyses, graph.root_name, llvm_ir, test_mode=True, optimize=optimize
-            )
-            build_cache.save(key, ll_path, opt_path, obj_path, runtime_options)
+            parts = main.runtime_link_options(analyses, graph.root_name, llvm_ir, test_mode=True, optimize=optimize)
+            build_cache.save(key, ll_path, opt_path, obj_path, parts)
         else:
             cached.write(ll_path, opt_path, obj_path)
-            runtime_options = cached.runtime_options
-        built = main.link_program(obj_path, executable, build_dir, link, **runtime_options)
+            parts = cached.runtime_parts
+        built = main.link_program(obj_path, executable, build_dir, link, parts)
     finally:
         files.publish(names_written, keep=stem)
         if not built:

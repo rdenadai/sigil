@@ -632,7 +632,7 @@ def test_a_shared_port_needs_shared_on_every_side(tmp_path: Path) -> None:
 def test_two_processes_share_a_port(tmp_path: Path) -> None:
     source = f"""import std.env as env
 import std.process as process
-from std.process import Pipe, ProcessError
+from std.process import Pipe, ProcessError, Stdio
 {SHARED}async fn child(port: int32, name: string) -> Result[None, NetError]:
     print(await listens(port, false))
     let server = try await net.listen('127.0.0.1', port, shared=true)
@@ -644,7 +644,7 @@ from std.process import Pipe, ProcessError
 
 async fn parent(server: TcpListener) -> Result[None, ProcessError]:
     let port = net.port(server)
-    let started = try await process.start('/proc/self/exe', [string(port)], stdin='pipe')
+    let started = try await process.start('/proc/self/exe', [string(port)], stdin=Stdio.Pipe)
     print(await hear_all(port, {{'parent', 'child'}}))
     let pipe = process.stdin(started)
     if pipe is Pipe:
