@@ -188,7 +188,7 @@ with its key:
 let server = try await net.listen('0.0.0.0', 443, certificate='cert.pem', key='key.pem')
 ```
 
-[`21k-tls.sl`](../../examples/04-expert/21k-tls.sl) makes a certificate for a test and uses it on
+[`21l-tls.sl`](../../examples/04-expert/21l-tls.sl) makes a certificate for a test and uses it on
 both sides.
 
 - `accept` does not wait for the greeting of TLS. The first `read` or `write` of a client does

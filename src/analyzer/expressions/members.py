@@ -552,6 +552,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
                 self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")
+            if member_name == "get" and self._takes_fallback(class_symbol, member):
+                member_name = member.value = "get_or"
+                member.metadata["with_fallback"] = True
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 type_arguments = member.metadata.get("type_arguments", ())
@@ -568,7 +571,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0362",
                     help=_field_call_advice(member_name, attribute),
                 )
-            self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
+            if "with_fallback" not in member.metadata:
+                self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member, code="E0368")
             if on_class and not method.is_static and member_name != "new":  # type: ignore[union-attr]
@@ -577,6 +581,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     member,
                     code="E0368",
                 )
+            if method.is_static:  # type: ignore[union-attr]
+                # A constructor runs in the modules of its subclasses too, where the name can mean another class.
+                node.metadata["static_class_symbol"] = class_symbol
             if method.is_static and member_name == "default":
                 self._require_derived(receiver_type, member_name, member, "E0362")  # type: ignore[attr-defined]
             bindings = self._class_type_bindings(receiver_type, class_symbol)
@@ -630,6 +637,15 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         self._record_type(member, attribute_type)
         self._record_type(node, attribute_type)
         return node
+
+    def _takes_fallback(self, class_symbol: ClassSymbol, call: ASTNode) -> bool:
+        """Report `get(key, fallback)` of a collection written in Sigil, which its class declares as `get_or`.
+
+        `get(key)` gives an Option and `get(key, fallback)` a plain value, so one method cannot be both.
+        """
+        owner = class_symbol.owner(self._method_owner(class_symbol, "get_or") or "")
+        prefix = qualified_codegen_name("std.collections", "")
+        return owner is not None and owner.unique_name.startswith(prefix) and len(call.children) == 2
 
     def _validate_class_member_visibility(
         self,

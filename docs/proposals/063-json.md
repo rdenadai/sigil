@@ -1,19 +1,19 @@
 ---
 sep: 063
-status: partial
+status: implemented
 proposed: 2026-12-24
 approved: 2026-12-24
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # JSON
 
-> **Status:** partial: stage 1 works, stage 2 (records) is left. Answers #200 in two stages. The first
+> **Status:** implemented. Answers #200 in two stages. The first
 > gives maps and needs one small addition to the language: a union that contains itself. The second
 > gives records and extends `@derive` ([SEP-058](058-core-protocols.md)).
 
-**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl).
+**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl).
 
 ## Motivation
 
@@ -210,31 +210,59 @@ fn main() -> Result[None, Error]:
 ```
 
 - `FromJson` requires `static fn from_json(value: Json) -> Result[Self, JsonError]`, and
-  `ToJson` requires `fn to_json(self) -> Json`. A class can have them by hand, and a function
-  can ask for them as a bound.
-- `parse_as[T: FromJson](text)` is `parse_value` and then `T.from_json`. `dump` accepts every
-  `ToJson`, and `Json` is one, so the calls of stage 1 stay valid.
+  `ToJson` requires `fn to_json(self) -> Json`. A class writes them by hand, and a function
+  can ask for them as a bound. They speak of a `Json` and never of a text, so another format with
+  the same values, such as TOML, can use them.
+- `parse_as[T: FromJson](text)` is `parse_value` and then `T.from_json`. `dump[T: ToJson](value: T)`
+  accepts every `ToJson`, and `Json` is one, so the calls of stage 1 stay valid.
 - `bool`, the numbers, `string`, `Option`, `list`, `map[string, T]`, and `Json` have both
-  protocols when their parts have them.
+  protocols when their parts have them. A field of another type is `E0410` at the field.
 - Names are the names of the fields. A field that is missing takes its declared default, or
   `None` for an `Option`; otherwise it is an error. A field that the record does not know is
-  ignored, so that a service can add one.
+  ignored, so that a service can add one. A default runs only when the field is missing.
 - A number that does not fit the type of the field is an error, and so is a value that breaks a
-  refinement ([SEP-048](048-refinement-types.md)) or an invariant.
-- The message has the path: `address.city: expected a text but got null`.
+  refinement ([SEP-048](048-refinement-types.md)) or an invariant. None of them stops the program.
+- **The path.** The message starts with it, `address.city: expected a text but got null` or
+  `tags[2]: ...`, and the new field `path` of `JsonError` has it alone. `line` and `column` are 0
+  there: the text is gone when the record is made, and a place in every `Json` would cost memory
+  for each value of each document. All fields but `message` have a default, for handwritten methods.
 
-**What is new in the language.** Today `@derive` knows a fixed list of protocols of
-`std.core`, and answers `E0410` for any other. It must learn two protocols of another module.
-A record cannot declare a method, so it gets the two through `@derive` only, as it gets
+**A literal in `dump`.** `dump` has a type parameter, so nothing tells the literal in
+`dump({'id': 7, 'note': None})` that it is a `Json`, and a map with both types is an error. So a
+literal for a parameter `T: ToJson` is a `Json`: a list, a map, a number, a text, `true`, `false`,
+or `None`, also as a branch of `a ? b : c`. The exception is a list or a map with a value that is
+known not to fit: a name, a chain of fields, a call of a function, or a record literal whose type does
+not convert to `Json`. So `dump([person])` is a `list[Person]`. A value that is not a literal and has
+no `to_json`, but converts to `Json`, becomes one too, as a `Union[int64, string]` does.
+
+**What is new in the language.** `@derive` knew a fixed list of protocols of
+`std.core`. It now knows these two of `std.json`, once the file imports them, and it is not a way
+to add others. A record cannot declare a method, so it gets the two through `@derive` only, as it gets
 `Addable`. `comptime` is no way around: it computes values and cannot see the fields of a type
 ([SEP-051](051-compile-time-execution.md)).
 
-Stage 2 starts after stage 1 is in use, and can change without breaking it.
+The compiler writes two functions for a record, as source in the module of the record
+(`src/analyzer/json_methods/`). `x.to_json()` and `T.from_json(value)` call the function that belongs to
+the type: that of the record, or one of `std.json`, such as `list_from_json[T]`. Ownership, purity, and
+generics need no rule of their own.
+
+**Limits.**
+
+- A class cannot derive the two. Its fields are private and its `new` can do more than fill them,
+  so its author decides the form.
+- A record cannot hold an object (E0381), so a class with the two methods is a part of a document next to
+  records, not inside one. `Date` is the exception that [SEP-067](067-dates.md) needs: its objects never
+  change, like the collections of `std.collections`.
+- A record cannot contain itself, not even through `Option` or `list` (E0379). A tree is a `Json`.
+- Generic code does not check a refinement, so `parse_as[Port]` and `parse_as[Box[Port]]` are errors. A
+  field of the type `Port`, `list[Port]`, `Option[Port]`, or `map[string, Port]` is checked.
+- A record is no value of the protocol type `ToJson`, as with arithmetic: take it with
+  `[T: ToJson]`. An object of a class is one.
 
 ## Implementation notes
 
-- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, so a
-  `comptime` function can parse a fixed document when the program is built, and return a `bool` or a
+- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, except where
+  `parse_as` and `dump` run code of the program that is not. So a `comptime` function can parse a fixed document when the program is built, and return a `bool` or a
   record of plain values. The `Json` itself cannot be its result.
 - C only if a measurement asks for it. The goal of 20 MB/s with `--optimize` is met: `parse_value`
   reads a document of 5.2 MB, made of the files of nativejson-benchmark, at 27 MB/s, and 17 MB/s
@@ -271,12 +299,15 @@ Stage 2 starts after stage 1 is in use, and can change without breaking it.
 | The same key twice | an error |
 | NaN in `dump` | an error; `null` loses it without a word |
 | Unknown fields in stage 2 | ignored |
+| `line` and `column` of an error in a record | 0, and `path` names the field |
+| `@derive` for a class or an enum | an error; a class writes the two methods |
+| `parse_as` and `dump` with a method that is not pure | allowed; the call is then not pure either |
 
 ## Not included
 
 - Reading and writing in pieces, and JSON Lines. For the latter, `parse` each line.
 - Options to accept comments, or to sort the fields.
-- In stage 2: other names for fields, enums, and dates.
+- Other names for fields, and enums.
 - JSON Schema and JSON Pointer.
 
 ## See also

@@ -6,16 +6,23 @@ with their signatures, their errors, and a small program.
 | Module | Use it to | Learn it in |
 |---|---|---|
 | [`std.math`](math.md) | compute roots, powers, logarithms, and angles | |
-| [`std.collections`](collections.md) | change a vector, map, or set and keep every old version | |
+| [`std.collections`](collections.md) | change a vector, map, or set and keep every old version; several values for one key | |
 | [`std.matrix`](matrix.md) | create, join, compare, and convert matrices | [Matrices](../02-intermediate/11-matrices.md) |
 | [`std.fs`](fs.md) | read, write, list, copy, and remove files | [Files](../02-intermediate/08-files.md) |
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
 | [`std.env`](env.md) | read program arguments and environment variables | |
-| [`std.json`](json.md) | read and write JSON as maps and lists | |
+| [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
+| [`std.csv`](csv.md) | read and write CSV, also files larger than the memory | |
+| [`std.url`](url.md) | read, change, and write URLs | |
+| [`std.sqlite`](sqlite.md) | keep data in tables, in a single file | |
+| [`std.toml`](toml.md) | read and write TOML, the format of configuration files | |
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
+| [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
+| [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
+| [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -47,21 +54,29 @@ A call that can fail returns a [`Result`](../03-advanced/03-result.md). Its erro
 is a record with a `reason` for the program and a `message` for people. The `reason` is a value
 of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
 Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
-type in place of a reason, a `JsonError` the line and the column of the text, and an `EncodingError` the
-position of what is wrong. [Errors of files](../02-intermediate/08-files.md#errors) has an
+type in place of a reason. A `JsonError`, a `TomlError`, and a `CsvError` have the line and the column of
+the text, or the path of a field, and an `EncodingError` and a `UrlError` the position of what is wrong.
+A `UuidError` has only the message. [Errors of files](../02-intermediate/08-files.md#errors) has an
 example.
 
 | Error | Modules |
 |---|---|
-| `IoError` | `std.fs`, `std.path`, `std.io` |
+| `IoError` | `std.fs`, `std.path`, `std.io`, `std.gzip` |
 | `NetError` | `std.net` |
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |
 | `WorkerError` | `std.worker` |
 | `MatrixError` | `std.matrix` |
+| `DateError` | `std.date` |
 | `RandomError` | `std.random` |
 | `EncodingError` | `std.encoding` |
+| `UrlError` | `std.url` |
+| `GzipError` | `std.gzip` |
 | `JsonError` | `std.json` |
+| `UuidError` | `std.uuid` |
+| `CsvError` | `std.csv` |
+| `SqliteError` | `std.sqlite` |
+| `TomlError` | `std.toml` |
 | `RefinementError` | `std.refinement` |
 
 When `main` returns an `IoError`, the program prints `io error [NotFound]: message`,

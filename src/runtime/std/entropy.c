@@ -4,7 +4,7 @@
 #include <errno.h>
 #include <sys/random.h>
 
-/* The natives of std.random. getrandom answers from memory, once the system has started. */
+/* The natives of std.random and std.uuid that ask the system. getrandom answers from memory, once the system has started. */
 
 /* Result[list[byte], RandomError] */
 typedef struct {
@@ -27,14 +27,23 @@ static int fill(uint8_t *bytes, size_t size) {
     return 0;
 }
 
-int64_t sigil_entropy_seed(void) {
-    int64_t seed;
-    int failure = fill((uint8_t *)&seed, sizeof(seed));
+/* 64 random bits. The program ends without them, as `user` has no answer then. */
+static int64_t bits_for(const char *user) {
+    int64_t bits;
+    int failure = fill((uint8_t *)&bits, sizeof(bits));
     if (failure != 0) {
-        fprintf(stderr, "Runtime error: random.from_system: %s\n", strerror(failure));
+        fprintf(stderr, "Runtime error: %s: %s\n", user, strerror(failure));
         exit(1);
     }
-    return seed;
+    return bits;
+}
+
+int64_t sigil_entropy_seed(void) {
+    return bits_for("random.from_system");
+}
+
+int64_t sigil_entropy_uuid(void) {
+    return bits_for("uuid");
 }
 
 void sigil_entropy_bytes(int64_t count, const sigil_type_ops *byte_ops, bytes_result *result) {

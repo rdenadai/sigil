@@ -27,6 +27,8 @@ RUNTIME_SOURCES = (
     "cast.c",
     "float_digits.c",
     "strings.c",
+    "string_methods.c",
+    "unicode.c",
     "encoding.c",
     "ffi.c",
 )
@@ -56,7 +58,7 @@ EVENT_LOOP_SOURCES = (
     "std/process.c",
     "std/stop.c",
 )
-EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|tls)_", re.MULTILINE)
+EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|sqlite|tls)_", re.MULTILINE)
 
 # TLS over OpenSSL, linked only into programs that can ask for it.
 TLS_RUNTIME_SOURCES = ("std/tls.c",)
@@ -69,13 +71,22 @@ SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|fini
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The natives of std.env, std.time and std.random that ask the system, linked only into programs that use one.
+# The natives of std.gzip, linked with the zlib of the system only into programs that use it.
+GZIP_SOURCES = ("std/gzip.c",)
+GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_gzip_", re.MULTILINE)
+
+# The natives of std.env, std.time, std.random and std.uuid that ask the system, linked only into programs that use one.
 ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
 ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy)_", re.MULTILINE)
 
 # The natives of std.shared, linked only into programs that import it.
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
+
+# The natives of std.sqlite, linked with the SQLite of the system only into programs that import it. An async one waits,
+# so they come with the event loop.
+SQLITE_SOURCES = ("std/sqlite/sqlite.c", "std/sqlite/perform.c", "std/sqlite/later.c")
+SQLITE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_sqlite_", re.MULTILINE)
 
 # The threads of std.worker, linked only into programs that import it.
 WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/channel.c", "workers/worker.c")
@@ -142,10 +153,22 @@ def env_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
 
 
+def gzip_runtime_inputs() -> list[str]:
+    """Return the C source of std.gzip; tests can supply a prebuilt object instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in GZIP_SOURCES]
+
+
 def shared_memory_inputs() -> list[str]:
     """Return the C sources of std.shared; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
+
+
+def sqlite_runtime_inputs() -> list[str]:
+    """Return the C sources of std.sqlite; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in SQLITE_SOURCES]
 
 
 def worker_runtime_inputs() -> list[str]:
@@ -190,7 +213,9 @@ def runtime_link_options(
         "tls": TLS_SYMBOLS.search(llvm_ir) is not None,
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
+        "gzip": GZIP_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        "sqlite": SQLITE_SYMBOLS.search(llvm_ir) is not None,
         "workers": workers,
         "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,

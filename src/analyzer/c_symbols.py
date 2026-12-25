@@ -15,7 +15,7 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "strcmp": (("pointer", "pointer"), "i32"),
 }
 
-# Symbols that the C runtime, the parts for async code and workers included, takes from the C library: `nm -u` of its objects, without
+# Symbols that the C runtime, the parts for async code, workers and SQLite included, takes from the C library: `nm -u` of its objects, without
 # the symbols they define and without names that start with `_`. glibc's `__isoc23_` aliases count as the plain
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
@@ -36,6 +36,9 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_read_start", "uv_read_stop", "uv_run", "uv_strerror", "uv_tcp_connect", "uv_tcp_init", "uv_thread_create",
         "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write", "write",
         "access", "isatty", "kill", "sprintf", "uv_pipe_init", "uv_process_get_pid", "uv_process_kill", "uv_spawn",
+        "accept4", "bind", "getsockname", "getsockopt", "htonl", "listen", "ntohs", "setsockopt", "socket",
+        "uv_idle_init", "uv_idle_start", "uv_idle_stop", "uv_inet_ntop", "uv_poll_init", "uv_poll_start", "uv_poll_stop",
+        "uv_tcp_open", "uv_translate_sys_error",
         "newlocale", "strtod_l", "strtof_l", "geteuid", "posix_fallocate", "shm_open", "shm_unlink", "fopen",
         "pwrite", "strtoull", "getppid", "getrandom", "prctl", "dup", "flockfile", "freelocale", "funlockfile", "getc_unlocked",
         "pthread_attr_destroy", "pthread_attr_init", "pthread_attr_setdetachstate", "pthread_attr_setstacksize",
@@ -49,6 +52,18 @@ RUNTIME_C_SYMBOLS = frozenset(
         "accept4", "bind", "getsockname", "getsockopt", "htonl", "listen", "ntohs", "setsockopt", "socket",
         "uv_idle_init", "uv_idle_start", "uv_idle_stop", "uv_inet_ntop", "uv_poll_stop", "uv_tcp_open",
         "uv_translate_sys_error",
+        "deflate", "deflateEnd", "deflateInit2_", "deflateReset", "inflate", "inflateEnd", "inflateInit2_", "inflateReset",
+        "fopencookie", "setvbuf",
+        "sqlite3_bind_blob64", "sqlite3_bind_double", "sqlite3_bind_int64", "sqlite3_bind_null",
+        "sqlite3_bind_parameter_count", "sqlite3_bind_parameter_index", "sqlite3_bind_parameter_name",
+        "sqlite3_bind_text64", "sqlite3_busy_handler", "sqlite3_changes64", "sqlite3_clear_bindings",
+        "sqlite3_close_v2", "sqlite3_column_blob", "sqlite3_column_bytes", "sqlite3_column_count",
+        "sqlite3_column_double", "sqlite3_column_int64", "sqlite3_column_name", "sqlite3_column_text",
+        "sqlite3_column_type", "sqlite3_db_config", "sqlite3_db_readonly", "sqlite3_errmsg", "sqlite3_exec",
+        "sqlite3_extended_errcode", "sqlite3_finalize", "sqlite3_get_autocommit", "sqlite3_last_insert_rowid",
+        "sqlite3_open_v2", "sqlite3_prepare_v2", "sqlite3_prepare_v3",
+        "sqlite3_progress_handler", "sqlite3_reset", "sqlite3_set_authorizer", "sqlite3_sql", "sqlite3_step",
+        "sqlite3_stricmp", "sqlite3_system_errno", "sqlite3_total_changes64",
         "ASN1_TIME_to_tm", "BIO_ctrl", "BIO_new", "BIO_s_mem", "BIO_write_ex", "ERR_clear_error",
         "ERR_peek_error", "ERR_reason_error_string", "SSL_CTX_ctrl", "SSL_CTX_free", "SSL_CTX_get_cert_store",
         "SSL_CTX_new", "SSL_CTX_set_default_passwd_cb", "SSL_CTX_set_default_passwd_cb_userdata",

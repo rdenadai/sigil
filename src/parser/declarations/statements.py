@@ -34,6 +34,7 @@ class DeclarationStatementParserMixin(ParserBase):
 
         attr_type = TokenAnnotationTypes.NONE
         type_name = None
+        type_token = None
         declared_type = None
         if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
             self._match({TokenDelimiter.COLON})
@@ -42,7 +43,7 @@ class DeclarationStatementParserMixin(ParserBase):
                 attr_type = TokenAnnotationTypes.OBJECT
                 type_name = str(declared_type.value)
             else:
-                attr_type, type_name = self._define_attribute_type()
+                attr_type, type_name, type_token = self._define_attribute_type()
 
         value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
         if (token := self._current_token()) and token.type == TokenOperator.EQUAL:
@@ -59,6 +60,7 @@ class DeclarationStatementParserMixin(ParserBase):
                 is_const=is_const,
                 type_name=type_name,
                 declared_type=declared_type,
+                type_token=type_token,
             ),
             children=[value],
             token=identifier_token,
@@ -194,6 +196,7 @@ class DeclarationStatementParserMixin(ParserBase):
 
         return_type = TokenAnnotationTypes.NONE
         return_type_name = None
+        return_type_token = None
         return_type_node = None
         if self._accept({TokenOperator.ARROW}):
             if self._accept({TokenDelimiter.LPAREN}):
@@ -206,7 +209,7 @@ class DeclarationStatementParserMixin(ParserBase):
                 return_type = TokenAnnotationTypes.OBJECT
                 return_type_name = str(return_type_node.value)
             else:
-                return_type, return_type_name = self._define_attribute_type()
+                return_type, return_type_name, return_type_token = self._define_attribute_type()
         effects = self._effect_clause()
         if not self._accept({TokenIndentation.NEWLINE}):
             self._match_signature_stub()
@@ -219,6 +222,7 @@ class DeclarationStatementParserMixin(ParserBase):
                     return_type=return_type,
                     return_type_name=return_type_name,
                     return_type_node=return_type_node,
+                    return_type_token=return_type_token,
                     effects=effects or (),
                     is_async=is_async,
                     is_pure=is_pure or effects == (),
@@ -236,13 +240,14 @@ class DeclarationStatementParserMixin(ParserBase):
             declared_type = self._parse_type()
             attr_type = TokenAnnotationTypes.OBJECT
             type_name = str(declared_type.value)
+            type_token = None
         else:
             declared_type = None
-            attr_type, type_name = self._define_attribute_type()
+            attr_type, type_name, type_token = self._define_attribute_type()
         self._match({TokenIndentation.NEWLINE})
         return ASTNode(
             type=ASTType.PROTOCOL_FIELD,
-            value=ASTProtocolField(name.value, attr_type, type_name, declared_type),
+            value=ASTProtocolField(name.value, attr_type, type_name, declared_type, type_token),
             token=name,
         )
 
@@ -344,6 +349,7 @@ class DeclarationStatementParserMixin(ParserBase):
         field_token = self._match({TokenIdentifier.IDENTIFIER})
         attr_type = TokenAnnotationTypes.NONE
         type_name = None
+        type_token = None
         declared_type = None
         if self._accept({TokenDelimiter.COLON}):
             if self._looks_like_generic_type():
@@ -351,13 +357,13 @@ class DeclarationStatementParserMixin(ParserBase):
                 attr_type = TokenAnnotationTypes.OBJECT
                 type_name = str(declared_type.value)
             else:
-                attr_type, type_name = self._define_attribute_type()
+                attr_type, type_name, type_token = self._define_attribute_type()
         default = None
         if self._accept({TokenOperator.EQUAL}):
             default = self._expression()
         return ASTNode(
             type=ASTType.RECORD_FIELD,
-            value=ASTRecordField(field_token.value, attr_type, type_name, declared_type, default),
+            value=ASTRecordField(field_token.value, attr_type, type_name, declared_type, default, type_token),
             children=[default] if default is not None else [],
             token=field_token,
         )

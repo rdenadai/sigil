@@ -217,6 +217,7 @@ def test_member_modifier_misuse_is_rejected(member: str, message: str):
         "protocol Grid:\n    fn set(self, at: int32) -> None:\n        ...\n",
         "fn change(grid: Option[Grid]) -> None:\n    grid?.set(1)\n",
         "class Dice:\n    pub fn float(self) -> float64:\n        return 0.5\n",
+        "class Tables:\n    pub fn migrate(self) -> None:\n        self.migrate()\n",
         "class Dice:\n    pub fn bool(self) -> bool:\n        return self.float() > 0.5\n",
         "protocol Dice:\n    fn float(self) -> float64\n",
     ],

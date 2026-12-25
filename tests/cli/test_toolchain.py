@@ -119,7 +119,7 @@ def test_openssl_comes_from_pkg_config() -> None:
 
 @pytest.mark.parametrize("problem", [subprocess.CalledProcessError(1, "pkg-config"), FileNotFoundError("pkg-config")])
 def test_a_missing_openssl_ends_the_build(problem: Exception, capsys: pytest.CaptureFixture[str]) -> None:
-    # Programs from docs/examples/04-expert/21k-tls.sl need it.
+    # Programs from docs/examples/04-expert/21l-tls.sl need it.
     def fake_run(command: list[str], **_: object) -> SimpleNamespace:
         raise problem
 

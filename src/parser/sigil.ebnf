@@ -171,7 +171,7 @@ finishes_method = "@", "finishes", newline;
 member_modifier = "override" | "static" | "pub" | "const";
 class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
 (* These are type names, and also names of methods, as in `values.set(0, 1)` and `rng.float()`. *)
-method_name = identifier | "set" | "bool" | "float" | "float32";
+method_name = identifier | "set" | "bool" | "float" | "float32" | "migrate";
 (* `from` follows a dot in `Port.from(x)`, a conversion of a refinement type. *)
 (* After a dot no junction or declaration can start, so `mask.all()` and `m.var()` are calls of methods. *)
 member_name = method_name | "from" | "all" | "any" | "var";

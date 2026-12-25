@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.contracts.loops import body_of, checks_of
-from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT64
+from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, CollectionType, INT64
 from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
 from src.codegen.element_access import access_function, length_function
 from src.codegen.statements.ownership import OwnershipCodegenMixin
@@ -181,29 +182,18 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         handler = getattr(self, "_active_try_handler", None)
         if handler is not None and handler.get("dispatch") is not None:
             self._release_superseded_finally_values(handler)  # type: ignore[attr-defined]
-            error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
-                name="sigil_pipeline_error",
-            )
-            error = self._builder.call(error_runtime, (current_iterator,), name="iterator_error")
+            error = self._emit_pipeline_error(current_iterator)  # type: ignore[attr-defined]
             self._unwind_to_handler(handler, iterator_snapshot)  # type: ignore[attr-defined]
-            error = self._coerce_option_payload(error, handler["error_type"], source_type=ClassType("PipelineError"))
+            error = self._widen_error(error, PIPELINE_ERROR, handler["error_type"])  # type: ignore[attr-defined]
             self._builder.store(error, handler["error_slot"])
             self._builder.branch(handler["dispatch"])
         elif isinstance(return_type, ResultType):
             self._release_superseded_finally_values()  # type: ignore[attr-defined]
-            error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
-                name="sigil_pipeline_error",
-            )
-            error = self._builder.call(error_runtime, (current_iterator,), name="iterator_error")
+            error = self._emit_pipeline_error(current_iterator)  # type: ignore[attr-defined]
             result = ir.Constant(self._llvm_type(return_type), None)
             result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 0), 0)
-            if isinstance(return_type.error, ClassType) and return_type.error.name == "PipelineError":
-                error = self._builder.bitcast(error, self._llvm_type(return_type.error))
-                result = self._builder.insert_value(result, error, 2)
+            error = self._widen_error(error, PIPELINE_ERROR, return_type.error)  # type: ignore[attr-defined]
+            result = self._builder.insert_value(result, error, 2)
             self._release_lists()
             if is_main:
                 self._builder.ret(self._main_result_status(result))

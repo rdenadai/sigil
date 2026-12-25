@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ClassType, INT8, IteratorType, NONE, ResultType
+from src.analyzer.core_protocols import PIPELINE_ERROR
+from src.analyzer.types import INT8, IteratorType, NONE, ResultType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -333,9 +334,17 @@ class TryStatementCodegenMixin:
                 iterators = current.value if isinstance(current.value, list) else []
                 iterable = current.children[len(iterators)]
                 if isinstance(self._analysis["node_types"].get(id(iterable)), IteratorType):
-                    return ClassType("PipelineError")
+                    return PIPELINE_ERROR
             pending.extend(reversed([child for child in current.children if hasattr(child, "children")]))
         return None
+
+    def _emit_pipeline_error(self, iterator):
+        """Return the error that ended an iterator, for the caller to own."""
+        pointer = ir.IntType(8).as_pointer()
+        slot = self._entry_alloca(self._llvm_type(PIPELINE_ERROR), "iterator_error_slot")
+        runtime = self._runtime_function("sigil_pipeline_error", ir.VoidType(), pointer, pointer)
+        self._builder.call(runtime, (iterator, self._builder.bitcast(slot, pointer)))
+        return self._builder.load(slot, name="iterator_error")
 
     def _emit_catch_pattern(self, pattern, value, semantic_type):
         if pattern is None or pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER}:

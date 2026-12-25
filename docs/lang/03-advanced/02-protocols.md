@@ -463,6 +463,8 @@ fn main() -> None:
 - A record and an enum have the other protocols already, and derive only `Comparable`. A
   record also derives arithmetic and `Default`. An enum orders its variants as it declares them, then
   compares their fields.
+- A record can also derive `FromJson` and `ToJson` of [`std.json`](../std/json.md#records), once
+  the file imports them.
 - `@derive` stands once before a class, record, or enum of a module, with any decorators.
 
 [`16i-clone-and-derive.sl`](../../examples/03-advanced/16i-clone-and-derive.sl) uses both.
@@ -497,7 +499,7 @@ fn main() -> Result[None, PipelineError]:
 
 - A loop over an object can fail, like every
   [loop over an iterator](../04-expert/07-iterators.md), so the function returns
-  `Result[..., PipelineError]`. The same holds for `[...shelf]`. A loop over a list or
+  `Result[..., PipelineError]` or `Result[..., Error]`. The same holds for `[...shelf]`. A loop over a list or
   another built-in collection cannot fail and does not need it.
 - When the loop ends early, the iterator is released, and the `finally` blocks of a
   generator run.

@@ -21,6 +21,7 @@ Designs without a guide page are in the
 | [Strings and `` `{templates}` ``](01-basics/04-strings.md) | [005](../proposals/005-strings.md) | [`05-strings-and-interpolation.sl`](../examples/01-basics/05-strings-and-interpolation.sl) | implemented |
 | [String methods](01-basics/04-strings.md#methods) | [005](../proposals/005-strings.md) | [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl) | implemented |
 | [Operators](01-basics/05-operators.md) | [004](../proposals/004-operators.md) | [`04-operators.sl`](../examples/01-basics/04-operators.sl) | implemented |
+| [Case, parts, and columns](01-basics/04-strings.md#case-parts-and-columns) | [071](../proposals/071-text-operations.md) | [`05d-text-operations.sl`](../examples/01-basics/05d-text-operations.sl) | implemented |
 | [Order of strings and characters](01-basics/04-strings.md#order) | [005](../proposals/005-strings.md) | [`05c-string-order.sl`](../examples/01-basics/05c-string-order.sl) | implemented |
 | [Chained comparisons, `a < b < c`](01-basics/05-operators.md) | [032](../proposals/032-chained-comparisons.md) | [`09-chained-comparisons.sl`](../examples/01-basics/09-chained-comparisons.sl) | implemented |
 | [`if`, `loop`, `for`](01-basics/06-control-flow.md) | [006](../proposals/006-control-flow.md) | [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl) | implemented |
@@ -43,6 +44,7 @@ Designs without a guide page are in the
 | [Shared objects in collections](02-intermediate/01-collections.md#objects-and-collections-inside-collections) | [009](../proposals/009-collections.md) | [`08i-shared-objects.sl`](../examples/02-intermediate/08i-shared-objects.sl) | implemented |
 | [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Persistent vectors, maps, and sets](std/collections.md) | [053](../proposals/053-persistent-collections.md) | [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl) | implemented |
+| [`MultiMap`, several values for one key](std/collections.md#multimap) | [080](../proposals/080-more-collections.md) | [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl) | partial |
 | [Matrices, `m![...]`](02-intermediate/11-matrices.md) | [059](../proposals/059-numeric-matrices.md) | [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl) | implemented |
 | [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
@@ -119,16 +121,23 @@ Designs without a guide page are in the
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
 | [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
+| [Dates and time zones](std/date.md) | [067](../proposals/067-dates.md) | [`29-dates.sl`](../examples/02-intermediate/29-dates.sl) | implemented |
 | [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
-| [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl) | partial |
+| [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
+| [UUIDs](std/uuid.md) | [074](../proposals/074-uuids.md) | [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl) | implemented |
+| [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |
+| [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
+| [URLs](std/url.md) | [081](../proposals/081-urls.md) | [`30-urls.sl`](../examples/02-intermediate/30-urls.sl) | implemented |
+| [SQLite](std/sqlite.md) | [078](../proposals/078-sqlite.md) | [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl), [`21k-async-sqlite.sl`](../examples/04-expert/21k-async-sqlite.sl) | implemented |
+| [TOML](std/toml.md) | [065](../proposals/065-toml.md) | [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Stopping a service](04-expert/10-processes.md#stop-a-service) | [069](../proposals/069-stopping-a-service.md) | [`21j-stopping-a-service.sl`](../examples/04-expert/21j-stopping-a-service.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [Worker pools](04-expert/16-workers.md#several-workers-for-one-queue) | [070](../proposals/070-worker-pools.md) | [`21i-worker-pools.sl`](../examples/04-expert/21i-worker-pools.sl) | implemented |
-| [TLS](std/net.md#tls) | [072](../proposals/072-tls.md) | [`21k-tls.sl`](../examples/04-expert/21k-tls.sl) | implemented |
+| [TLS](std/net.md#tls) | [072](../proposals/072-tls.md) | [`21l-tls.sl`](../examples/04-expert/21l-tls.sl) | implemented |
 | [TCP servers](std/net.md#servers) | [064](../proposals/064-tcp-servers.md) | [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl) | implemented |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
 | [Hot reload](04-expert/planned.md#hot-reload) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |

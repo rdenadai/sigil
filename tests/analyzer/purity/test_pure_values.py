@@ -319,3 +319,17 @@ fn fill(box: Box, given: Callable[int32, int32], others: list[Callable[int32, in
     box.table := {value}
 """
     assert [text for _, _, text in programs.errors(tmp_path, source)] == ([message] if message else [])
+
+
+def test_a_number_as_part_of_a_union_is_a_new_value(purity_errors: Callable[..., Any]):
+    source = """fn made(flag: bool) -> Union[int64, list[int32]]:
+    let number: int64 = 7
+    return flag ? -number : number
+pure fn total() -> int32:
+    let value = made(true)
+    if value is list[int32]:
+        value.append(1)
+    return 0
+"""
+
+    assert purity_errors(source) == []

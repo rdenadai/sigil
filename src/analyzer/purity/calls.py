@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
+from src.analyzer.json_methods import JSON_METHODS
 from src.analyzer.ownership.marks import finished_parameter
 from src.analyzer.core_methods import ARITHMETIC, NEW_FROM_FIELDS
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, REACHABLE, Cell, Root, join
@@ -325,6 +326,9 @@ class CallScannerMixin:
         if fact[2] == "default" and (parts := self.composed_default(kind)) is not None:
             self.run_defaults(fact, parts, kind, node, text)
             return
+        if fact[2] in JSON_METHODS and (found := self.program.json_function(kind, fact[2])) is not None:
+            self.bound_methods([found], fact, kind, node, text, unit)
+            return
         if isinstance(owner, ProtocolSymbol):
             method = owner.methods.get(fact[2])
             if method is None or not signature_of(method).pure:
@@ -369,6 +373,8 @@ class CallScannerMixin:
                     broken = True
                     if not promise:
                         self.add((UNKNOWN,), node, text, target, effect)
+                elif effect[0] == RESULT_WRITE and fact[2] in JSON_METHODS:
+                    continue  # The generic function takes the result as one that can change later.
                 elif effect[0] not in NOT_EFFECTS:
                     broken = True
                     self.add(effect, node, text, target, effect)

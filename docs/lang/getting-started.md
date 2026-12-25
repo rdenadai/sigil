@@ -14,12 +14,14 @@ You need:
   `PATH`; `llc --version` shows what you have;
 - **a C compiler**: `cc` on Linux, `clang` on macOS;
 - **libuv** and `pkg-config`, only for programs with `async` code;
+- **zlib**, only for programs with [`std.gzip`](std/gzip.md).
+- **SQLite** 3.37 or later, and libuv, only for programs with [`std.sqlite`](std/sqlite.md).
 - **OpenSSL 3** and `pkg-config`, only for programs with [TLS](std/net.md#tls).
 
 On Ubuntu 24.04:
 
 ```sh
-sudo apt install git build-essential llvm-20 libuv1-dev libssl-dev pkg-config
+sudo apt install git build-essential llvm-20 libuv1-dev libsqlite3-dev libssl-dev pkg-config zlib1g-dev
 export PATH="/usr/lib/llvm-20/bin:$PATH"
 ```
 

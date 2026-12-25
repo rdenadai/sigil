@@ -293,6 +293,12 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
     if (list == NULL || value == NULL || sigil_refuse_change(list->frozen, list->held, "list") || list->length == UINT64_MAX) {
         return 0;
     }
+    if (list->ops.size == 1 && list->length < list->capacity) {
+        /* A byte owns nothing. Text is built from many of them. */
+        list->data[list->length++] = *(const uint8_t *)value;
+        ++list->mutation_version;
+        return 1;
+    }
     /* The value can be an element of this list, so it is copied before the elements move. */
     _Alignas(max_align_t) uint8_t small[64];
     int fits = list->ops.size <= sizeof(small) && list->ops.alignment <= _Alignof(max_align_t);

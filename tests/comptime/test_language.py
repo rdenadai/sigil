@@ -142,3 +142,22 @@ def test_a_failure_hides_no_other_value(tmp_path: Path, runner: Runner) -> None:
     assert [(error.code, error.message.split(": ")[0]) for error in errors(tmp_path, runner, source)] == [
         ("E0408", "the evaluation failed")
     ]
+
+
+def test_a_record_that_derives_the_protocols_of_json(tmp_path: Path, runner: Runner) -> None:
+    """As in docs/examples/02-intermediate/28d-toml-documents.sl."""
+    shapes = (
+        "module shapes\n\nfrom std.json import FromJson as Readable, ToJson\n\n"
+        "@derive(Readable, ToJson)\nexport record Point:\n    x: int32\n\n"
+        "export pure fn point_in(text: string) -> int32:\n"
+        "    return match json.parse_as[Point](text):\n        Ok(point) => point.x\n        Err(_) => 0\n"
+    ).replace("\n\nfrom", "\n\nimport std.json as json\nfrom", 1)
+    source = (
+        "import std.json as json\nfrom std.json import FromJson\nfrom shapes import point_in\n\n"
+        "@derive(FromJson)\nrecord Server:\n    port: int32\n\n"
+        "pure fn port_in(text: string) -> int32:\n"
+        "    return match json.parse_as[Server](text):\n        Ok(server) => server.port\n        Err(_) => 0\n\n"
+        "const PORT = comptime port_in('{\"port\": 80}')\nconst X = comptime point_in('{\"x\": 7}')\n" + MAIN
+    )
+    found = constants(tmp_path, runner, source, shapes=shapes)
+    assert (found["PORT"], found["X"]) == ("80", "7")

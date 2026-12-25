@@ -54,13 +54,14 @@ TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
 # These compare equal to the token types of `string`, `char`, `byte` and `complex`, so look at the class too.
 LITERALS_EQUAL_TO_TYPES = {TokenLiteral.STRING, TokenLiteral.CHAR, TokenLiteral.BYTE, TokenLiteral.COMPLEX}
 # These are types, and also methods: `set` changes one element of a list, an array, or a map, and `rng.float()` and
-# `rng.bool()` draw a value of their type.
+# `rng.bool()` draw a value of their type. A migration starts with `migrate`, which no method does.
 METHOD_NAMES: set[str] = {
     TokenIdentifier.IDENTIFIER,
     TokenIdentifier.PLACEHOLDER,
     TokenAnnotationTypes.SET,
     TokenAnnotationTypes.FLOAT32,
     TokenAnnotationTypes.BOOL,
+    TokenKeyword.MIGRATE,
 }
 # After a dot no type, junction or declaration can start, so these words are names there: `mask.all()`, `m.var()`, or
 # `Port.from(x)` of a refinement type.

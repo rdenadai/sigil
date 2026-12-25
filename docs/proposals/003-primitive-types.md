@@ -26,8 +26,8 @@ The primitive type vocabulary is:
 
 `byte`, `char`, `int8`, `int32`, `int64`, `float32`, `float64`, `complex`,
 `bool`, `string`, `None`, `Ellipsis`, `Object`, and `Callable`. Bare `Callable` is
-recognized by the parser but rejected by semantic analysis for variable
-declarations and parameters because it has no lowerable function signature.
+recognized by the parser but rejected by semantic analysis wherever a type is written,
+also inside of another type, because it has no lowerable function signature.
 
 Callable signatures use parameter types followed by return type. For example,
 `Callable[int32, int32, int32]` accepts two `int32` arguments and returns

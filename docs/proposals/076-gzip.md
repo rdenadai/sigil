@@ -1,15 +1,17 @@
 ---
 sep: 076
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Gzip
 
-> **Status:** accepted. Answers #343.
+> **Status:** implemented. Answers #343.
+
+**Guide:** [`std.gzip`](../lang/std/gzip.md). **Example:** [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl).
 
 ## Motivation
 
@@ -71,18 +73,20 @@ try unzip.finish()                     # an error if the end is missing
 - **The limit.** A few kilobytes can become gigabytes, so `decompress` and
   `Decompressor(limit=...)` stop with an error after 100 MB, unless the program gives another
   number. A file has no limit, because it is never in memory as a whole.
-- Several gzip parts one after another are one text, as `gzip` itself reads them.
+- Several gzip parts one after another are one text, as `gzip` itself reads them, and zeros after
+  the end are skipped. Data without any part is `Incomplete`.
 - The checksum is always checked. `GzipError` has a `message` and a `reason`: `Damaged`,
   `Incomplete`, or `TooLarge`. With a file, the same failures are an `IoError` that says which it
   was.
-- A `File` from `open` cannot `seek`, `truncate`, or tell its `size`. One from `create` is
-  complete only after `close`.
+- A `File` from `open` or `create` cannot `seek`, `truncate`, `sync`, or tell its `position` or
+  `size`. One from `create` is complete only after `close`.
 - `compress` writes no time and no name, so the same data gives the same bytes.
 
 ## Implementation notes
 
 - zlib of the system, linked only when a program imports the module.
-- The `File` of the runtime gets a layer between its buffer and the system.
+- The `File` of the runtime gets a layer between its buffer and the system: a stream of the C
+  library with functions of our own (`fopencookie`, and `funopen` on macOS).
 - Tests: `gzip` and Python as the other side, empty and large data, a cut at each byte, a wrong
   checksum, several parts, a bomb, and a cancelled Task; ASan.
 

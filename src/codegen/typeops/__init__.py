@@ -37,6 +37,7 @@ from src.codegen.statements.ownership.shared import memoized_by_type
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
 from src.codegen.typeops.arithmetic import ArithmeticTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
+from src.codegen.typeops.json_methods import JsonCodegenMixin
 from src.codegen.typeops.methods import MethodTypeOpsCodegenMixin
 from src.codegen.typeops.cloning import CloneTypeOpsCodegenMixin
 from src.codegen.typeops.ordering import OrderTypeOpsCodegenMixin
@@ -56,6 +57,7 @@ class TypeOpsCodegenMixin(
     OrderTypeOpsCodegenMixin,
     CloneTypeOpsCodegenMixin,
     StaticValueCodegenMixin,
+    JsonCodegenMixin,
     PersistentTypeOpsCodegenMixin,
     ScalarTypeOpsCodegenMixin,
     UnionTypeOpsCodegenMixin,
@@ -203,9 +205,10 @@ class TypeOpsCodegenMixin(
             )
         else:
             content_equal = declared[4]
-            if (
-                isinstance(semantic_type, UnionType) or self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
-            ) and self._calls_method(semantic_type, "equals"):
+            if self._union_has_own_content(semantic_type) or (
+                self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
+                and self._calls_method(semantic_type, "equals")
+            ):
                 content_equal = self._new_type_ops_function(
                     f".sigil.typeops.{suffix}.content_equal", ir.IntType(1), (pointer, pointer)
                 )
@@ -267,15 +270,6 @@ class TypeOpsCodegenMixin(
         return callbacks
 
     def _emit_content_equal(self, semantic_type: SemanticType, callbacks: tuple[ir.Function, ...]) -> ir.Function:
-        if isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
-            function = self._new_type_ops_function(
-                f".sigil.typeops.{semantic_type}.content_equal",
-                ir.IntType(1),
-                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
-            )
-            builder = ir.IRBuilder(function.append_basic_block("entry"))
-            builder.ret(builder.call(callbacks[4], function.args))
-            return function
         if isinstance(semantic_type, ClassType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):
@@ -300,9 +294,9 @@ class TypeOpsCodegenMixin(
                 for _, index, stored in self._stored_fields(layout_name)  # type: ignore[attr-defined]
             ]
             return self._emit_sequence_content_equal(str(semantic_type), self._record_types[layout_name], fields)
+        if self._union_has_own_content(semantic_type):
+            return self._emit_union_type_ops(semantic_type, content=True)[0]
         if self._compares_content_by_method(semantic_type):
-            if isinstance(semantic_type, UnionType):
-                return self._emit_union_type_ops(semantic_type, content=True)[0]
             return self._emit_same_handle(semantic_type)
         if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic

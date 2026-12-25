@@ -1,6 +1,6 @@
 """`net.connect` with `tls=true` against servers of Python, natively and under AddressSanitizer.
 
-Coverage program: docs/examples/04-expert/21k-tls.sl.
+Coverage program: docs/examples/04-expert/21l-tls.sl.
 """
 
 import hashlib

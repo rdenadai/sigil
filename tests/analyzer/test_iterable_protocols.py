@@ -93,7 +93,8 @@ def test_a_type_parameter_needs_a_bound(statement: str, bound: str) -> None:
 )
 def test_an_iterator_that_fails_needs_a_result(statement: str, message: str) -> None:
     error = failure(in_main(BAG, statement, "None"))
-    assert (error.code, error.message) == ("E0369", f"{message} a Result[..., PipelineError] return type")
+    returns = "Result[..., PipelineError] or Result[..., Error]"
+    assert (error.code, error.message) == ("E0369", f"{message} a return type {returns}")
 
 
 def test_a_loop_over_an_object_is_not_for_finally() -> None:

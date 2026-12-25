@@ -22,10 +22,12 @@ from src.main import (
     env_runtime_inputs,
     event_loop_inputs,
     file_runtime_inputs,
+    gzip_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
     matrix_runtime_inputs,
     shared_memory_inputs,
+    sqlite_runtime_inputs,
     tls_runtime_inputs,
     worker_runtime_inputs,
 )
@@ -353,10 +355,12 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *event_loop_inputs(),
         *tls_runtime_inputs(),
         *worker_runtime_inputs(),
+        *gzip_runtime_inputs(),
+        *sqlite_runtime_inputs(),
     ]
     compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
     if compiled.returncode != 0:
-        pytest.skip(f"the async runtime needs libuv headers: {compiled.stderr[:200]}")
+        pytest.skip(f"the runtime needs the headers of libuv, zlib, and SQLite: {compiled.stderr[:200]}")
     objects = sorted(str(path) for path in tmp_path.glob("*.o"))
 
     def symbols(*flags: str) -> set[str]:

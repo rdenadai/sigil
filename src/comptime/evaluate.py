@@ -121,7 +121,11 @@ class Evaluator:
     def read_modules(self, wanted: frozenset[int] = frozenset()) -> None:
         variants = variants_of(self.graph.modules.values())
         for name, unit in self.graph.modules.items():
-            self.modules[name] = ModuleNames(unit) if name.startswith("std.") else read_module(unit, wanted, variants)
+            # A standard module has no `comptime`. Its refinement types have conditions to evaluate.
+            opened = not name.startswith("std.") or any(
+                declaration_of(node).type == ASTType.REFINEMENT_DECLARATION for node in unit.ast["body"]
+            )
+            self.modules[name] = read_module(unit, wanted, variants) if opened else ModuleNames(unit)
 
     def reject(self, site: Site, problem: Problem) -> None:
         site.node.metadata[PROBLEM] = None if problem.doubt else problem.error(site.node)
