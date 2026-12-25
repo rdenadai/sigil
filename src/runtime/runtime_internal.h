@@ -41,6 +41,8 @@ typedef struct {
     void (*leave)(void);
     /* A cancellation of the worker that runs on this thread waits in its event loop. */
     uint8_t (*cancel_waits)(void);
+    /* Run `close` when the worker that runs on this thread traps. The same function again changes nothing. */
+    void (*when_trapped)(void (*close)(void));
 } sigil_worker_hooks;
 extern const sigil_worker_hooks *sigil_workers;
 

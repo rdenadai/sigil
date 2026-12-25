@@ -111,8 +111,16 @@ int sigil_uv_open(void);
 /* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
  * Registering the same function again changes nothing; the runtime registers at most five. */
 void sigil_uv_before_close(void (*close_handles)(void));
-/* Close what the loop of this thread has open, after a trap: no callback runs and no Task goes on. */
+/* After a trap. The Tasks never go on, and nothing is released.
+ *
+ * First the operations that wait forget their Tasks, as for a cancellation, so that the callbacks of the loop find
+ * none. Then the loop closes. A trap inside a callback leaves libuv in the middle of its work, so there
+ * `sigil_uv_can_close` is 0, and the loop stays with its own descriptors. */
+uint8_t sigil_uv_can_close(void);
+void sigil_task_forget_waits(void);
 void sigil_uv_abandon(void);
+/* Free the stacks of the Tasks. */
+void sigil_task_discard_stacks(void);
 /* A cold native Task that completes with `result` after `milliseconds`. The Task never releases
  * `result`, so it must be static or NULL. The std layer validates the duration: values near
  * UINT64_MAX sleep almost forever. */

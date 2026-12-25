@@ -7,6 +7,9 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#ifdef __linux__
+#include <stdio_ext.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -171,14 +174,20 @@ struct sigil_file {
     uint8_t access;
     uint8_t standard; /* closing it leaves the stream open for the rest of the program */
     uint8_t closed;
-    uint8_t layered; /* the stream is one of sigil_file_put_layer */
+    uint8_t listed; /* in own_files */
+    int *layer_failure; /* of the stream of sigil_file_put_layer, or NULL without one */
     uint8_t last; /* FILE_READS or FILE_WRITES: C streams need a call between the two */
     int failure;  /* errno value of the first failed write, which close reports */
     uint8_t *bytes;
     size_t length;
     size_t capacity;
     size_t position;
+    sigil_file *previous;
+    sigil_file *next;
 };
+
+/* The files of a worker, which closes them when it traps. */
+static _Thread_local sigil_file *own_files;
 
 /* Result[Option[string], IoError], Result[Option[list[byte]], IoError] */
 typedef struct {
@@ -206,6 +215,8 @@ typedef struct {
 
 /* Lifetime */
 
+static void close_own_files(void);
+
 sigil_file *sigil_file_new(FILE *stream, const sigil_string *name, uint8_t access) {
     sigil_file *file = allocate(sizeof(*file));
     file->refcount = 1;
@@ -223,13 +234,20 @@ sigil_file *sigil_file_new(FILE *stream, const sigil_string *name, uint8_t acces
             close(descriptor);
         }
     }
+    if (stream != NULL && sigil_in_worker()) {
+        sigil_workers->when_trapped(close_own_files);
+        file->listed = 1;
+        file->next = own_files;
+        if (own_files != NULL) own_files->previous = file;
+        own_files = file;
+    }
     return file;
 }
 
-FILE *sigil_file_put_layer(sigil_file *file, FILE *layer) {
+FILE *sigil_file_put_layer(sigil_file *file, FILE *layer, int *failure) {
     FILE *system = file->stream;
     file->stream = file->output = layer;
-    file->layered = 1;
+    file->layer_failure = failure;
     return system;
 }
 
@@ -266,6 +284,25 @@ static int close_stream(sigil_file *file) {
     return file->failure;
 }
 
+static void drop_buffer(FILE *stream) {
+#ifdef __linux__
+    __fpurge(stream);
+#else
+    fpurge(stream);
+#endif
+}
+
+/* The text that waits in a buffer is dropped, as when a contract ends the program: the worker did not finish it. */
+static void close_own_files(void) {
+    for (sigil_file *file = own_files; file != NULL; file = file->next) {
+        if (file->standard || file->closed) continue;
+        /* A layer that failed writes nothing more, also not the end of its data. */
+        if (file->layer_failure != NULL) *file->layer_failure = ECANCELED;
+        drop_buffer(file->output);
+        close_stream(file);
+    }
+}
+
 void sigil_file_retain(sigil_file *file) {
     if (file != NULL) ++file->refcount;
 }
@@ -274,6 +311,10 @@ void sigil_file_release(sigil_file *file) {
     if (file == NULL || --file->refcount != 0) return;
     /* A standard stream keeps its buffer, which other handles and `print` use, until the program ends. */
     if (!file->standard) close_stream(file);
+    if (file->listed) {
+        *(file->previous != NULL ? &file->previous->next : &own_files) = file->next;
+        if (file->next != NULL) file->next->previous = file->previous;
+    }
     sigil_string_release(file->name);
     free(file->bytes);
     free(file);
@@ -285,7 +326,7 @@ enum { WRONG_WAY = -1, CLOSED = -2, NO_POSITION = -4 };
 
 /* Whether a file has no place in the system that a program can ask about. Returns one of the numbers above or 0. */
 static int without_position(const sigil_file *file) {
-    return file->closed ? CLOSED : file->layered ? NO_POSITION : 0;
+    return file->closed ? CLOSED : file->layer_failure != NULL ? NO_POSITION : 0;
 }
 
 /* Remember the first failed write for close. Returns its errno value. */
