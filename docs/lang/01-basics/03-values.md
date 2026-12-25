@@ -126,8 +126,24 @@ fn between(low: Option[int32], high: Option[int32], number: int32) -> bool:
 
 This works in the branches of an `if` and of `? :`, after an `if` that always leaves with
 `return`, `break` or `continue`, on the right side of `and` and `or`, in a `loop` with the
-test as its condition, in a `match` arm with the test as its guard, and after an `assert`. An assignment to the name ends it. `!= None`
-is the same test.
+test as its condition, in a `match` arm with the test as its guard, and after an `assert`. `!= None` is the same test.
+
+An assignment to the name ends it for the code that can run after the assignment. The other
+branches keep the type:
+
+```sigil
+fn label(start: Option[Folder], limit: int32) -> string:
+    let folder = start
+    if folder is None:
+        return 'nothing'
+    if folder.size > limit:
+        folder := None                 # an Option[Folder] again
+    else:
+        return folder.name             # still a Folder
+    return folder?.name ?? 'too big'   # an Option[Folder]: the first branch gets here
+```
+
+In a loop, an assignment counts for the whole body when the loop can run again after it.
 
 It works for local names and parameters. For a field, give it a name first:
 

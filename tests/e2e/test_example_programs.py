@@ -68,7 +68,8 @@ EXPECTED_OUTPUTS = {
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
     ),
     "01-basics/03b-optional-values.sl": (
-        "the folder work\nnothing\nwork < home\ntrue\nfalse\nthe front row, for ANA\nthe front row\n2\n-1\nno parent\nat 1\n"
+        "the folder work\nnothing\nwork < home\nright under home\nsomewhere under home\ntrue\nfalse\n"
+        "the front row, for ANA\nthe front row\n2\n-1\nno parent\nat 1\n"
     ),
     "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\ntrue\ntrue\n",
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\nnow: 21 C\n",
