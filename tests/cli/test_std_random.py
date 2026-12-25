@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import runtime_link_options
+from src.runtime_sources import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -79,4 +79,4 @@ def test_std_random_links_no_event_loop(tmp_path: Path) -> None:
     source = "import std.random as random\n\nfn main() -> None:\n    print(random.from_system().float() < 1.0)\n"
     graph, analyses = analyze(tmp_path, source)
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert {name for name, value in options.items() if value} == {"environment"}
+    assert options == RuntimeParts(environment=True)

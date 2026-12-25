@@ -16,9 +16,9 @@ import pytest
 
 from src.analyzer.c_symbols import RUNTIME_C_SYMBOLS
 from src.cli.toolchain import archive_command
-from src.main import (
+from src.main import c_compiler
+from src.runtime_sources import (
     async_runtime_inputs,
-    c_compiler,
     env_runtime_inputs,
     event_loop_inputs,
     file_runtime_inputs,

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import src.main as main_module
+from src import runtime_sources
 from src.cli import command
 from src.cli.toolchain import archive_command, export_list, shared_library_command
 
@@ -41,7 +42,7 @@ def toolchain_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
-    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
+    monkeypatch.setattr(runtime_sources, "runtime_inputs", lambda: ["prebuilt.o"])
     monkeypatch.setattr(main_module, "c_compiler", lambda: "cc")
     return calls
 
@@ -87,7 +88,7 @@ def test_staticlib_archives_a_pic_object_with_the_runtime(tmp_path: Path, monkey
 
 def test_staticlib_with_async_code_archives_the_task_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = toolchain_calls(monkeypatch)
-    monkeypatch.setattr(main_module, "async_runtime_inputs", lambda: ["async.o"])
+    monkeypatch.setattr(runtime_sources, "async_runtime_inputs", lambda: ["async.o"])
     source = tmp_path / "mathlib.sl"
     source.write_text("async fn tick() -> None:\n    return\n\n" + LIBRARY)
     build = tmp_path / "build"
