@@ -135,8 +135,11 @@ class Color:
         return self.name
 ```
 
-Now `json.parse_as[list[Color]]` and `json.dump(color)` work. As with every record, a field
-cannot hold an object of a class.
+Now `json.parse_as[list[Color]]` and `json.dump(color)` work. The two limits of every record hold here too:
+
+- A field cannot hold an object of a class (`E0381`). The exception is a `Date`, which comes with
+  `std.date` ([SEP-067](../../proposals/067-dates.md), not implemented yet).
+- A record cannot contain itself, not even in an `Option` or a `list` (`E0379`). Use a `Json` for a tree.
 
 A function asks for the protocols with a bound, as in `fn save[T: ToJson](value: T)`. A list or a
 map written inside the call of `dump` is a `Json`, so `json.dump([1, 'x', None])` works. When it has
