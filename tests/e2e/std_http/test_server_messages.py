@@ -231,6 +231,9 @@ def test_limits(server: Server) -> None:
     endless = GET + b"X: " + b"a" * 100000
     for message in (line, many, endless):
         assert talk(server.port, message).startswith(b"HTTP/1.1 431 ")
+    # Names that share their place in a map make each one slower than the last.
+    names = b"".join(b"X-%d:\r\n" % number for number in range(201))
+    assert talk(server.port, GET + names + LAST).startswith(b"HTTP/1.1 431 ")
     longest = b"GET /show?" + b"a" * 8160 + b" HTTP/1.1\r\nHost: h\r\n"
     assert talk(server.port, longest + header * 12 + LAST).startswith(b"HTTP/1.1 200 ")
 

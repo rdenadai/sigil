@@ -26,6 +26,7 @@ export record HttpError:
 
 export const MAX_LINE: int64 = 8192
 export const MAX_HEADERS: int64 = 65536
+const MAX_NAMES: int64 = 200
 const PIECE: int64 = 65536
 
 # A MultiMap whose names ignore the case. They are in lower case.
@@ -201,10 +202,15 @@ export async fn read_head(connection: Connection) -> Result[Head, HttpError]:
         start := try await connection.line(MAX_LINE)
     let headers = Headers()
     let left = MAX_HEADERS
+    let count: int64 = 0
     loop:
         let line = try await connection.line(left)
         if line == '':
             return Ok(Head(start, headers))
+        # Names that share their place in the map make each one slower than the last.
+        count += 1
+        if count > MAX_NAMES:
+            return Err(failed(HttpReason.TooLarge, `more than {MAX_NAMES} headers`))
         left -= encoding.utf8(line).len() + 2
         let colon = line.find(':') ?? -1
         let data = encoding.utf8(line)

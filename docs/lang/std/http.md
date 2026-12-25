@@ -210,7 +210,7 @@ sides refuse it: two lengths, a length and chunks, a header that goes on in the 
 before the `:`, a line that ends without CR, a control character in a header, and a length behind a blank other than a space or a tab. The
 server also refuses an address with a `#`, a user, or bytes that are not UTF-8. It
 answers 400 and ends the connection. Its first line can have 8 KB (or it answers 431), and the
-headers 64 KB.
+headers 64 KB and 200 lines.
 
 A header that you send with a line end in it is an error, so nobody adds a header through a value.
 
