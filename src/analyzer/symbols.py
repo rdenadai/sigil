@@ -58,12 +58,18 @@ def qualified_codegen_name(module_name: str | None, name: str) -> str:
     return f"{module_codegen_prefix(module_name)}__{name}" if module_name else name
 
 
+# The versions that never change, and the nodes of their trees. The other classes of the module are plain objects.
+_PERSISTENT_CLASSES = frozenset({"PersistentMap", "PersistentSet", "PersistentVector", "MapNode", "Node"})
+
+
 def is_persistent_class(codegen_name: str) -> bool:
-    """Tell whether a class is one whose objects never change while two holders can reach them, as all of std.collections.
+    """Tell whether a class of std.collections is one whose objects never change while two holders can reach them.
 
     A frozen copy can then share an object when the type arguments of its class cannot change either.
     """
-    return codegen_name.startswith(qualified_codegen_name("std.collections", ""))
+    prefix = qualified_codegen_name("std.collections", "")
+    # The name of a specialization goes on with its type arguments.
+    return codegen_name.startswith(prefix) and codegen_name[len(prefix) :].partition(".")[0] in _PERSISTENT_CLASSES
 
 
 def persistent_arguments(semantic_type: SemanticType) -> tuple[SemanticType, ...] | None:

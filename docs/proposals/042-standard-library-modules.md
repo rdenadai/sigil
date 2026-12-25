@@ -58,7 +58,7 @@ Empty modules are not added to reserve a name.
 | `std.io`, `std.net` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
 | `std.fs`, `std.path` | [SEP-056](056-files-and-io-buffers.md) |
 | `std.process`, `std.shared` | [SEP-044](044-process.md) |
-| `std.collections` | [SEP-053](053-persistent-collections.md) |
+| `std.collections` | [SEP-053](053-persistent-collections.md), [SEP-080](080-more-collections.md) |
 | `std.testing` | [SEP-054](054-property-based-testing.md) |
 | `std.refinement` | [SEP-048](048-refinement-types.md) |
 | `std.matrix` | [SEP-059](059-numeric-matrices.md) |
@@ -152,7 +152,7 @@ src/std/
   json.sl        std.json (SEP-063)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
-  collections.sl std.collections  (SEP-053)
+  collections.sl std.collections  (SEP-053, SEP-080)
   matrix.sl      std.matrix (SEP-059)
   testing.sl     std.testing  (SEP-054)
   refinement.sl  std.refinement  (SEP-048)
