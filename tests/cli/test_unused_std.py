@@ -28,7 +28,8 @@ def _kept(analyses: dict, module: str) -> set[str]:
 def test_every_function_of_a_module_compiles(tmp_path: Path, comptime_folder: Path, module: str) -> None:
     """A program has only what it uses, so an error in another function would not show there."""
     declared = re.findall(r"^(?:export |pure |async )*(?:fn|class) (\w+)", (STD / f"{module}.sl").read_text(), re.M)
-    source = f"import std.{module} as {module}\n\nfn main() -> None:\n    print('{' '.join(declared)}')\n"
+    used = " ".join(f"{module}.{name}" for name in declared)
+    source = f"import std.{module} as {module}\n\nfn main() -> None:\n    print('{used}')\n"
     # Some modules compute their tables with `comptime`.
     graph, analyses = analyze(tmp_path, source, Runner(comptime_folder, check=False))
     assert _kept(analyses, f"std.{module}") == set(declared)
@@ -77,6 +78,35 @@ def test_what_a_module_passes_on_goes_with_its_use(tmp_path: Path) -> None:
     assert _kept(analyses, "std.http.server") == _kept(analyses, "std.http.client") == set()
     assert "redirect" not in _kept(analyses, "std.http.messages")
     compile_module_graph(graph, analyses)
+
+
+def test_a_word_of_its_own_brings_nothing_of_a_module(tmp_path: Path) -> None:
+    """A server as in docs/examples/04-expert/21m-http.sl calls its parameter `request`, as a function of the client."""
+    source = (
+        "import std.http as http\n\n"
+        "async fn answer(request: http.Request) -> Result[http.Response, Error]:\n"
+        "    return Ok(http.text(request.path()))\n\n"
+        "async fn main() -> Result[None, Error]:\n    try await http.serve(answer)\n    return Ok(None)\n"
+    )
+    graph, analyses = analyze(tmp_path, source)
+    assert _kept(analyses, "std.http.client") == _kept(analyses, "std.gzip") == set()
+    compile_module_graph(graph, analyses)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "asks_for_tls"), [("", False), (", port=1", False), (", certificate='a', key='b'", True)]
+)
+def test_a_server_has_tls_when_it_names_a_certificate(tmp_path: Path, arguments: str, asks_for_tls: bool) -> None:
+    source = (
+        "import std.{0} as http\n\n"
+        "{1}fn answer(request: http.Request) -> Result[http.Response, Error]:\n    return Ok(http.text('a'))\n\n"
+        "{1}fn main() -> Result[None, Error]:\n    try {2}http.serve(answer{3})\n    return Ok(None)\n"
+    )
+    for module, start, wait in (("http", "async ", "await "), ("http_sync", "", "")):
+        graph, analyses = analyze(tmp_path, source.format(module, start, wait, arguments))
+        assert _kept(analyses, "std.http.client") == set()
+        has_tls = "@sigil_tls_" in str(compile_module_graph(graph, analyses))
+        assert has_tls == asks_for_tls
 
 
 def test_reading_json_needs_no_writer(tmp_path: Path) -> None:

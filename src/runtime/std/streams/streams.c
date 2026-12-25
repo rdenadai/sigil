@@ -116,13 +116,8 @@ int32_t sigil_stream_peer_port(const sigil_stream *stream) {
     return ntohs(stream->peer.sin6_port);
 }
 
-/* Whether the connection is open and no byte waits to be read. */
-uint8_t sigil_stream_is_silent(const sigil_stream *stream) {
-    int descriptor;
-    uint8_t byte;
-    if (stream->state != OPEN || stream->at_eof || stream->read_failure != 0) return 0;
-    if (uv_fileno((const uv_handle_t *)&stream->handle, &descriptor) != 0) return 0;
-    return recv(descriptor, &byte, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+uint8_t sigil_stream_is_secure(const sigil_stream *stream) {
+    return stream->tls.session != NULL;
 }
 
 uv_stream_t *sigil_stream_handle(sigil_stream *stream) {

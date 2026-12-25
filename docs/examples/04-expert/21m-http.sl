@@ -76,7 +76,7 @@ async fn main() -> Result[None, Error]:
 
     # `http.serve(answer, port=8080)` listens until SIGTERM or Ctrl+C. This program stops by itself.
     let listener = try await net.listen('127.0.0.1', 0)
-    let serving = spawn(http.serve_on(lambda request => users.answer(request), listener))
+    let serving = spawn(http.serve_on(users.answer, listener))
     try await talk(`http://127.0.0.1:{net.port(listener)}/`)
     net.stop(listener)
     try await serving
