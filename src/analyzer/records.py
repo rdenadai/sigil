@@ -9,7 +9,7 @@ from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.renamed_names import old_code_help
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
-from src.analyzer.open_types import is_open
+from src.analyzer.open_types import is_open, open_parameters
 from src.analyzer.place_help import place_help
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.types import (
@@ -51,6 +51,8 @@ from src.parser.schema import ASTNode, ASTType
 
 
 _LAYOUTS = {ASTType.RECORD_DECLARATION, ASTType.ENUM_DECLARATION}
+# The expressions that make a value whose type arguments its own parts decide.
+BUILDERS = {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS, ASTType.RECORD_LITERAL}
 
 
 def _named_records(node: ASTNode, records: dict[str, ASTNode]) -> list[str]:
@@ -470,6 +472,9 @@ class RecordAnalyzerMixin:
             kind = self._expected_literal(  # type: ignore[attr-defined]
                 field_node.children[0], self._substitute_type(field.type, bindings), unbound
             )
+            if field_node.children[0].type in BUILDERS:
+                # The arguments of `Weak(node)` decide its type, and the type of the field follows from it.
+                kind = open_parameters(kind, unbound)
             value = self._visit_expecting(field_node.children[0], kind)
             if len(fixed) < len(record.type_parameters):
                 if self._literal_rank(value) and not self._contains_type_parameter(kind):  # type: ignore[attr-defined]

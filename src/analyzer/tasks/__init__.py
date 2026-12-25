@@ -87,6 +87,7 @@ TASK_SOURCES = frozenset(
         ASTType.COALESCE_EXPRESSION,
     }
 )
+RESULT_SOURCES = TASK_SOURCES | {ASTType.PERFORM_EXPRESSION, ASTType.TRY_EXPRESSION}
 
 
 class TaskAnalyzerMixin:
@@ -397,7 +398,7 @@ def _discards_result(node: ASTNode, semantic_type: SemanticType | None) -> bool:
     return (
         isinstance(semantic_type, ResultType)
         and node.metadata.get(EXPRESSION_STATEMENT, False)
-        and node.type in TASK_SOURCES
+        and node.type in RESULT_SOURCES
     )
 
 

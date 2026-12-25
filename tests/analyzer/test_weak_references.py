@@ -95,3 +95,29 @@ fn count(button: Weak[Button]) -> int32:
     error = check(tmp_path, capsys, source.replace("count(me)", "count(Weak(self))"))
     assert "error[E0381]: Lambdas cannot capture self" in error
     assert "help: Capture `Weak(self)` of std.language.weak" in error
+
+
+def test_a_field_gives_the_type_of_a_generic_record(tmp_path: Path, capsys) -> None:
+    source = """record Link[T]:
+    to: Weak[Box[T]]
+
+record Pair[A, B]:
+    link: Link[A]
+    other: B
+
+enum Ref[T]:
+    To { weak: Weak[Box[T]] }
+    Nothing { value: T }
+
+fn made[T](box: Box[T]) -> Link[T]:
+    return Link { to: Weak(box) }
+
+fn f() -> None:
+    let box = Box[int32]()
+    let link: Link[int32] = Link { to: Weak(box) }
+    let pair: Pair[int32, string] = Pair { link: Link { to: Weak(box) }, other: 'a' }
+    let ref: Ref[int32] = Ref.To { weak: Weak(box) }
+"""
+    assert check(tmp_path, capsys, source) == ""
+    source = source.replace("let link: Link[int32]", "let link: Link[string]")
+    assert "Argument 1 expects Option[Box[string]], got Box[int32]" in check(tmp_path, capsys, source)

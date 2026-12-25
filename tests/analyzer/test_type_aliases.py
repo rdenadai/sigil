@@ -23,6 +23,8 @@ MAIN = "\nfn main() -> None:\n    print(1)\n"
         "type Num = int32\nfn f() -> Row:\n    let low: Low = 3\n    return ![low, 1]",
         # A type parameter hides an alias.
         "type T = string\nfn f[T](x: T) -> T:\n    return x\nlet y: int32 = f(1)",
+        # A name of a basic type starts without a value.
+        "type Num = int32\ntype Count = Num\nlet n: Count\nfn f() -> int32:\n    let a: Num\n    return a + n",
         # The same type in both directions
         "type Names = list[string]\nfn f(x: Names) -> list[list[string]]:\n    let y: list[Names] = [x]\n    return y",
     ],
@@ -68,3 +70,72 @@ def test_an_exported_alias_needs_no_name_of_its_module(tmp_path: Path) -> None:
     assert errors(tmp_path, f"from shapes import Inner\n{MAIN}") == [
         ("E0362", 1, "Unknown symbol 'Inner' in module 'shapes'")
     ]
+
+
+def test_an_alias_of_a_generic_protocol_is_a_bound(tmp_path: Path) -> None:
+    shows = (
+        "export protocol Show[T]:\n    fn show(self) -> T\nexport type Text = Show[string]\n"
+        "export fn text[T: Text](x: T) -> string:\n    return x.show()\n"
+        "export class Kept[T: Text]:\n    pub item: Option[T] = None\n"
+    )
+    source = """import shows
+from shows import Show, Text, text, Kept
+
+type Same = Text
+type Made = Show[P]
+
+fn one[T: Same](x: T) -> string:
+    return x.show()
+
+fn two[T: Made & Hashable](x: T) -> int32:
+    return x.show().n
+
+class Box[T: Made]:
+    pub item: Option[T] = None
+
+    fn read[U: Text](self, x: U) -> string:
+        return x.show()
+
+record P:
+    n: int32
+
+class A:
+    pub fn show(self) -> string:
+        return 'a'
+
+fn use(a: A) -> None:
+    print(`{one(a)}{text(a)}`)
+    let kept = Kept[A]()
+"""
+    assert errors(tmp_path, f"{source}{MAIN}", shows=shows) == []
+    found = errors(tmp_path, f"{source}    let box = Box[A]()\n{MAIN}", shows=shows)
+    assert [(code, line) for code, line, _ in found] == [("E0304", 29)]
+
+
+def test_a_bound_behind_the_name_of_its_module(tmp_path: Path) -> None:
+    shows = (
+        "export protocol Plain:\n    fn show(self) -> string\n"
+        "export protocol Show[T]:\n    fn show(self) -> T\nexport type Text = Show[string]\n"
+    )
+    uses = """import shows
+
+export fn one[T: shows.Plain](x: T) -> string:
+    return x.show()
+
+export fn two[T: shows.Text](x: T) -> string:
+    return x.show()
+"""
+    source = """import uses
+
+class A:
+    pub fn show(self) -> string:
+        return 'a'
+
+fn use(a: A) -> None:
+    print(uses.one(a))
+    print(uses.two(a))
+"""
+    assert errors(tmp_path, source + MAIN, shows=shows, uses=uses) == []
+    # An import of one name does not bring the others.
+    uses = "from shows import Plain\nexport fn one[T: Text](x: T) -> None:\n    print(1)\n"
+    assert errors(tmp_path, uses + MAIN, shows=shows)[0][::2] == ("E0361", "Unknown protocol bound 'Text'")

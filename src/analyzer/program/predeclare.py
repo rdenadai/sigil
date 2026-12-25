@@ -195,10 +195,11 @@ class PredeclarationMixin(AnalyzerBase):
         self._bind_aliases()  # type: ignore[attr-defined]
         for node in self._ast.get("body", []):
             node = self._decorated_declaration(node)
-            if node.type == ASTType.CLASS_DECLARATION:
-                class_symbol = self.current_scope.lookup(node.value)
-                assert isinstance(class_symbol, ClassSymbol)
-                self._validate_type_parameter_bound_names(class_symbol, node)
+            # A bound can name any type of the module, as in `record Row[T: Show[Cell]]`.
+            if node.type in {ASTType.CLASS_DECLARATION, ASTType.RECORD_DECLARATION, ASTType.PROTOCOL_DECLARATION}:
+                declared = self.current_scope.lookup(getattr(node.value, "name", node.value))
+                assert declared is not None
+                self._validate_type_parameter_bound_names(declared, node)
         self._write_alias_bases()  # type: ignore[attr-defined]
         self._import_qualified_bases()
         self._resolve_class_bases()
@@ -237,11 +238,6 @@ class PredeclarationMixin(AnalyzerBase):
             record_symbol.codegen_name = record_symbol.type.name
             self.current_scope.define(node.value, record_symbol)
         self._bind_aliases()  # type: ignore[attr-defined]
-        for node in self._ast.get("body", []):
-            if node.type == ASTType.RECORD_DECLARATION:
-                symbol = self.current_scope.lookup(node.value)
-                assert isinstance(symbol, RecordSymbol)
-                self._validate_type_parameter_bound_names(symbol, node)
 
     def _predeclare_protocols(self) -> None:
         for node in self._ast.get("body", []):
@@ -271,11 +267,6 @@ class PredeclarationMixin(AnalyzerBase):
             self.current_scope.define(name, protocol_symbol)
         self._bind_aliases()  # type: ignore[attr-defined]
         self._write_renamed_bounds()  # type: ignore[attr-defined]
-        for node in self._ast.get("body", []):
-            if node.type == ASTType.PROTOCOL_DECLARATION:
-                symbol = self.current_scope.lookup(node.value.name)
-                assert isinstance(symbol, ProtocolSymbol)
-                self._validate_type_parameter_bound_names(symbol, node)
 
     def _predeclare_numeric_literals(self) -> None:
         for node in self._ast.get("body", []):

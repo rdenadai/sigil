@@ -174,8 +174,8 @@ let _ = save()       # dropped on purpose
 ```
 
 - The rule is for every statement whose value is a `Result`: a call of a function, a method, or
-  a value, an `await`, a pipe such as `xs |> each(f)`, a conditional expression, and an arm of a
-  `match` statement.
+  a value, an `await`, a `perform`, a `try` around one more `Result`, a pipe such as
+  `xs |> each(f)`, a conditional expression, and an arm of a `match` statement.
 - `spawn(work())` as a statement keeps no handle, so nobody could see the `Err` of a Task that
   gives a `Result`. It is the same error; write `let _ = spawn(work())`.
 - A value whose type is a type parameter is not a `Result` for the generic function, also when a
