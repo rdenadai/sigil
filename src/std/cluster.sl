@@ -4,6 +4,7 @@ import std.math as math
 import std.matrix as matrix
 import std.random as random
 import std.stats as stats
+from std.matrix.numbers import columns, numbers_of, rows, scale_of, size, vector
 from std.stats import Distance
 
 # A row of the points, and how far away it is
@@ -207,59 +208,11 @@ fn copy_row(source: Matrix[float64], i: int64, into: Matrix[float64], j: int64) 
 fn largest_in(m: Matrix[float64]) -> float64:
     return max(abs(m.min()), abs(m.max()))
 
-# A power of two near the largest value. A division by it is exact, and then the squares fit in a float64.
-fn scale_of(largest: float64) -> float64:
-    if largest == 0.0:
-        return 1.0
-    return math.pow(2.0, math.clamp(math.floor(math.log2(largest)), -1022.0, 1023.0))
-
 fn check_finite(m: Matrix[float64]) -> None:
     assert math.is_finite(m.min()) and math.is_finite(m.max())
-
-fn size(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
-    return match values:
-        numbers: list[float64] => numbers.len()
-        m: Matrix[float64] => m.size()
-        m: Matrix[float32] => m.size()
-        m: Matrix[int32] => m.size()
-        m: Matrix[int8] => m.size()
-
-fn shape_of(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> list[int64]:
-    return match m:
-        m: Matrix[float64] => m.shape()
-        m: Matrix[float32] => m.shape()
-        m: Matrix[int32] => m.shape()
-        m: Matrix[int8] => m.shape()
-
-fn rows(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
-    return shape_of(m).get(0)
-
-# -1 without two dimensions
-fn columns(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
-    let shape = shape_of(m)
-    return shape.len() == 2 ? shape.get(1) : -1
 
 # A matrix with one row
 fn row_of(
     values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
 ) -> Matrix[float64]:
-    let numbers = match values:
-        numbers: list[float64] => made(matrix.from_list[float64](numbers))
-        m: Matrix[float64] => m
-        m: Matrix[float32] => numbers_of(m)
-        m: Matrix[int32] => numbers_of(m)
-        m: Matrix[int8] => numbers_of(m)
-    return numbers.reshape([1, numbers.size()])
-
-fn numbers_of(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> Matrix[float64]:
-    return match m:
-        m: Matrix[float64] => m
-        m: Matrix[float32] => made(m.convert[float64]())
-        m: Matrix[int32] => made(m.convert[float64]())
-        m: Matrix[int8] => made(m.convert[float64]())
-
-# Each of these types fits in a float64, so there is always a matrix.
-fn made(result: Result[Matrix[float64], matrix.MatrixError]) -> Matrix[float64]:
-    return match result:
-        Ok(m) => m
-        Err(_) => m![]
+    return vector(values).reshape([1, size(values)])

@@ -1,6 +1,6 @@
 module std.series
 
-import std.matrix as matrix
+from std.matrix.numbers import matrix_of, numbers_of, size
 
 # What happens beside the first and the last point
 export enum Outside:
@@ -110,14 +110,6 @@ fn places_of(
         places: Matrix[int32] => places
         places: Matrix[int8] => places
 
-fn size(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
-    return match values:
-        items: list[float64] => items.len()
-        m: Matrix[float64] => m.size()
-        m: Matrix[float32] => m.size()
-        m: Matrix[int32] => m.size()
-        m: Matrix[int8] => m.size()
-
 fn in_a_row(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> bool:
     return match values:
         _: list[float64] => true
@@ -129,26 +121,15 @@ fn in_a_row(values: Union[list[float64], Matrix[float64], Matrix[float32], Matri
 fn numbers(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> list[float64]:
     return match values:
         items: list[float64] => items
-        m: Matrix[float64] => listed(m.to_flat_list())
-        m: Matrix[float32] => converted(m.convert[float64]())
-        m: Matrix[int32] => converted(m.convert[float64]())
-        m: Matrix[int8] => converted(m.convert[float64]())
+        m: Matrix[float64] => listed(m)
+        m: Matrix[float32] => listed(numbers_of(m))
+        m: Matrix[int32] => listed(numbers_of(m))
+        m: Matrix[int8] => listed(numbers_of(m))
 
-# Each of these types fits in a float64, so there is always a matrix.
-fn converted(result: Result[Matrix[float64], matrix.MatrixError]) -> list[float64]:
-    return match result:
-        Ok(m) => listed(m.to_flat_list())
-        Err(_) => []
-
-fn listed(result: Result[list[float64], matrix.MatrixError]) -> list[float64]:
-    return match result:
+fn listed(m: Matrix[float64]) -> list[float64]:
+    return match m.to_flat_list():
         Ok(items) => items
         Err(_) => []
-
-fn matrix_of(found: list[float64]) -> Matrix[float64]:
-    return match matrix.from_list[float64](found):
-        Ok(m) => m
-        Err(_) => m![]
 
 fn as_given(
     found: list[float64], values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]

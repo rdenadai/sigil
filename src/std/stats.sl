@@ -2,6 +2,7 @@ module std.stats
 
 import std.math as math
 import std.matrix as matrix
+from std.matrix.numbers import columns, numbers_of, scale_of, size, vector
 
 # How far two points are apart. `Hamming` counts the places that differ.
 export enum Distance:
@@ -126,46 +127,6 @@ export fn distances(
             found.set([i, j], between(first, i, second, j, kind))
     return found
 
-fn size(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
-    return match values:
-        numbers: list[float64] => numbers.len()
-        m: Matrix[float64] => m.size()
-        m: Matrix[float32] => m.size()
-        m: Matrix[int32] => m.size()
-        m: Matrix[int8] => m.size()
-
-# The length of a row, or -1 without rows and columns
-fn columns(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
-    let shape = match m:
-        m: Matrix[float64] => m.shape()
-        m: Matrix[float32] => m.shape()
-        m: Matrix[int32] => m.shape()
-        m: Matrix[int8] => m.shape()
-    return shape.len() == 2 ? shape.get(1) : -1
-
-# In one dimension
-fn vector(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> Matrix[float64]:
-    let numbers = match values:
-        numbers: list[float64] => made(matrix.from_list[float64](numbers))
-        m: Matrix[float64] => m
-        m: Matrix[float32] => numbers_of(m)
-        m: Matrix[int32] => numbers_of(m)
-        m: Matrix[int8] => numbers_of(m)
-    return numbers.rank() == 1 ? numbers : numbers.reshape([numbers.size()])
-
-fn numbers_of(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> Matrix[float64]:
-    return match m:
-        m: Matrix[float64] => m
-        m: Matrix[float32] => made(m.convert[float64]())
-        m: Matrix[int32] => made(m.convert[float64]())
-        m: Matrix[int8] => made(m.convert[float64]())
-
-# Each of these types fits in a float64, so there is always a matrix.
-fn made(result: Result[Matrix[float64], matrix.MatrixError]) -> Matrix[float64]:
-    return match result:
-        Ok(m) => m
-        Err(_) => m![]
-
 # A sum that also adds what each step rounds away (Neumaier).
 class Total:
     sum: float64 = 0.0
@@ -182,13 +143,6 @@ class Total:
     fn value(self) -> float64:
         # Without this, an infinite sum would be a NaN.
         return math.is_finite(self.sum) ? self.sum + self.lost : self.sum
-
-# A power of two near the largest value. Numbers divided by it stay exact, and their squares are neither too large nor
-# too small.
-fn scale_of(largest: float64) -> float64:
-    if largest == 0.0 or not math.is_finite(largest):
-        return 1.0
-    return math.pow(2.0, math.clamp(math.floor(math.log2(largest)), -1022.0, 1023.0))
 
 # The values divided by a scale, and their mean
 record Sample:
