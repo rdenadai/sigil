@@ -60,7 +60,7 @@ fn main() -> None:
 - In Sigil, in `src/std/numbers/series.sl`. The tests compare every result with exact fractions.
 - The functions return a `Union` of the list and the matrix. The compiler knows from the argument
   which member a call gets, and gives the call that type (`result_member` in
-  `src/analyzer/standard.py`).
+  `src/analyzer/standard/numbers.py`).
 - `moving_average` adds the end of one block and the start of the next one. The time does not grow
   with the window, and nothing is taken away again, so a NaN stays in its own windows.
 
