@@ -1732,6 +1732,28 @@ def test_native_compiler_keeps_map_iterator_when_imported_subclass_value_is_unch
     assert result.stdout == "true\n"
 
 
+def test_native_compiler_keeps_map_iterator_when_a_union_gets_the_same_list(tmp_path: Path) -> None:
+    """The list is the same, though `==` says no because of NaN: docs/examples/02-intermediate/28-json-values.sl."""
+    result = run_program(
+        tmp_path,
+        "fn main() -> None:\n"
+        "    let zero = 0.0\n"
+        "    let items: list[float64] = [zero / zero]\n"
+        "    let values: map[int32, Union[int32, list[float64]]] = {1: items}\n"
+        "    let cursor = iter(values)\n"
+        "    let first = next(cursor)\n"
+        "    values.set(1, items)\n"
+        "    print(next(cursor) == Ok(None))\n"
+        "    let again = iter(values)\n"
+        "    values.set(1, 2)\n"
+        "    print(next(again) == Ok(None))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\nfalse\n"
+
+
 def test_native_compiler_distributes_shared_imported_method_default(tmp_path: Path) -> None:
     (tmp_path / "shared.sl").write_text("export fn default_value() -> int32:\n    return 1\n", encoding="utf-8")
     for name, type_name in (("left", "First"), ("right", "Second")):
