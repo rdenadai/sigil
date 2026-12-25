@@ -142,6 +142,53 @@ fn main() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("leave", "goes_on"),
+    [("return Err('mine')", False), ("break", True), ("continue", True), ("print(try fails())", False)],
+)
+@pytest.mark.parametrize("handler", ["abort Ok(9)", "resume 5", "again"])
+def test_finally_runs_once_per_copy_when_a_catch_leaves(
+    tmp_path: Path, leave: str, goes_on: bool, handler: str
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: each resumed copy runs the cleanup, and so does the original frame.
+    copy = "5\ninner\nouter\n" + ("after\n" if goes_on else "")
+    left = "inner\nouter\n"
+    expected = {"abort Ok(9)": left, "resume 5": copy + left, "again": copy + copy + left}[handler]
+    clause = " => " + handler
+    if handler == "again":
+        clause = ":\n            let first: Result[int32, string] = resume 5\n            return resume 5"
+    run_with_asan(
+        tmp_path,
+        f"""effect Ask:
+    fn ask() -> int32:
+        ...
+
+fn fails() -> Result[int32, string]:
+    return Err('x')
+
+fn asks() -> Result[int32, string] & {{Ask}}:
+    for turn in 0..1:
+        try:
+            try:
+                print(perform Ask.ask())
+                print(try fails())
+            catch error:
+                {leave}
+            finally:
+                print('inner')
+        finally:
+            print('outer')
+    print('after')
+    return Ok(1)
+
+fn main() -> None:
+    let answer: Result[int32, string] = handle asks():
+        effect Ask.ask(){clause}
+""",
+        expected,
+    )
+
+
 @pytest.mark.parametrize("value", ["error", "'text'", "1 + 2"])
 def test_catch_may_end_with_a_value_that_nothing_reads(tmp_path: Path, value: str) -> None:
     # docs/examples/04-expert/20b-effects-result-catch.sl: a clause without a `perform` is lowered like the others.
