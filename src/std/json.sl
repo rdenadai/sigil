@@ -317,6 +317,9 @@ fn converted[T: FromJson](value: Json) -> Result[T, JsonError]:
 fn json_from_json(value: Json) -> Result[Json, JsonError]:
     return Ok(value)
 
+fn none_from_json(value: Json) -> Result[None, JsonError]:
+    return value is None ? Ok(None) : Err(unfit('null', value))
+
 fn bool_from_json(value: Json) -> Result[bool, JsonError]:
     return match value:
         flag: bool => Ok(flag)
@@ -368,6 +371,9 @@ fn enum_from_json[T](value: Json) -> Result[T, JsonError]:
 
 fn enum_to_json[T](value: T) -> Json:
     return string(value)
+
+fn none_to_json(value: None) -> Json:
+    return None
 
 fn bool_to_json(value: bool) -> Json:
     return value

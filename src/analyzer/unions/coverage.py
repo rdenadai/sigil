@@ -251,6 +251,8 @@ def _open(pattern: ASTNode) -> ASTNode | None:
         pattern = pattern.children[0]
     if pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:
         return None
+    if pattern.metadata.get("only_value"):  # `None` for a value of type None, as in `Ok(None)`.
+        return None
     if pattern.type == ASTType.OR_PATTERN and any(_open(item) is None for item in pattern.children):
         return None
     return pattern

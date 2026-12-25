@@ -41,6 +41,9 @@ class DeclarationStatementParserMixin(ParserBase):
                 declared_type = self._parse_type()
                 attr_type = TokenAnnotationTypes.OBJECT
                 type_name = str(declared_type.value)
+            elif (token := self._current_token()) and token.type == TokenLiteral.NONE:
+                # Keep a written `None` apart from a missing type, which has no node.
+                declared_type = self._parse_type()  # type: ignore[attr-defined]
             else:
                 attr_type, type_name, type_token = self._define_attribute_type()
 
@@ -358,6 +361,9 @@ class DeclarationStatementParserMixin(ParserBase):
                 declared_type = self._parse_type()
                 attr_type = TokenAnnotationTypes.OBJECT
                 type_name = str(declared_type.value)
+            elif (token := self._current_token()) and token.type == TokenLiteral.NONE:
+                # Keep a written `None` apart from a missing type, which has no node.
+                declared_type = self._parse_type()  # type: ignore[attr-defined]
             else:
                 attr_type, type_name, type_token = self._define_attribute_type()
         default = None

@@ -111,7 +111,8 @@ Without the last arm the error `E0320` names the case and an arm for it:
 A last `_` after these three arms is accepted too: you may leave it out, and you may keep it.
 Only when each arm covers a whole member of a union, an `Option`, or an enum is a `_`
 after all of them error `E0321`. The arms `true` and `false`
-cover a `bool`, also inside a tuple or a record. Other literals, ranges, and guards cover
+cover a `bool`, also inside a tuple or a record, and `None` covers a value of type
+`None`, as in `Ok(None)`. Other literals, ranges, and guards cover
 nothing: a `match` on a number or a string needs a `_`. See
 [Coverage of parts](../../proposals/043-union-type-patterns.md#coverage-of-parts).
 

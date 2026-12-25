@@ -215,13 +215,13 @@ fn main() -> Result[None, Error]:
   the same values, such as TOML, can use them.
 - `parse_as[T: FromJson](text)` is `parse_value` and then `T.from_json`. `dump[T: ToJson](value: T)`
   accepts every `ToJson`, and `Json` is one, so the calls of stage 1 stay valid.
-- `bool`, the numbers, `string`, `Option`, `list`, `map[string, T]`, and `Json` have both
+- `None`, `bool`, the numbers, `string`, `Option`, `list`, `map[string, T]`, and `Json` have both
   protocols when their parts have them. A field of another type is `E0410` at the field.
 - An enum whose variants have no fields has both without a `@derive`, as a text with the name of the
   variant. An unknown name is an error with the names that exist. An enum with a variant that has fields has
   neither: many forms are possible, and none is the usual one. `FromRow` and `Settings` follow the same rule.
 - Names are the names of the fields. A field that is missing takes its declared default, or
-  `None` for an `Option`; otherwise it is an error. A field that the record does not know is
+  `None` for an `Option` and for the type `None`; otherwise it is an error. A field that the record does not know is
   ignored, so that a service can add one. A default runs only when the field is missing.
 - A number that does not fit the type of the field is an error, and so is a value that breaks a
   refinement ([SEP-048](048-refinement-types.md)) or an invariant. None of them stops the program.

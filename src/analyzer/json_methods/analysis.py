@@ -46,7 +46,7 @@ from src.analyzer.json_methods.functions import (
     JSON_ERRORS,
     JSON_METHODS,
     JSON_PROTOCOLS,
-    JSON_SCALARS,
+    JSON_VALUES,
     MODULE,
     JSON_STATIC,
     RECORD_ONLY,
@@ -143,7 +143,7 @@ class JsonAnalyzerMixin:
                 f"Generic code for '{kind}' is that of {kind.wide}, which does not check the condition",
                 f"Give a record that derives FromJson a field of the type '{kind}'",
             )
-        if is_json(kind) or kind in JSON_SCALARS or isinstance(kind, UnknownType):
+        if is_json(kind) or kind in JSON_VALUES or isinstance(kind, UnknownType):
             return None
         if isinstance(kind, EnumType):
             return _payload_problem(kind)
