@@ -39,9 +39,12 @@ def _work(folder: Path, module: str, call: str) -> tuple[int, int, str]:
 
 
 def _all_functions(module: str) -> str:
-    """A text with the name of every function and class of a module, which keeps them all in the program."""
+    """A text with the name of every function and class of a module as `module.name`, which keeps them all in the program."""
     return " ".join(
-        re.findall(r"^(?:export |pure |async )*(?:fn|class) (\w+)", (STD / f"{module}.sl").read_text(), re.M)
+        f"{module}.{name}"
+        for name in re.findall(
+            r"^(?:export |pure |async )*(?:fn|class) (\w+)", (STD / f"{module}.sl").read_text(), re.M
+        )
     )
 
 
