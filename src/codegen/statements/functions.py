@@ -217,15 +217,12 @@ class FunctionsCodegenMixin:
                 if self._constructor_inline:
                     self._builder.branch(self._constructor_inline_exit)
                     return True
+                if self._is_constructor:  # It returns the new object, written as `self` or not.
+                    self._emit_return_exit(self._builder.load(self._locals["self"], name="implicit_self"), is_main)
+                    return True
                 current_return_type = getattr(self, "_current_return_type", None)
                 generator_return = not statement.children and self._in_generator_body()  # type: ignore[attr-defined]
-                if (
-                    not statement.children
-                    and not is_main
-                    and current_return_type != NONE
-                    and not self._is_constructor
-                    and not generator_return
-                ):
+                if not statement.children and not is_main and current_return_type != NONE and not generator_return:
                     raise self._error(f"Function '{function_name}' requires a return value")
                 if generator_return:
                     value = self._generator_finished()  # type: ignore[attr-defined]
@@ -246,11 +243,7 @@ class FunctionsCodegenMixin:
                             else None,
                         )
                         if statement.children
-                        else (
-                            self._builder.load(self._locals["self"], name="implicit_self")
-                            if self._is_constructor
-                            else ir.Constant(ir.IntType(32), 0)
-                        )
+                        else ir.Constant(ir.IntType(32), 0)
                     )
                 retyped = False
                 if statement.children:
@@ -287,7 +280,6 @@ class FunctionsCodegenMixin:
                     and self._junction_expression_is_borrowed(statement.children[0])
                     and not retyped
                     and not self._type_ops_contains_complex(current_return_type)
-                    and not (self._is_constructor and statement.children[0].value == "self")
                 ):
                     return_type = getattr(self, "_current_return_type", None)
                     self._retain_managed(value, return_type)
