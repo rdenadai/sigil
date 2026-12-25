@@ -476,8 +476,6 @@ def load_module_graph(
             parts = parts[1:]
         candidate = module_root.joinpath(*parts).with_suffix(".sl")
         try:
-            if standard and len(parts) > 1 and not importer.name.startswith("std."):
-                raise FileNotFoundError  # `std.date.zones` is a part of `std.date`, and nothing for a program.
             current = module_root
             for part in parts[:-1]:
                 current /= part
@@ -485,6 +483,8 @@ def load_module_graph(
                     raise ModuleGraphError("module paths cannot contain symlinks", filename, node)
             if candidate.is_symlink() or getattr(candidate, "is_junction", lambda: False)():
                 raise ModuleGraphError("module files cannot be symlinks", filename, node)
+            if standard and len(parts) > 1 and not importer.name.startswith("std."):
+                raise FileNotFoundError  # `std.date.zones` is a part of `std.date`, and nothing for a program.
             resolved = candidate.resolve(strict=True)
         except FileNotFoundError:
             if standard:
