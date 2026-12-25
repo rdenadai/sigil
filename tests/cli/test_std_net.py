@@ -41,6 +41,8 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
             "let shared: Task[Result[TcpListener, NetError]] = net.listen('h', 80, shared=true)",
             "let accepted: Task[Result[TcpStream, NetError]] = net.accept(listener=listener)",
             "let port: int32 = net.port(listener=listener)",
+            "let address: net.Address = net.peer(stream=stream)",
+            "let client: tuple[string, int32] = (address.host, address.port)",
             "let stopped: None = net.stop(listener=listener)",
             "let stopping: Callable[TcpListener, None] = net.stop",
             "let busy = [net.NetReason.AddressInUse, net.NetReason.PermissionDenied]",
@@ -69,7 +71,7 @@ def test_a_stream_is_held_and_passed_like_any_value(tmp_path: Path) -> None:
     analyze(tmp_path, source + SYNC)
 
 
-@pytest.mark.parametrize("name", ["accept_all", "set_timeout", "sigil_net_connect", "TCP_STREAM"])
+@pytest.mark.parametrize("name", ["accept_all", "peer_host", "set_timeout", "sigil_net_connect", "TCP_STREAM"])
 def test_names_that_std_net_does_not_have_are_reported_like_any_other(tmp_path: Path, name: str) -> None:
     imported = errors(tmp_path, f"from std.net import {name}\n\n{SYNC}")
     assert f"Unknown symbol '{name}' in module 'std.net'" in imported

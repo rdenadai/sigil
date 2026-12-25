@@ -376,6 +376,32 @@ async fn client(port: int32, number: int32) -> Result[int32, NetError]:
     )
 
 
+def test_each_end_knows_the_address_of_the_other(tmp_path: Path) -> None:
+    source = f"""{IMPORTS}from std.net import Address
+
+{MAIN}    let stream = try await net.connect('localhost', port)
+    let client = try await net.accept(server)
+    print(net.peer(stream) == Address {{ host: '127.0.0.1', port: port }})
+    let address = net.peer(client)
+    print(`{{address.host}} {{address.port > 0 and address.port != port}}`)
+    # A program writes it to its log after the end, too.
+    try await net.close(client)
+    try await net.close(stream)
+    print(net.peer(client) == address)
+    # A client that comes back to the listener keeps its address.
+    let returned = [spawn(net.accept(server))]
+    let second = try await net.connect('127.0.0.1', port)
+    let _ = await io.sleep(5)
+    let place = net.peer(second)
+    returned.clear()
+    print(net.peer(try await net.accept(server)).host == place.host)
+    let clients = {{address: 1}}
+    print(clients.get(address, 0))
+    return Ok(None)
+"""
+    run_with_asan(tmp_path, source, "true\n127.0.0.1 true\ntrue\ntrue\n1\n")
+
+
 def test_every_network_includes_ipv4(tmp_path: Path) -> None:
     try:
         with socket.create_server(("::1", 0), family=socket.AF_INET6):
@@ -387,14 +413,15 @@ def test_every_network_includes_ipv4(tmp_path: Path) -> None:
     for host in ['::1', '127.0.0.1']:
         let stream = try await net.connect(host, net.port(server))
         try await say(stream, host)
-        print(await name_of(await net.accept(server)))
+        let client = try await net.accept(server)
+        print(`{{net.peer(stream).host}} {{net.peer(client).host}} {{await hear(client)}}`)
     net.stop(server)
     let only = try await net.listen('::1', 0)
     print(await refusal(net.port(only)))
     let stream = try await net.connect('::1', net.port(only))
     return Ok(None)
 """
-    run_with_asan(tmp_path, source, "::1\n127.0.0.1\nConnectionRefused\n")
+    run_with_asan(tmp_path, source, "::1 ::1 ::1\n127.0.0.1 127.0.0.1 127.0.0.1\nConnectionRefused\n")
 
 
 def _run(binary: Path, **options: object) -> subprocess.CompletedProcess[str]:

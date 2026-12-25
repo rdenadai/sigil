@@ -35,6 +35,7 @@ async fn listen(host: string, port: int32, shared: bool = false) -> Result[TcpLi
 async fn accept(listener: TcpListener) -> Result[TcpStream, NetError]
 fn port(listener: TcpListener) -> int32
 fn stop(listener: TcpListener) -> None
+fn peer(stream: TcpStream) -> Address
 ```
 
 ### `resolve`
@@ -56,6 +57,19 @@ not that the peer read them.
 
 When too many earlier writes still wait, `write` returns `Backpressure` and sends
 nothing: await the earlier ones, then try again.
+
+### `peer`
+
+Tells who is at the other end, for a log or a limit for each client:
+
+```sigil
+let address = net.peer(client)
+print(`{address.host} port {address.port}`)   # 203.0.113.7 port 50412
+```
+
+`Address` is a record with `host: string` and `port: int32`. The answer stays the same
+after the connection has ended. `host` is always a number and never a name. Behind a
+proxy, it is the address of the proxy.
 
 ### `close`
 

@@ -47,8 +47,9 @@ async fn main() -> Result[None, NetError]:
 | `accept(listener: TcpListener)` | `Task[Result[TcpStream, NetError]]` |
 | `port(listener: TcpListener)` | `int32` |
 | `stop(listener: TcpListener)` | `None`, at once |
+| `peer(stream: TcpStream)` | `Address`, a record with `host: string` and `port: int32` |
 
-These four functions are the whole API. `accept` gives the `TcpStream` that `connect` gives,
+These five functions are the whole API. `accept` gives the `TcpStream` that `connect` gives,
 so `read`, `write`, and `close` work on it unchanged. `TcpListener` is an opaque handle like
 it: no fields, no `==`, no text.
 
@@ -93,6 +94,14 @@ Two reasons are new in `NetReason` ([SEP-061](061-errors-of-the-standard-library
 
 It is not called `close`, because a function of `std` has one signature, and `close(stream)`
 is a Task with a result.
+
+### `peer`
+
+- It gives the address of the other end, for a stream of `accept` or of `connect`. A server needs it
+  for its log and for a limit for each client.
+- The stream remembers it, so it is no `Result`, and the answer is the same after the connection has
+  ended.
+- An IPv4 client of a listener at `'::'` has its IPv4 address, and not `::ffff:127.0.0.1`.
 
 ## Many clients
 
@@ -211,8 +220,7 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 ## Not included
 
 - TLS (#206), HTTP (#207), UDP, and Unix sockets.
-- The address of the client, and options such as `TCP_NODELAY` and the length of the queue.
-  The address is the first to add.
+- Options such as `TCP_NODELAY` and the length of the queue.
 - Stopping at a signal such as `SIGTERM`: `std.process` can send signals, and no module can
   receive them.
 - Windows and macOS.

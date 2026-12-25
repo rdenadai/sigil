@@ -160,6 +160,7 @@ static void connect_next(lookup *search) {
         if (!usable(item)) continue;
         set_port(item, search->port);
         search->stream = sigil_stream_new_tcp();
+        sigil_stream_set_peer(search->stream, item->ai_addr);
         search->connection.data = search;
         uv_tcp_t *socket = (uv_tcp_t *)sigil_stream_handle(search->stream);
         int status = uv_tcp_connect(&search->connection, socket, item->ai_addr, connected);

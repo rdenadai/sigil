@@ -48,6 +48,8 @@ cause sigil_net_cause(int status);
 
 /* A TCP stream with no Sigil alias yet. Its native handle holds it until the close callback. */
 sigil_stream *sigil_stream_new_tcp(void);
+/* Remember who is at the other end. The system forgets it when the connection ends. */
+void sigil_stream_set_peer(sigil_stream *stream, const struct sockaddr *address);
 /* A pipe that uv_spawn connects to a child. Its errors have the reasons of ProcessError. */
 sigil_stream *sigil_stream_new_pipe(uint8_t access);
 uv_stream_t *sigil_stream_handle(sigil_stream *stream);

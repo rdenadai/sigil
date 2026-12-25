@@ -188,6 +188,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
         "listen": ({"host": STRING, "port": INT32, "shared": BOOL}, _net_task(TCP_LISTENER), "sigil_net_listen"),
         "accept": ({"listener": TCP_LISTENER}, _net_task(TCP_STREAM), "sigil_listener_accept"),
+        "peer_host": ({"stream": TCP_STREAM}, STRING, "sigil_stream_peer_host"),
+        "peer_port": ({"stream": TCP_STREAM}, INT32, "sigil_stream_peer_port"),
         "port": ({"listener": TCP_LISTENER}, INT32, "sigil_listener_port"),
         "stop": ({"listener": TCP_LISTENER}, NONE, "sigil_listener_stop"),
         "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
@@ -390,6 +392,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
     | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
+    | {("std.net", name) for name in ("peer_host", "peer_port")}
     | {("std.random", "system_seed")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}

@@ -57,8 +57,9 @@ static int new_socket(int family) {
     return socket(family, SOCK_STREAM | SOCK_CLOEXEC, 0);
 }
 
-static int next_client(int descriptor) {
-    return accept4(descriptor, NULL, NULL, SOCK_CLOEXEC);
+static int next_client(int descriptor, struct sockaddr_storage *address) {
+    socklen_t size = sizeof(*address);
+    return accept4(descriptor, (struct sockaddr *)address, &size, SOCK_CLOEXEC);
 }
 #else
 static int private_socket(int descriptor) {
@@ -70,8 +71,9 @@ static int new_socket(int family) {
     return private_socket(socket(family, SOCK_STREAM, 0));
 }
 
-static int next_client(int descriptor) {
-    return private_socket(accept(descriptor, NULL, NULL));
+static int next_client(int descriptor, struct sockaddr_storage *address) {
+    socklen_t size = sizeof(*address);
+    return private_socket(accept(descriptor, (struct sockaddr *)address, &size));
 }
 #endif
 
@@ -255,7 +257,8 @@ static void turn_clients_away(sigil_listener *listener) {
     if (listener->spare < 0) return;
     close(listener->spare);
     int client;
-    while ((client = next_client(listener->descriptor)) >= 0 || client_is_gone(errno)) {
+    struct sockaddr_storage unused;
+    while ((client = next_client(listener->descriptor, &unused)) >= 0 || client_is_gone(errno)) {
         if (client >= 0) {
             close(client);
         } else if (errno == EAGAIN) {
@@ -270,8 +273,9 @@ static failure accept_failed(int status) {
 }
 
 /* Give the client to the Task that waits longest. */
-static void hand_over(sigil_listener *listener, int client) {
+static void hand_over(sigil_listener *listener, int client, const struct sockaddr *address) {
     sigil_stream *stream = sigil_stream_new_tcp();
+    sigil_stream_set_peer(stream, address);
     int status = uv_tcp_open((uv_tcp_t *)sigil_stream_handle(stream), client);
     if (status == 0) {
         complete_accept(take_first(listener), stream, NULL);
@@ -297,12 +301,13 @@ static void client_waits(uv_poll_t *poll, int status, int events) {
     }
     /* Another thread can take the spare's descriptor while the spare is given up. */
     if (listener->spare < 0) listener->spare = open_spare();
-    int client = next_client(listener->descriptor);
+    struct sockaddr_storage address;
+    int client = next_client(listener->descriptor, &address);
     if (client >= 0) {
         if (was_reset(client)) {
             close(client);
         } else {
-            hand_over(listener, client);
+            hand_over(listener, client, (const struct sockaddr *)&address);
         }
         return;
     }
