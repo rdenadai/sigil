@@ -95,6 +95,10 @@ def text_parse(size: int) -> str:
     )
 
 
+def invariant_text(size: int) -> str:
+    return str(folded([128 + index for index in range(size)]))
+
+
 def objects(rounds: int) -> str:
     # In round `r` an object has moved `r` times, so each step adds `2 * r`.
     return str(folded([(start + rounds * (rounds - 1)) % 1000003 + rounds for start in range(1000)]))
@@ -168,6 +172,7 @@ WORKLOADS: dict[str, tuple[Callable[[int], str], int, int]] = {
     "calls": (calls, 15, 36),
     "collatz": (collatz, 1000, 1000000),
     "graph_bfs": (graph_bfs, 500, 300000),
+    "graph_bfs_flat": (graph_bfs, 500, 300000),
     "histogram": (histogram, 2000, 2000000),
     "list_scan": (scan, 3, 2500),
     "matrix_product": (matrix_product, 12, 400),
@@ -176,6 +181,8 @@ WORKLOADS: dict[str, tuple[Callable[[int], str], int, int]] = {
     "results": (results, 1000, 20000000),
     "sort_search": (sort_search, 500, 700000),
     "text_parse": (text_parse, 200, 300000),
+    "text_parse_cached": (invariant_text, 200, 300000),
+    "text_parse_repeated": (invariant_text, 200, 300000),
 }
 
 

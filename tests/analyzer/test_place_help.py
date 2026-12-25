@@ -90,3 +90,41 @@ def test_a_tuple_of_any_length_has_an_element(source: str) -> None:
 
 def test_a_tuple_of_any_length_can_be_absent() -> None:
     assert helps("record Other:\n    a: Option[tuple[int32, ...]] = None\nlet b = Other { }") == []
+
+
+RESULT = "Take the value out with `try`, `catch` or `match`"
+OPTION = "Give the value for None with `??`, or take the value out with `match`"
+
+
+@pytest.mark.parametrize(
+    ("body", "help"),
+    [
+        ("twice(found())", RESULT),
+        ("let b: int64 = found()", RESULT),
+        ("let b = int64(text())", RESULT),
+        ("twice(place())", OPTION),
+        ("let b: int64 = place()", OPTION),
+        ("let b = int64(word())", OPTION),
+        ("let b: string = found()", "Provide a value of type string"),
+        ("let b = int64(cells())", None),
+    ],
+)
+def test_a_value_inside_a_result_or_an_option(body: str, help: str | None) -> None:
+    source = f"""
+fn found() -> Result[int64, string]:
+    return Ok(1)
+fn text() -> Result[string, string]:
+    return Ok('1')
+fn place() -> Option[int64]:
+    return 1
+fn word() -> Option[string]:
+    return '1'
+fn cells() -> Option[list[int32]]:
+    return [1]
+fn twice(value: int64) -> int64:
+    return value * 2
+fn run() -> Result[None, string]:
+    {body}
+    return Ok(None)
+"""
+    assert helps(source) == [help]
