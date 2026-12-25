@@ -1,4 +1,4 @@
-"""Starting, waiting for, and signalling `std.process` children, natively and under AddressSanitizer.
+"""Starting, waiting for, and signalling `std.system.process` children, natively and under AddressSanitizer.
 
 Coverage program: docs/examples/04-expert/21d-child-processes.sl.
 """

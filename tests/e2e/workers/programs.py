@@ -14,7 +14,7 @@ from tests.e2e.native_harness import (
 )
 from tests.e2e.tasks.c_harness import require_tsan, run_tsan, tsan_environment
 
-HEADER = "import std.worker as worker\nfrom std.worker import Worker, WorkerError\n\n"
+HEADER = "import std.concurrent.worker as worker\nfrom std.concurrent.worker import Worker, WorkerError\n\n"
 
 
 def build(tmp_path: Path, source: str) -> Path:

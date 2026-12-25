@@ -5,7 +5,7 @@
 #include "transfer.h"
 
 #include "../fiber/fiber.h"
-#include "../std/stop.h"
+#include "../std/system/stop.h"
 #include "../tasks/tasks.h"
 
 #include <errno.h>
@@ -17,7 +17,7 @@
 #include <unistd.h>
 #include <uv.h>
 
-/* std.worker (SEP-045): each worker is a thread with a runtime of its own.
+/* std.concurrent.worker (SEP-045): each worker is a thread with a runtime of its own.
  *
  * The body of a worker runs on a fiber with the stack of a main thread. A trap goes from any fiber straight to the
  * stack of the thread, which reports it, closes what the worker had open in the system and leaves the rest: its

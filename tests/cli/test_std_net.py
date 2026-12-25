@@ -1,4 +1,4 @@
-"""Imports, types, lowering, and linking of `std.net`.
+"""Imports, types, lowering, and linking of `std.network.net`.
 
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
@@ -16,7 +16,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.net as net\nfrom std.net import NetError, TcpListener, TcpStream\n\n"
+IMPORTS = "import std.network.net as net\nfrom std.network.net import NetError, TcpListener, TcpStream\n\n"
 SYNC = "fn main() -> None:\n    print(1)\n"
 OPAQUE = "TcpStream is an opaque type: it cannot be constructed or used as a value"
 
@@ -78,10 +78,10 @@ def test_a_stream_is_held_and_passed_like_any_value(tmp_path: Path) -> None:
     "name", ["accept_all", "peer_host", "append_bytes", "set_timeout", "sigil_net_connect", "TCP_STREAM"]
 )
 def test_names_that_std_net_does_not_have_are_reported_like_any_other(tmp_path: Path, name: str) -> None:
-    imported = errors(tmp_path, f"from std.net import {name}\n\n{SYNC}")
-    assert f"Unknown symbol '{name}' in module 'std.net'" in imported
-    member = errors(tmp_path, f"import std.net as net\n\nfn main() -> None:\n    let x = net.{name}('a')\n")
-    assert f"Unknown member '{name}' on module 'std.net'" in member
+    imported = errors(tmp_path, f"from std.network.net import {name}\n\n{SYNC}")
+    assert f"Unknown symbol '{name}' in module 'std.network.net'" in imported
+    member = errors(tmp_path, f"import std.network.net as net\n\nfn main() -> None:\n    let x = net.{name}('a')\n")
+    assert f"Unknown member '{name}' on module 'std.network.net'" in member
 
 
 @pytest.mark.parametrize(
@@ -101,12 +101,12 @@ def test_a_stream_cannot_be_constructed_and_its_type_is_not_a_value(tmp_path: Pa
 
 
 def test_an_alias_of_the_type_stays_opaque(tmp_path: Path) -> None:
-    source = "from std.net import TcpStream as Conn\n\nfn use(a: Conn) -> None:\n    let b = Conn()\n\n"
+    source = "from std.network.net import TcpStream as Conn\n\nfn use(a: Conn) -> None:\n    let b = Conn()\n\n"
     assert OPAQUE in errors(tmp_path, source + SYNC)
     reexported = errors(
         tmp_path,
         "from lib import TcpStream\n\nfn main() -> None:\n    let b = TcpStream()\n",
-        lib="from std.net import TcpStream\nexport TcpStream\n",
+        lib="from std.network.net import TcpStream\nexport TcpStream\n",
     )
     assert OPAQUE in reexported
 
@@ -187,7 +187,7 @@ def test_the_type_needs_its_import(tmp_path: Path) -> None:
 
 
 def test_a_local_record_of_the_same_name_is_another_type(tmp_path: Path) -> None:
-    source = "import std.net as net\n\nrecord TcpStream:\n    fd: int32\n\nfn main() -> None:\n    let s = TcpStream { fd: 1 }\n"
+    source = "import std.network.net as net\n\nrecord TcpStream:\n    fd: int32\n\nfn main() -> None:\n    let s = TcpStream { fd: 1 }\n"
     analyze(tmp_path, source)
     assert "Argument 1 expects TcpStream" in errors(tmp_path, source + "    cancel(net.close(s))\n")
 
@@ -198,7 +198,7 @@ MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ rea
 def test_async_main_reports_the_error_record_of_std_net(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
-        "from std.net import NetError as Failure, NetReason\n\n"
+        "from std.network.net import NetError as Failure, NetReason\n\n"
         + MAIN.format(error="Failure", reason="NetReason.Closed"),
     )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
@@ -255,12 +255,13 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     ("source", "linked"),
     [
         (
-            "from std.net import TcpStream\n\nfn keep(stream: TcpStream) -> TcpStream:\n    return stream\n\n" + SYNC,
+            "from std.network.net import TcpStream\n\nfn keep(stream: TcpStream) -> TcpStream:\n    return stream\n\n"
+            + SYNC,
             True,
         ),
         ("import net\n\n" + SYNC, False),
     ],
-    ids=["std.net", "local net.sl"],
+    ids=["std.network.net", "local net.sl"],
 )
 def test_std_net_links_libuv_without_an_async_entry(tmp_path: Path, source: str, linked: bool) -> None:
     graph, analyses = analyze(tmp_path, source, net="export fn read(count: int32) -> int32:\n    return count\n")
@@ -294,7 +295,7 @@ def test_only_a_program_that_can_ask_for_tls_links_openssl(tmp_path: Path, lines
 
 def test_the_form_of_a_call_does_not_depend_on_the_code_around_it(tmp_path: Path) -> None:
     source = (
-        "from std.net import connect, NetError, TcpStream\n\neffect Ask:\n    fn port() -> int32:\n        ...\n\n"
+        "from std.network.net import connect, NetError, TcpStream\n\neffect Ask:\n    fn port() -> int32:\n        ...\n\n"
         "fn asked() -> Task[Result[TcpStream, NetError]] & {Ask}:\n"
         "    let port = perform Ask.port()\n    return connect('h', port)\n\n"
         "fn made[T](value: T, port: int32 = 80) -> Task[Result[TcpStream, NetError]]:\n"

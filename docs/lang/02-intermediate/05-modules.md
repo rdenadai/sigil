@@ -29,7 +29,7 @@ fn main() -> None:
 ```
 
 A module's types are used the same way, in annotations and type arguments:
-`fn close(file: fs.File) -> None` after `import std.fs as fs`, or
+`fn close(file: fs.File) -> None` after `import std.files.fs as fs`, or
 `list[app.Item]`. A pattern takes them too: `app.Item { name } => name`. A class can only extend a class imported by name.
 
 `--check` reads imported sources but creates no build artifacts. Missing
@@ -44,7 +44,7 @@ and its local module source under [`app/`](../../examples/02-intermediate/app/).
 A standard module comes with the compiler and is imported like any other:
 
 ```sigil
-import std.math as math
+import std.numbers.math as math
 
 fn main() -> None:
     print(math.sqrt(16))

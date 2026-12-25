@@ -156,7 +156,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize("optimize", [False, True])
 def test_a_member_with_the_name_of_the_function_is_another_call(tmp_path: Path, optimize: bool) -> None:
-    source = """import std.env as env
+    source = """import std.system.env as env
 
 class Tree:
     pub fn total(self, n: int32) -> int32:
@@ -187,7 +187,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize("optimize", [False, True])
 def test_a_lambda_starts_a_recursion_of_its_own(tmp_path: Path, optimize: bool) -> None:
-    source = """import std.env as env
+    source = """import std.system.env as env
 
 fn run(n: int32, made: list[Callable[int32, int32]]) -> int32:
     decreases n

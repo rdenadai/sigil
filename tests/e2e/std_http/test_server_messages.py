@@ -1,4 +1,4 @@
-"""What the server of std.http takes, and what it refuses.
+"""What the server of std.network.http takes, and what it refuses.
 
 Coverage program: docs/examples/04-expert/21m-http.sl.
 """
@@ -21,10 +21,10 @@ from tests.e2e.std_http.server_process import Server, build, connect, read_all, 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-PROGRAM = """import std.env as env
-import std.http as http
-from std.http import HttpError, Request, Response
-from std.json import FromJson, ToJson
+PROGRAM = """import std.system.env as env
+import std.network.http as http
+from std.network.http import HttpError, Request, Response
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record User:

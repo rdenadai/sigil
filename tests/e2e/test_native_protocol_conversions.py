@@ -394,7 +394,7 @@ fn main() -> None:
 
 def test_error_of_std_that_the_program_does_not_name(tmp_path: Path) -> None:
     source = """
-    import std.fs as fs
+    import std.files.fs as fs
     protocol Failure:
         message: string
     fn read() -> Result[string, Failure]:

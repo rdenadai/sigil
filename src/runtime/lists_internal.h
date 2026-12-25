@@ -3,7 +3,8 @@
 
 #include "runtime_internal.h"
 
-/* Sets, strings, matrices, std.net and std.fs read list storage directly; no other runtime file should. */
+/* Sets, strings, matrices, std.network.net and std.files.fs read list storage directly; no other runtime file
+   should. */
 /* Compiled code reads this storage for plain elements. A new state that refuses an access must also be checked in
  * src/codegen/element_access.py. */
 struct sigil_list {

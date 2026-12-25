@@ -79,7 +79,7 @@ class CodegenBase(LlvmTypeMixin):
         the runtime knows each object that lives. With ``ffi_init`` the module defines the run-once initializer
         that C exports call; the root module of a program with exports does. ``c_imports`` maps the wrapper name
         of every C import of the program to its symbol; by default the module knows only its own imports.
-        ``worker_program`` is set for every module of a program that imports std.worker.
+        ``worker_program`` is set for every module of a program that imports std.concurrent.worker.
         """
         if not isinstance(analysis, AnalysisResult):
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")

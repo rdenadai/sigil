@@ -62,13 +62,13 @@ def test_check_imports_std_math_without_writing(
 ) -> None:
     # docs/examples/02-intermediate/12b-standard-math.sl: named exports can be aliased.
     source = tmp_path / "main.sl"
-    source.write_text("from std.math import clamp as limit\nfn main() -> None:\n    print(limit(x=7, low=0, high=5))\n")
+    source.write_text("from std.numbers.math import clamp as limit\nfn main() -> None:\n    print(limit(x=7, low=0, high=5))\n")
     assert check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"] == []
     assert list(tmp_path.iterdir()) == [source]
 
 
 def test_check_std_math_native_exports_without_llvm(tmp_path: Path) -> None:
-    (tmp_path / "bridge.sl").write_text("from std.math import sqrt as root\nexport root\n")
+    (tmp_path / "bridge.sl").write_text("from std.numbers.math import sqrt as root\nexport root\n")
     source = tmp_path / "main.sl"
     source.write_text("from bridge import root\nfn main() -> None:\n    print(root(x=16))\n")
     result = subprocess.run(
@@ -93,7 +93,7 @@ def test_check_std_math_native_exports_without_llvm(tmp_path: Path) -> None:
     ("source_text", "message"),
     [
         ("fn main() -> None:\n    print(sqrt(16))\n", "sqrt"),
-        ("import std.math as math\nfn main() -> None:\n    print(math.sqrt('text'))\n", "float64"),
+        ("import std.numbers.math as math\nfn main() -> None:\n    print(math.sqrt('text'))\n", "float64"),
     ],
 )
 def test_check_std_math_native_functions_use_normal_resolution_and_types(
@@ -110,11 +110,11 @@ def test_check_std_math_native_function_is_visible_inside_its_module(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     shipped = tmp_path / "shipped"
-    shipped.mkdir()
-    (shipped / "math.sl").write_text("module std.math\nexport fn root(x: float64) -> float64:\n    return sqrt(x)\n")
+    (shipped / "numbers").mkdir(parents=True)
+    (shipped / "numbers/math.sl").write_text("module std.numbers.math\nexport fn root(x: float64) -> float64:\n    return sqrt(x)\n")
     monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
     source = tmp_path / "main.sl"
-    source.write_text("from std.math import root\nfn main() -> None:\n    print(root(16))\n")
+    source.write_text("from std.numbers.math import root\nfn main() -> None:\n    print(root(16))\n")
     assert check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"] == []
 
 
@@ -122,14 +122,14 @@ def test_check_std_math_rejects_redeclaration_of_native_function(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     shipped = tmp_path / "shipped"
-    shipped.mkdir()
-    (shipped / "math.sl").write_text("module std.math\nfn sqrt(x: float64) -> float64:\n    return x\n")
+    (shipped / "numbers").mkdir(parents=True)
+    (shipped / "numbers/math.sl").write_text("module std.numbers.math\nfn sqrt(x: float64) -> float64:\n    return x\n")
     monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
     source = tmp_path / "main.sl"
-    source.write_text("import std.math\n")
+    source.write_text("import std.numbers.math\n")
     errors = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
     assert len(errors) == 1
-    assert errors[0]["file"] == "<std>/math.sl"
+    assert errors[0]["file"] == "<std>/numbers/math.sl"
     assert "sqrt" in errors[0]["message"] and "already declared" in errors[0]["message"]
 
 
@@ -138,15 +138,15 @@ def test_check_reports_std_semantic_error_without_installation_path(
 ) -> None:
     # docs/examples/02-intermediate/12b-standard-math.sl: errors name the bundled source.
     shipped = tmp_path / "shipped"
-    shipped.mkdir()
-    (shipped / "math.sl").write_text("module std.math\nexport const invalid: int32 = 'text'\n")
+    (shipped / "numbers").mkdir(parents=True)
+    (shipped / "numbers/math.sl").write_text("module std.numbers.math\nexport const invalid: int32 = 'text'\n")
     monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
     source = tmp_path / "main.sl"
-    source.write_text("import std.math\n")
+    source.write_text("import std.numbers.math\n")
 
     errors = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
     assert len(errors) == 1
-    assert errors[0]["file"] == "<std>/math.sl"
+    assert errors[0]["file"] == "<std>/numbers/math.sl"
     assert str(shipped) not in str(errors)
 
 
@@ -184,9 +184,9 @@ def test_check_reports_std_path_errors_without_installation_path(
 ) -> None:
     # docs/examples/02-intermediate/12b-standard-math.sl: report bundled path failures at the import.
     shipped = tmp_path / "shipped"
-    shipped.mkdir()
-    module = shipped / "math.sl"
-    module.write_text("module std.math\n")
+    (shipped / "numbers").mkdir(parents=True)
+    module = shipped / "numbers/math.sl"
+    module.write_text("module std.numbers.math\n")
     monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
     original = getattr(Path, probe)
 
@@ -197,13 +197,13 @@ def test_check_reports_std_path_errors_without_installation_path(
 
     monkeypatch.setattr(Path, probe, inspect_path)
     source = tmp_path / "main.sl"
-    source.write_text("import std.math\n")
+    source.write_text("import std.numbers.math\n")
 
     diagnostics = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
     assert len(diagnostics) == 1
     assert diagnostics[0]["file"] == source.name
     assert diagnostics[0]["line"] == 1
-    assert "std.math" in diagnostics[0]["message"]
+    assert "std.numbers.math" in diagnostics[0]["message"]
     assert "Permission denied" in diagnostics[0]["message"]
     assert str(shipped) not in str(diagnostics)
 
@@ -213,10 +213,10 @@ def test_check_lists_only_available_standard_modules(
 ) -> None:
     # docs/examples/02-intermediate/12b-standard-math.sl: the availability hint is optional.
     shipped = tmp_path / "shipped"
-    shipped.mkdir()
-    (shipped / "math.sl").write_text("module std.math\n")
-    blocked = shipped / "blocked.sl"
-    blocked.write_text("module std.blocked\n")
+    (shipped / "numbers").mkdir(parents=True)
+    (shipped / "numbers/math.sl").write_text("module std.numbers.math\n")
+    blocked = shipped / "numbers/blocked.sl"
+    blocked.write_text("module std.numbers.blocked\n")
     monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
     is_file = Path.is_file
 
@@ -232,7 +232,7 @@ def test_check_lists_only_available_standard_modules(
     diagnostics = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
     assert len(diagnostics) == 1
     assert diagnostics[0]["file"] == source.name
-    assert diagnostics[0]["message"] == "unknown standard module 'std.unknown'; available: std.math"
+    assert diagnostics[0]["message"] == "unknown standard module 'std.unknown'; available: std.numbers.math"
 
 
 def test_check_rejects_forward_callable_with_imported_blocking_protocol(

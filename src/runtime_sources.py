@@ -56,59 +56,61 @@ ASYNC_RUNTIME_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_task_", re.MULTILINE)
 # loop or use such natives.
 EVENT_LOOP_SOURCES = (
     "tasks/uv_backend.c",
-    "std/io.c",
-    "std/net.c",
-    "std/listener.c",
-    "std/streams/streams.c",
-    "std/streams/reads.c",
-    "std/streams/writes.c",
-    "std/streams/secure.c",
-    "std/process.c",
-    "std/stop.c",
-    "std/http.c",
+    "std/files/io.c",
+    "std/network/net.c",
+    "std/network/listener.c",
+    "std/network/streams/streams.c",
+    "std/network/streams/reads.c",
+    "std/network/streams/writes.c",
+    "std/network/streams/secure.c",
+    "std/system/process.c",
+    "std/system/stop.c",
+    "std/network/http.c",
 )
 EVENT_LOOP_SYMBOLS = re.compile(
     r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|http|sqlite|tls)_", re.MULTILINE
 )
 
 # TLS over OpenSSL, linked only into programs that can ask for it.
-TLS_RUNTIME_SOURCES = ("std/tls.c",)
+TLS_RUNTIME_SOURCES = ("std/network/tls.c",)
 TLS_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_tls_", re.MULTILINE)
 
 # The natives that take the signals of the process, or end it. They need a program of their own.
 SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|finish_within)\"?\(", re.MULTILINE)
 
-# The natives of std.fs and of the files and buffers of std.io, linked only into programs that import one of them.
-FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
+# The natives of std.files.fs and of the files and buffers of std.files.io, linked only into programs that import one of
+# them.
+FILE_RUNTIME_SOURCES = ("std/files/fs.c", "std/files/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The digests of std.digest, linked only into programs that use one.
-DIGEST_SOURCES = ("std/digest.c",)
+# The digests of std.files.digest, linked only into programs that use one.
+DIGEST_SOURCES = ("std/files/digest.c",)
 DIGEST_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_digest_", re.MULTILINE)
 
-# The passwords of std.digest, linked with OpenSSL only into programs that use one.
-PASSWORD_SOURCES = ("std/password.c",)
+# The passwords of std.files.digest, linked with OpenSSL only into programs that use one.
+PASSWORD_SOURCES = ("std/files/password.c",)
 PASSWORD_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_password_", re.MULTILINE)
 
-# The natives of std.gzip and std.archive, linked with the zlib of the system only into programs that use one of
-# them.
-GZIP_SOURCES = ("std/gzip.c", "std/archive.c")
+# The natives of std.files.gzip and std.files.archive, linked with the zlib of the system only into programs that use
+# one of them.
+GZIP_SOURCES = ("std/files/gzip.c", "std/files/archive.c")
 GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:gzip|archive)_", re.MULTILINE)
 
-# The natives of std.env, std.time, std.random, std.uuid and std.log that ask the system, linked only into programs that use one.
-ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c", "std/log.c")
+# The natives of std.system.env, std.chrono.time, std.numbers.random, std.formats.uuid and std.system.log that ask the
+# system, linked only into programs that use one.
+ENV_RUNTIME_SOURCES = ("std/system/env.c", "std/chrono/clock.c", "std/numbers/entropy.c", "std/system/log.c")
 ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy|log)_", re.MULTILINE)
 
-# The natives of std.shared, linked only into programs that import it.
-SHARED_MEMORY_SOURCES = ("std/shared.c",)
+# The natives of std.system.shared, linked only into programs that import it.
+SHARED_MEMORY_SOURCES = ("std/system/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
-# The natives of std.sqlite, linked with the SQLite of the system only into programs that import it. An async one waits,
-# so they come with the event loop.
-SQLITE_SOURCES = ("std/sqlite/sqlite.c", "std/sqlite/perform.c", "std/sqlite/later.c")
+# The natives of std.data.sqlite, linked with the SQLite of the system only into programs that import it. An async one
+# waits, so they come with the event loop.
+SQLITE_SOURCES = ("std/data/sqlite/sqlite.c", "std/data/sqlite/perform.c", "std/data/sqlite/later.c")
 SQLITE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_sqlite_", re.MULTILINE)
 
-# The threads of std.worker, linked only into programs that import it.
+# The threads of std.concurrent.worker, linked only into programs that import it.
 WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/channel.c", "workers/worker.c")
 WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:worker|sender|receiver)_", re.MULTILINE)
 
@@ -130,11 +132,11 @@ MATRIX_RUNTIME_SOURCES = (
 )
 MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:matrix|linalg)_", re.MULTILINE)
 
-# The patterns of std.regex and their search, linked only into programs that import it.
+# The patterns of std.formats.regex and their search, linked only into programs that import it.
 REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")
 REGEX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_regex_", re.MULTILINE)
 
-# The search of a test for objects that nothing can reach, and `allow_cycles` of std.testing.
+# The search of a test for objects that nothing can reach, and `allow_cycles` of std.language.testing.
 TEST_OBJECT_SOURCES = ("testing/objects.c",)
 TEST_OBJECT_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_test_", re.MULTILINE)
 
@@ -171,49 +173,49 @@ def tls_runtime_inputs() -> list[str]:
 
 
 def file_runtime_inputs() -> list[str]:
-    """Return the C sources of std.fs; tests can supply prebuilt objects instead."""
+    """Return the C sources of std.files.fs; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in FILE_RUNTIME_SOURCES]
 
 
 def env_runtime_inputs() -> list[str]:
-    """Return the C sources of std.env, std.time and std.random; tests can supply prebuilt objects instead."""
+    """Return the C sources of std.system.env, std.chrono.time and std.numbers.random, which tests can prebuild."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
 
 
 def digest_runtime_inputs() -> list[str]:
-    """Return the C sources of the digests of std.digest; tests can supply prebuilt objects instead."""
+    """Return the C sources of the digests of std.files.digest; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in DIGEST_SOURCES]
 
 
 def password_runtime_inputs() -> list[str]:
-    """Return the C sources of the passwords of std.digest; tests can supply prebuilt objects instead."""
+    """Return the C sources of the passwords of std.files.digest; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in PASSWORD_SOURCES]
 
 
 def gzip_runtime_inputs() -> list[str]:
-    """Return the C sources of std.gzip and std.archive; tests can supply a prebuilt object instead."""
+    """Return the C sources of std.files.gzip and std.files.archive; tests can supply a prebuilt object instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in GZIP_SOURCES]
 
 
 def shared_memory_inputs() -> list[str]:
-    """Return the C sources of std.shared; tests can supply prebuilt objects instead."""
+    """Return the C sources of std.system.shared; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
 
 
 def sqlite_runtime_inputs() -> list[str]:
-    """Return the C sources of std.sqlite; tests can supply prebuilt objects instead."""
+    """Return the C sources of std.data.sqlite; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in SQLITE_SOURCES]
 
 
 def worker_runtime_inputs() -> list[str]:
-    """Return the C sources of std.worker; tests can supply prebuilt objects instead."""
+    """Return the C sources of std.concurrent.worker; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in WORKER_RUNTIME_SOURCES]
 
@@ -225,7 +227,7 @@ def matrix_runtime_inputs() -> list[str]:
 
 
 def regex_runtime_inputs() -> list[str]:
-    """Return the C sources of std.regex; tests can supply prebuilt objects instead."""
+    """Return the C sources of std.formats.regex; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in REGEX_RUNTIME_SOURCES]
 
@@ -255,17 +257,17 @@ class RuntimeParts:
     async_runtime: bool = False  # The fibers and the executor of Tasks.
     event_loop: bool = False  # What waits: the libuv backend and the natives that use it, with libuv.
     tls: bool = False  # With OpenSSL.
-    files: bool = False  # std.fs, and the files of std.io.
-    environment: bool = False  # std.env, std.time, std.random and std.uuid.
+    files: bool = False  # std.files.fs, and the files of std.files.io.
+    environment: bool = False  # std.system.env, std.chrono.time, std.numbers.random and std.formats.uuid.
     shared_memory: bool = False
-    digests: bool = False  # std.digest, but for its passwords.
-    passwords: bool = False  # Those of std.digest, with OpenSSL.
-    gzip: bool = False  # std.gzip and std.archive, with zlib.
+    digests: bool = False  # std.files.digest, but for its passwords.
+    passwords: bool = False  # Those of std.files.digest, with OpenSSL.
+    gzip: bool = False  # std.files.gzip and std.files.archive, with zlib.
     sqlite: bool = False  # With the SQLite of the system.
     workers: bool = False
     matrices: bool = False
-    patterns: bool = False  # std.regex.
-    test_objects: bool = False  # Any test, and std.testing.
+    patterns: bool = False  # std.formats.regex.
+    test_objects: bool = False  # Any test, and std.language.testing.
     properties: bool = False  # Tests with parameters.
     generators: bool = False
     optimize: bool = False  # Compile the runtime with optimizations.
@@ -289,8 +291,8 @@ class RuntimeParts:
             inputs += digest_runtime_inputs()
         if self.passwords:
             inputs += password_runtime_inputs()
-        # The async natives of std.io and the natives of std.shared, std.gzip and std.archive use the errors and the
-        # byte lists of files.
+        # The async natives of std.files.io and the natives of std.system.shared, std.files.gzip and std.files.archive
+        # use the errors and the byte lists of files.
         if self.files or self.event_loop or self.shared_memory or self.gzip:
             inputs += file_runtime_inputs()
         if self.environment:

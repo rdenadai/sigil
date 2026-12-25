@@ -1,7 +1,7 @@
 # The matrix product, transposition, and reductions
 
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 fn main() -> Result[None, MatrixError]:
     let samples = m![[1, 2], [3, 4], [5, 6]]

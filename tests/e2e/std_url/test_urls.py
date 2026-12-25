@@ -1,4 +1,4 @@
-"""URLs of std.url beside RFC 3986 and `urllib` of Python.
+"""URLs of std.formats.url beside RFC 3986 and `urllib` of Python.
 
 Coverage program: docs/examples/02-intermediate/30-urls.sl.
 """
@@ -12,8 +12,8 @@ import pytest
 
 from tests.e2e.native_harness import run_program, run_with_asan
 
-SHOW = """import std.url as url
-from std.url import Url, UrlError
+SHOW = """import std.formats.url as url
+from std.formats.url import Url, UrlError
 
 fn parts(found: Url) -> string:
     let where = `{found.scheme}|{found.user}|{found.password}|{found.host}|{found.port}|{found.path}|{found.fragment}`
@@ -40,7 +40,7 @@ def _program(calls: list[str]) -> str:
 
 
 def _query(text: str) -> str:
-    """The query as std.url writes it: the values of a name stay together."""
+    """The query as std.formats.url writes it: the values of a name stay together."""
     pairs = parse_qsl(text, keep_blank_values=True)
     names = dict.fromkeys(name for name, _ in pairs)
     return "&".join(
@@ -123,8 +123,8 @@ def test_the_links_of_the_rfc(tmp_path: Path) -> None:
         ("http://a/b", "c d", "expected %20 in the place of a space at position 1"),
     ]
     calls = [f"    link({_literal(base)}, {_literal(link)})" for base, link, _ in cases]
-    source = """import std.url as url
-from std.url import UrlError
+    source = """import std.formats.url as url
+from std.formats.url import UrlError
 
 fn joined(base: string, reference: string) -> Result[string, UrlError]:
     let page = try url.parse(base)
@@ -251,8 +251,8 @@ def test_addresses(tmp_path: Path, valid: bool) -> None:
 
 
 def test_fields_that_a_program_sets_make_a_valid_url(tmp_path: Path) -> None:
-    source = """import std.url as url
-from std.url import Url
+    source = """import std.formats.url as url
+from std.formats.url import Url
 
 fn main() -> Result[None, Error]:
     let page = Url()
@@ -289,7 +289,7 @@ fn main() -> Result[None, Error]:
 
 
 def test_decode_and_parse_query(tmp_path: Path) -> None:
-    source = """import std.url as url
+    source = """import std.formats.url as url
 
 fn tell(text: string) -> None:
     match url.decode(text):

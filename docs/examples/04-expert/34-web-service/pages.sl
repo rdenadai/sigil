@@ -1,14 +1,14 @@
 # What the service answers.
-import std.digest as digest
-import std.encoding as encoding
-import std.http as http
-import std.time as time
-import std.worker as worker
+import std.files.digest as digest
+import std.formats.encoding as encoding
+import std.network.http as http
+import std.chrono.time as time
+import std.concurrent.worker as worker
 import store as store
 from router import Router
-from std.http import Request, Response
-from std.json import FromJson
-from std.sqlite import AsyncDatabase
+from std.network.http import Request, Response
+from std.formats.json import FromJson
+from std.data.sqlite import AsyncDatabase
 
 @derive(FromJson)
 record NewNote:

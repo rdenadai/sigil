@@ -317,5 +317,5 @@ def test_random_elements_match_the_model(tmp_path: Path, seed: int) -> None:
         if kind in FLOATS:
             program.functions(kind)
     program.shapes("bool")
-    source = "\n".join(["import std.matrix as matrix", "", "fn main() -> None:", *program.lines, ""])
+    source = "\n".join(["import std.numbers.matrix as matrix", "", "fn main() -> None:", *program.lines, ""])
     run_with_asan(tmp_path, source, "\n".join([*program.expected, ""]))

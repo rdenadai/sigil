@@ -1,7 +1,7 @@
 # Comparisons, masks, and functions on every element of a matrix
 
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 fn main() -> Result[None, MatrixError]:
     let readings = m![[1.5, -2, 4], [9, 0.25, 16]]

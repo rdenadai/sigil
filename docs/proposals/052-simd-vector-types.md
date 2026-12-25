@@ -33,7 +33,7 @@ exists so the design is ready when a workload needs it.
 ## Syntax
 
 ```sigil
-from std.simd import dot, splat
+from std.numbers.simd import dot, splat
 
 let a: vector[float32, 4] = ![1.0, 2.0, 3.0, 4.0]
 let b: vector[float32, 4] = ![2.0, 3.0, 4.0, 5.0]
@@ -83,7 +83,7 @@ vector and a scalar of `T` (the scalar is splatted):
 
 Integer overflow keeps the scalar rule: it traps (SEP-004). The check is one
 vector overflow intrinsic plus one reduction of its flag vector per
-operation. `std.simd` provides `wrapping_add`, `wrapping_sub`, and
+operation. `std.numbers.simd` provides `wrapping_add`, `wrapping_sub`, and
 `wrapping_mul` for kernels that want modular arithmetic. Division by zero in
 any lane traps.
 
@@ -91,10 +91,10 @@ Indexing reads and writes lanes: `v.get(i)`, `v.set(i, x)` on a mutable
 binding. An invalid index traps.
 
 `if v == w:` is rejected: a comparison yields a mask, not a `bool`. Use
-`all_lanes(mask)` or `any_lane(mask)` from `std.simd`. (`all` and `any`
+`all_lanes(mask)` or `any_lane(mask)` from `std.numbers.simd`. (`all` and `any`
 are junction keywords, [SEP-019](019-junctions.md), so the names differ.)
 
-### `std.simd`
+### `std.numbers.simd`
 
 | Function | Meaning |
 |---|---|
@@ -107,7 +107,7 @@ are junction keywords, [SEP-019](019-junctions.md), so the names differ.)
 | `load(array, offset)`, `store(array, offset, v)` | contiguous array access; bounds checked |
 
 These are natives of the module ([SEP-042](042-standard-library-modules.md)).
-They need type parameters, like the `std.worker` natives that SEP-045
+They need type parameters, like the `std.concurrent.worker` natives that SEP-045
 admitted; this SEP asks for the same amendment.
 
 ### Floating-point reductions
@@ -117,7 +117,7 @@ order. `reduce_sum` and `dot` are defined as a **sequential, in-order** sum
 from lane 0 to lane `N - 1`. LLVM's ordered reduction intrinsic gives that
 result on every target. This is slower than a tree reduction.
 
-`std.simd.reduce_sum_fast` and `dot_fast` permit any association order
+`std.numbers.simd.reduce_sum_fast` and `dot_fast` permit any association order
 (LLVM's `reassoc` flag). Their result may differ between targets and
 optimization levels, and the documentation says so.
 
@@ -147,7 +147,7 @@ floats are.
 - [SEP-009](009-collections.md): array literals and compile-time lengths.
 - [SEP-003](003-primitive-types.md) and [SEP-004](004-operators.md): element
   types and operator semantics per lane.
-- [SEP-042](042-standard-library-modules.md): `std.simd` natives, with the
+- [SEP-042](042-standard-library-modules.md): `std.numbers.simd` natives, with the
   type-parameter amendment from [SEP-045](045-workers-and-isolates.md).
 
 Optional: [SEP-051](051-compile-time-execution.md) for computed lane counts

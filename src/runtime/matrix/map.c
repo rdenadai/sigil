@@ -87,8 +87,8 @@ sigil_matrix *sigil_matrix_clip(const sigil_matrix *source, const void *lower, c
 
 /* mathematics */
 
-/* In the order of MATRIX_FUNCTIONS in src/analyzer/matrix/methods.py. The result is the one of std.math: a float32
- * goes through float64 and is rounded once. rint sends ties to the even integer. */
+/* In the order of MATRIX_FUNCTIONS in src/analyzer/matrix/methods.py. The result is the one of std.numbers.math: a
+ * float32 goes through float64 and is rounded once. rint sends ties to the even integer. */
 static const struct {
     const char *name;
     double (*apply)(double);

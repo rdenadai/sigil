@@ -245,7 +245,7 @@ out too ([SEP-046](046-pure-functions.md)).
 Lambdas may use the same suffix after their return annotation, for example
 `lambda prompt: string -> string & {IO} => perform IO.read(prompt)`; local
 functions are subject to the same rule. `IO` is an ordinary
-user-declared effect name, not a compiler keyword or the `std.io` module.
+user-declared effect name, not a compiler keyword or the `std.files.io` module.
 
 `Blocking` is a compiler-owned effect name, not a keyword, builtin function,
 or operation that can be declared with `effect`, invoked with `perform`, or

@@ -219,7 +219,7 @@ that says so (E0304).
 
 **`Closeable`** allows a `close` that blocks, as `File.close` does. A `close` that does not
 block conforms too, and a call through the protocol counts as one that can block. A `close`
-with another result does not conform. `std.io` keeps its own `Reader` and `Writer`
+with another result does not conform. `std.files.io` keeps its own `Reader` and `Writer`
 ([SEP-056](056-files-and-io-buffers.md)), and nothing closes a value by itself: a statement
 for that belongs to [SEP-024](024-regions.md).
 
@@ -704,7 +704,7 @@ generate the same code as today.
 All phases are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
-- `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
+- `Stringable` and `Sized` are in `src/std/language/core.sl`. Only the module that names
   `Sized` declares it.
 - Each type has one function that writes its text (`src/codegen/expressions/text.py`).
   They write to a sink (`src/runtime/text.c`): standard output for `print` of a
@@ -713,20 +713,20 @@ and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 Of phase 3:
 
-- `Equatable` and `Hashable` are in `src/std/core.sl` too.
+- `Equatable` and `Hashable` are in `src/std/language/core.sl` too.
 - A class with `equals` gets its own entries for equality and hash in the table of
   operations of its type (`src/codegen/typeops/methods.py`). They call the method
   through the vtable. A class without it keeps the shared entries, which compare
   identity, so its code does not change.
 - The runtime holds a collection while it compares or hashes its elements.
-- [`std.collections`](053-persistent-collections.md) has `==` and `hash(x)` through
+- [`std.data.collections`](053-persistent-collections.md) has `==` and `hash(x)` through
   its methods `equals` and `hash`. Its collections never change, so they are keys
   when their elements are. The compiler has no other rule for their equality.
   `hash(v)` is the public form: the method `hash` of these classes is private.
 
 Of phase 4:
 
-- `Comparable` is in `src/std/core.sl`.
+- `Comparable` is in `src/std/language/core.sl`.
 - Each type with an order that is not one instruction has one function that compares
   two of its values (`src/codegen/typeops/ordering.py`). Operators, `min`, `max`,
   `compare`, and `sort` call it. The table of operations of a type did not grow.
@@ -737,7 +737,7 @@ Of phase 4:
 
 Of phase 5:
 
-- The six protocols are in `src/std/core.sl`.
+- The six protocols are in `src/std/language/core.sl`.
 - The analyzer writes the call (`src/analyzer/expressions/iteration.py`): the source of
   the loop, of the stage, or of the spread becomes the node of `source.iter()`. Later
   passes and code generation have no rule for objects.
@@ -752,7 +752,7 @@ Of phase 5:
 
 Of phase 6:
 
-- `Cloneable` is in `src/std/core.sl`. Each type that can change has one function that
+- `Cloneable` is in `src/std/language/core.sl`. Each type that can change has one function that
   copies a value (`src/codegen/typeops/cloning.py`). The table of operations did not grow.
 - `@derive` adds the methods after the classes are known, before any body is analyzed
   (`src/analyzer/classes/derive.py`). Their nodes have the position of the name in the
@@ -761,7 +761,7 @@ Of phase 6:
 
 Of phase 7, the arithmetic:
 
-- The five protocols are in `src/std/core.sl`.
+- The five protocols are in `src/std/language/core.sl`.
 - The analyzer writes the call of an operator on an object, a record, or a type parameter
   (`src/analyzer/expressions/arithmetic.py`), and `a += b` as `a := a + b`. A target such as
   `list.get(0).total` reads the object that holds the field once.
@@ -771,7 +771,7 @@ Of phase 7, the arithmetic:
 
 Of phase 7, the values that a type creates:
 
-- The three protocols are in `src/std/core.sl`.
+- The three protocols are in `src/std/language/core.sl`.
 - A type of the language can stand before a member in an expression: `int32.default()`,
   `list[int32].default()`. The node has the type in its metadata, as `T.default()` has.
 - One table says which types have each method (`src/analyzer/static_values.py`), and
@@ -783,7 +783,7 @@ Of phase 7, the values that a type creates:
 
 Of phase 8:
 
-- `Closeable` and `Error` are in `src/std/core.sl`.
+- `Closeable` and `Error` are in `src/std/language/core.sl`.
 - A type test on a protocol value (`src/analyzer/unions/protocol_tests.py`) uses the
   narrowing and the patterns of unions. For a record it compares the tag of the witness, and
   for a class the vtable of the object (`src/codegen/union_patterns/members.py`), so it finds
@@ -866,7 +866,7 @@ compare values.
 - **A handle is not `Closeable`.** `net.close(stream)` is `async`: a method that waits inside
   an `async` program would stop the other tasks. Proposed for the time when handles have
   methods ([SEP-024](024-regions.md)): a protocol of its own, `async fn close(self)`. Making
-  classes of the handles now would change `std.net` and `std.process` for no use yet.
+  classes of the handles now would change `std.network.net` and `std.system.process` for no use yet.
 - **An enum is no `Error`.** "Every variant has a `message`" was the alternative. It would
   give an enum a field that only generic code can read, and a new variant without it would
   break callers far away. A record with the enum in a field needs no rule, and keeps the
@@ -1080,7 +1080,7 @@ compare values.
   for every static method: an override keeps the signature, which gives the base class.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
-- **`std.core` cannot be imported**, because every module has its protocols.
+- **`std.language.core` cannot be imported**, because every module has its protocols.
 
 ## Status
 

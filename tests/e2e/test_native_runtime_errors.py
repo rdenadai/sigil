@@ -111,8 +111,8 @@ def test_an_invalid_operation_prints_its_message(tmp_path: Path, operation: str)
     assert result.stderr == f"Runtime error: {message}\n{place}"
 
 
-HOLDER = """import std.matrix as matrix
-from std.matrix import linspace
+HOLDER = """import std.numbers.matrix as matrix
+from std.numbers.matrix import linspace
 
 class Item:
     pub n: int32 = 1
@@ -391,7 +391,7 @@ def test_a_chain_that_uses_all_the_memory_says_so(
 )
 def test_a_size_that_no_memory_has_ends_the_program(tmp_path: Path, value: str) -> None:
     source = (
-        "import std.random as random\nfrom std.random import RandomError\n\n"
+        "import std.numbers.random as random\nfrom std.numbers.random import RandomError\n\n"
         f"fn main() -> Result[None, RandomError]:\n    print('before')\n    print({value})\n    return Ok(None)\n"
     )
     result = run_program(tmp_path, source, capture_native_output=True)

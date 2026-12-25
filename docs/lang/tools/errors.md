@@ -52,7 +52,7 @@ read.
 | `E0394`, `E0395` | a `linear` variable that a path leaves open, and a wrong use of a `linear` or `affine` one | [Linear and affine](../04-expert/13-linear-and-affine.md) |
 | `E0397` | a matrix literal whose rows differ in shape | [Matrices](../02-intermediate/11-matrices.md) |
 | `E0398` | matrix shapes that do not fit together | [Matrices](../02-intermediate/11-matrices.md#arithmetic) |
-| `E0399` | a mistake in the pattern of `regex.compile` | [`std.regex`](../std/regex.md) |
+| `E0399` | a mistake in the pattern of `regex.compile` | [`std.formats.regex`](../std/formats/regex.md) |
 | `E0400`, `E0401` | a contract or refinement type that is not allowed, or a constant value that breaks one | [Contracts](../04-expert/14-contracts.md), [Refinement types](../04-expert/15-refinement-types.md) |
 | `E0405` to `E0409` | a `comptime` expression that cannot run, fails, or gives a value that cannot be kept | [Compile time](../04-expert/18-comptime.md) |
 | `E0410` | a protocol that `@derive` cannot give, or a field without it | [Derived methods](../03-advanced/02-protocols.md#derived-methods) |

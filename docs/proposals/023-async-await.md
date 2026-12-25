@@ -9,7 +9,7 @@ superseded-by:
 # Async and Await
 
 > **Status:** implemented on Linux. Async programs compile and run on the
-> Task executor with `std.io`, `std.net` and `std.process` (SEP-040, SEP-044,
+> Task executor with `std.files.io`, `std.network.net` and `std.system.process` (SEP-040, SEP-044,
 > SEP-056). There is no macOS CI runner, and Windows is future work.
 
 **Guide:** [Async and Await](../lang/04-expert/02-async.md). **Example:** [`21-async-await.sl`](../examples/04-expert/21-async-await.sl), [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl).
@@ -29,7 +29,7 @@ eventual result `T`; a call produces a cold `Task[T]`. `await task` is an
 expression valid only inside `async fn`:
 
 ```sigil
-from std.io import IoError, write_text
+from std.files.io import IoError, write_text
 
 async fn save(path: string) -> Result[None, IoError]:
     return await write_text(path, 'done')
@@ -57,7 +57,7 @@ generic arguments. A record that holds a Task cannot be converted to a protocol
 or row value (`E0300`), because those values compare and hash the record they
 hold ([SEP-030](030-row-polymorphism.md)). `Task`, `IoError`, and `NetError` are type names, not keywords.
 `spawn(task)` and `cancel(task)` are ordinary lowercase global builtins, not
-keywords. `std.io` and `std.net` are explicitly imported standard modules
+keywords. `std.files.io` and `std.network.net` are explicitly imported standard modules
 (SEP-042, SEP-040).
 
 | Category | Public spelling | Ownership |
@@ -66,7 +66,7 @@ keywords. `std.io` and `std.net` are explicitly imported standard modules
 | Global builtin functions | `spawn`, `cancel` | New prelude functions, never keywords. |
 | Compiler-owned generic type | `Task[T]` | A semantic type name, not a public constructor. |
 | Compiler-owned effect | `Blocking` | SEP-022; inferred from `input()`, not a keyword or performable effect. |
-| Standard modules | `std.io`, `std.net` | SEP-040; both require explicit import. |
+| Standard modules | `std.files.io`, `std.network.net` | SEP-040; both require explicit import. |
 | Generator keyword | `yield` | SEP-041, separate from Tasks. |
 
 `async fn f() -> T` and `fn f() -> Task[T]` have the same type. They are
@@ -176,8 +176,8 @@ return `int32`, `Result[None, PipelineError]`, `Result[None, IoError]`,
 `Result[None, NetError]`, `Result[None, ProcessError]`,
 `Result[None, SharedError]`, `Result[None, WorkerError]`, `Result[None, MatrixError]`, or `Result[None, RandomError]`, with the same
 process-facing success/error behavior as synchronous `main`. `IoError`, `NetError`, `ProcessError`,
-`SharedError`, `WorkerError`, `MatrixError`, and `RandomError` must be the records exported by `std.io`,
-`std.net`, `std.process`, `std.shared`, `std.worker`, `std.matrix`, and `std.random`: the analyzer matches them by standard-module
+`SharedError`, `WorkerError`, `MatrixError`, and `RandomError` must be the records exported by `std.files.io`,
+`std.network.net`, `std.system.process`, `std.system.shared`, `std.concurrent.worker`, `std.numbers.matrix`, and `std.numbers.random`: the analyzer matches them by standard-module
 nominal identity, so a local record named `IoError` does not qualify. An
 entry point must not silently leave spawned Tasks running after it returns:
 the executor waits for children started by that entry point, including
@@ -205,14 +205,14 @@ runner runs it under the executor like `async main` (SEP-037).
 `input()` remains a synchronous builtin and carries compiler-owned
 `Blocking`. The analyzer rejects `input()` inside `async fn` directly and
 through synchronous helpers, imports, callbacks, or `Callable` values whose
-effective type includes `Blocking`. `std.io.read_line()` is its asynchronous
+effective type includes `Blocking`. `std.files.io.read_line()` is its asynchronous
 replacement. A synchronous local function or lambda declared inside an async
 body may use `input()`, but calling it from the async body is rejected.
 `print()` remains synchronous and may block on stdout; it is explicitly
 allowed and not silently rewritten into an async operation. Other unmodeled
 foreign blocking calls and CPU-bound loops without `await` can also prevent
 Tasks from progressing; this contract guarantees cooperative I/O for the
-`std.io`/`std.net` APIs, not preemption of arbitrary synchronous code.
+`std.files.io`/`std.network.net` APIs, not preemption of arbitrary synchronous code.
 
 ## Runtime model
 
@@ -247,15 +247,15 @@ async test blocks run their body as the root Task, and a `handle` that
 spawns opens a join scope. `sigilc`, `sigil run`, `sigil build`, and
 `sigil test` link the executor only when some module uses async code, and
 libuv only for `async main`, an async test, or a module that waits on the
-event loop, such as `std.io` or `std.net` (SEP-040).
-`async main` can return `Result[None, IoError]` with the record of `std.io`,
-`Result[None, NetError]` with the record of `std.net`,
-`Result[None, ProcessError]` with the record of `std.process`,
-`Result[None, SharedError]` with the record of `std.shared`, or
-`Result[None, WorkerError]` with the record of `std.worker` (SEP-045), or
-`Result[None, MatrixError]` with the record of `std.matrix`.
+event loop, such as `std.files.io` or `std.network.net` (SEP-040).
+`async main` can return `Result[None, IoError]` with the record of `std.files.io`,
+`Result[None, NetError]` with the record of `std.network.net`,
+`Result[None, ProcessError]` with the record of `std.system.process`,
+`Result[None, SharedError]` with the record of `std.system.shared`, or
+`Result[None, WorkerError]` with the record of `std.concurrent.worker` (SEP-045), or
+`Result[None, MatrixError]` with the record of `std.numbers.matrix`.
 [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) and, with
-`std.io`, [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) run
+`std.files.io`, [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) run
 end to end.
 
 Future work, outside the Linux implementation:

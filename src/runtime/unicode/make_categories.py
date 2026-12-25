@@ -1,4 +1,4 @@
-"""Write categories.h, what std.regex knows about characters beyond tables.h.
+"""Write categories.h, what std.formats.regex knows about characters beyond tables.h.
 
 Run it by hand for a new version of Unicode, with a Python that has that version:
 

@@ -14,11 +14,11 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 def test_pure_functions_with_objects_closures_and_pipelines(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
-        """import std.encoding as encoding
-import std.io as io
-import std.math as math
-import std.env as env
-from std.io import Buffer
+        """import std.formats.encoding as encoding
+import std.files.io as io
+import std.numbers.math as math
+import std.system.env as env
+from std.files.io import Buffer
 class Quiet:
     pub v: int64 = 1
     fn show(self) -> string:

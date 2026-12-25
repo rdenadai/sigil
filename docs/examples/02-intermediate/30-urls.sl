@@ -1,5 +1,5 @@
-# `std.url` takes a URL apart, changes its parts, and writes it again with the right escapes.
-import std.url as url
+# `std.formats.url` takes a URL apart, changes its parts, and writes it again with the right escapes.
+import std.formats.url as url
 
 fn describe(text: string) -> string:
     return match url.parse(text):

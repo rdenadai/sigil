@@ -222,7 +222,7 @@ def test_a_last_resume_in_a_task(tmp_path: Path) -> None:
     # docs/examples/04-expert/20-effects.sl: the Tasks that the clauses start are joined after the computation.
     run_with_asan(
         tmp_path,
-        """from std.time import milliseconds, sleep
+        """from std.chrono.time import milliseconds, sleep
 
 """
         + ASKS

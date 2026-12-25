@@ -1,6 +1,6 @@
 # Checked integer arithmetic and branches: the length of the Collatz sequence of each number up to the size.
 
-import std.env as env
+import std.system.env as env
 
 fn main() -> None:
     let size = int64(env.args().get(0))

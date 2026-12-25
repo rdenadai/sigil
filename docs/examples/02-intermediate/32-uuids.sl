@@ -1,7 +1,7 @@
 # UUIDs: names for rows and requests that no other program gives
 
-import std.uuid as uuid
-from std.uuid import Uuid, UuidError
+import std.formats.uuid as uuid
+from std.formats.uuid import Uuid, UuidError
 
 # The compiler checks the text.
 const SHOP: Uuid = '0b0c9b1e-6f0a-4f3b-8a53-1d4f0f8c2a77'

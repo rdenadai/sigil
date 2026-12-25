@@ -29,8 +29,8 @@ compiler errors instead and exits 1.
 | `L0006` | `unused-alias` | a [type alias](../02-intermediate/07-match.md#name-a-type) that nothing names |
 | `L0201` | `pure-candidate` | a function or method that could be declared [`pure`](../04-expert/12-pure-functions.md); off by default |
 | `L0401` | `comptime-candidate` | a call in a loop or in a module `const` that [`comptime`](../04-expert/18-comptime.md) could compute in the build |
-| `L0501` | `sql-template` | a value inside a template for the SQL of [`std.sqlite`](../std/sqlite.md#values), where a `?` belongs |
-| `L0502` | `reference-cycle` | two objects that a function makes refer to each other, so neither is ever freed; use a [`Weak`](../std/weak.md) |
+| `L0501` | `sql-template` | a value inside a template for the SQL of [`std.data.sqlite`](../std/data/sqlite.md#values), where a `?` belongs |
+| `L0502` | `reference-cycle` | two objects that a function makes refer to each other, so neither is ever freed; use a [`Weak`](../std/language/weak.md) |
 
 ```sigil
 fn total(values: list[int32]) -> int32:

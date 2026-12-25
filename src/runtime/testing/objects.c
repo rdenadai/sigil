@@ -200,7 +200,7 @@ static int report_unreachable(int output) {
         dprintf(output, "%s %zu %s", index == 0 ? "" : ",", end - index, names[index]);
     }
     dprintf(output, "\nhelp: objects that refer to each other are never freed; "
-                    "use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing\n");
+                    "use `Weak` of std.language.weak for one direction, or call `allow_cycles()` of std.language.testing\n");
     return 1;
 }
 

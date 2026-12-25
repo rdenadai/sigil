@@ -1,4 +1,4 @@
-"""When `std.process` children end: cancellation, dropped handles, program exit, and `process.exit`.
+"""When `std.system.process` children end: cancellation, dropped handles, program exit, and `process.exit`.
 
 Coverage program: docs/examples/04-expert/21d-child-processes.sl.
 """
@@ -129,7 +129,7 @@ def test_exit_ends_the_program_at_once_and_kills_its_children(tmp_path: Path) ->
 def test_exit_from_a_synchronous_main_flushes_open_files(tmp_path: Path) -> None:
     target = tmp_path / "written.txt"
     source = (
-        "import std.fs as fs\nimport std.process as process\nfrom std.io import IoError\n\n"
+        "import std.files.fs as fs\nimport std.system.process as process\nfrom std.files.io import IoError\n\n"
         "fn main() -> Result[None, IoError]:\n"
         f"    let file = try fs.create('{target}')\n"
         "    try file.write('kept')\n"
@@ -145,7 +145,7 @@ def test_exit_from_a_synchronous_main_flushes_open_files(tmp_path: Path) -> None
 
 
 def test_is_terminal_tells_a_terminal_from_a_pipe(tmp_path: Path) -> None:
-    source = "import std.io as io\nimport std.time as time\n\nasync fn main() -> None:\n    print(io.stdout().is_terminal())\n"
+    source = "import std.files.io as io\nimport std.chrono.time as time\n\nasync fn main() -> None:\n    print(io.stdout().is_terminal())\n"
     source += "    print(io.stdin().is_terminal())\n"
     for binary in binaries(tmp_path, source):
         piped = run_asan_binary(binary)

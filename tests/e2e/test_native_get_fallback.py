@@ -161,7 +161,7 @@ BUILTIN_LINES = [
     "later",
 ]
 
-LIBRARY = """from std.collections import MultiMap, PersistentMap, PersistentVector
+LIBRARY = """from std.data.collections import MultiMap, PersistentMap, PersistentVector
 
 pure fn known(m: PersistentMap[string, string]) -> Option[string]:
     return m.get('a')

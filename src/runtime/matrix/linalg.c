@@ -1,4 +1,4 @@
-/* Equations, least squares, and what they say about a matrix, for std.linalg. Every matrix here holds float64.
+/* Equations, least squares, and what they say about a matrix, for std.numbers.linalg. Every matrix here holds float64.
  *
  * The factors are found in a copy whose rows and columns are divided by powers of two. That rounds nothing, keeps the
  * steps in the range of a float64, and a unit such as milligrams for kilograms does not make a matrix look singular. */

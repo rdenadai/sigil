@@ -7,8 +7,8 @@ other statement stays, and so does the code of the program itself.
 
 A method of a class that stays needs its name too, because the syntax does not tell the class of a value: in any place
 in the program, and as a member of a value in the standard modules, but for a list, map, set, or string. What the
-compiler calls without a name in the source is a method of a protocol of std.core, which always stays, or one of
-`_UNNAMED`. A class has its methods of std.json in a program that writes or reads documents.
+compiler calls without a name in the source is a method of a protocol of std.language.core, which always stays, or one
+of `_UNNAMED`. A class has its methods of std.formats.json in a program that writes or reads documents.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ _MEMBER = re.compile(r"(\w+)\.(?=(\w+))")
 _MEMBER_NAME = re.compile(r"\.\w+")
 _PRUNED = {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_DECLARATION}
 # The operations of a matrix find the functions of this module without a name in the source.
-_WHOLE = {"std.matrix"}
+_WHOLE = {"std.numbers.matrix"}
 _BUILT_IN = {
     TokenAnnotationTypes.LIST,
     TokenAnnotationTypes.MAP,
@@ -43,8 +43,8 @@ _UNNAMED = {"new", "get_or", "iter_keys", "ranked"}
 _DERIVED = {name: module for method, (protocol, _, module) in JSON_METHODS.items() for name in (protocol, method)}
 
 
-# What a statement can see of a module: names by the names that they have here, all of them behind such a start, or, when
-# empty, all of them as they are.
+# What a statement can see of a module: names by the names that they have here, all of them behind such a start, or,
+# when empty, all of them as they are.
 type _Names = dict[str, str] | str
 type _Import = tuple[str, _Names]
 type _Scope = list[_Import]
@@ -182,11 +182,11 @@ def _named(words: set[str], names: _Names) -> set[str]:
 
 
 def _listening_as_asked(graph: ModuleGraph) -> ModuleGraph:
-    """A server of std.http only links OpenSSL in a program that can name its certificate.
+    """A server of std.network.http only links OpenSSL in a program that can name its certificate.
 
     In the others the function that would use it is another one, which is an error: never a server without TLS.
     """
-    server = graph.modules.get("std.http.server")
+    server = graph.modules.get("std.network.http.server")
     if server is None:
         return graph
     has_name = any(
@@ -218,7 +218,8 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
     fields = [field for module in modules.values() for field in module.fields]
     built_in = {name for name, _ in fields} - {name for name, is_built_in in fields if not is_built_in}
     pending: list[tuple[_Scope, set[str]]] = []
-    # The methods of the classes that stay, by the name that they wait for. Those of std.json wait for documents.
+    # The methods of the classes that stay, by the name that they wait for. Those of std.formats.json wait for
+    # documents.
     waiting: dict[str, list[tuple[_Module, _Scope, ASTNode]]] = {}
     named = _UNNAMED | {
         method.value.fn.name

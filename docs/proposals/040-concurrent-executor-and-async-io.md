@@ -9,11 +9,11 @@ superseded-by:
 # Concurrent Executor and Async I/O
 
 > **Status:** implemented on Linux. Sigil programs run on the Task executor
-> through SEP-023 code generation. `std.io` provides `read_line`, the
-> file functions, and the UTF-8 helpers, and `std.net` provides the TCP client
+> through SEP-023 code generation. `std.files.io` provides `read_line`, the
+> file functions, and the UTF-8 helpers, and `std.network.net` provides the TCP client
 > and `resolve`. There is no macOS CI runner, and Windows is future work.
 
-**Guide:** [Async and Await](../lang/04-expert/02-async.md), [`std.io`](../lang/std/io.md), [`std.net`](../lang/std/net.md). **Example:** [`21-async-await.sl`](../examples/04-expert/21-async-await.sl), [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl).
+**Guide:** [Async and Await](../lang/04-expert/02-async.md), [`std.files.io`](../lang/std/files/io.md), [`std.network.net`](../lang/std/network/net.md). **Example:** [`21-async-await.sl`](../examples/04-expert/21-async-await.sl), [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl).
 
 ## Motivation
 
@@ -24,26 +24,26 @@ I/O. This SEP owns that runtime boundary and its public asynchronous I/O APIs.
 
 ## Public surface and names
 
-`std.io` and `std.net` are compiler-owned modules imported explicitly, found by
+`std.files.io` and `std.network.net` are compiler-owned modules imported explicitly, found by
 the rules of [SEP-042](042-standard-library-modules.md). Only
 the `std` root path is reserved; local `io.sl` and `net.sl` continue to resolve
 normally under SEP-013. The compiler does not implicitly import either module
 or search a package registry. `IoError`, `NetError`, and `TcpStream` are types
 exported by those modules, not lexer keywords or global builtins. Source code
-imports the types by name for annotations: `from std.net import TcpStream`.
+imports the types by name for annotations: `from std.network.net import TcpStream`.
 
 The global builtins `spawn` and `cancel` and the type `Task[T]` belong to
 SEP-023. The existing keywords `async` and `await` also belong there. No
 public `Scheduler`, `Executor`, `Reactor`, `Future`, `Promise`, or `Fiber` type
 is introduced. `IO` in SEP-022 remains an ordinary user-declared effect and
-does not name this runtime's private I/O operations. The `std.io` and `std.net`
+does not name this runtime's private I/O operations. The `std.files.io` and `std.network.net`
 natives carry no effect set: `await io.read_line()` needs no handler, and no
 user-declared `effect IO` handler is involved.
 
 The following signatures are conceptual contracts; module member access uses
-Sigil's normal `import std.io as io` / `import std.net as net` syntax. Each
+Sigil's normal `import std.files.io as io` / `import std.network.net as net` syntax. Each
 function returns a cold Task whose operation starts when it is awaited or
-spawned. The two synchronous helpers for UTF-8 that `std.io` first had are now
+spawned. The two synchronous helpers for UTF-8 that `std.files.io` first had are now
 `encoding.utf8` and `encoding.from_utf8_lossy`
 ([SEP-062](062-binary-and-text-encodings.md)).
 
@@ -171,7 +171,7 @@ of an earlier reader, matching synchronous `input()`. Cancelled code is never
 resumed. `io.write_bytes` and `io.write_text` overwrite the target; errors and
 cancellation may leave a partial file. With `atomic`, they write a new file
 beside the target, which then takes its name: the target has its old content or
-all the new one, as with `std.fs`. `io.read_text` gives `InvalidData` for bytes
+all the new one, as with `std.files.fs`. `io.read_text` gives `InvalidData` for bytes
 that are not UTF-8.
 When scheduled, `io.write_bytes` copies its `list[byte]` input into a native
 buffer, so later caller mutations cannot change written bytes. Its worker retains that
@@ -217,7 +217,7 @@ a new public byte type.
 Invalid counts, ports, and paths
 produce `Err` with the reason `InvalidArgument` at run time. This holds for
 constant arguments too: the compiler never rejects them. Waiting is `time.sleep(duration)` of
-[SEP-060](060-time-and-random.md); the `io.sleep(milliseconds)` that `std.io` first had is gone. `net.read` counts must be nonnegative; `net.connect` ports
+[SEP-060](060-time-and-random.md); the `io.sleep(milliseconds)` that `std.files.io` first had is gone. `net.read` counts must be nonnegative; `net.connect` ports
 must be between 1 and 65535. Empty file paths or DNS hostnames are invalid.
 DNS results are textual addresses; their OS-provided order is not a stability
 guarantee. A lookup with no usable addresses returns `Err` with the reason
@@ -324,8 +324,8 @@ Libuv is a justified native C dependency: maintaining separate epoll, kqueue,
 and IOCP reactors would multiply correctness and ownership risks. This SEP
 does not add a Python dependency. Libuv is the system package, found through
 `pkg-config libuv` with `-luv` as the fallback, and linked dynamically. It is
-linked only when the program has `async fn main` or imports `std.io` or
-`std.net`; other programs build without libuv headers. `sigil test` also
+linked only when the program has `async fn main` or imports `std.files.io` or
+`std.network.net`; other programs build without libuv headers. `sigil test` also
 links it for a file with an async test, which runs like `async main`. A
 synchronous `main` can still create, cancel, and drop cold Tasks, so the
 fiber and executor sources are linked whenever any module uses async code;
@@ -406,12 +406,12 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   first use. `sigil_task_sleep(milliseconds, result)` returns a cold native Task that
   completes on a libuv timer; cancelling it stops the timer. The runtime takes any
   `uint64` and sleeps almost forever on huge ones.
-- `src/runtime/std/io.c`: the natives that wait, `sigil_io_sleep_for(duration)` of
-  `std.time` and `sigil_io_read_line()` of `std.io`, linked with the
+- `src/runtime/std/files/io.c`: the natives that wait, `sigil_io_sleep_for(duration)` of
+  `std.chrono.time` and `sigil_io_read_line()` of `std.files.io`, linked with the
   backend. Each returns a cold native Task whose result is a box with the
   layout the compiler gives to the Sigil type, so no Sigil wrapper or extra
   fiber is needed. The UTF-8 helpers are in `src/runtime/strings.c`.
-- `src/runtime/std/net.c`: the natives of `std.net` that resolve and
+- `src/runtime/std/network/net.c`: the natives of `std.network.net` that resolve and
   connect (`sigil_net_resolve`, `sigil_net_connect`). `streams/` next to it
   reads, writes and closes the connections (`sigil_stream_read`,
   `sigil_stream_write`, `sigil_stream_close`), and `sigil_stream_retain` and
@@ -467,19 +467,19 @@ libuv only for `async main` and async tests. Native Sigil programs in
 `tests/e2e/tasks/test_async_programs.py` cover scheduling, cancellation,
 join scopes, deadlock, and async main under ASan.
 
-`std.io` exports `read_line`, `read_bytes`, `read_text`, `write_bytes`,
+`std.files.io` exports `read_line`, `read_bytes`, `read_text`, `write_bytes`,
 `write_text`, `IoReason`, and `IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
 `tests/e2e/tasks/test_std_io.py` cover overlapping sleeps, cancellation, stdin,
 and errors under ASan, and `tests/performance/` has a sleep fan-out.
 [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) runs end to end.
 
-`std.net` exports `resolve`, `connect`, `read`, `write`, `close`, `NetReason`,
+`std.network.net` exports `resolve`, `connect`, `read`, `write`, `close`, `NetReason`,
 `NetError`, and `TcpStream`, and `async main` can return `Result[None, NetError]`, which
 completes phase 1. Native tests in `tests/e2e/net/` run Sigil programs against
 loopback servers under ASan, including the example of the
 [user guide](../lang/04-expert/02-async.md), and
 `tests/performance/test_native_net_throughput.py` bounds the cost of a
-transfer. The program with `std.net` in `docs/examples/` is the server of SEP-064.
+transfer. The program with `std.network.net` in `docs/examples/` is the server of SEP-064.
 
 Future work, outside the Linux implementation:
 
@@ -496,7 +496,7 @@ also when the path changes while it is opened. A write opens without
 `O_TRUNC` and empties the file only after the check, so it never truncates a
 device. A cancelled transfer stops at its next 64 MiB step; the worker frees
 its copies in its callback on the loop thread. The worker shares the copying
-and the reasons of `std.fs` ([SEP-056](056-files-and-io-buffers.md)), so a
+and the reasons of `std.files.fs` ([SEP-056](056-files-and-io-buffers.md)), so a
 program that runs the event loop also links the file runtime. Native tests in
 `tests/e2e/tasks/test_std_io_files.py` cover the special paths, a path that
 changes kind during the reads, snapshots, cancellation, and many transfers at

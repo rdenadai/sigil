@@ -296,7 +296,7 @@ def test_the_protocols_as_the_types_of_values(tmp_path: Path) -> None:
 
 
 def test_a_persistent_collection_compares_its_elements_with_equals(tmp_path: Path) -> None:
-    classes = f"""from std.collections import PersistentMap, PersistentSet, PersistentVector
+    classes = f"""from std.data.collections import PersistentMap, PersistentSet, PersistentVector
 {KEY}
 fn code[T: Hashable](value: T) -> int64:
     return value.hash()
@@ -416,7 +416,7 @@ export class Box[T]:
     pub fn one_of(self, values: set[T]) -> bool:
         return values.contains(self.value)
 """)
-    classes = """from std.collections import PersistentMap, PersistentSet, PersistentVector
+    classes = """from std.data.collections import PersistentMap, PersistentSet, PersistentVector
 from items import Item, Pair
 from tools import Box
 import tools

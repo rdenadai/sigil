@@ -14,7 +14,7 @@ from src import module_graph
 from src.module_compiler import compile_module_graph
 from tests.cli.std_modules import analyze
 
-IMPORTS = "import std.json as json\nfrom std.json import FromJson, Json, JsonError, ToJson\n\n"
+IMPORTS = "import std.formats.json as json\nfrom std.formats.json import FromJson, Json, JsonError, ToJson\n\n"
 MAIN = "\nfn main() -> None:\n    {}\n"
 REFINED = "type Port = int32 where value > 0\n\n"
 PAIR = f"{REFINED}@derive(FromJson, ToJson)\nrecord Box[T]:\n    item: T\n"
@@ -65,7 +65,7 @@ def test_wrong_derives_are_one_error(tmp_path: Path, source: str, message: str) 
 def test_the_protocols_need_an_import(tmp_path: Path) -> None:
     [found] = _problems(tmp_path, "@derive(FromJson)\nrecord A:\n    a: int32\n" + MAIN.format("print(1)"))
     assert "'FromJson' cannot be derived" in found
-    assert "from std.json import FromJson" in found
+    assert "from std.formats.json import FromJson" in found
 
 
 @pytest.mark.parametrize(
@@ -120,13 +120,13 @@ pure fn write(server: Server) -> Result[string, JsonError]:
 
 
 def test_a_date_can_be_a_field(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # A record holds no object, but those of `std.date` never change. This class stands for the one of that module.
+    # A record holds no object, but those of `std.chrono.date` never change. This class stands for the one of that module.
     library = tmp_path / "std"
     shutil.copytree(module_graph.STD_MODULE_ROOT, library)
-    (library / "date.sl").write_text(
-        """module std.date
+    (library / "chrono/date.sl").write_text(
+        """module std.chrono.date
 
-from std.json import Json, JsonError
+from std.formats.json import Json, JsonError
 
 export class Date:
     zone: string
@@ -142,7 +142,7 @@ export class Date:
 """
     )
     monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", library)
-    source = f"""from std.date import Date
+    source = f"""from std.chrono.date import Date
 {IMPORTS}
 @derive(FromJson, ToJson)
 record Order:
@@ -160,7 +160,7 @@ def test_the_methods_need_the_module(tmp_path: Path, line: str) -> None:
     source = f"fn main() -> None:\n    let number: int32 = 4\n    let value = {line}\n"
     assert "int32" in str(_problems(tmp_path, source))
     # A record brings them along, and the module of the record has the import.
-    shapes = "module shapes\nfrom std.json import ToJson\n@derive(ToJson)\nexport record Point:\n    x: int32\n"
+    shapes = "module shapes\nfrom std.formats.json import ToJson\n@derive(ToJson)\nexport record Point:\n    x: int32\n"
     source = "from shapes import Point\nfn main() -> None:\n    print([Point { x: 1 }].to_json())\n"
     compile_module_graph(*analyze(tmp_path, source, shapes=shapes))
 

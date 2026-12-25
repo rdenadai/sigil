@@ -144,7 +144,7 @@ test 'words'(words: list[Word]):
 
 def test_a_counterexample_is_small_and_valid(tmp_path: Path) -> None:
     write_limits(tmp_path)
-    found = results(tmp_path, "from std.testing import Draw\n" + TYPES + FAILING, "--cases", "300")
+    found = results(tmp_path, "from std.language.testing import Draw\n" + TYPES + FAILING, "--cases", "300")
     assert counterexample(found["every type"]) == {
         "user": "1024",
         "even": "12",

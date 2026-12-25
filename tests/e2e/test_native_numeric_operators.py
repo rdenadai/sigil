@@ -91,7 +91,7 @@ def test_quotient_and_remainder_of_the_same_values(tmp_path, optimize, kind, bit
     lowest, highest = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
     values = [lowest, lowest + 1, -8, -7, -1, 0, 1, 7, 8, highest - 1, highest]
     # A literal has no int64 minimum, so each number is read from its text.
-    source = f"""import std.env as env
+    source = f"""import std.system.env as env
 
 fn both(value: {kind}, divisor: {kind}) -> string:
     let quotient = value // divisor

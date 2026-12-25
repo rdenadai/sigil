@@ -1,5 +1,5 @@
-# std.linalg: solve equations, fit a line, and see what a matrix says.
-import std.linalg as linalg
+# std.numbers.linalg: solve equations, fit a line, and see what a matrix says.
+import std.numbers.linalg as linalg
 
 fn main() -> Result[None, Error]:
     # Two coffees and a tea cost 11, and one coffee and three teas cost 13.

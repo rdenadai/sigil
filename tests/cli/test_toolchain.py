@@ -239,15 +239,15 @@ def test_async_runtime_sources_live_in_subfolders() -> None:
     assert runtime_sources.async_runtime_inputs() == [str(runtime / "fiber/fiber.c"), str(runtime / "tasks/executor.c")]
     assert runtime_sources.event_loop_inputs() == [
         str(runtime / "tasks/uv_backend.c"),
-        str(runtime / "std/io.c"),
-        str(runtime / "std/net.c"),
-        str(runtime / "std/listener.c"),
-        str(runtime / "std/streams/streams.c"),
-        str(runtime / "std/streams/reads.c"),
-        str(runtime / "std/streams/writes.c"),
-        str(runtime / "std/streams/secure.c"),
-        str(runtime / "std/process.c"),
-        str(runtime / "std/stop.c"),
-        str(runtime / "std/http.c"),
+        str(runtime / "std/files/io.c"),
+        str(runtime / "std/network/net.c"),
+        str(runtime / "std/network/listener.c"),
+        str(runtime / "std/network/streams/streams.c"),
+        str(runtime / "std/network/streams/reads.c"),
+        str(runtime / "std/network/streams/writes.c"),
+        str(runtime / "std/network/streams/secure.c"),
+        str(runtime / "std/system/process.c"),
+        str(runtime / "std/system/stop.c"),
+        str(runtime / "std/network/http.c"),
     ]
     assert not set(runtime_sources.async_runtime_inputs()) & set(runtime_sources.runtime_inputs())

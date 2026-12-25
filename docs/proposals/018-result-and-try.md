@@ -34,7 +34,7 @@ record PipelineError:
     message: string
 ```
 
-It is an ordinary record of `std.core`, so it needs no import, and `error.code` and
+It is an ordinary record of `std.language.core`, so it needs no import, and `error.code` and
 `error.message` are its fields. It has a `message`, so it satisfies the protocol
 [`Error`](058-core-protocols.md): `try`, and a `for` over an iterator, return it from a
 function whose result is `Result[_, Error]`. Only modules of `std` can build one, to end

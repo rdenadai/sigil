@@ -1,4 +1,4 @@
-"""Closing `std.net` streams and cancelling their operations, natively and under AddressSanitizer.
+"""Closing `std.network.net` streams and cancelling their operations, natively and under AddressSanitizer.
 
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """

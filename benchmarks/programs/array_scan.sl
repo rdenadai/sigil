@@ -1,6 +1,6 @@
 # Access by index in an array of a fixed length: a sum, a filter that counts, and a prefix sum in place.
 
-import std.env as env
+import std.system.env as env
 
 const LENGTH = comptime 4096
 

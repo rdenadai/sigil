@@ -2,9 +2,9 @@
 
 **Status: implemented.** [SEP-023](../../proposals/023-async-await.md)
 defines the language design. Async programs compile and run on a
-single-threaded Task executor; Linux is the supported platform. `std.io` offers
-timers, line input and whole-file reads and writes, `std.net` offers DNS lookups,
-TCP clients and servers, and `std.process` runs child processes. macOS CI and
+single-threaded Task executor; Linux is the supported platform. `std.files.io` offers
+timers, line input and whole-file reads and writes, `std.network.net` offers DNS lookups,
+TCP clients and servers, and `std.system.process` runs child processes. macOS CI and
 Windows come later; see
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
@@ -44,16 +44,16 @@ cancelled with it, and the `finally` blocks of the Task run before those of the
 call. A spawned Task, or one that something else still holds, keeps running, so
 spawn work that must finish.
 
-[`time.timeout(task, limit)`](../std/time.md#time-limits-timeout) cancels a Task that
+[`time.timeout(task, limit)`](../std/chrono/time.md#time-limits-timeout) cancels a Task that
 takes too long, and gives an `Err` to the one that waits.
 
 ## Groups of Tasks
 
 A Task that is cancelled, or that has ended, leaves the Tasks that it spawned behind: they run
-until they end. [`tasks.group(work)`](../std/tasks.md) keeps them together:
+until they end. [`tasks.group(work)`](../std/concurrent/tasks.md) keeps them together:
 
 ```sigil
-import std.tasks as tasks
+import std.concurrent.tasks as tasks
 
 async fn page(user: int64) -> Result[string, Error]:
     let profile = spawn(load_profile(user))
@@ -90,12 +90,12 @@ Async functions and Task types cannot declare effects; handle effects inside the
 async body. A `handle` waits for the Tasks spawned inside it before it returns, as a
 [group](#groups-of-tasks) does.
 
-## Waiting with `std.io`
+## Waiting with `std.files.io`
 
 ```sigil
-import std.io as io
-import std.time as time
-from std.io import IoError
+import std.files.io as io
+import std.chrono.time as time
+from std.files.io import IoError
 
 async fn countdown(name: string, wait: time.Duration) -> None:
     await time.sleep(wait)
@@ -112,7 +112,7 @@ async fn main() -> Result[None, IoError]:
 ```
 
 Both countdowns wait at once, so the program takes 300 ms, not 500.
-[`time.sleep`](../std/time.md#waiting) cannot fail, so it needs no `try`.
+[`time.sleep`](../std/chrono/time.md#waiting) cannot fail, so it needs no `try`.
 
 | Call | Result when awaited |
 |---|---|
@@ -126,15 +126,15 @@ program, not both: each keeps bytes the other cannot see. See
 [Reading standard input](../02-intermediate/08-files.md#reading-standard-input).
 
 [`21c-async-files.sl`](../../examples/04-expert/21c-async-files.sl) reads and
-writes files. [`std.io`](../std/io.md#async-functions) has the details of each
-call, and [`std.encoding`](../std/encoding.md) turns text into bytes and back.
+writes files. [`std.files.io`](../std/files/io.md#async-functions) has the details of each
+call, and [`std.formats.encoding`](../std/formats/encoding.md) turns text into bytes and back.
 
-## Talking to a server with `std.net`
+## Talking to a server with `std.network.net`
 
 ```sigil
-import std.encoding as encoding
-import std.net as net
-from std.net import NetError
+import std.formats.encoding as encoding
+import std.network.net as net
+from std.network.net import NetError
 
 async fn fetch(host: string, port: int32) -> Result[string, NetError]:
     let stream = try await net.connect(host, port)
@@ -172,19 +172,19 @@ them.
 A `TcpStream` closes by itself when nothing refers to it any more, but its
 unfinished writes are lost then. Call `net.close` when they have to be sent.
 
-[`std.net`](../std/net.md) lists the reasons of its errors and the rules for streams that
-several Tasks share. It also has [servers](../std/net.md#servers).
+[`std.network.net`](../std/network/net.md) lists the reasons of its errors and the rules for streams that
+several Tasks share. It also has [servers](../std/network/net.md#servers).
 
 ## Names and blocking calls
 
 `Task` and `spawn`/`cancel` are not keywords; `async`/`await` are. `input()`
 carries the compiler-owned `Blocking` effect, propagated through helpers and
 callables, and is rejected in async functions even when called indirectly;
-await `io.read_line()` there. The calls of `std.fs` are rejected the same way;
+await `io.read_line()` there. The calls of `std.files.fs` are rejected the same way;
 await `io.read_text()` and `io.write_text()` instead.
 `print()` stays synchronous and may block. See
 [`21a-async-tasks.sl`](../../examples/04-expert/21a-async-tasks.sl) and, for
-I/O with `std.io`,
+I/O with `std.files.io`,
 [`21-async-await.sl`](../../examples/04-expert/21-async-await.sl). Synchronous
 `yield` belongs to [SEP-041](../../proposals/041-generators-and-yield.md).
 

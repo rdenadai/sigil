@@ -140,7 +140,7 @@ not checked, and neither are names declared with `export` or re-exported with
   initializer of a module `const` or in the body of a loop. The rule runs no code,
   so the evaluation that it suggests can still fail.
 - **`sql-template` (L0501).** A string template with a value in it as the `sql` argument of a
-  method of [`std.sqlite`](078-sqlite.md). A template that a variable carries to the call is not
+  method of [`std.data.sqlite`](078-sqlite.md). A template that a variable carries to the call is not
   reported.
 - **`reference-cycle` (L0502).** The second of two writes in one function that make two objects
   refer to each other: a field of `a`, or a `list`, `set` or `map` in one, gets `b`, and one of `b`

@@ -105,7 +105,7 @@ fn main() -> None:
 ```
 
 `std` is reserved as the first part of an import path. Explicit imports such as
-`import std.math` load files shipped with the compiler;
+`import std.numbers.math` load files shipped with the compiler;
 [SEP-042](042-standard-library-modules.md) lists them. The first part of a path
 can also name a package from `sigil.toml`
 ([SEP-039](039-package-manager.md)). Other paths resolve under the entry

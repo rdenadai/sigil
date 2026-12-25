@@ -1,6 +1,6 @@
-import std.digest as digest
-import std.encoding as encoding
-import std.fs as fs
+import std.files.digest as digest
+import std.formats.encoding as encoding
+import std.files.fs as fs
 
 fn main() -> Result[None, Error]:
     # Did the data change? The same data has the same digest.

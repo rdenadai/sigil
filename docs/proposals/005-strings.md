@@ -98,7 +98,7 @@ compile-time error. `\xNN` is a byte-literal escape and is not a way to insert
 arbitrary invalid UTF-8 into a string.
 
 `r'...'` and `r"..."` are strings without escapes: each `\` is a plain character, as a pattern of
-[`std.regex`](073-regular-expressions.md) needs it. Such a literal ends at the next quote of its
+[`std.formats.regex`](073-regular-expressions.md) needs it. Such a literal ends at the next quote of its
 kind, so a `'` can only be in the form with `"`.
 
 The lexer may preserve source spelling in the AST, but semantic analysis must

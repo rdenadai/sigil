@@ -1,8 +1,8 @@
-# Facts about std.url that hold for every text. `tests/e2e/properties` runs this file.
+# Facts about std.formats.url that hold for every text. `tests/e2e/properties` runs this file.
 
-import std.url as url
-from std.testing import Draw
-from std.url import Url, UrlError
+import std.formats.url as url
+from std.language.testing import Draw
+from std.formats.url import Url, UrlError
 
 fn part() -> string & {Draw}:
     let pieces = ['a', 'B', '/', '?', '#', '&', '=', '+', '%', '%41', ':', '@', '.', '..', ' ', 'é', '\n', '\u{0}', '[', '\\']

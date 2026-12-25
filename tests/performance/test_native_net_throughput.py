@@ -1,4 +1,4 @@
-"""Measure a transfer through `std.net` separately from the cost of compiling.
+"""Measure a transfer through `std.network.net` separately from the cost of compiling.
 
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """

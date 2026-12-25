@@ -12,7 +12,7 @@ pytestmark = E2E_SKIP
 
 # Each expression with the functions that it calls. A program prints it from both evaluations.
 FUNCTIONS = """
-import std.math as math
+import std.numbers.math as math
 record Point:
     x: int32
     y: float64 = 2.5
@@ -109,7 +109,7 @@ def test_a_value_is_the_same_as_at_run_time(tmp_path: Path) -> None:
 def test_values_in_every_place_free_their_memory(tmp_path: Path, optimize: bool) -> None:
     (tmp_path / "shapes.sl").write_text("export record Point:\n    x: int32\n    y: int32\n")
     source = """
-    import std.math as math
+    import std.numbers.math as math
     from shapes import Point as P
     record Point:
         a: int32

@@ -1,4 +1,4 @@
-"""Types, effects, and linking of `std.archive`. Coverage program: docs/examples/02-intermediate/33-archives.sl."""
+"""Types, effects, and linking of `std.files.archive`. Coverage program: docs/examples/02-intermediate/33-archives.sl."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY, ModuleGraphError
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.archive as archive\nimport std.io as io\nimport std.time as time\n\n"
+IMPORTS = "import std.files.archive as archive\nimport std.files.io as io\nimport std.chrono.time as time\n\n"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
@@ -42,8 +42,8 @@ def test_the_functions_block_async_code(tmp_path: Path) -> None:
 
 
 def test_the_parts_of_the_module_are_private(tmp_path: Path) -> None:
-    source = "from std.archive.shared import source_of\n\nfn main() -> None:\n    print(1)\n"
-    with pytest.raises(ModuleGraphError, match="unknown standard module 'std.archive.shared'"):
+    source = "from std.files.archive.shared import source_of\n\nfn main() -> None:\n    print(1)\n"
+    with pytest.raises(ModuleGraphError, match="unknown standard module 'std.files.archive.shared'"):
         analyze(tmp_path, source)
 
 

@@ -92,7 +92,7 @@ fn main() -> None:
 
 
 def test_a_function_that_never_blocks_fits_where_one_may() -> None:
-    """As a handler of std.http_sync.serve; a promise not to block and the effects of a handler still count."""
+    """As a handler of std.network.http_sync.serve; a promise not to block and the effects of a handler still count."""
     source = """effect IO:
     fn read() -> string:
         ...

@@ -1,4 +1,4 @@
-"""The type `Json` of `std.json` in the analysis: what becomes one, what does not, and its name in messages.
+"""The type `Json` of `std.formats.json` in the analysis: what becomes one, what does not, and its name in messages.
 
 Coverage program: docs/examples/02-intermediate/28-json-values.sl.
 """
@@ -14,7 +14,7 @@ from src.analyzer.types.base import BOOL, FLOAT64, INT64
 from src.analyzer.type_parts import component_types
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.json as json\nfrom std.json import Json\n\n"
+IMPORTS = "import std.formats.json as json\nfrom std.formats.json import Json\n\n"
 
 
 def program(*lines: str) -> str:

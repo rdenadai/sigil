@@ -1,6 +1,6 @@
 # Calls: a recursive function, and a closure that is called through a parameter.
 
-import std.env as env
+import std.system.env as env
 
 fn fib(n: int32) -> int64:
     if n < 2:

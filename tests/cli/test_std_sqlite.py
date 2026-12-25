@@ -1,4 +1,4 @@
-"""Types, records, reserved words, lowering, and linking of `std.sqlite`.
+"""Types, records, reserved words, lowering, and linking of `std.data.sqlite`.
 
 Coverage program: docs/examples/02-intermediate/30-sqlite.sl.
 """
@@ -16,7 +16,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze
 
-IMPORTS = "import std.sqlite as sqlite\nimport std.time as time\nfrom std.sqlite import FromRow, SqliteError\n\n"
+IMPORTS = "import std.data.sqlite as sqlite\nimport std.chrono.time as time\nfrom std.data.sqlite import FromRow, SqliteError\n\n"
 MAIN = "fn main() -> None:\n    print(1)\n"
 
 
@@ -81,7 +81,7 @@ def test_wrong_calls(tmp_path: Path, line: str, message: str) -> None:
         (record("id: T", head="record Bad[T]:"), "A record with type parameters cannot derive FromRow"),
         (record("id: Unknown"), "Unknown"),
         (record("Red", head="enum Bad:"), "An enum cannot derive FromRow"),
-        (f"@derive(FromRow)\nrecord Bad:\n    id: int64\n\n{MAIN}", "Import it: `from std.sqlite import FromRow`"),
+        (f"@derive(FromRow)\nrecord Bad:\n    id: int64\n\n{MAIN}", "Import it: `from std.data.sqlite import FromRow`"),
     ],
 )
 def test_records_that_no_row_can_fill(tmp_path: Path, source: str, message: str) -> None:
@@ -101,7 +101,7 @@ def test_a_class_says_which_part_of_its_method_is_wrong(tmp_path: Path) -> None:
 
 def test_a_record_can_derive_both_forms(tmp_path: Path) -> None:
     source = (
-        f"{IMPORTS}from std.json import FromJson, ToJson\n\n@derive(FromRow, FromJson, ToJson)\n"
+        f"{IMPORTS}from std.formats.json import FromJson, ToJson\n\n@derive(FromRow, FromJson, ToJson)\n"
         f"record Both:\n    id: int64\n    port: Option[int32]\n\n{MAIN}"
     )
     analyze(tmp_path, source)
@@ -117,9 +117,9 @@ def test_only_a_program_with_the_module_links_sqlite(tmp_path: Path) -> None:
         graph, analyses = analyze(tmp_path, source)
         return runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
 
-    found = options("import std.sqlite as sqlite\n\nfn main() -> None:\n    let _ = sqlite.open(':memory:')\n")
+    found = options("import std.data.sqlite as sqlite\n\nfn main() -> None:\n    let _ = sqlite.open(':memory:')\n")
     assert (found.sqlite, found.event_loop) == (True, True)
-    assert not options("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n").sqlite
+    assert not options("import std.files.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n").sqlite
 
 
 def test_a_build_without_sqlite_says_what_to_install(tmp_path: Path) -> None:
@@ -132,7 +132,7 @@ def test_a_build_without_sqlite_says_what_to_install(tmp_path: Path) -> None:
         timeout=60,
     )
     assert built.returncode != 0
-    assert "std.sqlite needs the SQLite library, 3.37 or later: install libsqlite3-dev" in built.stderr
+    assert "std.data.sqlite needs the SQLite library, 3.37 or later: install libsqlite3-dev" in built.stderr
 
 
 def test_the_flags_come_from_pkg_config_or_are_the_plain_library(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -6,7 +6,7 @@ from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, A
 # Names with a dot cannot be written in a program, so they never meet one of its names.
 DRAW_EFFECT = ".Draw"
 DRAWN_VALUE = ".drawn"
-# The operations of std.testing.Draw with the names of their parameters. Each is answered by the native
+# The operations of std.language.testing.Draw with the names of their parameters. Each is answered by the native
 # `sigil_draw_<operation>`, which reads the choice sequence of the case.
 DRAW_OPERATIONS = {
     "int32": ("low", "high"),

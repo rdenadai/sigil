@@ -1,4 +1,4 @@
-"""Native behaviour of `std.cluster`, compared with a simple version in Python, in a plain build and with ASan.
+"""Native behaviour of `std.numbers.cluster`, compared with a simple version in Python, in a plain build and with ASan.
 
 Coverage program: docs/examples/02-intermediate/39-clusters.sl.
 """
@@ -20,9 +20,9 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 type Rows = list[list[float]]
 
-READ = """import std.cluster as cluster
-import std.matrix as matrix
-from std.stats import Distance
+READ = """import std.numbers.cluster as cluster
+import std.numbers.matrix as matrix
+from std.numbers.stats import Distance
 
 fn points_of(height: int64, width: int64) -> Matrix[float64]:
     let points: Matrix[float64] = matrix.zeros([height, width])
@@ -222,9 +222,9 @@ def test_groups_of_equal_large_small_and_far_numbers(tmp_path: Path) -> None:
 
 
 def test_a_seed_gives_the_same_groups_in_every_build(tmp_path: Path) -> None:
-    source = """import std.cluster as cluster
-import std.matrix as matrix
-import std.random as random
+    source = """import std.numbers.cluster as cluster
+import std.numbers.matrix as matrix
+import std.numbers.random as random
 
 fn main() -> None:
     let rng = random.seeded(5)
@@ -245,11 +245,11 @@ fn main() -> None:
 
 
 def test_every_type_of_matrix(tmp_path: Path) -> None:
-    source = """import std.cluster as cluster
-import std.matrix as matrix
-from std.cluster import Clusters
-from std.math import INFINITY
-from std.stats import Distance
+    source = """import std.numbers.cluster as cluster
+import std.numbers.matrix as matrix
+from std.numbers.cluster import Clusters
+from std.numbers.math import INFINITY
+from std.numbers.stats import Distance
 
 class Shop:
     prices: Matrix[int32]
@@ -330,8 +330,8 @@ def test_a_nan_ends_the_program(tmp_path: Path, line: str) -> None:
 
 def failure(tmp_path: Path, line: str) -> str:
     source = (
-        "import std.cluster as cluster\nimport std.matrix as matrix\nfrom std.math import NAN as nan\n"
-        "from std.stats import Distance\n\nfn main() -> None:\n    let two = m![[1, 2], [3, 4]].shape().get(0)\n"
+        "import std.numbers.cluster as cluster\nimport std.numbers.matrix as matrix\nfrom std.numbers.math import NAN as nan\n"
+        "from std.numbers.stats import Distance\n\nfn main() -> None:\n    let two = m![[1, 2], [3, 4]].shape().get(0)\n"
         f"    print({line.replace('points', 'm![[1.0, 2.0], [3.0, 4.0]]').replace('none', 'matrix.zeros([0, 2])')})\n"
         "    print(two)\n"
     )

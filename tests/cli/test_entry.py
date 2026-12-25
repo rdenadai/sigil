@@ -31,7 +31,7 @@ def test_a_main_is_kept() -> None:
 
 
 @pytest.mark.parametrize(
-    "source", ["", "fn f() -> int32:\n    return 1", "import std.math\nconst A = std.math.sqrt(4.0)"]
+    "source", ["", "fn f() -> int32:\n    return 1", "import std.numbers.math\nconst A = std.numbers.math.sqrt(4.0)"]
 )
 def test_a_library_module_has_nothing_to_run(source: str) -> None:
     body = _body(source)

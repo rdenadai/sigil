@@ -1,4 +1,4 @@
-"""Types of `std.series`: a call gives back the kind of value that it was given.
+"""Types of `std.numbers.series`: a call gives back the kind of value that it was given.
 
 Coverage program: docs/examples/02-intermediate/40-series.sl.
 """
@@ -11,7 +11,7 @@ import pytest
 
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.series as series\nfrom std.series import Outside, Overlap\n\n"
+IMPORTS = "import std.numbers.series as series\nfrom std.numbers.series import Outside, Overlap\n\n"
 PARAMETERS = (
     "x: list[float64], m: Matrix[float64], whole: Matrix[int32], n: int32, "
     "either: Union[list[float64], Matrix[float64]]"

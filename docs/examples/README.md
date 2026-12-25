@@ -69,46 +69,46 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/18b-swap-objects.sl`](02-intermediate/18b-swap-objects.sl) | Swap of two lists; names that take the objects of a tuple literal | passing |
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
 | [`02-intermediate/20-tests.sl`](02-intermediate/20-tests.sl) | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
-| [`02-intermediate/20b-property-tests.sl`](02-intermediate/20b-property-tests.sl) | Tests with parameters, and generators with `std.testing`; run with `--test` | passing |
+| [`02-intermediate/20b-property-tests.sl`](02-intermediate/20b-property-tests.sl) | Tests with parameters, and generators with `std.language.testing`; run with `--test` | passing |
 | [`02-intermediate/21-packages/main.sl`](02-intermediate/21-packages/main.sl) | A project with a path dependency in `sigil.toml` and its `sigil.lock` | passing |
 | [`02-intermediate/21b-workspace/app/main.sl`](02-intermediate/21b-workspace/app/main.sl) | Two packages in one workspace that share a `sigil.lock` | passing |
 | [`02-intermediate/22-files.sl`](02-intermediate/22-files.sl) | Whole files, directories, and `main() -> Result[None, IoError]` | passing |
 | [`02-intermediate/22b-open-files.sl`](02-intermediate/22b-open-files.sl) | Open files, memory buffers, standard streams, `Reader`, and `Writer` | passing |
-| [`02-intermediate/22c-paths-and-names.sl`](02-intermediate/22c-paths-and-names.sl) | `std.path`, `walk`, `glob`, `copy`, atomic writes, links, and temporary files | passing |
-| [`02-intermediate/22d-program-arguments.sl`](02-intermediate/22d-program-arguments.sl) | `std.env`: program arguments and environment variables | passing |
-| [`02-intermediate/23-persistent-collections.sl`](02-intermediate/23-persistent-collections.sl) | `std.collections`: an undo history with `PersistentVector`, versions of a map and a set, and a state in a record | passing |
-| [`02-intermediate/24-matrices.sl`](02-intermediate/24-matrices.sl) | `Matrix[T]`, `m![...]`, and conversions with `std.matrix` | passing |
+| [`02-intermediate/22c-paths-and-names.sl`](02-intermediate/22c-paths-and-names.sl) | `std.files.path`, `walk`, `glob`, `copy`, atomic writes, links, and temporary files | passing |
+| [`02-intermediate/22d-program-arguments.sl`](02-intermediate/22d-program-arguments.sl) | `std.system.env`: program arguments and environment variables | passing |
+| [`02-intermediate/23-persistent-collections.sl`](02-intermediate/23-persistent-collections.sl) | `std.data.collections`: an undo history with `PersistentVector`, versions of a map and a set, and a state in a record | passing |
+| [`02-intermediate/24-matrices.sl`](02-intermediate/24-matrices.sl) | `Matrix[T]`, `m![...]`, and conversions with `std.numbers.matrix` | passing |
 | [`02-intermediate/24b-matrix-arithmetic.sl`](02-intermediate/24b-matrix-arithmetic.sl) | `+`, `-`, `*` and `/` on matrices, and broadcasting | passing |
 | [`02-intermediate/24c-matrix-products.sl`](02-intermediate/24c-matrix-products.sl) | `matmul`, `transpose`, and reductions such as `sum` and `mean` | passing |
 | [`02-intermediate/24d-matrix-masks.sl`](02-intermediate/24d-matrix-masks.sl) | comparisons, `where`, `convert`, `sort`, and `reshape` | passing |
 | [`02-intermediate/24e-matrix-shapes.sl`](02-intermediate/24e-matrix-shapes.sl) | `arange`, `concatenate`, `stack`, `diagonal`, `unique`, and `isclose` | passing |
-| [`02-intermediate/25-time.sl`](02-intermediate/25-time.sl) | `std.time`: durations, measuring, the date, and waiting | passing |
-| [`02-intermediate/26-random.sl`](02-intermediate/26-random.sl) | `std.random`: numbers that a seed repeats, and secure bytes | passing |
-| [`02-intermediate/27-encodings.sl`](02-intermediate/27-encodings.sl) | `std.encoding`: UTF-8, hex and base64, and errors with a position | passing |
-| [`02-intermediate/28-json-values.sl`](02-intermediate/28-json-values.sl) | `Json` of `std.json`: maps and lists whose shape a program learns when it runs | passing |
-| [`02-intermediate/28b-json-documents.sl`](02-intermediate/28b-json-documents.sl) | `std.json`: `parse`, `parse_value`, `dump`, the place of an error, and a document that the compiler checks | passing |
+| [`02-intermediate/25-time.sl`](02-intermediate/25-time.sl) | `std.chrono.time`: durations, measuring, the date, and waiting | passing |
+| [`02-intermediate/26-random.sl`](02-intermediate/26-random.sl) | `std.numbers.random`: numbers that a seed repeats, and secure bytes | passing |
+| [`02-intermediate/27-encodings.sl`](02-intermediate/27-encodings.sl) | `std.formats.encoding`: UTF-8, hex and base64, and errors with a position | passing |
+| [`02-intermediate/28-json-values.sl`](02-intermediate/28-json-values.sl) | `Json` of `std.formats.json`: maps and lists whose shape a program learns when it runs | passing |
+| [`02-intermediate/28b-json-documents.sl`](02-intermediate/28b-json-documents.sl) | `std.formats.json`: `parse`, `parse_value`, `dump`, the place of an error, and a document that the compiler checks | passing |
 | [`02-intermediate/28c-json-records.sl`](02-intermediate/28c-json-records.sl) | `@derive(FromJson, ToJson)`: records from JSON and back, errors with a path, and a class with its own form | passing |
-| [`02-intermediate/28d-toml-documents.sl`](02-intermediate/28d-toml-documents.sl) | `std.toml`: a TOML document as a map and as records, writing one, and the place of an error | passing |
-| [`02-intermediate/29-csv.sl`](02-intermediate/29-csv.sl) | `std.csv`: `parse`, `dump`, the place of an error, and rows read and written one by one | passing |
-| [`02-intermediate/29-dates.sl`](02-intermediate/29-dates.sl) | `std.date`: moving, comparing, writing, and reading dates, also in JSON | passing |
-| [`02-intermediate/29-multi-map.sl`](02-intermediate/29-multi-map.sl) | `std.collections`: `MultiMap`, several values for one key | passing |
+| [`02-intermediate/28d-toml-documents.sl`](02-intermediate/28d-toml-documents.sl) | `std.formats.toml`: a TOML document as a map and as records, writing one, and the place of an error | passing |
+| [`02-intermediate/29-csv.sl`](02-intermediate/29-csv.sl) | `std.formats.csv`: `parse`, `dump`, the place of an error, and rows read and written one by one | passing |
+| [`02-intermediate/29-dates.sl`](02-intermediate/29-dates.sl) | `std.chrono.date`: moving, comparing, writing, and reading dates, also in JSON | passing |
+| [`02-intermediate/29-multi-map.sl`](02-intermediate/29-multi-map.sl) | `std.data.collections`: `MultiMap`, several values for one key | passing |
 | [`02-intermediate/38-more-collections.sl`](02-intermediate/38-more-collections.sl) | `Deque`, `PriorityQueue`, `SortedMap`, `SortedSet` and `LruCache`, with a breadth-first search and Dijkstra | passing |
-| [`02-intermediate/30-sqlite.sl`](02-intermediate/30-sqlite.sl) | `std.sqlite`: steps, values, records with `@derive(FromRow)`, a transaction that is undone, and rows one by one | passing |
-| [`02-intermediate/30-urls.sl`](02-intermediate/30-urls.sl) | `std.url`: the parts of a URL, links, escapes, queries, and the place of an error | passing |
-| [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |
-| [`02-intermediate/36-digests.sl`](02-intermediate/36-digests.sl) | `std.digest`: digests of data, files, and pieces, a message with a key, and passwords | passing |
-| [`02-intermediate/32-uuids.sl`](02-intermediate/32-uuids.sl) | `std.uuid`: random ones, ones in order of time, ones made from a name, and `parse` | passing |
-| [`02-intermediate/33-settings.sl`](02-intermediate/33-settings.sl) | `std.settings`: a record from the environment, a file, and defaults, a `Secret`, and every mistake at once | passing |
-| [`02-intermediate/37-logging.sl`](02-intermediate/37-logging.sl) | `std.log`: levels, fields, a logger with fields of its own, and JSON lines in a file | passing |
-| [`02-intermediate/33-archives.sl`](02-intermediate/33-archives.sl) | `std.archive`: write and read a ZIP and a `.tar.gz`, one entry, a limit, and unpacking | passing |
-| [`02-intermediate/34-binary-data.sl`](02-intermediate/34-binary-data.sl) | `std.binary`: write and read a small file format, both orders of bytes, `read_exact`, and errors with a position | passing |
-| [`02-intermediate/30-regular-expressions.sl`](02-intermediate/30-regular-expressions.sl) | `std.regex`: `r'...'`, matches and their groups, `replace`, `split`, a wrong pattern, and a method named `match` | passing |
+| [`02-intermediate/30-sqlite.sl`](02-intermediate/30-sqlite.sl) | `std.data.sqlite`: steps, values, records with `@derive(FromRow)`, a transaction that is undone, and rows one by one | passing |
+| [`02-intermediate/30-urls.sl`](02-intermediate/30-urls.sl) | `std.formats.url`: the parts of a URL, links, escapes, queries, and the place of an error | passing |
+| [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.files.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |
+| [`02-intermediate/36-digests.sl`](02-intermediate/36-digests.sl) | `std.files.digest`: digests of data, files, and pieces, a message with a key, and passwords | passing |
+| [`02-intermediate/32-uuids.sl`](02-intermediate/32-uuids.sl) | `std.formats.uuid`: random ones, ones in order of time, ones made from a name, and `parse` | passing |
+| [`02-intermediate/33-settings.sl`](02-intermediate/33-settings.sl) | `std.system.settings`: a record from the environment, a file, and defaults, a `Secret`, and every mistake at once | passing |
+| [`02-intermediate/37-logging.sl`](02-intermediate/37-logging.sl) | `std.system.log`: levels, fields, a logger with fields of its own, and JSON lines in a file | passing |
+| [`02-intermediate/33-archives.sl`](02-intermediate/33-archives.sl) | `std.files.archive`: write and read a ZIP and a `.tar.gz`, one entry, a limit, and unpacking | passing |
+| [`02-intermediate/34-binary-data.sl`](02-intermediate/34-binary-data.sl) | `std.formats.binary`: write and read a small file format, both orders of bytes, `read_exact`, and errors with a position | passing |
+| [`02-intermediate/30-regular-expressions.sl`](02-intermediate/30-regular-expressions.sl) | `std.formats.regex`: `r'...'`, matches and their groups, `replace`, `split`, a wrong pattern, and a method named `match` | passing |
 | [`02-intermediate/35-methods-as-values.sl`](02-intermediate/35-methods-as-values.sl) | Methods as values: of an object, a class, a protocol, and a type of the language, also `async` and with effects | passing |
-| [`02-intermediate/36-fuzzy.sl`](02-intermediate/36-fuzzy.sl) | `std.fuzzy`: sets with soft edges, and rules that give one number | passing |
-| [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
-| [`02-intermediate/40-series.sl`](02-intermediate/40-series.sl) | `std.series`: values between measurements, areas, differences, a moving average, convolution, and a pattern in a signal | passing |
-| [`02-intermediate/38-linear-algebra.sl`](02-intermediate/38-linear-algebra.sl) | `std.linalg`: equations, a line through points, the determinant, the inverse, and a singular matrix | passing |
-| [`02-intermediate/39-clusters.sl`](02-intermediate/39-clusters.sl) | `std.cluster`: the nearest rows, groups with `kmeans`, and the best of some seeds | passing |
+| [`02-intermediate/36-fuzzy.sl`](02-intermediate/36-fuzzy.sl) | `std.numbers.fuzzy`: sets with soft edges, and rules that give one number | passing |
+| [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.numbers.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
+| [`02-intermediate/40-series.sl`](02-intermediate/40-series.sl) | `std.numbers.series`: values between measurements, areas, differences, a moving average, convolution, and a pattern in a signal | passing |
+| [`02-intermediate/38-linear-algebra.sl`](02-intermediate/38-linear-algebra.sl) | `std.numbers.linalg`: equations, a line through points, the determinant, the inverse, and a singular matrix | passing |
+| [`02-intermediate/39-clusters.sl`](02-intermediate/39-clusters.sl) | `std.numbers.cluster`: the nearest rows, groups with `kmeans`, and the best of some seeds | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -141,20 +141,20 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/20d-effect-clauses.sl`](04-expert/20d-effect-clauses.sl) | Loops, `try/catch` and forwarding in a handler clause, and a local function that waits | passing |
 | [`04-expert/20e-effect-values.sl`](04-expert/20e-effect-values.sl) | The receiver of a call that waits for an argument, and values that convert in a function with effects | passing |
 | [`04-expert/20f-effect-places.sl`](04-expert/20f-effect-places.sl) | `perform` in a junction, a guard, a template, and the expression of a `handle` | passing |
-| [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.io` timers | passing |
+| [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.files.io` timers | passing |
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |
 | [`04-expert/21c-async-files.sl`](04-expert/21c-async-files.sl) | `io.read_text`, `io.write_bytes`, and the others in async code | passing |
-| [`04-expert/21d-child-processes.sl`](04-expert/21d-child-processes.sl) | `std.process`: run a program, talk to a child through pipes, and stop it with a signal | passing |
-| [`04-expert/21e-shared-memory.sl`](04-expert/21e-shared-memory.sl) | `std.shared`: two child processes read one buffer and add to one total | passing |
-| [`04-expert/21f-workers.sl`](04-expert/21f-workers.sl) | `std.worker`: threads that compute in parallel, a channel, shared memory, and a worker that fails | passing |
-| [`04-expert/21g-tcp-server.sl`](04-expert/21g-tcp-server.sl) | `std.net`: a server and its clients in one program, one Task for each client | passing |
+| [`04-expert/21d-child-processes.sl`](04-expert/21d-child-processes.sl) | `std.system.process`: run a program, talk to a child through pipes, and stop it with a signal | passing |
+| [`04-expert/21e-shared-memory.sl`](04-expert/21e-shared-memory.sl) | `std.system.shared`: two child processes read one buffer and add to one total | passing |
+| [`04-expert/21f-workers.sl`](04-expert/21f-workers.sl) | `std.concurrent.worker`: threads that compute in parallel, a channel, shared memory, and a worker that fails | passing |
+| [`04-expert/21g-tcp-server.sl`](04-expert/21g-tcp-server.sl) | `std.network.net`: a server and its clients in one program, one Task for each client | passing |
 | [`04-expert/21h-time-limits.sl`](04-expert/21h-time-limits.sl) | `time.timeout`: a client that says nothing, and one limit for several steps | passing |
-| [`04-expert/21i-worker-pools.sl`](04-expert/21i-worker-pools.sl) | `std.worker`: workers that share one queue of jobs, and a new worker for one that failed | passing |
-| [`04-expert/21j-stopping-a-service.sl`](04-expert/21j-stopping-a-service.sl) | `std.process`: a server that answers its clients before it stops, and a limit for the rest | passing |
-| [`04-expert/21m-http.sl`](04-expert/21m-http.sl) | `std.http`: a server and its client in one program, JSON, a body in pieces, and a handler that is called without a network | passing |
-| [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.sqlite` with `await`, and a query that is cancelled | passing |
-| [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
+| [`04-expert/21i-worker-pools.sl`](04-expert/21i-worker-pools.sl) | `std.concurrent.worker`: workers that share one queue of jobs, and a new worker for one that failed | passing |
+| [`04-expert/21j-stopping-a-service.sl`](04-expert/21j-stopping-a-service.sl) | `std.system.process`: a server that answers its clients before it stops, and a limit for the rest | passing |
+| [`04-expert/21m-http.sl`](04-expert/21m-http.sl) | `std.network.http`: a server and its client in one program, JSON, a body in pieces, and a handler that is called without a network | passing |
+| [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.data.sqlite` with `await`, and a query that is cancelled | passing |
+| [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.network.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
 | [`04-expert/21n-task-groups.sl`](04-expert/21n-task-groups.sl) | `tasks.group`: a page whose Tasks end with it, after a result, an error, and a time limit | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |
 | [`04-expert/23-linear-types.sl`](04-expert/23-linear-types.sl) | `linear`, `affine`, and `@finishes`: a transaction and a file that must end correctly | passing |

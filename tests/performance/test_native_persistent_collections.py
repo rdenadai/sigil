@@ -106,7 +106,7 @@ def measured(tmp_path: Path, source: str) -> float:
     """Run a program that prints the processor time of the part to measure, and whether its result is right."""
     program = tmp_path / "program.sl"
     program.write_text(
-        f"from std.collections import PersistentMap, PersistentSet, PersistentVector\n\nextern 'C' fn clock() -> int64\n\n{source}"
+        f"from std.data.collections import PersistentMap, PersistentSet, PersistentVector\n\nextern 'C' fn clock() -> int64\n\n{source}"
     )
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
@@ -131,7 +131,7 @@ def measured(tmp_path: Path, source: str) -> float:
 def test_an_update_of_the_only_version_changes_it_in_place(tmp_path: Path, start: str, update: str) -> None:
     program = tmp_path / "program.sl"
     program.write_text(
-        f"""from std.collections import PersistentMap, PersistentVector
+        f"""from std.data.collections import PersistentMap, PersistentVector
 
 extern 'C' fn clock() -> int64
 

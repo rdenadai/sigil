@@ -74,7 +74,7 @@ def test_qualified_stage_calls_module_function(tmp_path: Path) -> None:
     )
     result = run_program(
         tmp_path,
-        """import std.math as math
+        """import std.numbers.math as math
 import app.nums
 import app.nums as m
 

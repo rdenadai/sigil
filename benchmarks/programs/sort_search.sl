@@ -1,6 +1,6 @@
 # The `sort` of a list, and a binary search written in Sigil.
 
-import std.env as env
+import std.system.env as env
 
 fn position(values: list[int64], wanted: int64) -> int64:
     let low: int64 = 0

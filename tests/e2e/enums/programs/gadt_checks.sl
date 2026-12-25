@@ -1,6 +1,6 @@
 # Hash, text and workers look only at the variants of the type argument. For docs/examples/03-advanced/15h-gadts.sl.
 
-import std.worker as worker
+import std.concurrent.worker as worker
 
 enum Expr[T]:
     Num { value: int64 } -> Expr[int64]

@@ -1,7 +1,7 @@
 # Read, change, and write JSON documents. An object is an ordinary map.
 
-import std.json as json
-from std.json import Json, JsonError
+import std.formats.json as json
+from std.formats.json import Json, JsonError
 
 # A field has the type that the document gives it, so a check comes before its use.
 fn name_of(person: map[string, Json]) -> string:

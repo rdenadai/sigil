@@ -12,13 +12,13 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 def test_top_level_statements_run_in_order(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
-        """import std.env
+        """import std.system.env
 class Counter:
     pub count: int32 = 0
     pub fn add(self) -> int32:
         self.count := self.count + 1
         return self.count
-let args = std.env.args()
+let args = std.system.env.args()
 let names: list[string] = [`a{1}`]
 names.append(`b{len(args)}`)
 let counter = Counter()

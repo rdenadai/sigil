@@ -10,7 +10,7 @@ superseded-by:
 
 > **Status:** implemented.
 
-**Guide:** [`std.time`](../lang/std/time.md), [`std.random`](../lang/std/random.md). **Example:** [`25-time.sl`](../examples/02-intermediate/25-time.sl), [`26-random.sl`](../examples/02-intermediate/26-random.sl).
+**Guide:** [`std.chrono.time`](../lang/std/chrono/time.md), [`std.numbers.random`](../lang/std/numbers/random.md). **Example:** [`25-time.sl`](../examples/02-intermediate/25-time.sl), [`26-random.sl`](../examples/02-intermediate/26-random.sl).
 
 ## Motivation
 
@@ -22,10 +22,10 @@ There are no random numbers either. A game or a simulation has to write its own
 generator, where the usual remainder favors the low numbers, and a token has no safe
 source at all.
 
-## `std.time`
+## `std.chrono.time`
 
 ```sigil
-import std.time as time
+import std.chrono.time as time
 
 async fn main() -> None:
     let start = time.monotonic()
@@ -85,10 +85,10 @@ It is the only way to wait. The older `io.sleep(milliseconds)` of
 its `Result` asked each caller for a `try` that never did anything. It went away when a
 discarded `Result` became an error ([SEP-018](018-result-and-try.md)).
 
-## `std.random`
+## `std.numbers.random`
 
 ```sigil
-import std.random as random
+import std.numbers.random as random
 
 fn main() -> None:
     let rng = random.seeded(42)
@@ -155,10 +155,10 @@ Both modules work the same in an `async fn`, an async method, and a spawned Task
 is one set of names, with no async copy of it:
 
 ```sigil
-import std.random as random
-import std.time as time
-from std.random import RandomError, Rng
-from std.time import Duration
+import std.numbers.random as random
+import std.chrono.time as time
+from std.numbers.random import RandomError, Rng
+from std.chrono.time import Duration
 
 async fn roll(rng: Rng, pause: Duration) -> int64:
     let first = rng.int_between(1, 6)
@@ -204,13 +204,13 @@ async fn main() -> Result[None, RandomError]:
 
 ## Implementation notes
 
-- The modules are `.sl` files. C code only reads the clocks (`src/runtime/std/clock.c`)
-  and starts the timer (`sigil_io_sleep_for` in `src/runtime/std/io.c`, which reads the
+- The modules are `.sl` files. C code only reads the clocks (`src/runtime/std/chrono/clock.c`)
+  and starts the timer (`sigil_io_sleep_for` in `src/runtime/std/files/io.c`, which reads the
   only field of a `Duration`).
 - A program links the event loop only when it uses `sleep`.
 - `Rng` is Sigil code. `+` and `*` of an `int64` stop the program when the result does not
   fit, so the module adds and multiplies in parts. A draw takes about 0.1 us, and 0.04 us
-  with `--optimize`. C code only calls `getrandom` (`src/runtime/std/entropy.c`).
+  with `--optimize`. C code only calls `getrandom` (`src/runtime/std/numbers/entropy.c`).
 
 ## Not included
 

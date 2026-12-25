@@ -11,12 +11,12 @@ superseded-by:
 
 > **Status:** implemented. Answers #215. Uses the way in which [SEP-063](063-json.md) fills a record.
 
-**Guide:** [`std.settings`](../lang/std/settings.md). **Example:** [`33-settings.sl`](../examples/02-intermediate/33-settings.sl).
+**Guide:** [`std.system.settings`](../lang/std/system/settings.md). **Example:** [`33-settings.sl`](../examples/02-intermediate/33-settings.sl).
 
 ## Motivation
 
 A service gets its port, its database, and its passwords from the environment, and on the computer
-of a developer from a file `.env`. With `std.env` each value is a text that may be missing, and
+of a developer from a file `.env`. With `std.system.env` each value is a text that may be missing, and
 each program writes the same checks. A mistake is found when the value is used, not at the start.
 
 ## Proposal
@@ -24,8 +24,8 @@ each program writes the same checks. A mistake is found when the value is used, 
 The settings are a record. There is no new keyword:
 
 ```sigil
-import std.settings as settings
-from std.settings import Secret, Settings
+import std.system.settings as settings
+from std.system.settings import Secret, Settings
 
 @derive(Settings)
 record AppConfig:
@@ -144,5 +144,5 @@ TEXT="two\nlines"
 
 ## Not included
 
-- Records inside records, other formats (`std.toml` reads them), and settings that change while
+- Records inside records, other formats (`std.formats.toml` reads them), and settings that change while
   the program runs.

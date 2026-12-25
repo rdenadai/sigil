@@ -364,7 +364,7 @@ def test_a_common_function_is_pure(tmp_path, source: str) -> None:
 
 # docs/examples/02-intermediate/23-persistent-collections.sl
 def test_a_persistent_collection_works_in_a_pure_function(tmp_path) -> None:
-    source = """from std.collections import PersistentMap, PersistentSet, PersistentVector
+    source = """from std.data.collections import PersistentMap, PersistentSet, PersistentVector
 pure fn moved(values: PersistentVector[int64]) -> int64:
     let other = values.append(3).set(0, 4).pop()
     return other.get(0) + (other.last() ?? 0) + other.to_list().len()
@@ -379,7 +379,7 @@ pure fn same(names: PersistentSet[string]) -> bool:
 
 
 def test_a_list_in_a_persistent_map_is_still_the_list_of_the_caller(tmp_path) -> None:
-    source = """from std.collections import PersistentMap
+    source = """from std.data.collections import PersistentMap
 pure fn bad(lists: PersistentMap[string, list[int64]], values: list[int64]) -> int64:
     let more = lists.set('a', values)
     more.get('a', []).append(1)

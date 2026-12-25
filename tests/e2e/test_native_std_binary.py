@@ -1,4 +1,4 @@
-"""Native behaviour of `std.binary`, compared with Python, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.formats.binary`, compared with Python, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/34-binary-data.sl.
 """
@@ -17,10 +17,10 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 LARGEST = 2**63 - 1
-IMPORTS = """import std.binary as binary
-import std.encoding as encoding
-import std.io as io
-from std.binary import BinaryError, Order, Reader, Writer
+IMPORTS = """import std.formats.binary as binary
+import std.formats.encoding as encoding
+import std.files.io as io
+from std.formats.binary import BinaryError, Order, Reader, Writer
 
 """
 # One line for each value, as the reasons and texts of an error, or as hex
@@ -236,9 +236,9 @@ DoesNotFit 2 int: a number takes 1 to 8 bytes, not 9223372036854775807
 
 
 def test_random_writes_are_read_back(tmp_path: Path) -> None:
-    source = """import std.binary as binary
-import std.random as random
-from std.binary import BinaryError, Order
+    source = """import std.formats.binary as binary
+import std.numbers.random as random
+from std.formats.binary import BinaryError, Order
 
 fn order_from(rng: random.Rng) -> Order:
     return rng.bool() ? Order.Little : Order.Big
@@ -285,8 +285,8 @@ fn main() -> Result[None, Error]:
 
 
 def test_a_subclass_a_generic_and_a_constant(tmp_path: Path) -> None:
-    source = """import std.binary as binary
-from std.binary import BinaryError, Order, Reader, Writer
+    source = """import std.formats.binary as binary
+from std.formats.binary import BinaryError, Order, Reader, Writer
 
 protocol Packed:
     fn pack(self, out: Writer) -> Result[None, BinaryError]:

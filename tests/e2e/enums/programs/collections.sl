@@ -1,4 +1,4 @@
-from std.collections import PersistentVector
+from std.data.collections import PersistentVector
 
 enum Shape:
     Circle { radius: int32 }

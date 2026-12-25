@@ -35,7 +35,7 @@ typedef struct {
     char text[1024];
 } sigil_matrix_note;
 
-/* The reasons of MatrixError, in the order of the variants of MatrixReason in src/std/matrix.sl
+/* The reasons of MatrixError, in the order of the variants of MatrixReason in src/std/numbers/matrix.sl
  * (tests/codegen/test_std_reasons.py compares them). */
 typedef enum {
     MATRIX_FINE = -1,

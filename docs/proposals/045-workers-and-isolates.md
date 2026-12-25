@@ -13,7 +13,7 @@ superseded-by:
 > future work, as in SEP-040. Since #604 an entry takes any number of arguments, and
 > its `Error` is an error of the `join`.
 
-**Guide:** [Workers](../lang/04-expert/16-workers.md), [`std.worker`](../lang/std/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
+**Guide:** [Workers](../lang/04-expert/16-workers.md), [`std.concurrent.worker`](../lang/std/concurrent/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
 
 ## Motivation
 
@@ -56,15 +56,15 @@ provably unique, and `SharedBuffer` as the only shared mutable memory.
 
 ## Standard library module
 
-All access goes through `std.worker` (SEP-042), in `src/std/worker.sl`. No
+All access goes through `std.concurrent.worker` (SEP-042), in `src/std/concurrent/worker.sl`. No
 keyword or global builtin is added. Shared memory is `SharedBuffer` from
-`std.shared` (SEP-044).
+`std.system.shared` (SEP-044).
 
 ```sigil
-import std.worker as worker
-from std.worker import Worker, Sender, Receiver, WorkerError
-import std.shared as shared
-from std.shared import SharedBuffer
+import std.concurrent.worker as worker
+from std.concurrent.worker import Worker, Sender, Receiver, WorkerError
+import std.system.shared as shared
+from std.system.shared import SharedBuffer
 ```
 
 `Worker[R]`, `Sender[T]`, and `Receiver[T]` are compiler-owned opaque handle
@@ -73,7 +73,7 @@ form, or hash. They are allowed in collections, captures, and records, like the
 other handles of the standard library.
 
 ```sigil
-module std.worker
+module std.concurrent.worker
 
 export enum WorkerReason:
     Trapped
@@ -106,7 +106,7 @@ Native table entries:
 | `close[T]` | `(sender: Sender[T]) -> None` |
 | `cpu_count` | `() -> int32` |
 
-This SEP amends SEP-042 in one point: native entries of `std.worker` may have
+This SEP amends SEP-042 in one point: native entries of `std.concurrent.worker` may have
 type parameters. Their lowering receives a constant description of each type
 argument, with which the runtime copies, moves, and releases values of that
 type (see "Transfer"). Calls are specialized per type, like any generic
@@ -118,14 +118,14 @@ entry decides the types of the arguments of `spawn`, and the
 for a `Sender[int64]`.
 
 The compile-time rules below cannot be written in a `.sl` file. The analyzer
-applies them at calls of these natives, keyed on their `std.worker` identity,
+applies them at calls of these natives, keyed on their `std.concurrent.worker` identity,
 as SEP-040 does for its compiler-owned types.
 
 ### Example
 
 ```sigil
-import std.worker as worker
-from std.worker import Worker, Sender, WorkerError
+import std.concurrent.worker as worker
+from std.concurrent.worker import Worker, Sender, WorkerError
 
 fn sum_squares(low: int32, high: int32) -> int64:
     let total: int64 = 0
@@ -252,7 +252,7 @@ mutable fields would silently split into two objects), protocol values (they
 may hold a class), functions and `Callable` values, iterators, Tasks,
 `Worker` handles (join only from the spawning runtime), `TcpStream`, `Child`,
 `Pipe`, an open file, and junctions. The persistent collections of
-`std.collections` are classes, so they are not sendable either: send
+`std.data.collections` are classes, so they are not sendable either: send
 the result of `to_list()`, `to_map()`, or `to_set()`. A class can be sent by converting it to a
 record first. The error names the part that cannot be sent, such as the field of
 a record. A kind of type that the compiler gets later is not sendable until
@@ -439,14 +439,14 @@ A worker's own exit follows the same rule for the workers it spawned.
   thread is not reported as `deadlock: all tasks are waiting`. A cycle of
   workers waiting on each other hangs instead; this SEP does not detect it.
 - **stdout and stderr.** Each `print` call is atomic with respect to other
-  `print` calls in any runtime: in a program with `std.worker` it builds the
+  `print` calls in any runtime: in a program with `std.concurrent.worker` it builds the
   whole line and writes it once. A lock would be held while the `to_string` of a
   user type runs, which could wait for another worker. The order of lines from different workers is unspecified.
 - **stdin.** `input()` reads one whole line under the stdin lock and may be
   used in any worker. `io.read_line()` works only in the main runtime in this
   SEP; in a worker it returns an `Err` with the reason `InvalidArgument`, because SEP-040's stdin
   reader is a single per-process reader.
-- **Processes.** A worker may use `std.process`. Each runtime spawns on its
+- **Processes.** A worker may use `std.system.process`. Each runtime spawns on its
   own loop; libuv dispatches `SIGCHLD` to the right loop.
 
 ## Errors
@@ -455,7 +455,7 @@ A worker's own exit follows the same rule for the workers it spawned.
 ([SEP-061](061-errors-of-the-standard-library.md)).
 `async main` may return `Result[None, WorkerError]`; an `Err` prints
 `worker error [Trapped]: message` to stderr and exits with status 1, matched by
-`std.worker` identity. SEP-023's list of `main` return types gains it when
+`std.concurrent.worker` identity. SEP-023's list of `main` return types gains it when
 this SEP is implemented.
 
 New compile-time codes, registered in SEP-034:
@@ -495,27 +495,27 @@ Every static and thread-local variable of `src/runtime/` and of generated code:
 | `text.c`, `streams/reads.c`, `print.c` | the text under construction, the read buffer, the borrowed stdout | per runtime |
 | `workers/port.c`, `workers/channel.c`, `workers/worker.c` | the port, the channel ends, the runtime, the trap message | per runtime |
 | `workers/worker.c` | the workers of the main runtime; `leaving`; `sigil_workers` | shared: under a lock; atomic; set once, before the first thread |
-| `std/process.c` | the list of running children | shared, under a lock: `process.exit` ends the children of every runtime |
-| `std/shared.c` | the mappings that the `SIGBUS` handler knows | shared, atomic |
+| `std/system/process.c` | the list of running children | shared, under a lock: `process.exit` ends the children of every runtime |
+| `std/system/shared.c` | the mappings that the `SIGBUS` handler knows | shared, atomic |
 | `cast.c` | the C locale for number parsing | shared, set once with an atomic exchange |
-| `std/env.c` | program arguments | shared, set before `main` and only read |
-| `std/io.c` | the stdin reader of `io.read_line` | main runtime only |
+| `std/system/env.c` | program arguments | shared, set before `main` and only read |
+| `std/files/io.c` | the stdin reader of `io.read_line` | main runtime only |
 | `testing/choices.c` | choices of a property test | main thread of a test binary |
 | codegen | module variables, static fields, slots of decorated functions | per runtime: `thread_local`, set by each runtime when it starts and released when it ends. In a library, each C thread that calls an export sets its own at its first call; they are not released when that thread ends |
 | codegen | text of literals, vtables, type descriptions, class tokens | constant, or never written; a literal becomes a new object at each use |
 | process | signal dispositions, environment, working directory | shared by nature |
 
 llvmlite cannot mark a variable as thread-local, so the compiler adds the
-attribute to the finished text of a program that uses `std.worker`: with the
+attribute to the finished text of a program that uses `std.concurrent.worker`: with the
 `localexec` model in a program, and the general one in a library. Programs
-without `std.worker` keep the same IR and the same link line.
+without `std.concurrent.worker` keep the same IR and the same link line.
 
 `strings.c` had a list of allocations that nothing used. It was removed.
 
 ### Threads
 
 - Location: `src/runtime/workers/` (`worker.c`, `channel.c`), compiled and
-  linked only into programs that import `std.worker`, with `-pthread` and
+  linked only into programs that import `std.concurrent.worker`, with `-pthread` and
   libuv. Other programs link neither.
 - Each worker is a detached `pthread` with a 1 MiB stack. Its body runs on a
   fiber with an 8 MiB stack and a guard page, the size of a Linux main thread;
@@ -556,7 +556,7 @@ tested from C.
 ### Traps
 
 A trap of the runtime goes through `sigil_report(message)` and
-`sigil_stop(status)`. In a program with `std.worker`, a trap instruction of
+`sigil_stop(status)`. In a program with `std.concurrent.worker`, a trap instruction of
 generated code becomes a call to `sigil_worker_trap`. Both ask whether the
 thread is a worker. The main thread ends the process as before, with the same
 message and the same signal or status. An earlier version of this design changed

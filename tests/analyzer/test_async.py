@@ -436,13 +436,13 @@ def test_async_main_rejects_other_return_types() -> None:
 
 
 def test_async_main_error_types_match_std_module_identity() -> None:
-    io_error = RecordType(qualified_codegen_name("std.io", "IoError"))
-    net_error = RecordType(qualified_codegen_name("std.net", "NetError"))
-    process_error = RecordType(qualified_codegen_name("std.process", "ProcessError"))
-    shared_error = RecordType(qualified_codegen_name("std.shared", "SharedError"))
-    worker_error = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
-    matrix_error = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
-    random_error = RecordType(qualified_codegen_name("std.random", "RandomError"))
+    io_error = RecordType(qualified_codegen_name("std.files.io", "IoError"))
+    net_error = RecordType(qualified_codegen_name("std.network.net", "NetError"))
+    process_error = RecordType(qualified_codegen_name("std.system.process", "ProcessError"))
+    shared_error = RecordType(qualified_codegen_name("std.system.shared", "SharedError"))
+    worker_error = RecordType(qualified_codegen_name("std.concurrent.worker", "WorkerError"))
+    matrix_error = RecordType(qualified_codegen_name("std.numbers.matrix", "MatrixError"))
+    random_error = RecordType(qualified_codegen_name("std.numbers.random", "RandomError"))
     records = (io_error, net_error, process_error, shared_error, worker_error, matrix_error, random_error)
     assert ASYNC_MAIN_ERRORS == (PIPELINE_ERROR, *records, ERROR)
     local = "record IoError:\n    code: string\n    message: string\n\nasync fn main() -> Result[None, IoError]:\n"

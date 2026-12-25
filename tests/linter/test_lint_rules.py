@@ -418,7 +418,7 @@ def test_a_clause_reads_the_names_of_its_function(tmp_path: Path) -> None:
 def test_a_value_in_the_text_of_sql_is_reported(tmp_path: Path) -> None:
     """The feature of docs/examples/02-intermediate/30-sqlite.sl."""
     source = (
-        "import std.sqlite as sqlite\n"
+        "import std.data.sqlite as sqlite\n"
         "class Users:\n"
         "    db: sqlite.Database\n"
         "    fn new(db: sqlite.Database):\n"

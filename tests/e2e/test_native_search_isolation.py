@@ -26,10 +26,10 @@ RUNTIME = ROOT / "src" / "runtime"
 ONLY_MEMORY = """archive_packer array class closure digest_state effect_frame_defer effect_frame_park enum gzip_stream iterator
 junction list map matrix message pipeline_error port protocol range set string tuple weak_cell""".split()
 
-FILES = """import std.fs as fs
-import std.io as io
-import std.shared as shared
-import std.sqlite as sqlite
+FILES = """import std.files.fs as fs
+import std.files.io as io
+import std.system.shared as shared
+import std.data.sqlite as sqlite
 
 const DIR = 'FOLDER'
 
@@ -77,8 +77,8 @@ test 'handles in a module variable stay open'(value: int32):
         assert_matches(finish(), Ok(_))
 """
 
-STREAMS = """import std.net as net
-import std.process as process
+STREAMS = """import std.network.net as net
+import std.system.process as process
 
 class Held:
     pub children: list[process.Child] = []

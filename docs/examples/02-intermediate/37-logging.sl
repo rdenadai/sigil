@@ -1,7 +1,7 @@
-import std.fs as fs
-import std.log as log
-from std.log import Format, Level
-from std.settings import Secret
+import std.files.fs as fs
+import std.system.log as log
+from std.system.log import Format, Level
+from std.system.settings import Secret
 
 fn main() -> Result[None, Error]:
     # Without `setup`, lines go to the standard error output, from the level Info on.

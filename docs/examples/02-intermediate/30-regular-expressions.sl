@@ -1,7 +1,7 @@
 # Patterns: is a text of this form, where are its parts, and what comes in their place
 
-import std.regex as regex
-from std.regex import Match, Regex, RegexError
+import std.formats.regex as regex
+from std.formats.regex import Match, Regex, RegexError
 
 # In r'...' a \ is a plain character. The compiler checks the pattern, and the program compiles it once.
 const DAY = regex.compile(r'(?<year>\d{4})-(\d\d)-(\d\d)')

@@ -1,4 +1,4 @@
-"""What `json.dump` writes, and `std.json` in async functions, workers, and `comptime`.
+"""What `json.dump` writes, and `std.formats.json` in async functions, workers, and `comptime`.
 
 Coverage program: docs/examples/02-intermediate/28b-json-documents.sl.
 """
@@ -14,8 +14,8 @@ from tests.e2e.native_harness import E2E_SKIP, require_libuv, run_program, run_w
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = """import std.json as json
-from std.json import Json, JsonError
+HEADER = """import std.formats.json as json
+from std.formats.json import Json, JsonError
 
 fn show(value: Json, indent: int32 = 0) -> None:
     match json.dump(value, indent):
@@ -88,7 +88,7 @@ def test_a_negative_indent_breaks_the_contract(tmp_path: Path) -> None:
 
 def test_errors_of_main(tmp_path: Path) -> None:
     source = (
-        "import std.json as json\n\nfn main() -> Result[None, Error]:\n"
+        "import std.formats.json as json\n\nfn main() -> Result[None, Error]:\n"
         "    let _ = try json.parse('{')\n    return Ok(None)\n"
     )
     result = run_program(tmp_path, source, capture_native_output=True)
@@ -100,9 +100,9 @@ def test_deep_documents_in_tasks_and_workers(tmp_path: Path) -> None:
     require_libuv()
     deep = '{"a":' * 128 + "[]" + "}" * 128
     good = '{"a":' * 127 + "[1]" + "}" * 127
-    source = f"""import std.io as io
-import std.time as time
-import std.worker as worker
+    source = f"""import std.files.io as io
+import std.chrono.time as time
+import std.concurrent.worker as worker
 {HEADER}
 async fn read(text: string) -> Result[int64, JsonError]:
     let fields = try json.parse(text)

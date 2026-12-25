@@ -15,7 +15,7 @@ pytestmark = E2E_SKIP
 
 
 def check(tmp_path: Path, body: str, expected: str, before: str = "") -> None:
-    source = f"import std.matrix as matrix\n\n{before}\nfn main() -> None:\n"
+    source = f"import std.numbers.matrix as matrix\n\n{before}\nfn main() -> None:\n"
     run_with_asan(tmp_path, source + "".join(f"    {line}\n" for line in body.strip().splitlines()), expected)
 
 
@@ -325,8 +325,8 @@ fn main() -> None:
 
 def test_generators_and_tasks_keep_their_matrices(tmp_path: Path) -> None:
     source = """
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 fn rows(m: Matrix) -> Iterator[Matrix[float64]]:
     for i in 0..m.shape().get(0):
@@ -382,7 +382,7 @@ async fn main() -> Result[None, MatrixError]:
 )
 def test_an_invalid_access_or_shape_stops_the_program(tmp_path: Path, line: str, message: str) -> None:
     source = (
-        "import std.matrix as matrix\n\nfn main() -> None:\n    let m = matrix.zeros([3, 2])\n"
+        "import std.numbers.matrix as matrix\n\nfn main() -> None:\n    let m = matrix.zeros([3, 2])\n"
         f"    let at: list[int64] = [0, 0, 0]\n    print('start')\n    {line}\n    print('no')\n"
     )
     result = run_program(tmp_path, source, capture_native_output=True)
@@ -401,7 +401,7 @@ def test_a_frozen_copy_cannot_be_changed(tmp_path: Path) -> None:
 
 def test_optimized_program(tmp_path: Path) -> None:
     source = """
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     let m = matrix.zeros([40, 50])

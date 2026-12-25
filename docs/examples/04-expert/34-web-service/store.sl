@@ -1,10 +1,10 @@
 # The tables of the service, and what it asks them.
-import std.digest as digest
-import std.encoding as encoding
-import std.random as random
-import std.sqlite as sqlite
-from std.json import FromJson, ToJson
-from std.sqlite import AsyncDatabase, FromRow
+import std.files.digest as digest
+import std.formats.encoding as encoding
+import std.numbers.random as random
+import std.data.sqlite as sqlite
+from std.formats.json import FromJson, ToJson
+from std.data.sqlite import AsyncDatabase, FromRow
 
 @derive(FromRow, ToJson, FromJson)
 export record Note:

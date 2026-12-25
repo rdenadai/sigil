@@ -126,7 +126,7 @@ class IterationAnalyzerMixin:
         if not isinstance(symbol, ClassSymbol):
             return False
         owner = symbol.owner(self._method_owner(symbol, "iter_keys") or "")
-        return owner is not None and owner.unique_name.startswith(module_codegen_prefix("std.collections"))
+        return owner is not None and owner.unique_name.startswith(module_codegen_prefix("std.data.collections"))
 
     def _iterate_source(self: Any, node: ASTNode, source: ASTNode) -> ASTNode:
         """Give a stage of a pipeline the iterator of an object that is its source."""

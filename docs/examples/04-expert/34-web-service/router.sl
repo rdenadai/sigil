@@ -1,8 +1,8 @@
 # Finds the function for a request.
-import std.http as http
-import std.log as log
-import std.time as time
-from std.http import Request, Response
+import std.network.http as http
+import std.system.log as log
+import std.chrono.time as time
+from std.network.http import Request, Response
 
 # The values of the parts such as `:id`, or None for another path
 fn match_path(wanted: list[string], given: list[string]) -> Option[map[string, string]]:

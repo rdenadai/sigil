@@ -72,7 +72,7 @@ let log = logged(file)     # `file` ends here, and `log` has the value
   ```
 
 - **A type that nothing ends**, such as `string`, `Task`, or the `Child` of
-  [`std.process`](../std/process.md). There is no method to remind you of.
+  [`std.system.process`](../std/system/process.md). There is no method to remind you of.
 
 ## End it on every path
 

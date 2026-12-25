@@ -1,7 +1,7 @@
 # A pool: some workers that share one queue of jobs. Each job goes to the first worker that is free.
-import std.time as time
-import std.worker as worker
-from std.worker import Receiver, Sender, WorkerError
+import std.chrono.time as time
+import std.concurrent.worker as worker
+from std.concurrent.worker import Receiver, Sender, WorkerError
 
 # The job brings the channel for its answer.
 record Job:

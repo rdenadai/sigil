@@ -1,13 +1,13 @@
-# Shared memory with std.shared: two processes use the same bytes, without a copy.
+# Shared memory with std.system.shared: two processes use the same bytes, without a copy.
 # This program starts itself again as two workers. Each finds the buffer by name,
 # adds a part of the numbers, and puts its sum into a total that both share.
 
-import std.env as env
-import std.io as io
-import std.process as process
-import std.shared as shared
-from std.process import ProcessError
-from std.shared import SharedError
+import std.system.env as env
+import std.files.io as io
+import std.system.process as process
+import std.system.shared as shared
+from std.system.process import ProcessError
+from std.system.shared import SharedError
 
 const COUNT: int64 = 1000
 # Where each part starts in the buffer, in bytes.

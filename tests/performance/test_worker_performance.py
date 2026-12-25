@@ -17,10 +17,10 @@ from tests.performance.processor_time import cpu_seconds
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
-HEADER = """import std.worker as worker
-import std.shared as shared
-from std.shared import SharedBuffer
-from std.worker import Receiver, Sender, Worker, WorkerError
+HEADER = """import std.concurrent.worker as worker
+import std.system.shared as shared
+from std.system.shared import SharedBuffer
+from std.concurrent.worker import Receiver, Sender, Worker, WorkerError
 
 """
 

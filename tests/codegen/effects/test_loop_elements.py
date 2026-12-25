@@ -12,7 +12,7 @@ from tests.cli.std_modules import analyze
 
 
 SOURCE = """
-from std.net import TcpStream
+from std.network.net import TcpStream
 
 effect Ask:
     fn next(stream: TcpStream) -> TcpStream:

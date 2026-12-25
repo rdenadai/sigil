@@ -12,7 +12,7 @@ import pytest
 from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
-IMPORT = "from std.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
+IMPORT = "from std.data.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
 
 MAIN = "fn main() -> Result[None, PipelineError]:\n    "
 
@@ -299,8 +299,8 @@ fn main() -> None:
 
 
 def test_a_worker_has_collections_of_its_own(tmp_path: Path) -> None:
-    source = f"""{IMPORT}import std.worker as worker
-from std.worker import WorkerError
+    source = f"""{IMPORT}import std.concurrent.worker as worker
+from std.concurrent.worker import WorkerError
 
 fn longer(items: list[int64]) -> list[int64]:
     let x = PersistentVector[int64](items)

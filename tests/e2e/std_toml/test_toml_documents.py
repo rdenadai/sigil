@@ -1,4 +1,4 @@
-"""`std.toml` with whole documents: the cases of toml-test, and random values, against the reader of Python.
+"""`std.formats.toml` with whole documents: the cases of toml-test, and random values, against the reader of Python.
 
 Coverage program: docs/examples/02-intermediate/28d-toml-documents.sl.
 """
@@ -22,10 +22,10 @@ from tests.e2e.std_toml.toml_cases import CASES
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # A TOML file is written and read again. A JSON file has a value for `toml.dump`.
-READER = """import std.env as env
-import std.fs as fs
-import std.json as json
-import std.toml as toml
+READER = """import std.system.env as env
+import std.files.fs as fs
+import std.formats.json as json
+import std.formats.toml as toml
 
 fn read(path: string) -> Result[string, Error]:
     let source = try fs.read_text(path)

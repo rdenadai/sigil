@@ -156,7 +156,7 @@ export type Size = int32 where value > 0
 export let next = lambda v: int32 -> int32 => v + 1
 """)
     source = """import doors as doors
-import std.math as math
+import std.numbers.math as math
 fn main() -> None:
     let n = 1
     print(doors.Door.label(any(n, `a{n}`)))

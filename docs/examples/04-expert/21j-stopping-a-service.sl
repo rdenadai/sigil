@@ -1,9 +1,9 @@
 # A service that stops when somebody asks: it takes no new clients, and answers the ones it has.
-import std.encoding as encoding
-import std.net as net
-import std.process as process
-import std.time as time
-from std.net import NetError, TcpListener, TcpStream
+import std.formats.encoding as encoding
+import std.network.net as net
+import std.system.process as process
+import std.chrono.time as time
+from std.network.net import NetError, TcpListener, TcpStream
 
 async fn answer(client: TcpStream) -> Result[None, NetError]:
     let question = (try await net.read(client, 100)) ?? []

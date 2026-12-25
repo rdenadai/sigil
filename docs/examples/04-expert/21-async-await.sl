@@ -1,6 +1,6 @@
 # Async, await, cold Tasks, and a cooperative single-threaded I/O executor.
 # The two timer waits overlap on the event loop (SEP-023, SEP-040).
-import std.time as time
+import std.chrono.time as time
 
 async fn fetch_user(id: int32) -> string:
     await time.sleep(time.milliseconds(10))

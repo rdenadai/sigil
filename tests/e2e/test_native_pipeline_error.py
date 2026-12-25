@@ -27,9 +27,9 @@ BAD = """fn bad(values: list[string]) -> Iterator[string]:
 
 def test_loops_in_every_kind_of_function(tmp_path: Path) -> None:
     require_libuv()
-    source = """import std.io as io
-import std.time as time
-from std.io import IoError
+    source = """import std.files.io as io
+import std.chrono.time as time
+from std.files.io import IoError
 
 fn bad(values: list[string]) -> Iterator[string]:
     for value in values:
@@ -163,7 +163,7 @@ def test_main_reports_the_error(tmp_path: Path, error: str) -> None:
 
 def test_a_worker_sends_the_error(tmp_path: Path) -> None:
     require_libuv()
-    source = f"""import std.worker as worker
+    source = f"""import std.concurrent.worker as worker
 
 {BAD}fn count(text: string) -> Result[int32, PipelineError]:
     let total = 0

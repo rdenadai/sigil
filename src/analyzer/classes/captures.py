@@ -38,7 +38,7 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
                     "Lambdas cannot capture self because this creates an uncollectable cycle",
                     node,
                     code="E0381",
-                    help="Capture `Weak(self)` of std.weak, and call `get` in the lambda",
+                    help="Capture `Weak(self)` of std.language.weak, and call `get` in the lambda",
                 )
             if isinstance(symbol, VariableSymbol) and self._can_own_receiver(symbol.type):
                 self._raise_error(

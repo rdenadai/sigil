@@ -56,7 +56,7 @@ def test_a_specialization_adds_no_code_to_the_others(tmp_path: Path) -> None:
     """No object of a `Box[int64]` has the layout of a `Box[string]`, so its operations do not ask for it."""
 
     def operations(kinds: tuple[str, ...]) -> dict[str, int]:
-        source = "from std.collections import PersistentVector\n\nfn main() -> None:\n"
+        source = "from std.data.collections import PersistentVector\n\nfn main() -> None:\n"
         source += "".join(f"    print(PersistentVector[{kind}]([]).len())\n" for kind in kinds)
         program = tmp_path / "main.sl"
         program.write_text(source)

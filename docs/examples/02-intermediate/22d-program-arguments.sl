@@ -1,6 +1,6 @@
 # Program arguments and environment variables
 
-import std.env as env
+import std.system.env as env
 
 fn main() -> None:
     # `sigil run 22d-program-arguments.sl -- Ana Bia` greets Ana and Bia.
