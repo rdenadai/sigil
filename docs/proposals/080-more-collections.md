@@ -52,8 +52,8 @@ fn main() -> None:
 | `LruCache[K, V]` | a limited memory of results, which forgets what was not used for longest | as a `map` |
 
 All have `len()`, `clear()`, `value in it` (keys, for the maps), a `for` loop, `==` by content,
-and `to_list()`, or `to_map()` for a map without repeated keys. A loop over one of the maps with
-two names gives the key and the value ([SEP-006](006-control-flow.md#for)).
+and `to_list()`, or `to_map()` for a map without repeated keys. A loop over one of the maps
+gives the key with one name, and the key and the value with two ([SEP-006](006-control-flow.md#for)).
 
 ### `Deque`
 
@@ -109,7 +109,8 @@ Two keys are the same when they are equal in order, so a `compare` that gives 0 
 
 - `MultiMap[K, V]({'accept': ['a', 'b']})`: a map of lists fills it, and the lists are copied. A
   key with an empty list is left out.
-- `len()` counts the values. `to_list()` and a loop give one entry for each value: the keys in the
+- `len()` counts the values. A loop with one name gives each key once. `to_list()`, `iter()`, and a
+  loop with two names give each value with its key: the keys in the
   order in which they came, each with its values together. `set` keeps the place of the key.
 - `==` does not look at the order of the keys, as for a `map`, but at that of the values of a key.
 

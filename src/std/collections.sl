@@ -1,7 +1,7 @@
 module std.collections
 
 from std.collections.cache import LruCache
-from std.collections.queues import Deque, PriorityQueue
+from std.collections.queues import Deque, PriorityQueue, unchanged
 from std.collections.sorted import SortedMap, SortedSet
 
 export Deque
@@ -720,3 +720,10 @@ export class MultiMap[K, V]:
         for key, values in self.entries:
             for value in values:
                 yield (key, value)
+
+    # The compiler calls it for a loop with one name, which gives a key with several values once.
+    fn iter_keys(self) -> Iterator[K]:
+        let size = self.size
+        for key in self.entries:
+            yield key
+            try unchanged(self.size == size)  # `add` to a key that is there changes only its list

@@ -32,6 +32,9 @@ fn main() -> Result[None, PipelineError]:
     for month, count in sales:
         print(`{month}: {count}`)
 
+    for month in sales:
+        print(month)
+
     # `iter` gives entries, for example to count them.
     for index, (name, age) in iter(ages):
         print(`{index}: {name} {age}`)

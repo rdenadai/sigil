@@ -133,7 +133,7 @@ def test_a_tree_with_three_levels_grows_and_shrinks(tmp_path: Path) -> None:
     let copy = held.clone()
     let last = ''
     let count: int64 = 0
-    for entry in held:
+    for entry in held.iter():
         assert last < entry.key
         last := entry.key
         count += 1
@@ -197,7 +197,7 @@ def test_a_loop_without_a_change_gives_every_item(tmp_path: Path) -> None:
         print(item)
     for index, item in SortedSet[string]({'b', 'a'}):
         print(`{index} {item}`)
-    for entry in SortedMap[string, int32]({'b': 1, 'a': 2}):
+    for entry in SortedMap[string, int32]({'b': 1, 'a': 2}).iter():
         print(`{entry.key} {entry.value}`)
         break
     let total = 0

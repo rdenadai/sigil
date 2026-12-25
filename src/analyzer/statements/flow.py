@@ -253,7 +253,7 @@ class FlowAnalyzerMixin(AnalyzerBase):
         self._track_loop_receiver_aliases(node.children[iterable_index + 1 :])
         iterable = node.children[iterable_index]
         source = self._safe_visit(iterable)
-        iterable_node = self._iterated(source, "Value is not iterable", "E0300")  # type: ignore[attr-defined]
+        iterable_node, gives_entries = self._loop_entries(source, len(iterators))  # type: ignore[attr-defined]
         node.children[iterable_index] = iterable = iterable_node
         iterable_type = self._node_type(iterable_node)
         if len(iterators) == 2 and iterators[0].value == iterators[1].value != "_":
@@ -265,10 +265,8 @@ class FlowAnalyzerMixin(AnalyzerBase):
             if self._consumer_runs_in_loop(node):  # type: ignore[attr-defined]
                 node.metadata["generator_cursor"] = True
                 iterators = self._take_entry_apart(node)
-        elif len(iterators) == 2 and iterable_node is not source and isinstance(iterable_type, IteratorType):
-            # A map of a class, whose `iter` gives entries, has a key and a value for two names as a map has.
-            if isinstance(iterable_type.element, EntryType):
-                iterators = self._take_entry_apart(node)
+        elif gives_entries:
+            iterators = self._take_entry_apart(node)
         iterable_index = len(iterators)
         bindings: tuple[SemanticType, ...]
         if isinstance(iterable_type, IteratorType):

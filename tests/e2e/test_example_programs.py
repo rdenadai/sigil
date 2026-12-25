@@ -73,7 +73,7 @@ EXPECTED_OUTPUTS = {
     "01-basics/07-functions.sl": "42\n82\n1.5\n",
     "01-basics/06b-loops-over-pairs.sl": (
         "Ana\nBia\nAna is 31\nBia is 27\nAna lives in Recife\nBia lives in Natal\n0: Ana\n1: Bia\n2\n12\n"
-        "low: 10\nhigh: 90\napril: 7\nmarch: 12\n0: Ana 31\n1: Bia 27\n"
+        "low: 10\nhigh: 90\napril: 7\nmarch: 12\napril\nmarch\n0: Ana 31\n1: Bia 27\n"
     ),
     "01-basics/06-control-flow.sl": (
         "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n21\n0\n1\n2\nAna\nBia\n"

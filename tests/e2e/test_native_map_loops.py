@@ -112,6 +112,8 @@ fn both[S: Iterable[Entry[string, int32]]](s: S) -> Result[None, PipelineError]:
 fn value(s: Iterable[Entry[string, int32]]) -> Result[None, PipelineError]:
     for k, v in s:
         print(`{k}:{v}`)
+    for k in s:
+        print(k)
     return Ok(None)
 
 fn main() -> Result[None, PipelineError]:
@@ -120,7 +122,9 @@ fn main() -> Result[None, PipelineError]:
         print(`{k} {v}`)
     for _, v in s:
         print(v)
-    for e in s:
+    for k in s:
+        print(k)
+    for e in s.iter():
         print(e)
     for index, (k, v) in iter(s):
         print(`{index} {k} {v}`)
@@ -136,6 +140,12 @@ fn main() -> Result[None, PipelineError]:
     c.set('c', 9)
     for k, v in c:
         print(`{k} {v}`)
+    for k in c:
+        print(k)
+    for k in p:
+        print(k)
+    for _ in mm:
+        print('one key')
     for k, v in Shelf({'z': 1}):
         print(`{k} {v}`)
     try both(s)
@@ -250,6 +260,8 @@ bia ana
 b 2
 1
 2
+a
+b
 (a, 1)
 (b, 2)
 0 a 1
@@ -259,10 +271,14 @@ a 1
 a 2
 p 1
 c 9
+c
+p
+one key
 z 1
 a=1
 b=2
 w:1
+w
 """,
     ),
     "effects": (

@@ -92,7 +92,7 @@ for (first, second) in iterable:
 | `string` | `char` | `index, char` |
 | `map[K, V]` | key | `key, value` |
 | `Iterator[T]` | next element | `index, next element` |
-| a class, protocol value, or type parameter with `iter(self) -> Iterator[Entry[K, V]]`, such as `SortedMap` | `Entry[K, V]` | `key, value` |
+| a class, protocol value, or type parameter with `iter(self) -> Iterator[Entry[K, V]]`, such as `SortedMap` | key | `key, value` |
 | another class, protocol value, or type parameter with `iter(self) -> Iterator[T]` | as `Iterator[T]` | as `Iterator[T]` |
 
 The index is an `int64`, as `len()` and the argument of `get()` are. A fixed tuple is not iterable
@@ -103,6 +103,10 @@ continuation bytes. `Iterator[T]` binding behavior is
 specified by SEP 028; its two-binding form supplies a generated `int64` pull
 index and the current element, not tuple destructuring. So `iter(m)` of a map gives
 an `Entry` for one name, and an index with an `Entry` for two.
+
+A loop over an object whose `iter` gives entries reads the key, or the key and the value,
+from each entry of `iter`. A `MultiMap` gives each key once for one name, and one pair for
+each value of a key for two. The entries come from `for entry in value.iter()`.
 
 A loop over a map visits the entries in the order in which their keys were added. It
 reads them from the map, without a list of the keys, and cannot fail.

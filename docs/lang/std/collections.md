@@ -103,8 +103,8 @@ fn main() -> Result[None, PipelineError]:
     let before = PersistentMap[string, int32]({'tea': 5})
     let after = before.set('tea', 4)
     print(before.get('tea', 0))
-    for entry in after.iter():
-        print(`{entry.key}: {entry.value}`)
+    for name, count in after:
+        print(`{name}: {count}`)
     return Ok(None)
 ```
 
@@ -267,8 +267,8 @@ fn iter() -> Iterator[Entry[K, V]]
 - `get_all` gives a new list with all values, empty when there is none.
 - `set` puts one value in place of all others, and `remove` takes all of them out and gives them.
 - `len(m)` counts the values, not the keys. `key in m` tests a key.
-- `to_list()` and a loop give one entry for each value, and `for key, value in m` the two parts of
-  it. The keys come in the order in which they
+- `for key in m` gives each key once, and `for key, value in m` each value with its key.
+  `to_list()` and `iter()` give one entry for each value. The keys come in the order in which they
   were added, each with all its values, in their order.
 - `==` compares the content: the same keys, each with the same values in the same order. The order
   of the keys does not count, as for a `map`.
@@ -521,10 +521,10 @@ fn iter() -> Iterator[Entry[K, V]]
 - A loop over the object is a [loop over an iterator](../04-expert/07-iterators.md): its function
   returns `Result[..., PipelineError]`, and a change of the collection during the loop is an error.
   Loop over `to_list()` or `to_map()` to avoid both.
-- A loop over `SortedMap`, `MultiMap`, `LruCache`, or `PersistentMap` with two names gives the key
-  and the value, as for a `map`: `for month, count in sales`. With one name it gives the entry,
-  with `key` and `value`. A list or another collection that is a value is frozen there: change it
-  with `get`, or loop over `to_map()`.
+- A loop over `SortedMap`, `MultiMap`, `LruCache`, or `PersistentMap` gives the keys, and with two
+  names each key with its value, as for a `map`: `for month, count in sales`. A list or another
+  collection that is a value is frozen there: change it with `get`, or loop over `to_map()`.
+  `for entry in sales.iter()` gives entries with `key` and `value`.
 - Two names can mean one collection. `clone()` gives an independent copy, when its content has one.
 - None of them can be a key, a field of a record, or a message to a worker. Send `to_list()`.
 
