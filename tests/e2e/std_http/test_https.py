@@ -257,10 +257,16 @@ def test_a_server_with_a_certificate(binary: Path, authority: Authority) -> None
             assert client.getresponse().read() == body
             client.close()
         assert b"HTTP/1.1" not in talk(server.port, b"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
-        with socket.create_connection(("localhost", server.port), timeout=20) as raw:
-            with trusting.wrap_socket(raw, server_hostname="localhost") as secure:
-                secure.sendall(b"GET /last HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
-                assert read_all(secure).endswith(b"\r\n\r\n/last https://a/last")
+        for address, start, end in (
+            (b"/last", b"HTTP/1.1 200 ", b"\r\n\r\n/last https://a/last"),
+            # A user in front of the host is refused, as without TLS.
+            (b"https://b@a/last", b"HTTP/1.1 400 ", b""),
+        ):
+            with socket.create_connection(("localhost", server.port), timeout=20) as raw:
+                with trusting.wrap_socket(raw, server_hostname="localhost") as secure:
+                    secure.sendall(b"GET " + address + b" HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+                    found = read_all(secure)
+                    assert found.startswith(start) and found.endswith(end), found
         found = subprocess.run(
             ["curl", "-sS", "--cacert", str(authority.trust), f"https://localhost:{server.port}/curl"],
             capture_output=True,
