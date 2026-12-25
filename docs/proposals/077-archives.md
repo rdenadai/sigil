@@ -1,0 +1,122 @@
+---
+sep: 077
+status: proposed
+proposed: 2026-12-25
+approved:
+implemented:
+superseded-by:
+---
+
+# ZIP and TAR Archives
+
+> **Status:** proposed. Answers #344. Uses
+`std.gzip` (#343) for `.tar.gz`.
+
+## Motivation
+
+Downloads, backups, and reports are files that hold other files. Unpacking one is also a known way
+to attack a program: an entry named `../../.ssh/authorized_keys` writes outside of the folder.
+
+## Proposal
+
+One module for both formats:
+
+```sigil
+import std.archive as archive
+
+fn main() -> Result[None, Error]:
+    let out = try archive.create('report.zip')
+    try out.add('data/sales.csv')                         # a file or a folder of the disk
+    try out.add_text('README.txt', 'Sales of December')
+    try out.close()
+
+    let report = try archive.open('report.zip')
+    for entry in report.entries():
+        print(`{entry.path} {entry.size}`)
+    print(try report.read_text('README.txt'))
+    try report.extract_to('unpacked')
+    return Ok(None)
+```
+
+`open` looks at the content to know the format. `create` looks at the name: `.zip`, `.tar`,
+`.tar.gz`, or `.tgz`.
+
+| Function | Options |
+|---|---|
+| `open(path, password='')` | |
+| `create(path, password='', level=6)` | `level` from 0, only stored, to 9, the smallest |
+
+### Reading
+
+| Method | Result |
+|---|---|
+| `entries()` | `list[Entry]`: `path`, `size`, `modified` as a `Timestamp`, and `kind`: `File`, `Folder`, `Link`, or `Other` |
+| `read_text(path)`, `read_bytes(path)` | the content of one entry, at most 100 MB, or `limit=` |
+| `open_file(path)` | a `File`, for an entry that does not fit in memory |
+| `extract_to(folder, limit=10_000_000_000, max_entries=100_000, overwrite=false)` | writes all entries |
+
+### Writing
+
+| Method | Meaning |
+|---|---|
+| `add(path, name='')` | a file or a folder with all that is in it; `name` is its place in the archive |
+| `add_text(name, text)`, `add_bytes(name, data)` | an entry from memory |
+| `close()` | finishes the archive. Without it, the file is not complete |
+
+### Passwords
+
+| | ZIP | TAR |
+|---|---|---|
+| has passwords | yes | no: `password` is an error |
+
+- `create` with a password uses AES-256, which 7-Zip, WinZip, and most tools open.
+- `open` also reads the old method of ZIP, because many files have it. `create` does not write it:
+  it can be broken in minutes.
+- **The names of the entries stay readable** in a ZIP, only the content is hidden.
+- A wrong password is an error of its own, before any file is written.
+
+### Safe by default
+
+`extract_to` stops with an error, and there is no option to allow it, when an entry
+
+- has an absolute path, or leaves the folder with `..`,
+- is a link that points out of the folder, or goes through one,
+- is a device or another special file,
+- has the same path as another entry.
+
+All paths are checked before the first file is written. The limits count what is really written,
+not what the archive says. When something fails later, what was written stays, and the error names
+the entry. Permissions are kept, without `setuid`; owners are not.
+
+### `ArchiveError`
+
+It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarge`,
+`WrongPassword`, `NotFound`, `AlreadyExists`, or `Other` for the disk.
+
+## Implementation notes
+
+- In Sigil, on top of `std.fs` and `std.gzip`. AES and HMAC come from OpenSSL, loaded at the first
+  use as for TLS (#206).
+- ZIP64 for large files, and the long names of TAR (ustar, pax, GNU).
+- Reads and writes the disk, so it blocks, as `std.fs` does. An async program does it in a worker.
+- Tests: `zip`, `unzip`, `tar`, `7z`, and Python as the other side; each attack from above; bombs;
+  an archive that is cut at each place; names that are not UTF-8.
+
+## Alternatives considered
+
+- **`std.zip` and `std.tar`.** The same functions twice, and the program would have to look at the
+  name.
+- **An option for unsafe archives.** Who needs one can read the entries, and write them where they
+  belong.
+
+## Open questions
+
+| Question | Recommendation |
+|---|---|
+| Passwords now, or later? | now, with AES |
+| An existing file: error, or replace it? | an error; `overwrite=true` replaces it |
+
+## Not included
+
+- Changing an archive in place, archives from the network without a file, and `.7z`, `.rar`,
+  `.zst`.
