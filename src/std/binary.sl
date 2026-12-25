@@ -131,8 +131,7 @@ export class Writer:
         self.put(float_bits(value, bytes), bytes, order)
 
     pub fn bytes(self, data: list[byte]) -> None:
-        for one in data:
-            self.data.append(one)
+        append_bytes(self.data, data, 0, data.len())
 
     # UTF-8, without its length
     pub fn text(self, value: string) -> None:

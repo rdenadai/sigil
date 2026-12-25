@@ -58,10 +58,18 @@ def test_every_method_has_its_documented_type(tmp_path: Path) -> None:
         ("Writer('little')", "Order"),
         ("binary.float_bits(1.0, 8)", "float_bits"),
         ("binary.part_of([byte(1)], 0, 1)", "part_of"),
+        ("binary.append_bytes([byte(1)], [byte(2)], 0, 1)", "append_bytes"),
     ],
 )
 def test_wrong_uses_are_errors(tmp_path: Path, line: str, message: str) -> None:
     assert message in errors(tmp_path, f"{IMPORTS}fn main() -> None:\n    let value = {line}\n")
+
+
+def test_a_writer_that_a_pure_function_gets_stays_the_same(tmp_path: Path) -> None:
+    changed = "pure fn add(out: Writer) -> None:\n    out.bytes([byte(1)])\n"
+    assert "'add' is declared pure but changes its parameter 'out'" in errors(tmp_path, IMPORTS + changed + MAIN)
+    own = "pure fn made() -> int64:\n    let out = Writer()\n    out.bytes([byte(1)])\n    return out.len()\n"
+    analyze(tmp_path, IMPORTS + own + MAIN)
 
 
 def test_a_program_needs_no_other_part_of_the_runtime(tmp_path: Path) -> None:

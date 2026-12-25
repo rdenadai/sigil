@@ -81,6 +81,11 @@ SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuf
 DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", "Connection"))
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
 _BYTES = CollectionType("list", BYTE)
+_APPEND_BYTES = (
+    {"target": _BYTES, "source": _BYTES, "start": INT64, "end": INT64},
+    NONE,
+    "sigil_encoding_append_bytes",
+)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
 DATABASE_ROW = MapType(STRING, DATABASE_VALUE)
@@ -249,6 +254,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "accept": ({"listener": TCP_LISTENER}, _net_task(TCP_STREAM), "sigil_listener_accept"),
         "peer_host": ({"stream": TCP_STREAM}, STRING, "sigil_stream_peer_host"),
         "peer_port": ({"stream": TCP_STREAM}, INT32, "sigil_stream_peer_port"),
+        "append_bytes": _APPEND_BYTES,
         "port": ({"listener": TCP_LISTENER}, INT32, "sigil_listener_port"),
         "stop": ({"listener": TCP_LISTENER}, NONE, "sigil_listener_stop"),
         "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
@@ -486,6 +492,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "float_bits": ({"value": FLOAT64, "bytes": INT64}, INT64, "sigil_encoding_float_bits"),
         "float_of": ({"bits": INT64, "bytes": INT64}, FLOAT64, "sigil_encoding_float_of"),
         "part_of": ({"data": _BYTES, "start": INT64, "count": INT64}, _BYTES, "sigil_encoding_part"),
+        "append_bytes": _APPEND_BYTES,
     },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
@@ -539,7 +546,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
     | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
-    | {("std.net", name) for name in ("peer_host", "peer_port")}
+    | {("std.net", name) for name in ("peer_host", "peer_port", "append_bytes")}
     | {("std.date.zones", "zone_file")}
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
@@ -582,7 +589,9 @@ _READS_BUFFER = frozenset(
 
 
 def changes_its_argument(native: str) -> bool:
-    """Whether a native of PURE_NATIVES moves or changes the buffer it is given."""
+    """Whether a native of PURE_NATIVES moves or changes its first argument."""
+    if native == qualified_codegen_name("std.binary", "append_bytes"):
+        return True
     return native.startswith(qualified_codegen_name("std.io", "buffer_")) and native not in _READS_BUFFER
 
 
