@@ -87,6 +87,8 @@ class CollectionCodegenMixin:
         path releases only tracked temporaries.
         """
         value = self._emit_expression(node, kind)
+        if isinstance(value.type, ir.VoidType):
+            return ir.Constant(ir.IntType(8), 0)  # The call is done, and an element of type None has no content.
         if (
             not self._junction_expression_is_borrowed(node)  # type: ignore[attr-defined]
             and not node.metadata.get("owned_typeops_result")
@@ -169,6 +171,8 @@ class CollectionCodegenMixin:
             source_type = self._substitute_type(self._analysis["node_types"].get(id(source)), self._type_substitutions)
             convert = not spread and self._value_conversion_allocates(source_type, element)  # type: ignore[attr-defined]
             value = self._emit_expression(source, None if spread else source_type if convert else element)
+            if isinstance(value.type, ir.VoidType):
+                value = ir.Constant(ir.IntType(8), 0)
             if spread and not (isinstance(source_type, CollectionType) and source_type.name.startswith("list[")):
                 value, source_type = self._emit_listed_spread(source, value, source_type)
                 self._append_spread(result, value, source_type.element, element)

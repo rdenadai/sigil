@@ -87,9 +87,11 @@ class ClauseFrameCPSCodegenMixin:
         )
         binder.linkage = resume.linkage = "private"
         clone, release, _ = self._cps_clause_runtime()
-        prefix_type = ir.LiteralStructType((pointer, pointer, *[self._llvm_type(kind) for kind in argument_types]))
+        prefix_type = ir.LiteralStructType(
+            (pointer, pointer, *[self._result_payload_llvm_type(kind) for kind in argument_types])
+        )
         frame_type = ir.LiteralStructType(
-            (pointer, pointer, *[self._llvm_type(kind) for kind in argument_types], pointer, pointer)
+            (pointer, pointer, *[self._result_payload_llvm_type(kind) for kind in argument_types], pointer, pointer)
         )
         child_index = 2 + len(argument_types)
         env_index = child_index + 1

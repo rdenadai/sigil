@@ -329,34 +329,9 @@ class BuiltinsCodegenMixin(
             raise self._error("pipeline callback requires Iterator and Callable")
         if spread_arguments is None:
             callback = self._emit_expression(node.children[1], callback_type)
-        callback_function = self._builder.extract_value(callback, 0, name="pipeline_callback_function")
-        callback_environment = self._builder.extract_value(callback, 1, name="pipeline_callback_environment")
-        input_type = self._result_payload_llvm_type(iterator_type.element)  # type: ignore[attr-defined]
-        output_type = input_type if filter_values else self._llvm_type(callback_type.returns)
-        trampoline_type = ir.FunctionType(
-            ir.IntType(8),
-            (
-                ir.IntType(8).as_pointer(),
-                ir.IntType(8).as_pointer(),
-                ir.IntType(8).as_pointer(),
-                ir.IntType(8).as_pointer(),
-            ),
+        trampoline, callback_pointer, callback_environment = self._emit_callback_parts(
+            callback, iterator_type.element, callback_type, filter_values=filter_values
         )
-        trampoline = ir.Function(self.module, trampoline_type, name=f"pipeline_callback.{len(self.module.functions)}")
-        trampoline.linkage = "internal"
-        builder = ir.IRBuilder(trampoline.append_basic_block("entry"))
-        typed_function = ir.FunctionType(
-            output_type if not filter_values else ir.IntType(1), (ir.IntType(8).as_pointer(), input_type)
-        )
-        callee = builder.bitcast(trampoline.args[0], typed_function.as_pointer())
-        input_pointer = builder.bitcast(trampoline.args[2], input_type.as_pointer())
-        result = builder.call(callee, (trampoline.args[1], builder.load(input_pointer)))
-        if filter_values:
-            builder.ret(builder.zext(result, ir.IntType(8)))
-        else:
-            output_pointer = builder.bitcast(trampoline.args[3], output_type.as_pointer())
-            builder.store(result, output_pointer)
-            builder.ret(ir.Constant(ir.IntType(8), 1))
         runtime_name = "sigil_filter_iterator_new" if filter_values else "sigil_transform_iterator_new"
         runtime_type = (
             ir.FunctionType(
@@ -384,14 +359,13 @@ class BuiltinsCodegenMixin(
         )
         runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, runtime_type, name=runtime_name)
         source_ops = self._void_pointer(self._type_ops_descriptor(iterator_type.element))
-        callback_pointer = self._builder.bitcast(callback_function, ir.IntType(8).as_pointer())
         if filter_values:
             result = self._builder.call(
                 runtime,
                 (
                     source,
                     source_ops,
-                    self._builder.bitcast(trampoline, ir.IntType(8).as_pointer()),
+                    trampoline,
                     callback_pointer,
                     callback_environment,
                 ),
@@ -404,7 +378,7 @@ class BuiltinsCodegenMixin(
                     source,
                     source_ops,
                     self._void_pointer(self._type_ops_descriptor(callback_type.returns)),
-                    self._builder.bitcast(trampoline, ir.IntType(8).as_pointer()),
+                    trampoline,
                     callback_pointer,
                     callback_environment,
                 ),
@@ -416,6 +390,41 @@ class BuiltinsCodegenMixin(
             self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
         self._release_call_temporaries(temporaries)
         return result
+
+    def _emit_callback_parts(
+        self, callback: ir.Value, element: SemanticType, callback_type: FunctionType, *, filter_values: bool = False
+    ) -> tuple[ir.Value, ir.Value, ir.Value]:
+        """Return what the runtime needs to call a function value for an element: a trampoline, its code, its state."""
+        callback_function = self._builder.extract_value(callback, 0, name="pipeline_callback_function")
+        callback_environment = self._builder.extract_value(callback, 1, name="pipeline_callback_environment")
+        input_type = self._result_payload_llvm_type(element)  # type: ignore[attr-defined]
+        output_type = input_type if filter_values else self._llvm_type(callback_type.returns)
+        trampoline_type = ir.FunctionType(
+            ir.IntType(8),
+            (
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+            ),
+        )
+        trampoline = ir.Function(self.module, trampoline_type, name=f"pipeline_callback.{len(self.module.functions)}")
+        trampoline.linkage = "internal"
+        builder = ir.IRBuilder(trampoline.append_basic_block("entry"))
+        typed_function = ir.FunctionType(
+            output_type if not filter_values else ir.IntType(1), (ir.IntType(8).as_pointer(), input_type)
+        )
+        callee = builder.bitcast(trampoline.args[0], typed_function.as_pointer())
+        input_pointer = builder.bitcast(trampoline.args[2], input_type.as_pointer())
+        result = builder.call(callee, (trampoline.args[1], builder.load(input_pointer)))
+        if filter_values:
+            builder.ret(builder.zext(result, ir.IntType(8)))
+        else:
+            output_pointer = builder.bitcast(trampoline.args[3], output_type.as_pointer())
+            builder.store(result, output_pointer)
+            builder.ret(ir.Constant(ir.IntType(8), 1))
+        function_pointer = self._builder.bitcast(callback_function, ir.IntType(8).as_pointer())
+        return self._builder.bitcast(trampoline, ir.IntType(8).as_pointer()), function_pointer, callback_environment
 
     def _emit_adapter_source(self, source_node: ASTNode) -> tuple[ir.Value, IteratorType, bool]:
         source_type = self._analysis["node_types"].get(id(source_node))

@@ -298,7 +298,7 @@ class CallArgumentAnalyzerMixin(AnalyzerBase):
                 TypeMismatchError,
                 code="E0382",
             )
-        self._require_text(argument_type, node, f"print does not support argument type '{argument_type}'")  # type: ignore[attr-defined]
+        self._require_text(argument_type, node, f"print does not support argument type '{argument_type}'", value=node)  # type: ignore[attr-defined]
         return False
 
 

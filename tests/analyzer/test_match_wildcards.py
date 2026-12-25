@@ -76,3 +76,21 @@ def test_nested_wildcards_are_accepted_in_any_arm(subject: str, arms: list[str])
 )
 def test_nested_wildcards_do_not_hide_a_missing_or_dead_arm(subject: str, arms: list[str], code: str) -> None:
     assert _errors(subject, arms) == [code]
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms"),
+    [
+        ("None", ["None"]),
+        ("Result[None, string]", ["Ok(None)", "Err(_)"]),
+        ("tuple[None, bool]", ["(None, true)", "(_, false)"]),
+        ("tuple[None, int32]", ["(None, _)", "_"]),
+        ("Option[tuple[None, int32]]", ["(None, _)", "None"]),
+    ],
+)
+def test_none_is_the_only_value_of_its_type(subject: str, arms: list[str]) -> None:
+    assert _errors(subject, arms) == []
+
+
+def test_none_covers_only_the_absent_value_of_an_option() -> None:
+    assert _errors("Result[Option[int32], string]", ["Ok(None)", "Err(_)"]) == ["E0320"]

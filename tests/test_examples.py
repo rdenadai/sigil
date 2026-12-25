@@ -27,6 +27,9 @@ MODULE_SUPPORT_FILES = {
     "02-intermediate/21-packages/vendor/text/banner.sl",
     "02-intermediate/21-packages/vendor/text/frame.sl",
     "02-intermediate/21b-workspace/libs/text/title.sl",
+    "04-expert/34-web-service/pages.sl",
+    "04-expert/34-web-service/router.sl",
+    "04-expert/34-web-service/store.sl",
 }
 
 # Map example paths to the reserved tokens currently rejected by the parser.

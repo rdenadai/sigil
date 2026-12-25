@@ -385,6 +385,8 @@ A type parameter has what its bound requires. With `[T: Stringable]`, `list[T]`,
 - **Records** print as they are written: `Point { x: 1, y: 2 }`. They are
   immutable, so a clone is the same value.
 - **`Option` and `Result`** print as `None`, the value, `Ok(1)`, and `Err(no)`.
+- **A variable or a field of type `None`** prints as `None`, and so does a value of a type parameter
+  that is `None`. The result of a call that returns nothing has no text: `print(save())` is a mistake (`E0307`).
 - **A class prints its name** when it has no `to_string`, for example `Version`.
   Its fields may be private or lead back to itself, so they do not appear.
 - **Floats** keep IEEE rules for operators: `nan < 1.0` and `nan == nan` are
@@ -950,7 +952,9 @@ compare values.
   that cannot change. Comparing the elements, as Python does, was the alternative: `0..3`
   would equal `0..=2`, and all empty ranges would be equal.
 - **`hash(x)` gives no promise between runs or versions.** It is only equal for
-  equal values in one run.
+  equal values in one run. Today it is the same in every run, and so anybody can compute
+  it. Sets and maps therefore use a hash with a secret, which each process draws at its
+  start ([SEP-009](009-collections.md#hash-index)).
 - **Tuples use the total order of `compare` for `<` too.** Comparing the float
   parts with the IEEE `<` was the alternative. Then `(nan, 1)` and `(nan, 2)` would
   have no order, and `<` and `sort` would disagree on the same two tuples.

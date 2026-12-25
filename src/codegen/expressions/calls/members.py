@@ -54,7 +54,15 @@ class MemberAccessCodegenMixin:
         )
         if method_arguments:
             name = f"{name}.{self._specialized_function_suffix(method_arguments)}"
-        return self.module.globals.get(name)
+        function = self.module.globals.get(name)
+        signature = call.metadata.get("specialized_signature")
+        if function is None and method_arguments and isinstance(signature, FunctionType):
+            # The class is imported, and only this specialization of the body around the call names its types.
+            signature = self._substitute_type(signature, self._type_substitutions)  # type: ignore[attr-defined]
+            kind = self._callable_function_type(signature)  # type: ignore[attr-defined]
+            kind = ir.FunctionType(kind.return_type, kind.args[1:])  # Without the environment of a closure.
+            function = ir.Function(self.module, kind, name=name)  # type: ignore[attr-defined]
+        return function
 
     def _emit_member_access(
         self,
@@ -383,7 +391,10 @@ class MemberAccessCodegenMixin:
                     witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]
                 )
                 pointer = self._builder.load(slot_pointer, name="protocol_field_read")
-                function_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+                function_type = ir.FunctionType(
+                    self._result_payload_llvm_type(field_type),  # type: ignore[attr-defined]
+                    (ir.IntType(8).as_pointer(),),
+                )
                 callee = self._builder.bitcast(pointer, function_type.as_pointer(), name="protocol_field_reader")
                 field_value = self._builder.call(callee, (data,), name="protocol_field_read")
                 if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:

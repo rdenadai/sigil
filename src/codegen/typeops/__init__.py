@@ -337,6 +337,15 @@ class TypeOpsCodegenMixin(
                 ir.IntType(8),
             )
 
+    def _hash_function(self, name: str, result: ir.Type, *arguments: ir.Type) -> ir.Function:
+        """Return a function of src/runtime/hash.c."""
+        existing = self.module.globals.get(name)
+        return existing or ir.Function(self.module, ir.FunctionType(result, arguments), name=name)
+
+    def _hash_field_function(self) -> ir.Function:
+        number = ir.IntType(64)
+        return self._hash_function("sigil_hash_field", number, number, number)
+
     def _new_type_ops_function(self, name: str, return_type: ir.Type, arguments: tuple[ir.Type, ...]) -> ir.Function:
         # The name of a type says all that its values own, so the modules of a program share these two operations. The
         # others can call the methods of a class, and a module has only the methods of the classes that it can see.

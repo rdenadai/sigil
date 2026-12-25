@@ -99,7 +99,8 @@ functions, so a framework gives its own.
 **What becomes of an error.** The `Err` of a handler becomes the answer 500 with no detail, and
 the message goes to the standard error output. There are two exceptions, which `request` makes
 itself: a body that is too large gives 413, and one that is not the JSON that was asked for gives
-400.
+400. The text of the 400 says what is wrong with the body, such as `name: the field is missing`, because
+only the client can correct it.
 
 | Options of `serve` | Default |
 |---|---|
@@ -110,6 +111,10 @@ itself: a body that is too large gives 413, and one that is not the JSON that wa
 | `idle_timeout` | 60 seconds, between two requests |
 | `finish_within` | 30 seconds, for the last answers after a stop |
 | `certificate`, `key`, `shared` | as in `net.listen` |
+
+The server accepts with up to 16 Tasks, each for one of the `max_clients` places. With a single one,
+a new client would wait for a round of all the requests that are ready, and at 500 busy connections
+some waited for seconds.
 
 The limits count pieces and not whole bodies, so a slow but steady upload is not cut. They do not
 limit the handler, which can take as long as it needs. A client that never reads its answer loses
@@ -214,7 +219,7 @@ blocks.
   messages. The answer is 400, and the connection ends.
 - A header with a line end in its name or value is `Err` when it is sent, so that nobody can add
   headers through a value.
-- The first line and the headers have limits of 8 KB and 64 KB.
+- The first line and the headers have limits of 8 KB and 64 KB, and there are at most 200 headers.
 - The client removes `authorization` and cookies when it follows a redirect to another host or port,
   and does not go from `https` to `http`. After 303 it uses GET, and for a POST also after 301 and
   302, as browsers do.
@@ -223,7 +228,8 @@ blocks.
 - A body that a server does not read, and that is not short, ends the connection. The server reads on
   for up to two seconds first, because the system can drop an answer when unread bytes are left.
 - A first line or headers that are too long give 431, and a request that is too slow 408.
-- The client asks for gzip and unpacks it (#343), within the limit. The server does not pack by
+- The client asks for gzip and unpacks it (#343), within the limit. It unpacks 4 KB at a time, so a
+  body goes at most about 4 MB over the limit before it stops. The server does not pack by
   itself.
 
 ## Implementation notes

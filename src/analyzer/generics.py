@@ -52,11 +52,15 @@ _HOLDS_A_MATCH = frozenset(
 )
 
 
+def _has_method(symbol: object, method: object) -> bool:
+    return isinstance(symbol, ClassSymbol) and any(own is method for own in symbol.methods.values())
+
+
 class GenericAnalyzerMixin(BoundInferenceMixin):
     def _bound_protocol_symbol(self, name: str, owner: object):
         for module in self.modules.values():
             symbols = (*module.members.values(), *module.codegen_symbols.values())
-            if any(candidate is owner for candidate in symbols):
+            if any(candidate is owner or _has_method(candidate, owner) for candidate in symbols):
                 protocol = next(
                     (
                         candidate

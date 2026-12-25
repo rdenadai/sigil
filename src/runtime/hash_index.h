@@ -2,14 +2,24 @@
 #define SIGIL_HASH_INDEX_H
 
 #include "containers_internal.h"
+#include "hash.h"
 
 /* The index of a map or a set: each slot holds the position of an entry plus one, or zero. */
 
+/* The hash that chooses the slot of an entry. See hash.h. */
+static inline uint64_t sigil_index_hash(const sigil_type_ops *ops, const void *value) {
+    uint8_t before = sigil_hash_secret_on;
+    sigil_hash_secret_on = 1;
+    uint64_t hash = ops->hash(value);
+    sigil_hash_secret_on = before;
+    return hash;
+}
+
 /* The hash of a number is its bits, and many numbers share their low bits (1.0, 2.0, 3.0). Every bit of the
-   hash takes part in the choice of the slot, so that such keys do not form one long run of full slots. */
+   hash takes part in the choice of the slot, so that such keys do not form one long run of full slots, and so does
+   the secret, so that nobody can choose numbers that do. */
 static inline uint64_t sigil_hash_slot(uint64_t hash, uint64_t capacity) {
-    hash ^= hash >> 32;
-    return ((hash * 0x9e3779b97f4a7c15ULL) >> 32) & (capacity - 1);
+    return sigil_hash_mix(hash, sigil_hash_secret[4], sigil_hash_secret[5]) & (capacity - 1);
 }
 
 /* The bytes of an entry while a method of the program reads them. That method can read the collection, too, which
@@ -44,7 +54,7 @@ static inline uint64_t sigil_hash_index_remove(
     /* An entry behind the hole moves into it, unless its own slot comes after the hole. */
     for (uint64_t next = (slot + 1) & mask; index[next] != 0; next = (next + 1) & mask) {
         const void *entry = sigil_entry_keep(&copy, holes, ops, entries + (index[next] - 1) * ops->size);
-        uint64_t home = sigil_hash_slot(ops->hash(entry), capacity);
+        uint64_t home = sigil_hash_slot(sigil_index_hash(ops, entry), capacity);
         if (((next - home) & mask) >= ((next - slot) & mask)) {
             index[slot] = index[next];
             slot = next;
@@ -161,7 +171,7 @@ static inline uint64_t *sigil_hash_index_new(
     uint64_t *index = calloc((size_t)capacity, sizeof(*index));
     if (index == NULL) return NULL;
     for (uint64_t each = 0; each < length; ++each) {
-        index[sigil_hash_index_free(index, capacity, ops->hash(entries + each * ops->size))] = each + 1;
+        index[sigil_hash_index_free(index, capacity, sigil_index_hash(ops, entries + each * ops->size))] = each + 1;
     }
     return index;
 }

@@ -65,7 +65,8 @@ uint64_t sigil_map_hash(const sigil_map *map) {
         const uint8_t *value = sigil_map_at(map->values, i, &map->value_ops);
         uint64_t key_hash = map->key_ops.hash == NULL ? 0 : map->key_ops.hash(key);
         uint64_t value_hash = map->value_ops.hash == NULL ? 0 : map->value_ops.hash(value);
-        hash += (key_hash ^ (key_hash >> 29)) + (value_hash ^ (value_hash << 17));
+        hash += sigil_hash_secret_on ? sigil_hash_combine(sigil_hash_combine(0, key_hash), value_hash)
+                                     : (key_hash ^ (key_hash >> 29)) + (value_hash ^ (value_hash << 17));
     }
     hash ^= map->length;
     sigil_map_drop(map);
@@ -91,7 +92,7 @@ static uint64_t sigil_map_slot(const sigil_map *map, uint64_t hash, const void *
 /* Return the position of a key, or -1. The caller holds the map while it uses the position. */
 static int64_t sigil_map_find(const sigil_map *map, const void *key) {
     uint8_t found;
-    uint64_t slot = sigil_map_slot(map, map->key_ops.hash(key), key, &found);
+    uint64_t slot = sigil_map_slot(map, sigil_index_hash(&map->key_ops, key), key, &found);
     return found ? (int64_t)map->index[slot] - 1 : -1;
 }
 
@@ -326,7 +327,7 @@ static uint8_t sigil_map_take_entry(sigil_map *map, const void *key, void *key_d
         sigil_refuse_change(map->frozen, map->held, "map")) return SIGIL_MEMBER_FAILED;
     uint8_t found;
     sigil_map_hold(map);
-    uint64_t slot = sigil_map_slot(map, map->key_ops.hash(key), key, &found);
+    uint64_t slot = sigil_map_slot(map, sigil_index_hash(&map->key_ops, key), key, &found);
     if (found) {
         uint64_t i = sigil_hash_index_remove(map->index, map->index_capacity, slot, map->keys, &map->holes,
                                              &map->key_ops);
@@ -349,12 +350,17 @@ static uint8_t sigil_map_replace(sigil_map *map, uint8_t *destination, const voi
     const sigil_type_ops *ops = &map->value_ops;
     sigil_type_ops_equals equals = ops->content_equals != NULL ? ops->content_equals : ops->equals;
     uint8_t unchanged = equals != NULL ? equals(destination, value) : memcmp(destination, value, (size_t)ops->size) == 0;
-    uint8_t *replacement = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
-    if (replacement == NULL) return 0;
-    sigil_value_copy(ops, replacement, value);
-    if (ops->release != NULL) ops->release(destination);
-    memcpy(destination, replacement, (size_t)ops->size);
-    free(replacement);
+    if (ops->copy == NULL && ops->retain == NULL && ops->release == NULL) {
+        /* A plain value needs no ownership transfer, and the source can be the slot itself. */
+        memmove(destination, value, (size_t)ops->size);
+    } else {
+        uint8_t *replacement = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+        if (replacement == NULL) return 0;
+        sigil_value_copy(ops, replacement, value);
+        if (ops->release != NULL) ops->release(destination);
+        memcpy(destination, replacement, (size_t)ops->size);
+        free(replacement);
+    }
     if (!unchanged) ++map->mutation_version;
     return 1;
 }
@@ -408,7 +414,7 @@ uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value) {
     if (map == NULL || key == NULL || value == NULL || sigil_refuse_change(map->frozen, map->held, "map")) return 0;
     uint8_t found;
     sigil_map_hold(map);
-    uint64_t hash = map->key_ops.hash(key);
+    uint64_t hash = sigil_index_hash(&map->key_ops, key);
     uint64_t slot = sigil_map_slot(map, hash, key, &found);
     uint8_t done = found
         ? sigil_map_replace(map, sigil_map_at(map->values, map->index[slot] - 1, &map->value_ops), value)

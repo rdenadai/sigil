@@ -32,6 +32,8 @@ dev = [
 line-length = 120
 
 [tool.pytest.ini_options]
+# The programs of a passing test go away with it. A whole run keeps some GB otherwise.
+tmp_path_retention_policy = "failed"
 markers = [
     "e2e: native compiler end-to-end tests",
     "performance: performance regression tests",

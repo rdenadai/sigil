@@ -14,6 +14,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    NONE,
     OptionType,
     ResultType,
     RecordType,
@@ -314,6 +315,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         literal_type = self._pattern_literal_type(pattern, subject_type)
         if literal_type != subject_type and subject_type not in {UnknownType()}:
             self._raise_error("Match pattern type does not match subject", pattern, TypeMismatchError, code="E0300")
+        pattern.metadata["only_value"] = subject_type == NONE
         return {}
 
     def _analyze_record_pattern(

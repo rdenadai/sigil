@@ -16,7 +16,7 @@ A built-in can only be called. Its name alone, as in `let f = len` or
 | `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
 | `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/08-files.md#reading-standard-input). |
 | `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
-| `hash(value)` | `(T) -> int64` | The number that sets and maps use to find a value. Equal values have equal hashes. The number can change between versions, so do not store it. See [Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). |
+| `hash(value)` | `(T) -> int64` | A number that is equal for equal values. It can change between versions, so do not store it. Sets and maps use another one for the types of the language, with a secret of each run, so that nobody can send keys that make them slow. See [Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). |
 | `clone(value)` | `(T) -> T` | A copy that shares nothing that can change. A class takes part through a method `clone(self) -> Self`, which it can write or derive. See [Copies](../03-advanced/02-protocols.md#copies). |
 | `reversed(value)` | `(T) -> Iterator[U]` | Reads a list, array, `tuple[T, ...]`, string, or range from its end. A class takes part through a method `reversed(self) -> Iterator[U]`. See [Iteration](../03-advanced/02-protocols.md#iteration). |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
@@ -51,6 +51,7 @@ fn main() -> None:
 | array, list, set, map, tuple | `[a, b]`, `{a: 1}`, `(1, true)`; strings inside have no quotes |
 | record | `Point { x: 1, y: 2 }` |
 | `Option` | the value, or `None` |
+| variable or field of type `None` | `None`; the result of a call that returns nothing is an error |
 | `Result` | `Ok(1)`, `Err(not found)` |
 | union | the value that it holds |
 | class with `to_string(self) -> string` | what the method returns |

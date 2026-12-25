@@ -74,7 +74,9 @@ call, of a generic constructor, and of `min` and `max`, and the fields of a gene
 literal takes the type that the other values decide, whatever the order, as if the parameter had
 that type: with `x: float64`, `min(x, 3)` and `min(0.1, x)` are `float64`, and `both([1], [x])` is
 a `list[float64]` twice. This includes signs, arithmetic, collections, ternaries and `match`
-expressions whose values are only literals. When every value is a literal, a floating one decides, then an integer beyond `int32`.
+expressions whose values are only literals. A sign before such a choice belongs to each value, so
+`-(c ? 128 : 4)` is an `int8` where one is expected. When every value is a literal, a floating one
+decides, then an integer beyond `int32`.
 A literal that does not fit is error `E0380`; `both(small, 300)` does not make an `int8` wider. An
 integer value does not turn a floating literal into an integer (`E0373`, or `E0307` for `min` and
 `max`). The elements of a literal without a declared type have a common type instead

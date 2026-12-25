@@ -130,7 +130,10 @@ class AssignmentsCodegenMixin:
             pointer = self._builder.gep(
                 witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), write_slot)]
             )
-            write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(semantic_type)))
+            write_type = ir.FunctionType(
+                ir.VoidType(),
+                (ir.IntType(8).as_pointer(), self._result_payload_llvm_type(semantic_type)),  # type: ignore[attr-defined]
+            )
             callee = self._builder.bitcast(self._builder.load(pointer), write_type.as_pointer())
             self._builder.call(callee, (data, value), name="protocol_field_write")
             return
@@ -383,7 +386,7 @@ class AssignmentsCodegenMixin:
                 read_pointer = self._builder.gep(
                     witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), read_slot)]
                 )
-                read_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+                read_type = ir.FunctionType(self._result_payload_llvm_type(field_type), (ir.IntType(8).as_pointer(),))
                 read_callee = self._builder.bitcast(self._builder.load(read_pointer), read_type.as_pointer())
                 current = self._builder.call(read_callee, (data,), name="protocol_field_read")
                 if operator not in {"=", ":="}:
@@ -397,7 +400,9 @@ class AssignmentsCodegenMixin:
                 write_pointer = self._builder.gep(
                     witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), write_slot)]
                 )
-                write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(field_type)))
+                write_type = ir.FunctionType(
+                    ir.VoidType(), (ir.IntType(8).as_pointer(), self._result_payload_llvm_type(field_type))
+                )
                 write_callee = self._builder.bitcast(self._builder.load(write_pointer), write_type.as_pointer())
                 self._builder.call(write_callee, (data, value), name="protocol_field_write")
                 # Other compound assignments compute their value in this frame, so there is no owner to release.

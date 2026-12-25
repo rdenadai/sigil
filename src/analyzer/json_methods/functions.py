@@ -20,6 +20,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     JSON,
+    NONE,
     STRING,
     ClassType,
     CollectionType,
@@ -52,6 +53,8 @@ RECORD_ONLY = {"from_row", "from_settings"}
 # The metadata of a record with the names of these protocols in its `@derive`.
 DERIVED_JSON = "derived_json"
 JSON_SCALARS = {BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}
+# What has one form in JSON. A None is a null there, but a column of a database and a setting have no place for it.
+JSON_VALUES = {*JSON_SCALARS, NONE}
 JSON_ERROR = qualified_codegen_name(MODULE, "JsonError")
 SQLITE_ERROR = qualified_codegen_name(SQLITE, "SqliteError")
 SETTINGS_ERROR = qualified_codegen_name(SETTINGS, "SettingsError")
@@ -82,7 +85,7 @@ def json_function(kind: SemanticType, method: str) -> tuple[str, tuple[SemanticT
     if method in RECORD_ONLY:
         return (f"{kind.name}${method}", ()) if isinstance(kind, RecordType) else None
     kind = kind.wide or kind
-    if is_json(kind) or kind in JSON_SCALARS:
+    if is_json(kind) or kind in JSON_VALUES:
         return qualified_codegen_name(MODULE, f"{'json' if is_json(kind) else kind}_{method}"), ()
     if isinstance(kind, EnumType):
         return qualified_codegen_name(MODULE, f"enum_{method}"), (kind,)

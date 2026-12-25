@@ -40,13 +40,15 @@ Designs without a guide page are in the
 |---|---|---|---|
 | [Lists, arrays, tuples, sets, maps](02-intermediate/01-collections.md) | [009](../proposals/009-collections.md) | [`08-collections.sl`](../examples/02-intermediate/08-collections.sl) | implemented |
 | [List methods](02-intermediate/01-collections.md#list-methods) | [009](../proposals/009-collections.md) | [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl) | implemented |
+| [Sort by a key, search a sorted list](02-intermediate/01-collections.md#list-methods) | [080](../proposals/080-more-collections.md) | [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl) | implemented |
 | [Set methods](02-intermediate/01-collections.md#set-methods) | [009](../proposals/009-collections.md) | [`08f-set-methods.sl`](../examples/02-intermediate/08f-set-methods.sl) | implemented |
 | [Map methods](02-intermediate/01-collections.md#map-methods) | [009](../proposals/009-collections.md) | [`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl) | implemented |
 | [`get` with and without a fallback](02-intermediate/01-collections.md#look-up-a-position-or-a-key) | [079](../proposals/079-one-rule-for-get-and-remove.md) | [`08j-get-and-remove.sl`](../examples/02-intermediate/08j-get-and-remove.sl) | implemented |
 | [Shared objects in collections](02-intermediate/01-collections.md#objects-and-collections-inside-collections) | [009](../proposals/009-collections.md) | [`08i-shared-objects.sl`](../examples/02-intermediate/08i-shared-objects.sl) | implemented |
 | [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Persistent vectors, maps, and sets](std/collections.md) | [053](../proposals/053-persistent-collections.md) | [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl) | implemented |
-| [`MultiMap`, several values for one key](std/collections.md#multimap) | [080](../proposals/080-more-collections.md) | [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl) | partial |
+| [`MultiMap`, several values for one key](std/collections.md#multimap) | [080](../proposals/080-more-collections.md) | [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl) | implemented |
+| [`Deque`, `PriorityQueue`, `SortedMap`, `SortedSet`, `LruCache`](std/collections.md#deque) | [080](../proposals/080-more-collections.md) | [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl) | implemented |
 | [Matrices, `m![...]`](02-intermediate/11-matrices.md) | [059](../proposals/059-numeric-matrices.md) | [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl) | implemented |
 | [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
@@ -141,7 +143,7 @@ Designs without a guide page are in the
 | [Archives](std/archive.md) | [077](../proposals/077-archives.md) | [`33-archives.sl`](../examples/02-intermediate/33-archives.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |
 | [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
-| [HTTP](std/http.md) | [082](../proposals/082-http.md) | [`21m-http.sl`](../examples/04-expert/21m-http.sl) | implemented |
+| [HTTP](std/http.md) | [082](../proposals/082-http.md) | [`21m-http.sl`](../examples/04-expert/21m-http.sl), [`34-web-service/`](../examples/04-expert/34-web-service/main.sl) | implemented |
 | [URLs](std/url.md) | [081](../proposals/081-urls.md) | [`30-urls.sl`](../examples/02-intermediate/30-urls.sl) | implemented |
 | [SQLite](std/sqlite.md) | [078](../proposals/078-sqlite.md) | [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl), [`21k-async-sqlite.sl`](../examples/04-expert/21k-async-sqlite.sl) | implemented |
 | [TOML](std/toml.md) | [065](../proposals/065-toml.md) | [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl) | implemented |
