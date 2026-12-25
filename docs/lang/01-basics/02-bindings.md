@@ -24,6 +24,18 @@ name for the same collection can still change it, for example a parameter of a
 function that receives it. A constant that holds a class object only fixes the
 name; the fields of the class follow their own declarations.
 
+## Ignore a value
+
+`let _ = value` says that you do not need the value. No name keeps it, so it goes
+away at once and not at the end of the block:
+
+```sigil
+let _ = files.pop()     # this file closes here
+```
+
+If another name still refers to the file, it stays open. To keep a value until the
+end of the block, give it a name.
+
 ## Destructuring
 
 Tuple, record, and class values can be destructured with `let` or `const`. A final `...rest`

@@ -1,0 +1,209 @@
+---
+sep: 082
+status: accepted
+proposed: 2026-12-25
+approved: 2026-12-25
+implemented:
+superseded-by:
+---
+
+# HTTP
+
+> **Status:** accepted. Answers #207. Uses [SEP-064](064-tcp-servers.md) (TCP),
+[SEP-072](072-tls.md) (TLS), > [SEP-068](068-time-limits.md) (time limits), and SEP-081 (URLs,
+#341).
+
+## Motivation
+
+Most programs that talk to others do it over HTTP. This SEP gives the pieces: a client, and a
+server that calls a function for each request. What a web framework adds, such as routes,
+middleware, and login, stays outside. A framework needs nothing here that another package could
+not use too.
+
+## The client
+
+```sigil
+import std.http as http
+
+async fn main() -> Result[None, Error]:
+    let answer = try await http.get('https://example.com/users', query={'page': '2'})
+    print(answer.status)                                       # 200
+    print(answer.headers.get('content-type'))                  # application/json
+    let users = try await answer.json_as[list[User]]()
+
+    let made = try await http.post('https://example.com/users', json={'name': 'Ana'})
+    if not made.ok():
+        print(try await made.text())
+    return Ok(None)
+```
+
+| Function | |
+|---|---|
+| `get(url)`, `post(url)`, `put(url)`, `patch(url)`, `delete(url)`, `head(url)` | one request |
+| `request(method, url)` | the same, with any method |
+
+They give a `Result[Response, HttpError]`, take a text or a `Url`, and have these options:
+
+| Option | Meaning |
+|---|---|
+| `query`, `headers` | a `map[string, string]`, or a `MultiMap` for repeated names |
+| `json`, `form`, `text`, `body` | what to send: a `Json`, a map as a form sends it, a text, or bytes. At most one of them |
+| `timeout=time.seconds(30)` | for the whole answer, its body included |
+| `redirects=10` | how many to follow |
+| `trust` | as in `net.connect`, for a server with a certificate of your own |
+
+**A status such as 404 is an answer, not an error.** `answer.ok()` is true from 200 to 299. An
+`HttpError` means that there was no answer: its `reason` is `BadUrl`, `Connection`, `Timeout`,
+`TooLarge`, `TooManyRedirects`, or `Protocol` for an answer that is not HTTP.
+
+For many requests to one place, make a `Client`. It keeps connections open, and holds what all
+requests share:
+
+```sigil
+let api = http.Client(base='https://api.example.com/v1/', headers={'authorization': token})
+let users = try await api.get('users')
+```
+
+## The server
+
+```sigil
+import std.http as http
+from std.http import Request, Response
+
+async fn answer(request: Request) -> Result[Response, Error]:
+    if request.path() == '/':
+        return Ok(http.html('<h1>Hello</h1>'))
+    if request.path() == '/users' and request.method == 'POST':
+        let user = try await request.json_as[User]()
+        return Ok(try http.json(user, status=201))
+    return Ok(http.text('not found', status=404))
+
+async fn main() -> Result[None, Error]:
+    try await http.serve(answer, port=8080)
+    return Ok(None)
+```
+
+`serve(handler, host='127.0.0.1', port=8080)` takes any function from a `Request` to a
+`Result[Response, Error]`. A function that captures values and a method of an object are such
+functions, so a framework gives its own.
+
+**What becomes of an error.** The `Err` of a handler becomes the answer 500 with no detail, and
+the message goes to the standard error output. There are two exceptions, which `request` makes
+itself: a body that is too large gives 413, and one that is not the JSON that was asked for gives
+400.
+
+| Options of `serve` | Default |
+|---|---|
+| `max_body` | 10 MB |
+| `max_clients` | 10,000; the next ones wait |
+| `read_timeout`, `idle_timeout` | 30 and 60 seconds: for one request to arrive, and between two requests |
+| `certificate`, `key`, `shared` | as in `net.listen` |
+
+`serve` returns after SIGTERM or Ctrl+C, when the last answers are out: it uses
+[SEP-069](069-stopping-a-service.md) with 30 seconds, or `finish_within=`. To do this yourself,
+give a listener, `http.serve_on(handler, server)`, and stop it.
+
+### More than one core
+
+As with TCP: each worker listens for itself ([SEP-064](064-tcp-servers.md)). It also contains an
+error of the program, such as an index out of range. The worker ends, the others go on, and `keep`
+of [SEP-070](070-worker-pools.md) starts a new one:
+
+```sigil
+async fn start(port: int32) -> Result[None, Error]:
+    return await http.serve(answer, port=port, shared=true)
+```
+
+## The two messages
+
+| `Request` | `Response` | |
+|---|---|---|
+| `method`, `url` | `status` | |
+| `path()` | `ok()` | the path without the query, decoded |
+| `client` | | the address of the client |
+| `headers` | `headers` | |
+| `text()`, `bytes()`, `json()`, `json_as[T]()` | the same | the whole body, with `await` |
+| `read()` | `read()` | the next piece of the body, with `await`; `None` at the end |
+
+- **Headers** are a `MultiMap` whose names ignore the case, and which keeps their order.
+- **The body comes when you ask for it.** `text()` reads it up to the limit: `max_body` in the
+  server, and 100 MB in the client, or `limit=`. `read()` has no limit, because the program never
+  holds more than a piece. A body can be read once.
+- What a handler has not read is read and thrown away if it is small. Otherwise the connection
+  ends.
+
+A server makes a `Response` with one of these. All take `status=` and `headers=`:
+
+| Function | Body |
+|---|---|
+| `text(value)`, `html(value)`, `bytes(value)` | from memory, with the right `content-type` |
+| `json(value)` | a `Result`, as `json.dump` |
+| `file(path)` | `Result`: sends a file without loading it; the name decides the `content-type` |
+| `stream(source)` | piece by piece: `source` is an `async fn() -> Result[Option[list[byte]], Error]`, called until it gives `None` |
+| `redirect(url)` | none, status 303 |
+
+If `source` fails, the status is already out. So the connection is cut, and the client sees that
+something is missing.
+
+## Without async
+
+`std.http_sync` has the same names and options for programs without `async`. Nothing has an
+`await`:
+
+```sigil
+import std.http_sync as http
+
+fn main() -> Result[None, Error]:
+    let answer = try http.get('https://example.com')
+    print(try answer.text())
+    return Ok(None)
+```
+
+Its `serve` takes an ordinary function, and answers one request after the other. It is for a
+script, a tool, or a test. The compiler rejects these calls in async code, as every call that
+blocks.
+
+## Rules for the wire
+
+- HTTP/1.1, with connections that stay open and bodies in chunks, in both directions. The server
+  also answers HTTP/1.0.
+- **What could be read in two ways is refused:** two lengths, a length and chunks, a space before
+  the `:`, a line that ends without `\r`. Attacks on services behind a proxy live from such
+  messages. The answer is 400, and the connection ends.
+- A header with a line end in its name or value is `Err` when it is sent, so that nobody can add
+  headers through a value.
+- The first line and the headers have limits of 8 KB and 64 KB.
+- The client removes `authorization` and cookies when it follows a redirect to another host, and
+  does not go from `https` to `http`. After 303 it uses GET.
+- The client asks for gzip and unpacks it (#343), within the limit. The server does not pack by
+  itself.
+
+## Implementation notes
+
+- In Sigil, over `std.net`, except for the search for the end of a line, which is C. One reader of
+  messages for both sides. It works on bytes, and knows no sockets, so tests can give it any
+  bytes.
+- In stages: messages and the server; the client and `Client`; `std.http_sync`; streams and files;
+  gzip.
+- `Request` can be made by hand, so that a framework can test its handlers without a network:
+  `http.Request('GET', '/users')`.
+- Tests: every message cut at every byte; the known attacks with lengths and chunks; slow clients;
+  limits; cancelled and lost connections; `curl`, Python, and nginx as the other side; a load
+  test; ASan.
+
+## Alternatives considered
+
+- **`Response` or `Result[Response, Error]`, both allowed for a handler.** One form is easier to
+  pass around, and `try` is worth more than the two letters of `Ok`.
+- **An object `Server` with `route`.** Routes are the first thing in which frameworks differ.
+- **An error for each status from 400 on**, as some clients have it. Then the body, which says
+  why, is lost or hidden in the error.
+- **Bodies in memory at once**, without `await`. A server would hold 10 MB for each client that
+  sends slowly.
+- **`get` and `async_get` in one module.** Each program uses one of them.
+
+## Not included
+
+- HTTP/2 and HTTP/3, WebSocket, proxies, and cookies that a client remembers. Each can be added
+  without a change to what is here.
+- Routes, middleware, sessions, templates, and login.
