@@ -358,6 +358,11 @@ EXPECTED_OUTPUTS = {
         "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\ntrue\ntrue\n"
         "true\nfalse\ntrue\nfalse\n907060870\n"
     ),
+    "02-intermediate/37-logging.sl": (
+        'false\n"info","message":"listening","port":8080}\n"warn","message":"disk almost full","free_mb":120}\n'
+        '"debug","message":"started","request":"a81f","password":"***"}\n'
+        '"error","message":"payment failed","request":"a81f","reason":"time\\nout"}\n'
+    ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"

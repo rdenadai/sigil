@@ -492,6 +492,13 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
         "vars": ({}, MapType(STRING, STRING), "sigil_env_vars"),
     },
+    "std.log": {
+        "start": ({"level": INT32, "format": INT32, "file": STRING}, NONE, "sigil_log_setup"),
+        "lowest_level": ({}, INT32, "sigil_log_lowest"),
+        "format_number": ({}, INT32, "sigil_log_form"),
+        "now": ({}, STRING, "sigil_log_now"),
+        "write": ({"line": STRING}, NONE, "sigil_log_write"),
+    },
     "std.math": {
         name: (dict.fromkeys(parameters, FLOAT64), FLOAT64, lowering)
         for name, (parameters, lowering) in {
@@ -545,6 +552,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between"), ("std.document", "variant_at")}
     | {("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]}
+    | {("std.log", name) for name in _NATIVE_FUNCTIONS["std.log"]}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}

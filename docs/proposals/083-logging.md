@@ -1,15 +1,17 @@
 ---
 sep: 083
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Logging
 
-> **Status:** accepted. Answers #336.
+> **Status:** implemented. Answers #336.
+
+**Guide:** [`std.log`](../lang/std/log.md). **Example:** [`37-logging.sl`](../examples/02-intermediate/37-logging.sl).
 
 ## Motivation
 
@@ -56,13 +58,20 @@ JSON object for each line, for tools that collect them:
   `LOG_FORMAT` win over it.
 - A line is written at once and as a whole, so lines of two workers never mix, and none is lost
   when the program fails right after. There is no buffer, so there is no `flush` and no `close`.
-- A line end in a message or a field is written as `\n`, so that nobody can fake a line.
-- A `Secret` ([SEP-075](075-settings.md)) is `***`.
-- A log never stops the program. When a line cannot be written, it is dropped.
+- A line end in a message or a field is written as `\n`, so that nobody can fake a line. Other
+  control characters are written as in JSON, because some change what a terminal shows.
+- In the text form, a field with a space, a `=`, or a `"` in it is in quotes, and lists and maps are
+  JSON: `reason="time out" sizes=[1,2]`.
+- A field of a line wins over the one of its `Logger` with the same name. In JSON, a field named
+  `time`, `level`, or `message` gets a `_` at the end.
+- A `Secret` ([SEP-075](075-settings.md)) is `***`, as `secret.to_json()` or in a text. The compiler
+  does not accept the `Secret` itself, or any other object, as a field.
+- A log never stops the program. When a line cannot be written, it is dropped. A value of
+  `LOG_LEVEL` or `LOG_FORMAT` that is no name of a level or a form is ignored.
 - A level that is off costs one comparison, but its fields are computed. Where they are expensive,
   ask `log.enabled(Level.Debug)` first.
 - The file is opened for appending. When another program moves it away, as `logrotate` does, the
-  next line starts a new one.
+  next line starts a new one. A relative path is one of the folder where the program runs.
 
 ## Implementation notes
 
