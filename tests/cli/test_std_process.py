@@ -142,11 +142,11 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     ir_text = str(llvm_module)
-    assert re.search(r"call i8\* @sigil_process_start\(", ir_text)
-    assert re.search(r"call i8\* @sigil_process_wait\(i8\* \S+\)", ir_text)
-    assert re.search(r"call void @sigil_process_kill\(i8\* \S+, i32 9, ", ir_text)
+    assert re.search(r"call ptr @sigil_process_start\(", ir_text)
+    assert re.search(r"call ptr @sigil_process_wait\(ptr \S+\)", ir_text)
+    assert re.search(r"call void @sigil_process_kill\(ptr \S+, i32 9, ", ir_text)
     assert re.search(r"call void @sigil_process_exit\(i32 \S+\)", ir_text)
-    assert re.search(r"call i8\* @sigil_stream_read_all\(i8\* \S+, i8\* \S+\)", ir_text)
+    assert re.search(r"call ptr @sigil_stream_read_all\(ptr \S+, ptr \S+\)", ir_text)
     assert "call void @sigil_process_child_retain(" in ir_text
     assert "call void @sigil_process_child_release(" in ir_text
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text)

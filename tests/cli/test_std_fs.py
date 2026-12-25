@@ -86,7 +86,7 @@ def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Pa
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     entry = next(iter(llvm_module.get_function("main").blocks))
-    call = re.search(r"call void @sigil_fs_read_bytes\(i8\* \S+, i8\* \S+, .* (%\S+)\)", str(llvm_module))
+    call = re.search(r"call void @sigil_fs_read_bytes\(ptr \S+, ptr \S+, .* (%\S+)\)", str(llvm_module))
     assert call is not None
     # A slot in the loop body would grow the stack on every turn.
     assert f"{call[1]} = alloca" in str(entry)

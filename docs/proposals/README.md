@@ -122,6 +122,27 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [059](059-numeric-matrices.md) | Numeric Arrays and Matrices | implemented | 2026-12-23 | 2026-12-23 | 2026-12-24 | |
 | [060](060-time-and-random.md) | Time and Random Numbers | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [061](061-errors-of-the-standard-library.md) | Errors of the Standard Library | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
+| [062](062-binary-and-text-encodings.md) | Binary and Text Encodings | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [063](063-json.md) | JSON | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [064](064-tcp-servers.md) | TCP Servers | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [065](065-toml.md) | TOML | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [066](066-csv.md) | CSV | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [067](067-dates.md) | Dates | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [068](068-time-limits.md) | Time Limits for Tasks | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [069](069-stopping-a-service.md) | Stopping a Service | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [070](070-worker-pools.md) | Worker Pools | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [071](071-text-operations.md) | Text Operations | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [073](073-regular-expressions.md) | Regular Expressions | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [074](074-uuids.md) | UUIDs | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [075](075-settings.md) | Settings | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [076](076-gzip.md) | Gzip | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [077](077-archives.md) | ZIP and TAR Archives | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [078](078-sqlite.md) | SQLite | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [079](079-one-rule-for-get-and-remove.md) | One Rule for `get` and `remove` | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [080](080-more-collections.md) | More Collections | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [081](081-urls.md) | URLs | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [082](082-http.md) | HTTP | accepted | 2026-12-25 | 2026-12-25 |  | |
 
 ## Platforms
 
