@@ -131,6 +131,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [068](068-time-limits.md) | Time Limits for Tasks | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [069](069-stopping-a-service.md) | Stopping a Service | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [070](070-worker-pools.md) | Worker Pools | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [076](076-gzip.md) | Gzip | accepted | 2026-12-25 | 2026-12-25 |  | |
 
 ## Platforms
 
