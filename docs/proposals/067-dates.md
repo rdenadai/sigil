@@ -1,0 +1,204 @@
+---
+sep: 067
+status: accepted
+proposed: 2026-12-24
+approved: 2026-12-24
+implemented:
+superseded-by:
+---
+
+# Dates
+
+> **Status:** accepted. Answers #208. Comes before the TOML proposal (#210), whose files have dates.
+
+## Motivation
+
+`std.time` measures time ([SEP-060](060-time-and-random.md)), but has no day, no month, and no text
+for people. Most languages answer with five types and rules for each pair of them. moment.js
+answered with one value and words that read like a sentence, and people still copy it.
+
+This SEP does the same: one type, `Date`, and one module, `std.date`.
+
+## Proposal
+
+```sigil
+import std.date as date
+
+fn main() -> Result[None, Error]:
+    let now = date.now()
+    print(now)                                       # 2026-12-24T21:30:00-03:00
+    print(now.format('DD/MM/YYYY HH:mm'))            # 24/12/2026 21:30
+    print(now.add(3, 'days').from_now())             # in 3 days
+    print(date.today().add(1, 'day').at(9, 30))      # tomorrow at 9:30
+    print(now.end_of('month').day())                 # 31
+
+    let birthday = try date.parse('1990-05-17')
+    print(now.diff(birthday, 'years'))               # 36
+    print(birthday < now)                            # true
+
+    let meeting = date.of(2026, 12, 28).at(15)
+    print(try meeting.to_zone('Asia/Tokyo'))         # 2026-12-29T03:00:00+09:00
+    return Ok(None)
+```
+
+A `Date` is a moment, and the time zone in which people read it. A day alone is its midnight.
+
+### Making a date
+
+| Function | Result |
+|---|---|
+| `now()` | the present moment, in the zone of the computer |
+| `today()` | the start of the present day |
+| `of(year, month, day)` | that day at midnight; a day that does not exist breaks the contract |
+| `parse(text, pattern='')` | `Result[Date, DateError]` |
+| `from_timestamp(timestamp)` | the `Date` of a `Timestamp` of `std.time` |
+
+`parse` without a pattern reads ISO 8601, as databases, JSON, and TOML write it: `2026-12-24`,
+`2026-12-24T21:30`, `2026-12-24 21:30:00.250`, and the last two with `Z` or `-03:00`. With a pattern
+it reads what `format` writes: `date.parse('24/12/2026', 'DD/MM/YYYY')`. It never guesses whether
+`03/04` is in March or in April. Without a zone in the text, the time is of the zone of the
+computer.
+
+### Working with a date
+
+A `Date` never changes: each method gives a new one.
+
+| Method | Result |
+|---|---|
+| `add(count, part)`, `subtract(count, part)` | a `Date` that much later or earlier |
+| `start_of(part)`, `end_of(part)` | the first or the last moment of its day, month, and so on |
+| `at(hour, minute=0, second=0)` | the same day at that time |
+| `diff(other, part)` | an `int64`: how many whole parts from `other` to this one |
+| `is_same(other, part)` | whether both are in the same day, month, and so on |
+| `year()`, `month()`, `day()`, `hour()`, `minute()`, `second()`, `millisecond()` | the numbers, with `month()` from 1 to 12 |
+| `weekday()` | 1 for Monday to 7 for Sunday |
+| `format(pattern, locale='en')` | a text for people |
+| `from_now(locale='en')` | `in 3 days`, `2 hours ago`, `just now` |
+| `to_utc()`, `to_local()` | the same moment, read in another zone |
+| `to_zone(name)` | `Result[Date, DateError]`; the same with a name such as `America/Sao_Paulo` |
+| `timestamp()` | the `Timestamp` of `std.time` |
+
+- **A part** is `'year'`, `'month'`, `'week'`, `'day'`, `'hour'`, `'minute'`, `'second'`, or
+  `'millisecond'`, also with an `s` at the end. It has the type
+  `TimeUnit = string where value in [...]` ([SEP-048](048-refinement-types.md)), so `'dayz'` is an
+  error when the program is compiled.
+- `<`, `==`, and the others compare the moments, whatever the zones are. A `Date` can be the key of
+  a map.
+- `print` and templates write ISO 8601, which `parse` reads back.
+- The years go from 1 to 9999.
+
+### Patterns
+
+`format` and `parse` have the letters of moment.js:
+
+| Letters | Example | Letters | Example |
+|---|---|---|---|
+| `YYYY`, `YY` | 2026, 26 | `HH`, `H` | 09, 9 (0 to 23) |
+| `MMMM`, `MMM` | December, Dec | `hh`, `h`, `A` | 09, 9 (1 to 12), AM |
+| `MM`, `M` | 12, 12 | `mm`, `m` | 05, 5 |
+| `DD`, `D` | 24, 24 | `ss`, `s`, `SSS` | 07, 7, 250 |
+| `dddd`, `ddd` | Thursday, Thu | `Z` | -03:00 |
+
+Text in brackets stays as it is: `now.format('D [de] MMMM [de] YYYY', locale='pt')` gives
+`24 de dezembro de 2026`. Another letter outside of brackets breaks the contract, so a wrong
+pattern does not print nonsense.
+
+The locales are `'en'` and `'pt'`. They change the names of months and days, and the words of
+`from_now`.
+
+### The rules behind the words
+
+- **Months and years** keep the day, or take the last one that exists: January 31 and one month is
+  February 28, or 29.
+- **Days and weeks** keep the time of the clock. **Hours and smaller parts** are exact lengths. On a
+  day with a clock change, `add(1, 'day')` and `add(24, 'hours')` are therefore different.
+- **A time that a clock change skips** moves forward by the length of the change. One that happens
+  twice is the first of the two.
+- **A week** starts on Monday, as in ISO 8601.
+- `diff` counts whole parts and drops the rest, so 36 hours are 1 day. It is negative when `other`
+  is later.
+- `from_now` rounds to the nearest number of the largest part that fits. Under 10 seconds it says
+  `just now`.
+- There are no leap seconds, as in the clock of the system.
+
+### `DateError`
+
+```sigil
+export enum DateReason:
+    InvalidText
+    UnknownZone
+
+export record DateError:
+    reason: DateReason
+    message: string
+```
+
+`cannot read '31/02/2026' as DD/MM/YYYY: February 2026 has 28 days`
+
+### Dates in files
+
+JSON and CSV have no dates, only texts, and a `Date` goes there as its ISO text. For
+[SEP-063](063-json.md) this means one addition: `Date` has `FromJson` and `ToJson`, so a field of a
+record can be one.
+
+```sigil
+@derive(FromJson, ToJson)
+record Order:
+    id: int64
+    created: Date
+
+let order = try json.parse_as[Order]('{"id": 7, "created": "2026-12-24T21:30:00-03:00"}')
+print(order.created.from_now())
+```
+
+The type `Json` does not change: `json.parse` gives the text, and `date.parse` reads it. TOML does
+the same with its dates.
+
+## Implementation notes
+
+- `src/std/date.sl` in Sigil: a class with the moment, in seconds and nanoseconds, and its zone.
+  The calendar is arithmetic on days.
+- The zones are the files of the system, `/usr/share/zoneinfo`, so that updates of the system
+  reach the program. `TZ` and `/etc/localtime` name the local one, and without them it is UTC. A
+  small container may have no such files: `to_zone` then gives `UnknownZone`, and UTC and offsets
+  work.
+- Reading the clock or a zone looks outside of the program, so `now`, `today`, `of`, `parse`, and
+  `to_zone` are not `pure`. The other methods are.
+- As a class, a `Date` does not go to another worker. Send its text or its timestamp.
+- Stages: the calendar, patterns, and `from_now` in UTC and with offsets; then the zones; then
+  JSON.
+- Needs #502: today a wrong literal such as `'dayz'` is found only when the program runs.
+- Tests: every day from year 1 to 9999 against Python; every clock change of some zones against
+  `zoneinfo`; round trips of `format` and `parse` as property tests.
+
+## Alternatives considered
+
+- **`Date`, `TimeOfDay`, `LocalDateTime`, `ZonedDateTime`, and `TimeZone`**, as in the issue and
+  in Java. Each mistake is a type error, and the simplest program needs three of them. The words
+  of this SEP cover the usual work.
+- **Dates that change**, as in moment.js: `now.add(3, 'days')` also moves `now` there. It is the
+  best known source of bugs with it.
+- **`add(days=3)`**. As clear, but `start_of` and `diff` would need another way to name the part.
+- **An enum**, `now.add(3, TimeUnit.Days)`. Longer, and the compiler checks the text as well.
+- **Operators**, `later - earlier`. An operator has one type on both sides
+  ([SEP-058](058-core-protocols.md)), and a `Duration` has no months.
+- **Inside `std.time`**, where `now()` already gives a `Timestamp`.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Locales | `en` and `pt` for now; another one is a small table |
+| The first day of a week | Monday, the standard |
+| A text without a zone in `parse` | the zone of the computer, as people mean it |
+
+## Not included
+
+- A day or a time without a zone as a type of its own.
+- Repeating dates, holidays, work days, and calendars other than ours.
+- Locales of the system.
+
+## See also
+
+- [SEP-060: Time and Random Numbers](060-time-and-random.md)
+- [SEP-063: JSON](063-json.md)

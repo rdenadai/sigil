@@ -300,12 +300,12 @@ def test_variadic_tuple_acquisition_retains_and_snapshot_copies() -> None:
     nested_blocks = {block.name: str(block) for block in module.get_function("acquire_nested").blocks}
     assert "sigil_tuple_retain" in nested_blocks["acquire_present"]
     assert "sigil_tuple_retain" not in nested_blocks["acquire_absent"]
-    assert "ret { i1, i8* } %acquired_value" in nested_blocks["acquire_merge"]
+    assert "ret { i1, ptr } %acquired_value" in nested_blocks["acquire_merge"]
     result_blocks = {block.name: str(block) for block in module.get_function("acquire_result").blocks}
     assert "sigil_tuple_retain" in result_blocks["acquire_present"]
     assert "tuple[complex, ...].copy" in result_blocks["acquire_absent"]
     assert "sigil_tuple_retain" not in result_blocks["acquire_absent"]
-    assert "ret { i8, i8*, i8* } %acquired_value" in result_blocks["acquire_merge"]
+    assert "ret { i8, ptr, ptr } %acquired_value" in result_blocks["acquire_merge"]
 
 
 def test_variadic_complex_acquisition_keeps_existing_snapshot_policy() -> None:
