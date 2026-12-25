@@ -113,6 +113,18 @@ def test_runtime_cache_reuses_objects_and_invalidates_inputs(
     check("17\n", 9)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the option is one of the GNU linker")
+def test_a_program_has_only_the_runtime_functions_that_it_reaches(tmp_path: Path, runtime_fixture) -> None:
+    runtime = runtime_fixture[0]
+    (runtime / "a.c").write_text("int helper(void) { return 0; }\nint not_needed(void) { return 1; }\n")
+    program = tmp_path / "main.sl"
+    program.write_text("fn main() -> None:\n    print(7)\n")
+    result = _build(program, runtime)
+    assert (result.returncode, result.stdout) == (0, "8\n"), result.stderr
+    names = subprocess.run(["nm", tmp_path / "build/main"], capture_output=True, text=True, check=True).stdout.split()
+    assert "helper" in names and "not_needed" not in names
+
+
 def test_unchanged_runtime_is_not_preprocessed_again(tmp_path: Path, runtime_fixture) -> None:
     runtime, log, _, _ = runtime_fixture
     preprocessed = tmp_path / "preprocess.log"

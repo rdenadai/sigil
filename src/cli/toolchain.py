@@ -58,6 +58,10 @@ def is_msvc(compiler: str) -> bool:
     return Path(compiler).name.lower() in {"cl", "cl.exe"}
 
 
+# Leave out the functions of the C runtime that nothing reaches; each has a section of its own.
+_DROP_UNUSED = "-Wl,--gc-sections"
+
+
 def link_command(
     compiler: str,
     inputs: Sequence[str],
@@ -78,7 +82,7 @@ def link_command(
     command += [f"-l{name}" for name in options.libs]
     command += options.args
     if platform.startswith("linux"):
-        command += ["-no-pie", "-lm"]
+        command += [_DROP_UNUSED, "-no-pie", "-lm"]
     return [*command, "-o", output]
 
 
@@ -111,7 +115,7 @@ def shared_library_command(
     if platform.startswith("darwin"):
         command.append(f"-Wl,-exported_symbols_list,{exports_file}")
     else:
-        command += [f"-Wl,--version-script={exports_file}", "-lm"]
+        command += [_DROP_UNUSED, f"-Wl,--version-script={exports_file}", "-lm"]
     return [*command, "-o", output]
 
 
