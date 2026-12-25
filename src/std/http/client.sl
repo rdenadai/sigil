@@ -47,15 +47,20 @@ class Waiting:
         self.connection = connection
         self.since = since
 
+    pub fn can_be_used(self) -> bool:
+        return self.since.elapsed() < IDLE and self.connection.is_quiet()
+
 class Pool:
     waiting: map[string, list[Waiting]] = {}
+    # The connections kept since the last look at all of them
+    count: int64 = 0
 
     pub fn take(self, server: string) -> Option[Connection]:
         let waiting = self.waiting.get(server, [])
         loop waiting.len() > 0:
             let last = waiting.pop()
             if last is Waiting:
-                if last.since.elapsed() < IDLE and last.connection.is_quiet():
+                if last.can_be_used():
                     return last.connection
         return None
 
@@ -64,6 +69,22 @@ class Pool:
         if connection.is_quiet() and waiting.len() < MOST_IDLE:
             waiting.append(Waiting(connection, time.monotonic()))
             self.waiting.set(server, waiting)
+            self.count += 1
+            if self.count >= MOST_IDLE:
+                self.drop_old()
+
+    # A server that nobody asks again would keep its connections.
+    fn drop_old(self) -> None:
+        self.count := 0
+        for server in self.waiting.keys():
+            let good: list[Waiting] = []
+            for each in self.waiting.get(server, []):
+                if each.can_be_used():
+                    good.append(each)
+            if good.len() > 0:
+                self.waiting.set(server, good)
+            else:
+                let _ = self.waiting.remove(server)
 
 export class Client:
     base: Union[string, Url]

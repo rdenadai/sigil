@@ -27,6 +27,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 # The first argument names what to do, the second one is the base of the URLs, and the third one is another server.
 PROGRAM = """import std.env as env
 import std.http as http
+import std.io as io
 import std.time as time
 from std.http import Client, HttpError, Response
 from std.json import FromJson
@@ -119,6 +120,14 @@ async fn cuts(base: string, count: int64) -> Result[None, Error]:
             print(`{way} {at} {found}`)
     return Ok(None)
 
+# Each server has its own address.
+async fn many(port: string) -> Result[None, Error]:
+    let api = Client()
+    for number in 1..251:
+        let _ = try await (try await api.get(`http://127.0.0.{number}:{port}/`)).text()
+    let _ = await io.read_line()
+    return Ok(None)
+
 async fn limits(base: string) -> Result[None, Error]:
     let started = time.monotonic()
     print(shown(await http.get(`{base}/silent`, timeout=time.milliseconds(300))))
@@ -153,6 +162,8 @@ async fn main() -> Result[None, Error]:
         try await keep(base)
     if what == 'repeat':
         try await repeat(base)
+    if what == 'many':
+        try await many(other)
     if what == 'cuts':
         try await cuts(base, int64(other))
     if what == 'limits':
@@ -197,10 +208,10 @@ def read_request(client: socket.socket) -> str:
 
 
 @contextmanager
-def serving(answer: Callable[[str, socket.socket], object]) -> Iterator[Peer]:
+def serving(answer: Callable[[str, socket.socket], object], host: str = "127.0.0.1") -> Iterator[Peer]:
     """`answer` gets the target of a request, and gives the bytes to send, or something false to end the connection."""
     peer = Peer()
-    listener = socket.create_server(("127.0.0.1", 0))
+    listener = socket.create_server((host, 0))
     peer.base = f"http://127.0.0.1:{listener.getsockname()[1]}"
 
     def work(client: socket.socket) -> None:
@@ -360,6 +371,23 @@ def test_a_connection_that_ends_when_it_is_used_again(binary: Path) -> None:
         lines = ask(binary, "repeat", peer.base)
     assert lines == ["ok", f"200 {peer.base}/lost", "ok", "Connection: the connection ended in the middle of a message"]
     assert [request.split(" ")[0] for request in peer.requests] == ["GET", "GET", "GET", "GET", "POST"]
+
+
+def test_a_client_of_many_servers(binary: Path) -> None:
+    def answer(target: str, client: socket.socket) -> bytes:
+        client.sendall(whole("ok"))
+        time.sleep(0.1)
+        return b""
+
+    with serving(answer, host="0.0.0.0") as peer:
+        command = [str(binary), "many", peer.base, peer.base.rsplit(":")[-1]]
+        pipe = subprocess.PIPE
+        with subprocess.Popen(command, stdin=pipe, stdout=pipe, stderr=pipe, text=True) as program:
+            while peer.connections < 250 and program.poll() is None:
+                time.sleep(0.05)
+            # It drops those that their server has closed, now and then.
+            assert len(os.listdir(f"/proc/{program.pid}/fd")) < 200
+            assert program.communicate("\n", timeout=20) == ("", "") and program.returncode == 0
 
 
 @pytest.mark.parametrize(
