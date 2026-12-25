@@ -5,6 +5,7 @@ from __future__ import annotations
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.conversions import is_floating
 from src.analyzer.expressions.comparisons import is_protocol_value
+from src.analyzer.place_help import unwrap_help
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.types import COMPLEX, STRING, OptionType, ResultType, SemanticType, UnionType, can_assign
 from src.parser.schema import ASTNode, ASTType
@@ -33,7 +34,15 @@ class ConversionExpressionAnalyzerMixin(AnalyzerBase):
                 self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError, code="E0300")
             self._require_known(source)
             if not can_cast(source, target):
-                self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError, code="E0300")
+                inner = source.success if isinstance(source, ResultType) else source
+                inner = inner.inner if isinstance(inner, OptionType) else inner
+                self._raise_error(
+                    f"Cannot cast {source} to {target}",
+                    node,
+                    TypeMismatchError,
+                    code="E0300",
+                    help=unwrap_help(source) if can_cast(inner, target) else None,
+                )
         self._record_type(node, target)
         return node
 

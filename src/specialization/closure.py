@@ -405,6 +405,7 @@ class SpecializationClosure:
         if (method_name, arguments) in methods:
             return
         methods[method_name, arguments] = None
+        self.show_classes(self.owners[key][0], arguments)
         for concrete in tuple(self._classes.get(key, ())) if symbol.type_parameters else ((),):
             bindings = dict(zip(symbol.type_parameters, concrete, strict=True))
             self._push_method(key, symbol, method_name, arguments, bindings)
