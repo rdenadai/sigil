@@ -48,7 +48,7 @@ class LambdaAnalyzerMixin(AnalyzerBase):
                 if index < len(expected_parameters) and not param.has_annotation
                 else self._validate_named_type(param.type_name, node)
                 if param.type_name
-                else self._annotation_type(param.value, param.type_name)
+                else self._annotation_type(param.value, param.type_name, node)
             )
             for index, param in enumerate(declaration.params)
         )
@@ -70,7 +70,7 @@ class LambdaAnalyzerMixin(AnalyzerBase):
         elif declaration.return_type_name:
             return_type = self._validate_named_type(declaration.return_type_name, node)
         else:
-            return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
+            return_type = self._annotation_type(declaration.return_type, declaration.return_type_name, node)
         previous_scope = self.current_scope
         previous_loop_depth = self._loop_depth
         self._enter_scope().is_function = True

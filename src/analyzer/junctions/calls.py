@@ -24,6 +24,7 @@ from src.analyzer.types import (
     STRING,
     TaskType,
     TupleType,
+    UnknownType,
     takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -120,6 +121,11 @@ class JunctionCallAnalyzerMixin:
                 self._bind_call_arguments(node, signature)
             finally:
                 self._junction_call_binding = previous_binding
+            if any(argument.metadata.get("invalid_spread") for argument in node.children):
+                # The number of arguments is unknown, and the spread is already reported.
+                self._error_nodes.add(id(node))
+                self._record_type(node, UnknownType())
+                return node
             self._check_callable_junction_defaults(node, callables)
             distributed = [
                 (index, self._node_type(argument))

@@ -261,7 +261,7 @@ class JunctionLiteralAnalyzerMixin:
         return False
 
     def _visit_declaration(self: Any, node: ASTNode, *, is_mutable: bool) -> None:
-        declared_type = self._declared_type(node.value)
+        declared_type = self._declared_type(node.value, node)
         if not isinstance(declared_type, JunctionType) or not node.children:
             return super()._visit_declaration(node, is_mutable=is_mutable)  # type: ignore[misc]
         contexts = getattr(self, "_junction_expression_contexts", None)

@@ -56,6 +56,9 @@ fn twin[T](value: T) -> Pair[T, T]:
 The type arguments can be written, as in `twin`, or left out when the values
 decide them, as in `swap`.
 
+In a declared type the arguments are always written: `Pair` or `list` alone, as the
+type of a parameter, a field, or a result, is an error (`E0372`).
+
 A generic function declared inside another function follows the same rules. It can
 also use the type parameters of the function or method around it:
 
