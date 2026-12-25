@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import src.main as main_module
+from src import runtime_sources
 
 
 def run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
@@ -29,7 +30,7 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]] | No
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
-    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
+    monkeypatch.setattr(runtime_sources, "runtime_inputs", lambda: ["prebuilt.o"])
 
 
 def test_missing_file_returns_error_on_stderr(
@@ -146,7 +147,7 @@ def test_optimize_flag_optimizes_the_runtime(tmp_path: Path, monkeypatch: pytest
 
     assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), *options) == 0
 
-    assert collected == [list(main_module.OPTIMIZED_RUNTIME) if optimize else []]
+    assert collected == [list(runtime_sources.OPTIMIZED_RUNTIME) if optimize else []]
 
 
 def test_run_flag_executes_binary_with_plain_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -844,7 +845,7 @@ def test_check_text_format_clean_program_is_quiet(
 def test_runtime_sources_list_every_runtime_file() -> None:
     files = {path.name for path in (Path(main_module.__file__).parent / "runtime").glob("*.c")}
 
-    assert set(main_module.RUNTIME_SOURCES) == files
+    assert set(runtime_sources.RUNTIME_SOURCES) == files
 
 
 @pytest.mark.parametrize(
@@ -865,7 +866,7 @@ def test_generator_runtime_links_only_into_programs_with_generators(
     # Programs from docs/examples/04-expert/21b-generators.sl need the fiber runtime.
     calls: list[list[str]] = []
     patch_toolchain(monkeypatch, calls)
-    monkeypatch.setattr(main_module, "generator_runtime_inputs", lambda: ["generator.o"])
+    monkeypatch.setattr(runtime_sources, "generator_runtime_inputs", lambda: ["generator.o"])
     program = tmp_path / "program.sl"
     program.write_text(body)
 

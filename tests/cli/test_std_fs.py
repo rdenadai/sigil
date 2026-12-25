@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -109,8 +109,8 @@ def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Pa
 )
 def test_the_runtime_is_linked_by_use(tmp_path: Path, source: str, expected: tuple[bool, bool]) -> None:
     options = linked(tmp_path, source)
-    assert (options["files"], options["event_loop"]) == expected
-    assert options["async_runtime"] == expected[1]
+    assert (options.files, options.event_loop) == expected
+    assert options.async_runtime == expected[1]
 
 
 @pytest.mark.parametrize(
@@ -125,8 +125,7 @@ def test_a_synchronous_main_returns_the_error_of_std_io(tmp_path: Path, error: s
         assert (
             "main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
             "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
-            "Result[None, RandomError], or Result[None, Error]"
-            in errors(tmp_path, source)
+            "Result[None, RandomError], or Result[None, Error]" in errors(tmp_path, source)
         )
 
 
@@ -199,4 +198,4 @@ def test_async_code_can_use_paths(tmp_path: Path) -> None:
 
 def test_std_path_links_no_event_loop(tmp_path: Path) -> None:
     options = linked(tmp_path, "import std.path as path\n\nfn main() -> None:\n    print(path.name('a/b'))\n")
-    assert not options["event_loop"] and not options["async_runtime"]
+    assert not options.event_loop and not options.async_runtime
