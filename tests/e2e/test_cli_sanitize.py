@@ -94,7 +94,7 @@ test 'assertion':
 test 'property'(index: int32):
     if index >= 0:
         unsafe:
-            print(past(index % 5))
+            print(past(min(index, 3)))
 """
 # The exit status of each test, and the report that its stderr has.
 EXPECTED = {

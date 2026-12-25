@@ -124,9 +124,10 @@ def test_an_imported_async_module_links_the_task_runtime(tmp_path: Path, monkeyp
     ("tests", "linked"),
     [
         ("test 'awaits':\n    assert (await square(3)) == 9\n", (True, True)),
-        ("test 'plain':\n    assert 1 == 1\n", (True, False)),
+        ("test 'creates':\n    let _ = square(3)\n", (True, False)),
+        ("test 'plain':\n    assert 1 == 1\n", (False, False)),
     ],
-    ids=["async-test", "sync-test"],
+    ids=["async-test", "sync-test-with-a-task", "sync-test"],
 )
 def test_the_test_runner_links_libuv_only_for_async_tests(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tests: str, linked: tuple[bool, bool]

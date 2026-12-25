@@ -181,7 +181,7 @@ def _build(
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(graph, analyses, test_mode=True) if cached is None else ""
+        llvm_ir = compile_module_graph(graph, analyses, test_mode=True, drops_unused=True) if cached is None else ""
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return None

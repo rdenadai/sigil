@@ -343,6 +343,8 @@ def runtime_link_options(
     analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False, optimize: bool = False
 ) -> RuntimeParts:
     """The parts to link for an analyzed graph and its linked LLVM IR."""
+    # Every pattern below is about a declaration, and the bodies are most of the text.
+    llvm_ir = "\n".join(line for line in llvm_ir.splitlines() if line.startswith("declare "))
     # A native that waits creates Tasks even when no Sigil code uses async syntax.
     workers = WORKER_SYMBOLS.search(llvm_ir) is not None
     waits = workers or EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
