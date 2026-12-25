@@ -49,3 +49,26 @@ def test_each_type_has_one_function_to_release_it(tmp_path: Path) -> None:
     points = [name for name in found if name.startswith(".sigil.union.") and "Point" in name and "release" in name]
     assert len(points) == 3
     assert set(found.values()) == {1}
+
+
+@pytest.mark.performance
+def test_a_specialization_adds_no_code_to_the_others(tmp_path: Path) -> None:
+    """No object of a `Box[int64]` has the layout of a `Box[string]`, so its operations do not ask for it."""
+
+    def operations(kinds: tuple[str, ...]) -> dict[str, int]:
+        source = "from std.collections import PersistentVector\n\nfn main() -> None:\n"
+        source += "".join(f"    print(PersistentVector[{kind}]([]).len())\n" for kind in kinds)
+        program = tmp_path / "main.sl"
+        program.write_text(source)
+        graph = load_module_graph(program, Parser(Lexer("main.sl", source.splitlines()).tokenize()).parse())
+        ir = compile_module_graph(graph, analyze_module_graph(graph))
+        return {
+            name: body.count("\n")
+            for name, body in re.findall(
+                r'^define [^@]*@"?([^"\n]*\.sigil\.typeops\.[^"\n]+)"?\((.*?)^}', ir, re.M | re.S
+            )
+            if "Node" in name and "int64" in name
+        }
+
+    alone, among_others = operations(("int64",)), operations(("int64", "string", "bool"))
+    assert alone and alone == among_others
