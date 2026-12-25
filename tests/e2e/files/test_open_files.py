@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import pty
+import signal
 import subprocess
 import sys
 import threading
@@ -16,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.files.programs import HEADER, run
-from tests.e2e.native_harness import E2E_SKIP, binaries
+from tests.e2e.native_harness import E2E_SKIP, binaries, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -224,6 +225,38 @@ def test_a_failed_write_is_reported_by_flush_and_close(tmp_path: Path) -> None:
     )
     codes = [line.split(":")[0] for line in out.splitlines()]
     assert codes == ["ok", "NoSpace", "NoSpace", "NoSpace", "ok", "NoSpace", "ok"]
+
+
+@pytest.mark.parametrize(
+    ("stop", "status", "text"),
+    [
+        ("print([1].get(five()))", 1, "text"),
+        ("assert five() == 6", -signal.SIGABRT, ""),
+        ("print(1 // (five() - 5))", -signal.SIGILL, ""),
+    ],
+    ids=["index", "assertion", "arithmetic"],
+)
+def test_what_a_program_that_stops_does_with_unwritten_text(tmp_path: Path, stop: str, status: int, text: str) -> None:
+    folder = tmp_path / "box"
+    folder.mkdir()
+    source = f"""import std.fs as fs
+from std.io import IoError
+
+fn five() -> int32:
+    return 5
+
+fn main() -> Result[None, IoError]:
+    let file = try fs.create('{folder}/file')
+    try file.write('text')
+    try:
+        {stop}
+    finally:
+        print('never')
+    return Ok(None)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert (result.returncode, result.stdout) == (status, ""), result.stderr
+    assert (folder / "file").read_text() == text
 
 
 def test_files_are_flushed_and_closed_with_their_last_copy(tmp_path: Path) -> None:
