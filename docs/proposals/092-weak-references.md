@@ -81,13 +81,46 @@ There is nothing more. `weak.get() is None` tells whether the object is gone.
 - **Workers**: a `Weak` cannot be sent to another worker (`E0329`), like the class it
   refers to.
 
+### Finding cycles
+
+The compiler cannot know in general whether a program makes a cycle: `children: list[Folder]`
+can hold a tree, which is fine, or a folder that contains itself. An error for every type that
+leads back to itself would refuse each tree and each linked list. So there are three levels:
+
+| What | When | Result |
+|---|---|---|
+| A lambda in a method captures `self` | always a cycle when the object keeps it | the error `E0381`, which exists ([SEP-007](007-functions.md)) |
+| One function makes both directions | almost always a cycle | the new lint rule `reference-cycle` (`L0502`) |
+| Anything else | only the running program knows | `sigil test` reports objects that are left |
+
+**The lint rule** looks at the writes in one function: a field of `a` gets `b`, or a collection
+in a field of `a` gets it, and a field of `b` gets `a`. It warns at the second write:
+
+```text
+warning[L0502]: `child` and `self` refer to each other, so neither is ever freed
+  --> folder.sl:10:9
+   |
+10 |         child.parent := self
+   |         ^^^^^^^^^^^^
+   = help: Give `parent` the type `Weak[Folder]`, and write `child.parent := Weak(self)`
+```
+
+It says nothing about a cycle that is made in several functions. As for every rule, a project
+can set it to `deny`, and then it stops the build, or allow it at one line.
+
+**The test report**: when a test ends, `sigil test` counts the objects that nothing in the
+program can reach any more and that are still there. It names their classes and how many, and
+the test fails. A test that wants such objects says so. A normal program does not count, and
+pays nothing.
+
 ### Functions that hold their owner
 
-A function that an object stores, and that uses the object, is a cycle too:
+A lambda cannot capture `self` (`E0381`). A `Weak` is the way to use the object in one, so a
+`Weak` can be captured, although its type names the class:
 
 ```sigil
 let me = Weak(self)
-self.on_change = lambda text => rename(me, text)     # holds no reference to self
+self.on_change = lambda text => rename(me, text)     # does not keep self alive
 ```
 
 ## Implementation
@@ -103,6 +136,8 @@ self.on_change = lambda text => rename(me, text)     # holds no reference to sel
   frees the object, or puts it in the queue of objects to free. `get` sees the address or
   nothing.
 - Each worker has its own table. No lock and no atomic operation is needed.
+- For the report of `sigil test`, the runtime keeps a list of the living objects in a build
+  for tests only. What a module variable or a waiting Task reaches is not a leak.
 
 ### Tests
 
