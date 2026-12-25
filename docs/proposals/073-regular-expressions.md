@@ -1,15 +1,15 @@
 ---
 sep: 073
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Regular Expressions
 
-> **Status:** proposed. Answers #205.
+> **Status:** accepted. Answers #205.
 
 ## Motivation
 
@@ -114,9 +114,9 @@ there is no doubt about its meaning. A framework can then have a method `handle`
 - **Functions with the pattern first**, `regex.match(pattern, text)`. A second way to do
   everything, which hides the cost of the compilation in a loop.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | An engine of our own, or PCRE2? | our own: simple calls without errors, and safe for servers |
 | `r'...'` for texts without escapes? | yes, as in Python |
