@@ -1,24 +1,44 @@
 # C Foreign Functions
 
 **Status: implemented.** On Linux, Sigil calls C functions, passes Sigil
-functions to C as callbacks, declares C structs, reads C memory in `unsafe:`
-blocks, and exports functions to C in static or shared libraries. See
+functions to C as callbacks, declares C structs, reads C memory, and exports functions to C in static or shared libraries. See
 [SEP-038](../../proposals/038-ffi.md).
 
 ## Call a C Function
 
-Declare the C function with `extern 'C'` and its signature, then call it like
-any other function:
+Declare the C function with `extern 'C'` and its signature, then call it in an
+`unsafe:` block:
 
 ```sigil
 extern 'C' fn strlen(text: string) -> int64
 extern 'C' fn abs(value: int32) -> int32
 
 fn main() -> int32:
-    print(strlen('Sigil'))
-    print(abs(-42))
+    unsafe:
+        print(strlen('Sigil'))
+        print(abs(-42))
     return 0
 ```
+
+The compiler cannot see what a C function does: it can free a pointer, keep it, or
+write past its end. The block marks the calls that you answer for. A function with
+the block inside is an ordinary function for its callers, so wrap each C function
+once, and state what it needs with [`requires`](14-contracts.md):
+
+```sigil
+extern 'C' fn abs(value: int32) -> int32
+
+fn magnitude(value: int32) -> int32:
+    requires value > -2147483648      # C does not define abs of the smallest int32
+    unsafe:
+        return abs(value)
+
+fn main():
+    print(magnitude(-42))
+```
+
+A C function is not a value: you cannot store it or pass it as a `Callable`. Use a
+function such as `magnitude` instead.
 
 A `string` argument reaches C as a NUL-terminated copy that lives for the
 call. A string that contains a NUL byte stops the program.
@@ -52,10 +72,12 @@ extern 'C' fn malloc(size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
 
 fn main() -> int32:
-    let buffer = malloc(64)
+    unsafe:
+        let buffer = malloc(64)
     if buffer.is_null():
         return 1
-    free(buffer)
+    unsafe:
+        free(buffer)
     return 0
 ```
 
@@ -69,10 +91,11 @@ extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> i
 extern 'C' fn getenv(name: ptr[byte]) -> cstring
 
 fn main() -> int32:
-    let name = malloc(16)
-    snprintf(name, 16, '%s', 'PATH')
-    let path = getenv(name)
-    free(name)
+    unsafe:
+        let name = malloc(16)
+        snprintf(name, 16, '%s', 'PATH')
+        let path = getenv(name)
+        free(name)
     if not path.is_null():
         print(len(string(path)) > 0)
     return 0
@@ -92,7 +115,7 @@ pointer as a `ptr[T]`, like a cast in C.
 
 ### Read and Write C Memory
 
-Reading, writing, and moving a pointer happen inside an `unsafe:` block,
+Reading, writing, and moving a pointer also need the `unsafe:` block,
 because the compiler cannot check that the pointer is valid:
 
 ```sigil
@@ -100,14 +123,15 @@ extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
 
 fn main() -> int32:
-    let memory = calloc(4, 4)
-    let numbers = ptr[int32](memory)
     unsafe:
+        let memory = calloc(4, 4)
+        let numbers = ptr[int32](memory)
         numbers.write(7)
         numbers.offset(1).write(8)
         let second = numbers.offset(1).read()
     print(second)
-    free(memory)
+    unsafe:
+        free(memory)
     return 0
 ```
 
@@ -167,13 +191,13 @@ End the parameters with `...`:
 extern 'C' fn printf(format: string, ...) -> int32
 
 fn main() -> int32:
-    printf('%s has %d letters; pi is %.2f\n', 'Sigil', 5, 3.14159)
+    unsafe:
+        printf('%s has %d letters; pi is %.2f\n', 'Sigil', 5, 3.14159)
     return 0
 ```
 
 An extra argument must be `int32`, `int64`, `float64`, `ptr[T]`, `cstring`,
-or `string`. Convert other values first, for example `int32(flag)`. A
-variadic function cannot be stored in a variable.
+or `string`. Convert other values first, for example `int32(flag)`.
 
 ## Pass a Callback to C
 
@@ -186,16 +210,18 @@ extern 'C' fn memcmp(left: ptr[byte], right: ptr[byte], count: int64) -> int32
 extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr[byte], ptr[byte], int32]) -> None
 
 fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
-    return memcmp(left, right, 1)
+    unsafe:
+        return memcmp(left, right, 1)
 
 fn sort(letters: ptr[byte], count: int64) -> None:
-    qsort(letters, count, 1, ascending)
-    qsort(letters, count, 1, lambda left, right => memcmp(right, left, 1))
+    unsafe:
+        qsort(letters, count, 1, ascending)
+        qsort(letters, count, 1, lambda left, right => memcmp(right, left, 1))
 ```
 
 The function must have exactly the types of the `cfn` type, and it cannot
 perform effects or be `async`. A `cfn` type appears only as a parameter of
-a C import, and that import can only be called directly. C may keep the
+a C import. C may keep the
 pointer and call it later, from the same thread, while the program runs. An
 error inside the callback, such as a failed `assert`, ends the program.
 

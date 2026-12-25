@@ -114,7 +114,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0334` | Invalid argument of a variadic C call ([SEP-038](038-ffi.md)) |
 | `E0335` | C symbol declared with conflicting signatures ([SEP-038](038-ffi.md)) |
 | `E0336` | Effects on an extern or C export ([SEP-038](038-ffi.md)) |
-| `E0337` | Variadic extern, or extern with a callback parameter, used as a value ([SEP-038](038-ffi.md)) |
+| `E0337` | C function used as a value ([SEP-038](038-ffi.md)) |
 | `E0338` | C pointer stored in a collection, field, or other value ([SEP-038](038-ffi.md)) |
 | `E0339` | Local module or folder has the name of a dependency ([SEP-039](039-package-manager.md)) |
 | `E0340` | Package version or source conflict ([SEP-039](039-package-manager.md)) |
@@ -126,7 +126,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0350` | Invalid C callback type or argument ([SEP-038](038-ffi.md#callbacks)) |
 | `E0351` | C callback with effects, or async ([SEP-038](038-ffi.md#callbacks)) |
 | `E0352` | Invalid `@repr(C)` record ([SEP-038](038-ffi.md#c-structs)) |
-| `E0353` | C pointer access outside an `unsafe:` block ([SEP-038](038-ffi.md#pointers)) |
+| `E0353` | Call of a C function, or access to a C pointer, outside an `unsafe:` block ([SEP-038](038-ffi.md#calls-of-c-functions)) |
 | `E0354` | C pointer access to a non-C type, or invalid `ptr[T](...)` ([SEP-038](038-ffi.md#pointers)) |
 | `E0360` | Name declared twice: declaration, field, parameter, type parameter, binding, import, or test |
 | `E0361` | Unknown name: variable, type, class, record, module, effect, or protocol bound |
