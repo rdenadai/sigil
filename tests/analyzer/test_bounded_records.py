@@ -87,3 +87,25 @@ def test_a_missing_bound_is_still_an_error(source: str, protocol: str) -> None:
     error = raised.value.exceptions[0] if isinstance(raised.value, ExceptionGroup) else raised.value
     assert error.code == "E0304"
     assert f"does not conform to protocol '{protocol}'" in str(error)
+
+
+def test_a_bound_can_name_a_type_that_is_declared_later(parse) -> None:
+    source = """
+protocol Row[T: Show[Cell]]:
+    fn put(self, item: T) -> None
+
+record Kept[T: Show[Cell]]:
+    items: list[T]
+
+protocol Show[T]:
+    fn show(self) -> T
+
+class Cell:
+    pub n: int32 = 1
+
+fn main() -> None:
+    print(1)
+"""
+    SemanticAnalyzer(parse(source)).analyze()
+    with pytest.raises(SemanticError, match="Unknown type 'Cell'"):
+        SemanticAnalyzer(parse(source.replace("class Cell", "class Other"))).analyze()
