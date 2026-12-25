@@ -76,6 +76,7 @@ Control over when and how a program runs.
 - [Workers](04-expert/16-workers.md)
 - [Static verification](04-expert/17-static-verification.md)
 - [Compile-time values](04-expert/18-comptime.md)
+- [Memory safety](04-expert/19-memory-safety.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up

@@ -48,6 +48,7 @@ docs/
   lang/        user-facing language guide; current and proposed language behavior
   proposals/   every SEP, including implemented and incomplete designs
   examples/    compiler corpus; runnable .sl samples and strict xfails
+  development/ notes for maintainers, such as the test of each memory guarantee
   proposals/README.md global index of all SEPs
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite

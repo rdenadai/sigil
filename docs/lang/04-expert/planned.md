@@ -63,6 +63,6 @@ Names in the template and names in the caller's code never mix. That is what
 The design is in [SEP-027](../../proposals/027-macros.md), and
 [`25-macros.sl`](../../examples/04-expert/25-macros.sl) shows the reserved syntax.
 
-[Previous: Compile-time values](18-comptime.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: Memory safety](19-memory-safety.md) | [Expert](README.md) | [Language guide](../README.md)
 
 Designed in: [SEP-024: Regions and Cleanup](../../proposals/024-regions.md), [SEP-026: Hot Reload](../../proposals/026-hot-reload.md), [SEP-027: Hygienic Macros](../../proposals/027-macros.md).

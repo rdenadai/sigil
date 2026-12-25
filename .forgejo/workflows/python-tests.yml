@@ -110,7 +110,7 @@ jobs:
             fi
             printf '%s\n' "$version"
           done
-          for library in libasan.so libubsan.so; do
+          for library in libasan.so libubsan.so libtsan.so; do
             path=$(cc -print-file-name="$library")
             if [[ ! -f "$path" ]]; then
               printf 'sanitizer runtime is unavailable: %s\n' "$path" >&2

@@ -154,6 +154,7 @@ Designs without a guide page are in the
 | [Stopping a service](04-expert/10-processes.md#stop-a-service) | [069](../proposals/069-stopping-a-service.md) | [`21j-stopping-a-service.sl`](../examples/04-expert/21j-stopping-a-service.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
+| [Memory and the order of changes](04-expert/19-memory-safety.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [Worker pools](04-expert/16-workers.md#several-workers-for-one-queue) | [070](../proposals/070-worker-pools.md) | [`21i-worker-pools.sl`](../examples/04-expert/21i-worker-pools.sl) | implemented |
 | [TLS](std/network/net.md#tls) | [072](../proposals/072-tls.md) | [`21l-tls.sl`](../examples/04-expert/21l-tls.sl) | implemented |
 | [TCP servers](std/network/net.md#servers) | [064](../proposals/064-tcp-servers.md) | [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl) | implemented |

@@ -444,9 +444,10 @@ Any other `SIGBUS` goes to the action from before.
 `atomic_*` and `compare_exchange_*` are sequentially consistent. Their offset
 must be aligned to the access size (4 or 8); a misaligned offset traps with
 `shared buffer: offset 6 is not aligned for a 4-byte atomic`. The range is
-checked first. An atomic also orders the plain accesses around it, so data
+checked first. An atomic also orders plain accesses: data
 written before an `atomic_store` is visible after the `atomic_load` that reads
-the stored value. `atomic_add` wraps on overflow, like the C atomics it lowers
+the stored value. That is the whole order: a load that finds another value orders nothing, and
+a `compare_exchange` that fails is only a load. `atomic_add` wraps on overflow, like the C atomics it lowers
 to, and returns the previous value. `compare_exchange` stores `desired` only when the current value equals
 `expected`, and returns the value it found; the exchange succeeded when that
 value equals `expected`.

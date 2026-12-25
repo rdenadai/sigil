@@ -13,7 +13,7 @@ superseded-by:
 > future work, as in SEP-040. Since #604 an entry takes any number of arguments, and
 > its `Error` is an error of the `join`.
 
-**Guide:** [Workers](../lang/04-expert/16-workers.md), [`std.concurrent.worker`](../lang/std/concurrent/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
+**Guide:** [Workers](../lang/04-expert/16-workers.md), [Memory safety](../lang/04-expert/19-memory-safety.md), [`std.concurrent.worker`](../lang/std/concurrent/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
 
 ## Motivation
 
@@ -306,6 +306,23 @@ Sending it shares it: the receiver gets its own handle to the same bytes, and
 the mapping lives until the last handle in any runtime is released. All
 SEP-044 views and sequentially consistent atomics apply unchanged. It is the
 only mutable memory two workers see. STM and locks are deferred.
+
+#### What orders the shared memory
+
+What a worker wrote to a `SharedBuffer` before the first event is visible after the second one, also
+when it used the plain `set_*` calls:
+
+| First | Second | The runtime orders them with |
+|---|---|---|
+| `spawn` | the start of the worker | `pthread_create` |
+| `send` of a message, at its first `await` or its `spawn` | the `recv` that returns this message | the lock of the channel |
+| `close`, or the release of the last `Sender` | the `recv` that returns `Ok(None)` | the lock of the channel |
+| the end of a worker, also by a trap | the `join` that returns its outcome | the lock of the worker |
+| an atomic that writes a value | an atomic that reads this value | sequentially consistent atomics (SEP-044) |
+
+`cancel` orders nothing that a program can use. The locks also order other pairs, such as a `recv` and the
+`send` that waited for its room; a program must not count on them. Everything else is unordered:
+plain accesses are relaxed atomics, so a race gives an old or a torn value and no undefined behavior.
 
 ### Channels
 
@@ -614,8 +631,9 @@ after the message, as on the main thread.
   to every object in it.
 - Values that hide identity or code (classes, closures, protocol values,
   handles) are rejected at compile time, not copied silently.
-- ThreadSanitizer runs the runtime C harnesses for workers and channels in CI,
-  next to the existing ASan runs.
+- ThreadSanitizer runs the runtime C harnesses and the programs of the worker tests in the nightly CI
+  run, next to the ASan runs. A machine where it cannot start skips them.
+- [Memory guarantees](../development/memory-guarantees.md) lists the test of each rule.
 
 ## Performance
 
