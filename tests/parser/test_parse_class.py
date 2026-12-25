@@ -219,15 +219,18 @@ def test_member_modifier_misuse_is_rejected(member: str, message: str):
         "class Dice:\n    pub fn float(self) -> float64:\n        return 0.5\n",
         "class Dice:\n    pub fn bool(self) -> bool:\n        return self.float() > 0.5\n",
         "protocol Dice:\n    fn float(self) -> float64\n",
+        "class Route:\n    pub fn match(self) -> bool:\n        return self.match()\n",
+        "protocol Route:\n    fn handle(self) -> string\n",
+        "fn show(route: Route) -> int32:\n    return match route.match():\n        true => 1\n        _ => 2\n",
     ],
 )
-def test_a_method_can_have_the_name_of_some_types(code: str):
-    # docs/examples/02-intermediate/23-persistent-collections.sl and 26-random.sl
+def test_a_method_can_have_the_name_of_a_reserved_word(code: str):
+    # docs/examples/02-intermediate/23-persistent-collections.sl, 26-random.sl, and 30-regular-expressions.sl
     Parser(Lexer(filename="grid.sigil", lines=code.splitlines()).tokenize()).parse()
 
 
-@pytest.mark.parametrize("name", ["set", "bool", "float"])
-def test_a_function_cannot_have_the_name_of_a_type(name: str):
+@pytest.mark.parametrize("name", ["set", "bool", "float", "match", "handle"])
+def test_a_function_cannot_have_the_name_of_a_reserved_word(name: str):
     code = f"fn {name}(at: int32) -> None:\n    return\n"
 
     with pytest.raises(ExceptionGroup):

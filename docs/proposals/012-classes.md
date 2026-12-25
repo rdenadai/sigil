@@ -57,6 +57,9 @@ of a base again, with the same type. A field and a method never share a name: in
 it is `E0360`, and it is `E0377` when a member would hide one of the other kind in a base,
 or when two bases bring one each.
 
+A method can have the name of a reserved word, such as `match` or `handle`, but not `self` or
+`super` ([SEP-073](073-regular-expressions.md#two-additions-to-the-language)). A field cannot.
+
 Every non-`Option` field declared directly by a class must have a parameter with
 the same name and type in `new`, unless it has a field initializer. Derived
 constructors may also declare parameters used to provide values to `super`.

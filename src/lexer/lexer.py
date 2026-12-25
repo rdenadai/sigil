@@ -44,6 +44,10 @@ from src.lexer.token import (
 )
 
 
+# After these, a reserved word is the name of a method.
+BEFORE_METHOD_NAME = frozenset({TokenDelimiter.DOT, TokenOperator.SAFE_DOT, TokenKeyword.FN})
+
+
 class Lexer:
     """Tokenizes Sigil source lines into a list of ``Token`` objects.
 
@@ -320,8 +324,9 @@ class Lexer:
                     self._record_error(f"Invalid identifier starting with a digit: '{lexeme}'", index)
                 keyword_type = self._match_regular_keyword(lexeme, index)
                 self._add_token(keyword_type, lexeme, index)
-                if keyword_type in BLOCK_EXPRESSIONS:
+                if keyword_type in BLOCK_EXPRESSIONS and not names_method:
                     self._layout.block_expression(self._indentation)
+                names_method = self._tokens and self._tokens[-1].type in BEFORE_METHOD_NAME
                 continue
 
             # Operators and Delimiters

@@ -11,7 +11,6 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser.base import ParserBase
-from src.parser.constants import METHOD_NAMES
 from src.parser.schema import (
     ASTClassAttribute,
     ASTClassMethod,
@@ -185,7 +184,7 @@ class DeclarationStatementParserMixin(ParserBase):
         is_pure = self._accept_pure()
         is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
-        name = self._match(METHOD_NAMES)
+        name = self._method_name()  # type: ignore[attr-defined]
         self._match({TokenDelimiter.LPAREN})
         params = []
         if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:
