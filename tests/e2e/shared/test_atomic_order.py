@@ -81,6 +81,6 @@ STORES = {
 @pytest.mark.parametrize(("load", "store"), [("load", "store"), ("failed exchange", "add"), ("load", "exchange")])
 def test_an_atomic_orders_the_memory_around_it(tmp_path: Path, load: str, store: str) -> None:
     source = f"#define LOAD {LOADS[load]}\n#define STORE {STORES[store]}\n{HARNESS}"
-    sources = [RUNTIME / "std/shared.c", RUNTIME / "std/files.c", FIBER, EXECUTOR, *sorted(RUNTIME.glob("*.c"))]
+    sources = [RUNTIME / "std/system/shared.c", RUNTIME / "std/files/files.c", FIBER, EXECUTOR, *sorted(RUNTIME.glob("*.c"))]
     result = run_binary(build_c(tmp_path, source, sources, tsan=True))
     assert (result.returncode, result.stdout) == (0, "499500\n"), result.stderr
