@@ -11,6 +11,7 @@ export enum NetReason:
     Backpressure
     AddressInUse
     PermissionDenied
+    TlsFailed
     Other { errno: int32 }
 
 export record NetError:

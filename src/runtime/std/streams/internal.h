@@ -5,7 +5,8 @@
 #include "../../tasks/tasks.h"
 #include "../streams.h"
 
-/* What the files of the streams share: streams.c opens and closes them, reads.c and writes.c move the bytes. */
+/* What the files of the streams share: streams.c opens and closes them, reads.c and writes.c move the
+ * bytes, and secure.c puts TLS in between when a stream has a session of it. */
 
 /* A write goes to libuv one chunk at a time, so a cancelled write stops at the next chunk. */
 enum { CHUNK = 64 * 1024, CHUNK_LIMIT = 16 };
@@ -43,6 +44,18 @@ typedef struct closer {
     struct closer *next;
 } closer;
 
+/* What TLS adds to a stream. */
+typedef struct {
+    tls_session *session; /* or NULL */
+    uint8_t greeted;
+    uint8_t is_client;
+    uint8_t has_read;     /* a reader got data */
+    uv_timer_t *farewell; /* the limit of a close that waits for the server, or NULL */
+    failure broken; /* sticky; its message does not name the operation */
+    void (*on_greeted)(void *owner, const failure *error); /* of a connect that waits, or NULL */
+    void *owner;
+} security;
+
 struct sigil_stream {
     uint64_t aliases; /* Sigil values that name the stream */
     uint64_t holds;   /* I/O Tasks, plus the native handle until its close callback */
@@ -61,6 +74,7 @@ struct sigil_stream {
     outgoing *last_write;
     closer *closers;
     failure outcome; /* what every net.close returns */
+    security tls;
     union {
         uv_tcp_t tcp;
         uv_pipe_t pipe;
@@ -88,6 +102,10 @@ static inline failure stream_closed(const sigil_stream *stream, const char *oper
     return failed(either(stream, NET_CLOSED, PROCESS_CLOSED), operation, "the stream is closed");
 }
 
+static inline failure broken_connection(const sigil_stream *stream, const char *operation) {
+    return failed(stream->tls.broken.why, operation, stream->tls.broken.message);
+}
+
 /* A none_result: Ok(None), or the failure. */
 static inline void complete_none(sigil_task *task, const failure *error) {
     none_result *result = allocate(sizeof(*result));
@@ -107,7 +125,7 @@ void sigil_stream_close_handle(sigil_stream *stream);
 
 /* End every pending read: with the failure, or at EOF with None when there is none. */
 void sigil_stream_end_reads(sigil_stream *stream, const failure *error);
-/* Read from the socket only while a reader waits. */
+/* Read from the socket only while somebody waits for its bytes. */
 void sigil_stream_update_reading(sigil_stream *stream);
 
 /* writes.c */
@@ -116,5 +134,23 @@ void sigil_stream_update_reading(sigil_stream *stream);
 void sigil_stream_pop_write(sigil_stream *stream);
 /* Send the next chunk, in FIFO order. A drained stream that is closing then releases its handle. */
 void sigil_stream_send_next(sigil_stream *stream);
+/* The chunk of the first write has left, or failed with the status. */
+void sigil_stream_chunk_sent(sigil_stream *stream, int status);
+
+/* secure.c */
+
+typedef enum { WIRE_PROTOCOL, WIRE_DATA, WIRE_GOODBYE } wire_kind;
+
+/* Send what the session has for the peer. Returns 1 when something is on its way, 0 when there is nothing, or the
+ * status of the failure. */
+int sigil_stream_send_wire(sigil_stream *stream, wire_kind kind);
+/* Go on with the greeting, if it is not over. Returns whether data can come and go. */
+uint8_t sigil_stream_can_exchange(sigil_stream *stream);
+/* Forget the wait for the end of the server. */
+void sigil_stream_end_farewell(sigil_stream *stream);
+/* Encrypt and send the chunk of the first write. When that fails, no write is left: all have the failure. */
+uint8_t sigil_stream_send_secure(sigil_stream *stream, const uint8_t *bytes, size_t size);
+/* Nothing more comes or goes. Everybody who waits hears why, and so does everybody who asks later. */
+void sigil_stream_break(sigil_stream *stream, cause why, const char *reason);
 
 #endif

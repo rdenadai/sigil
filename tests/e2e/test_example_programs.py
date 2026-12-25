@@ -375,6 +375,8 @@ EXPECTED_OUTPUTS = {
     "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
     "fish: the kitchen is clean\nno result after 100ms\n",
     "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
+    "04-expert/21k-tls.sl": "hello Ana\nTlsFailed: the certificate of '127.0.0.1' is for another name\n"
+    "TlsFailed: the certificate of 'localhost' comes from nobody that this program trusts\ndone\n",
     "04-expert/21i-worker-pools.sl": "1479\na new worker starts\nno result after 200ms\n(12, 9)\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"

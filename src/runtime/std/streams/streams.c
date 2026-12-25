@@ -33,6 +33,8 @@ static void handle_closed(uv_handle_t *handle) {
         if (stream->first_write->task != NULL) sigil_task_cancel(stream->first_write->task);
         sigil_stream_pop_write(stream);
     }
+    if (stream->tls.session != NULL) stream->tls.session->layer->free_session(stream->tls.session);
+    stream->tls.session = NULL;
     while (stream->closers != NULL) {
         closer *waiting = stream->closers;
         stream->closers = waiting->next;
@@ -43,6 +45,8 @@ static void handle_closed(uv_handle_t *handle) {
 
 void sigil_stream_close_handle(sigil_stream *stream) {
     stream->state = CLOSING;
+    stream->tls.on_greeted = NULL;
+    sigil_stream_end_farewell(stream);
     uv_close((uv_handle_t *)sigil_stream_handle(stream), handle_closed);
 }
 

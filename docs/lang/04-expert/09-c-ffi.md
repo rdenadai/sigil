@@ -247,7 +247,7 @@ first call into the library sets the module's globals, such as `offset`. A
 library cannot define `main`. A C program can link several Sigil libraries
 built by the same compiler version; only their exports are visible to it. If a
 library waits with `std.io` or `std.net`, the C program must link libuv itself:
-add `-luv`. If it uses `std.shared`, a C program on Linux with glibc before 2.34
+add `-luv`. For [TLS](../std/net.md#tls), add `-lssl -lcrypto` too. If it uses `std.shared`, a C program on Linux with glibc before 2.34
 must also add `-lrt`.
 
 To use a C name that differs from the Sigil name, write it after `as`. This
@@ -275,7 +275,7 @@ cc -Ibuild main.c -Lbuild -lmathlib -o main
 ```
 
 `build/libmathlib.so` (`.dylib` on macOS) holds its own copy of the Sigil
-runtime and links libuv itself when needed; only the exports are visible,
+runtime and links libuv and OpenSSL itself when needed; only the exports are visible,
 so a C program can also load it with `dlopen`. Several Sigil shared
 libraries can live in one process, each with its own globals. Shared
 libraries are not supported with cl.exe yet.

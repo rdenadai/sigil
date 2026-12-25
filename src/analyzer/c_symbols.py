@@ -49,6 +49,18 @@ RUNTIME_C_SYMBOLS = frozenset(
         "accept4", "bind", "getsockname", "getsockopt", "htonl", "listen", "ntohs", "setsockopt", "socket",
         "uv_idle_init", "uv_idle_start", "uv_idle_stop", "uv_inet_ntop", "uv_poll_stop", "uv_tcp_open",
         "uv_translate_sys_error",
+        "ASN1_TIME_to_tm", "BIO_ctrl", "BIO_new", "BIO_s_mem", "BIO_write_ex", "ERR_clear_error",
+        "ERR_peek_error", "ERR_reason_error_string", "SSL_CTX_ctrl", "SSL_CTX_free", "SSL_CTX_get_cert_store",
+        "SSL_CTX_new", "SSL_CTX_set_default_passwd_cb", "SSL_CTX_set_default_passwd_cb_userdata",
+        "SSL_CTX_set_default_verify_paths", "SSL_CTX_set_num_tickets", "SSL_CTX_set_options", "SSL_CTX_up_ref",
+        "SSL_CTX_use_PrivateKey_file", "SSL_CTX_use_certificate_chain_file", "SSL_ctrl", "SSL_do_handshake",
+        "SSL_free", "SSL_get0_param", "SSL_get_error", "SSL_get_ex_data", "SSL_get_ex_data_X509_STORE_CTX_idx",
+        "SSL_new", "SSL_read_ex", "SSL_set_accept_state", "SSL_set_bio", "SSL_set_connect_state", "SSL_set_ex_data",
+        "SSL_set_verify", "SSL_shutdown", "SSL_write_ex", "TLS_client_method", "TLS_server_method",
+        "X509_STORE_CTX_get_current_cert", "X509_STORE_CTX_get_error", "X509_STORE_CTX_get_error_depth",
+        "X509_STORE_CTX_get_ex_data", "X509_STORE_load_file", "X509_STORE_set_flags", "X509_VERIFY_PARAM_set1_host",
+        "X509_VERIFY_PARAM_set1_ip_asc", "X509_VERIFY_PARAM_set_hostflags", "X509_get0_notAfter",
+        "X509_get0_notBefore", "X509_verify_cert_error_string",
     }
 )  # fmt: skip
 # What libuv calls for its loop, sockets, DNS lookups and child processes. An export in the program replaces it there too.

@@ -331,7 +331,7 @@ links it for a file with an async test, which runs like `async main`. A
 synchronous `main` can still create, cancel, and drop cold Tasks, so the
 fiber and executor sources are linked whenever any module uses async code;
 without a wait backend the executor runs Tasks but no native operation. CI installs
-`libuv1-dev`. Linux is the CI platform, macOS is best effort, and Windows is
+`libuv1-dev`. A program that uses TLS also links OpenSSL ([SEP-072](072-tls.md)). Linux is the CI platform, macOS is best effort, and Windows is
 deferred. `status: implemented` covers Linux; the gates below apply to a claim of
 support for another platform. The build must locate, link, and package libuv on
 all supported platforms. The current CLI selects `cl.exe` on Windows

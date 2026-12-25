@@ -62,11 +62,15 @@ void sigil_stream_end_reads(sigil_stream *stream, const failure *error) {
     }
 }
 
-/* The buffer of every read: libuv fills it right before `bytes_arrived`, which copies it out. */
+/* The buffer of every read, of the socket and of TLS. Its bytes are copied out at once. */
 static _Thread_local char chunk_buffer[CHUNK];
 
 static void offer_buffer(uv_handle_t *handle, size_t suggested, uv_buf_t *buffer) {
     (void)suggested;
+    if (((sigil_stream *)handle->data)->tls.session != NULL) {
+        *buffer = uv_buf_init(chunk_buffer, CHUNK);
+        return;
+    }
     /* Ask for no more than the first reader wants, so bytes for the next ones stay in the socket. */
     int32_t count = ((sigil_stream *)handle->data)->first_reader->count;
     *buffer = uv_buf_init(chunk_buffer, count < CHUNK ? (unsigned)count : CHUNK);
@@ -105,16 +109,72 @@ static void bytes_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *bu
     sigil_stream_update_reading(stream);
 }
 
+/* Give the readers what TLS already has, in the order in which they asked. */
+static void serve_secure_readers(sigil_stream *stream) {
+    tls_session *session = stream->tls.session;
+    tls_step step = TLS_DONE;
+    tls_problem problem;
+    while (stream->first_reader != NULL && step == TLS_DONE) {
+        reader *first = stream->first_reader;
+        size_t room = first->count < CHUNK ? (size_t)first->count : CHUNK;
+        size_t count;
+        step = session->layer->read(session, chunk_buffer, room, &count, &problem);
+        if (count == 0) break;
+        stream->tls.has_read = 1;
+        unlink_reader(first);
+        complete_read(first, (const uint8_t *)chunk_buffer, count, NULL);
+    }
+    sigil_stream_send_wire(stream, WIRE_PROTOCOL);
+    if (step == TLS_FAILED) {
+        sigil_stream_break(stream, because(NET_TLS_FAILED), problem.text);
+    } else if (step == TLS_ENDED) {
+        stream->at_eof = 1;
+        sigil_stream_end_reads(stream, NULL);
+    }
+}
+
+static void wire_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *buffer) {
+    sigil_stream *stream = handle->data;
+    if (count == 0) return;
+    if (count == UV_EOF) {
+        /* Somebody between the two sides can cut the connection, but cannot say goodbye. */
+        const char *reason = stream->tls.greeted ? "the connection was cut: it ended without the goodbye of TLS"
+                                                 : "TLS failed: the other side ended the greeting";
+        sigil_stream_break(stream, because(NET_TLS_FAILED), reason);
+    } else if (count < 0) {
+        sigil_stream_break(stream, sigil_net_cause((int)count), uv_strerror((int)count));
+    } else {
+        stream->tls.session->layer->receive(stream->tls.session, buffer->base, (size_t)count);
+        if (sigil_stream_can_exchange(stream)) {
+            serve_secure_readers(stream);
+            sigil_stream_send_next(stream);
+        }
+    }
+    sigil_stream_update_reading(stream);
+}
+
+/* A reader waits for bytes of the socket, and so does whoever needs the greeting of TLS. */
+static uint8_t needs_bytes(const sigil_stream *stream) {
+    const security *tls = &stream->tls;
+    if (stream->first_reader != NULL) return 1;
+    return tls->session != NULL && !tls->greeted && !tls->broken.happened &&
+           (stream->first_write != NULL || tls->on_greeted != NULL);
+}
+
 void sigil_stream_update_reading(sigil_stream *stream) {
-    if (stream->reading == (stream->first_reader != NULL) || stream->state != OPEN) return;
+    if (stream->reading == needs_bytes(stream) || stream->state == CLOSING || stream->state == CLOSED) return;
     stream->reading = !stream->reading;
     if (!stream->reading) {
         uv_read_stop(sigil_stream_handle(stream));
         return;
     }
-    int status = uv_read_start(sigil_stream_handle(stream), offer_buffer, bytes_arrived);
-    if (status != 0) {
-        stream->reading = 0;
+    int status = uv_read_start(sigil_stream_handle(stream), offer_buffer,
+                               stream->tls.session != NULL ? wire_arrived : bytes_arrived);
+    if (status == 0) return;
+    stream->reading = 0;
+    if (stream->tls.session != NULL) {
+        sigil_stream_break(stream, sigil_net_cause(status), uv_strerror(status));
+    } else {
         failure error = failed_status(stream, "read", status);
         sigil_stream_end_reads(stream, &error);
     }
@@ -137,6 +197,9 @@ static void start_read(sigil_task *task, void *env) {
     } else if (stream->read_failure != 0) {
         failure error = failed_status(stream, "read", stream->read_failure);
         complete_read(waiting, NULL, 0, &error);
+    } else if (stream->tls.broken.happened) {
+        failure error = broken_connection(stream, "read");
+        complete_read(waiting, NULL, 0, &error);
     } else if (stream->at_eof) {
         complete_read(waiting, NULL, 0, NULL);
     } else if (waiting->count == 0) {
@@ -145,6 +208,7 @@ static void start_read(sigil_task *task, void *env) {
         waiting->previous = stream->last_reader;
         *(stream->last_reader != NULL ? &stream->last_reader->next : &stream->first_reader) = waiting;
         stream->last_reader = waiting;
+        if (stream->tls.session != NULL && sigil_stream_can_exchange(stream)) serve_secure_readers(stream);
         sigil_stream_update_reading(stream);
     }
 }

@@ -10,7 +10,7 @@ from src.analyzer.iterables import iterated_element
 from src.analyzer.open_literals import without_call_parameters
 from src.analyzer.open_types import is_open
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.standard import LITERAL_CHOICES
+from src.analyzer.standard import LITERAL_CHOICES, called_form
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RefinementSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
@@ -439,6 +439,8 @@ class CallableAnalyzerMixin:
             signature = self._specialize_call(node, signature, symbol, own)
             self._bind_call_arguments(node, signature)
             self._check_contract_call(node, symbol)  # type: ignore[attr-defined]
+            if isinstance(symbol, FunctionSymbol) and symbol.native_intrinsic is not None:
+                node.metadata["resolved_symbol"] = called_form(symbol, node.metadata.get("bound_argument_defaults", ()))
         self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
             # The call around this one infers its type parameters from the payload.

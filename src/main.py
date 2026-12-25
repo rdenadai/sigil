@@ -44,6 +44,7 @@ from src.cli.toolchain import (
     libuv_flags,
     link_command,
     link_options,
+    openssl_flags,
     shared_library_command,
     shared_library_suffix,
 )
@@ -70,6 +71,7 @@ from src.runtime_sources import (
     RUNTIME_SOURCES as RUNTIME_SOURCES,
     SERVICE_SYMBOLS,
     SHARED_MEMORY_SOURCES as SHARED_MEMORY_SOURCES,
+    TLS_RUNTIME_SOURCES as TLS_RUNTIME_SOURCES,
     WORKER_RUNTIME_SOURCES as WORKER_RUNTIME_SOURCES,
     async_runtime_inputs as async_runtime_inputs,
     env_runtime_inputs as env_runtime_inputs,
@@ -81,6 +83,7 @@ from src.runtime_sources import (
     runtime_inputs as runtime_inputs,
     runtime_link_options as runtime_link_options,
     shared_memory_inputs as shared_memory_inputs,
+    tls_runtime_inputs as tls_runtime_inputs,
     worker_runtime_inputs as worker_runtime_inputs,
 )
 
@@ -142,6 +145,7 @@ def link_program(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    tls: bool = False,
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
@@ -154,7 +158,7 @@ def link_program(
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
+    libuv; `tls` adds OpenSSL; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
     std.time and std.random; `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties`
     adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
     Other programs link as before.
@@ -166,6 +170,7 @@ def link_program(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
+        tls=tls,
         files=files,
         environment=environment,
         shared_memory=shared_memory,
@@ -191,6 +196,7 @@ def _runtime_sources(
     *,
     async_runtime: bool,
     event_loop: bool,
+    tls: bool,
     files: bool,
     environment: bool,
     shared_memory: bool,
@@ -209,6 +215,10 @@ def _runtime_sources(
     if event_loop:
         cflags, libraries = libuv_flags(compiler)
         inputs += event_loop_inputs()
+    if tls:
+        tls_cflags, openssl = openssl_flags()
+        cflags, libraries = [*cflags, *tls_cflags], libraries.extended(openssl)
+        inputs += tls_runtime_inputs()
     # The async natives of std.io and the natives of std.shared use the errors and the byte lists of files.
     if files or event_loop or shared_memory:
         inputs += file_runtime_inputs()
@@ -241,6 +251,7 @@ def archive_library(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    tls: bool = False,
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
@@ -253,7 +264,7 @@ def archive_library(
     """Pack the program object and the C runtime into a static library that a C program links.
 
     The runtime flags match `link_program`. A library with the event loop holds the libuv wait backend but not
-    libuv itself: the C program links libuv.
+    libuv or OpenSSL: the C program links them.
     """
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
@@ -262,6 +273,7 @@ def archive_library(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
+        tls=tls,
         files=files,
         environment=environment,
         shared_memory=shared_memory,
@@ -296,6 +308,7 @@ def shared_library(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    tls: bool = False,
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
@@ -319,6 +332,7 @@ def shared_library(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
+        tls=tls,
         files=files,
         environment=environment,
         shared_memory=shared_memory,

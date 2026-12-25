@@ -16,7 +16,9 @@ void sigil_stream_pop_write(sigil_stream *stream) {
     free(write);
 }
 
-static void chunk_written(uv_write_t *request, int status);
+static void chunk_written(uv_write_t *request, int status) {
+    sigil_stream_chunk_sent(request->handle->data, status);
+}
 
 /* Settle the first write, and keep the first failure for a close that waits for the drain. */
 static void finish_write(sigil_stream *stream, const failure *error) {
@@ -24,6 +26,15 @@ static void finish_write(sigil_stream *stream, const failure *error) {
     if (stream->state == DRAINING && !stream->outcome.happened) stream->outcome = *error;
     sigil_stream_pop_write(stream);
     complete_none(task, error);
+}
+
+/* The accepted writes are out. TLS then says that nothing is missing. */
+static void finish_drain(sigil_stream *stream) {
+    if (stream->tls.greeted && !stream->tls.broken.happened) {
+        stream->tls.session->layer->say_goodbye(stream->tls.session);
+        if (sigil_stream_send_wire(stream, WIRE_GOODBYE) == 1) return;
+    }
+    sigil_stream_close_handle(stream);
 }
 
 void sigil_stream_send_next(sigil_stream *stream) {
@@ -38,12 +49,22 @@ void sigil_stream_send_next(sigil_stream *stream) {
             sigil_stream_pop_write(stream);
             continue;
         }
+        if (stream->tls.broken.happened) {
+            failure error = broken_connection(stream, "write");
+            finish_write(stream, &error);
+            continue;
+        }
+        if (stream->tls.session != NULL && !stream->tls.greeted) return; /* the greeting calls this again */
         if (write->offset == write->size) {
             finish_write(stream, &none);
             continue;
         }
         size_t left = write->size - write->offset;
         stream->chunk = left < CHUNK ? left : CHUNK;
+        if (stream->tls.session != NULL) {
+            stream->writing = sigil_stream_send_secure(stream, write->bytes + write->offset, stream->chunk);
+            continue;
+        }
         uv_buf_t buffer = uv_buf_init((char *)write->bytes + write->offset, (unsigned)stream->chunk);
         int status = uv_write(&stream->request, sigil_stream_handle(stream), &buffer, 1, chunk_written);
         if (status == 0) {
@@ -53,11 +74,10 @@ void sigil_stream_send_next(sigil_stream *stream) {
             finish_write(stream, &error);
         }
     }
-    if (!stream->writing && stream->state == DRAINING) sigil_stream_close_handle(stream);
+    if (!stream->writing && stream->state == DRAINING) finish_drain(stream);
 }
 
-static void chunk_written(uv_write_t *request, int status) {
-    sigil_stream *stream = request->handle->data;
+void sigil_stream_chunk_sent(sigil_stream *stream, int status) {
     outgoing *write = stream->first_write;
     failure error = {0};
     stream->writing = 0;
@@ -112,7 +132,9 @@ static void start_write(sigil_task *task, void *env) {
     *(stream->last_write != NULL ? &stream->last_write->next : &stream->first_write) = write;
     stream->last_write = write;
     request->admitted = write;
+    if (stream->tls.session != NULL) sigil_stream_can_exchange(stream);
     sigil_stream_send_next(stream);
+    sigil_stream_update_reading(stream);
 }
 
 static void stop_write(void *env) {
@@ -130,14 +152,21 @@ static void stop_write(void *env) {
         write->cancelled_in_drain = 1;
         free(write->bytes);
         write->bytes = NULL;
+        /* Without a chunk on its way, the close waits for the greeting of TLS. Perhaps no write needs it now. */
+        if (!stream->writing && stream->state == DRAINING) sigil_stream_send_next(stream);
         return;
     }
-    outgoing *previous = stream->first_write;
-    while (previous->next != write) previous = previous->next;
-    previous->next = write->next;
+    outgoing *previous = NULL;
+    outgoing **link = &stream->first_write;
+    while (*link != write) {
+        previous = *link;
+        link = &previous->next;
+    }
+    *link = write->next;
     if (write->next == NULL) stream->last_write = previous;
     free(write->bytes);
     free(write);
+    sigil_stream_update_reading(stream);
 }
 
 static void release_writer(void *env) {

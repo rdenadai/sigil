@@ -21,6 +21,7 @@ SCENARIOS = r"""
 #include "std/streams/streams.c"
 #include "std/streams/reads.c"
 #include "std/streams/writes.c"
+#include "std/streams/secure.c"
 #include "std/net.c"
 int32_t sigil_listener_port(const sigil_listener *listener);
 #include <sys/socket.h>
@@ -105,7 +106,7 @@ static void fill_queue(void) {
 
 static sigil_task *connect_to_name(void) {
     sigil_string *host = text("name");
-    sigil_task *task = sigil_net_connect(host, listening_port);
+    sigil_task *task = sigil_net_connect_with(host, listening_port, NULL);
     sigil_string_release(host);
     return task;
 }
@@ -143,7 +144,7 @@ static void *connect_main(void *env) {
 static void *listen_main(void *env) {
     (void)env;
     sigil_string *host = text("name");
-    sigil_task *listening = sigil_net_listen(host, 0, 0);
+    sigil_task *listening = sigil_net_listen_with(host, 0, 0, NULL);
     sigil_string_release(host);
     void *result;
     assert(sigil_task_await(listening, &result) == 0);

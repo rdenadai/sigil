@@ -219,7 +219,7 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 
 ## Not included
 
-- TLS (#206), HTTP (#207), UDP, and Unix sockets.
+- TLS ([SEP-072](072-tls.md)), HTTP (#207), UDP, and Unix sockets.
 - Options such as `TCP_NODELAY` and the length of the queue.
 - Stopping at a signal such as `SIGTERM`: `std.process` can send signals, and no module can
   receive them.

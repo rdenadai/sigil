@@ -19,7 +19,7 @@ from textwrap import dedent
 import pytest
 
 from conftest import SESSION_RUNTIME_ENV
-from src.cli.toolchain import libuv_flags
+from src.cli.toolchain import libuv_flags, openssl_flags
 from src.comptime.runner import Runner
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
@@ -32,6 +32,7 @@ from src.main import (
     RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
+    TLS_RUNTIME_SOURCES,
     WORKER_RUNTIME_SOURCES,
     async_runtime_inputs,
     env_runtime_inputs,
@@ -42,6 +43,7 @@ from src.main import (
     runtime_inputs,
     property_runtime_inputs,
     shared_memory_inputs,
+    tls_runtime_inputs,
     worker_runtime_inputs,
 )
 from tests.e2e.prebuilt_compiler import COMPTIME_RUNTIME
@@ -172,6 +174,15 @@ def _event_loop_objects(*flags: str) -> list[str]:
 
 
 @lru_cache
+def _tls_objects(*flags: str) -> list[str]:
+    """Compile TLS next to the runtime objects, only for a program that can ask for it."""
+    directory = _runtime_objects(*flags)
+    cflags, openssl = openssl_flags()
+    _compile_once(directory, "tls", ["cc", *flags, *libuv_flags("cc")[0], *cflags], list(tls_runtime_inputs()))
+    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in TLS_RUNTIME_SOURCES), *openssl.args]
+
+
+@lru_cache
 def _worker_objects(*flags: str) -> list[str]:
     """Compile the threads of std.worker next to the runtime objects, only for a program that has them."""
     directory = _runtime_objects(*flags)
@@ -188,7 +199,8 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     """
     ir_text = program.read_text()
     uses_workers = "@sigil_worker_" in ir_text
-    uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in ("io", "net", "listener", "stream", "process"))
+    waiting = ("io", "net", "listener", "stream", "process", "tls")
+    uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in waiting)
     if "@sigil_task_" not in ir_text and not uses_io:
         return []
     runtime = _runtime_objects(*flags)
@@ -200,6 +212,7 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
         *objects,
         *_event_loop_objects(*flags),
         *(_worker_objects(*flags) if uses_workers else ()),
+        *(_tls_objects(*flags) if "@sigil_tls_" in ir_text else ()),
         *libuv.args,
         *(f"-L{folder}" for folder in libuv.search),
         *(f"-l{library}" for library in libuv.libs),

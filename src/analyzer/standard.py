@@ -1,5 +1,10 @@
 """Native exports of bundled standard modules, independent of LLVM."""
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
@@ -184,8 +189,16 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
-        "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
-        "listen": ({"host": STRING, "port": INT32, "shared": BOOL}, _net_task(TCP_LISTENER), "sigil_net_listen"),
+        "connect": (
+            {"host": STRING, "port": INT32, "tls": BOOL, "trust": STRING},
+            _net_task(TCP_STREAM),
+            "sigil_tls_connect",
+        ),
+        "listen": (
+            {"host": STRING, "port": INT32, "shared": BOOL, "certificate": STRING, "key": STRING},
+            _net_task(TCP_LISTENER),
+            "sigil_tls_listen",
+        ),
         "accept": ({"listener": TCP_LISTENER}, _net_task(TCP_STREAM), "sigil_listener_accept"),
         "peer_host": ({"stream": TCP_STREAM}, STRING, "sigil_stream_peer_host"),
         "peer_port": ({"stream": TCP_STREAM}, INT32, "sigil_stream_peer_port"),
@@ -444,14 +457,37 @@ def _blocks(module_name: str, name: str) -> bool:
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
+# The natives that need OpenSSL, each with the form for a call without TLS and its first parameter of TLS.
+_WITHOUT_TLS = {"sigil_tls_connect": ("sigil_net_connect", 2), "sigil_tls_listen": ("sigil_net_listen", 3)}
+
+
+def called_form(native: FunctionSymbol, omitted: Sequence[bool]) -> FunctionSymbol:
+    """The form of a native that a call uses: one that names no parameter of TLS does not link OpenSSL.
+
+    Both forms take the same arguments. A native that is used as a value is never here, so it keeps the form with TLS.
+    """
+    plain, first = _WITHOUT_TLS.get(str(native.native_intrinsic), ("", 0))
+    return replace(native, native_intrinsic=plain) if plain and all(omitted[first:]) else native
+
+
+# The last parameters of some natives have a default.
+_NO = ASTNode(ASTType.BOOLEAN_LITERAL, "false")
+_NOT_GIVEN = ASTNode(ASTType.STRING_LITERAL, "")
+_DEFAULTS = {
+    ("std.io", "write_bytes"): (_NO,),
+    ("std.io", "write_text"): (_NO,),
+    ("std.net", "connect"): (_NO, _NOT_GIVEN),
+    ("std.net", "listen"): (_NO, _NOT_GIVEN, _NOT_GIVEN),
+}
+
+
 def _defaults(module_name: str, name: str, count: int) -> tuple[ASTNode | None, ...]:
-    """The defaults of a native: only the last parameter of these has one, `atomic` or `shared`.
+    """The defaults of a native.
 
     A function in the .sl file could have it too, but every program that imports std.io would then link libuv.
     """
-    if (module_name, name) not in {("std.io", "write_bytes"), ("std.io", "write_text"), ("std.net", "listen")}:
-        return ()
-    return (*(None,) * (count - 1), ASTNode(ASTType.BOOLEAN_LITERAL, "false"))
+    last = _DEFAULTS.get((module_name, name), ())
+    return (*(None,) * (count - len(last)), *last) if last else ()
 
 
 def _type_parameters(signature: FunctionType) -> tuple[str, ...]:
