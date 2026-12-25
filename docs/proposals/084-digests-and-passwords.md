@@ -1,15 +1,15 @@
 ---
 sep: 084
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Digests and Passwords
 
-> **Status:** proposed. Answers #213.
+> **Status:** accepted. Answers #213.
 
 ## Motivation
 
@@ -85,9 +85,9 @@ print(encoding.hex(sum.finish()))
 - **A text in hexadecimal as the result.** Bytes are what other functions need, and `encoding.hex`
   is short.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Passwords here, although the issue does not name them? | yes: without it, people use `sha256` |
 

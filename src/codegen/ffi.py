@@ -20,6 +20,7 @@ from src.analyzer.types import BOOL, BYTE, INT8, INT64, NONE, STRING, FunctionTy
 from src.parser.schema import ASTNode, ASTType
 
 _POINTER = ir.IntType(8).as_pointer()
+_SMALL = (ir.IntType(1), ir.IntType(8))
 FFI_INIT = "sigil.ffi.init"
 _LLVM_TYPES = {"void": ir.VoidType(), "pointer": _POINTER, "i32": ir.IntType(32), "i64": ir.IntType(64)}
 
@@ -131,6 +132,19 @@ class ForeignFunctionCodegenMixin:
         for temporary in temporaries:
             self._builder.call(free, (temporary,))
         return result
+
+    def _extend_native_arguments(self: Any) -> None:
+        """Clear the upper bits of each `bool` and flag that goes to the C runtime.
+
+        C reads a whole byte, and LLVM defines only the lowest bit of an `i1`: without the attribute, llc hands over the
+        register as it is. No function of the runtime takes a signed `i8`.
+        """
+        for function in self.module.functions:
+            if function.blocks or not function.name.startswith("sigil_") or function.name.startswith("sigil_module_"):
+                continue
+            for argument in function.args:
+                if argument.type in _SMALL and "signext" not in argument.attributes:
+                    argument.add_attribute("zeroext")
 
     def _runtime_function(self: Any, name: str, returns: ir.Type, *parameters: ir.Type) -> ir.Function:
         function = self.module.globals.get(name)

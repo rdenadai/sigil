@@ -69,6 +69,21 @@ def _found(report: Report) -> list[tuple[str, str, int, str | None]]:
         "    if b <= 0:\n        return Err(true)\n    return Ok(a // b)\n",
         SHAPE + "pure fn width(s: Shape) -> int32:\n    ensures result == 0 or s != Shape.Point\n"
         "    return match s:\n        Rect { width } => width\n        Named or Held => 1\n        _ => 0\n",
+        # An `Option` compares with a value of its type and with None.
+        "pure fn f(x: Option[int32]) -> int32:\n    requires x == 3 or x == None\n"
+        "    ensures x == 3 or result == 7\n    return x ?? 7\n",
+        "pure fn f(x: int32) -> Option[int32]:\n    requires 3 == x\n    ensures 3 == result and result != None\n"
+        "    return x == 3 ? x : None\n",
+        "pure fn f(x: Option[int64], y: int32) -> int64:\n    requires x == y\n    ensures result == int64(y)\n"
+        "    return x ?? 0\n",
+        # `in` a range is true for the numbers that a loop visits, also when it counts down.
+        "pure fn f(x: int64) -> int64:\n    requires x in 0..10\n    ensures 0 <= result < 10\n    return x\n",
+        "pure fn f(x: int32) -> int32:\n    requires x in 10..=3\n    ensures 3 <= result <= 10\n    return x\n",
+        "pure fn f(x: byte, y: int8) -> bool:\n    requires x in 0..5 and y in 0..5\n    ensures result\n"
+        "    return int32(x) < 5 and y < 5\n",
+        "type Digit = int32 where value in 0..10\npure fn f(x: Digit) -> int32:\n"
+        "    ensures result not in 10..20\n    return x\n",
+        "pure fn f(x: int64) -> int64:\n    requires x in [1, 4]\n    ensures result != 2\n    return x\n",
         # The refinement of a part is known only in its case.
         PORT + "pure fn low(p: Option[Port]) -> int32:\n    ensures result >= 0\n    return match p:\n"
         "        None => 0\n        n: Port => n - 1\n",
@@ -80,7 +95,10 @@ def test_proven(tmp_path: Path, source: str) -> None:
     assert report.proven > 0
 
 
-@pytest.mark.parametrize(("example", "count"), [("32-static-verification", 7), ("32a-verified-lists", 5), ("32b-verified-strings", 4), ("32c-lemmas", 8)])
+@pytest.mark.parametrize(
+    ("example", "count"),
+    [("32-static-verification", 7), ("32a-verified-lists", 5), ("32b-verified-strings", 4), ("32c-lemmas", 8)],
+)
 def test_the_examples_are_proven(tmp_path: Path, example: str, count: int) -> None:
     source = (Path(__file__).parents[2] / f"docs/examples/04-expert/{example}.sl").read_text()
     report = _verify(tmp_path, source)
@@ -256,6 +274,14 @@ def test_a_hard_fact_reaches_the_limit_of_the_solver(tmp_path: Path) -> None:
     ("source", "example"),
     [
         ("pure fn f(x: Option[int8]) -> int8:\n    return (x ?? 0) + 1\n", "x = 127"),
+        (
+            "pure fn f(x: int32) -> int32:\n    requires x in 10..3\n    ensures result in 3..10\n    return x\n",
+            "x = 10",
+        ),
+        (
+            "pure fn f(x: Option[int32]) -> int32:\n    requires x != 3\n    ensures result != 3\n    return x ?? 3\n",
+            "x = None",
+        ),
         (
             "pure fn f(x: Option[float64]) -> int32:\n    ensures result == 1\n    return x is None ? 0 : 1\n",
             "x = None",

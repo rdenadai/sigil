@@ -35,10 +35,10 @@ def test_close_drains_the_accepted_writes(tmp_path: Path) -> None:
         WATCH + DOUBLED + MAIN + "    let reading = spawn(net.read(s, 5))\n"
         "    await pause(20)\n"
         "    let first = spawn(net.write(s, doubled('ab', 20)))\n"
-        "    let second = spawn(net.write(s, io.encode_utf8('end')))\n"
+        "    let second = spawn(net.write(s, encoding.utf8('end')))\n"
         "    let closing = spawn(net.close(s))\n"
         # The close takes effect at once, although its Task has not finished.
-        "    let closed = word(await net.write(s, io.encode_utf8('late')))\n"
+        "    let closed = word(await net.write(s, encoding.utf8('late')))\n"
         "    print(`{closed} {shown(await reading)} {shown(await net.read(s, 0))}`)\n"
         "    print(`{word(await net.close(s))} {word(await first)} {word(await second)} {word(await closing)}`)\n"
         "    print(`{word(await net.close(s))} {shown(await net.read(s, 1))} {word(await net.write(s, []))}`)\n"
@@ -57,7 +57,7 @@ def test_close_reports_the_first_failed_write(tmp_path: Path) -> None:
 
     source = (
         WATCH + BIG_MAIN + "    let first = spawn(net.write(s, zeros))\n"
-        "    let second = spawn(net.write(s, io.encode_utf8('x')))\n"
+        "    let second = spawn(net.write(s, encoding.utf8('x')))\n"
         "    let closing = spawn(net.close(s))\n"
         "    match await closing:\n"
         "        Err(e) => print(`{e.reason} {e.message}`)\n"
@@ -74,8 +74,8 @@ def test_close_reports_the_first_failed_write(tmp_path: Path) -> None:
 def test_close_reports_a_write_cancelled_while_it_drains(tmp_path: Path, cancelled: str) -> None:
     source = (
         WATCH + BIG_MAIN + "    let first = spawn(net.write(s, zeros))\n"
-        "    let second = spawn(net.write(s, io.encode_utf8('second')))\n"
-        "    let third = spawn(net.write(s, io.encode_utf8('third')))\n"
+        "    let second = spawn(net.write(s, encoding.utf8('second')))\n"
+        "    let third = spawn(net.write(s, encoding.utf8('third')))\n"
         "    let closing = spawn(net.close(s))\n"
         f"    cancel({cancelled})\n"
         "    match await closing:\n"
@@ -101,7 +101,7 @@ def test_close_reports_a_write_cancelled_while_it_drains(tmp_path: Path, cancell
 def test_a_cancelled_close_abandons_the_stream(tmp_path: Path) -> None:
     source = (
         WATCH + BIG_MAIN + "    let big = watch('big', spawn(net.write(s, zeros)))\n"
-        "    let small = watch('small', spawn(net.write(s, io.encode_utf8('small'))))\n"
+        "    let small = watch('small', spawn(net.write(s, encoding.utf8('small'))))\n"
         "    spawn(big)\n"
         "    spawn(small)\n"
         "    await pause(1)\n"
@@ -152,7 +152,7 @@ def test_cancelled_reads_leave_the_bytes_for_the_next_reader(tmp_path: Path) -> 
         "    cancel(second)\n"
         "    cancel(first)\n"
         "    await pause(1)\n"
-        "    try await net.write(s, io.encode_utf8('abcdef'))\n"
+        "    try await net.write(s, encoding.utf8('abcdef'))\n"
         "    await third\n"
         "    cancel(third)\n"
         "    await reader(s, 'fourth', 3)\n"
@@ -160,7 +160,7 @@ def test_cancelled_reads_leave_the_bytes_for_the_next_reader(tmp_path: Path) -> 
         "    let last = spawn(net.read(s, 3))\n"
         "    await pause(1)\n"
         "    cancel(last)\n"
-        "    try await net.write(s, io.encode_utf8('g'))\n"
+        "    try await net.write(s, encoding.utf8('g'))\n"
         "    await reader(s, 'fifth', 3)\n"
         "    return Ok(None)\n"
     )
@@ -172,13 +172,13 @@ def test_a_cancelled_write_stops_and_the_next_one_follows(tmp_path: Path) -> Non
     source = (
         WATCH + BIG_MAIN + "    let big = spawn(net.write(s, zeros))\n"
         "    let watching = spawn(watch('big', big))\n"
-        "    let queued = spawn(net.write(s, io.encode_utf8('queued')))\n"
-        "    let last = spawn(net.write(s, io.encode_utf8('last')))\n"
-        "    let tail = spawn(net.write(s, io.encode_utf8('tail')))\n"
+        "    let queued = spawn(net.write(s, encoding.utf8('queued')))\n"
+        "    let last = spawn(net.write(s, encoding.utf8('last')))\n"
+        "    let tail = spawn(net.write(s, encoding.utf8('tail')))\n"
         "    await pause(50)\n"
         "    cancel(queued)\n"
         "    cancel(tail)\n"
-        "    let next = spawn(net.write(s, io.encode_utf8('next')))\n"
+        "    let next = spawn(net.write(s, encoding.utf8('next')))\n"
         "    cancel(big)\n"
         "    print(word(await last))\n"
         "    print(word(await next))\n"
@@ -204,7 +204,7 @@ def test_cancelling_main_releases_every_pending_operation(tmp_path: Path) -> Non
     body = BIG_MAIN.replace("async fn main()", "async fn work()") + (
         "    let reading = spawn(net.read(s, 5))\n"
         "    let first = spawn(net.write(s, zeros))\n"
-        "    let second = spawn(net.write(s, io.encode_utf8('x')))\n"
+        "    let second = spawn(net.write(s, encoding.utf8('x')))\n"
         "    let closing = spawn(net.close(s))\n"
         "    let other = spawn(net.close(s))\n"
         "    try await first\n"

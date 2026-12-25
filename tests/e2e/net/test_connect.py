@@ -39,7 +39,7 @@ def test_InvalidArguments_and_numeric_addresses(tmp_path: Path) -> None:
         "    await attempt('', 80)\n"
         "    for port in [0, -1, 65536]:\n        await attempt('127.0.0.1', port)\n"
         "    await lookup('')\n"
-        "    await lookup(io.decode_utf8([byte(97), byte(0), byte(98)]))\n"
+        "    await lookup(encoding.from_utf8_lossy([byte(97), byte(0), byte(98)]))\n"
         "    let long = 'a'\n"
         "    for i in 0..9:\n        long := `{long}{long}`\n"
         "    match await net.resolve(long):\n"
@@ -82,7 +82,7 @@ def test_connect_resolves_a_host_name(tmp_path: Path) -> None:
         "    print(addresses.contains('127.0.0.1'))\n"
         # The resolver may offer ::1 first, where nobody listens.
         "    let s = try await net.connect('localhost', PORT)\n"
-        "    try await net.write(s, io.encode_utf8('hi'))\n"
+        "    try await net.write(s, encoding.utf8('hi'))\n"
         "    print(shown(await net.read(s, 10)))\n"
         "    return Ok(None)\n"
     )
@@ -126,10 +126,10 @@ def test_a_connection_that_nobody_takes_is_closed(tmp_path: Path) -> None:
         "    let shared = spawn(net.connect('127.0.0.1', PORT))\n"
         "    let a = try await shared\n"
         "    let b = try await shared\n"
-        "    try await net.write(a, io.encode_utf8('a'))\n"
-        "    try await net.write(b, io.encode_utf8('b'))\n"
+        "    try await net.write(a, encoding.utf8('a'))\n"
+        "    try await net.write(b, encoding.utf8('b'))\n"
         "    print(word(await net.close(b)))\n"
-        "    print(word(await net.write(a, io.encode_utf8('c'))))\n"
+        "    print(word(await net.write(a, encoding.utf8('c'))))\n"
         "    return Ok(None)\n"
     )
 

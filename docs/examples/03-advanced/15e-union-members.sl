@@ -67,6 +67,10 @@ fn main() -> None:
     sensor.last := small
     print(sensor.last == small)
 
+    # So does an option.
+    let start: Option[Point] = Point { x: 1, label: 'p1' }
+    print(start == Point { x: 1, label: 'p1' } and start != None)
+
     # A tuple of any length is a member too.
     let names: tuple[string, ...] = ('a', 'b')
     let found: Union[int32, tuple[string, ...]] = names
