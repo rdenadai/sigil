@@ -235,6 +235,12 @@ EXPECTED_OUTPUTS = {
         "NaN has no JSON form\n"
         "[80, 443]\n"
     ),
+    "02-intermediate/29-csv.sl": (
+        "Souza, Bia\nnobody\nline 2, column 1: expected 2 fields but got 1\n"
+        "line 2, column 1: this quote is never closed\n[a, b;c]\n[two\nlines]\n"
+        'name,age,tall\n"Ana ""Lu""",41,true\n"Bia, the 2nd",,\n\n1,2.5\n,\n\n'
+        "name,age\nAna,41\nBia,18\n\nline 3, column 1: expected 2 fields but got 1\n"
+    ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
