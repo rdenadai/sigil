@@ -144,6 +144,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [081](081-urls.md) | URLs | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [082](082-http.md) | HTTP | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [083](083-logging.md) | Logging | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [084](084-digests-and-passwords.md) | Digests and Passwords | accepted | 2026-12-25 | 2026-12-25 |  | |
 
 ## Platforms
 
