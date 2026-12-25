@@ -17,7 +17,6 @@ from src.analyzer.types import (
     SemanticType,
     TaskType,
 )
-from src.codegen.ffi import compiler_c_function
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.base_fields import calls_super, has_several_bases
 
@@ -672,12 +671,11 @@ class ClassMethodMixin:
     def _emit_new_object(self, class_name: str) -> ir.Value:
         """Allocate an object whose fields the caller stores."""
         class_type = self._class_types[class_name]
-        malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(class_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
             ir.IntType(64),
         )
-        raw = self._builder.call(malloc, (class_size,), name="class_alloc")
+        raw = self._emit_malloc(class_size, "class_alloc")  # type: ignore[attr-defined]
         instance = self._builder.bitcast(raw, class_type.as_pointer(), name="class")
         self._builder.store(
             ir.Constant(ir.IntType(64), 1),

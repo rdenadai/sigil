@@ -319,3 +319,62 @@ def test_a_program_without_memory_says_so(tmp_path: Path, statement: str, place:
 
     assert result.returncode in {TRAP, -signal.SIGABRT}
     assert (result.stdout, result.stderr) == ("before\n", f"Runtime error: out of memory\n{place}")
+
+
+_WIDE = "record Wide:\n" + "".join(f"    f{index}: int64\n" for index in range(128)) + "\n"
+_WIDE_VALUE = f"Wide {{ {', '.join(f'f{index}: 1' for index in range(128))} }}"
+
+
+@pytest.mark.parametrize(
+    ("declaration", "main", "held", "value"),
+    [
+        (
+            "class Node:\n    held: Option[Node]\n    fn new(held: Option[Node]):\n        self.held = held\n",
+            "fn main",
+            "Node",
+            "Node(held)",
+        ),
+        (
+            "protocol First:\n    f0: int64\nclass Node:\n    held: Option[Node]\n    value: First\n"
+            "    fn new(held: Option[Node], value: First):\n        self.held = held\n        self.value = value\n",
+            "fn main",
+            "Node",
+            "Node(held, wide)",
+        ),
+        (
+            "fn chain(held: Option[Iterator[int64]], wide: Wide) -> Iterator[int64]:\n    yield wide.f0\n",
+            "fn main",
+            "Iterator[int64]",
+            "chain(held, wide)",
+        ),
+        (
+            "async fn chain(held: Option[Task[int64]], wide: Wide) -> int64:\n    return wide.f0\n",
+            "async fn main",
+            "Task[int64]",
+            "chain(held, wide)",
+        ),
+    ],
+    ids=["object", "protocol_value", "generator", "task"],
+)
+def test_a_chain_that_uses_all_the_memory_says_so(
+    tmp_path: Path, declaration: str, main: str, held: str, value: str
+) -> None:
+    source = tmp_path / "program.sl"
+    source.write_text(
+        f"{_WIDE}{declaration}{main}() -> None:\n    print('before')\n    let wide = {_WIDE_VALUE}\n"
+        f"    let held: Option[{held}] = None\n    for i in 0..2000000000:\n        held := {value}\n"
+    )
+    compiled = compile_program(source, tmp_path / "build")
+    assert compiled.returncode == 0, compiled.stderr
+
+    result = subprocess.run(
+        [tmp_path / "build" / "program"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (2**28, 2**28)),
+    )
+
+    assert (result.returncode, result.stdout) == (-signal.SIGABRT, "before\n"), result.stderr
+    assert result.stderr == "Runtime error: out of memory\n"

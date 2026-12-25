@@ -76,7 +76,7 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
             for name in ("members", "elements", "arguments"):
                 pending.extend(getattr(item, name, ()))
             base = item.base if isinstance(item, GenericType) else item
-            symbol = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+            symbol = self._type_symbol(base)
             if isinstance(symbol, RecordSymbol):
                 bindings = dict(zip(symbol.type_parameters, getattr(item, "arguments", ()), strict=False))
                 pending.extend(self._substitute_type(field.type, bindings) for field in symbol.fields.values())  # type: ignore[attr-defined]

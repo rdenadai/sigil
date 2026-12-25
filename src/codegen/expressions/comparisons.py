@@ -1,7 +1,8 @@
-"""Lower membership, identity, aggregate equality, and widened union equality comparisons."""
+"""Lower membership, identity, aggregate equality, and widened equality comparisons."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, cast
 
 from llvmlite import ir  # type: ignore[import-untyped]
@@ -13,7 +14,8 @@ from src.analyzer.expressions.comparisons import (
 )
 from src.analyzer.iterables import CONTAINER, NEEDLE
 from src.analyzer.types import BOOL, BYTE, COMPLEX, NONE, STRING, OptionType, SemanticType, UnionType
-from src.parser.schema import ASTNode
+from src.codegen.expressions.lowering.values import emit_range_fields
+from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
     from src.codegen.codegen import CodeGenerator
@@ -22,6 +24,13 @@ if TYPE_CHECKING:
 def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
     needle = None
     call = node.metadata.get("container_call")
+    if operator in MEMBERSHIP_OPERATORS and node.children[1].type == ASTType.RANGE_EXPRESSION:
+        # The numbers are compared without a range value.
+        item, container = node.children
+        value = codegen._emit_expression(item)
+        fields = emit_range_fields(codegen, container, _operand_type(codegen, container))
+        found = _emit_range_membership(codegen._builder, value, fields, _operand_type(codegen, item))
+        return codegen._builder.not_(found, name="negated_comparison") if operator == "not in" else found
     if operator in MEMBERSHIP_OPERATORS and call is None:
         item_type, container_type = (_operand_type(codegen, child) for child in node.children)
         needle = protocol_membership_element(item_type, container_type, codegen._protocol_ancestors(item_type))
@@ -48,20 +57,55 @@ def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) ->
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
 
 
-def emit_union_equality(codegen: CodeGenerator, node: ASTNode, operator: str, union: UnionType) -> ir.Value:
-    """Compare a union with a member value or a narrower union by widening it to ``union``."""
+def emit_widened_equality(
+    codegen: CodeGenerator, node: ASTNode, operator: str, wide: OptionType | UnionType
+) -> ir.Value:
+    """Compare an Option or a union with a value that converts to it."""
     values, types, temporaries = emit_owned_operands(codegen, node)
-    # The conversion returns a reference of its own.
-    widened = [
-        value if kind == union else codegen._prepare_destructuring_assignment_value(value, kind, union)
-        for value, kind in zip(values, types, strict=True)
-    ]
-    result = codegen._emit_typeops_equality(widened[0], widened[1], union)
-    for value, original in zip(widened, values, strict=True):
-        if value is not original:
-            codegen._release_expression_temporary(value, union)
+    side = 0 if types[0] == wide else 1
+    result = _emit_held_equality(codegen, values[side], wide, values[1 - side], types[1 - side])
     codegen._release_expression_temporaries(temporaries)
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
+
+
+def _emit_held_equality(
+    codegen: CodeGenerator, held: ir.Value, wide: SemanticType, value: ir.Value, kind: SemanticType
+) -> ir.Value:
+    """Compare ``value`` with what an Option or a union holds, in place: only a value of another type is converted."""
+    builder = codegen._builder
+    if isinstance(wide, OptionType) and kind == NONE:
+        return builder.not_(builder.extract_value(held, 0), name="is_absent")
+    member = None
+    if kind != wide and not isinstance(kind, (OptionType, UnionType)):
+        member = wide.inner if isinstance(wide, OptionType) else None
+        if isinstance(wide, UnionType):
+            member = codegen._union_member_for(kind, wide)
+    if member is None:
+        converted = value if kind == wide else codegen._prepare_destructuring_assignment_value(value, kind, wide)
+        result = codegen._emit_typeops_equality(held, converted, wide)
+        if kind != wide:
+            codegen._release_expression_temporary(converted, wide)  # The conversion returns a reference of its own.
+        return result
+    present = builder.extract_value(held, 0, name="held_tag")
+    if isinstance(wide, UnionType):
+        present = builder.icmp_unsigned("==", present, ir.Constant(present.type, wide.members.index(member)))
+    start = builder.block
+    compare = builder.function.append_basic_block("compare_held")
+    done = builder.function.append_basic_block("compare_done")
+    builder.cbranch(present, compare, done)
+    builder.position_at_end(compare)
+    if isinstance(wide, UnionType):
+        payload = codegen._union_member_value(builder, held, wide, member)
+    else:
+        payload = builder.extract_value(held, 1)
+    equal = _emit_held_equality(codegen, payload, member, value, kind)
+    end = builder.block
+    builder.branch(done)
+    builder.position_at_end(done)
+    result = builder.phi(ir.IntType(1), name="held_equal")
+    result.add_incoming(ir.Constant(ir.IntType(1), 0), start)
+    result.add_incoming(equal, end)
+    return result
 
 
 def emit_owned_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
@@ -158,7 +202,11 @@ def _emit_membership_test(
     item_type: SemanticType,
 ) -> ir.Value:
     if kind == "range":
-        return _emit_range_membership(codegen._builder, item, container, item_type)
+        builder, first = codegen._builder, ir.Constant(ir.IntType(32), 0)
+        fields = (
+            builder.load(builder.gep(container, (first, ir.Constant(ir.IntType(32), field)))) for field in range(4)
+        )
+        return _emit_range_membership(builder, item, fields, item_type)
     if kind == "string":
         return _call_comparison_helper(codegen, "sigil_string_contains", container, item)
     held = element_type.inner if isinstance(element_type, OptionType) else element_type
@@ -189,12 +237,11 @@ def _call_comparison_helper(codegen: CodeGenerator, name: str, left: ir.Value, r
 
 
 def _emit_range_membership(
-    builder: ir.IRBuilder, item: ir.Value, container: ir.Value, item_type: SemanticType
+    builder: ir.IRBuilder, item: ir.Value, fields: Iterable[ir.Value], item_type: SemanticType
 ) -> ir.Value:
-    start, stop, step, inclusive = (
-        builder.load(builder.gep(container, (ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field))))
-        for field in range(4)
-    )
+    start, stop, step, inclusive = fields
+    if item.type.width > start.type.width:
+        start, stop, step = (builder.sext(bound, item.type) for bound in (start, stop, step))
     if item.type.width < start.type.width:
         if item_type == BYTE:
             item = builder.zext(item, start.type)

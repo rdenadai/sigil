@@ -63,7 +63,7 @@ export record IoError:
 | Error | Enum | Reasons |
 |---|---|---|
 | `IoError` | `IoReason` | above |
-| `NetError` | `NetReason` | `InvalidArgument`, `DnsFailed`, `ConnectionRefused`, `ConnectionReset`, `NetworkUnreachable`, `TimedOut`, `Closed`, `Backpressure`, `Other` |
+| `NetError` | `NetReason` | `InvalidArgument`, `DnsFailed`, `ConnectionRefused`, `ConnectionReset`, `NetworkUnreachable`, `TimedOut`, `Closed`, `Backpressure`, `AddressInUse`, `PermissionDenied`, `Other` |
 | `ProcessError` | `ProcessReason` | `InvalidArgument`, `NotFound`, `PermissionDenied`, `Closed`, `Backpressure`, `Other` |
 | `SharedError` | `SharedReason` | `InvalidArgument`, `NotFound`, `AlreadyExists`, `PermissionDenied`, `Other` |
 | `WorkerError` | `WorkerReason` | `Trapped`, `Cancelled`, `Closed`, `InvalidArgument`, `Other` |

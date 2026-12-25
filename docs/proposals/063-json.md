@@ -115,8 +115,9 @@ The rules that follow from the first point:
   expected: an `int32`, a `list[string]`, a `map[string, int64]`, a union with fewer members, an
   `Option[string]`. An integer becomes an `int64`, and a `float32` a `float64`. No value fits two
   parts, so no literal is ambiguous. A tuple, a `set`, a `char`, and an object do not convert.
-- **Comparison.** Two `Json` are compared, as two values of any other `Option`. `order.get('id') == 7`
-  is E0300, as for an `Option[int64]`; `7 in items` works for a `list[Json]`.
+- **Comparison.** `order.get('id') == 7` and `order.get('tags') == ['a', 'b']` compare with a plain value, as for
+  any other `Option` or union ([SEP-043](043-union-type-patterns.md#comparison)). A missing field
+  is not equal to 7. A field with `7.0` is a `float64` and not equal to `7`, as in `7 in items`.
 - **No order and no hash.** A list and a map can change, so a `Json` is no map key and no set element.
 - **Depth.** A copy, a text, `==`, and the release of a value call themselves for each level.
   10,000 levels fit in the stack of `main`. A value that is too deep, or a copy in a `Task` or a

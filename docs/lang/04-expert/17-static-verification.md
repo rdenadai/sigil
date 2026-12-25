@@ -313,7 +313,7 @@ strings, and a `for` over the characters give `E0427`.
 
 Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, `Option`,
 `Result`, enums, records, tuples, lists, arrays, and strings. Local variables, assignments, `if`, `match`, `return`, `assert`,
-`loop`, `for` over a range like `0..n`, a list or an array, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
+`loop`, `for` over a range like `0..n`, a list or an array, calls, `? :`, `??`, `is None`, `in` a list or a range like `0..n`, `min`, `max`, `abs`, conversions, `print`, and all operators
 except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats,
 maps, sets, classes, methods, and generic functions.
 

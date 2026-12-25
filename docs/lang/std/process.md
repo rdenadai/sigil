@@ -82,7 +82,7 @@ async fn close(pipe: Pipe) -> Result[None, ProcessError]
 
 The first three give `None` when that stream is not a pipe. `read`, `write`, and
 `close` follow the rules of [`std.net`](net.md#read). `Child` and `Pipe` are
-opaque types, like [`TcpStream`](net.md#tcpstream). `close` ends a
+opaque types, like [`TcpStream`](net.md#tcpstream-and-tcplistener). `close` ends a
 [`linear` or `affine`](../04-expert/13-linear-and-affine.md) variable.
 
 ## This program

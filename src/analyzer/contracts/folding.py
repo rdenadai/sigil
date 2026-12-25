@@ -29,7 +29,7 @@ COMPARISONS = {
 # Of two positive numbers, so that no type can overflow or round in another way.
 _DIVISIONS = {TokenOperator.MOD: mod, TokenOperator.FLOOR_DIV: floordiv}
 _NOT_IN = "not in"
-_COLLECTIONS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL}
+_COLLECTIONS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.TUPLE_LITERAL}
 
 
 def _compare_floats(comparison: Callable[[Any, Any], bool], left: Constant, right: Constant) -> bool | None:

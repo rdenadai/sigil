@@ -163,9 +163,7 @@ class BlockingEffectInference:
             return method
         candidate = owner if ancestor == owner.name else owner.base_symbols.get(ancestor)
         if not isinstance(candidate, ClassSymbol):
-            candidate = self.analyzer.current_scope.lookup(ancestor) or self.analyzer._lookup_symbol_by_codegen_name(
-                ancestor
-            )
+            candidate = self.analyzer._type_named(ancestor)
         return candidate.methods.get(method_name) if isinstance(candidate, ClassSymbol) else None
 
     @staticmethod
@@ -263,7 +261,7 @@ class BlockingEffectInference:
         for candidate in owner.mro or (owner.name,):
             current = owner if candidate == owner.name else owner.base_symbols.get(candidate)
             if not isinstance(current, ClassSymbol):
-                current = self.analyzer.current_scope.lookup(candidate)
+                current = self.analyzer._type_named(candidate)
             if not isinstance(current, ClassSymbol):
                 continue
             field = current.attributes.get(name)

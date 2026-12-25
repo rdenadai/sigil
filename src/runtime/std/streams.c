@@ -70,6 +70,7 @@ typedef struct closer {
 struct sigil_stream {
     uint64_t aliases; /* Sigil values that name the stream */
     uint64_t holds;   /* I/O Tasks, plus the native handle until its close callback */
+    struct sockaddr_in6 peer; /* or a sockaddr_in, which is smaller; not for a pipe */
     uint8_t pipe;     /* a pipe to a child process, whose errors are a ProcessError */
     uint8_t access;   /* STREAM_READS and STREAM_WRITES */
     uint8_t state;
@@ -102,6 +103,8 @@ cause sigil_net_cause(int status) {
         case UV_ENETUNREACH:
         case UV_EHOSTUNREACH: return because(NET_NETWORK_UNREACHABLE);
         case UV_ETIMEDOUT: return because(NET_TIMED_OUT);
+        case UV_EADDRINUSE: return because(NET_ADDRESS_IN_USE);
+        case UV_EACCES: return because(NET_PERMISSION_DENIED);
         default: return because_other(NET_OTHER, system_number(status));
     }
 }
@@ -258,6 +261,31 @@ sigil_stream *sigil_stream_new_pipe(uint8_t access) {
     return new_stream(1, access);
 }
 
+void sigil_stream_set_peer(sigil_stream *stream, const struct sockaddr *address) {
+    memcpy(&stream->peer, address, address->sa_family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(stream->peer));
+}
+
+/* An IPv4 client of a listener at '::' has its IPv4 address as the end of an IPv6 one; give the usual form. */
+sigil_string *sigil_stream_peer_host(const sigil_stream *stream) {
+    char name[INET6_ADDRSTRLEN];
+    const struct sockaddr_in6 *peer = &stream->peer;
+    int status;
+    if (peer->sin6_family == AF_INET) {
+        status = uv_ip4_name((const struct sockaddr_in *)peer, name, sizeof(name));
+    } else if (IN6_IS_ADDR_V4MAPPED(&peer->sin6_addr)) {
+        status = uv_inet_ntop(AF_INET, &peer->sin6_addr.s6_addr[12], name, sizeof(name));
+    } else {
+        status = uv_ip6_name(peer, name, sizeof(name));
+    }
+    if (status != 0) abort();
+    return text(name);
+}
+
+/* The port has the same place in both kinds of address. */
+int32_t sigil_stream_peer_port(const sigil_stream *stream) {
+    return ntohs(stream->peer.sin6_port);
+}
+
 uv_stream_t *sigil_stream_handle(sigil_stream *stream) {
     return (uv_stream_t *)&stream->handle;
 }
@@ -270,6 +298,13 @@ void sigil_stream_release(sigil_stream *stream) {
     if (stream == NULL || --stream->aliases != 0) return;
     if (stream->state == OPEN) sigil_stream_abandon(stream);
     if (stream->holds == 0) free(stream);
+}
+
+void sigil_stream_release_result(void *value) {
+    stream_result *result = value;
+    sigil_stream_release(result->stream);
+    release_error(&result->error);
+    free(result);
 }
 
 /* read */
