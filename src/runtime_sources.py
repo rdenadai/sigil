@@ -49,7 +49,9 @@ EVENT_LOOP_SOURCES = (
     "std/io.c",
     "std/net.c",
     "std/listener.c",
-    "std/streams.c",
+    "std/streams/streams.c",
+    "std/streams/reads.c",
+    "std/streams/writes.c",
     "std/process.c",
     "std/stop.c",
 )

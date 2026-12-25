@@ -201,7 +201,9 @@ def test_async_runtime_sources_live_in_subfolders() -> None:
         str(runtime / "std/io.c"),
         str(runtime / "std/net.c"),
         str(runtime / "std/listener.c"),
-        str(runtime / "std/streams.c"),
+        str(runtime / "std/streams/streams.c"),
+        str(runtime / "std/streams/reads.c"),
+        str(runtime / "std/streams/writes.c"),
         str(runtime / "std/process.c"),
         str(runtime / "std/stop.c"),
     ]

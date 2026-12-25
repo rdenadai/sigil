@@ -18,7 +18,9 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 SCENARIOS = r"""
 #undef _DEFAULT_SOURCE
 #include "containers_internal.h"
-#include "std/streams.c"
+#include "std/streams/streams.c"
+#include "std/streams/reads.c"
+#include "std/streams/writes.c"
 #include "std/net.c"
 int32_t sigil_listener_port(const sigil_listener *listener);
 #include <sys/socket.h>
