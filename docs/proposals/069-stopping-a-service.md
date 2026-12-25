@@ -1,15 +1,15 @@
 ---
 sep: 069
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Stopping a Service
 
-> **Status:** proposed. Answers #504. Uses nothing of a web framework, and one can use it.
+> **Status:** accepted. Answers #504. Uses nothing of a web framework, and one can use it.
 
 ## Motivation
 
@@ -89,9 +89,9 @@ async fn main() -> Result[None, Error]:
 - **Doing it all without a call**, for each program that has a server. A signal that suddenly
   takes 30 seconds is a surprise.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | The status when the limit was reached: 1, or 0? | 1: work was lost, and a supervisor should see it |
 | Two functions, or one `wait_for_stop(finish_within=...)`? | two: between them the program stops its listeners |
