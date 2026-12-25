@@ -611,10 +611,12 @@ Where a narrowed type applies:
 | `a or b` | | `b` |
 | `not a` | swaps positive and negative | |
 | `c ? t : f` | `t` | `f` |
+| `pattern if x is T => value` | the value of the arm | |
 | `assert x is T` | the statements after it in the same block | |
 
 "Always exits" means every path in the block ends in `return`, `break`,
-`continue`, or an effect `abort`. Parentheses are transparent.
+`continue`, or an effect `abort`. Parentheses are transparent. A guard says
+nothing to the arms after it: they also run when its pattern did not match.
 
 Narrowing ends:
 

@@ -126,7 +126,7 @@ fn between(low: Option[int32], high: Option[int32], number: int32) -> bool:
 
 This works in the branches of an `if` and of `? :`, after an `if` that always leaves with
 `return`, `break` or `continue`, on the right side of `and` and `or`, in a `loop` with the
-test as its condition, and after an `assert`. An assignment to the name ends it. `!= None`
+test as its condition, in a `match` arm with the test as its guard, and after an `assert`. An assignment to the name ends it. `!= None`
 is the same test.
 
 It works for local names and parameters. For a field, give it a name first:

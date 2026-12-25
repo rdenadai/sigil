@@ -30,6 +30,13 @@ def indent(text: str) -> str:
 @pytest.mark.parametrize(
     "body",
     [
+        # the guard of a match arm
+        """
+        return match flag:
+            true if v is string => len(v)
+            true if v is not bool => (v is string ? len(v) : v + 1)
+            _ => 0
+        """,
         # if, else if, else
         """
         if v is string:

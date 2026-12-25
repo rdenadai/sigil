@@ -32,6 +32,13 @@ fn path(start: Folder) -> string:
 fn between(low: Option[int32], high: Option[int32], number: int32) -> bool:
     return (low is None or number >= low) and (high is None or number <= high)
 
+# The guard of an arm is a test too.
+fn seat(row: int32, name: Option[string]) -> string:
+    return match row:
+        1 if name is not None => `the front row, for {name.upper()}`
+        1 => 'the front row'
+        _ => `row {row}`
+
 fn main() -> None:
     let home = Folder('home')
     let work = Folder('work', home)
@@ -41,6 +48,9 @@ fn main() -> None:
 
     print(between(1, None, 5))
     print(between(1, 4, 5))
+
+    print(seat(1, 'ana'))
+    print(seat(1, None))
 
     let place = find(['ana', 'bia'], 'bia')
     print(place is not None ? place + 1 : 0)

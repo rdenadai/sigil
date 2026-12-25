@@ -98,7 +98,13 @@ class PatternAnalyzerMixin(AnalyzerBase):
                             merged_integer(original, changed)
                             for original, changed in zip(fallthrough, guarded, strict=True)
                         ]
-                result = self._visit_arm_value(node, arm)  # type: ignore[attr-defined]
+                # The value of the arm runs only when its guard is true.
+                facts = self._narrowing_facts(arm.children[1])[0] if len(arm.children) == 3 else {}  # type: ignore[attr-defined]
+                result = self._visit_narrowed(  # type: ignore[attr-defined]
+                    arm.children[-1],
+                    facts,
+                    lambda: self._visit_arm_value(node, arm),  # type: ignore[attr-defined]
+                )
                 result_types.append(self._node_type(result))
             outcomes.append([symbol.compile_time_integer for symbol in written])
             self._leave_scope(previous_scope)

@@ -244,8 +244,8 @@ fn size(value: Union[int32, string, list[string]]) -> int64:
 After the first `if` returns, `value` is `Union[string, list[string]]`; after
 the second, it is `list[string]`. Narrowing applies to `if`, `else if`, and
 `else` blocks, to the code after an `if` whose block always exits, to `loop`
-bodies, to the right side of `and` and `or`, to ternary branches, and to the
-code after `assert`. It ends at an assignment to the name, and a loop that
+bodies, to the right side of `and` and `or`, to ternary branches, to the value
+of a `match` arm whose guard has the test, and to the code after `assert`. It ends at an assignment to the name, and a loop that
 assigns the name drops it for the whole loop. Fields, calls, and index
 expressions are tested but never narrowed; bind them to a local first.
 

@@ -41,6 +41,10 @@ def errors(body: str, parameters: str, result: str) -> str:
         "return x is not None ? x.size : 0",
         "return x is None ? 0 : x.size",
         "if x is not None and x.size > 1:\n    return x.size\nreturn 0",
+        "return match n:\n    1 if x is not None => x.size\n    _ => 0",
+        "return match n:\n    1 if not (x is None) and n is not None => x.size + n\n    _ => 0",
+        "return match x:\n    y if y is not None => y.size\n    _ => 0",
+        "match n:\n    1 if x is not None => print(x.name)\n    _ => print(1)\nreturn 0",
         "if x is None or x.size > 1:\n    return 0\nreturn 1",
         "if x is None or n is None:\n    return 0\nreturn x.size + n",
         "assert x is not None\nreturn x.size",
@@ -78,13 +82,17 @@ def test_what_reads_an_option_still_takes_the_name(body: str) -> None:
     [
         "if x is None:\n    return x.size\nreturn 0",
         "if x is None:\n    print(1)\nreturn x.size",
+        "return match n:\n    1 if x is None => x.size\n    _ => 0",
+        "return match n:\n    1 if x is not None or n > 1 => x.size\n    _ => 0",
+        "return match n:\n    1 if x is not None => 1\n    _ => x.size",
+        "match n:\n    1 if x is not None => print(1)\n    _ => print(2)\nreturn x.size",
         "if x is None or true:\n    return 0\nelse:\n    return 1\nreturn x is None and x.size > 1 ? 1 : 0",
         "let y = x\nif y is not None:\n    y := None\n    return y.size\nreturn 0",
         "let y = x\nif y is not None:\n    loop true:\n        print(y.size)\n        y := None\nreturn 0",
     ],
 )
 def test_the_name_stays_an_option(body: str) -> None:
-    assert "Type 'Option[Folder]' has no members" in errors(body, "x: Option[Folder]", "int32")
+    assert "Type 'Option[Folder]' has no members" in errors(body, "x: Option[Folder], n: int32", "int32")
 
 
 def test_a_field_does_not_narrow() -> None:
