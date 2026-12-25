@@ -23,7 +23,7 @@ def test_a_variadic_tuple_loop_compiles(bindings: str) -> None:
         "        let y: int32 = x\n        print(y)\n"
     )
 
-    assert "sigil_list_get" in ir_text
+    assert '.sigil.list.get.int32' in ir_text
 
 
 @pytest.mark.parametrize("bindings", ["x", "i, x"])
