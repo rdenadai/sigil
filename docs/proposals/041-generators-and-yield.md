@@ -75,7 +75,9 @@ A generator body is checked like a function returning
 `Result[_, PipelineError]` such as `next(cursor)`, and `yield from` end the
 generator with that error. The error is sticky according to SEP-028: every
 later pull through every alias returns it. EOF is `Ok(None)`, not an error.
-`try` on another error type is rejected; handle such errors inside the body.
+`try` on another error type is rejected; handle such errors inside the body. A
+generator of a `std` module ends with an error of its own in the same way: `try` on a
+`Result[_, PipelineError]` that the module built ([SEP-066](066-csv.md)).
 
 The consumer runs between pulls and may change a mutable source. A `for` loop
 over a list, set, or array whose body yields therefore pulls a checked cursor,

@@ -6,7 +6,7 @@ Coverage program: docs/examples/04-expert/21a-async-tasks.sl.
 import pytest
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.core_protocols import ERROR
+from src.analyzer.core_protocols import ERROR, PIPELINE_ERROR
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import FunctionSymbol, qualified_codegen_name
 from src.analyzer.tasks import ASYNC_MAIN_ERRORS
@@ -444,7 +444,7 @@ def test_async_main_error_types_match_std_module_identity() -> None:
     matrix_error = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
     random_error = RecordType(qualified_codegen_name("std.random", "RandomError"))
     records = (io_error, net_error, process_error, shared_error, worker_error, matrix_error, random_error)
-    assert ASYNC_MAIN_ERRORS == (*records, ERROR)
+    assert ASYNC_MAIN_ERRORS == (PIPELINE_ERROR, *records, ERROR)
     local = "record IoError:\n    code: string\n    message: string\n\nasync fn main() -> Result[None, IoError]:\n"
     assert "async main must return" in " ".join(messages(local + "    return Ok(None)\n"))
     assert ResultType(NONE, io_error).error != RecordType("IoError")

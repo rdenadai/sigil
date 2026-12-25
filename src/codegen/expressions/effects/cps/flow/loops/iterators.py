@@ -3,7 +3,8 @@
 from llvmlite import ir
 
 from src.analyzer.contracts.loops import body_of
-from src.analyzer.types import INT64, ClassType, IteratorType, ResultType
+from src.analyzer.core_protocols import PIPELINE_ERROR
+from src.analyzer.types import INT64, IteratorType, ResultType
 from src.analyzer.walk import assigns
 from src.parser.schema import ASTType
 
@@ -23,8 +24,6 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
         bindings = [iterator.value for iterator in iterators]
         return (
             isinstance(result_type, ResultType)
-            and isinstance(result_type.error, ClassType)
-            and result_type.error.name == "PipelineError"
             and iterable.type == ASTType.IDENTIFIER
             and isinstance(semantic_type, IteratorType)
             and (self._cps_scalar_type(semantic_type.element) or self._cps_managed_result_type(semantic_type.element))
@@ -43,15 +42,10 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
         )
 
     def _emit_cps_iterator_error(self, iterator, cleanup, parent_frame):
-        pointer = ir.IntType(8).as_pointer()
-        error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
-            self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_pipeline_error"
-        )
-        error = self._builder.call(error_runtime, (iterator,))
-        error_type = self._cps_return_type.error
+        error = self._emit_pipeline_error(iterator)
         enclosing_exit = self._cps_error_exit
         self._cps_error_exit = self._builder.function, cleanup, parent_frame
-        self._emit_cps_error(self._builder.bitcast(error, self._llvm_type(error_type)), error_type)
+        self._emit_cps_error(error, PIPELINE_ERROR)
         self._cps_error_exit = enclosing_exit
 
     def _emit_cps_iterator_loop(

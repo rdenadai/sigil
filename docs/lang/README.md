@@ -90,6 +90,7 @@ Control over when and how a program runs.
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.json`](std/json.md): read and write JSON as maps and lists
+- [`std.csv`](std/csv.md): read and write CSV
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
 - [`std.date`](std/date.md): dates, patterns, and time zones

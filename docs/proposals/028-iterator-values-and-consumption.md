@@ -127,7 +127,8 @@ fn print_values(values: list[int32]) -> Result[None, PipelineError]:
     return Ok(None)
 ```
 
-The enclosing function must return a compatible `Result[..., PipelineError]`.
+The enclosing function must return a compatible `Result[..., PipelineError]`, or
+`Result[..., Error]`, which the error converts to as with `try` ([SEP-066](066-csv.md)).
 Exhaustion exits normally. An iterator error propagates with `try`-equivalent
 cleanup. `break`, `continue`, and `return` release the iterator at the correct
 ownership boundary while preserving its shared cursor for aliases.

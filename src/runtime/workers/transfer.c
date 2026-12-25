@@ -265,14 +265,10 @@ static sigil_map *copy_map(crossing *state, const sigil_shape *shape, const sigi
 }
 
 static sigil_string *copy_string(crossing *state, const sigil_string *text) {
-    sigil_string *copy = allocate(sizeof(*copy));
-    *copy = *text;
-    copy->refcount = 1;
     /* The bytes of a literal are a constant of the program, which every worker can read. */
-    if (text->owns_bytes && text->byte_length > 0) {
-        copy->bytes = allocate((size_t)text->byte_length);
-        memcpy(copy->bytes, text->bytes, (size_t)text->byte_length);
-    }
+    sigil_string *copy = text->storage == SIGIL_BYTES_STATIC
+        ? sigil_string_new_static(text->bytes, text->byte_length, text->scalar_length)
+        : sigil_string_new(text->bytes, text->byte_length, text->scalar_length);
     if (text->refcount > 1) memo_add(state, text, copy);
     return copy;
 }
