@@ -15,9 +15,13 @@ import gc
 import json
 import os
 import signal
+import subprocess
 import sys
 import traceback
+from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 import src.codegen  # noqa: F401 (the compiler imports it on demand, which would repeat in each fork)
 from src import main, runtime_sources, test_runner
@@ -28,6 +32,8 @@ COMPILE_TIMEOUT = 180
 # A property test starts hundreds of processes, which takes several times longer on a busy machine.
 PROPERTY_TIMEOUT = 240
 COMPTIME_RUNTIME = "comptime-runtime.so"
+# The runtime objects again. A linker copies all of an object, but only the needed members of an archive.
+RUNTIME_ARCHIVE = "runtime.a"
 
 
 def compile_in_child(arguments: list[str], *streams: str) -> None:
@@ -45,6 +51,13 @@ def compile_in_child(arguments: list[str], *streams: str) -> None:
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(status & 0xFF)
+
+
+@cache
+def archive_members(archive: Path) -> frozenset[str]:
+    """The paths of the objects that the harness put in the archive next to them."""
+    listed = subprocess.run(["ar", "t", archive], capture_output=True, text=True, check=True).stdout
+    return frozenset(str(archive.with_name(name)) for name in listed.split())
 
 
 def use_objects(objects: Path) -> None:
@@ -82,6 +95,16 @@ def use_objects(objects: Path) -> None:
     runtime_sources.generator_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.GENERATOR_RUNTIME_SOURCES
     ]
+    archive = objects / RUNTIME_ARCHIVE
+    members = archive_members(archive)
+    link = main.link_command
+
+    def link_archive(compiler: str, inputs: Sequence[str], *rest: Any, **options: Any) -> list[str]:
+        others = [path for path in inputs if path not in members]
+        # What the program refers to comes first: the linker reads an archive once.
+        return link(compiler, [*others, str(archive)] if len(others) < len(inputs) else others, *rest, **options)
+
+    main.link_command = link_archive
     # The harness builds this library for a program that needs it; a compiler without it builds its own.
     if (library := objects / COMPTIME_RUNTIME).is_file():
         Runner.runtime = lambda self, *, full=False: library  # type: ignore[method-assign]
@@ -97,6 +120,7 @@ if __name__ == "__main__":
     gc.freeze()
     for request in sys.stdin:
         objects, limits, *rest = json.loads(request)
+        archive_members(Path(objects) / RUNTIME_ARCHIVE)  # Kept for the next programs.
         child = os.fork()
         if child == 0:
             use_objects(Path(objects))

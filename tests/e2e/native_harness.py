@@ -56,7 +56,7 @@ from src.runtime_sources import (
     tls_runtime_inputs,
     worker_runtime_inputs,
 )
-from tests.e2e.prebuilt_compiler import COMPTIME_RUNTIME
+from tests.e2e.prebuilt_compiler import COMPTIME_RUNTIME, RUNTIME_ARCHIVE
 
 # Async Tasks and generators share the fiber runtime: build and link each source once.
 NATIVE_RUNTIME_SOURCES = tuple(
@@ -159,6 +159,10 @@ def _runtime_objects(*flags: str) -> Path:
         *async_runtime_inputs(),
     ]
     _compile_once(directory, "runtime", ["cc", *flags], list(dict.fromkeys(inputs)))
+    objects = [Path(source).with_suffix(".o").name for source in NATIVE_RUNTIME_SOURCES]
+    with _once(directory, "archive") as is_first:
+        if is_first:
+            subprocess.run(["ar", "rcs", RUNTIME_ARCHIVE, *objects], cwd=directory, check=True, timeout=HANG_SECONDS)
     return directory
 
 
@@ -422,7 +426,6 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             "cc",
             *flags,
             str(instrumented_object),
-            *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
             *(
                 _gzip_objects(*flags)
@@ -430,6 +433,7 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
                 else ()
             ),
             *(_password_objects(*flags) if "@sigil_password_" in program_ll.read_text() else ()),
+            str(runtime / RUNTIME_ARCHIVE),
             "-no-pie",
             "-lm",
             "-o",
