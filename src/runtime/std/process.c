@@ -21,6 +21,7 @@ typedef struct sigil_process_child sigil_process_child;
 void sigil_process_child_retain(sigil_process_child *child);
 void sigil_process_child_release(sigil_process_child *child);
 
+/* The numbers that mode_of in process.sl gives */
 enum { INHERIT, PIPE, IGNORE };
 
 /* Option[int32] */
@@ -177,20 +178,6 @@ static char **child_environment(launch *request, const sigil_list *names, const 
         free(value);
     }
     return env;
-}
-
-static uint8_t stdio_mode(launch *request, const sigil_string *mode, const char *stream) {
-    static const char *const names[] = {"inherit", "pipe", "null"};
-    for (uint8_t index = 0; index < 3; ++index) {
-        size_t length = strlen(names[index]);
-        if (sigil_string_byte_length(mode) == length && memcmp(sigil_string_bytes(mode), names[index], length) == 0) {
-            return index;
-        }
-    }
-    char reason[80];
-    snprintf(reason, sizeof(reason), "%s must be 'inherit', 'pipe' or 'null'", stream);
-    reject(request, reason);
-    return INHERIT;
 }
 
 /* children */
@@ -408,8 +395,8 @@ static void release_child_result(void *value) {
 
 sigil_task *sigil_process_start(const sigil_string *program, const sigil_list *args, const sigil_string *cwd,
                                 int32_t has_cwd, const sigil_list *names, const sigil_list *values,
-                                int32_t inherit_env, const sigil_string *stdin_mode, const sigil_string *stdout_mode,
-                                const sigil_string *stderr_mode, int32_t kill_on_drop) {
+                                int32_t inherit_env, int32_t stdin_mode, int32_t stdout_mode, int32_t stderr_mode,
+                                int32_t kill_on_drop) {
     launch *request = allocate(sizeof(*request));
     request->args = allocate((args->length + 2) * sizeof(*request->args));
     request->args[0] = c_text(program);
@@ -433,9 +420,9 @@ sigil_task *sigil_process_start(const sigil_string *program, const sigil_list *a
         }
     }
     request->env = child_environment(request, names, values, inherit_env != 0);
-    request->modes[0] = stdio_mode(request, stdin_mode, "stdin");
-    request->modes[1] = stdio_mode(request, stdout_mode, "stdout");
-    request->modes[2] = stdio_mode(request, stderr_mode, "stderr");
+    request->modes[0] = (uint8_t)stdin_mode;
+    request->modes[1] = (uint8_t)stdout_mode;
+    request->modes[2] = (uint8_t)stderr_mode;
     request->kill_on_drop = kill_on_drop != 0;
     return sigil_task_new_native(start_launch, stop_launch, request, release_launch, release_child_result);
 }

@@ -78,7 +78,7 @@ def test_a_cancelled_wait_or_read_leaves_the_child_and_other_tasks_alone(tmp_pat
         "    return count\n\n"
     )
     source = program(
-        "let child = try await process.start('sleep', ['30'], stdout='pipe')",
+        "let child = try await process.start('sleep', ['30'], stdout=Stdio.Pipe)",
         "let waiting = spawn(finished(child))",
         "let output = process.stdout(child)",
         "let ticking = spawn(ticks(5))",

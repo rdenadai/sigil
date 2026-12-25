@@ -227,7 +227,6 @@ name has no value and no constructor.
 an editor can list the right ones, and a `match` on the value has to handle each.
 The parameter has a default where one value is the usual one. A text stays for
 what is open, such as a pattern, a delimiter, or the name of a time zone.
-`std.date` and `std.process` are older than this rule, and change with #561.
 
 ## Compiling and linking
 

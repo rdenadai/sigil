@@ -57,12 +57,13 @@ empty.
 ## Start a program and talk to it
 
 `process.start` returns a `Child` once the program runs. Each of its standard
-streams is `'inherit'` (shared with your program, the default), `'pipe'`, or
-`'null'`. The mode must be written as one of these literals; anything else is
-error E0346.
+streams is `Stdio.Inherit` (shared with your program, the default),
+`Stdio.Pipe`, or `Stdio.Null`, which reads nothing and drops what is written.
 
 ```sigil
-let child = try await process.start('cat', stdin='pipe', stdout='pipe')
+from std.process import Pipe, Stdio
+
+let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe)
 let input = process.stdin(child)
 if input is Pipe:
     try await process.write(input, encoding.utf8('ping'))
