@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from src.cli.toolchain import sqlite_flags
-from src.main import SQLITE_SOURCES, runtime_link_options
+from src.runtime_sources import SQLITE_SOURCES, RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze
@@ -113,13 +113,13 @@ def test_the_calls_of_a_database_block_async_code(tmp_path: Path) -> None:
 
 
 def test_only_a_program_with_the_module_links_sqlite(tmp_path: Path) -> None:
-    def options(source: str) -> dict[str, bool]:
+    def options(source: str) -> RuntimeParts:
         graph, analyses = analyze(tmp_path, source)
         return runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
 
     found = options("import std.sqlite as sqlite\n\nfn main() -> None:\n    let _ = sqlite.open(':memory:')\n")
-    assert (found["sqlite"], found["event_loop"]) == (True, True)
-    assert not options("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n")["sqlite"]
+    assert (found.sqlite, found.event_loop) == (True, True)
+    assert not options("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n").sqlite
 
 
 def test_a_build_without_sqlite_says_what_to_install(tmp_path: Path) -> None:

@@ -101,7 +101,7 @@ class Runner:
 
     def runtime(self, *, full: bool = False) -> Path | None:
         """The C runtime as a shared library, with Matrix and std.regex or not. A check uses one that a build left."""
-        from src import main
+        from src import main, runtime_sources
         from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
         compiler = shutil.which(main.c_compiler())
@@ -109,13 +109,13 @@ class Runner:
             if self._check:
                 return None
             raise RuntimeError(f"command not found: {main.c_compiler()}")
-        base = [*main.runtime_inputs(), *main.generator_runtime_inputs()]
+        base = [*runtime_sources.runtime_inputs(), *runtime_sources.generator_runtime_inputs()]
         # The matrix kernels take as long to compile as all the rest, and few programs evaluate them.
-        everything = [*base, *main.matrix_runtime_inputs(), *main.regex_runtime_inputs()]
+        everything = [*base, *runtime_sources.matrix_runtime_inputs(), *runtime_sources.regex_runtime_inputs()]
         sources = everything if full else base
-        flags = main.OPTIMIZED_RUNTIME if self._optimize else ()
+        flags = runtime_sources.OPTIMIZED_RUNTIME if self._optimize else ()
         library = self._library(compiler, sources, flags)
-        other_flags = () if self._optimize else main.OPTIMIZED_RUNTIME
+        other_flags = () if self._optimize else runtime_sources.OPTIMIZED_RUNTIME
         others = (
             [(everything, flags), (sources, other_flags), (everything, other_flags)]
             if self._check
