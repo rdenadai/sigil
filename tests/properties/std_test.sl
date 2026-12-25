@@ -5,6 +5,7 @@ import std.io as io
 import std.math as math
 import std.path as path
 import std.shared as shared
+import std.uuid as uuid
 from std.encoding import EncodingError
 from std.testing import Draw, list_of, one_of
 
@@ -139,3 +140,18 @@ test 'shared memory keeps its bytes'(data: list[byte], at: int32 from perform Dr
 fn check_bytes(buffer: shared.SharedBuffer, at: int64, data: list[byte]) -> None:
     shared.write_bytes(buffer, at, data)
     assert_eq(shared.read_bytes(buffer, at, data.len()), data)
+
+test 'an uuid survives as text and as bytes'(first: int64, second: int64):
+    let data: list[byte] = []
+    for half in [first, second]:
+        for place in int64(0)..8:
+            data.append(byte((half >> (place * 8)) & 0xff))
+    match uuid.from_bytes(data):
+        Ok(id) => check_uuid(id, data)
+        Err(error) => assert_eq(error.message, '')
+
+fn check_uuid(id: uuid.Uuid, data: list[byte]) -> None:
+    assert uuid.to_bytes(id) == data
+    match uuid.parse(id.replace('-', '')):
+        Ok(read) => assert_eq(read, id)
+        Err(error) => assert_eq(error.message, '')

@@ -66,6 +66,7 @@ Empty modules are not added to reserve a name.
 | `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.json` | [SEP-063](063-json.md) |
+| `std.uuid` | [SEP-074](074-uuids.md) |
 
 ## Using a module
 
@@ -113,7 +114,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.encoding, std.env, std.fs, std.io, std.json, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
+error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.encoding, std.env, std.fs, std.io, std.json, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time, std.uuid, std.worker
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -150,6 +151,7 @@ src/std/
   random.sl      std.random (SEP-060)
   encoding.sl    std.encoding (SEP-062)
   json.sl        std.json (SEP-063)
+  uuid.sl        std.uuid (SEP-074)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   collections.sl std.collections  (SEP-053)

@@ -239,6 +239,11 @@ EXPECTED_OUTPUTS = {
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
     ),
+    "02-intermediate/32-uuids.sl": (
+        "true\n7\nfalse\nBia\n4fd35a71-71ef-5a55-a9d9-aa75c889a6d0\ntrue\n"
+        + "550e8400-e29b-41d4-a716-446655440000\n" * 3
+        + "parse: expected 32 digits, or 36 characters with `-`\nparse: expected a digit at position 35\n16\ntrue\n"
+    ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"
