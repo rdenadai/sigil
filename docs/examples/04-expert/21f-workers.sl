@@ -1,10 +1,10 @@
 # Workers use several processors: each one runs a function in its own thread.
 # Values go to a worker and back as copies, so two workers never change the
 # same object. A channel carries values while the workers run.
-import std.shared as shared
-import std.worker as worker
-from std.shared import SharedBuffer
-from std.worker import Receiver, Sender, Worker, WorkerError
+import std.system.shared as shared
+import std.concurrent.worker as worker
+from std.system.shared import SharedBuffer
+from std.concurrent.worker import Receiver, Sender, Worker, WorkerError
 
 record Found:
     low: int32

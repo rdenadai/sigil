@@ -1,5 +1,5 @@
 # Compile-time execution: the compiler runs a `comptime` expression, and the program holds its value.
-import std.math as math
+import std.numbers.math as math
 
 # The same function works at compile time and at run time.
 pure fn power(base: int64, exponent: int64) -> int64:

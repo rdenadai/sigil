@@ -343,8 +343,8 @@ A bank transfer. A transaction collects changes and must end with `commit` or
 `@finishes` lines, this program runs today.
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 record BankError:
     message: string

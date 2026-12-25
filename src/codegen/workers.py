@@ -1,8 +1,8 @@
-"""Lowering of std.worker, and what a program with workers needs from every module.
+"""Lowering of std.concurrent.worker, and what a program with workers needs from every module.
 
 A worker is a thread with a runtime of its own: the variables of the modules are thread-local, and each worker
-initializes them before its entry and releases them at its end. A program that does not import std.worker has none
-of this code. The C side is in src/runtime/workers.
+initializes them before its entry and releases them at its end. A program that does not import std.concurrent.worker has
+none of this code. The C side is in src/runtime/workers.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def _release_name(module_name: str) -> str:
 
 
 class WorkerCodegenMixin:
-    # Set for every module of a program that imports std.worker.
+    # Set for every module of a program that imports std.concurrent.worker.
     _worker_program: bool
 
     def _emit_worker_module(self: Any) -> None:
@@ -105,7 +105,7 @@ class WorkerCodegenMixin:
         temporaries: list[tuple[ir.Value, SemanticType]],
         types: tuple[SemanticType, ...],
     ) -> ir.Value:
-        """Call a native of std.worker, which writes a Result that it returns directly through a last pointer."""
+        """Call a native of std.concurrent.worker, which writes a Result that it returns through a last pointer."""
         native = symbol.native_intrinsic
         assert native is not None and symbol.signature is not None
         if native == SPAWN:
@@ -255,7 +255,7 @@ class WorkerCodegenMixin:
         return function
 
     def _worker_reply(self: Any, returned: SemanticType) -> ir.Constant:
-        """Describe the Result that a Task of std.worker completes with. That of `recv` holds an Option."""
+        """Describe the Result that a Task of std.concurrent.worker completes with. That of `recv` holds an Option."""
         kind = ResultType(returned, WORKER_ERROR)
         constant, is_new = self._worker_constant(f".sigil.worker.reply.{returned}", _REPLY)
         if is_new:

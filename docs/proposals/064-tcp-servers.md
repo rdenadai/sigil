@@ -9,22 +9,22 @@ superseded-by:
 
 # TCP Servers
 
-> **Status:** implemented on Linux. Answers #202. It adds to `std.net` of
+> **Status:** implemented on Linux. Answers #202. It adds to `std.network.net` of
 > [SEP-040](040-concurrent-executor-and-async-io.md), which leaves servers out.
 
-**Guide:** [`std.net`](../lang/std/net.md#servers). **Example:** [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl).
+**Guide:** [`std.network.net`](../lang/std/network/net.md#servers). **Example:** [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl).
 
 ## Motivation
 
-`std.net` calls servers and cannot be one. A small service, a test with a fake server, and
+`std.network.net` calls servers and cannot be one. A small service, a test with a fake server, and
 the HTTP server that may come later all need the same three things: wait at a port, take a
 connection, and stop.
 
 ## Proposal
 
 ```sigil
-import std.net as net
-from std.net import NetError, TcpStream
+import std.network.net as net
+from std.network.net import NetError, TcpStream
 
 async fn echo(client: TcpStream) -> Result[None, NetError]:
     loop:
@@ -175,7 +175,7 @@ not touch the others, and a new version can start before the old one stops. They
 
 ## Time limits
 
-No function of `std.net` has a limit of its own. `time.timeout` ([SEP-068](068-time-limits.md))
+No function of `std.network.net` has a limit of its own. `time.timeout` ([SEP-068](068-time-limits.md))
 gives one to any Task, and a server on the open network needs it for every client:
 
 ```sigil
@@ -184,7 +184,7 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 
 ## Implementation notes
 
-- `src/runtime/std/listener.c` makes the socket itself and only asks libuv whether a client waits
+- `src/runtime/std/network/listener.c` makes the socket itself and only asks libuv whether a client waits
   (`uv_poll_t`). It takes a client from the system when a Task wants it, so clients wait in the
   queue of the system and not in memory. `uv_listen` takes one before anyone calls `accept`, and
   with no free descriptor it closes the queue and tells nobody, so `accept` could not give an `Err`.
@@ -199,7 +199,7 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 - Tests on the loopback device, with port 0: an echo, 200 clients at once, a busy port,
   cancel and `stop` with Tasks that wait, a client that leaves early, no free descriptors,
   IPv6 when the machine has it, `shared` with two workers and with two processes, and all of
-  it under ASan. With a server in the language, `std.net` gets its first example program.
+  it under ASan. With a server in the language, `std.network.net` gets its first example program.
 
 ## Alternatives considered
 
@@ -217,13 +217,13 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 | Question | Decision |
 |---|---|
 | `stop(listener)`, or `close_listener`? | `stop` |
-| Is `listen` a Task? | yes: it can look up a name, and everything that can fail in `std.net` is awaited |
+| Is `listen` a Task? | yes: it can look up a name, and everything that can fail in `std.network.net` is awaited |
 
 ## Not included
 
 - TLS ([SEP-072](072-tls.md)), HTTP (#207), UDP, and Unix sockets.
 - Options such as `TCP_NODELAY` and the length of the queue.
-- Stopping at a signal such as `SIGTERM`: `std.process` can send signals, and no module can
+- Stopping at a signal such as `SIGTERM`: `std.system.process` can send signals, and no module can
   receive them.
 - Windows and macOS.
 

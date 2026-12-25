@@ -14,9 +14,9 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # `other` is ready before each step, so its name comes first only when the step lets it run.
-PRELUDE = """import std.time as time
-import std.worker as worker
-from std.worker import WorkerError
+PRELUDE = """import std.chrono.time as time
+import std.concurrent.worker as worker
+from std.concurrent.worker import WorkerError
 
 let order: list[string] = []
 

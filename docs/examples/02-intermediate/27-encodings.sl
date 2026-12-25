@@ -1,7 +1,7 @@
 # Bytes as text and back: UTF-8, hex and base64
 
-import std.encoding as encoding
-from std.encoding import EncodingError
+import std.formats.encoding as encoding
+from std.formats.encoding import EncodingError
 
 # The value is ready when the program starts.
 const MARK = comptime encoding.hex(encoding.utf8('ok'))

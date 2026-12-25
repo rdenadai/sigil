@@ -11,7 +11,7 @@ superseded-by:
 > **Status:** implemented on Linux. macOS is best effort, and Windows waits for
 > SEP-040.
 
-**Guide:** [`std.env`](../lang/std/env.md). **Example:** [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl).
+**Guide:** [`std.system.env`](../lang/std/system/env.md). **Example:** [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl).
 
 ## Motivation
 
@@ -22,7 +22,7 @@ from the environment, has no way to do it.
 ## Overview
 
 ```sigil
-import std.env as env
+import std.system.env as env
 
 fn main() -> None:
     for name in env.args():
@@ -37,7 +37,7 @@ hello, Ana
 hello, Bia
 ```
 
-## `std.env`
+## `std.system.env`
 
 | Function | Returns |
 | --- | --- |
@@ -83,10 +83,10 @@ a C program that links it `args()` is empty. `get` and `vars` work there.
 
 ## Implementation notes
 
-- A program whose module graph contains `std.env` gets
+- A program whose module graph contains `std.system.env` gets
   `main(int argc, char **argv)`, which calls `sigil_env_start(argc, argv)`
   before the module initializers. Other programs keep `main()` unchanged.
-- The natives live in `src/runtime/std/env.c`. It is linked only into programs
+- The natives live in `src/runtime/std/system/env.c`. It is linked only into programs
   that declare a `sigil_env_` symbol, and it needs neither libuv nor the
   file runtime.
 - A native that returns an `Option` writes it through a pointer, as one that

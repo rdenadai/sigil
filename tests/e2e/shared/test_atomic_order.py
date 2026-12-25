@@ -1,4 +1,4 @@
-"""The atomic views of `std.shared` order what a thread writes before a store and reads after the load.
+"""The atomic views of `std.system.shared` order what a thread writes before a store and reads after the load.
 
 The memory between the threads is plain C memory, so ThreadSanitizer reports the race when an atomic gives no order.
 On x86-64 the processor would hide it.

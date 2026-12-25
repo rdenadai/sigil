@@ -1,4 +1,4 @@
-"""Types and contracts of `std.binary`.
+"""Types and contracts of `std.formats.binary`.
 
 Coverage program: docs/examples/02-intermediate/34-binary-data.sl.
 """
@@ -14,7 +14,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.binary as binary\nfrom std.binary import BinaryError, BinaryReason, Order, Reader, Writer\n\n"
+IMPORTS = "import std.formats.binary as binary\nfrom std.formats.binary import BinaryError, BinaryReason, Order, Reader, Writer\n\n"
 MAIN = "\nfn main() -> None:\n    print(1)\n"
 
 

@@ -12,8 +12,8 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # A file writes its text when the last reference goes away, so the text tells whether anything still holds the file.
-FILES = """import std.fs as fs
-from std.io import File, IoError
+FILES = """import std.files.fs as fs
+from std.files.io import File, IoError
 
 fn made(path: string) -> Result[File, IoError]:
     let file = try fs.create(path)
@@ -121,9 +121,9 @@ fn main() -> Result[None, IoError]:
 
 
 def test_a_discarded_task_goes_on(tmp_path: Path) -> None:
-    source = """import std.io as io
-import std.time as time
-from std.io import IoError
+    source = """import std.files.io as io
+import std.chrono.time as time
+from std.files.io import IoError
 
 async fn say(text: string) -> Result[string, IoError]:
     await time.sleep(time.milliseconds(1))
@@ -215,8 +215,8 @@ fn main() -> Result[None, IoError]:
 
 
 def test_an_async_function_drops_the_value_before_it_goes_on(tmp_path: Path) -> None:
-    source = """import std.worker as worker
-from std.worker import Receiver, Sender, WorkerError
+    source = """import std.concurrent.worker as worker
+from std.concurrent.worker import Receiver, Sender, WorkerError
 
 async fn receiver(senders: list[Sender[int64]]) -> Result[Receiver[int64], WorkerError]:
     let (out, numbers) = try worker.channel[int64](4)

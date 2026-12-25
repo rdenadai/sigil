@@ -13,7 +13,7 @@ from tests.e2e.native_harness import E2E_SKIP, require_libuv, run_program, run_w
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = "import std.json as json\nfrom std.json import FromJson, Json, JsonError, ToJson\n\n"
+IMPORTS = "import std.formats.json as json\nfrom std.formats.json import FromJson, Json, JsonError, ToJson\n\n"
 
 # `again` reads a text as a T and writes it, and gives the message of an error.
 AGAIN = """
@@ -329,12 +329,12 @@ Err(JsonError { message: an int8 cannot hold 300, line: 0, column: 0, path:  })
 def test_records_of_another_module_in_a_task_and_a_worker(tmp_path: Path) -> None:
     require_libuv()
     (tmp_path / "shapes.sl").write_text(
-        "module shapes\n\nfrom std.json import FromJson, ToJson\n\nconst START: int32 = 5\n\n"
+        "module shapes\n\nfrom std.formats.json import FromJson, ToJson\n\nconst START: int32 = 5\n\n"
         "type Small = int32 where value < 10\n\n"
         "@derive(FromJson, ToJson)\nexport record Point:\n    x: int32\n    y: int32 = START\n    size: Small = 3\n",
         encoding="utf-8",
     )
-    source = f"""import std.worker as worker
+    source = f"""import std.concurrent.worker as worker
 from shapes import Point
 {IMPORTS}
 @derive(FromJson, ToJson)
@@ -361,8 +361,8 @@ async fn main() -> Result[None, worker.WorkerError]:
 
 def test_a_type_parameter_can_name_the_protocols_already(tmp_path: Path) -> None:
     source = (
-        """import std.json as json
-from std.json import FromJson, Json, JsonError, ToJson, ToJson as Writable
+        """import std.formats.json as json
+from std.formats.json import FromJson, Json, JsonError, ToJson, ToJson as Writable
 
 protocol Both(FromJson, ToJson):
     fn label(self) -> string

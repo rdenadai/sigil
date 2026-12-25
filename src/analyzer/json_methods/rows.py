@@ -1,4 +1,4 @@
-"""Writes the function that turns a row of std.sqlite into a record, as source of the module of the record."""
+"""Writes the function that turns a row of std.data.sqlite into a record, as source of the module of the record."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class RowWriter(RecordWriter):
         return [*self._readers, self._function("from_row", DATABASE_ROW, returns, lines, given, token)]
 
     def _read(self, kind: SemanticType, token: Token) -> str:
-        """Return the name for the function that reads a type, after writing it when std.sqlite has none."""
+        """Return the name for the function that reads a type, after writing it when std.data.sqlite has none."""
         if kind.wide is None and not isinstance(kind, OptionType | EnumType):
             return "bytes_of" if kind == _BYTES else f"{kind}_of"
         inside: dict[str, Any] = {}

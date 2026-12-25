@@ -49,8 +49,8 @@ from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeV
 
 # The builtins that read their first argument as an iterator.
 _STAGES = frozenset({"take", "skip", "transform", "filter", "to_list", "reduce", "each"})
-_PRIORITY_QUEUE = qualified_codegen_name("std.collections.queues", "PriorityQueue")
-_COMPILE_PATTERN = qualified_codegen_name("std.regex", "compile")
+_PRIORITY_QUEUE = qualified_codegen_name("std.data.collections.queues", "PriorityQueue")
+_COMPILE_PATTERN = qualified_codegen_name("std.formats.regex", "compile")
 
 
 class CallableAnalyzerMixin:

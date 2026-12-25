@@ -23,22 +23,37 @@ def helps(tmp_path: Path, source: str) -> list[tuple[str, str]]:
 @pytest.mark.parametrize(
     ("module", "name", "use", "help"),
     [
-        ("io", "IoError", "print(error.code == 'not_found')", "Compare 'reason' with IoReason.NotFound"),
-        ("net", "NetError", "print('dns_failed' != error.code)", "Compare 'reason' with NetReason.DnsFailed"),
-        ("matrix", "MatrixError", "print(error.code == 'ragged')", "Compare 'reason' with MatrixReason.Ragged"),
-        ("worker", "WorkerError", "print(error.code == 'worker_failure')", "with `Other { errno }` of WorkerReason"),
-        ("shared", "SharedError", "print(error.code == 'no_such')", "such as SharedReason.InvalidArgument"),
+        ("files.io", "IoError", "print(error.code == 'not_found')", "Compare 'reason' with IoReason.NotFound"),
+        ("network.net", "NetError", "print('dns_failed' != error.code)", "Compare 'reason' with NetReason.DnsFailed"),
+        ("numbers.matrix", "MatrixError", "print(error.code == 'ragged')", "Compare 'reason' with MatrixReason.Ragged"),
         (
-            "random",
+            "concurrent.worker",
+            "WorkerError",
+            "print(error.code == 'worker_failure')",
+            "with `Other { errno }` of WorkerReason",
+        ),
+        ("system.shared", "SharedError", "print(error.code == 'no_such')", "such as SharedReason.InvalidArgument"),
+        (
+            "numbers.random",
             "RandomError",
             "print(error.code == 'unavailable')",
             "Compare 'reason' with RandomReason.Unavailable",
         ),
-        ("random", "RandomError", "print(error.code == 'random_failure')", "such as RandomReason.InvalidArgument"),
-        ("process", "ProcessError", "print(error.code)", "Use 'reason', a value of the enum ProcessReason"),
-        ("io", "IoError", "print(IoError { code: 'x', message: 'm' })", "Use 'reason', a value of the enum IoReason"),
         (
-            "io",
+            "numbers.random",
+            "RandomError",
+            "print(error.code == 'random_failure')",
+            "such as RandomReason.InvalidArgument",
+        ),
+        ("system.process", "ProcessError", "print(error.code)", "Use 'reason', a value of the enum ProcessReason"),
+        (
+            "files.io",
+            "IoError",
+            "print(IoError { code: 'x', message: 'm' })",
+            "Use 'reason', a value of the enum IoReason",
+        ),
+        (
+            "files.io",
             "IoError",
             "match error:\n        IoError { code } => print(code)",
             "Use 'reason', a value of the enum IoReason",
@@ -52,7 +67,7 @@ def test_the_old_code_of_an_error(tmp_path: Path, module: str, name: str, use: s
 
 def test_the_code_of_another_error_inside_a_field(tmp_path: Path) -> None:
     source = (
-        "from std.io import IoError\n\nclass Load:\n    pub error: IoError\n    pub fn new(error: IoError):\n"
+        "from std.files.io import IoError\n\nclass Load:\n    pub error: IoError\n    pub fn new(error: IoError):\n"
         "        self.error = error\n\nfn show(load: Load) -> bool:\n    return load.error.code == 'no_space'\n\n"
         "fn main() -> None:\n    print(1)\n"
     )
@@ -73,16 +88,16 @@ def test_a_record_of_the_program_keeps_the_usual_help(tmp_path: Path) -> None:
 def test_the_old_name_of_a_function(tmp_path: Path, old: str, new: str) -> None:
     expected = f"Use io.{new}, the new name of {old}"
     main = "fn main() -> None:\n    print(1)\n"
-    assert helps(tmp_path, f"from std.io import {old}\n\n{main}")[0][1] == expected
+    assert helps(tmp_path, f"from std.files.io import {old}\n\n{main}")[0][1] == expected
     assert (
-        helps(tmp_path, f"import std.io as files\n\nasync fn use() -> None:\n    await files.{old}('a')\n\n{main}")[0][
-            1
-        ]
+        helps(
+            tmp_path, f"import std.files.io as files\n\nasync fn use() -> None:\n    await files.{old}('a')\n\n{main}"
+        )[0][1]
         == expected
     )
 
 
 @pytest.mark.parametrize("name", ["unknown", "read_files"])
 def test_an_unknown_function_has_no_help(tmp_path: Path, name: str) -> None:
-    [(message, found)] = helps(tmp_path, f"import std.io as io\n\nfn main() -> None:\n    io.{name}('a')\n")
+    [(message, found)] = helps(tmp_path, f"import std.files.io as io\n\nfn main() -> None:\n    io.{name}('a')\n")
     assert "Unknown member" in message and not found

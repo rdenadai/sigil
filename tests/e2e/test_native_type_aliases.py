@@ -11,7 +11,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 SHAPES = """\
-from std.collections import SortedMap
+from std.data.collections import SortedMap
 
 export record Point:
     x: int32

@@ -11,12 +11,12 @@ superseded-by:
 
 > **Status:** implemented. Answers #506. Needed by a web server (#207).
 
-**Guide:** [`std.time`](../lang/std/time.md#time-limits-timeout). **Example:** [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl).
+**Guide:** [`std.chrono.time`](../lang/std/chrono/time.md#time-limits-timeout). **Example:** [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl).
 
 ## Motivation
 
 A client that connects and then says nothing holds its connection for ever. Every server on the
-open network needs a limit, and `std.net` has none ([SEP-064](064-tcp-servers.md)).
+open network needs a limit, and `std.network.net` has none ([SEP-064](064-tcp-servers.md)).
 
 A program cannot write one. It can `cancel` the work from another Task after a sleep, but who
 awaits a cancelled Task is cancelled too ([SEP-023](023-async-await.md)), so nobody gets an
@@ -24,10 +24,10 @@ answer.
 
 ## Proposal
 
-One function in `std.time`:
+One function in `std.chrono.time`:
 
 ```sigil
-import std.time as time
+import std.chrono.time as time
 
 async fn main() -> None:
     match await time.timeout(report(), time.seconds(5)):
@@ -86,7 +86,7 @@ does ([SEP-093](093-groups-of-tasks.md)).
 
 ## Alternatives considered
 
-- **A `timeout` parameter for each function** of `std.net`, `std.process`, and others. The same
+- **A `timeout` parameter for each function** of `std.network.net`, `std.system.process`, and others. The same
   thing many times, and never for the functions of a program.
 - **`None` at the limit**, an `Option[T]`. Shorter, but a `recv` that gives `None` already has a
   meaning, and `try` could not pass it on.

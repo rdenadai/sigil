@@ -1,4 +1,4 @@
-"""Types, purity, and linking of `std.time`.
+"""Types, purity, and linking of `std.chrono.time`.
 
 Coverage programs: docs/examples/02-intermediate/25-time.sl and docs/examples/04-expert/21h-time-limits.sl.
 """
@@ -14,7 +14,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.time as time\nimport std.worker as worker\nfrom std.time import Duration, Instant, Timestamp\n\n"
+IMPORTS = "import std.chrono.time as time\nimport std.concurrent.worker as worker\nfrom std.chrono.time import Duration, Instant, Timestamp\n\n"
 
 
 @pytest.mark.parametrize(
@@ -66,8 +66,8 @@ def test_a_duration_does_not_go_to_a_worker(tmp_path: Path) -> None:
 def test_timeout_keeps_the_type_of_the_work(tmp_path: Path) -> None:
     analyze(
         tmp_path,
-        "import std.net as net\nimport std.time as time\nfrom std.net import NetError, TcpStream\n"
-        "from std.time import TimeoutError\n\nasync fn answer(client: TcpStream) -> Result[None, Error]:\n"
+        "import std.network.net as net\nimport std.chrono.time as time\nfrom std.network.net import NetError, TcpStream\n"
+        "from std.chrono.time import TimeoutError\n\nasync fn answer(client: TcpStream) -> Result[None, Error]:\n"
         "    let work: Task[Result[Result[Option[list[byte]], NetError], TimeoutError]] = "
         "time.timeout(net.read(client, 10), limit=time.seconds(1))\n"
         "    let data: Option[list[byte]] = try try await work\n"
@@ -82,6 +82,6 @@ def test_only_a_program_that_waits_links_the_event_loop(tmp_path: Path, wait: st
     body = "    print(time.monotonic().elapsed())\n"
     if waits:
         body = f"    let early = time.sleep(time.seconds(1))\n    let task = {wait}\n"
-    graph, analyses = analyze(tmp_path, f"import std.time as time\n\nfn main() -> None:\n{body}")
+    graph, analyses = analyze(tmp_path, f"import std.chrono.time as time\n\nfn main() -> None:\n{body}")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
     assert options == (RuntimeParts(async_runtime=True, event_loop=True) if waits else RuntimeParts(environment=True))

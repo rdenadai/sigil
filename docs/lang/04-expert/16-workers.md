@@ -8,8 +8,8 @@ worker runs a function in a thread of its own, so four workers can use four
 processors:
 
 ```sigil
-import std.worker as worker
-from std.worker import Worker, WorkerError
+import std.concurrent.worker as worker
+from std.concurrent.worker import Worker, WorkerError
 
 fn sum_squares(low: int32, high: int32) -> int64:
     let total: int64 = 0
@@ -31,7 +31,7 @@ async fn main() -> Result[None, WorkerError]:
 This prints `21325334000`. Run
 [`21f-workers.sl`](../../examples/04-expert/21f-workers.sl) for a program with
 results, channels, shared memory, and a failure. The signatures are in
-[`std.worker`](../std/worker.md).
+[`std.concurrent.worker`](../std/concurrent/worker.md).
 
 ## Start a worker
 
@@ -166,7 +166,7 @@ workers finish. `worker.close(jobs)` ends the pool after the jobs in the queue.
 
 A job that fails ends its worker, and the job is lost. The other workers go on,
 and jobs that the worker had not seen yet go to them. So limit the wait for an
-answer with [`time.timeout`](../std/time.md#time-limits-timeout), and start a new
+answer with [`time.timeout`](../std/chrono/time.md#time-limits-timeout), and start a new
 worker when `join` returns an error.
 [`21i-worker-pools.sl`](../../examples/04-expert/21i-worker-pools.sl) does both.
 

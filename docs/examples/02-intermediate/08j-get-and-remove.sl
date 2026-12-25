@@ -1,6 +1,6 @@
 # A wrong position is a mistake in the program. A missing key is an answer.
 
-from std.collections import PersistentMap, PersistentVector
+from std.data.collections import PersistentMap, PersistentVector
 
 fn main() -> None:
     # By key: `None`, or a fallback

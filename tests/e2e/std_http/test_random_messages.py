@@ -1,4 +1,4 @@
-"""Random and nearly right messages: std.http has to understand what a small strict reader understands.
+"""Random and nearly right messages: std.network.http has to understand what a small strict reader understands.
 
 Coverage program: docs/examples/04-expert/21m-http.sl. `SIGIL_HTTP_MESSAGES=20000` makes a longer run, and
 `SIGIL_HTTP_SEED=7` another one.
@@ -35,10 +35,10 @@ COUNT = int(os.environ.get("SIGIL_HTTP_MESSAGES", "400"))
 SEED = int(os.environ.get("SIGIL_HTTP_SEED", "1"))
 WORKERS = 8
 
-SERVER = """import std.encoding as encoding
-import std.env as env
-import std.http as http
-from std.http import Request, Response
+SERVER = """import std.formats.encoding as encoding
+import std.system.env as env
+import std.network.http as http
+from std.network.http import Request, Response
 
 fn hex(text: string) -> string:
     return encoding.hex(encoding.utf8(text))
@@ -60,10 +60,10 @@ async fn main() -> Result[None, Error]:
 """
 
 # Asks for /0, /1, and so on with one Client, so that an answer can hurt the ones after it.
-CLIENT = """import std.encoding as encoding
-import std.env as env
-import std.http as http
-from std.http import Response
+CLIENT = """import std.formats.encoding as encoding
+import std.system.env as env
+import std.network.http as http
+from std.network.http import Response
 
 fn hex(text: string) -> string:
     return encoding.hex(encoding.utf8(text))

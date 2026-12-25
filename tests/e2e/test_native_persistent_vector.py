@@ -12,7 +12,7 @@ import pytest
 from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
-IMPORT = "from std.collections import PersistentVector\n\n"
+IMPORT = "from std.data.collections import PersistentVector\n\n"
 
 
 def run(tmp_path: Path, source: str) -> str:
@@ -215,7 +215,7 @@ fn main() -> None:
 
 
 def test_generic_async_and_inherited_uses(tmp_path: Path) -> None:
-    (tmp_path / "history.sl").write_text("""from std.collections import PersistentVector
+    (tmp_path / "history.sl").write_text("""from std.data.collections import PersistentVector
 
 export class History[T]:
     pub states: PersistentVector[PersistentVector[T]]

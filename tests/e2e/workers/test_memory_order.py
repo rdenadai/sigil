@@ -18,9 +18,9 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
 def test_a_handover_shows_what_was_written_before_it(tmp_path: Path) -> None:
-    source = """import std.shared as shared
-from std.shared import SharedBuffer
-from std.worker import Receiver, Sender
+    source = """import std.system.shared as shared
+from std.system.shared import SharedBuffer
+from std.concurrent.worker import Receiver, Sender
 
 const SIZE: int64 = 4096
 

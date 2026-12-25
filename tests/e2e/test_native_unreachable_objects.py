@@ -15,8 +15,8 @@ from tests.e2e.native_harness import E2E_SKIP, asan_binary, compile_program, req
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-PROGRAM = """from std.testing import allow_cycles
-from std.weak import Weak
+PROGRAM = """from std.language.testing import allow_cycles
+from std.language.weak import Weak
 
 class Node:
     pub name: string
@@ -125,7 +125,7 @@ test 'one of them holds a paused generator':
 """
 HELP = (
     "help: objects that refer to each other are never freed; "
-    "use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing\n"
+    "use `Weak` of std.language.weak for one direction, or call `allow_cycles()` of std.language.testing\n"
 )
 # The objects that each test leaves, or None when it passes. The Weak of a Tail keeps nothing alive, so it is not here.
 LEFT = {

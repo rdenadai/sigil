@@ -1,10 +1,10 @@
 # An encrypted connection with TLS. The program makes a certificate for this machine
 # with the openssl command, serves with it, and calls itself.
-import std.encoding as encoding
-import std.net as net
-import std.process as process
-from std.net import NetError, TcpListener, TcpStream
-from std.process import ProcessError
+import std.formats.encoding as encoding
+import std.network.net as net
+import std.system.process as process
+from std.network.net import NetError, TcpListener, TcpStream
+from std.system.process import ProcessError
 
 # A certificate for 'localhost' that is good for one day. A real one comes from an authority.
 async fn make_certificate(folder: string) -> Result[bool, ProcessError]:

@@ -1,4 +1,4 @@
-"""Native behaviour of `std.path`, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.files.path`, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/22c-paths-and-names.sl.
 """

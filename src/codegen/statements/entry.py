@@ -61,9 +61,11 @@ class EntryPointCodegenMixin:
             builder.ret(ir.Constant(int32, 0))
 
     def _emit_main_entry(self: Any) -> ir.IRBuilder:
-        """Define the C main and return its builder; a program that imports std.env keeps its arguments."""
+        """Define the C main and return its builder; a program that imports std.system.env keeps its arguments."""
         int32 = ir.IntType(32)
-        parameters = (int32, ir.IntType(8).as_pointer().as_pointer()) if "std.env" in self._module_initializers else ()
+        parameters = (
+            (int32, ir.IntType(8).as_pointer().as_pointer()) if "std.system.env" in self._module_initializers else ()
+        )
         function = ir.Function(self.module, ir.FunctionType(int32, parameters), name="main")
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._emit_stack_watch()
@@ -77,8 +79,8 @@ class EntryPointCodegenMixin:
         self._builder.call(watch, ())
 
     def _emit_environment_start(self: Any, count: ir.Value, values: ir.Value) -> None:
-        """Hand the program arguments to std.env, before any module initializer can read them."""
-        if "std.env" in self._module_initializers:
+        """Hand the program arguments to std.system.env, before any module initializer can read them."""
+        if "std.system.env" in self._module_initializers:
             start_type = ir.FunctionType(ir.VoidType(), (count.type, values.type))
             self._builder.call(ir.Function(self.module, start_type, "sigil_env_start"), (count, values))
 

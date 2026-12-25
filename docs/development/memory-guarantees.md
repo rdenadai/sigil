@@ -11,7 +11,7 @@ promises. A change of the code behind one of them needs its test, and a new prom
 | An object stays while something refers to it | `src/codegen/statements/ownership/`, `src/runtime/lists.c`, `src/runtime/maps.c` | `tests/e2e/test_native_random_classes.py`, `tests/e2e/test_native_changes_while_compared.py::test_a_method_can_replace_every_variable` |
 | The body of a loop can change its collection | `src/codegen/statements/control_flow.py` | `tests/e2e/test_native_changes_in_loops.py::test_a_loop_whose_body_empties_and_fills_its_collection` |
 | An access outside a collection stops the program | `src/codegen/traps.py`, `sigil_report_at` | `tests/e2e/test_native_element_access.py::test_a_refused_access_reports_its_position` |
-| An access outside a `SharedBuffer` stops the program | `at` in `src/runtime/std/shared.c` | `tests/e2e/shared/test_buffers.py::test_an_access_outside_the_buffer_ends_the_program` |
+| An access outside a `SharedBuffer` stops the program | `at` in `src/runtime/std/system/shared.c` | `tests/e2e/shared/test_buffers.py::test_an_access_outside_the_buffer_ends_the_program` |
 | Only an `Option` can be `None` | `src/analyzer/` | `tests/analyzer/test_option_result.py::test_none_is_rejected_by_non_optional_type` |
 | No code reads a field without a value | `src/analyzer/` | `tests/analyzer/test_unset_fields.py::test_a_constructor_cannot_reach_a_field_without_a_value` |
 | Arithmetic and casts that do not fit stop the program | `src/codegen/traps.py` | `tests/e2e/test_native_runtime_errors.py::test_an_invalid_operation_prints_its_message` |
@@ -33,7 +33,7 @@ The code is `src/runtime/tasks/executor.c`.
 
 ## Workers
 
-The code is in `src/runtime/workers/`, and that of `SharedBuffer` in `src/runtime/std/shared.c`.
+The code is in `src/runtime/workers/`, and that of `SharedBuffer` in `src/runtime/std/system/shared.c`.
 `run_everywhere` also runs a program under ThreadSanitizer. It sees the memory of the messages, but not a
 wrong order of `SharedBuffer`, whose accesses are all atomic. So the test of the atomics is a C
 program with plain memory between two threads.

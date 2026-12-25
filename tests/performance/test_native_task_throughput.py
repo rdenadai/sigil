@@ -48,7 +48,7 @@ def test_many_tasks_sleep_at_once(tmp_path: Path) -> None:
     source = tmp_path / "sleepers.sl"
     build_dir = tmp_path / "build"
     source.write_text(
-        """from std.time import milliseconds, sleep
+        """from std.chrono.time import milliseconds, sleep
 
 async fn nap(value: int32) -> int32:
     await sleep(milliseconds(100 + value % 100))

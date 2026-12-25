@@ -252,7 +252,7 @@ def test_the_marks_of_a_module(tmp_path: Path) -> None:
 
 def test_the_close_method_of_a_file(tmp_path: Path) -> None:
     source = (
-        "import std.fs as fs\nfrom std.io import IoError\n\nfn main() -> Result[None, IoError]:\n"
+        "import std.files.fs as fs\nfrom std.files.io import IoError\n\nfn main() -> Result[None, IoError]:\n"
         "    affine let file = try fs.create('a')\n    try file.write('x')\n    try file.close()\n"
     )
     assert checked(tmp_path, source + "    return Ok(None)\n") == []
@@ -260,16 +260,18 @@ def test_the_close_method_of_a_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("module", "error", "kind", "close"),
+    ("domain", "module", "error", "kind", "close"),
     [
-        ("net", "NetError", "TcpStream", "await net.close(s)"),
-        ("process", "ProcessError", "Pipe", "await process.close(s)"),
-        ("process", "ProcessError", "Pipe", "await s |> process.close()"),
+        ("network", "net", "NetError", "TcpStream", "await net.close(s)"),
+        ("system", "process", "ProcessError", "Pipe", "await process.close(s)"),
+        ("system", "process", "ProcessError", "Pipe", "await s |> process.close()"),
     ],
 )
-def test_the_close_functions_of_std(tmp_path: Path, module: str, error: str, kind: str, close: str) -> None:
+def test_the_close_functions_of_std(
+    tmp_path: Path, domain: str, module: str, error: str, kind: str, close: str
+) -> None:
     source = (
-        f"import std.{module} as {module}\nfrom std.{module} import {error}, {kind}\n\n"
+        f"import std.{domain}.{module} as {module}\nfrom std.{domain}.{module} import {error}, {kind}\n\n"
         f"async fn f(given: {kind}) -> Result[None, {error}]:\n    linear let s = given\n"
     )
     main = "\nfn main() -> None:\n    print(1)\n"
@@ -280,7 +282,7 @@ def test_the_close_functions_of_std(tmp_path: Path, module: str, error: str, kin
 
 def test_stop_ends_a_listener(tmp_path: Path) -> None:
     source = (
-        "import std.net as net\nfrom std.net import NetError\n\nasync fn main() -> Result[None, NetError]:\n"
+        "import std.network.net as net\nfrom std.network.net import NetError\n\nasync fn main() -> Result[None, NetError]:\n"
         "    linear let server = try await net.listen('localhost', 0)\n    print(net.port(server))\n"
     )
     end = "    return Ok(None)\n"
@@ -293,7 +295,7 @@ def test_stop_ends_a_listener(tmp_path: Path) -> None:
 
 def test_exit_ends_every_obligation(tmp_path: Path) -> None:
     source = (
-        "from std.process import exit\n\nfn f(stop: bool) -> list[int32]:\n    linear let a = [1]\n"
+        "from std.system.process import exit\n\nfn f(stop: bool) -> list[int32]:\n    linear let a = [1]\n"
         "    if stop:\n        exit(1)\n    return a\n\nfn main() -> None:\n    print(f(false))\n"
     )
     assert checked(tmp_path, source) == []

@@ -1,4 +1,4 @@
-"""Native behaviour of `std.random`, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.numbers.random`, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/26-random.sl.
 """
@@ -14,7 +14,7 @@ from tests.e2e.native_harness import E2E_SKIP, require_libuv, run_asan, run_prog
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = "import std.random as random\nfrom std.random import Rng\n\n"
+HEADER = "import std.numbers.random as random\nfrom std.numbers.random import Rng\n\n"
 SMALLEST, LARGEST = -(2**63), 2**63 - 1
 WORD = 2**64 - 1
 
@@ -44,7 +44,7 @@ def xoshiro(state: list[int]) -> Iterator[int]:
 
 
 class Model:
-    """The values of a seed as docs/lang/std/random.md promises them, written without the module."""
+    """The values of a seed as docs/lang/std/numbers/random.md promises them, written without the module."""
 
     def __init__(self, seed: int) -> None:
         words = split_mix(seed & WORD)
@@ -266,8 +266,8 @@ def test_a_seed_works_at_compile_time_and_the_system_does_not(tmp_path: Path) ->
 
 def test_each_worker_has_a_generator_of_its_own(tmp_path: Path) -> None:
     source = """
-import std.random as random
-import std.worker as worker
+import std.numbers.random as random
+import std.concurrent.worker as worker
 
 fn total(seed: int64) -> int64:
     let rng = random.seeded(seed)
@@ -289,9 +289,9 @@ async fn main() -> Result[None, worker.WorkerError]:
 def test_tasks_draw_from_their_own_or_a_shared_generator(tmp_path: Path) -> None:
     require_libuv()
     source = """
-import std.random as random
-import std.time as time
-from std.random import RandomError, Rng
+import std.numbers.random as random
+import std.chrono.time as time
+from std.numbers.random import RandomError, Rng
 
 async fn draws(rng: Rng, count: int32, pause: float64) -> list[int64]:
     let values: list[int64] = []

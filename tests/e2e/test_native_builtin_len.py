@@ -70,7 +70,7 @@ def test_len_releases_temporary_list_and_string_arguments(tmp_path: Path) -> Non
 def test_len_returns_int64_for_every_value_with_a_length(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
-        """import std.io as io
+        """import std.files.io as io
 
 fn main() -> None:
     let fixed: array[int32, 3] = ![1, 2, 3]

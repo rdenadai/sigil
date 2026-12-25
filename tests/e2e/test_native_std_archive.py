@@ -1,4 +1,4 @@
-"""Native tests of std.archive with the other programs that know ZIP and TAR as the other side.
+"""Native tests of std.files.archive with the other programs that know ZIP and TAR as the other side.
 
 Coverage program: docs/examples/02-intermediate/33-archives.sl.
 """

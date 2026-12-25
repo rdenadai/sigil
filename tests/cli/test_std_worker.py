@@ -1,4 +1,4 @@
-"""Imports, types and rules of `std.worker`.
+"""Imports, types and rules of `std.concurrent.worker`.
 
 Coverage program: docs/examples/04-expert/21f-workers.sl.
 """
@@ -14,8 +14,8 @@ from src.analyzer.types import INT32, WorkerType
 from tests.cli.std_modules import analyze
 
 IMPORTS = (
-    "import std.worker as worker\nfrom std.worker import Worker, Sender, Receiver, WorkerError\n"
-    "import std.shared as shared\nfrom std.shared import SharedBuffer\n\n"
+    "import std.concurrent.worker as worker\nfrom std.concurrent.worker import Worker, Sender, Receiver, WorkerError\n"
+    "import std.system.shared as shared\nfrom std.system.shared import SharedBuffer\n\n"
 )
 DECLARATIONS = (
     "class Account:\n    pub total: int32\n\n    pub fn new(self, total: int32) -> None:\n        self.total = total\n\n"
@@ -325,11 +325,11 @@ def test_the_builtins_spawn_and_cancel_stay_what_they_are(tmp_path: Path) -> Non
 
 def test_the_names_can_be_imported_directly(tmp_path: Path) -> None:
     source = program("let w = try start(double, 1)", "let n: int32 = try await join(w)")
-    analyze(tmp_path, "from std.worker import spawn as start, join\n" + source)
+    analyze(tmp_path, "from std.concurrent.worker import spawn as start, join\n" + source)
 
 
 def test_the_type_name_matches_the_name_of_the_module(tmp_path: Path) -> None:
-    assert WorkerType(INT32).name == f"{qualified_codegen_name('std.worker', 'Worker')}[int32]"
+    assert WorkerType(INT32).name == f"{qualified_codegen_name('std.concurrent.worker', 'Worker')}[int32]"
 
 
 def test_an_entry_can_be_pure_or_print_or_change_its_own_variables(tmp_path: Path) -> None:

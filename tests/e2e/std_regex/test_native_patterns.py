@@ -1,4 +1,4 @@
-"""`std.regex` in running programs: published cases, wrong patterns, Unicode, time, and mistakes of a program.
+"""`std.formats.regex` in running programs: published cases, wrong patterns, Unicode, time, and mistakes of a program.
 
 Coverage program: docs/examples/02-intermediate/30-regular-expressions.sl.
 """
@@ -87,7 +87,7 @@ def test_what_a_pattern_means(tmp_path: Path, pattern: str, text: str, found: li
 
 
 SLOW = r"""
-import std.regex as regex
+import std.formats.regex as regex
 
 fn count(pattern: string, text: string) -> int64:
     return regex.compile(pattern).find_all(text).len()
@@ -120,8 +120,8 @@ def test_a_search_keeps_the_memory_right(tmp_path: Path) -> None:
 
 
 USES = r"""
-import std.regex as regex
-from std.regex import Match, Regex
+import std.formats.regex as regex
+from std.formats.regex import Match, Regex
 
 const WORD = regex.compile(r'\w+')
 
@@ -182,6 +182,6 @@ def test_a_regex_is_a_value_as_any_other(tmp_path: Path) -> None:
     ],
 )
 def test_a_mistake_in_the_program_ends_it(tmp_path: Path, line: str, message: str) -> None:
-    source = f"import std.regex as regex\n\nfn main() -> None:\n    let wrong = '(' \n    print({line})\n"
+    source = f"import std.formats.regex as regex\n\nfn main() -> None:\n    let wrong = '(' \n    print({line})\n"
     result = run_program(tmp_path, source, capture_native_output=True)
     assert (result.returncode, result.stdout, result.stderr) == (1, "", f"Runtime error: {message}\n")

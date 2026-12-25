@@ -120,14 +120,14 @@ def test_main_rejects_an_own_protocol_with_that_name(parse) -> None:
 
 
 STD = """
-import std.fs as fs
-import std.io as io
-import std.net as net
-import std.process as process
-import std.shared as shared
-from std.collections import PersistentMap, PersistentSet, PersistentVector
-from std.matrix import MatrixError
-from std.worker import WorkerError
+import std.files.fs as fs
+import std.files.io as io
+import std.network.net as net
+import std.system.process as process
+import std.system.shared as shared
+from std.data.collections import PersistentMap, PersistentSet, PersistentVector
+from std.numbers.matrix import MatrixError
+from std.concurrent.worker import WorkerError
 
 fn need_{name}[T: {bound}](value: T) -> None:
     print('')

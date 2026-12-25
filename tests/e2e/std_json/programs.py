@@ -8,9 +8,9 @@ from pathlib import Path
 from tests.e2e.native_harness import binaries, run_asan_binary
 
 # Each document is read, written, and read again. The second text has to be the first one.
-READER = """import std.env as env
-import std.fs as fs
-import std.json as json
+READER = """import std.system.env as env
+import std.files.fs as fs
+import std.formats.json as json
 
 fn read(path: string) -> Result[string, Error]:
     let value = try json.parse_value(try fs.read_text(path))

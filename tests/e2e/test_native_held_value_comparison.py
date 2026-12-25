@@ -12,7 +12,7 @@ from tests.e2e.native_harness import run_program, run_with_asan
 
 def test_a_json_compares_with_plain_values(tmp_path: Path) -> None:
     source = """
-    from std.json import Json
+    from std.formats.json import Json
     fn main() -> None:
         let n = 1
         let text = `Ana{n}`
@@ -37,7 +37,7 @@ def test_a_json_compares_with_plain_values(tmp_path: Path) -> None:
 def test_an_integer_is_no_float_where_both_can_be(tmp_path: Path) -> None:
     """`==`, `in` and `match` agree."""
     source = """
-    from std.json import Json
+    from std.formats.json import Json
     fn main() -> None:
         let real: Json = 2.0
         let whole: Json = 2
@@ -119,7 +119,7 @@ def test_a_held_value_compares_as_its_own_type(tmp_path: Path) -> None:
 
 def test_a_literal_has_the_type_of_the_other_side(tmp_path: Path) -> None:
     source = """
-    from std.json import Json
+    from std.formats.json import Json
     fn result(value: Option[Result[int32, string]]) -> bool:
         return Ok(1) == value and value == Ok(1)
     fn main() -> None:

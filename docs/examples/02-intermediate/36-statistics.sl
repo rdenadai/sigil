@@ -1,6 +1,6 @@
-# std.stats: a summary of numbers, how two rows move together, and how far apart things are.
-import std.stats as stats
-from std.stats import Distance
+# std.numbers.stats: a summary of numbers, how two rows move together, and how far apart things are.
+import std.numbers.stats as stats
+from std.numbers.stats import Distance
 
 fn main() -> None:
     # One slow answer moves the mean, and hardly the median.

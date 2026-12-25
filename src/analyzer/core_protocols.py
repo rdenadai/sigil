@@ -1,4 +1,4 @@
-"""The protocols, the record and the enum of src/std/core.sl, which every module sees without an import."""
+"""The protocols, the record and the enum of src/std/language/core.sl, which every module sees without an import."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from src.lexer import Lexer
 from src.parser import Parser
 from src.parser.schema import ASTNode, ASTType
 
-CORE_MODULE = "std.core"
+CORE_MODULE = "std.language.core"
 STRINGABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Stringable"))
 EQUATABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Equatable"))
 HASHABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Hashable"))
@@ -32,7 +32,7 @@ PIPELINE_ERROR = RecordType(qualified_codegen_name(CORE_MODULE, "PipelineError")
 
 @lru_cache(maxsize=1)
 def core_declarations() -> tuple[ASTNode, ...]:
-    path = Path(__file__).resolve().parents[1] / "std" / "core.sl"
+    path = Path(__file__).resolve().parents[1] / "std" / "language" / "core.sl"
     lines = path.read_text(encoding="utf-8").splitlines()
     body = Parser(Lexer(str(path), lines).tokenize(), lines).parse()["body"]
     return tuple(node.children[0] for node in body if node.type == ASTType.EXPORT_DECLARATION)

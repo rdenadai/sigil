@@ -41,7 +41,7 @@ class Drawn:
         return items
 
     def counted(self) -> list[int]:
-        """A list that draws its size first, as std.testing.list_of does."""
+        """A list that draws its size first, as std.language.testing.list_of does."""
         return [self.integer() for _ in range(self.next(100))]
 
 

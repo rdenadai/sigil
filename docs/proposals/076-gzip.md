@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #343.
 
-**Guide:** [`std.gzip`](../lang/std/gzip.md). **Example:** [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl).
+**Guide:** [`std.files.gzip`](../lang/std/files/gzip.md). **Example:** [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl).
 
 ## Motivation
 
@@ -20,10 +20,10 @@ read neither.
 
 ## Proposal
 
-A module `std.gzip`. Bytes in memory:
+A module `std.files.gzip`. Bytes in memory:
 
 ```sigil
-import std.gzip as gzip
+import std.files.gzip as gzip
 
 fn main() -> Result[None, Error]:
     let small = gzip.compress(data)

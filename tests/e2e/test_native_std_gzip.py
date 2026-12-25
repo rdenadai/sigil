@@ -1,4 +1,4 @@
-"""Native tests of std.gzip, with Python as the other side. Coverage program: docs/examples/02-intermediate/31-gzip.sl."""
+"""Native tests of std.files.gzip, with Python as the other side. Coverage program: docs/examples/02-intermediate/31-gzip.sl."""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 pytestmark = E2E_SKIP
 
 HEAD = """
-import std.encoding as encoding
-import std.fs as fs
-import std.gzip as gzip
-import std.io as io
-import std.time as time
+import std.formats.encoding as encoding
+import std.files.fs as fs
+import std.files.gzip as gzip
+import std.files.io as io
+import std.chrono.time as time
 
 fn told[T](result: Result[T, gzip.GzipError]) -> string:
     return match result:

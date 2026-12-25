@@ -1,7 +1,7 @@
 # Random numbers that a seed repeats, and secure bytes from the system
 
-import std.random as random
-from std.random import RandomError, Rng
+import std.numbers.random as random
+from std.numbers.random import RandomError, Rng
 
 record Player:
     name: string

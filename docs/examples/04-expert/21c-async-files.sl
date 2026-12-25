@@ -1,8 +1,8 @@
 # Whole files in async code. Other Tasks run while a file is read or written.
 
-import std.io as io
-import std.time as time
-from std.io import IoError
+import std.files.io as io
+import std.chrono.time as time
+from std.files.io import IoError
 
 # With `atomic`, the target has its old content or all the new one, whatever happens.
 async fn copy(source: string, target: string) -> Result[int64, IoError]:

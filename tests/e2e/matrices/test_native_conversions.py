@@ -12,7 +12,7 @@ import pytest
 from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 pytestmark = E2E_SKIP
-IMPORTS = "import std.matrix as matrix\nfrom std.matrix import MatrixError\n\n"
+IMPORTS = "import std.numbers.matrix as matrix\nfrom std.numbers.matrix import MatrixError\n\n"
 
 
 def check(tmp_path: Path, body: str, expected: str, before: str = "") -> None:

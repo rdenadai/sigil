@@ -1,9 +1,9 @@
 # A server and a client of HTTP in one program. The server keeps a list of users,
 # and the client adds one and reads them.
-import std.http as http
-import std.net as net
-from std.http import Client, Request, Response
-from std.json import FromJson, ToJson
+import std.network.http as http
+import std.network.net as net
+from std.network.http import Client, Request, Response
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record User:

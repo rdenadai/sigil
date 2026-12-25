@@ -1,7 +1,7 @@
 # Every record that was written as JSON reads back to an equal one. `tests/e2e/properties` runs this file.
 
-import std.json as json
-from std.json import FromJson, Json, JsonError, ToJson
+import std.formats.json as json
+from std.formats.json import FromJson, Json, JsonError, ToJson
 
 type Port = int32 where 1 <= value <= 65535
 

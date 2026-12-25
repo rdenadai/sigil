@@ -1,6 +1,6 @@
-# std.fuzzy: sets with soft edges, and rules that give one number
+# std.numbers.fuzzy: sets with soft edges, and rules that give one number
 
-import std.fuzzy as fuzzy
+import std.numbers.fuzzy as fuzzy
 
 # What the rules look at
 record Room:

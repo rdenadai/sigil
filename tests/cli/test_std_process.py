@@ -1,4 +1,4 @@
-"""Imports, types, lowering, and linking of `std.process`.
+"""Imports, types, lowering, and linking of `std.system.process`.
 
 Coverage program: docs/examples/04-expert/21d-child-processes.sl.
 """
@@ -16,7 +16,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.process as process\nfrom std.process import Child, ExitStatus, Pipe, ProcessError, ProcessReason, ProcessResult, Stdio\n\n"
+IMPORTS = "import std.system.process as process\nfrom std.system.process import Child, ExitStatus, Pipe, ProcessError, ProcessReason, ProcessResult, Stdio\n\n"
 SYNC = "fn main() -> None:\n    print(1)\n"
 
 
@@ -61,8 +61,8 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("name", ["start_child", "child_pipe", "read_all", "spawn", "shell", "sigil_process_start"])
 def test_names_that_std_process_does_not_export_are_unknown(tmp_path: Path, name: str) -> None:
-    imported = errors(tmp_path, f"from std.process import {name}\n\n{SYNC}")
-    assert f"Unknown symbol '{name}' in module 'std.process'" in imported
+    imported = errors(tmp_path, f"from std.system.process import {name}\n\n{SYNC}")
+    assert f"Unknown symbol '{name}' in module 'std.system.process'" in imported
 
 
 @pytest.mark.parametrize(
@@ -135,7 +135,7 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
 
 
 def test_is_terminal_does_not_block_async_code(tmp_path: Path) -> None:
-    source = "import std.io as io\n\nasync fn main() -> None:\n    print(io.stdout().is_terminal())\n"
+    source = "import std.files.io as io\n\nasync fn main() -> None:\n    print(io.stdout().is_terminal())\n"
     analyze(tmp_path, source)
     blocking = source.replace("is_terminal()", "flush()")
     assert "Blocking" in errors(tmp_path, blocking)

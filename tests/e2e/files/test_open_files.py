@@ -239,8 +239,8 @@ def test_a_failed_write_is_reported_by_flush_and_close(tmp_path: Path) -> None:
 def test_what_a_program_that_stops_does_with_unwritten_text(tmp_path: Path, stop: str, status: int, text: str) -> None:
     folder = tmp_path / "box"
     folder.mkdir()
-    source = f"""import std.fs as fs
-from std.io import IoError
+    source = f"""import std.files.fs as fs
+from std.files.io import IoError
 
 fn five() -> int32:
     return 5

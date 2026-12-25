@@ -1,16 +1,16 @@
 # A small web service: notes behind a password. Without a PORT, the program asks its own
 # service. With `PORT=8080 PASSWORD=... ./main` it serves until SIGTERM or Ctrl+C.
-import std.digest as digest
-import std.encoding as encoding
-import std.http as http
-import std.log as log
-import std.net as net
-import std.settings as settings
-import std.worker as worker
+import std.files.digest as digest
+import std.formats.encoding as encoding
+import std.network.http as http
+import std.system.log as log
+import std.network.net as net
+import std.system.settings as settings
+import std.concurrent.worker as worker
 from pages import routes
-from std.http import Client, FormData, Upload
-from std.settings import Secret, Settings
-from std.worker import Worker
+from std.network.http import Client, FormData, Upload
+from std.system.settings import Secret, Settings
+from std.concurrent.worker import Worker
 from store import Note, open
 
 @derive(Settings)

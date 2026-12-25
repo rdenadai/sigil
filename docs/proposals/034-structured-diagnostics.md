@@ -283,7 +283,7 @@ Coded errors include:
 - E0396 for a test parameter without a builtin generator (SEP 054).
 - E0397 for a matrix literal without one shape, and E0398 for two shapes that do
   not fit together (SEP 059).
-- E0399 for a pattern of `std.regex` (SEP 073).
+- E0399 for a pattern of `std.formats.regex` (SEP 073).
 - E0400 and E0401 for contracts (SEP 047) and refinement types (SEP 048).
 - E0405-E0409 for `comptime` expressions (SEP 051).
 - E0410 and E0411 for `@derive` and the methods of the core protocols (SEP 058).

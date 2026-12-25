@@ -203,8 +203,8 @@ fn main() -> None:
 
 def test_effects_tasks_and_generators(tmp_path: Path) -> None:
     source = f"""\
-import std.time as time
-from std.io import IoError
+import std.chrono.time as time
+from std.files.io import IoError
 
 {ASK}
 fn work() -> int32 & {{Ask}}:

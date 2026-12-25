@@ -1,4 +1,4 @@
-"""The servers of `std.net`: listen, accept, port and stop, natively and under AddressSanitizer.
+"""The servers of `std.network.net`: listen, accept, port and stop, natively and under AddressSanitizer.
 
 Each program has its clients in itself, at a port that the system chooses.
 Coverage program: docs/examples/04-expert/21g-tcp-server.sl.
@@ -20,12 +20,12 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 # A program that loses a client waits for ever. These take less than a second when nothing is wrong.
 LIMIT_SECONDS = 45
 
-IMPORTS = """import std.encoding as encoding
-import std.io as io
-import std.time as time
-import std.net as net
-from std.io import IoError
-from std.net import NetError, TcpListener, TcpStream
+IMPORTS = """import std.formats.encoding as encoding
+import std.files.io as io
+import std.chrono.time as time
+import std.network.net as net
+from std.files.io import IoError
+from std.network.net import NetError, TcpListener, TcpStream
 
 async fn say(stream: TcpStream, text: string) -> Result[None, NetError]:
     return await net.write(stream, encoding.utf8(text))
@@ -281,7 +281,7 @@ def test_the_program_ends_with_a_listener(tmp_path: Path, ending: str) -> None:
     keeper.client := try await net.connect('127.0.0.1', net.port(keeper.server ?? try await net.listen('::', 0)))
 """,
     }[ending]
-    source = f"""import std.process as process
+    source = f"""import std.system.process as process
 {IMPORTS}class Keeper:
     server: Option[TcpListener]
     client: Option[TcpStream]
@@ -379,7 +379,7 @@ async fn client(port: int32, number: int32) -> Result[int32, NetError]:
 
 
 def test_each_end_knows_the_address_of_the_other(tmp_path: Path) -> None:
-    source = f"""{IMPORTS}from std.net import Address
+    source = f"""{IMPORTS}from std.network.net import Address
 
 {MAIN}    let stream = try await net.connect('localhost', port)
     let client = try await net.accept(server)
@@ -631,9 +631,9 @@ def test_a_shared_port_needs_shared_on_every_side(tmp_path: Path) -> None:
 
 
 def test_two_processes_share_a_port(tmp_path: Path) -> None:
-    source = f"""import std.env as env
-import std.process as process
-from std.process import Pipe, ProcessError, Stdio
+    source = f"""import std.system.env as env
+import std.system.process as process
+from std.system.process import Pipe, ProcessError, Stdio
 {SHARED}async fn child(port: int32, name: string) -> Result[None, NetError]:
     print(await listens(port, false))
     let server = try await net.listen('127.0.0.1', port, shared=true)

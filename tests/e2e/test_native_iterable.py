@@ -516,7 +516,7 @@ def test_an_async_function_loops_over_an_object(tmp_path: Path) -> None:
 
 def test_persistent_collections_are_iterable(tmp_path: Path) -> None:
     source = """
-    from std.collections import PersistentMap, PersistentSet, PersistentVector
+    from std.data.collections import PersistentMap, PersistentSet, PersistentVector
 
     fn ends[T: Sequence[string]](values: T, value: string) -> Result[None, PipelineError]:
         let back = [...reversed(values)]

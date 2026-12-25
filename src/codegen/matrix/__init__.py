@@ -1,4 +1,4 @@
-"""Lowering of the numeric matrix: literals, methods, element access, and the natives of `std.matrix`."""
+"""Lowering of the numeric matrix: literals, methods, element access, and the natives of `std.numbers.matrix`."""
 
 from src.codegen.matrix.literals import MatrixLiteralCodegenMixin
 from src.codegen.matrix.members import MatrixMemberCodegenMixin

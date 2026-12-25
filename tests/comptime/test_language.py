@@ -11,7 +11,7 @@ from tests.comptime.programs import NEEDS_POSIX, constants, errors
 
 pytestmark = pytest.mark.skipif(NEEDS_POSIX, reason="the evaluation needs a POSIX system")
 
-DECLARATIONS = """import std.matrix as matrix
+DECLARATIONS = """import std.numbers.matrix as matrix
 
 type Port = int32 where 1 <= value <= 65535
 type Low = Port where below(value)
@@ -147,13 +147,13 @@ def test_a_failure_hides_no_other_value(tmp_path: Path, runner: Runner) -> None:
 def test_a_record_that_derives_the_protocols_of_json(tmp_path: Path, runner: Runner) -> None:
     """As in docs/examples/02-intermediate/28d-toml-documents.sl."""
     shapes = (
-        "module shapes\n\nfrom std.json import FromJson as Readable, ToJson\n\n"
+        "module shapes\n\nfrom std.formats.json import FromJson as Readable, ToJson\n\n"
         "@derive(Readable, ToJson)\nexport record Point:\n    x: int32\n\n"
         "export pure fn point_in(text: string) -> int32:\n"
         "    return match json.parse_as[Point](text):\n        Ok(point) => point.x\n        Err(_) => 0\n"
-    ).replace("\n\nfrom", "\n\nimport std.json as json\nfrom", 1)
+    ).replace("\n\nfrom", "\n\nimport std.formats.json as json\nfrom", 1)
     source = (
-        "import std.json as json\nfrom std.json import FromJson\nfrom shapes import point_in\n\n"
+        "import std.formats.json as json\nfrom std.formats.json import FromJson\nfrom shapes import point_in\n\n"
         "@derive(FromJson)\nrecord Server:\n    port: int32\n\n"
         "pure fn port_in(text: string) -> int32:\n"
         "    return match json.parse_as[Server](text):\n        Ok(server) => server.port\n        Err(_) => 0\n\n"

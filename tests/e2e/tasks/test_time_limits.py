@@ -11,12 +11,12 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = """import std.io as io
-import std.net as net
-import std.process as process
-import std.time as time
-import std.worker as worker
-from std.time import Duration, TimeoutError
+IMPORTS = """import std.files.io as io
+import std.network.net as net
+import std.system.process as process
+import std.chrono.time as time
+import std.concurrent.worker as worker
+from std.chrono.time import Duration, TimeoutError
 
 async fn step(name: string, length: int64) -> string:
     try:

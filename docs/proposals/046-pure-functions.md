@@ -137,7 +137,7 @@ away, the note follows it from call to call.
 | `E0392` | a pure function reads a module variable that can change |
 | `E0393` | a function value, an override, a method of a protocol, or a type argument is not pure where a pure one is required |
 
-The standard output and error files of `std.io` need no rule of their own:
+The standard output and error files of `std.files.io` need no rule of their own:
 their methods carry `Blocking`. An in-memory `io.buffer()` is a value like a
 list, so a pure function can fill one that it created. A pure function can
 import C functions that are declared pure, such as
@@ -494,7 +494,7 @@ All three phases are implemented.
 - **Both spellings stay:** `pure` on declarations and `& {}` on types.
 - **Reading a binding that is written elsewhere is an error**, not a third
   effect. A later SEP can relax it without breaking programs.
-- **Console output of `std.io`** is already `Blocking`, so it needs no name. Other
+- **Console output of `std.files.io`** is already `Blocking`, so it needs no name. Other
   natives that work outside of the program are `External`.
 - **The derived-value rule** also reads calls, so code with nested collections
   and helper functions passes. What stays rejected is listed under

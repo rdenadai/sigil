@@ -1,4 +1,4 @@
-"""Writes the function that makes a record from the settings of std.settings, as source of the module of the record."""
+"""Writes the function that makes a record from the settings of std.system.settings, as source of its module."""
 
 from __future__ import annotations
 

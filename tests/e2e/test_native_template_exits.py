@@ -16,8 +16,8 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 def test_a_template_left_by_try_or_by_a_cancelled_await_releases_its_parts(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
-        """import std.io as io
-import std.time as time
+        """import std.files.io as io
+import std.chrono.time as time
 
 fn same(text: string) -> string:
     return text

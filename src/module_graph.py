@@ -32,6 +32,8 @@ NOT_FETCHED = "E0342"
 INVALID = "E0343"
 INSECURE_URL = "E0345"
 STD_MODULE_ROOT = Path(__file__).resolve().parent / "std"
+# For a program these do not exist, as the parts of a module, such as `std.chrono.date.zones`.
+INTERNAL_MODULES = {"std.language.core", "std.formats.document"}
 MODULE_INITIALIZER_STATEMENTS = {
     ASTType.ASSIGNMENT_EXPRESSION,
     ASTType.CALL_EXPRESSION,
@@ -118,16 +120,16 @@ def _import_draw(ast: dict[str, Any]) -> None:
     if test is not None:
         name = ASTNode(type=ASTType.IDENTIFIER, value=("Draw", DRAW_EFFECT), token=test.token)
         start = 1 if body[0].type == ASTType.MODULE_DECLARATION else 0
-        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.testing", [name], test.token))
+        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.language.testing", [name], test.token))
 
 
 def _import_matrix_error(ast: dict[str, Any]) -> None:
     """Import the error of the conversions of a matrix, which a file with matrices need not name."""
     body = ast.get("body", [])
-    if ast.get("uses_matrix") and find_import(ast, "std.matrix") is None:
+    if ast.get("uses_matrix") and find_import(ast, "std.numbers.matrix") is None:
         name = ASTNode(type=ASTType.IDENTIFIER, value=("MatrixError", ".MatrixError"), token=body[0].token)
         start = 1 if body[0].type == ASTType.MODULE_DECLARATION else 0
-        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.matrix", [name], body[0].token))
+        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.numbers.matrix", [name], body[0].token))
 
 
 def _import_refinement_error(ast: dict[str, Any]) -> None:
@@ -141,7 +143,7 @@ def _import_refinement_error(ast: dict[str, Any]) -> None:
         found = [
             ASTNode(type=ASTType.IDENTIFIER, value=("RefinementError", name), token=body[0].token) for name in names
         ]
-        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.refinement", found, body[0].token))
+        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.language.refinement", found, body[0].token))
 
 
 def _is_hint_file(path: Path, *, follow_symlinks: bool = True) -> bool:
@@ -460,9 +462,13 @@ def load_module_graph(
     def resolve_path(module_name: str, importer: ModuleUnit, node: ASTNode | None) -> Path:
         filename = importer.filename
         if module_name == "std":
-            raise ModuleGraphError("'std' is not a module; import a standard module such as 'std.math'", filename, node)
-        if module_name == "std.core":
-            raise ModuleGraphError("every module sees the protocols of 'std.core'; remove the import", filename, node)
+            raise ModuleGraphError(
+                "'std' is not a module; import a standard module such as 'std.numbers.math'", filename, node
+            )
+        if module_name == "std.language.core":
+            raise ModuleGraphError(
+                "every module sees the protocols of 'std.language.core'; remove the import", filename, node
+            )
         standard = module_name.startswith("std.")
         if importer.name.startswith("std.") and not standard:
             raise ModuleGraphError(
@@ -491,8 +497,9 @@ def load_module_graph(
                     raise ModuleGraphError("module paths cannot contain symlinks", filename, node)
             if candidate.is_symlink() or getattr(candidate, "is_junction", lambda: False)():
                 raise ModuleGraphError("module files cannot be symlinks", filename, node)
-            if standard and len(parts) > 1 and not importer.name.startswith("std."):
-                raise FileNotFoundError  # `std.date.zones` is a part of `std.date`, and nothing for a program.
+            if standard and not importer.name.startswith("std."):
+                if len(parts) > 2 or module_name in INTERNAL_MODULES:
+                    raise FileNotFoundError
             resolved = candidate.resolve(strict=True)
         except FileNotFoundError:
             if standard:
@@ -500,12 +507,18 @@ def load_module_graph(
                 if _is_hint_file(root / local):
                     detail = f"; local '{local.as_posix()}' is not searched because 'std' is reserved"
                 else:
-                    available = sorted(
+                    domain = parts[0] if (module_root / parts[0]).is_dir() else "*"
+                    names = (
                         "std." + ".".join(path.relative_to(module_root).with_suffix("").parts)
-                        for path in module_root.glob("*.sl")
-                        if _is_hint_file(path, follow_symlinks=False) and path.stem not in ("core", "document")
+                        for path in module_root.glob(f"{domain}/*.sl")
+                        if _is_hint_file(path, follow_symlinks=False)
                     )
+                    available = sorted(name for name in names if name not in INTERNAL_MODULES)
                     detail = f"; available: {', '.join(available)}" if available else ""
+                    if len(parts) == 1 and domain != "*":
+                        raise ModuleGraphError(
+                            f"'{module_name}' is a domain, not a module{detail}", filename, node
+                        ) from None
                 message = f"unknown standard module '{module_name}'{detail}"
             else:
                 message = f"module '{module_name}' not found at '{relative_name(module_name, candidate)}'"

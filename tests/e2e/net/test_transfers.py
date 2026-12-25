@@ -1,4 +1,4 @@
-"""Reads and writes of `std.net` against loopback servers, natively and under AddressSanitizer.
+"""Reads and writes of `std.network.net` against loopback servers, natively and under AddressSanitizer.
 
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
@@ -337,7 +337,7 @@ def test_waiting_for_the_peer_uses_no_cpu(tmp_path: Path) -> None:
 
 def test_the_example_of_the_user_guide_runs(tmp_path: Path) -> None:
     guide = (ROOT / "docs/lang/04-expert/02-async.md").read_text()
-    [example] = [block for block in guide.split("```sigil\n")[1:] if "import std.net" in block]
+    [example] = [block for block in guide.split("```sigil\n")[1:] if "import std.network.net" in block]
     program = example.split("```")[0].replace("'example.com', 80", "'127.0.0.1', PORT")
 
     def handler(connection: socket.socket) -> bytes:

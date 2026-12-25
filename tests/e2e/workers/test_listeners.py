@@ -12,12 +12,12 @@ from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = """import std.encoding as encoding
-import std.io as io
-import std.time as time
-import std.net as net
-from std.io import IoError
-from std.net import NetError, TcpListener, TcpStream
+IMPORTS = """import std.formats.encoding as encoding
+import std.files.io as io
+import std.chrono.time as time
+import std.network.net as net
+from std.files.io import IoError
+from std.network.net import NetError, TcpListener, TcpStream
 
 """
 

@@ -21,7 +21,7 @@ STD = Path(__file__).parents[2] / "src" / "std"
 
 def _work(folder: Path, module: str, call: str) -> tuple[int, int, str]:
     """The function calls of the analysis and of the code generation of a program with one call, and its IR."""
-    source = f"import std.{module} as {module}\n\nfn main() -> None:\n    print({call})\n"
+    source = f"import std.{module} as {module.split('.')[1]}\n\nfn main() -> None:\n    print({call})\n"
     program = folder / "main.sl"
     program.write_text(source)
     counts, result = [], None
@@ -38,29 +38,31 @@ def _work(folder: Path, module: str, call: str) -> tuple[int, int, str]:
     return counts[0], counts[1], result
 
 
-def _all_functions(module: str) -> str:
+def _all_functions(domain: str, module: str) -> str:
     """A text with the name of every function and class of a module as `module.name`, which keeps them all in the program."""
     return " ".join(
         f"{module}.{name}"
         for name in re.findall(
-            r"^(?:export |pure |async )*(?:fn|class) (\w+)", (STD / f"{module}.sl").read_text(), re.M
+            r"^(?:export |pure |async )*(?:fn|class) (\w+)", (STD / domain / f"{module}.sl").read_text(), re.M
         )
     )
 
 
 @pytest.mark.performance
-@pytest.mark.parametrize(("module", "call"), [("toml", "toml.parse('')"), ("path", "path.join('a', 'b')")])
+@pytest.mark.parametrize(
+    ("module", "call"), [("formats.toml", "toml.parse('')"), ("files.path", "path.join('a', 'b')")]
+)
 def test_a_program_pays_for_what_it_uses(tmp_path: Path, module: str, call: str) -> None:
     analysis, generation, ir = _work(tmp_path, module, call)
-    names = _all_functions(module)
+    names = _all_functions(*module.split("."))
     whole = _work(tmp_path, module, f"'{names}'.len()")
     assert analysis < 0.8 * whole[0] and generation < 0.8 * whole[1] and len(ir) < 0.8 * len(whole[2])
 
 
 @pytest.mark.performance
 def test_the_work_grows_with_the_code(tmp_path: Path) -> None:
-    analysis, generation, ir = _work(tmp_path, "json", "json.parse('')")
-    more_analysis, more_generation, more_ir = _work(tmp_path, "toml", "toml.parse('')")
+    analysis, generation, ir = _work(tmp_path, "formats.json", "json.parse('')")
+    more_analysis, more_generation, more_ir = _work(tmp_path, "formats.toml", "toml.parse('')")
     growth = len(more_ir) / len(ir)
     assert growth > 1.5
     assert more_analysis / analysis < 1.4 * growth

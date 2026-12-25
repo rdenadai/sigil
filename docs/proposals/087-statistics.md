@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #372 and #371.
 
-**Guide:** [`std.stats`](../lang/std/stats.md). **Example:** [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl).
+**Guide:** [`std.numbers.stats`](../lang/std/numbers/stats.md). **Example:** [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl).
 
 ## Motivation
 
@@ -21,8 +21,8 @@ there is nothing, and nothing gives a median or says how far two rows of numbers
 ## Proposal
 
 ```sigil
-import std.stats as stats
-from std.stats import Distance
+import std.numbers.stats as stats
+from std.numbers.stats import Distance
 
 fn main() -> None:
     let times = [12.0, 15.0, 11.0, 90.0]

@@ -1,9 +1,9 @@
-# `Json` of std.json: a value whose shape a program learns only when it runs.
+# `Json` of std.formats.json: a value whose shape a program learns only when it runs.
 #
 # It is `Option[Union[bool, int64, float64, string, list[Json], map[string, Json]]]`, so the
 # maps and lists are the ordinary ones, and `None` is the `null` of JSON.
 
-from std.json import Json
+from std.formats.json import Json
 
 
 fn describe(value: Json) -> string:

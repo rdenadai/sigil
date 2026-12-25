@@ -3,7 +3,7 @@
 
 #include "../std/results.h"
 
-/* The Result that a Task of std.worker gives: where its parts are, and how to release it. */
+/* The Result that a Task of std.concurrent.worker gives: where its parts are, and how to release it. */
 typedef struct {
     const sigil_type_ops *ops;
     uint64_t value_offset;

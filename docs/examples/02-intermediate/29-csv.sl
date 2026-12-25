@@ -1,9 +1,9 @@
 # Read and write CSV: whole texts as maps and lists, and files row by row.
 
-import std.csv as csv
-import std.io as io
-from std.csv import CsvError
-from std.json import Json
+import std.formats.csv as csv
+import std.files.io as io
+from std.formats.csv import CsvError
+from std.formats.json import Json
 
 fn oldest(text: string) -> Result[string, CsvError]:
     let name = 'nobody'

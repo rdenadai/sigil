@@ -10,8 +10,8 @@ from pathlib import Path
 from src.module_compiler import compile_module_graph
 from tests.cli.std_modules import analyze
 
-SOURCE = """import std.io as io
-from std.io import IoError
+SOURCE = """import std.files.io as io
+from std.files.io import IoError
 
 async fn main() -> Result[None, IoError]:
     let numbers = [3, 1, 2]

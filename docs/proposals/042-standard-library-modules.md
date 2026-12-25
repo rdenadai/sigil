@@ -9,10 +9,10 @@ superseded-by:
 # Standard Library Modules
 
 > **Status:** implemented. The compiler resolves the `std` root and ships every
-> constant, helper, and native function of `std.math` below. Other SEPs define
+> constant, helper, and native function of `std.numbers.math` below. Other SEPs define
 > the other modules; see [Shipped modules](#shipped-modules).
 
-**Guide:** [Standard Library](../lang/std/README.md), [`std.math`](../lang/std/math.md). **Example:** [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl).
+**Guide:** [Standard Library](../lang/std/README.md), [`std.numbers.math`](../lang/std/numbers/math.md). **Example:** [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl).
 
 ## Motivation
 
@@ -23,18 +23,18 @@ function would take names such as `log` and `floor` from every program. Each
 new builtin also changes the analyzer and the codegen.
 
 [SEP-040](040-concurrent-executor-and-async-io.md) has the same need. It
-specifies `std.io` and `std.net` in detail, but not how the compiler finds a
+specifies `std.files.io` and `std.network.net` in detail, but not how the compiler finds a
 module that the user did not write.
 
 This SEP defines:
 
 1. how the compiler finds and compiles the modules it ships;
 2. how such a module offers functions that cannot be written in Sigil;
-3. the first module, `std.math`.
+3. the first module, `std.numbers.math`.
 
 It does not define a package manager ([SEP-039](039-package-manager.md)),
-calls to external C code ([SEP-038](038-ffi.md)), or the content of `std.io`
-and `std.net` (SEP-040).
+calls to external C code ([SEP-038](038-ffi.md)), or the content of `std.files.io`
+and `std.network.net` (SEP-040).
 
 ## What belongs in `std`
 
@@ -50,32 +50,73 @@ users can read it.
 A new module needs an accepted SEP, code, and tests, and lands with all three.
 Empty modules are not added to reserve a name.
 
+### Domains
+
+Every module is in a domain, and its import names it: `import std.formats.json as json`.
+
+| Domain | What belongs there |
+|---|---|
+| `std.language` | what the language itself works with |
+| `std.numbers` | computing with numbers |
+| `std.data` | structures that hold data, in memory or in a file |
+| `std.formats` | text and bytes as other programs write them |
+| `std.files` | files, and what is done to their content |
+| `std.system` | the program, other programs, and their machine |
+| `std.chrono` | time and dates |
+| `std.concurrent` | work that runs at the same time |
+| `std.network` | connections, and the protocols over them |
+
+A domain is not a module. It has no names of its own, and its import is an error that lists its
+modules. `chrono` and `concurrent` have these names so that no module repeats its domain, as in
+`std.time.time`.
+
+The SEP of a new module says its domain: the one that says what the module is for, not how it
+works. `sqlite` is in `data` and not in `files`. A new domain needs two modules that fit nowhere
+else. The code in C and the guide pages are in folders with the same names.
+
 ### Shipped modules
 
 | Module | Contract |
 |---|---|
-| `std.math` | this SEP |
-| `std.io`, `std.net` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
-| `std.fs`, `std.path` | [SEP-056](056-files-and-io-buffers.md) |
-| `std.process`, `std.shared` | [SEP-044](044-process.md) |
-| `std.collections` | [SEP-053](053-persistent-collections.md), [SEP-080](080-more-collections.md) |
-| `std.testing` | [SEP-054](054-property-based-testing.md) |
-| `std.refinement` | [SEP-048](048-refinement-types.md) |
-| `std.matrix` | [SEP-059](059-numeric-matrices.md) |
-| `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
-| `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
-| `std.stats` | [SEP-087](087-statistics.md) |
-| `std.series` | [SEP-088](088-series-of-measurements.md) |
-| `std.linalg` | [SEP-089](089-linear-algebra.md) |
-| `std.cluster` | [SEP-090](090-neighbors-and-clusters.md) |
-| `std.fuzzy` | [SEP-091](091-fuzzy-logic.md) |
-| `std.date` | [SEP-067](067-dates.md) |
-| `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
-| `std.binary` | [SEP-085](085-binary-data.md) |
-| `std.json` | [SEP-063](063-json.md) |
-| `std.uuid` | [SEP-074](074-uuids.md) |
-| `std.weak` | [SEP-092](092-weak-references.md) |
-| `std.settings` | [SEP-075](075-settings.md) |
+| `std.language.testing` | [SEP-054](054-property-based-testing.md) |
+| `std.language.refinement` | [SEP-048](048-refinement-types.md) |
+| `std.language.weak` | [SEP-092](092-weak-references.md) |
+| `std.numbers.math` | this SEP |
+| `std.numbers.random` | [SEP-060](060-time-and-random.md) |
+| `std.numbers.matrix` | [SEP-059](059-numeric-matrices.md) |
+| `std.numbers.linalg` | [SEP-089](089-linear-algebra.md) |
+| `std.numbers.stats` | [SEP-087](087-statistics.md) |
+| `std.numbers.series` | [SEP-088](088-series-of-measurements.md) |
+| `std.numbers.cluster` | [SEP-090](090-neighbors-and-clusters.md) |
+| `std.numbers.fuzzy` | [SEP-091](091-fuzzy-logic.md) |
+| `std.data.collections` | [SEP-053](053-persistent-collections.md), [SEP-080](080-more-collections.md) |
+| `std.data.sqlite` | [SEP-078](078-sqlite.md) |
+| `std.formats.json` | [SEP-063](063-json.md) |
+| `std.formats.toml` | [SEP-065](065-toml.md) |
+| `std.formats.csv` | [SEP-066](066-csv.md) |
+| `std.formats.url` | [SEP-081](081-urls.md) |
+| `std.formats.regex` | [SEP-073](073-regular-expressions.md) |
+| `std.formats.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
+| `std.formats.binary` | [SEP-085](085-binary-data.md) |
+| `std.formats.uuid` | [SEP-074](074-uuids.md) |
+| `std.files.fs` | [SEP-056](056-files-and-io-buffers.md) |
+| `std.files.path` | [SEP-056](056-files-and-io-buffers.md) |
+| `std.files.io` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
+| `std.files.gzip` | [SEP-076](076-gzip.md) |
+| `std.files.archive` | [SEP-077](077-archives.md) |
+| `std.files.digest` | [SEP-084](084-digests-and-passwords.md) |
+| `std.system.env` | [SEP-057](057-program-arguments-and-environment.md) |
+| `std.system.settings` | [SEP-075](075-settings.md) |
+| `std.system.log` | [SEP-083](083-logging.md) |
+| `std.system.process` | [SEP-044](044-process.md) |
+| `std.system.shared` | [SEP-044](044-process.md) |
+| `std.chrono.time` | [SEP-060](060-time-and-random.md) |
+| `std.chrono.date` | [SEP-067](067-dates.md) |
+| `std.concurrent.tasks` | [SEP-093](093-groups-of-tasks.md) |
+| `std.concurrent.worker` | [SEP-045](045-workers-and-isolates.md) |
+| `std.network.net` | [SEP-040](040-concurrent-executor-and-async-io.md), [SEP-064](064-tcp-servers.md), [SEP-072](072-tls.md) |
+| `std.network.http` | [SEP-082](082-http.md) |
+| `std.network.http_sync` | [SEP-082](082-http.md) |
 
 ## Using a module
 
@@ -83,8 +124,8 @@ The grammar does not change. `std` modules use the imports of
 [SEP-013](013-modules.md), including aliases and re-exports:
 
 ```sigil
-import std.math as math
-from std.math import sqrt, PI
+import std.numbers.math as math
+from std.numbers.math import sqrt, PI
 
 fn main() -> None:
     print(math.floor(2.7))          # 2
@@ -94,10 +135,11 @@ fn main() -> None:
 
 | Form | Result |
 |---|---|
-| `import std.math` | binds `std.math` |
-| `import std.math as math` | binds `math` |
-| `from std.math import sqrt as root` | binds `root` |
+| `import std.numbers.math` | binds `std.numbers.math` |
+| `import std.numbers.math as math` | binds `math` |
+| `from std.numbers.math import sqrt as root` | binds `root` |
 | `import std` | error: `std` is not a module |
+| `import std.numbers` | error: `std.numbers` is a domain, not a module |
 | `from std import math` | error: `std` is not a module; `from` imports names, not modules |
 | `import math` | loads the local `math.sl`, as today |
 
@@ -120,15 +162,17 @@ error[E0387]: unknown standard module 'std.tools'; local 'std/tools.sl'
 is not searched because 'std' is reserved
 ```
 
-For any other unknown name, the error lists the modules that exist:
+For any other unknown name, the error lists the modules that exist: those of the domain, or all
+of them when the domain is unknown too.
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.date, std.encoding, std.env, std.fs, std.io, std.json, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.settings, std.shared, std.testing, std.time
+error[E0387]: unknown standard module 'std.numbers.maths'; available: std.numbers.cluster, std.numbers.fuzzy, std.numbers.linalg, std.numbers.math, std.numbers.matrix, std.numbers.random, std.numbers.series, std.numbers.stats
+error[E0387]: 'std.chrono' is a domain, not a module; available: std.chrono.date, std.chrono.time
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
 a variable named `std`, and an entry file named `std.sl` stay valid. A module
-that binds the name `std` twice, with `import std.math` and `let std = 1`,
+that binds the name `std` twice, with `import std.numbers.math` and `let std = 1`,
 gets the conflict error that exists today.
 
 ### Rules
@@ -146,43 +190,67 @@ gets the conflict error that exists today.
 
 ### Source files
 
-Each module is one file under `src/std/`, shipped with the compiler:
+Each module is one file in the folder of its domain under `src/std/`, shipped with the compiler:
 
 ```text
 src/std/
-  math.sl        std.math
-  io.sl          std.io     (SEP-040, SEP-056)
-  fs.sl          std.fs     (SEP-056)
-  path.sl        std.path   (SEP-056)
-  net.sl         std.net    (SEP-040)
-  env.sl         std.env    (SEP-057)
-  time.sl        std.time   (SEP-060)
-  date.sl        std.date   (SEP-067)
-  random.sl      std.random (SEP-060)
-  stats.sl       std.stats (SEP-087)
-  series.sl      std.series (SEP-088)
-  linalg.sl      std.linalg (SEP-089)
-  cluster.sl     std.cluster (SEP-090)
-  encoding.sl    std.encoding (SEP-062)
-  binary.sl      std.binary (SEP-085)
-  json.sl        std.json (SEP-063)
-  uuid.sl        std.uuid (SEP-074)
-  weak.sl        std.weak (SEP-092)
-  settings.sl    std.settings (SEP-075)
-  process.sl     std.process  (SEP-044)
-  shared.sl      std.shared   (SEP-044)
-  collections.sl std.collections  (SEP-053, SEP-080)
-  matrix.sl      std.matrix (SEP-059)
-  testing.sl     std.testing  (SEP-054)
-  refinement.sl  std.refinement  (SEP-048)
-  worker.sl      std.worker   (SEP-045)
+  language/
+    testing.sl      std.language.testing
+    refinement.sl   std.language.refinement
+    weak.sl         std.language.weak
+  numbers/
+    math.sl         std.numbers.math
+    random.sl       std.numbers.random
+    matrix.sl       std.numbers.matrix
+    linalg.sl       std.numbers.linalg
+    stats.sl        std.numbers.stats
+    series.sl       std.numbers.series
+    cluster.sl      std.numbers.cluster
+    fuzzy.sl        std.numbers.fuzzy
+  data/
+    collections.sl  std.data.collections
+    sqlite.sl       std.data.sqlite
+  formats/
+    json.sl         std.formats.json
+    toml.sl         std.formats.toml
+    csv.sl          std.formats.csv
+    url.sl          std.formats.url
+    regex.sl        std.formats.regex
+    encoding.sl     std.formats.encoding
+    binary.sl       std.formats.binary
+    uuid.sl         std.formats.uuid
+  files/
+    fs.sl           std.files.fs
+    path.sl         std.files.path
+    io.sl           std.files.io
+    gzip.sl         std.files.gzip
+    archive.sl      std.files.archive
+    digest.sl       std.files.digest
+  system/
+    env.sl          std.system.env
+    settings.sl     std.system.settings
+    log.sl          std.system.log
+    process.sl      std.system.process
+    shared.sl       std.system.shared
+  chrono/
+    time.sl         std.chrono.time
+    date.sl         std.chrono.date
+  concurrent/
+    tasks.sl        std.concurrent.tasks
+    worker.sl       std.concurrent.worker
+  network/
+    net.sl          std.network.net
+    http.sl         std.network.http
+    http_sync.sl    std.network.http_sync
 ```
 
-A module that is too large for one file has a folder of its name with the rest: `date/zones.sl` is
-`std.date.zones`. Only `std` modules can import these parts. For a program they do not exist.
+A module that is too large for one file has a folder of its name with the rest: `chrono/date/zones.sl` is
+`std.chrono.date.zones`. Only `std` modules can import these parts, and `std.formats.document`, which
+several formats share. For a program they do not exist. `std.language.core` has the names that every
+module sees without an import ([SEP-058](058-core-protocols.md)).
 
 Every module has a `.sl` file, even when most of its functions are native.
-The file declares its identity with `module std.math` and exports names with
+The file declares its identity with `module std.numbers.math` and exports names with
 `export`. Declarations without `export` are private, as in any module.
 
 The files are ordinary Sigil. They get no extra syntax and no special rights,
@@ -195,7 +263,7 @@ keyed by module and name:
 
 | Field | Meaning | `math.atan2` |
 |---|---|---|
-| module, name | identity | `std.math`, `atan2` |
+| module, name | identity | `std.numbers.math`, `atan2` |
 | parameters | names and types, in order | `y: float64, x: float64` |
 | return type | a Sigil type | `float64` |
 | effects | as in a function signature | none |
@@ -214,7 +282,7 @@ The rules are:
   normal calling convention. A direct call uses the lowering itself.
 - Its result is not a compile-time constant, so it cannot be an array length.
 - A native function cannot have default values or type parameters. The one
-  exception: `std.worker` natives take type parameters, and their lowering
+  exception: `std.concurrent.worker` natives take type parameters, and their lowering
   receives a description of each type argument
   ([SEP-045](045-workers-and-isolates.md)).
 - A C function that returns a list gets the type-ops descriptor of the elements
@@ -227,7 +295,7 @@ User code cannot add entries to the table or declare native functions.
 ### Types
 
 A module exports records, classes, and protocols with normal Sigil
-declarations. `IoError` in `std.io` is a plain record in `io.sl`. Types that
+declarations. `IoError` in `std.files.io` is a plain record in `io.sl`. Types that
 hold a system resource, such as `TcpStream`, need a compiler-owned type;
 SEP-040 defines those. The table lists them next to the native functions, so
 they are imported, renamed, and re-exported like any other name, but the type
@@ -262,8 +330,8 @@ use it on every keystroke.
 
 ### Diagnostics
 
-An error inside a shipped file shows `<std>/math.sl` as its file name. The
-name cannot be confused with a local `std/math.sl`, and it does not reveal the
+An error inside a shipped file shows `<std>/numbers/math.sl` as its file name. The
+name cannot be confused with a local `std/numbers/math.sl`, and it does not reveal the
 installation folder. Such an error is a compiler bug.
 
 Errors in the user's call point at the call, with the Sigil signature:
@@ -280,7 +348,7 @@ error[E0300]: Cannot assign float64 to float32
 - Removing a name, changing a signature, or changing a documented result needs
   a new SEP.
 
-## `std.math`
+## `std.numbers.math`
 
 All parameters and numeric results are `float64`.
 
@@ -402,12 +470,12 @@ and their last digits can differ. Tests must compare those with a tolerance.
 
 ### Source of the Sigil part
 
-This is the shipped [`src/std/math.sl`](../../src/std/math.sl). See the
+This is the shipped [`src/std/numbers/math.sl`](../../src/std/numbers/math.sl). See the
 [runnable example](../examples/02-intermediate/12b-standard-math.sl) for imports
 and calls:
 
 ```sigil
-module std.math
+module std.numbers.math
 
 export const PI: float64 = 3.141592653589793
 export const TAU: float64 = 6.283185307179586
@@ -438,11 +506,11 @@ export fn degrees(x: float64) -> float64:
 
 ### Not included
 
-`abs`, `min`, and `max` stay builtins. Random numbers are in `std.random`
+`abs`, `min`, and `max` stay builtins. Random numbers are in `std.numbers.random`
 ([SEP-060](060-time-and-random.md)). Integer math such as `gcd`, hyperbolic
 functions, complex functions, and statistics are left for later proposals.
 
-## `std.io` and `std.net`
+## `std.files.io` and `std.network.net`
 
 SEP-040 owns these modules. This SEP gives them:
 
@@ -452,13 +520,13 @@ SEP-040 owns these modules. This SEP gives them:
 - native functions whose table entries return `Task` values and carry no
   effect set: awaiting one needs no handler (SEP-040).
 
-`std.io` ships with `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
+`std.files.io` ships with `read_line`, `IoReason`, and `IoError`; `std.network.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
 `NetReason`, `NetError`, and `TcpStream`, and the servers of
 [SEP-064](064-tcp-servers.md). A native that waits returns a Task made in C, and
 a program that uses one links libuv (SEP-040).
 [SEP-056](056-files-and-io-buffers.md) adds files and buffers.
 
-They also need SEP-023 tasks and the native executor. `std.math` needs neither,
+They also need SEP-023 tasks and the native executor. `std.numbers.math` needs neither,
 so it can land first and test the import mechanism on its own.
 
 ## Implementation plan
@@ -468,7 +536,7 @@ Each step is one pull request with its tests.
 1. **Lookup.** Add the second root, the reserved name, the error messages, and
    the `<std>/` file names. Ship `math.sl` with the Sigil part only.
    Tests: every row of the import table, a local `std` folder, `import math`
-   beside `std.math`, a local re-export, `--check` without file writes, and
+   beside `std.numbers.math`, a local re-export, `--check` without file writes, and
    the file and size limits.
 2. **Native functions.** Add the table and `sqrt`, `floor`, `ceil`, `trunc`,
    and `round`. Tests: direct calls, named arguments, use as a `Callable`, in
@@ -480,7 +548,7 @@ Each step is one pull request with its tests.
    program under `docs/examples/`. Update SEP-013 and set this SEP to
    `implemented`.
 
-It is complete when the import table and every `std.math` table above have
+It is complete when the import table and every `std.numbers.math` table above have
 native tests, and programs without `std` imports declare no `std` symbols.
 
 ## Alternatives considered
@@ -488,7 +556,7 @@ native tests, and programs without `std` imports declare no `std` symbols.
 - **Global builtins for math:** takes common names from user programs, and
   the prelude grows with every addition.
 - **Methods on numbers, such as `x.sqrt()`:** leaves no place for `PI` or
-  `atan2`, and does not help `std.io`.
+  `atan2`, and does not help `std.files.io`.
 - **Local files first, then `std`:** a local `std` folder could silently
   replace a shipped module.
 - **`std` without a prefix, as `import math`:** every new module could hide or

@@ -13,8 +13,8 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-DECLARATIONS = """import std.io as io
-import std.time as time
+DECLARATIONS = """import std.files.io as io
+import std.chrono.time as time
 class Box:
     pub task: Task[string]
     fn new(task: Task[string]):

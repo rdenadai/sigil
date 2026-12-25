@@ -1,8 +1,8 @@
 """Programs that hold errors of several types as `Error`, with what each one prints."""
 
 # One function that fails with five kinds of error.
-MIXED = """import std.fs as fs
-from std.io import IoError
+MIXED = """import std.files.fs as fs
+from std.files.io import IoError
 enum Reason:
     NotFound
     Denied { user: string }
@@ -399,8 +399,8 @@ false
 """
 
 # The error of a worker.
-WORKER = """import std.worker as worker
-from std.worker import WorkerError
+WORKER = """import std.concurrent.worker as worker
+from std.concurrent.worker import WorkerError
 record Bad:
     message: string
     n: list[int32]
@@ -422,11 +422,11 @@ Ok(4)
 """
 
 # The types of std.
-STD = """import std.fs as fs
-from std.io import buffer, IoError, IoReason, Buffer
-from std.matrix import MatrixError
-import std.matrix as matrix
-from std.collections import PersistentVector, PersistentMap, PersistentSet
+STD = """import std.files.fs as fs
+from std.files.io import buffer, IoError, IoReason, Buffer
+from std.numbers.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.data.collections import PersistentVector, PersistentMap, PersistentSet
 fn mk[T: Default]() -> T:
     return T.default()
 fn msg[E: Error](e: E) -> string:
@@ -469,8 +469,8 @@ false
 """
 
 # Async functions and the end of main.
-ASYNC = """import std.io as io
-from std.io import IoError
+ASYNC = """import std.files.io as io
+from std.files.io import IoError
 record A:
     message: string
 async fn f(x: int32) -> Result[int32, Error]:
@@ -493,7 +493,7 @@ NotFound
 # Types of another module.
 MODULE_USER = """import errs
 from errs import Low as Small, Base, text
-from std.io import IoError
+from std.files.io import IoError
 class Sub(Base):
     pub fn new(message: string):
         super(message)
@@ -536,7 +536,7 @@ true
 
 # Conversions in the generic functions of another module.
 GENERIC_MODULE_USER = """import mm
-import std.fs as fs
+import std.files.fs as fs
 record Mine:
     message: string
 record G[T]:
@@ -563,7 +563,7 @@ true
 """
 
 ERRORS_MODULE = """module errs
-import std.fs as fs
+import std.files.fs as fs
 export record Low:
     message: string
     level: int32

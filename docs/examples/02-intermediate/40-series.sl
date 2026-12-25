@@ -1,6 +1,6 @@
-# std.series: values between measurements, the area below them, and a smoother line.
-import std.series as series
-from std.series import Outside, Overlap
+# std.numbers.series: values between measurements, the area below them, and a smoother line.
+import std.numbers.series as series
+from std.numbers.series import Outside, Overlap
 
 fn main() -> None:
     # What a solar panel gave at three times of the day

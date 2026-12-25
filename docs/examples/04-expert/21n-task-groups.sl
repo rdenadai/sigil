@@ -1,6 +1,6 @@
 # Groups of Tasks: a page starts two loads at once, and nothing of it goes on after the page has ended.
-import std.tasks as tasks
-import std.time as time
+import std.concurrent.tasks as tasks
+import std.chrono.time as time
 
 record Missing:
     message: string

@@ -15,12 +15,12 @@ def test_std_math_from_outside_the_compiler(tmp_path: Path, optimize: bool) -> N
     if optimize and shutil.which("opt") is None:
         pytest.skip("opt is required for optimized native tests")
     (tmp_path / "math.sl").write_text("export const value: int32 = 42\n")
-    (tmp_path / "bridge.sl").write_text("from std.math import clamp\nexport clamp\n")
+    (tmp_path / "bridge.sl").write_text("from std.numbers.math import clamp\nexport clamp\n")
     result = run_program(
         tmp_path,
         """import math
-import std.math as m
-import std.math
+import std.numbers.math as m
+import std.numbers.math
 from bridge import clamp
 
 fn main() -> None:
@@ -35,7 +35,7 @@ fn main() -> None:
     assert(not m.is_finite(infinity))
     assert(not m.is_finite(nan))
     assert(m.is_finite(m.E))
-    assert(std.math.TAU == float64(2) * m.PI)
+    assert(std.numbers.math.TAU == float64(2) * m.PI)
     assert(m.degrees(m.PI) == float64(180))
     assert(m.radians(180) == m.PI)
     print(math.value)
@@ -51,10 +51,10 @@ fn main() -> None:
 def test_std_math_intrinsics(tmp_path: Path, optimize: bool) -> None:
     if optimize and shutil.which("opt") is None:
         pytest.skip("opt is required for optimized native tests")
-    (tmp_path / "bridge.sl").write_text("from std.math import sqrt as root\nexport root\n")
+    (tmp_path / "bridge.sl").write_text("from std.numbers.math import sqrt as root\nexport root\n")
     result = run_program(
         tmp_path,
-        """import std.math as math
+        """import std.numbers.math as math
 from bridge import root
 
 fn main() -> Result[None, PipelineError]:
@@ -144,7 +144,7 @@ def test_std_math_c_library_values(tmp_path: Path, optimize: bool) -> None:
     checks += [f"    assert({check})" for check in _SPECIAL_VALUES]
     result = run_program(
         tmp_path,
-        "from std.math import "
+        "from std.numbers.math import "
         + ", ".join(sorted({*_ONE_ARGUMENT, "hypot", "pow", "atan2", "is_nan", "PI", "E"}))
         + """
 
@@ -166,11 +166,11 @@ fn main() -> None:
 
 
 def test_std_math_c_library_functions_are_ordinary_functions(tmp_path: Path) -> None:
-    (tmp_path / "bridge.sl").write_text("from std.math import atan2 as angle\nexport angle\n")
+    (tmp_path / "bridge.sl").write_text("from std.numbers.math import atan2 as angle\nexport angle\n")
     result = run_program(
         tmp_path,
-        """import std.math as math
-from std.math import hypot
+        """import std.numbers.math as math
+from std.numbers.math import hypot
 from bridge import angle
 
 fn main() -> Result[None, PipelineError]:
@@ -193,7 +193,7 @@ fn main() -> Result[None, PipelineError]:
 def test_user_functions_named_like_c_symbols_do_not_collide(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-        """import std.math as math
+        """import std.numbers.math as math
 
 fn atan2(value: int32) -> int32:
     return value + 1
@@ -223,8 +223,8 @@ fn main() -> None:
 def test_std_math_in_suspending_function_and_handler(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
-        """import std.math as math
-from std.math import sqrt
+        """import std.numbers.math as math
+from std.numbers.math import sqrt
 
 effect Input:
     fn number() -> float64:
@@ -245,7 +245,7 @@ fn main() -> None:
 def test_std_math_callable_stored_at_module_scope(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-        """from std.math import radians, sqrt
+        """from std.numbers.math import radians, sqrt
 
 let root = sqrt
 let to_radians = radians
@@ -267,7 +267,7 @@ fn main() -> None:
 def test_clamp_aborts_on_invalid_bounds(tmp_path: Path, low: str, high: str) -> None:
     result = run_program(
         tmp_path,
-        f"""from std.math import clamp
+        f"""from std.numbers.math import clamp
 
 fn main() -> None:
     let zero = 0.0
@@ -278,7 +278,7 @@ fn main() -> None:
     )
     assert (tmp_path / "build/program").is_file(), result.stderr
     assert result.returncode != 0
-    assert "assertion failed: assert(low <= high)\n  --> <std>/math.sl:17:5" in result.stderr
+    assert "assertion failed: assert(low <= high)\n  --> <std>/numbers/math.sl:17:5" in result.stderr
 
 
 @pytest.mark.parametrize("optimize", [False, True], ids=["default", "optimized"])
@@ -287,8 +287,8 @@ def test_infinity_and_nan(tmp_path: Path, optimize: bool) -> None:
         pytest.skip("opt is required for optimized native tests")
     result = run_program(
         tmp_path,
-        """import std.math as math
-from std.math import INFINITY, NAN
+        """import std.numbers.math as math
+from std.numbers.math import INFINITY, NAN
 
 const LOWEST: float64 = -INFINITY
 const KNOWN: float64 = comptime math.INFINITY

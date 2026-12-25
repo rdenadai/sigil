@@ -3,10 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The natives of std.encoding, and at the end those of std.binary. For hex and base64, the same loops in Sigil read and write less than 50 MB in a second.
+/* The natives of std.formats.encoding, and at the end those of std.formats.binary. For hex and base64, the same loops
+ * in Sigil read and write less than 50 MB in a second.
  *
- * A text with a wrong digit gives its position, and encoding.sl writes the message. The characters before a wrong
- * one are digits, so this position in bytes is also the one in characters. */
+ * A text with a wrong digit gives its position, and encoding.sl writes the message. The characters before a wrong one
+ * are digits, so this position in bytes is also the one in characters. */
 
 /* Result[list[byte], int64] */
 typedef struct {
@@ -155,7 +156,7 @@ void sigil_encoding_from_utf8(const sigil_list *data, decoded_text *result) {
     result->position = (int64_t)bad_offset;
 }
 
-/* std.binary, where `bytes` is 4 or 8 */
+/* std.formats.binary, where `bytes` is 4 or 8 */
 
 int64_t sigil_encoding_float_bits(double value, int64_t bytes) {
     if (bytes == 8) {

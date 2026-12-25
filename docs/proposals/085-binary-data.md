@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #342.
 
-**Guide:** [`std.binary`](../lang/std/binary.md). **Example:** [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl).
+**Guide:** [`std.formats.binary`](../lang/std/formats/binary.md). **Example:** [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl).
 
 ## Motivation
 
@@ -22,7 +22,7 @@ which the data ends too early.
 ## Proposal
 
 ```sigil
-import std.binary as binary
+import std.formats.binary as binary
 
 fn main() -> Result[None, Error]:
     let out = binary.Writer()
@@ -75,7 +75,7 @@ let body = try file.read_exact(try head.uint(bytes=4))
 
 `read_exact(count)` is new for `File`, and `net.read_exact(stream, count)` for a connection. Both
 give all the bytes, or an error when there are fewer: `InvalidData` for a file, which is then at its
-end, and `Closed` for a connection. A `Buffer` of `std.io` has `read_exact` too, so that it can take
+end, and `Closed` for a connection. A `Buffer` of `std.files.io` has `read_exact` too, so that it can take
 the place of a file.
 
 ## Implementation notes

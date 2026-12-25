@@ -1,4 +1,4 @@
-"""The messages of `std.toml`, what `toml.dump` writes, and records from TOML.
+"""The messages of `std.formats.toml`, what `toml.dump` writes, and records from TOML.
 
 Coverage program: docs/examples/02-intermediate/28d-toml-documents.sl.
 """
@@ -13,8 +13,8 @@ from tests.e2e.native_harness import E2E_SKIP, require_libuv, run_program, run_w
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = """import std.toml as toml
-from std.json import FromJson, Json, JsonError, ToJson
+HEADER = """import std.formats.toml as toml
+from std.formats.json import FromJson, Json, JsonError, ToJson
 
 fn show[T: ToJson](value: T) -> None:
     match toml.dump(value):
@@ -211,10 +211,10 @@ b: a color is a text | b 0 0
 
 def test_tasks_and_workers(tmp_path: Path) -> None:
     require_libuv()
-    source = """import std.io as io
-import std.time as time
-import std.toml as toml
-import std.worker as worker
+    source = """import std.files.io as io
+import std.chrono.time as time
+import std.formats.toml as toml
+import std.concurrent.worker as worker
 
 fn measure(text: string) -> Result[int64, toml.TomlError]:
     return Ok((try toml.dump(try toml.parse(text))).len())

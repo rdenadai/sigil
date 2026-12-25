@@ -1,4 +1,4 @@
-"""Types, purity, and linking of `std.encoding`.
+"""Types, purity, and linking of `std.formats.encoding`.
 
 Coverage program: docs/examples/02-intermediate/27-encodings.sl.
 """
@@ -16,7 +16,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.encoding as encoding\nfrom std.encoding import EncodingError\n\n"
+IMPORTS = "import std.formats.encoding as encoding\nfrom std.formats.encoding import EncodingError\n\n"
 MAIN = "\nfn main() -> None:\n    print(1)\n"
 
 

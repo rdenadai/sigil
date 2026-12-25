@@ -2,8 +2,8 @@
 
 Copyright (c) 2009 The Go Authors, and 2003-2009 The RE2 Authors. Both have a BSD license.
 
-Left out are the ones for syntax that std.regex does not have, and those that count an empty match behind another
-match or in a repeat, where std.regex does what Python does.
+Left out are the ones for syntax that std.formats.regex does not have, and those that count an empty match behind another
+match or in a repeat, where std.formats.regex does what Python does.
 """
 
 # A pattern, a text, and the start and the end of each match and of its groups. A group without a part has -1.

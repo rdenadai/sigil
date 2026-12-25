@@ -146,7 +146,7 @@ def test_pasted_records_give_the_same_value(tmp_path: Path) -> None:
     assert shown_values(tmp_path, source, len(texts), 1) == [[text] for text in texts.values()]
 
 
-GENERATORS = """from std.testing import Draw
+GENERATORS = """from std.language.testing import Draw
 
 fn small() -> int32 & {Draw}:
     return perform Draw.int32(3, 9)

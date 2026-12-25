@@ -1,4 +1,4 @@
-"""What `Weak[T]` of std.weak accepts: docs/examples/02-intermediate/11e-weak-references.sl."""
+"""What `Weak[T]` of std.language.weak accepts: docs/examples/02-intermediate/11e-weak-references.sl."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import pytest
 
 import src.main as main_module
 
-HEADER = """from std.weak import Weak
-import std.worker as worker
+HEADER = """from std.language.weak import Weak
+import std.concurrent.worker as worker
 
 record Point:
     x: int32
@@ -94,4 +94,4 @@ fn count(button: Weak[Button]) -> int32:
     assert check(tmp_path, capsys, source) == ""
     error = check(tmp_path, capsys, source.replace("count(me)", "count(Weak(self))"))
     assert "error[E0381]: Lambdas cannot capture self" in error
-    assert "help: Capture `Weak(self)` of std.weak" in error
+    assert "help: Capture `Weak(self)` of std.language.weak" in error

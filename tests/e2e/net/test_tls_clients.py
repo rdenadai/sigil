@@ -19,8 +19,8 @@ from tests.e2e.net.servers import DOUBLED, Handler, Server, check, echo, receive
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # Tries the host, the port and the file of trust of its arguments, and says how that ended.
-CLIENT = """import std.env as env
-import std.net as net
+CLIENT = """import std.system.env as env
+import std.network.net as net
 
 async fn main() -> None:
     let host = env.args().get(0)

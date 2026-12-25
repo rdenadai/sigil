@@ -12,8 +12,8 @@ from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = """import std.time as time
-from std.worker import Receiver, Sender
+IMPORTS = """import std.chrono.time as time
+from std.concurrent.worker import Receiver, Sender
 
 """
 CLOSED = "Err(WorkerError { reason: Closed, message: send: the channel is closed })"

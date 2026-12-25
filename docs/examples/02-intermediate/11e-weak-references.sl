@@ -1,5 +1,5 @@
 # A folder knows its children, and each child knows its folder. With two ordinary references, neither is ever freed.
-from std.weak import Weak
+from std.language.weak import Weak
 
 class Folder:
     pub name: string

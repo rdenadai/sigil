@@ -1,4 +1,4 @@
-"""The functions of std.io for whole files, run natively and under AddressSanitizer.
+"""The functions of std.files.io for whole files, run natively and under AddressSanitizer.
 
 Coverage program: docs/examples/04-expert/21c-async-files.sl.
 """
@@ -18,10 +18,10 @@ from tests.e2e.native_harness import E2E_SKIP, binaries, run_asan_binary
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = """import std.encoding as encoding
-import std.io as io
-import std.time as time
-from std.io import IoError
+HEADER = """import std.formats.encoding as encoding
+import std.files.io as io
+import std.chrono.time as time
+from std.files.io import IoError
 
 async fn read(path: string) -> None:
     match await io.read_bytes(path):

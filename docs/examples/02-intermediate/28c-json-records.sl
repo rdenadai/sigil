@@ -1,7 +1,7 @@
 # Read a JSON document straight into records, and write records as JSON.
 
-import std.json as json
-from std.json import FromJson, Json, JsonError, ToJson
+import std.formats.json as json
+from std.formats.json import FromJson, Json, JsonError, ToJson
 
 type Port = int32 where 1 <= value <= 65535
 

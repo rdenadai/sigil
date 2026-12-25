@@ -28,7 +28,7 @@ refuses the code, or the program stops with a message.
   program. The block marks [the calls that you answer for](09-c-ffi.md#call-a-c-function).
 - **Memory that is never freed.** Two objects that refer to each other stay until the
   program ends. The linter and `sigil test` find many of them; repair them with a
-  [`Weak`](../std/weak.md).
+  [`Weak`](../std/language/weak.md).
 - **Races in the logic.** No memory breaks, but the result can be wrong. See
   [the example below](#tasks-take-turns).
 - **Waiting for ever.** The program ends with `deadlock: all tasks are waiting` only when

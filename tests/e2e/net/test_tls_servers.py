@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 # The server says its port, serves each client in a Task, and stops after the client that sends 'stop'.
 SERVER = (
     IMPORTS
-    + """from std.net import TcpListener
+    + """from std.network.net import TcpListener
 
 async fn answer(client: TcpStream, server: TcpListener) -> Result[None, NetError]:
     let said = ''
@@ -233,7 +233,7 @@ TlsFailed listen '127.0.0.1' port 0: cannot use 'locked.key': a password protect
 
 
 PAIR = """
-from std.net import TcpListener
+from std.network.net import TcpListener
 
 async fn call(server: TcpListener) -> Result[TcpStream, NetError]:
     return await net.connect('localhost', net.port(server), tls=true, trust='TRUST')

@@ -13,7 +13,7 @@ import pytest
 from tests.e2e.native_harness import E2E_SKIP, asan_binary, compile_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
-IMPORT = "from std.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
+IMPORT = "from std.data.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
 
 
 def test_a_record_shares_elements_that_cannot_change(tmp_path: Path) -> None:
@@ -401,7 +401,7 @@ fn main() -> None:
 
 def test_enums_of_another_module_that_no_value_fills(tmp_path: Path) -> None:
     (tmp_path / "shapes.sl").write_text("""module shapes
-from std.collections import PersistentVector
+from std.data.collections import PersistentVector
 export X, G, make, empty
 
 enum X:
@@ -438,7 +438,7 @@ fn main() -> None:
 
 def test_records_of_another_module(tmp_path: Path) -> None:
     (tmp_path / "state.sl").write_text("""module state
-from std.collections import PersistentMap, PersistentVector
+from std.data.collections import PersistentMap, PersistentVector
 
 export State, Pair, start, add, plain
 

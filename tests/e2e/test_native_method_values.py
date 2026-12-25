@@ -124,7 +124,7 @@ fn main() -> Result[None, Error]:
 
 def test_effects_async_and_contracts_stay_with_the_method(tmp_path: Path) -> None:
     source = """
-import std.time as time
+import std.chrono.time as time
 
 effect Log:
     fn log(text: string) -> string:
@@ -204,7 +204,7 @@ fn main() -> None:
 
 def test_the_methods_of_json(tmp_path: Path) -> None:
     source = """
-from std.json import Json, FromJson, ToJson
+from std.formats.json import Json, FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record User:

@@ -1,5 +1,5 @@
-# The collections of `std.collections` with an order or a limit
-from std.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet
+# The collections of `std.data.collections` with an order or a limit
+from std.data.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet
 
 record Job:
     name: string

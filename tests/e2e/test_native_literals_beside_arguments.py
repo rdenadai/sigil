@@ -14,7 +14,7 @@ def test_a_literal_has_the_precision_of_the_value_beside_it(tmp_path: Path) -> N
     # A float32 holds neither 0.1 as a float64 does, nor 16777217.
     run_with_asan(
         tmp_path,
-        """import std.math as math
+        """import std.numbers.math as math
 
 record Pair[T]:
     a: T

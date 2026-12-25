@@ -70,10 +70,10 @@ Use `fn main() -> int32` with an integer expression for an explicit status.
 `fn main() -> Result[None, PipelineError]` is implemented by SEP-018:
 `Ok(None)` exits with status `0`, while `Err(error)` is rendered to stderr and
 exits nonzero. `Result[None, IoError]` works the same way with the record of
-`std.io` (SEP-056), `Result[None, SharedError]` with the one of `std.shared`
-(SEP-044), `Result[None, WorkerError]` with the one of `std.worker` (SEP-045),
-`Result[None, MatrixError]` with the one of `std.matrix` (SEP-059), and
-`Result[None, RandomError]` with the one of `std.random` (SEP-060).
+`std.files.io` (SEP-056), `Result[None, SharedError]` with the one of `std.system.shared`
+(SEP-044), `Result[None, WorkerError]` with the one of `std.concurrent.worker` (SEP-045),
+`Result[None, MatrixError]` with the one of `std.numbers.matrix` (SEP-059), and
+`Result[None, RandomError]` with the one of `std.numbers.random` (SEP-060).
 `Result[None, Error]` accepts all of them, and prints only the message (SEP-058). `async main` also accepts `Result[None, NetError]`
 (SEP-040) and `Result[None, ProcessError]` (SEP-044).
 

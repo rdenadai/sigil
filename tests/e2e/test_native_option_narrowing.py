@@ -214,7 +214,7 @@ q
 
 def test_effectful_and_async_code(tmp_path: Path) -> None:
     """The name is the value on both sides of a `perform` and of an `await`."""
-    source = """import std.time as time
+    source = """import std.chrono.time as time
 
 effect Ask:
     fn value(seed: int32) -> Option[string]:
@@ -343,7 +343,7 @@ none
 
 def test_options_inside_options_and_json(tmp_path: Path) -> None:
     """Each test takes one `Option` off, and `??` and `match` still take the name."""
-    source = """from std.json import Json
+    source = """from std.formats.json import Json
 fn f(x: Option[Json], y: Json) -> Json:
     if x is None:
         return 'n'

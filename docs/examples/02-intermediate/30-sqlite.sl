@@ -1,7 +1,7 @@
 # Keep data in SQLite: tables, records, transactions, and the same calls in async code.
 
-import std.sqlite as sqlite
-from std.sqlite import FromRow, SqliteError
+import std.data.sqlite as sqlite
+from std.data.sqlite import FromRow, SqliteError
 
 @derive(FromRow)
 record Account:

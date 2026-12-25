@@ -19,9 +19,9 @@ from tests.e2e.native_harness import E2E_SKIP
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-# The standard allows a repeated key, and std.json does not: two readers would see two different documents.
+# The standard allows a repeated key, and std.formats.json does not: two readers would see two different documents.
 REPEATED_KEYS = {"y_object_duplicated_key", "y_object_duplicated_key_and_value"}
-# What std.json does with the texts that the standard leaves to the reader. It refuses all others.
+# What std.formats.json does with the texts that the standard leaves to the reader. It refuses all others.
 ACCEPTED = {"i_number_double_huge_neg_exp": "[0.0]", "i_number_real_underflow": "[0.0]"}
 
 

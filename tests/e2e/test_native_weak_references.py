@@ -1,4 +1,4 @@
-"""Weak references: `Weak[T]` of std.weak, natively and under AddressSanitizer, which also finds the leaks.
+"""Weak references: `Weak[T]` of std.language.weak, natively and under AddressSanitizer, which also finds the leaks.
 
 docs/examples/02-intermediate/11e-weak-references.sl
 """
@@ -14,7 +14,7 @@ from tests.e2e.workers.programs import run_everywhere
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-NODE = """from std.weak import Weak
+NODE = """from std.language.weak import Weak
 
 class Node:
     pub n: int32
@@ -106,8 +106,8 @@ fn main() -> None:
 
 
 def test_sets_maps_subclasses_generic_classes_and_tuples(tmp_path: Path) -> None:
-    source = """from std.weak import Weak
-from std.collections import Deque
+    source = """from std.language.weak import Weak
+from std.data.collections import Deque
 
 class Node:
     pub n: int32
@@ -173,7 +173,7 @@ fn main() -> None:
 
 
 def test_records_and_copies_refer_to_the_same_object(tmp_path: Path) -> None:
-    source = """from std.weak import Weak
+    source = """from std.language.weak import Weak
 
 class N:
     pub n: int32 = 1
@@ -203,7 +203,7 @@ fn main() -> None:
 
 
 def test_code_that_runs_while_an_object_is_freed_does_not_get_it(tmp_path: Path) -> None:
-    source = """from std.weak import Weak
+    source = """from std.language.weak import Weak
 
 class Seen:
     pub all: list[Weak[Node]] = []
@@ -272,7 +272,7 @@ fn main() -> None:
 
 
 def test_a_lambda_that_captures_a_weak(tmp_path: Path) -> None:
-    source = """from std.weak import Weak
+    source = """from std.language.weak import Weak
 
 class Folder:
     pub name: string
