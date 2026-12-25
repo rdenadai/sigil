@@ -1,15 +1,15 @@
 ---
 sep: 077
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # ZIP and TAR Archives
 
-> **Status:** proposed. Answers #344. Uses
+> **Status:** accepted. Answers #344. Uses
 `std.gzip` (#343) for `.tar.gz`.
 
 ## Motivation
@@ -109,9 +109,9 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 - **An option for unsafe archives.** Who needs one can read the entries, and write them where they
   belong.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Passwords now, or later? | now, with AES |
 | An existing file: error, or replace it? | an error; `overwrite=true` replaces it |
