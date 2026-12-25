@@ -134,8 +134,12 @@ MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:matrix|linalg)_", re.MULT
 REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")
 REGEX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_regex_", re.MULTILINE)
 
+# The search of a test for objects that nothing can reach, and `allow_cycles` of std.testing.
+TEST_OBJECT_SOURCES = ("testing/objects.c",)
+TEST_OBJECT_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_test_", re.MULTILINE)
+
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
-PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")
+PROPERTY_RUNTIME_SOURCES = (*TEST_OBJECT_SOURCES, "testing/choices.c", "testing/values.c")
 PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MULTILINE)
 
 # C runtime files linked only into programs that define a generator.
@@ -226,6 +230,12 @@ def regex_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in REGEX_RUNTIME_SOURCES]
 
 
+def test_object_inputs() -> list[str]:
+    """Return the C source of the objects of a test; tests can supply a prebuilt object instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in TEST_OBJECT_SOURCES]
+
+
 def property_runtime_inputs() -> list[str]:
     """Return the C sources of property tests; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -255,6 +265,7 @@ class RuntimeParts:
     workers: bool = False
     matrices: bool = False
     patterns: bool = False  # std.regex.
+    test_objects: bool = False  # Any test, and std.testing.
     properties: bool = False  # Tests with parameters.
     generators: bool = False
     optimize: bool = False  # Compile the runtime with optimizations.
@@ -304,6 +315,8 @@ class RuntimeParts:
             inputs += matrix_runtime_inputs()
         if self.patterns:
             inputs += regex_runtime_inputs()
+        if self.test_objects:
+            inputs += test_object_inputs()
         if self.properties:
             inputs += property_runtime_inputs()
         if self.generators:
@@ -346,6 +359,7 @@ def runtime_link_options(
         workers=workers,
         matrices=MATRIX_SYMBOLS.search(llvm_ir) is not None,
         patterns=REGEX_SYMBOLS.search(llvm_ir) is not None,
+        test_objects=TEST_OBJECT_SYMBOLS.search(llvm_ir) is not None,
         properties=PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         generators=any(module.get("uses_generators") for module in analyses.values()),
         optimize=optimize,

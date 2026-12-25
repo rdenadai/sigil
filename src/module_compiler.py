@@ -407,6 +407,7 @@ def compile_module_graph(
             module_name=name,
             module_initializers=graph.initialization_order if name == graph.root_name else (),
             test_mode=test_mode and name == graph.root_name,
+            tracks_objects=test_mode,
             ffi_init=exports and name == graph.root_name,
             c_imports=c_imports,
             worker_program=worker_program,

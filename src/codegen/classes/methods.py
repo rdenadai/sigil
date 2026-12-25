@@ -710,6 +710,7 @@ class ClassMethodMixin:
                 instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
             ),
         )
+        self._emit_object_begins(self._builder, instance, class_name)  # type: ignore[attr-defined]
         return instance
 
     def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:

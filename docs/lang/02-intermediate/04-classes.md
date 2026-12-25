@@ -153,7 +153,8 @@ class Folder:
         self.children.append(child)
 ```
 
-`folder.parent.get()` is the parent, or `None` when it is gone. See [`std.weak`](../std/weak.md)
+`folder.parent.get()` is the parent, or `None` when it is gone. `sigil lint` and
+[`sigil test`](09-testing.md#objects-left-behind) help to find such objects. See [`std.weak`](../std/weak.md)
 and [`11e-weak-references.sl`](../../examples/02-intermediate/11e-weak-references.sl).
 
 ## Modifiers

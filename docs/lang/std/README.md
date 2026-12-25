@@ -39,7 +39,7 @@ with their signatures, their errors, and a small program.
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
-| [`std.testing`](testing.md) | make values for tests with parameters | [Testing](../02-intermediate/09-testing.md#property-tests) |
+| [`std.testing`](testing.md) | make values for tests with parameters, and allow a test its cycles | [Testing](../02-intermediate/09-testing.md#property-tests) |
 | [`std.refinement`](../04-expert/15-refinement-types.md) | read the error of `Port.from(x)`; imported for you | |
 | [`std.net`](net.md) | look up names, TCP clients and servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
 

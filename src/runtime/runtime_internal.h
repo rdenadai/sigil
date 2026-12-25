@@ -526,6 +526,9 @@ void sigil_class_retain(void *object);
 #define SIGIL_CLASS_WATCHED (UINT64_C(1) << 62)
 void sigil_weak_clear(void *object);
 void sigil_class_release(void *object);
+/* Set while a test looks for unreachable objects (testing/objects.c). It gets each object that would be destroyed inside
+ * the release of another one, and returns whether the object must stay. */
+extern uint8_t (*sigil_release_tracer)(void *object);
 sigil_release_state sigil_class_release_suspend(void);
 void sigil_class_release_restore(sigil_release_state state);
 void sigil_class_refuse_frozen(const char *file, sigil_place place);

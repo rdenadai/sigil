@@ -153,6 +153,7 @@ class ConstructorCallsCodegenMixin:
                 instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
             ),
         )
+        self._emit_object_begins(self._builder, instance, class_name)  # type: ignore[attr-defined]
         for field_name, field_type in self._class_field_types[class_name].items():
             if field_name not in self._class_defaults.get(class_name, {}) and not isinstance(field_type, OptionType):
                 raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
