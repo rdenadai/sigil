@@ -79,3 +79,72 @@ fn main() -> None:
 """,
         f"{expected}\n",
     )
+
+
+INNER = """effect Ask:
+    fn ask(n: int32) -> int32:
+        ...
+
+export Ask
+
+export fn add(a: int32, b: int32 = 10) -> int32:
+    return a * 100 + b
+
+export class Box[T]:
+    pub item: T
+
+    fn new(item: T):
+        self.item = item
+
+    pub static fn make(item: T, flag: bool = false) -> Box[T]:
+        return Box[T](item)
+
+    pub static fn total(a: int32, b: int32 = 5) -> int32:
+        return a * 100 + b
+
+    pub static fn asked(a: int32 = perform Ask.ask(1)) -> int32 & {Ask}:
+        return a + perform Ask.ask(2)
+
+    pub fn plus(self, by: int32) -> string:
+        return `{self.item}+{by}`
+"""
+# Each line prints what it asked for, so the order of the arguments shows too.
+ALIAS_CALLS = """from outer import Ask
+import outer
+import inner
+
+fn generic[T](item: T) -> T & {Ask}:
+    return inner.Box[T].make(item, flag=perform Ask.ask(1) > 1).item
+
+fn default(a: int32 = inner.Box[int32].total(perform Ask.ask(3))) -> int32:
+    return a
+
+fn calls() -> None & {Ask}:
+    let first = inner.Box[int32].total(perform Ask.ask(1), perform Ask.ask(2))
+    print(first)
+    print(inner.Box[int32].total(b=perform Ask.ask(1), a=4))
+    print(inner.Box[int32].total(...(perform Ask.ask(1), 4)))
+    print(inner.Box[string].make(`x{perform Ask.ask(1)}`).plus(perform Ask.ask(2)))
+    print(outer.inner.add(perform Ask.ask(1)) + outer.inner.Box[int32].make(perform Ask.ask(2)).item)
+    print(outer.inner.Box[int32].asked() + inner.Box[int32].asked(perform Ask.ask(5)))
+    print(`{generic('s')} {default()}`)
+    if inner.Box[int32].total(perform Ask.ask(1)) > inner.Box[int32].total(perform Ask.ask(0)):
+        inner.Box[int32].total(perform Ask.ask(9))
+
+fn main() -> None:
+    handle calls():
+        effect Ask.ask(n):
+            print(`ask {n}`)
+            return resume n
+"""
+
+
+def test_an_argument_performs_in_a_call_through_a_module(tmp_path: Path) -> None:
+    (tmp_path / "inner.sl").write_text(INNER)
+    (tmp_path / "outer.sl").write_text("import inner\nfrom inner import Ask\n\nexport inner\nexport Ask\n")
+    asked = [[1, 2], [1], [1], [1, 2], [1, 2], [1, 2, 5, 2], [1, 3], [1, 0, 9]]
+    shown = ["102", "401", "104", "x1+2", "112", "10", "s 305", ""]
+    expected = "".join(
+        "".join(f"ask {n}\n" for n in ns) + (f"{text}\n" if text else "") for ns, text in zip(asked, shown)
+    )
+    run_with_asan(tmp_path, ALIAS_CALLS, expected)

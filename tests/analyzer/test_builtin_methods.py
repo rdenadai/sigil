@@ -61,7 +61,7 @@ def errors(body: str, generic: str = "values.len()") -> str:
         ("numbers.remove(1.5)", "float"),
         ("numbers.contains('a')", "string"),
         ("numbers.pop(1)", "list.pop expects no arguments"),
-        ("numbers.sort(1)", "list.sort expects no arguments"),
+        ("numbers.sort(1)", "list.sort expects a function with one parameter as 'by'"),
         ("let x: int32 = numbers.pop()", "Option"),
         ("let x: int32 = numbers.contains(1)", "bool"),
         ("flags.sort()", "list.sort does not support element type bool"),
