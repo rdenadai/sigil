@@ -28,6 +28,7 @@ with their signatures, their errors, and a small program.
 | [`std.series`](series.md) | find values between measurements, areas below them, and smoother lines | |
 | [`std.linalg`](linalg.md) | solve equations, fit lines, and find the rank and the inverse of a matrix | |
 | [`std.cluster`](cluster.md) | find the rows most like one, and put rows into groups | |
+| [`std.fuzzy`](fuzzy.md) | decide by rules without exact limits, such as "if it is warm" | |
 | [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.binary`](binary.md) | read and write numbers and text in bytes, as file formats and protocols do | |

@@ -68,6 +68,7 @@ Empty modules are not added to reserve a name.
 | `std.series` | [SEP-088](088-series-of-measurements.md) |
 | `std.linalg` | [SEP-089](089-linear-algebra.md) |
 | `std.cluster` | [SEP-090](090-neighbors-and-clusters.md) |
+| `std.fuzzy` | [SEP-091](091-fuzzy-logic.md) |
 | `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.binary` | [SEP-085](085-binary-data.md) |

@@ -1,4 +1,4 @@
-"""The package `fuzzy`: its own tests, and what ends the program."""
+"""`std.fuzzy`: its numbers, and what ends the program."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, ROOT, asan_binary, compile_program, require_asan, run_asan_binary
 
-# Coverage: docs/examples/02-intermediate/36-fuzzy/main.sl
+# Coverage: docs/examples/02-intermediate/36-fuzzy.sl
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-PACKAGE = ROOT / "packages/fuzzy"
-EXAMPLE = ROOT / "docs/examples/02-intermediate/36-fuzzy/main.sl"
+TESTS = Path(__file__).with_name("fuzzy_test.sl")
+EXAMPLE = ROOT / "docs/examples/02-intermediate/36-fuzzy.sl"
 
 
-def test_the_tests_of_the_package_pass(tmp_path: Path) -> None:
-    result = compile_program(PACKAGE, tmp_path / "build", "--test")
+def test_the_numbers(tmp_path: Path) -> None:
+    result = compile_program(TESTS, tmp_path / "build", "--test")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "0 failed" in result.stdout
 
@@ -25,7 +25,7 @@ def test_the_example_leaves_no_memory(tmp_path: Path) -> None:
     require_asan()
     result = compile_program(EXAMPLE, tmp_path / "build")
     assert result.returncode == 0, result.stderr
-    found = run_asan_binary(asan_binary(tmp_path, tmp_path / "build/main.ll"))
+    found = run_asan_binary(asan_binary(tmp_path, tmp_path / "build/36-fuzzy.ll"))
     assert found.stdout == "0.5\n[0, 0.25, 1]\n83.3\n66.4\n16.7\nNone\n"
 
 
@@ -69,12 +69,9 @@ def test_wrong_degrees_and_places_end_the_program(tmp_path: Path, line: str, mes
 
 
 def run(folder: Path, line: str):
-    (folder / "sigil.toml").write_text(
-        f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nfuzzy = {{ path = "{PACKAGE}" }}\n'
-    )
     program = folder / "main.sl"
     program.write_text(
-        "import fuzzy.logic as fuzzy\n\nfn main() -> None:\n"
+        "import std.fuzzy as fuzzy\n\nfn main() -> None:\n"
         f"    let low: float64 = 2 * 1.0\n    let _ = low\n    {line}\n"
         "\nfn made(degree: float64) -> fuzzy.Controller[bool]:\n    let one = fuzzy.Controller[bool](0, 1)\n"
         "    one.rule(lambda now => degree, fuzzy.rises(0, 1))\n    return one\n"

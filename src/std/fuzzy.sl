@@ -1,5 +1,6 @@
+module std.fuzzy
+
 # Fuzzy logic: sets with soft edges, rules, and one number for all of them (SEP-091).
-module fuzzy.logic
 
 import std.math as math
 import std.matrix as matrix
