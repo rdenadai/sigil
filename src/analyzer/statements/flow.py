@@ -30,6 +30,11 @@ from src.parser.schema import ASTNode, ASTType
 class FlowAnalyzerMixin(AnalyzerBase):
     """Checks the statements that choose which code runs next."""
 
+    @staticmethod
+    def _can_break(node: ASTNode) -> bool:
+        """Tell whether a `loop:` ends by a break. One that an error left unvisited must not cause a second error."""
+        return node.metadata.get("loop_can_break", False)
+
     def _block_guarantees_return(self, nodes: list[ASTNode]) -> bool:
         return any(self._statement_guarantees_return(node) for node in nodes)
 
@@ -52,7 +57,7 @@ class FlowAnalyzerMixin(AnalyzerBase):
             )
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
-                return not node.metadata["loop_can_break"]
+                return not self._can_break(node)
             return False
         branches = node.children
         if not branches or branches[-1].type != ASTType.ELSE_STATEMENT:
@@ -102,7 +107,7 @@ class FlowAnalyzerMixin(AnalyzerBase):
             return exits
         if node.type == ASTType.MATCH_STATEMENT:
             return set().union(*(self._loop_statement_exits(arm.children[-1]) for arm in node.children))
-        if node.type == ASTType.LOOP_STATEMENT and node.value is None and not node.metadata["loop_can_break"]:
+        if node.type == ASTType.LOOP_STATEMENT and node.value is None and not self._can_break(node):
             return set()
         # A break in a nested loop belongs to that loop.
         return {None}

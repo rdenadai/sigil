@@ -121,7 +121,7 @@ class StaticFieldAnalyzerMixin(AnalyzerBase):
         if node.metadata.get("static_field"):
             value = node.children[0]
             missing = value.type == ASTType.NONE_LITERAL and value.token is None
-            if missing and not isinstance(self._declared_type(node.value), OptionType):
+            if missing and not isinstance(self._declared_type(node.value, node), OptionType):
                 self._raise_error(f"Static field '{node.value.name}' requires an initializer", node, code="E0367")
         super()._visit_declaration(node, is_mutable=is_mutable)  # type: ignore[misc]
 

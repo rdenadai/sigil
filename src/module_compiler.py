@@ -415,9 +415,7 @@ def compile_module_graph(
         # Drop the callable forms of unused natives, so the program only refers to the C code it needs.
         for symbol in native_functions:
             linked_module.get_function(symbol.codegen_name).linkage = binding.Linkage.internal
-        passes = binding.create_module_pass_manager()
-        passes.add_global_dce_pass()
-        passes.run(linked_module)
+        drop_unused(linked_module)
     if library:
         public = {symbol.c_function.symbol for symbol in c_exports(graph, analyses) if symbol.c_function is not None}
         for value in [*linked_module.functions, *linked_module.global_variables]:
@@ -430,4 +428,15 @@ def compile_module_graph(
     return str(linked_module)
 
 
-__all__ = ["analyze_module_graph", "c_exports", "compile_module_graph"]
+def drop_unused(module: Any) -> None:
+    """Remove the internal functions and variables of an LLVM module that nothing reaches."""
+    from llvmlite import binding
+
+    binding.initialize_native_target()
+    passes = binding.create_new_module_pass_manager()
+    passes.add_global_dead_code_eliminate_pass()
+    machine = binding.Target.from_default_triple().create_target_machine()
+    passes.run(module, binding.create_pass_builder(machine, binding.create_pipeline_tuning_options()))
+
+
+__all__ = ["analyze_module_graph", "c_exports", "compile_module_graph", "drop_unused"]

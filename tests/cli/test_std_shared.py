@@ -102,9 +102,9 @@ def test_views_are_direct_calls_and_link_no_event_loop(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, using(*USES))
     ir_text = compile_module_graph(graph, analyses)
     binding.parse_assembly(ir_text, context=binding.create_context()).verify()
-    assert re.search(r'call i64 @"?sigil_shared_get_i64"?\(i8\* \S+, i64 0\)', ir_text)
-    assert re.search(r'call void @"?sigil_shared_set_f64"?\(i8\* \S+, i64 0, double \S+\)', ir_text)
-    assert re.search(r'call i32 @"?sigil_shared_compare_exchange_i32"?\(i8\* \S+, i64 0, i32 0, i32 1\)', ir_text)
+    assert re.search(r'call i64 @"?sigil_shared_get_i64"?\(ptr \S+, i64 0\)', ir_text)
+    assert re.search(r'call void @"?sigil_shared_set_f64"?\(ptr \S+, i64 0, double \S+\)', ir_text)
+    assert re.search(r'call i32 @"?sigil_shared_compare_exchange_i32"?\(ptr \S+, i64 0, i32 0, i32 1\)', ir_text)
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text)
     assert options["shared_memory"]
     assert not options["event_loop"] and not options["async_runtime"]

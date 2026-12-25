@@ -25,10 +25,10 @@ jobs:
         python-version: ["3.13.18"]
 
     container:
-      image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+      image: ubuntu:24.04@sha256:c4a8d5503dfb2a3eb8ab5f807da5bc69a85730fb49b5cfca2330194ebcc41c7b
 
     env:
-      LLVM_BIN: /usr/lib/llvm-14/bin
+      LLVM_BIN: /usr/lib/llvm-20/bin
       NATIVE: ${{ github.event_name != 'pull_request' }}
 
     steps:
@@ -37,12 +37,12 @@ jobs:
           node_version=v22.24.0
           case "$(dpkg --print-architecture)" in
             amd64)
-              llvm_version=1:14.0.0-1ubuntu1.1
+              llvm_version=1:20.1.2-0ubuntu1~24.04.3
               node_arch=x64
               node_sha256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
               ;;
             arm64)
-              llvm_version=1:14.0.0-1ubuntu1
+              llvm_version=1:20.1.2-0ubuntu1~24.04.3
               node_arch=arm64
               node_sha256=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
               ;;
@@ -53,7 +53,7 @@ jobs:
           esac
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates curl git libsqlite3-0 libuv1-dev pkg-config "llvm-14=$llvm_version" xz-utils z3
+            build-essential ca-certificates curl git libsqlite3-0 libuv1-dev pkg-config "llvm-20=$llvm_version" xz-utils z3
           printf '%s\n' "$LLVM_BIN" >> "$GITHUB_PATH"
 
           node_release="node-${node_version}-linux-${node_arch}"
@@ -103,8 +103,8 @@ jobs:
               exit 1
             fi
             version=$("$tool" --version)
-            if [[ ! "$version" =~ LLVM[[:space:]]version[[:space:]]14\. ]]; then
-              printf 'expected %s from LLVM 14; got %s\n' "$tool" "$version" >&2
+            if [[ ! "$version" =~ LLVM[[:space:]]version[[:space:]]20\. ]]; then
+              printf 'expected %s from LLVM 20; got %s\n' "$tool" "$version" >&2
               exit 1
             fi
             printf '%s\n' "$version"

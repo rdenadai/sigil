@@ -211,7 +211,7 @@ class TaskAnalyzerMixin:
     ) -> None:
         """Repeat the handle bans of a generic body once its type parameters are known."""
         if body_type is not None:
-            for part in all_parts(self._substitute_type(body_type, bindings)):
+            for part in all_parts(body_type):  # The caller gives the type with the bindings in it.
                 if isinstance(part, CollectionType) and part.name.startswith("set["):
                     self._reject_handle_set_element(part.element, call)
                 elif isinstance(part, MapType) and self._held_handle(part.key):
