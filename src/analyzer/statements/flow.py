@@ -14,7 +14,6 @@ from src.analyzer.types import (
     NONE,
     STRING,
     ArrayType,
-    ClassType,
     CollectionType,
     IteratorType,
     JunctionType,
@@ -233,12 +232,14 @@ class FlowAnalyzerMixin(AnalyzerBase):
     def _require_pipeline_result(self, node: ASTNode, what: str) -> None:
         """Check that the function can return the error of an iterator."""
         return_type = self._function_return_types[-1] if self._function_return_types else NONE
-        if not (
-            isinstance(return_type, ResultType)
-            and isinstance(return_type.error, ClassType)
-            and return_type.error.name == "PipelineError"
-        ):
-            self._raise_error(f"{what} a Result[..., PipelineError] return type", node, TypeMismatchError, code="E0369")
+        error = self._pipeline_error()  # type: ignore[attr-defined]
+        if not isinstance(return_type, ResultType) or not self._takes_error(return_type.error, error, node):  # type: ignore[attr-defined]
+            self._raise_error(
+                f"{what} a return type Result[..., PipelineError] or Result[..., Error]",
+                node,
+                TypeMismatchError,
+                code="E0369",
+            )
 
     def _visit_ForStatement(self, node: ASTNode) -> None:
         iterators = node.value if isinstance(node.value, list) else []

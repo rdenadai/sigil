@@ -409,8 +409,6 @@ class HandleTypeOpsCodegenMixin:
             copied = builder.load(source)
             builder.store(copied, destination)
             builder.call(runtime, (builder.bitcast(copied, pointer),))
-        elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
-            builder.store(builder.load(source), destination)
         elif isinstance(semantic_type, (ClassType, GenericType)) and (
             isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
         ):
@@ -526,26 +524,22 @@ class HandleTypeOpsCodegenMixin:
             self._new_type_ops_function(f".sigil.typeops.{suffix}.{operation}", ir.VoidType(), (pointer,))
             for operation in ("retain", "release")
         )
-        if isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
-            ir.IRBuilder(retain.append_basic_block("entry")).ret_void()
-            ir.IRBuilder(release.append_basic_block("entry")).ret_void()
-        else:
-            runtime_name = self._handle_runtime_name(semantic_type, "retain")
-            runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
-            )
-            builder = ir.IRBuilder(retain.append_basic_block("entry"))
-            retained = builder.load(builder.bitcast(retain.args[0], value_type.as_pointer()))
-            builder.call(runtime, (builder.bitcast(retained, pointer),))
-            builder.ret_void()
-            runtime_name = self._handle_runtime_name(semantic_type, "release")
-            runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
-            )
-            builder = ir.IRBuilder(release.append_basic_block("entry"))
-            released = builder.load(builder.bitcast(release.args[0], value_type.as_pointer()))
-            builder.call(runtime, (builder.bitcast(released, pointer),))
-            builder.ret_void()
+        runtime_name = self._handle_runtime_name(semantic_type, "retain")
+        runtime = self.module.globals.get(runtime_name) or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
+        )
+        builder = ir.IRBuilder(retain.append_basic_block("entry"))
+        retained = builder.load(builder.bitcast(retain.args[0], value_type.as_pointer()))
+        builder.call(runtime, (builder.bitcast(retained, pointer),))
+        builder.ret_void()
+        runtime_name = self._handle_runtime_name(semantic_type, "release")
+        runtime = self.module.globals.get(runtime_name) or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
+        )
+        builder = ir.IRBuilder(release.append_basic_block("entry"))
+        released = builder.load(builder.bitcast(release.args[0], value_type.as_pointer()))
+        builder.call(runtime, (builder.bitcast(released, pointer),))
+        builder.ret_void()
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
         builder = ir.IRBuilder(freeze.append_basic_block("entry"))
@@ -560,7 +554,7 @@ class HandleTypeOpsCodegenMixin:
             result = builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0))
         else:
             result = ir.Constant(ir.IntType(1), 1)
-            if (isinstance(semantic_type, ClassType) and semantic_type.name != "PipelineError") or (
+            if isinstance(semantic_type, ClassType) or (
                 isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
             ):
                 self._emit_class_freeze(builder, semantic_type, freeze.args[0])
@@ -568,15 +562,6 @@ class HandleTypeOpsCodegenMixin:
 
         equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
         builder = ir.IRBuilder(equal.append_basic_block("entry"))
-        if isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
-            left_value = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
-            right_value = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
-            builder.ret(builder.icmp_unsigned("==", left_value, right_value))
-            hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
-            hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
-            value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
-            hash_builder.ret(hash_builder.ptrtoint(value, ir.IntType(64)))
-            return copy, retain, release, freeze, equal, hash_function
         if isinstance(semantic_type, (ClassType, GenericType)) and (
             isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
         ):

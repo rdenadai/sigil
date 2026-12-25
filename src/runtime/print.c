@@ -149,20 +149,22 @@ void sigil_assert_abort(void) {
     sigil_stop(SIGIL_ABORT);
 }
 
-void sigil_pipeline_error_report(void *error) {
-    sigil_pipeline_error_value *pipeline_error = error;
-    fprintf(
-        stderr,
-        "pipeline error [%s]: %s\n",
-        pipeline_error == NULL || pipeline_error->code == NULL ? "unknown" : pipeline_error->code,
-        pipeline_error == NULL || pipeline_error->message == NULL ? "unknown pipeline error" : pipeline_error->message
-    );
+static void write_text(const sigil_string *text) {
+    fwrite(sigil_string_bytes(text), 1, (size_t)sigil_string_byte_length(text), stderr);
+}
+
+void sigil_pipeline_error_report(const sigil_string *code, const sigil_string *message) {
+    fputs("pipeline error [", stderr);
+    write_text(code);
+    fputs("]: ", stderr);
+    write_text(message);
+    fputc('\n', stderr);
     fflush(stderr);
 }
 
 void sigil_error_report(const sigil_string *message) {
     fputs("error: ", stderr);
-    fwrite(sigil_string_bytes(message), 1, (size_t)sigil_string_byte_length(message), stderr);
+    write_text(message);
     fputc('\n', stderr);
     fflush(stderr);
 }
@@ -171,7 +173,7 @@ void sigil_error_report(const sigil_string *message) {
 void sigil_std_error_report(const char *kind, const char *const *names, const void *reason,
                             const sigil_string *message) {
     fprintf(stderr, "%s error [%s]: ", kind, names[((const sigil_enum *)reason)->tag]);
-    fwrite(sigil_string_bytes(message), 1, (size_t)sigil_string_byte_length(message), stderr);
+    write_text(message);
     fputc('\n', stderr);
     fflush(stderr);
 }

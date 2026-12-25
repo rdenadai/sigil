@@ -281,8 +281,6 @@ class TypeResolutionMixin:
                 return CSTRING
             if str(value) == "Matrix" and self.current_scope.lookup("Matrix") is None:
                 return MatrixType(FLOAT64)
-            if str(value) == "PipelineError":
-                return ClassType("PipelineError")
             parameter = self._lookup_type_parameter(str(value))
             if parameter is not None:
                 return parameter

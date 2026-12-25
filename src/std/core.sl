@@ -1,4 +1,4 @@
-# The protocols that every program sees without an import.
+# The protocols, and the error of an iterator, that every program sees without an import.
 #
 # The compiler connects them with its built-in functions. The built-in types
 # conform to them as docs/proposals/058-core-protocols.md says.
@@ -49,6 +49,11 @@ export protocol Negatable:
 # What a function that can fail in several ways returns: Result[T, Error]. `try` converts the errors to it, and
 # `error is IoError` or a match finds the type again.
 export protocol Error:
+    message: string
+
+# Why an iterator ended before its last value. `code` is a fixed word, such as `source_mutated`, `closed`, or `csv`.
+export record PipelineError:
+    code: string
     message: string
 
 # A value that has to be closed, such as a File. The close can write what is left, so it can block and fail.

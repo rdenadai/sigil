@@ -92,9 +92,10 @@ void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy
 uint64_t sigil_class_field_offset(const void *object, uint64_t entry, uint64_t base_offset);
 
 typedef struct sigil_string sigil_string;
+/* The record PipelineError of src/std/core.sl. */
 typedef struct {
-    const char *code;
-    const char *message;
+    sigil_string *code;
+    sigil_string *message;
 } sigil_pipeline_error_value;
 /* Room for the longest float text: 17 digits, sign, point, and a 5 character exponent. */
 #define SIGIL_FLOAT_TEXT_SIZE 32
@@ -397,19 +398,10 @@ sigil_list *sigil_iterator_to_list(void *value, const sigil_type_ops *ops);
 void sigil_iterator_retain(void *value);
 void sigil_iterator_release(void *value);
 /* An iterator over a source that produces its own values, such as a generator.
- * pull returns 0 at the end, 1 with a value in output, or 2 with a pipeline error
- * code in *error_code; the iterator keeps the error. release frees the source. */
+ * pull returns 0 at the end, 1 with a value in output, or 2 with a new error in
+ * *error, which the iterator keeps. release frees the source. */
 enum { SIGIL_PULL_DONE, SIGIL_PULL_VALUE, SIGIL_PULL_ERROR };
-/* The order of the errors in iterator.c. */
-enum {
-    SIGIL_ERROR_SOURCE_MUTATED,
-    SIGIL_ERROR_NEGATIVE_TAKE,
-    SIGIL_ERROR_NEGATIVE_SKIP,
-    SIGIL_ERROR_CLOSED,
-    SIGIL_ERROR_INVALID_DATA,
-    SIGIL_ERROR_IO_FAILURE
-};
-typedef uint8_t (*sigil_iterator_pull)(void *source, void *output, uint8_t *error_code);
+typedef uint8_t (*sigil_iterator_pull)(void *source, void *output, sigil_pipeline_error_value *error);
 void *sigil_pull_iterator_new(void *source, const sigil_type_ops *ops, sigil_iterator_pull pull,
                               void (*release)(void *source));
 
@@ -483,9 +475,11 @@ uint8_t sigil_array_equals(const sigil_array *left, const sigil_array *right);
 uint8_t sigil_array_content_equals(const sigil_array *left, const sigil_array *right);
 uint64_t sigil_array_hash(const sigil_array *array);
 uint8_t sigil_array_freeze(sigil_array *array);
-const sigil_pipeline_error_value *sigil_pipeline_error(const void *iterator);
-uint8_t sigil_pipeline_error_code(const sigil_pipeline_error_value *error);
-void sigil_pipeline_error_report(void *error);
+sigil_pipeline_error_value sigil_pipeline_error_new(const char *code, const char *message);
+void sigil_pipeline_error_release(sigil_pipeline_error_value *error);
+/* Store the error of an iterator, with references for the caller. */
+void sigil_pipeline_error(const void *iterator, sigil_pipeline_error_value *error);
+void sigil_pipeline_error_report(const sigil_string *code, const sigil_string *message);
 void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops);
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset);
 uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
