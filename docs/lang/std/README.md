@@ -55,13 +55,8 @@ is a record with a `reason` for the program and a `message` for people. The `rea
 of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
 Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
 type in place of a reason. A `JsonError`, a `TomlError`, and a `CsvError` have the line and the column of
-the text, or the path of a field, and an `EncodingError` and a `UrlError` the
-type in place of a reason, a `JsonError` the line and the column of the text or the path of a field, a `CsvError`
-the line and the column, and an `EncodingError` the
-position of what is wrong. [Errors of files](../02-intermediate/08-files.md#errors) has an
-type in place of a reason. A `JsonError`, a `TomlError`, and a `CsvError` have the line and the column of
-the text, or the path of a field, and an `EncodingError` the position of what is wrong. A `UuidError` has
-only the message. [Errors of files](../02-intermediate/08-files.md#errors) has an
+the text, or the path of a field, and an `EncodingError` and a `UrlError` the position of what is wrong.
+A `UuidError` has only the message. [Errors of files](../02-intermediate/08-files.md#errors) has an
 example.
 
 | Error | Modules |
