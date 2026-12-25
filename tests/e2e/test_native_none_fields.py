@@ -224,3 +224,36 @@ fn main() -> None:
 """,
         "a\ntrue\nb\ntrue\ntrue\nc\nany(true, true)\n",
     )
+
+
+def test_an_operation_with_a_none_parameter(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        SAID
+        + """
+effect Take:
+    fn take(empty: None, name: string) -> string:
+        ...
+    fn only(empty: None) -> int64:
+        ...
+
+fn work() -> string & {Take}:
+    let found = ''
+    for index in 0..2:
+        found := `{found}{perform Take.take(said('a'), 'b')}{perform Take.only(None)}`
+    return found
+
+fn main() -> None:
+    let first = handle work():
+        effect Take.take(empty, name) => resume name
+        effect Take.only(empty) => resume 4
+    print(first)
+    let second = handle work():
+        effect Take.take(empty, name):
+            let rest: string = resume name
+            return empty == None ? `<{rest}>` : rest
+        effect Take.only(empty) => resume 5
+    print(second)
+""",
+        "a\na\nb4b4\na\na\n<<b5b5>>\n",
+    )
