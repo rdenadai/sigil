@@ -169,7 +169,7 @@ class PurityRequestMixin:
         kind = value.base if isinstance(value, GenericType) else value
         if isinstance(kind, (TypeParameterType, UnknownType)):
             return
-        protocol = self.current_scope.lookup(target.name) or self._lookup_symbol_by_codegen_name(target.name)
+        protocol = self._type_symbol(target)
         if isinstance(protocol, ProtocolSymbol) and any(
             signature_of(method).pure for method in protocol.methods.values()
         ):

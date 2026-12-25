@@ -188,6 +188,8 @@ class AnalyzerBase(
         self._pattern_equalities: dict[str, SemanticType] | None = None
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
+        self._types_named = False  # Set when every type of the module has its symbol.
+        self._unknown_type_names: list[tuple[str, ASTNode]] = []
         self._empty_literals: list[ASTNode] = []
         self._option_inference_nodes: dict[int, set[int]] = {}
         # Declarations whose only value so far is None, by symbol id; an assignment gives them a type.
@@ -448,9 +450,7 @@ class AnalyzerBase(
         if isinstance(record_type, RecordType):
             if semantic_type in seen_records or too_deep_to_specialize(semantic_type):
                 return False
-            record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
-                record_type.name
-            )
+            record = self._type_symbol(record_type)
             if not isinstance(record, RecordSymbol):
                 return False
             seen_records.add(semantic_type)  # The first complex value ends the search.
@@ -591,6 +591,17 @@ class AnalyzerBase(
             self._module_symbol_index = len(self.modules), index
         return index
 
+    def _type_symbol(self, base: Any) -> Any:
+        """Return the declaration of a type, or None for a type without one."""
+        return self._type_named(base.name)
+
+    def _type_named(self, name: str) -> Any:
+        """Return the declaration of the type with this name, also where a variable or a function hides the name."""
+        symbol = self.current_scope.lookup(name)
+        if isinstance(symbol, VariableSymbol) or isinstance(symbol, FunctionSymbol) and not symbol.is_builtin:
+            symbol = self.current_scope.lookup_type(name)
+        return symbol or self._lookup_symbol_by_codegen_name(name)
+
     def _selects_generic_class(self, kind: object) -> bool:
         """Report whether a declared type names a generic class specialization, or an enum with type arguments."""
         if isinstance(kind, UnionType):
@@ -679,6 +690,7 @@ class AnalyzerBase(
         symbol.compile_time_integer = value
 
     def _finish(self) -> AnalysisResult:
+        self._report_unknown_types()
         # An expression can be analyzed more than once, as a piped value is; its error is still one.
         distinct: dict[tuple[str, int | None, int | None], SemanticError] = {}
         for error in self.diagnostics:
@@ -727,6 +739,7 @@ class AnalyzerBase(
                 self.diagnostics.append(error)
 
     def _analyze_bodies(self) -> AnalysisResult:
+        self._types_named = True
         body = self._ast.get("body", [])
         self._declare_protocols(body)
         self._declare_bound_lists()

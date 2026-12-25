@@ -510,7 +510,7 @@ class Box[T]:
     [
         ("Box.make(3)", "E0372", "Class 'Box' expects 1 type argument(s), got 0"),
         ("Box[int32, string].make(3)", "E0372", "Class 'Box' expects 1 type argument(s), got 2"),
-        ("Box[Nope].make(3)", "E0361", "Unknown type argument 'Nope'"),
+        ("Box[Nope].make(3)", "E0361", "Unknown type 'Nope'"),
         ("Box[count].make(3)", "E0372", "Generic type argument must name a type, not a value"),
         ("Item[int32].make()", "E0372", "Class 'Item' is not generic"),
         ("count[int32].make()", "E0372", "Type arguments require a class, but 'count' is not one"),

@@ -81,9 +81,7 @@ class CallScanner:
         if isinstance(owner, VariableSymbol):
             kind = owner.type.base if isinstance(owner.type, GenericType) else owner.type
             if isinstance(kind, (ClassType, ProtocolType)):
-                return self.analyzer.current_scope.lookup(kind.name) or self.analyzer._lookup_symbol_by_codegen_name(
-                    kind.name
-                )
+                return self.analyzer._type_symbol(kind)
             return None
         return owner
 
@@ -179,9 +177,7 @@ class CallScanner:
                 kind = target.type.base if isinstance(target.type, GenericType) else target.type
                 if not isinstance(kind, ClassType):
                     continue
-                owner = self.analyzer.current_scope.lookup(kind.name) or self.analyzer._lookup_symbol_by_codegen_name(
-                    kind.name
-                )
+                owner = self.analyzer._type_symbol(kind)
                 if not isinstance(owner, ClassSymbol):
                     continue
                 for candidate in owner.mro or (owner.name,):
