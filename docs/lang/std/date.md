@@ -170,6 +170,11 @@ A program reads the zone of the computer once, when it first needs it.
 
 ## Dates in documents
 
+```text
+fn to_json() -> Json
+static fn from_json(value: Json) -> Result[Date, JsonError]
+```
+
 In JSON and TOML, a date is a text for Sigil. A `Date` has `FromJson` and `ToJson`
 ([`std.json`](json.md#records)), so a field of a record can be one. It goes to the document as the text
 that `print` writes, and `parse` without a pattern reads it:

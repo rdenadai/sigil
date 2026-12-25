@@ -88,12 +88,13 @@ def _describe_expected(expected: set[Any]) -> str:
     if TokenAnnotationTypes.INT32 in expected:
         return "a type"
     if TokenIdentifier.IDENTIFIER in expected:
-        # The names of METHOD_NAMES that are types are names, too.
+        # The other words of METHOD_NAMES are names, too.
         expected = expected - {
             TokenIdentifier.PLACEHOLDER,
             TokenAnnotationTypes.SET,
             TokenAnnotationTypes.BOOL,
             TokenAnnotationTypes.FLOAT32,
+            TokenKeyword.MIGRATE,
         }
     names = sorted(
         _TOKEN_NAMES.get(kind)
