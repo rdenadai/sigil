@@ -181,11 +181,11 @@ def _shared_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
 
 
 def _worker_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
-    """The natives of std.worker. The analyzer adds the rules of what can cross between workers."""
+    """The natives of std.worker. src/analyzer/workers.py adds the parameters of the entry, and what can cross."""
     argument, returned = TypeParameterType("A"), TypeParameterType("R")
     functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
         "spawn": (
-            {"entry": FunctionType("callable", (argument,), returned), "argument": argument},
+            {"entry": FunctionType("callable", (argument,), returned)},
             ResultType(WorkerType(returned), WORKER_ERROR),
         ),
         "join": ({"worker": WorkerType(returned)}, TaskType(ResultType(returned, WORKER_ERROR))),

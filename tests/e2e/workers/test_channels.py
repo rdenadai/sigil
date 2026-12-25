@@ -54,7 +54,7 @@ fn all_in_order(got: list[string]) -> bool:
             return false
     return true
 """
-    run_everywhere(tmp_path, IMPORTS + source, "true\nOk(200)\nNone\nNone\n")
+    run_everywhere(tmp_path, IMPORTS + source, "true\n200\nNone\nNone\n")
 
 
 def test_closing_from_each_side(tmp_path: Path) -> None:
@@ -201,7 +201,7 @@ async fn main() -> Result[None, WorkerError]:
         print(try await worker.recv(answers))
     worker.close(tx)
     try await worker.join(server)
-    let opened = try try await worker.join(try worker.spawn(open, None))
+    let opened = try await worker.join(try worker.spawn(open, None))
     print(try await worker.recv(opened))
     print(try await worker.recv(opened))
     return Ok(None)

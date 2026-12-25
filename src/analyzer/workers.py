@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from src.analyzer.core_protocols import ERROR
 from src.analyzer.schema import TypeMismatchError
+from src.analyzer.standard import WORKER_ERROR
 from src.analyzer.symbols import FunctionSymbol, ModuleSymbol, Symbol
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
@@ -66,41 +68,54 @@ class WorkerAnalyzerMixin:
             return super()._visit_CallExpression(node)  # type: ignore[misc]
         symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
         native = symbol.native_intrinsic if isinstance(symbol, FunctionSymbol) else None
-        entry = self._check_worker_entry(node) if native == SPAWN else None
-        if entry is not None:
-            node.metadata["resolved_symbol"] = _spawn_for(symbol, entry)
+        if native == SPAWN:
+            return self._visit_worker_spawn(node, symbol)
         super()._visit_CallExpression(node)  # type: ignore[misc]
         if native in CROSSINGS:
-            types = node.metadata.get("resolved_type_arguments", ())
-            if entry is not None:
-                types = self._finish_worker_spawn(node, types)
-            self._check_sendable(types, node)
+            self._check_sendable(node.metadata.get("resolved_type_arguments", ()), node)
         return node
 
-    def _check_worker_entry(self: Any, node: ASTNode) -> FunctionSymbol | None:
-        """Require the name of a top-level function with one parameter and no effect of the program."""
-        entry = next(
-            (
-                item.children[0]
-                for item in node.children
-                if item.type == ASTType.NAMED_ARGUMENT and item.value == "entry"
-            ),
-            node.children[0] if node.children else None,
-        )
-        if entry is None or entry.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
-            return None  # The arguments do not fit, which the call reports.
+    def _visit_worker_spawn(self: Any, node: ASTNode, spawn: FunctionSymbol) -> ASTNode:
+        """Check `spawn(entry, ...)` as a call that takes the parameters of the entry after the entry."""
+        if "type_arguments" in node.metadata:
+            help_text = "Write the type arguments after the name of the function: `worker.spawn(work[int32], 1)`"
+            self._raise_error("'worker.spawn' is not generic", node, TypeMismatchError, code="E0372", help=help_text)
+        if not node.children:
+            self._raise_entry_error("A worker starts with the name of a top-level function", node)
+        entry, written = self._check_worker_entry(node.children[0])
+        node.metadata["resolved_symbol"] = _spawn_for(spawn, entry)
+        if written:
+            node.metadata["type_arguments"] = written
+        try:
+            super()._visit_CallExpression(node)  # type: ignore[misc]
+        finally:
+            node.metadata.pop("type_arguments", None)
+        signature = node.metadata.get("specialized_signature")
+        if signature is None:
+            return node  # The type of an argument is unknown, which its own error reports.
+        parameters, returned = signature.parameters[1:], signature.parameters[0].returns
+        given = signature.returns.success.element
+        node.metadata["resolved_type_arguments"] = (*parameters, returned, given)
+        self._check_sendable((*parameters, given), node)
+        return node
+
+    def _check_worker_entry(self: Any, entry: ASTNode) -> tuple[FunctionSymbol, tuple[ASTNode, ...]]:
+        """Require the name of a top-level function without an effect of the program.
+
+        Return the function, and the type arguments written after its name.
+        """
+        if entry.type == ASTType.NAMED_ARGUMENT:
+            self._raise_error(
+                "The function of a worker is the first argument, without a name",
+                entry,
+                TypeMismatchError,
+                code="E0330",
+                help="Write `worker.spawn(work, ...)`: a name belongs to a parameter of the function",
+            )
         symbol = self._named_function(entry)
         if symbol is None:
             self._raise_entry_error("A worker starts with the name of a top-level function", entry)
         signature = symbol.type
-        if len(signature.parameters) != 1:
-            self._raise_error(
-                f"A worker starts with a function of one parameter, but '{symbol.name}' has {len(signature.parameters)}",
-                entry,
-                TypeMismatchError,
-                code="E0330",
-                help="Take a tuple or a record for several values, and None for no value",
-            )
         effects = sorted(signature.effects - _BUILTIN_EFFECTS)
         if effects:
             self._raise_error(
@@ -112,30 +127,28 @@ class WorkerAnalyzerMixin:
                 help="Handle the effect inside the function",
             )
         # A junction does not fit the type parameters of `spawn`, so the call would report the function instead.
-        for part in (signature.parameters[0], signature.returns):
-            if any(isinstance(kind, JunctionType) for kind in component_types(part)):
-                self._reject_unsendable(part.result if isinstance(part, TaskType) else part, entry)
-                return symbol
-        self._check_entry_arguments(entry, symbol)
-        return symbol
-
-    def _check_entry_arguments(self: Any, entry: ASTNode, symbol: FunctionSymbol) -> None:
-        """Reject `work[any[int32]]`: a junction does not fit `spawn`, so the call would report the function instead."""
-        if entry.type == ASTType.INDEX_EXPRESSION:
-            written = (self._ambiguous_type_argument(entry.children[1]),)
-        else:
-            name = entry
-            while name.children:
-                name = name.children[0]
-            written = name.metadata.get("type_arguments", ())
+        parts = [*signature.parameters, _awaited(signature.returns)]
+        self._reject_junctions(parts, entry)
+        written = self._written_entry_arguments(entry)
         if None in written or len(written) != len(symbol.type_parameters):
-            return
-        bindings = {name: self._type_from_ast(node) for name, node in zip(symbol.type_parameters, written, strict=True)}
-        signature: Any = symbol.type
-        for part in (signature.parameters[0], signature.returns):
-            sent = self._substitute_type(part.result if isinstance(part, TaskType) else part, bindings)
-            if any(isinstance(kind, JunctionType) for kind in component_types(sent)):
-                self._check_sendable((sent,), entry)
+            self.visit(entry)
+            self._raise_entry_error(f"The type arguments of '{symbol.name}' are not clear", entry)
+        if written:
+            bindings = dict(zip(symbol.type_parameters, map(self._type_from_ast, written), strict=True))
+            self._reject_junctions([self._substitute_type(part, bindings) for part in parts], entry)
+        return symbol, written
+
+    def _written_entry_arguments(self: Any, entry: ASTNode) -> tuple[ASTNode | None, ...]:
+        if entry.type == ASTType.INDEX_EXPRESSION:
+            return (self._ambiguous_type_argument(entry.children[1]),)
+        while entry.children:
+            entry = entry.children[0]
+        return tuple(entry.metadata.get("type_arguments", ()))
+
+    def _reject_junctions(self: Any, types: list[SemanticType], node: ASTNode) -> None:
+        for semantic_type in types:
+            if any(isinstance(part, JunctionType) for part in component_types(semantic_type)):
+                self._reject_unsendable(semantic_type, node)
 
     def _sent_parameters(
         self: Any, parameters: tuple[SemanticType, ...], arguments: list[SemanticType | None]
@@ -181,17 +194,6 @@ class WorkerAnalyzerMixin:
                 f"A worker cannot start with '{symbol.name}': its decorator can return a closure", node
             )
         return symbol
-
-    def _finish_worker_spawn(self: Any, node: ASTNode, types: tuple[SemanticType, ...]) -> tuple[SemanticType, ...]:
-        """An async entry returns a Task, and the worker gives the result of that Task."""
-        argument, returned = types
-        if not isinstance(returned, TaskType):
-            return types
-        returned = returned.result
-        node.metadata["async_worker_entry"] = True
-        result = self._node_type(node)
-        self._record_type(node, ResultType(WorkerType(returned), result.error))
-        return argument, returned
 
     def _check_sendable(self: Any, types: tuple[SemanticType, ...], node: ASTNode) -> None:
         for semantic_type in types:
@@ -256,17 +258,38 @@ class WorkerAnalyzerMixin:
 
 
 def _spawn_for(spawn: FunctionSymbol, entry: FunctionSymbol) -> FunctionSymbol:
-    """The native for one entry. A function type has fixed effects, and an entry may block or not.
+    """The native for one entry: it takes the entry, and then what the entry takes, with its names and defaults."""
+    kind = entry.type
+    assert isinstance(spawn.type, FunctionType) and isinstance(kind, FunctionType)
+    count = len(kind.parameters)
+    signature = replace(
+        spawn.type,
+        parameters=(kind, *kind.parameters),
+        # No argument can have the first name, because the entry has a place and no name.
+        parameter_names=("the function", *kind.parameter_names),
+        defaults=(None, *(kind.defaults or (None,) * count)),
+        default_effects=(frozenset(), *(kind.default_effects or (frozenset(),) * count)),
+        returns=ResultType(WorkerType(_given(_awaited(kind.returns))), WORKER_ERROR),
+    )
+    return replace(
+        spawn,
+        type=signature,
+        signature=signature,
+        type_parameters=entry.type_parameters,
+        type_parameter_bounds=entry.type_parameter_bounds,
+    )
 
-    The entry alone decides the type of the argument, so a literal such as `[]` or `5` becomes what the entry takes.
-    """
-    assert isinstance(spawn.type, FunctionType) and isinstance(entry.type, FunctionType)
-    expected, argument = spawn.type.parameters
-    assert isinstance(expected, FunctionType)
-    if not entry.type_parameters:
-        argument = entry.type.parameters[0]
-    signature = replace(spawn.type, parameters=(replace(expected, effects=entry.type.effects), argument))
-    return replace(spawn, type=signature, signature=signature)
+
+def _awaited(returned: SemanticType) -> SemanticType:
+    """An async entry returns a Task, and the worker gives the result of that Task."""
+    return returned.result if isinstance(returned, TaskType) else returned
+
+
+def _given(result: SemanticType) -> SemanticType:
+    """What `join` gives when all goes well. An Error or a WorkerError of the entry is an error of the join."""
+    if isinstance(result, ResultType) and result.error in (ERROR, WORKER_ERROR):
+        return result.success
+    return result
 
 
 def _reason(semantic_type: SemanticType) -> tuple[str, str]:

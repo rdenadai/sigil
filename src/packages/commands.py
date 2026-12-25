@@ -29,6 +29,9 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
 
     fetch = commands.add_parser("fetch", help="Fetch the locked dependencies; resolve the ones not locked yet")
     fetch.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
+    fetch.add_argument(
+        "--locked", action="store_true", help="Fail when the lock file is missing or needs a change (for CI)"
+    )
 
     add = commands.add_parser(
         "add", help="Add a dependency to sigil.toml and fetch it; without --path or --git, from a registry index"
@@ -82,7 +85,8 @@ def run_package_command(args: Namespace) -> int:
         refresh: Collection[str] | None = ()
         if args.command == "update":
             refresh = args.packages or None
-        resolution = sync(context, refresh=refresh, verify_lock=args.command == "fetch")
+        fetches = args.command == "fetch"
+        resolution = sync(context, refresh=refresh, verify_lock=fetches, locked_only=fetches and args.locked)
         unknown = sorted(set(refresh or ()) - set(resolution.packages))
         if unknown:
             print(f"Error: '{unknown[0]}' is not a dependency", file=sys.stderr)
