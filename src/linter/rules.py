@@ -25,6 +25,7 @@ DUPLICATE_MATCH_ARM = Rule("L0005", "duplicate-match-arm")
 PURE_CANDIDATE = Rule("L0201", "pure-candidate", default="allow")
 COMPTIME_CANDIDATE = Rule("L0401", "comptime-candidate")
 SQL_TEMPLATE = Rule("L0501", "sql-template")
+REFERENCE_CYCLE = Rule("L0502", "reference-cycle")
 
 RULES = {
     rule.name: rule
@@ -37,6 +38,7 @@ RULES = {
         PURE_CANDIDATE,
         COMPTIME_CANDIDATE,
         SQL_TEMPLATE,
+        REFERENCE_CYCLE,
     )
 }
 

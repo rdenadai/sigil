@@ -83,6 +83,7 @@ suppression comments; the `L` code is the diagnostic code.
 | `L0201` | `pure-candidate` | allowed | no |
 | `L0401` | `comptime-candidate` | warning | yes |
 | `L0501` | `sql-template` | warning | no |
+| `L0502` | `reference-cycle` | warning | no |
 
 Common to the name rules: a name that starts with `_`, including `_` itself,
 is never reported. Function, method, lambda, and effect handler parameters are
@@ -137,6 +138,12 @@ not checked, and neither are names declared with `export` or re-exported with
 - **`sql-template` (L0501).** A string template with a value in it as the `sql` argument of a
   method of [`std.sqlite`](078-sqlite.md). A template that a variable carries to the call is not
   reported.
+- **`reference-cycle` (L0502).** The second of two writes in one function that make two objects
+  refer to each other: a field of `a`, or a `list`, `set` or `map` in one, gets `b`, and one of `b`
+  gets `a`. An object that gets itself is reported too. `a` and `b` are variables or `self`. Nothing
+  is reported when the writes are in different branches, when a variable got another object between
+  them, or when the function gives the field another value later. See
+  [SEP-092](092-weak-references.md#finding-cycles).
 
 ### Levels and exit status
 
