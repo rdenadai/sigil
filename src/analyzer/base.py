@@ -180,6 +180,7 @@ class AnalyzerBase(
         self._has_local_defaults = False  # Whether a function declared in a body has a default.
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
+        self._module_symbol_index: tuple[int, dict[str | None, Symbol]] = (0, {})
         self._predeclared_imports: set[int] = set()
         self._type_parameters: list[TypeParameterScope] = []
         self._expected_expression_type: SemanticType | None = None
@@ -558,24 +559,37 @@ class AnalyzerBase(
         return False
 
     def _lookup_symbol_by_codegen_name(self, name: str) -> Symbol | None:
+        """Return the symbol with this codegen name: one of another module, or else of the nearest scope."""
+        symbol = self._module_symbols().get(name)
         scope: SymbolTable | None = self.current_scope
-        seen: set[int] = set()
-        while scope is not None:
-            pending = list(scope.symbols.values())
-            if scope is self.current_scope:
-                pending.extend(getattr(self, "modules", {}).values())
+        while symbol is None and scope is not None:
+            # A module that an import binds holds only symbols of `self.modules`.
+            symbol = next((item for item in reversed(scope.symbols.values()) if item.codegen_name == name), None)
+            scope = scope.enclosing_scope
+        return symbol
+
+    def _module_symbols(self) -> dict[str | None, Symbol]:
+        """Index what the other modules declare by codegen name; the last module has priority.
+
+        A module is complete when it is added, and none is replaced. The analysis of the whole program sees the
+        modules that were added after this one, so their number tells whether the index is still valid.
+        """
+        count, index = self._module_symbol_index
+        if count != len(self.modules):
+            index = {}
+            seen: set[int] = set()
+            pending = list(self.modules.values())
             while pending:
                 symbol = pending.pop()
                 if id(symbol) in seen:
                     continue
                 seen.add(id(symbol))
-                if getattr(symbol, "codegen_name", None) == name:
-                    return symbol
+                index.setdefault(symbol.codegen_name, symbol)
                 if isinstance(symbol, ModuleSymbol):
                     pending.extend(symbol.members.values())
                     pending.extend(symbol.codegen_symbols.values())
-            scope = scope.enclosing_scope
-        return None
+            self._module_symbol_index = len(self.modules), index
+        return index
 
     def _selects_generic_class(self, kind: object) -> bool:
         """Report whether a declared type names a generic class specialization, or an enum with type arguments."""
