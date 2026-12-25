@@ -124,7 +124,7 @@ def comptime_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     base = tmp_path_factory.getbasetemp()
     folder = (base.parent if "PYTEST_XDIST_WORKER" in os.environ else base) / "comptime"
     folder.mkdir(exist_ok=True)
-    assert Runner(folder, check=False).runtime(matrices=True) is not None
+    assert Runner(folder, check=False).runtime(full=True) is not None
     return folder
 
 

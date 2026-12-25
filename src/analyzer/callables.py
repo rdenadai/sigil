@@ -9,9 +9,17 @@ from src.analyzer.core_methods import NEW_FROM_FIELDS
 from src.analyzer.iterables import iterated_element
 from src.analyzer.open_literals import without_call_parameters
 from src.analyzer.open_types import is_open
+from src.analyzer.regex_patterns import PatternError, check_pattern
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.standard import LITERAL_CHOICES, called_form
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RefinementSymbol, VariableSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ProtocolSymbol,
+    RefinementSymbol,
+    VariableSymbol,
+    qualified_codegen_name,
+)
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -35,11 +43,13 @@ from src.analyzer.types import (
     UnknownType,
     can_assign,
 )
+from src.lexer.scanners import decode_string_value
 from src.parser.schema import ASTNode, ASTType
 
 
 # The builtins that read their first argument as an iterator.
 _STAGES = frozenset({"take", "skip", "transform", "filter", "to_list", "reduce", "each"})
+_COMPILE_PATTERN = qualified_codegen_name("std.regex", "compile")
 
 
 class CallableAnalyzerMixin:
@@ -259,9 +269,12 @@ class CallableAnalyzerMixin:
                 self._end_matrix_call(node, constructor)  # type: ignore[attr-defined]
             if callbacks:
                 self._check_c_callbacks(node, signature)  # type: ignore[attr-defined]
-            choices = LITERAL_CHOICES.get(getattr(symbol, "codegen_name", None) or "")
+            codegen_name = getattr(symbol, "codegen_name", None) or ""
+            choices = LITERAL_CHOICES.get(codegen_name)
             if choices is not None:
                 self._check_literal_choices(node, signature, choices)
+            if codegen_name == _COMPILE_PATTERN:
+                self._check_pattern(node, signature)
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node, code="E0306")
         is_adapter_builtin = node.value in {"take", "skip"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
@@ -585,6 +598,18 @@ class CallableAnalyzerMixin:
                     code="E0346",
                     help="Write the mode as a string literal, so the compiler can check it",
                 )
+
+    def _check_pattern(self, node: ASTNode, signature: FunctionType) -> None:
+        """Report a mistake in the pattern of `regex.compile` when it is a literal."""
+        (pattern,) = self._call_argument_nodes(node, signature.parameters, signature.parameter_names)  # type: ignore[attr-defined]
+        if pattern is None or pattern.type != ASTType.STRING_LITERAL:
+            return
+        try:
+            check_pattern(decode_string_value(str(pattern.value)))
+        except PatternError as error:
+            self._raise_error(  # type: ignore[attr-defined]
+                f"Wrong pattern at position {error.position}: {error.message}", pattern, code="E0399"
+            )
 
     def validate_callable_defaults(self) -> None:
         """Reject omitted defaults on callable bindings that are written to.

@@ -20,9 +20,11 @@ with their signatures, their errors, and a small program.
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
+| [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
+| [`std.archive`](archive.md) | read and write ZIP and TAR archives | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -72,6 +74,7 @@ example.
 | `EncodingError` | `std.encoding` |
 | `UrlError` | `std.url` |
 | `GzipError` | `std.gzip` |
+| `ArchiveError` | `std.archive` |
 | `JsonError` | `std.json` |
 | `UuidError` | `std.uuid` |
 | `CsvError` | `std.csv` |

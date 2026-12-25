@@ -22,7 +22,6 @@ from src.lexer import (
 from src.lexer.scanners import decode_integer_literal, is_custom_numeric_suffix
 from src.parser.constants import (
     COLLECTION_ANNOTATIONS,
-    METHOD_NAMES,
     TYPE_DEFAULT_FACTORIES,
     TYPE_PARSE,
 )
@@ -380,13 +379,15 @@ class StatementParserMixin(
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
         # Bypass main function here to avoid conflict
-        is_main = getattr(self._current_token(), "type", None) == TokenKeyword.MAIN
+        is_main = not method and getattr(self._current_token(), "type", None) == TokenKeyword.MAIN
         if is_main:
             self._match({TokenKeyword.MAIN})
         else:
             # Regular function parsing
-            func_name_token = self._match(
-                METHOD_NAMES if method else {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
+            func_name_token = (
+                self._method_name()
+                if method
+                else self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
             )
 
         type_parameters = ()

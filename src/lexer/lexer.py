@@ -24,6 +24,7 @@ from src.lexer.scanners import (
     match_byte_literal,
     match_char_literal,
     match_numeric_literal,
+    match_raw_string_literal,
     match_special_literal,
     match_string_interpolation,
     match_string_interpolation_internals,
@@ -40,6 +41,10 @@ from src.lexer.token import (
     TokenOperator,
     TokenType,
 )
+
+
+# After these, a reserved word is the name of a method.
+BEFORE_METHOD_NAME = frozenset({TokenDelimiter.DOT, TokenOperator.SAFE_DOT, TokenKeyword.FN})
 
 
 class Lexer:
@@ -108,6 +113,9 @@ class Lexer:
         # IDENTIFIER — the only lexeme affected is the single-character one.
         if lexeme == "_":
             return TokenIdentifier.PLACEHOLDER
+        # The class of std.regex, whose name is no wrong `match`
+        if lexeme == "Match":
+            return TokenIdentifier.IDENTIFIER
         lowered = lexeme.lower()
         if lowered in KEYWORD_CASEFOLD or lowered in TYPE_CASEFOLD:
             self._record_error(f"Invalid casing for reserved word '{lexeme}'", index)
@@ -232,12 +240,13 @@ class Lexer:
                 i = new_i
                 continue
 
-            # String Literals. _match_string_literal returns a tuple or raises;
-            # on raise we record the error and skip the rest of the line so the
-            # caller does not fall through to the unknown-character branch.
-            if ch == "'":
+            # String Literals, also raw ones: r'...' and r"...". The matchers return a
+            # tuple or raise; on raise we record the error and skip the rest of the line
+            # so the caller does not fall through to the unknown-character branch.
+            is_raw = ch == "r" and line[i + 1 : i + 2] in {"'", '"'}
+            if ch == "'" or is_raw:
                 try:
-                    lexeme, new_i = self._match_string_literal(i, line)
+                    lexeme, new_i = (match_raw_string_literal if is_raw else self._match_string_literal)(i, line)
                 except SyntaxError as exc:
                     self._record_scanner_error(exc, column_offset)
                     i = L
@@ -310,8 +319,9 @@ class Lexer:
                 if lexeme and lexeme[0].isdigit():
                     self._record_error(f"Invalid identifier starting with a digit: '{lexeme}'", index)
                 keyword_type = self._match_regular_keyword(lexeme, index)
+                names_method = self._tokens and self._tokens[-1].type in BEFORE_METHOD_NAME
                 self._add_token(keyword_type, lexeme, index)
-                if keyword_type in BLOCK_EXPRESSIONS:
+                if keyword_type in BLOCK_EXPRESSIONS and not names_method:
                     self._layout.block_expression(self._indentation)
                 continue
 

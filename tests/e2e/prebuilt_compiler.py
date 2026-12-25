@@ -65,6 +65,9 @@ def use_objects(objects: Path) -> None:
     main.matrix_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.MATRIX_RUNTIME_SOURCES
     ]
+    main.regex_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in main.REGEX_RUNTIME_SOURCES
+    ]
     main.async_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.ASYNC_RUNTIME_SOURCES
     ]
@@ -73,7 +76,7 @@ def use_objects(objects: Path) -> None:
     ]
     # The harness builds this library for a program that needs it; a compiler without it builds its own.
     if (library := objects / COMPTIME_RUNTIME).is_file():
-        Runner.runtime = lambda self, *, matrices=False: library  # type: ignore[method-assign]
+        Runner.runtime = lambda self, *, full=False: library  # type: ignore[method-assign]
 
 
 def use_limits(case_seconds: float, attempt_seconds: float) -> None:

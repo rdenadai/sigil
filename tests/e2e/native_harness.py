@@ -32,6 +32,7 @@ from src.main import (
     MATRIX_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES,
+    REGEX_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
     SQLITE_SOURCES,
     TLS_RUNTIME_SOURCES,
@@ -45,6 +46,7 @@ from src.main import (
     matrix_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
+    regex_runtime_inputs,
     shared_memory_inputs,
     sqlite_runtime_inputs,
     tls_runtime_inputs,
@@ -62,6 +64,7 @@ NATIVE_RUNTIME_SOURCES = tuple(
             *SHARED_MEMORY_SOURCES,
             *MATRIX_RUNTIME_SOURCES,
             *PROPERTY_RUNTIME_SOURCES,
+            *REGEX_RUNTIME_SOURCES,
             *GENERATOR_RUNTIME_SOURCES,
         )
     )
@@ -146,6 +149,7 @@ def _runtime_objects(*flags: str) -> Path:
         *shared_memory_inputs(),
         *matrix_runtime_inputs(),
         *property_runtime_inputs(),
+        *regex_runtime_inputs(),
         *generator_runtime_inputs(),
         *async_runtime_inputs(),
     ]
@@ -197,10 +201,10 @@ def _worker_objects(*flags: str) -> list[str]:
 
 @lru_cache
 def _gzip_objects(*flags: str) -> list[str]:
-    """Compile std.gzip next to the runtime objects, only for a program that uses it."""
+    """Compile std.gzip and std.archive next to the runtime objects, only for a program that uses it."""
     directory = _runtime_objects(*flags)
     _compile_once(directory, "gzip", ["cc", *flags], list(gzip_runtime_inputs()))
-    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz"]
+    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz", "-ldl"]
 
 
 def _sqlite_objects(*flags: str) -> list[str]:
@@ -253,7 +257,7 @@ def _add_comptime_runtime(objects: Path) -> None:
     """Put the library that evaluates `comptime` expressions next to the runtime objects, where the compiler looks."""
     with _once(objects, "comptime") as is_first:
         if is_first:
-            library = Runner(objects, check=False).runtime(matrices=True)
+            library = Runner(objects, check=False).runtime(full=True)
             assert library is not None
             library.replace(objects / COMPTIME_RUNTIME)
 
@@ -294,7 +298,7 @@ def compile_program(
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.
     if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
         require_libuv()
-    if status != 0 and "std.gzip needs" in result.stderr:
+    if status != 0 and "std.gzip and std.archive need" in result.stderr:
         pytest.skip("the zlib library is not installed")
     if status != 0 and "std.sqlite needs" in result.stderr:
         pytest.skip("the SQLite library is not installed")
@@ -440,7 +444,7 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
-            *(_gzip_objects(*flags) if "@sigil_gzip_" in program_ll.read_text() else ()),
+            *(_gzip_objects(*flags) if any(name in program_ll.read_text() for name in ("@sigil_gzip_", "@sigil_archive_")) else ()),
             "-no-pie",
             "-lm",
             "-o",

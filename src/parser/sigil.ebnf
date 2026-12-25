@@ -170,11 +170,11 @@ finishes_method = "@", "finishes", newline;
    member into the public interface; there is no `private` modifier. *)
 member_modifier = "override" | "static" | "pub" | "const";
 class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
-(* These are type names, and also names of methods, as in `values.set(0, 1)` and `rng.float()`. *)
-method_name = identifier | "set" | "bool" | "float" | "float32" | "migrate";
-(* `from` follows a dot in `Port.from(x)`, a conversion of a refinement type. *)
-(* After a dot no junction or declaration can start, so `mask.all()` and `m.var()` are calls of methods. *)
-member_name = method_name | "from" | "all" | "any" | "var";
+(* After `fn` in a class or a protocol, and after a dot, nothing but a name can start. So a reserved word is a name
+   there, as in `pattern.match(text)`, `values.set(0, 1)`, and `mask.all()`. *)
+method_name = identifier | reserved_word;
+reserved_word = ? a word that this grammar has in quotes, in lower case, but not self or super ?;
+member_name = method_name | "None" | "Ellipsis" | "Object" | "Callable";
 method_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,
                       method_name, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
@@ -561,7 +561,10 @@ complex_literal = ( integer_literal | float_literal ), "i";
 boolean_literal = "true" | "false";
 none_literal = "None";
 ellipsis_literal = "...";
-string_literal = single_quote, { character | escape }, single_quote;
+string_literal = single_quote, { character | escape }, single_quote | raw_string_literal;
+(* A text in which `\` is a plain character: r'\d+'. It ends at the next quote of the kind that starts it. *)
+raw_string_literal = "r", single_quote, ? characters except a single quote ?, single_quote
+                   | "r", double_quote, ? characters except a double quote ?, double_quote;
 char_literal = "c", single_quote, { character | escape }, single_quote;
 byte_literal = "b", single_quote, { character | escape }, single_quote;
 string_template = backtick, { character | interpolation }, backtick;
@@ -670,6 +673,7 @@ character = ? any source character except quote, backtick, or newline ?;
 escape = "\\", ? escaped character ?;
 
 single_quote = "'";
+double_quote = ? the character U+0022 ?;
 backtick = "`";
 comma = ",";
 colon = ":";

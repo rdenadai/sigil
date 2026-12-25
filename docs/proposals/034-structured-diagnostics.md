@@ -168,6 +168,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0396` | Test parameter without a builtin generator ([SEP-054](054-property-based-testing.md#generators)) |
 | `E0397` | Matrix literal with rows of different shapes, a spread, or too many dimensions ([SEP-059](059-numeric-matrices.md)) |
 | `E0398` | Matrix operands with shapes that do not fit together ([SEP-059](059-numeric-matrices.md)) |
+| `E0399` | Mistake in the pattern of `regex.compile` ([SEP-073](073-regular-expressions.md#making-a-pattern)) |
 | `E0400` | Contract clause or refinement type that is not allowed ([SEP-047](047-design-by-contract.md)) |
 | `E0401` | Constant value that breaks a contract or the condition of a refinement type ([SEP-047](047-design-by-contract.md)) |
 | `E0405` | Value that `comptime` needs is not known at compile time ([SEP-051](051-compile-time-execution.md)) |
@@ -283,6 +284,7 @@ Coded errors include:
 - E0396 for a test parameter without a builtin generator (SEP 054).
 - E0397 for a matrix literal without one shape, and E0398 for two shapes that do
   not fit together (SEP 059).
+- E0399 for a pattern of `std.regex` (SEP 073).
 - E0400 and E0401 for contracts (SEP 047) and refinement types (SEP 048).
 - E0405-E0409 for `comptime` expressions (SEP 051).
 - E0410 and E0411 for `@derive` and the methods of the core protocols (SEP 058).

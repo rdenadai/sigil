@@ -71,9 +71,10 @@ SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|fini
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The natives of std.gzip, linked with the zlib of the system only into programs that use it.
-GZIP_SOURCES = ("std/gzip.c",)
-GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_gzip_", re.MULTILINE)
+# The natives of std.gzip and std.archive, linked with the zlib of the system only into programs that use one of
+# them.
+GZIP_SOURCES = ("std/gzip.c", "std/archive.c")
+GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:gzip|archive)_", re.MULTILINE)
 
 # The natives of std.env, std.time, std.random and std.uuid that ask the system, linked only into programs that use one.
 ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
@@ -108,6 +109,10 @@ MATRIX_RUNTIME_SOURCES = (
     "matrix/render.c",
 )
 MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
+
+# The patterns of std.regex and their search, linked only into programs that import it.
+REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")
+REGEX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_regex_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
 PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")
@@ -154,7 +159,7 @@ def env_runtime_inputs() -> list[str]:
 
 
 def gzip_runtime_inputs() -> list[str]:
-    """Return the C source of std.gzip; tests can supply a prebuilt object instead."""
+    """Return the C sources of std.gzip and std.archive; tests can supply a prebuilt object instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in GZIP_SOURCES]
 
@@ -181,6 +186,12 @@ def matrix_runtime_inputs() -> list[str]:
     """Return the C sources of Matrix; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in MATRIX_RUNTIME_SOURCES]
+
+
+def regex_runtime_inputs() -> list[str]:
+    """Return the C sources of std.regex; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in REGEX_RUNTIME_SOURCES]
 
 
 def property_runtime_inputs() -> list[str]:
@@ -218,6 +229,7 @@ def runtime_link_options(
         "sqlite": SQLITE_SYMBOLS.search(llvm_ir) is not None,
         "workers": workers,
         "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
+        "patterns": REGEX_SYMBOLS.search(llvm_ir) is not None,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
         "optimize": optimize,
