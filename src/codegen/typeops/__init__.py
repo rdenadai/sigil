@@ -351,7 +351,11 @@ class TypeOpsCodegenMixin(
         existing = self.module.globals.get(name)
         if isinstance(existing, ir.Function):
             return existing
-        return ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
+        function = ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
+        if return_type == ir.IntType(1):
+            # The C runtime calls these, and reads a whole byte.
+            function.return_value.add_attribute("zeroext")
+        return function
 
     @memoized_by_type
     def _type_ops_size(self, semantic_type: SemanticType) -> int:

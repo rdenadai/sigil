@@ -78,6 +78,15 @@ def persistent_arguments(semantic_type: SemanticType) -> tuple[SemanticType, ...
     return None
 
 
+def discard_name(line: int, column: int) -> str:
+    """The name that keeps the value of a `let _`. No source can write it."""
+    return f"_.{line}.{column}"
+
+
+def is_discard(name: str) -> bool:
+    return name.startswith("_.")
+
+
 def linkable_codegen_name(module_name: str | None, name: str) -> str:
     """Name a function or global so that it can never replace a C library or runtime symbol."""
     return qualified_codegen_name(module_name, name) if module_name else f"sigil__{name}"
