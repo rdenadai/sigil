@@ -584,6 +584,7 @@ def load_module_graph(
                 )
         if not name.startswith("std."):
             _import_matrix_error(ast)
+        if name != "std.refinement":
             _import_refinement_error(ast)
         dependencies = imports_in(ast, filename)
         unit = ModuleUnit(name, path, ast, dependencies, filename, digest)
