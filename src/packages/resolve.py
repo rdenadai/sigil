@@ -460,6 +460,8 @@ class _Resolver:
 
     def _check_same(self, dependency: Dependency, origin: _Origin, existing: Package) -> None:
         """One version per package: a second requirement must accept the package already chosen."""
+        # The source of a package without a lock entry has no commit, and its version is not known.
+        chosen_from = existing.source.rpartition("#")[0] or existing.source
         if dependency.path is not None:
             wanted = self._path_source(dependency, origin)[0]
             accepted = existing.source == wanted
@@ -468,22 +470,22 @@ class _Resolver:
             assert dependency.version is not None
             wanted = f"{dependency.version.text} from the index {index or '(none configured)'}"
             version = parse_version(existing.version) if existing.version else None
-            same_index = existing.source.rpartition("#")[0] == f"registry+{index}" or existing.source == "registry"
+            same_index = chosen_from in (f"registry+{index}", "registry")
             accepted = same_index and (version is None or version in dependency.version)
             if not accepted and same_index and index is not None:
                 self._restart_with_common_version(dependency, origin, index)
         elif dependency.tag is not None or dependency.rev is not None:
             wanted = dependency.git_source
-            accepted = existing.source.rpartition("#")[0] == wanted
+            accepted = chosen_from == wanted
         else:
             assert dependency.version is not None
             wanted = f"{dependency.git} {dependency.version.text}"
             version = parse_version(existing.version) if existing.version else None
-            chosen_from = existing.source.rpartition("#")[0]
             same_repository = chosen_from == dependency.git_source or chosen_from.startswith(
                 (f"{dependency.git_source}?tag=", f"{dependency.git_source}?rev=")
             )
-            accepted = same_repository and version is not None and version in dependency.version
+            unknown = existing.version is None and existing.missing is not None
+            accepted = same_repository and (unknown or (version is not None and version in dependency.version))
             if not accepted and chosen_from == dependency.git_source:
                 self._restart_with_common_version(dependency, origin)
         if not accepted:
