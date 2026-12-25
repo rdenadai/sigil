@@ -57,7 +57,7 @@ async fn answer(request: Request) -> Result[Response, Error]:
         await time.sleep(time.seconds(float64(int64(request.url.query.get('s', '1')))))
         return Ok(http.text('slow'))
     if path == '/count':
-        let count = Count(5)
+        let count = Count(int64(request.url.query.get('n', '5')))
         return Ok(http.stream(lambda => count.next()))
     if path == '/broken':
         return Ok(http.stream(broken))
@@ -189,6 +189,20 @@ def test_stopping(binary: Path) -> None:
         server.output, server.errors = server.process.communicate(timeout=20)
         server.status = server.process.returncode
     assert server.output == "saved\n" and server.errors == ""
+
+
+def test_an_answer_that_ends_after_the_stop(binary: Path) -> None:
+    with running(binary, "100", "60000") as server:
+        with connect(server.port) as client:
+            client.sendall(ask("/count?n=60"))
+            assert client.recv(1000).startswith(b"HTTP/1.1 200 ")
+            started = time.monotonic()
+            server.process.send_signal(signal.SIGTERM)
+            assert read_all(client).endswith(b"0\r\n\r\n")
+            # The connection does not wait for another request until the limit.
+            assert time.monotonic() - started < 2
+        server.output, server.errors = server.process.communicate(timeout=20)
+        server.status = server.process.returncode
 
 
 def test_the_limit_for_the_last_answers(binary: Path) -> None:

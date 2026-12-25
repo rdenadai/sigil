@@ -114,7 +114,7 @@ class Server:
         try:
             loop await self.has_request(connection):
                 place.is_busy := true
-                if not await self.answer_next(connection, net.peer(stream)):
+                if not (await self.answer_next(connection, net.peer(stream))) or self.stopping:
                     break
                 place.is_busy := false
                 connection.limit := self.idle_timeout
