@@ -1,6 +1,6 @@
 # A server and its clients in one program. The server adds the numbers that each
 # client sends, and every client has a Task of its own.
-import std.io as io
+import std.encoding as encoding
 import std.net as net
 from std.net import NetError, TcpListener, TcpStream
 
@@ -16,13 +16,13 @@ async fn read_request(client: TcpStream) -> Result[string, NetError]:
             break
         if bytes.contains(byte(59)):
             break
-    return Ok(io.decode_utf8(bytes))
+    return Ok(encoding.from_utf8_lossy(bytes))
 
 async fn answer(client: TcpStream) -> Result[None, NetError]:
     let total = 0
     for number in (try await read_request(client)).split(';').get(0).split(' '):
         total += int32(number)
-    try await net.write(client, io.encode_utf8(`{total}`))
+    try await net.write(client, encoding.utf8(`{total}`))
     return await net.close(client)
 
 # Take clients until the listener stops. A client that fails ends only its own Task.
@@ -32,7 +32,7 @@ async fn serve(server: TcpListener) -> Result[None, NetError]:
 
 async fn ask(port: int32, numbers: string) -> Result[string, NetError]:
     let stream = try await net.connect('127.0.0.1', port)
-    try await net.write(stream, io.encode_utf8(`{numbers};`))
+    try await net.write(stream, encoding.utf8(`{numbers};`))
     let sum = try await read_request(stream)
     try await net.close(stream)
     return Ok(sum)

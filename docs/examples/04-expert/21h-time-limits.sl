@@ -1,5 +1,5 @@
 # Time limits: a server that does not wait for a silent client, and one limit for several steps.
-import std.io as io
+import std.encoding as encoding
 import std.net as net
 import std.time as time
 from std.net import TcpListener, TcpStream
@@ -8,11 +8,11 @@ from std.time import Duration
 async fn read_name(client: TcpStream) -> Result[string, Error]:
     # The first `try` is for the limit, the second one for the read.
     let read = try await time.timeout(net.read(client, 100), time.milliseconds(50))
-    return Ok(io.decode_utf8((try read) ?? []))
+    return Ok(encoding.from_utf8_lossy((try read) ?? []))
 
 async fn greet(client: TcpStream) -> Result[None, Error]:
     let name = try await read_name(client)
-    try await net.write(client, io.encode_utf8(`hello {name}`))
+    try await net.write(client, encoding.utf8(`hello {name}`))
     return Ok(None)
 
 async fn serve(server: TcpListener, clients: int32) -> Result[None, Error]:
@@ -39,9 +39,9 @@ async fn main() -> Result[None, Error]:
     let serving = spawn(serve(server, 2))
     let silent = try await net.connect('127.0.0.1', net.port(server))
     let polite = try await net.connect('127.0.0.1', net.port(server))
-    try await net.write(polite, io.encode_utf8('Ana'))
+    try await net.write(polite, encoding.utf8('Ana'))
     try await serving
-    print(io.decode_utf8((try await net.read(polite, 100)) ?? []))
+    print(encoding.from_utf8_lossy((try await net.read(polite, 100)) ?? []))
 
     # The work is cancelled at the limit, and its `finally` runs before `timeout` returns.
     for length in [time.milliseconds(1), time.minutes(5)]:
