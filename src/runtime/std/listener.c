@@ -148,7 +148,10 @@ static void close_socket(sigil_listener *listener) {
 
 static void close_open_listener(uv_handle_t *handle, void *unused) {
     (void)unused;
-    if (uv_handle_get_type(handle) == UV_POLL && !uv_is_closing(handle)) close_socket(handle->data);
+    /* The poll handle of process.wait_for_stop has no data. */
+    if (uv_handle_get_type(handle) == UV_POLL && handle->data != NULL && !uv_is_closing(handle)) {
+        close_socket(handle->data);
+    }
 }
 
 /* The program ends with listeners in globals or in reference cycles, or a worker traps. */
@@ -223,6 +226,10 @@ void sigil_listener_release(sigil_listener *listener) {
 
 int32_t sigil_listener_port(const sigil_listener *listener) {
     return listener->port;
+}
+
+uint8_t sigil_listener_is_open(const sigil_listener *listener) {
+    return listener->descriptor >= 0;
 }
 
 void sigil_listener_stop(sigil_listener *listener) {
