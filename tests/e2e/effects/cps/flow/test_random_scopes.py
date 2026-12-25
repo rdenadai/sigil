@@ -135,7 +135,7 @@ class _Function:
 
     def statement(self, depth, loop):
         kinds = ["let", "let", "print", "print", "set", "set", "perform"]
-        kinds += ["if", "for", "finally", "finally", "catch", "catch"] * (depth > 0)
+        kinds += ["if", "for", "finally", "finally", "catch", "catch", "both"] * (depth > 0)
         kind = self.random.choice([*kinds, "leave"])
         if kind in {"let", "print", "set", "perform"}:
             return self.simple(kind)
@@ -155,6 +155,7 @@ class _Function:
         if kind == "finally":
             return self.protect(body, self.cleanup(self.inner))
         self.lines.append("catch e:")
+        hidden = self.inner
         handler, error = self.block(depth - 1, loop, "e")
 
         def run(state):
@@ -164,7 +165,7 @@ class _Function:
                 state.values[error] = str(failure)
                 _run(handler, state)
 
-        return run
+        return self.protect([run], self.cleanup(hidden | self.inner)) if kind == "both" else run
 
     def simple(self, kind):
         source, value = self.value()
