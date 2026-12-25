@@ -60,10 +60,10 @@ A `Date` is a moment, and the time zone in which people read it. A day alone is 
 `2026-12-24T21:30`, `2026-12-24 21:30:00.250`, and the last two with `Z` or `-03:00`. With a pattern
 it reads what `format` writes: `date.parse('24/12/2026', 'DD/MM/YYYY')`. It never guesses whether
 `03/04` is in March or in April. What a pattern leaves out on the left is the present one, and on
-the right the first one: `DD/MM` is of this year, `HH:mm` of today, and `YYYY` January 1. `YY` reads 69
-to 99 as 1969 to 1999, and the others as 2000 to 2068. `MMMM` and `ddd` read the names of every locale,
-and a day of the week that is not the one of the date is an error. Without a zone in the text, the time is of the zone of the
-computer.
+the right the first one: `DD/MM` is of this year, `HH:mm` of today, and `YYYY` January 1. `YY` reads
+69 to 99 as 1969 to 1999, and the others as 2000 to 2068. `MMMM` and `ddd` read the names of every
+locale, and a day of the week that is not the one of the date is an error. Without a zone in the
+text, the time is of the zone of the computer.
 
 ### Working with a date
 
