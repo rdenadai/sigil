@@ -21,12 +21,6 @@ record Config:
 
 let config = settings.load[Config]()
 
-# A worker cannot give back an Error, so it gives the text.
-async fn work(hash: string) -> string:
-    return match await serve(hash):
-        Ok(_) => ''
-        Err(error) => error.message
-
 async fn serve(hash: string) -> Result[None, Error]:
     let given = try config
     let router = routes(try await open(given.database), hash)
@@ -68,9 +62,11 @@ async fn main() -> Result[None, Error]:
     let hash = try await worker.join(try worker.spawn(digest.hash_password, password))
     if given.port == 0:
         return await show(hash)
-    let started: list[Worker[string]] = []
+    let started: list[Worker[None]] = []
     for _ in 0..given.workers:
-        started.append(try worker.spawn(work, hash))
+        started.append(try worker.spawn(serve, hash))
     for one in started:
-        log.info('a worker ended', {'error': try await worker.join(one)})
+        match await worker.join(one):
+            Ok(_) => log.info('a worker ended')
+            Err(error) => log.error('a worker failed', {'error': error.message})
     return Ok(None)

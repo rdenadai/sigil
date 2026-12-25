@@ -14,13 +14,6 @@ from std.sqlite import AsyncDatabase
 record NewNote:
     text: string
 
-record Attempt:
-    given: string
-    hash: string
-
-fn is_right(attempt: Attempt) -> bool:
-    return digest.check_password(attempt.given, attempt.hash)
-
 fn cookie(request: Request, name: string) -> string:
     for pair in request.headers.get('cookie', '').split(';'):
         let words = pair.trim().split('=')
@@ -47,7 +40,7 @@ class Pages:
     # The check is slow on purpose, so another thread does it.
     pub async fn login(self, request: Request, _: map[string, string]) -> Result[Response, Error]:
         let form = try urls.parse_query(try await request.text())
-        let checking = try worker.spawn(is_right, Attempt { given: form.get('password', ''), hash: self.hash })
+        let checking = try worker.spawn(digest.check_password, form.get('password', ''), self.hash)
         if not try await worker.join(checking):
             return Ok(http.text('wrong password', status=403))
         let value = `session={try await store.open_session(self.db)}; HttpOnly; SameSite=Lax; Path=/`
