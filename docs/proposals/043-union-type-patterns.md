@@ -602,6 +602,8 @@ Where a narrowed type applies:
 
 Narrowing ends:
 
+- **With its block.** What a `try`, a `catch`, a `finally`, a loop body or a branch says about `x`
+  holds only there, also when the rest of that block always exits.
 - **On assignment.** After `x := ...` or a compound assignment, `x` has its
   declared type again, for the rest of the narrowed region.
 - **In loops.** If a loop inside the narrowed region assigns `x` anywhere in
