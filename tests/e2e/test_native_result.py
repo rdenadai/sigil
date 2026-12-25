@@ -1825,3 +1825,53 @@ fn main() -> None:
 """,
         "left\nbad z\nleft\nbad z\n",
     )
+
+
+def test_what_gives_a_none_runs_before_ok_and_err(tmp_path: Path) -> None:
+    """`Ok(try f())` ends with the error of f, also when f has no value to give."""
+    source = """effect Ask:
+    fn ask(name: string) -> None:
+        ...
+
+fn save(fails: bool) -> Result[None, string]:
+    print('save')
+    return fails ? Err('full') : Ok(None)
+
+fn note(text: string) -> None:
+    print(text)
+
+fn passed_on(fails: bool) -> Result[None, string]:
+    return Ok(try save(fails))
+
+fn written() -> Result[None, string]:
+    return Ok(note('ok'))
+
+fn refused() -> Result[int32, None]:
+    return Err(note('err'))
+
+fn asked() -> Result[None, string] & {Ask}:
+    return Ok(perform Ask.ask('Ana'))
+
+async fn waited(fails: bool) -> Result[None, string]:
+    return save(fails)
+
+async fn passed_later(fails: bool) -> Result[None, string]:
+    return Ok(try await waited(fails))
+
+async fn main() -> None:
+    print(passed_on(true))
+    print(passed_on(false))
+    print(written())
+    print(refused())
+    print(await passed_later(true))
+    let answer = handle asked():
+        effect Ask.ask(name):
+            print(name)
+            return resume None
+    print(answer)
+"""
+    result = run_program(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "save\nErr(full)\nsave\nOk(None)\nok\nOk(None)\nerr\nErr(None)\nsave\nErr(full)\nAna\nOk(None)\n"
+    )
