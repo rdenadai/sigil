@@ -12,7 +12,7 @@ from tests.e2e.native_harness import (
     run_asan_binary,
     tsan_binary,
 )
-from tests.e2e.tasks.c_harness import require_tsan, tsan_environment
+from tests.e2e.tasks.c_harness import require_tsan, run_tsan, tsan_environment
 
 HEADER = "import std.worker as worker\nfrom std.worker import Worker, WorkerError\n\n"
 
@@ -43,12 +43,5 @@ def run_everywhere(tmp_path: Path, source: str, expected: str, *, status: int = 
 def run_with_tsan(tmp_path: Path, expected: str, *, status: int = 0, stderr: str = "") -> None:
     """Run the program of an earlier build under ThreadSanitizer."""
     require_tsan()
-    raced = subprocess.run(
-        [str(tsan_binary(tmp_path, tmp_path / "build/program.ll"))],
-        env=tsan_environment(tmp_path),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
-    assert (raced.returncode, raced.stdout, raced.stderr) == (status, expected, stderr)
+    raced = run_tsan([str(tsan_binary(tmp_path, tmp_path / "build/program.ll"))], tsan_environment(tmp_path))
+    assert raced == (status, expected, stderr)
