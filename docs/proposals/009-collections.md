@@ -34,6 +34,10 @@ shape identifies the value at expression level.
 
 The parser builds collection-specific AST nodes. Element homogeneity, length,
 key uniqueness, mutation, and runtime behavior belong to later compiler stages.
+
+An element can have the type `None`, also when it comes from a call that returns nothing. The call is
+made, and the collection holds that `None`: `[print('a'), print('b')]` is a `list[None]` of two.
+
 Tuples are the exception to collection mutability: their immutability is a
 language rule, not an optimization detail.
 
