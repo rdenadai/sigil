@@ -35,14 +35,24 @@ from src.analyzer.types import (
     JSON_NAME,
     is_json,
 )
-from src.analyzer.core_protocols import ERROR
+from src.analyzer.core_protocols import ERROR, PIPELINE_ERROR
 from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these errors, matched by std module identity, never by bare name.
-ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
-SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
+ASYNC_MAIN_ERRORS = (
+    PIPELINE_ERROR,
+    IO_ERROR,
+    NET_ERROR,
+    PROCESS_ERROR,
+    SHARED_ERROR,
+    WORKER_ERROR,
+    MATRIX_ERROR,
+    RANDOM_ERROR,
+    ERROR,
+)
+SYNC_MAIN_ERRORS = (PIPELINE_ERROR, IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
     {

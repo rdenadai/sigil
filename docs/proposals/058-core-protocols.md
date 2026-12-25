@@ -440,7 +440,7 @@ A type parameter has what its bound requires. With `[T: Stringable]`, `list[T]`,
   the end of a `linear` object follow the call as if the program had written it.
 - A loop over an object is a loop over an iterator
   ([SEP-028](028-iterator-values-and-consumption.md#for-consumption)). It can fail,
-  so the function returns `Result[..., PipelineError]`, and the loop cannot be in a
+  so the function returns `Result[..., PipelineError]` or `Result[..., Error]`, and the loop cannot be in a
   `finally`. A loop that ends early releases the iterator, and a generator then runs
   its `finally` blocks.
 - A direct loop over a list, set, array, range, string, or tuple does not change. It

@@ -7,10 +7,8 @@ too, which the protected block and every clause call.
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import ClassType, ResultType
+from src.analyzer.types import ResultType
 from src.parser.schema import ASTNode, ASTType
-
-_PIPELINE_ERROR = ClassType("PipelineError")
 
 
 def _cps_outer_scope(self, outer):
@@ -23,8 +21,7 @@ def _cps_outer_scope(self, outer):
 def _cps_catch_supported(self, statement, suffix, names, *, result_type, allow_fallthrough, allow_break, types):
     if (
         not isinstance(result_type, ResultType)
-        # The runtime owns a PipelineError, so a frame only keeps its address.
-        or not (self._cps_supported_operation_result(result_type.error) or result_type.error == _PIPELINE_ERROR)
+        or not self._cps_supported_operation_result(result_type.error)
         or any(clause.type != ASTType.CATCH_CLAUSE for clause in statement.children)
     ):
         return False

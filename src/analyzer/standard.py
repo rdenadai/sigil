@@ -340,6 +340,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
         "utf8_text": ({"data": _BYTES}, ResultType(STRING, INT64), "sigil_encoding_from_utf8"),
     },
+    # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
+    "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -394,6 +396,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
     | {("std.random", "system_seed")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
+    | {("std.csv", "text_between")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
@@ -411,6 +414,7 @@ PURE_NATIVES = frozenset(
         *(("std.math", name) for name in _NATIVE_FUNCTIONS["std.math"]),
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
         *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
+        ("std.csv", "text_between"),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
     )

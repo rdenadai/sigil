@@ -49,8 +49,6 @@ class MethodTypeOpsCodegenMixin:
         if isinstance(base, ProtocolType):
             return True
         if isinstance(base, ClassType):
-            if base.name == "PipelineError":
-                return False
             layout, candidates = self._class_layout_candidates(kind)
             return any(
                 symbol is not None and method in core_methods((symbol,))
@@ -117,8 +115,8 @@ class MethodTypeOpsCodegenMixin:
         """
         if not self._program_calls("equals"):
             return False
-        if isinstance(base := base_type(kind), ClassType):
-            return base.name != "PipelineError"
+        if isinstance(base_type(kind), ClassType):
+            return True
         if isinstance(kind, JunctionType) or isinstance(kind, TupleType) and not kind.variadic:
             parts = list(kind.members if isinstance(kind, JunctionType) else kind.elements)
             while parts:
