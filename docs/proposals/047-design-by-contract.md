@@ -291,8 +291,6 @@ value, checks it, and returns it.
 
 1. `old(expr)` in `ensures`, to read the value of a changed object at entry.
 2. Class invariants and protocol contracts, each in its own SEP.
-3. A constructor that performs an effect and has a `requires` cannot be the base
-   of a class that calls it with `super(...)`; the compiler refuses it.
 
 ## Alternatives considered
 

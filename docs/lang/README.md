@@ -101,6 +101,7 @@ Control over when and how a program runs.
 - [`std.regex`](std/regex.md): search a text for a pattern
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.binary`](std/binary.md): numbers and text in bytes
+- [`std.digest`](std/digest.md): digests, signed messages, and passwords
 - [`std.gzip`](std/gzip.md): compressed data and files
 - [`std.uuid`](std/uuid.md): names for rows and requests
 - [`std.archive`](std/archive.md): ZIP and TAR archives
@@ -110,6 +111,12 @@ Control over when and how a program runs.
 - [`std.testing`](std/testing.md): generators for property tests
 - [`std.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
 - [`std.net`](std/net.md): names, TCP clients and servers
+
+### Official packages
+
+They come with the Sigil repository. A project adds them by their path.
+
+- [`fuzzy`](packages/fuzzy.md): rules without exact limits, such as "if it is warm"
 
 ### [Tools](tools/README.md)
 

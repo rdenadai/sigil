@@ -17,6 +17,7 @@ from src.analyzer.types import (
     SemanticType,
     TaskType,
 )
+from src.codegen.contracts import place_of, split_contract
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.base_fields import calls_super, has_several_bases
 
@@ -485,7 +486,10 @@ class ClassMethodMixin:
             self._type_substitutions = substitutions
             try:
                 if not self._emit_cps_constructor_entry(node, function, constructor_signature, class_name, layout_name):
-                    raise self._error("Continuation lowering requires a supported effectful constructor body")
+                    raise self._error(
+                        f"The constructor of '{class_name}' at {place_of(node)}, or one that it runs, performs an effect"
+                        " in a form that is not supported yet"
+                    )
             finally:
                 self._type_substitutions = previous_substitutions
             self._emit_constructor_factory(layout_name, class_type, function, method_types)
@@ -574,6 +578,7 @@ class ClassMethodMixin:
             if name in self._class_defaults.get(layout_name, {}) or isinstance(field_type, OptionType)
         }
         argument_offset = 0
+        statements = node.children
         if is_constructor:
             self_slot = self._builder.alloca(class_type.as_pointer(), name="self_slot")
             self._builder.store(function.args[0], self_slot)
@@ -592,7 +597,14 @@ class ClassMethodMixin:
                 effective and effective[0].type == ASTType.CALL_EXPRESSION and effective[0].value == "super"
             )
             if len(method.owner.mro) > 1 and not has_explicit_super:
-                self._emit_constructor_chain(class_name, 1, {})
+                checks, unchecked = split_contract(node)
+                if checks:  # They run before the parents, as with an explicit `super()`.
+                    parents = ASTNode(ASTType.CALL_EXPRESSION, "super", token=node.token)
+                    key = self._keep_synthetic_node(parents)  # type: ignore[attr-defined]
+                    self._synthetic_node_types[key] = self._analysis["node_types"][key] = NONE  # type: ignore[attr-defined]
+                    statements = [*checks, parents, *unchecked.children]
+                else:
+                    self._emit_constructor_chain(class_name, 1, {})
         elif not is_static:
             self_slot = self._builder.alloca(class_type.as_pointer(), name="self")
             self._builder.store(function.args[0], self_slot)
@@ -623,7 +635,7 @@ class ClassMethodMixin:
         previous_task_body = self._in_task_body
         self._in_task_body = method.task_factory is not None
         try:
-            emitted_return = self._emit_function_block(node.children, f"{class_name}.{declaration.name}")
+            emitted_return = self._emit_function_block(statements, f"{class_name}.{declaration.name}")
         finally:
             self._type_substitutions = previous_substitutions
             self.__dict__["_current_effect_signature"] = previous_effect_signature

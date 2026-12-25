@@ -128,6 +128,7 @@ Designs without a guide page are in the
 | [Regular expressions](std/regex.md) | [073](../proposals/073-regular-expressions.md) | [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
 | [Binary data](std/binary.md) | [085](../proposals/085-binary-data.md) | [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl) | implemented |
+| [Digests and passwords](std/digest.md) | [084](../proposals/084-digests-and-passwords.md) | [`36-digests.sl`](../examples/02-intermediate/36-digests.sl) | implemented |
 | [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
 | [UUIDs](std/uuid.md) | [074](../proposals/074-uuids.md) | [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl) | implemented |
 | [Settings](std/settings.md) | [075](../proposals/075-settings.md) | [`33-settings.sl`](../examples/02-intermediate/33-settings.sl) | implemented |
@@ -152,6 +153,7 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | implemented |
+| [Fuzzy logic, the package `fuzzy`](packages/fuzzy.md) | [091](../proposals/091-fuzzy-logic.md) | [`36-fuzzy/`](../examples/02-intermediate/36-fuzzy/main.sl) | implemented |
 | [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | implemented |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
 | [Property tests](02-intermediate/09-testing.md#property-tests) | [054](../proposals/054-property-based-testing.md) | [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl) | implemented |

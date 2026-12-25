@@ -129,7 +129,7 @@ def test_a_missing_openssl_ends_the_build(problem: Exception, capsys: pytest.Cap
         openssl_flags(fake_run)
     assert stopped.value.code == 1
     message = capsys.readouterr().err
-    assert message.startswith("Error: this program uses TLS, which needs OpenSSL 3")
+    assert message.startswith("Error: this program uses TLS or passwords, which need OpenSSL 3")
     assert "sudo apt install libssl-dev pkg-config" in message
 
 

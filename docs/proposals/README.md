@@ -144,14 +144,14 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [081](081-urls.md) | URLs | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [082](082-http.md) | HTTP | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [083](083-logging.md) | Logging | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [084](084-digests-and-passwords.md) | Digests and Passwords | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [084](084-digests-and-passwords.md) | Digests and Passwords | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [085](085-binary-data.md) | Binary Data | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [086](086-methods-as-values.md) | Methods as Values | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [087](087-statistics.md) | Statistics | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [088](088-series-of-measurements.md) | Series of Measurements | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [089](089-linear-algebra.md) | Linear Algebra | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [090](090-neighbors-and-clusters.md) | Neighbors and Clusters | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [091](091-fuzzy-logic.md) | Fuzzy Logic | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [091](091-fuzzy-logic.md) | Fuzzy Logic | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 
 ## Platforms
 

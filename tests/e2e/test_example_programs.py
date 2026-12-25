@@ -208,6 +208,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n0.25\n",
     "02-intermediate/21-packages/main.sl": "[** sigil **]\n",
     "02-intermediate/21b-workspace/app/main.sl": "== workspace ==\n",
+    "02-intermediate/36-fuzzy/main.sl": "0.5\n[0, 0.25, 1]\n83.3\n66.4\n16.7\nNone\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n",
     "02-intermediate/22c-paths-and-names.sl": (
         "report.tar.gz\nreport.tar\nnotes/today.md\na/c\n../in/a.csv\ntrue\ncurrent\nnotes\nnotes/old.md\n"
@@ -352,6 +353,10 @@ EXPECTED_OUTPUTS = {
         "TooShort at 0: uint: expected 4 bytes at position 0 but the data ends after 3\n5\n"
         "NotText at 2: text: the byte at position 2 is not UTF-8\n1\n"
         "DoesNotFit: uint: with bytes=2 the value is from 0 to 65535, not 70000\n"
+    ),
+    "02-intermediate/36-digests.sl": (
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\ntrue\ntrue\n"
+        "true\nfalse\ntrue\nfalse\n907060870\n"
     ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"

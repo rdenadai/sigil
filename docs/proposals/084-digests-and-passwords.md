@@ -1,15 +1,17 @@
 ---
 sep: 084
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Digests and Passwords
 
-> **Status:** accepted. Answers #213.
+> **Status:** implemented. Answers #213.
+
+**Guide:** [`std.digest`](../lang/std/digest.md). **Example:** [`36-digests.sl`](../examples/02-intermediate/36-digests.sl).
 
 ## Motivation
 
@@ -57,6 +59,8 @@ sum.add(second)
 print(encoding.hex(sum.finish()))
 ```
 
+`digest.Sha512()` is the same for SHA-512.
+
 ### Rules
 
 - **SHA-256 is no way to store a password.** A computer tries billions of them in a second.
@@ -67,15 +71,20 @@ print(encoding.hex(sum.finish()))
 - `sha256` alone says that data did not change by accident. It does not say who made it; that is
   `hmac_sha256`.
 - The names `old_` say that both can be forged. They are for protocols that ask for them.
-- After `finish`, `add` ends the program.
+- After `finish`, `add` and another `finish` end the program.
+- `check_password` gives `false` for a text that is not from `hash_password`, and for one that asks
+  for more than 1 GB.
 
-`hash_password` takes about 100 ms and 64 MB. In async code, call it in a worker
+`hash_password` takes about 250 ms and 64 MB, the least that OWASP recommends for scrypt. In async code, call it in a worker
 ([SEP-070](070-worker-pools.md)); it has the effect `Blocking`, so that the compiler reminds you.
 
 ## Implementation notes
 
 - SHA-1, SHA-2, MD5, HMAC, and CRC in C in the runtime, with the published test values and Python
   as the other side.
+- The text of a password has the PHC form, `$scrypt$ln=16,r=8,p=2$salt$key`, as passlib and others
+  write it.
+- The code of the digests is optimized in every build. Without that, 100 MB take 10 s and not 1 s.
 - Passwords use scrypt from OpenSSL, linked only into programs that use it, as for
   [TLS](072-tls.md).
 
