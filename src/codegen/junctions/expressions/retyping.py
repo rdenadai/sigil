@@ -316,7 +316,7 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             else self._specialized_class_name(source_type.base.name, source_type.arguments)
         )
         protocol_name = self._protocol_global_name(target_type)
-        if (protocol_name, class_name, self._protocol_instance_key(target_type)) in self._protocol_witness_globals:
+        if (protocol_name, class_name, self._protocol_instance_key(target_type)) in self._witnesses:  # type: ignore[attr-defined]
             return True
         source_symbol = self._class_symbol_by_name(
             source_type.name if isinstance(source_type, ClassType) else source_type.base.name
@@ -335,15 +335,9 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
         )
         protocol_name = self._protocol_global_name(protocol_type)
         instance_key = self._protocol_instance_key(protocol_type)
-        witness = self._protocol_witness_globals.get((protocol_name, class_name, instance_key))
-        if witness is None and isinstance(protocol_type, ProtocolType):
-            matches = [
-                candidate
-                for (name, source_class, _), candidate in self._protocol_witness_globals.items()
-                if name == protocol_name and source_class == class_name
-            ]
-            if len(matches) == 1:
-                witness = matches[0]
+        witness = self._witnesses.get(  # type: ignore[attr-defined]
+            (protocol_name, class_name, instance_key), any_arguments=isinstance(protocol_type, ProtocolType)
+        )
         if witness is None:
             witness_type = self._protocol_witness_types.get(protocol_name)
             if witness_type is not None:
@@ -354,7 +348,6 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
                     witness.initializer = ir.Constant(witness_type, None)
                     witness.linkage = "internal"
                     witness.global_constant = True
-                self._protocol_witness_globals[(protocol_name, class_name, instance_key)] = witness
         if witness is None:
             raise self._error(f"Class '{class_name}' has no witness for protocol '{protocol_type}'")
         return witness

@@ -117,3 +117,53 @@ def test_class_methods_convert_classes_to_protocols() -> None:
     llvm_module.verify()
     witnesses = {value.name for value in llvm_module.global_variables if value.name.startswith("sigil.witness.")}
     assert {name.split(".")[4] for name in witnesses} == {"int32", "string"}
+
+
+def test_only_the_witnesses_that_a_program_refers_to_get_functions() -> None:
+    source = dedent(
+        """
+        protocol Named:
+            fn name(self) -> string:
+                ...
+
+        protocol Titled(Named):
+            fn title(self) -> string:
+                ...
+
+        class Used:
+            pub fn name(self) -> string:
+                return 'used'
+
+            pub fn title(self) -> string:
+                return 'title'
+
+        class Unused:
+            pub fn name(self) -> string:
+                return 'unused'
+
+        record Point:
+            x: int32
+
+        fn show(value: Titled) -> None:
+            print(value.title())
+
+        fn main() -> None:
+            show(Used())
+            print(Unused().name())
+            print(Point { x: 1 }.x)
+        """
+    )
+    tokens = Lexer("used-witnesses.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    llvm_module = binding.parse_assembly(CodeGenerator(analysis).generate())
+
+    llvm_module.verify()
+    witnesses = {
+        value.name.rstrip(".") for value in llvm_module.global_variables if value.name.startswith("sigil.witness.")
+    }
+    # The witness of a protocol points to those of its parents.
+    assert witnesses == {"sigil.witness.Titled.Used", "sigil.witness.Named.Used"}
+    assert not any(
+        function.name.startswith("sigil.protocol.") and "Unused" in function.name for function in llvm_module.functions
+    )
+    assert "typeops.Point.hash" not in str(llvm_module)
