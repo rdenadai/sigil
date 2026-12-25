@@ -347,6 +347,11 @@ effective statement in a derived `new`. Positional arguments are valid for
 single inheritance; multiple inheritance requires named arguments so each
 constructor in the MRO can consume its own values.
 
+The arguments are evaluated as in every other call: once, from left to right as they are
+written, and all of them before a parent runs. So `super(o=first(), m=second())` calls `first`,
+then `second`, then the parents in their order, also when `m` belongs to the first parent. The
+default of an omitted argument is evaluated when the constructor that declares it starts.
+
 ```sigil
 class Root:
   fn new():
