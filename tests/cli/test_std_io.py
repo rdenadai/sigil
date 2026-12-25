@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -127,4 +127,4 @@ def test_only_a_waiting_native_links_libuv_without_an_async_entry(
 ) -> None:
     graph, analyses = analyze(tmp_path, source, **modules)
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert (options["async_runtime"], options["event_loop"]) == (linked, linked)
+    assert (options.async_runtime, options.event_loop) == (linked, linked)

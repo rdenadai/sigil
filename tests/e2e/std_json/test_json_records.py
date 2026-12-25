@@ -416,3 +416,53 @@ more[1]: expected an integer but got a text | more[1] 0 0
 {"item":3}
 """
     run_with_asan(tmp_path, source, expected)
+
+
+def test_an_enum_is_the_name_of_its_variant(tmp_path: Path) -> None:
+    """In every place, also in generic code, for an enum of another module, and for one whose type rules out a variant."""
+    (tmp_path / "levels.sl").write_text("module levels\n\nexport enum Level:\n    Info\n    Debug\n")
+    source = f"""{IMPORTS}from levels import Level
+
+enum Tag[T]:
+    Text -> Tag[string]
+    Whole -> Tag[int32]
+    Real -> Tag[int32]
+
+@derive(FromJson, ToJson)
+record Box[T]:
+    value: T
+
+@derive(FromJson, ToJson)
+record Log:
+    level: Level = Level.Debug
+    more: list[Level]
+    one: Option[Level]
+    by: map[string, Level]
+    tag: Tag[int32] = Tag.Real
+{AGAIN}
+fn main() -> None:
+    print(again[Log]('{{"level": "Info", "more": ["Debug", "Info"], "one": "Info", "by": {{"a": "Debug"}}, "tag": "Whole"}}'))
+    print(again[Log]('{{"more": [], "by": {{}}}}'))
+    print(again[Log]('{{"more": ["Info", "info"], "by": {{}}}}'))
+    print(again[Log]('{{"more": [], "by": {{"a": null}}}}'))
+    print(again[Log]('{{"more": [], "by": {{}}, "tag": "Text"}}'))
+    print(again[list[Level]]('["Debug"]'))
+    print(again[Box[Level]]('{{"value": "Debug"}}'))
+    print(again[Level]('"Trace"'))
+    print(json.dump(Level.Info))
+    print(json.dump({{'a': Level.Debug}}))
+    print(Level.Info.to_json())
+"""
+    names = "expected one of 'Info', 'Debug' but got"
+    run_with_asan(
+        tmp_path,
+        source,
+        '{"level":"Info","more":["Debug","Info"],"one":"Info","by":{"a":"Debug"},"tag":"Whole"}\n'
+        '{"level":"Debug","more":[],"one":null,"by":{},"tag":"Real"}\n'
+        f"more[1]: {names} a text | more[1] 0 0\n"
+        f"by.a: {names} null | by.a 0 0\n"
+        "tag: expected one of 'Whole', 'Real' but got a text | tag 0 0\n"
+        '["Debug"]\n{"value":"Debug"}\n'
+        f"{names} a text |  0 0\n"
+        'Ok("Info")\nOk({"a":"Debug"})\nInfo\n',
+    )

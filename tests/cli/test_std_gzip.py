@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from src.main import GZIP_SOURCES, runtime_link_options
+from src.runtime_sources import GZIP_SOURCES, RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -36,14 +36,14 @@ def test_only_the_files_block_async_code(tmp_path: Path) -> None:
 
 
 def test_only_a_program_with_the_module_links_zlib(tmp_path: Path) -> None:
-    def options(source: str) -> dict[str, bool]:
+    def options(source: str) -> RuntimeParts:
         graph, analyses = analyze(tmp_path, source)
         return runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
 
     found = options(f"{IMPORTS}fn main() -> None:\n    print(gzip.compress([]))\n")
     # The runtime adds the natives of files that those of gzip call.
-    assert (found["gzip"], found["files"], found["event_loop"]) == (True, False, False)
-    assert not options("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n")["gzip"]
+    assert (found.gzip, found.files, found.event_loop) == (True, False, False)
+    assert not options("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n").gzip
 
 
 def test_a_build_without_zlib_says_what_to_install() -> None:

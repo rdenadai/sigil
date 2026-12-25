@@ -11,7 +11,7 @@ import pytest
 from llvmlite import binding
 
 from src import main as main_module
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -97,11 +97,11 @@ def test_only_test_binaries_with_a_property_link_its_runtime(tmp_path: Path) -> 
         graph, analyses = analyze(tmp_path, source)
         ir_text = compile_module_graph(graph, analyses, test_mode=test_mode)
         options = runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text, test_mode=test_mode)
-        assert options["properties"] is test_mode
+        assert options.properties is test_mode
         assert ("sigil_draw_int32" in ir_text) is test_mode
     graph, analyses = analyze(tmp_path, "test 'x':\n    assert true\n")
     ir_text = compile_module_graph(graph, analyses, test_mode=True)
-    assert not runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text, test_mode=True)["properties"]
+    assert not runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text, test_mode=True).properties
 
 
 @pytest.mark.parametrize("option", [("--cases", "5"), ("--seed", "5"), ("--max-shrinks", "5")])

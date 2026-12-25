@@ -56,6 +56,8 @@ def emit_native_intrinsic(
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
     if name == "sigil_value_clone":
         return codegen._emit_provided_clone(arguments[0], type_argument, provided=True)
+    if name == "sigil_enum_variant_at":
+        return codegen._emit_variant_at(builder, type_argument, arguments[0])
     if type_argument is not None and any(isinstance(kind, TypeParameterType) for kind in symbol.signature.parameters):
         values = [codegen._store_member_operand(argument, type_argument, "native_value") for argument in arguments]
         arguments = [codegen._void_pointer(value) for value in (codegen._type_ops_descriptor(type_argument), *values)]

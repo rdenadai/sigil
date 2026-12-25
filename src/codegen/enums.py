@@ -10,7 +10,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import EnumType, SemanticType
+from src.analyzer.types import EnumType, OptionType, SemanticType
 from src.parser.schema import ASTNode, ASTType
 
 _POINTER = ir.IntType(8).as_pointer()
@@ -66,6 +66,17 @@ class EnumCodegenMixin:
             cell.global_constant = True
             cell.initializer = ir.Constant(_HEADER, [0, None, tag])
         return cell.bitcast(_POINTER)
+
+    def _emit_variant_at(self: Any, builder: ir.IRBuilder, kind: EnumType, place: ir.Value) -> ir.Value:
+        """Return the variant without fields in a place, as an Option that is None for any other place."""
+        possible, found = kind.variants(), ir.Constant(_POINTER, None)
+        tags = [tag for tag, name in enumerate(kind.symbol.variants) if name in possible]
+        for index, tag in enumerate(tags):
+            here = builder.icmp_signed("==", place, ir.Constant(place.type, index))
+            found = builder.select(here, self._unit_variant(tag), found)
+        option = ir.Constant(self._llvm_type(OptionType(kind)), ir.Undefined)
+        option = builder.insert_value(option, builder.icmp_unsigned("!=", found, ir.Constant(_POINTER, None)), 0)
+        return builder.insert_value(option, found, 1)
 
     def _variant_table(self: Any, record: SemanticType) -> ir.Constant:
         name = f".sigil.enum.table.{record}"

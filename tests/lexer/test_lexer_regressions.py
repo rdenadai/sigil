@@ -827,7 +827,6 @@ FUTURE_RESERVED_KEYWORDS = [
     "case",
     "any",
     "all",
-    "unit",
 ]
 
 

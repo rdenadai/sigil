@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.static_values import has_declared_default
-from src.analyzer.types import STRING, OptionType, RecordType, ResultType, SemanticType
+from src.analyzer.types import STRING, EnumType, OptionType, RecordType, ResultType, SemanticType
 from src.lexer.token import Token
 from src.parser.schema import ASTNode
 
@@ -15,6 +15,7 @@ from src.analyzer.json_methods.functions import (
     SETTINGS,
     SETTINGS_ERROR,
     SETTINGS_GIVEN,
+    has_names,
     part_of,
 )
 from src.analyzer.json_methods.records import RecordWriter
@@ -23,7 +24,7 @@ _ERROR = RecordType(SETTINGS_ERROR)
 
 
 def _is_text(kind: SemanticType) -> bool:
-    return (kind.wide or kind) in {*JSON_SCALARS, SECRET}
+    return has_names(kind) or (kind.wide or kind) in {*JSON_SCALARS, SECRET}
 
 
 def has_text(kind: SemanticType) -> bool:
@@ -72,6 +73,9 @@ class SettingsWriter(RecordWriter):
         elif (part := part_of(kind)) is not None:
             given["type0"] = part[1]
             body = f"read_items(type0, value, {self._text_reader(part[1], token)})"
+        elif isinstance(kind, EnumType):
+            given["type0"] = kind
+            body = "enum_of(type0, value)"
         else:
             body = "secret_of(value)" if kind == SECRET else f"{kind}_of(value)"
         name = f"reader{len(self._readers)}_"

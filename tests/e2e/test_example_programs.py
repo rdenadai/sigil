@@ -247,8 +247,8 @@ EXPECTED_OUTPUTS = {
         "[80, 443]\n"
     ),
     "02-intermediate/28c-json-records.sl": (
-        "Server { name: web, address: Address { host: ::1, port: 80 }, note: None, tags: [] }\n"
-        '{"name":"web","address":{"host":"::1","port":80},"note":null,"tags":[]}\n'
+        "Server { name: web, address: Address { host: ::1, port: 80 }, note: None, zone: Europe, tags: [] }\n"
+        '{"name":"web","address":{"host":"::1","port":80},"note":null,"zone":"Europe","tags":[]}\n'
         "[\n"
         "  {\n"
         '    "host": "::1",\n'
@@ -259,6 +259,8 @@ EXPECTED_OUTPUTS = {
         "address.host: expected a text but got null\n"
         "address.port: Port requires 1 <= value <= 65535\n"
         "tags[1]: expected a text but got 2\n"
+        '{"name":"web","address":{"host":"a","port":80},"note":null,"zone":"America","tags":[]}\n'
+        "zone: expected one of 'Europe', 'America' but got a text\n"
         "Range breaks its invariant low <= high\n"
         "high: an int32 cannot hold 3000000000\n"
         '{"warm":["red","orange"]}\n'
@@ -323,9 +325,9 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/33-settings.sl": (
         "127.0.0.1:9000\n[a.com, b.com]\nshop #1.db\n***\ntrue\n"
-        "AppConfig { host: 127.0.0.1, port: 9000, level: info, hosts: [a.com, b.com], timeout: None, "
+        "AppConfig { host: 127.0.0.1, port: 9000, level: Info, hosts: [a.com, b.com], timeout: None, "
         "database_url: shop #1.db, api_token: *** }\n5 settings are wrong\n"
-        "  SHOP_PORT: requires value in 1..65536\n  SHOP_LEVEL: requires value in ['info', 'debug']\n"
+        "  SHOP_PORT: requires value in 1..65536\n  SHOP_LEVEL: expected one of 'Info', 'Debug'\n"
         "  SHOP_TIMEOUT: expected a float64\n  SHOP_DATABASE_URL is missing\n"
         "  SHOP_DATABSE_URL in build/example-settings/shop.env: did you mean SHOP_DATABASE_URL?\n"
         "  SHOP_API_TOKEN is missing\nbuild/example-settings/shop.env, line 1: expected NAME=value\n"
@@ -342,6 +344,15 @@ EXPECTED_OUTPUTS = {
     )
     * 2
     + "day,total\n",
+    "02-intermediate/35-methods-as-values.sl": (
+        "Ana, Bia\nUsers: Ana, Bia\nhammer\n2\n4\na,b\nc\nOk(41)\n[q, w]\n(5, true)\nadd 1\n6\nlater: 4\n"
+    ),
+    "02-intermediate/34-binary-data.sl": (
+        "38\nDRAW\n1\nPoint { name: café, x: -3, y: 0.5 }\nPoint { name: b, x: 300, y: -2.25 }\n"
+        "TooShort at 0: uint: expected 4 bytes at position 0 but the data ends after 3\n5\n"
+        "NotText at 2: text: the byte at position 2 is not UTF-8\n1\n"
+        "DoesNotFit: uint: with bytes=2 the value is from 0 to 65535, not 70000\n"
+    ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"

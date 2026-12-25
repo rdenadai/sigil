@@ -121,6 +121,7 @@ strings: a typo is a check error, and the call says what it does.
 | `read_line()` | `Result[Option[string], IoError]`, `None` at the end |
 | `read_text()` | `Result[string, IoError]`, everything that is left |
 | `read_bytes()` | `Result[list[byte], IoError]`, everything that is left |
+| `read_exact(count: int64)` | `Result[list[byte], IoError]`, all of `count` bytes, or `InvalidData` when there are fewer ([SEP-085](085-binary-data.md)) |
 | `lines()` | `Iterator[string]`, one line at a time |
 | `write(text: string)` | `Result[None, IoError]` |
 | `write_line(text: string)` | `Result[None, IoError]`, the text and `\n` |

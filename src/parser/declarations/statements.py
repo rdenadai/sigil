@@ -29,7 +29,7 @@ from src.parser.schema import (
 class DeclarationStatementParserMixin(ParserBase):
     def _class_attribute_definition(self, is_static: bool, is_pub: bool, is_const: bool) -> ASTNode:
         """Parse a class attribute declaration and optional initializer."""
-        identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        identifier_token = self._field_name({TokenIdentifier.PLACEHOLDER})
 
         attr_type = TokenAnnotationTypes.NONE
         type_name = None
@@ -112,8 +112,9 @@ class DeclarationStatementParserMixin(ParserBase):
             token_n = self._current_token()
             if token_n and token_n.type == TokenKeyword.ASYNC:
                 token_n = self._next_token()
-            is_method = self._starts_pure_function() or bool(
-                token_n and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}
+            is_method = not self._starts_named_field() and (
+                self._starts_pure_function()
+                or bool(token_n and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION})
             )
             misplaced = TokenKeyword.CONST if is_method else TokenKeyword.OVERRIDE
             if misplaced in modifiers:
@@ -160,7 +161,7 @@ class DeclarationStatementParserMixin(ParserBase):
         """Read class member modifiers, in any order and each at most once."""
         kinds = {TokenKeyword.OVERRIDE, TokenKeyword.STATIC, TokenKeyword.PUB, TokenKeyword.CONST}
         modifiers: dict[str, Token] = {}
-        while token := self._accept(kinds):
+        while not self._starts_named_field() and (token := self._accept(kinds)):
             if token.type in modifiers:
                 raise ParserError(
                     f"Duplicate modifier '{token.value}'", token.type, token.value, token.line, token.column
@@ -233,7 +234,7 @@ class DeclarationStatementParserMixin(ParserBase):
 
     def _protocol_field(self) -> ASTNode:
         """Parse a typed protocol field requirement."""
-        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        name = self._field_name({TokenIdentifier.PLACEHOLDER})
         self._match({TokenDelimiter.COLON})
         if self._looks_like_generic_type():
             declared_type = self._parse_type()
@@ -266,7 +267,9 @@ class DeclarationStatementParserMixin(ParserBase):
         while token := self._next_block_line(depth):
             finishes = self._finishes_method()  # type: ignore[attr-defined]
             token = self._current_token() or token
-            if self._starts_pure_function() or token.type in {
+            if self._starts_named_field():
+                members.append(self._protocol_field())
+            elif self._starts_pure_function() or token.type in {
                 TokenKeyword.FN,
                 TokenKeyword.FUNCTION,
                 TokenKeyword.ASYNC,
@@ -345,7 +348,7 @@ class DeclarationStatementParserMixin(ParserBase):
 
     def _record_field(self) -> ASTNode:
         """Parse one field of a record or of an enum variant."""
-        field_token = self._match({TokenIdentifier.IDENTIFIER})
+        field_token = self._field_name()
         attr_type = TokenAnnotationTypes.NONE
         type_name = None
         type_token = None
