@@ -100,7 +100,8 @@ fn start_pool(size: int32) -> Result[Sender[Job], WorkerError]:
 
 A wrong job, such as an index out of range, ends its worker
 ([SEP-045](045-workers-and-isolates.md)). Its job is lost, the others go on. To keep the number of
-workers, somebody starts a new one:
+workers, somebody starts a new one. The `join` gives an error for a worker that trapped, and for one
+whose `work` returned an `Err`:
 
 ```sigil
 async fn keep(inbox: Receiver[Job]) -> Result[None, WorkerError]:
@@ -112,6 +113,30 @@ async fn keep(inbox: Receiver[Job]) -> Result[None, WorkerError]:
             return Ok(None)
         print(`a new worker starts, because one ended: {failure}`)
 ```
+
+A job can also fail in the ordinary way, and its worker goes on. The answer is then a `Result`. An
+`Error` cannot cross, and `worker.sendable` keeps its message, as a `join` does
+([SEP-045](045-workers-and-isolates.md#errors-that-cross)). So who waits for an answer has one
+`Result` with a `WorkerError`:
+
+```sigil
+record Job:
+    path: string
+    answer: Sender[Result[string, WorkerError]]
+
+fn resize(path: string, width: int32) -> Result[string, Error]
+
+async fn work(jobs: Receiver[Job], width: int32 = 640) -> Result[None, Error]:
+    loop:
+        let job = try await worker.recv(jobs)
+        if job is Job:
+            try await worker.send(job.answer, worker.sendable(resize(job.path, width)))
+        else:
+            return Ok(None)
+```
+
+What all jobs share, such as the `width`, is an argument of the worker:
+`worker.spawn(work, inbox, width=320)`.
 
 `main` spawns one `keep` for each worker. Who waits for the lost answer needs a time limit. The
 same loop keeps the workers of a server with `shared=true` ([SEP-064](064-tcp-servers.md)) alive,
@@ -148,6 +173,7 @@ Sockets stay where they were accepted. Only the data of a job goes to the pool.
 | Question | Decision |
 |---|---|
 | Change every channel, or add an option `shared=true`? | every channel: there is nothing to choose |
+| How does the ordinary failure of a job reach who asked? (#604) | in the answer, as a `Result[T, WorkerError]`: `worker.sendable` makes it. `send` does not convert by itself: a message has the type of its channel |
 
 ## Not included
 

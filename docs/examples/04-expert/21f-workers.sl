@@ -6,13 +6,13 @@ import std.worker as worker
 from std.shared import SharedBuffer
 from std.worker import Receiver, Sender, Worker, WorkerError
 
-record Range:
+record Found:
     low: int32
     high: int32
-
-record Found:
-    range: Range
     primes: list[int32]
+
+record NoNumbers:
+    message: string
 
 fn is_prime(number: int32) -> bool:
     if number < 2:
@@ -24,21 +24,21 @@ fn is_prime(number: int32) -> bool:
         divisor += 1
     return true
 
-fn find_primes(range: Range) -> Found:
+fn find_primes(low: int32, high: int32) -> Found:
     let primes: list[int32] = []
-    for number in range.low..range.high:
+    for number in low..high:
         if is_prime(number):
             primes.append(number)
-    return Found { range: range, primes: primes }
+    return Found { low: low, high: high, primes: primes }
 
-# One worker for each part. `join` waits for the end of a worker and gives its result.
+# One worker for each part, with the arguments of its function. `join` waits for the end of a worker and gives its result.
 async fn count_primes() -> Result[None, WorkerError]:
     let started: list[Worker[Found]] = []
     for part in 0..4:
-        started.append(try worker.spawn(find_primes, Range { low: part * 1000, high: (part + 1) * 1000 }))
+        started.append(try worker.spawn(find_primes, part * 1000, high=(part + 1) * 1000))
     for one in started:
         let found = try await worker.join(one)
-        print(`{len(found.primes)} primes from {found.range.low} to {found.range.high - 1}`)
+        print(`{len(found.primes)} primes from {found.low} to {found.high - 1}`)
     return Ok(None)
 
 # An async entry can wait. A full channel makes the sender wait for the receiver.
@@ -76,10 +76,24 @@ async fn add_together(total: SharedBuffer) -> Result[None, WorkerError]:
 fn third(numbers: list[int32]) -> int32:
     return numbers.get(2)
 
-async fn see_a_failure() -> Result[None, WorkerError]:
-    match await worker.join(try worker.spawn(third, [1, 2])):
+# An ordinary failure is an error of the same `join`. Only its message crosses.
+fn largest(numbers: list[int32]) -> Result[int32, Error]:
+    if len(numbers) == 0:
+        return Err(NoNumbers { message: 'no numbers' })
+    let found = numbers.get(0)
+    for number in numbers:
+        found := max(found, number)
+    return Ok(found)
+
+fn show(result: Result[int32, WorkerError]) -> None:
+    match result:
         Ok(number) => print(number)
         Err(error) => print(`{error.reason}: {error.message}`)
+
+async fn see_failures() -> Result[None, WorkerError]:
+    show(await worker.join(try worker.spawn(third, [1, 2])))
+    show(await worker.join(try worker.spawn(largest, [4, 9, 2])))
+    show(await worker.join(try worker.spawn(largest, [])))
     return Ok(None)
 
 async fn main() -> Result[None, WorkerError]:
@@ -88,4 +102,4 @@ async fn main() -> Result[None, WorkerError]:
     match shared.allocate(8):
         Ok(total) => try await add_together(total)
         Err(error) => print(error.message)
-    return await see_a_failure()
+    return await see_failures()

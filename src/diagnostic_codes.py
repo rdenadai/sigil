@@ -42,7 +42,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "041-generators-and-yield.md",
     ),
     ("E0329", "Type is not sendable between workers", "045-workers-and-isolates.md"),
-    ("E0330", "Worker entry is not a top-level function with one parameter", "045-workers-and-isolates.md"),
+    ("E0330", "Worker entry is not the name of a top-level function", "045-workers-and-isolates.md"),
     ("E0331", "Worker entry has a user effect", "045-workers-and-isolates.md"),
     ("E0332", "Invalid `extern 'C'` declaration form", "038-ffi.md"),
     ("E0333", "Type cannot cross the C boundary", "038-ffi.md"),
