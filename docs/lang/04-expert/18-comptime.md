@@ -160,6 +160,6 @@ and `--fix` writes it. See [`comptime-candidate`](../tools/linting.md#rules).
 
 Run [`33-comptime.sl`](../../examples/04-expert/33-comptime.sl) for a complete program.
 
-[Previous: Static verification](17-static-verification.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Static verification](17-static-verification.md) | [Expert](README.md) | Next: [Memory safety](19-memory-safety.md)
 
 Designed in: [SEP-051: Compile-Time Execution](../../proposals/051-compile-time-execution.md).
