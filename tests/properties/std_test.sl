@@ -1,10 +1,12 @@
 # Facts about the standard library that hold for every value. `tests/e2e/properties` runs this file.
 
+import std.date as date
 import std.encoding as encoding
 import std.io as io
 import std.math as math
 import std.path as path
 import std.shared as shared
+from std.date import Date
 from std.encoding import EncodingError
 from std.testing import Draw, list_of, one_of
 
@@ -139,3 +141,50 @@ test 'shared memory keeps its bytes'(data: list[byte], at: int32 from perform Dr
 fn check_bytes(buffer: shared.SharedBuffer, at: int64, data: list[byte]) -> None:
     shared.write_bytes(buffer, at, data)
     assert_eq(shared.read_bytes(buffer, at, data.len()), data)
+
+# Any millisecond of the years 1 to 9000 in some zones, and never in the one of the computer
+fn any_date() -> Date & {Draw}:
+    let zones = ['UTC', 'America/Sao_Paulo', 'Asia/Kolkata']
+    let start = read('0001-02-01T00:00:00Z', '').add(int64(perform Draw.int32(0, 3286000)), 'days')
+    let found = start.add(int64(perform Draw.int32(0, 86400000)), 'milliseconds')
+    return match found.to_zone(zones.get(perform Draw.choice(3))):
+        Ok(there) => there
+        Err(_) => found
+
+fn any_part() -> date.TimeUnit & {Draw}:
+    let parts: list[date.TimeUnit] = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second', 'millisecond']
+    return parts.get(perform Draw.choice(8))
+
+fn read(text: string, pattern: date.Pattern) -> Date:
+    return match date.parse(text, pattern):
+        Ok(found) => found
+        Err(_) => date.of(1, 1, 1)
+
+test 'a date survives the way to text and back'(day: Date from any_date()):
+    assert_eq(read(`{day}`, ''), day)
+    let pattern: date.Pattern = 'dddd D/MMMM/YYYY hh:mm:ss.SSS A Z'
+    assert_eq(read(day.format(pattern), pattern), day)
+    assert_eq(read(day.format(pattern, 'pt'), pattern), day)
+
+test 'a text is a date or an error'(text: string):
+    let pattern: date.Pattern = 'D MMM YY [é] h A Z'
+    assert read(text, '').year() > 0
+    assert read(text, pattern).year() > 0
+
+test 'a part holds its date'(day: Date from any_date(), part: date.TimeUnit from any_part()):
+    let start = day.start_of(part)
+    let end = day.end_of(part)
+    assert start <= day
+    assert day <= end
+    assert start.is_same(day, part)
+    assert_eq(end.add(1, 'millisecond').is_same(day, part), false)
+
+test 'diff counts what add adds'(day: Date from any_date(), other: Date from any_date(), part: date.TimeUnit from any_part()):
+    # Two dates of one zone: `diff` counts days on the clock of its own.
+    let first = day.to_utc()
+    let last = other.to_utc()
+    let count = last.diff(first, part)
+    assert_eq(first.diff(last, part), -count)
+    if last >= first:
+        assert first.add(count, part) <= last
+        assert last < first.add(count + 1, part)

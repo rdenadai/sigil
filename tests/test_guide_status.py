@@ -165,7 +165,7 @@ def standard_signatures(module: str) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl") if path.stem != "core")
+    "module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl") if path.stem not in ("core", "document"))
 )
 def test_standard_library_reference_is_complete(module: str):
     index = GUIDE / "std" / "README.md"

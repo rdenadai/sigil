@@ -497,14 +497,14 @@ void sigil_file_read_line(sigil_file *file, option_result *result) {
     }
 }
 
-static uint8_t pull_line(void *source, void *output, uint8_t *error_code) {
+static uint8_t pull_line(void *source, void *output, sigil_pipeline_error_value *failure) {
     sigil_string *line;
     uint64_t bad_offset;
     int error = next_line(source, &line, &bad_offset);
     if (error != 0) {
-        *error_code = error == CLOSED ? SIGIL_ERROR_CLOSED
-            : error == LINE_BAD_TEXT  ? SIGIL_ERROR_INVALID_DATA
-                                      : SIGIL_ERROR_IO_FAILURE;
+        *failure = error == CLOSED   ? sigil_pipeline_error_new("closed", "the file is closed")
+            : error == LINE_BAD_TEXT ? sigil_pipeline_error_new("invalid_data", "a line is not valid UTF-8")
+                                     : sigil_pipeline_error_new("io_failure", "the file could not be read");
         return SIGIL_PULL_ERROR;
     }
     if (line == NULL) return SIGIL_PULL_DONE;

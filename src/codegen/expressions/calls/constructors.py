@@ -6,7 +6,6 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import OptionType, SemanticType
-from src.codegen.ffi import compiler_c_function
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -124,11 +123,10 @@ class ConstructorCallsCodegenMixin:
 
     def _emit_empty_class_instance(self, class_name: str, llvm_type: ir.Type) -> ir.Value:
         """Allocate and initialize an empty class instance."""
-        malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(llvm_type, None), [ir.Constant(ir.IntType(32), 1)]), ir.IntType(64)
         )
-        raw = self._builder.call(malloc, (class_size,), name="class_alloc")
+        raw = self._emit_malloc(class_size, "class_alloc")  # type: ignore[attr-defined]
         instance = self._builder.bitcast(raw, llvm_type, name="class")
         refcount = self._builder.gep(
             instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True

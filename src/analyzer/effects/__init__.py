@@ -25,6 +25,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.parser.generics import type_text
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.base_fields import class_owners, has_several_bases
 from src.specialization.nodes import walk_nodes
@@ -447,11 +448,15 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 for param, parameter_type in zip(declaration.params, parameters, strict=True):
                     if self._contains_unknown(parameter_type):
                         self._raise_error(
-                            f"Unknown type '{param.type_name or param.declared_type.value}'", operation, code="E0361"
+                            f"Unknown type '{param.type_name or type_text(param.declared_type)}'",
+                            operation,
+                            code="E0361",
                         )
                 result = self._type_from_ast(declaration.return_type_node)
                 if self._contains_unknown(result):
-                    self._raise_error(f"Unknown type '{declaration.return_type_node.value}'", operation, code="E0361")
+                    self._raise_error(
+                        f"Unknown type '{type_text(declaration.return_type_node)}'", operation, code="E0361"
+                    )
                 operations[declaration.name] = (parameters, result)
 
     def _infer_blocking_effects(self) -> None:

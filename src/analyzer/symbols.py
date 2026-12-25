@@ -58,16 +58,21 @@ def qualified_codegen_name(module_name: str | None, name: str) -> str:
     return f"{module_codegen_prefix(module_name)}__{name}" if module_name else name
 
 
+_DATE = qualified_codegen_name("std.date", "Date")
+
+
 def is_persistent_class(codegen_name: str) -> bool:
-    """Tell whether a class is one whose objects never change while two holders can reach them, as all of std.collections.
+    """Tell whether the objects of a class never change while two holders can reach them, as in std.collections.
 
     A frozen copy can then share an object when the type arguments of its class cannot change either.
     """
-    return codegen_name.startswith(qualified_codegen_name("std.collections", ""))
+    return codegen_name.startswith(qualified_codegen_name("std.collections", "")) or codegen_name == _DATE
 
 
 def persistent_arguments(semantic_type: SemanticType) -> tuple[SemanticType, ...] | None:
-    """Return the types that a persistent collection holds, or None for any other type."""
+    """Return the types that an object which never changes holds, or None for any other type."""
+    if isinstance(semantic_type, ClassType):
+        return () if semantic_type.name == _DATE else None
     if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
         return semantic_type.arguments if is_persistent_class(semantic_type.base.name) else None
     return None
@@ -371,6 +376,16 @@ class SymbolTable:
 
     def contains_local(self, name: str) -> bool:
         return name in self._symbols
+
+    def lookup_type(self, name: str) -> Symbol | None:
+        """Find a type past the variables and the functions that hide its name."""
+        scope: SymbolTable | None = self
+        while scope is not None:
+            symbol = scope._symbols.get(name)
+            if symbol is not None and not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
+                return symbol
+            scope = scope.enclosing_scope
+        return self.fallback.get(name)
 
     def lookup(self, name: str) -> Symbol | None:
         symbol = self._symbols.get(name)

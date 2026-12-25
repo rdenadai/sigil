@@ -217,9 +217,10 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
 
 
 def _can_evaluate(program: Path) -> bool:
-    """Whether the compiler runs code of this program: a `comptime` expression, or the condition of a refinement type."""
+    """Whether the compiler runs code of this program: a `comptime` expression, or the condition of a refinement type,
+    which std.date has too."""
     texts = [path.read_text() for path in program.parent.glob("*.sl") if path.is_file()]
-    return any("comptime" in text or " where " in text for text in texts)
+    return any("comptime" in text or " where " in text or "std.date" in text for text in texts)
 
 
 @lru_cache
@@ -486,3 +487,16 @@ def run_asan_binary(
 
 def run_asan(tmp_path: Path, source: str, expected: str) -> None:
     run_with_asan(tmp_path, source, expected)
+
+
+def run_limited(binary: Path, limit: int, value: int) -> subprocess.CompletedProcess[str]:
+    """Run a program with a lower limit of the system."""
+    command = [sys.executable, "-c", _LIMITED, str(limit), str(value), str(binary)]
+    return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+
+
+_LIMITED = """import os, resource, sys
+limit, value, binary = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+resource.setrlimit(limit, (value, resource.getrlimit(limit)[1]))
+os.execv(binary, [binary])
+"""

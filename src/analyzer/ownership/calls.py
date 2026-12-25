@@ -267,10 +267,7 @@ class CallMixin(PathMixin):
         required = data.get("resolved_method_owner")
         if method is not None or required is None:
             return False
-        protocol = self.home.current_scope.lookup(str(required))
-        if not isinstance(protocol, ProtocolSymbol):
-            protocol = self.home._lookup_symbol_by_codegen_name(str(required))
-        return finishes_object(protocol, name)
+        return finishes_object(self.home._type_named(str(required)), name)
 
     def _safe_member_expression(self: Any, node: ASTNode, position: Position = USE) -> None:
         """`value?.member`: the arguments run only when there is a value, and without one there is nothing to end."""

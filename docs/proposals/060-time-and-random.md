@@ -212,7 +212,7 @@ async fn main() -> Result[None, RandomError]:
 
 ## Not included
 
-- Calendar dates, time zones, and parsing or printing dates (#208).
+- Calendar dates, time zones, and parsing or printing dates: [SEP-067](067-dates.md).
 - A clock that a test can replace, and timers that repeat.
 - Dividing a `Duration`: use `nanoseconds()`.
 - Other distributions, choices with weights, and reading or storing the state of an `Rng`.

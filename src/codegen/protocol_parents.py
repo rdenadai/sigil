@@ -107,6 +107,8 @@ class ProtocolParentCodegenMixin:
         base = kind.base if isinstance(kind, GenericType) else kind
         symbol = self._class_symbol_by_name(base.name) if isinstance(base, ClassType) else None  # type: ignore[attr-defined]
         if not isinstance(symbol, ClassSymbol):
+            if call.value == "from_json":
+                return self._emit_from_json(node, call, kind)  # type: ignore[attr-defined]
             return self._emit_static_value(node, kind)  # type: ignore[attr-defined]
         owner_name = next(name for name in (symbol.name, *symbol.mro[1:]) if call.value in symbol.owner(name).methods)  # type: ignore[union-attr]
         owner = symbol.owner(owner_name)

@@ -133,7 +133,7 @@ class UnaryTernaryAnalyzerMixin:
                         self._raise_error(
                             "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
                         )
-                    protocol = self.current_scope.lookup(protocol_type.name)
+                    protocol = self._type_symbol(protocol_type)  # type: ignore[attr-defined]
                     attribute = (
                         protocol.attributes.get(str(target.children[0].value))
                         if isinstance(protocol, ProtocolSymbol)
@@ -148,7 +148,7 @@ class UnaryTernaryAnalyzerMixin:
                     if isinstance(receiver_type, GenericType)
                     else getattr(receiver_type, "name", None)
                 )
-                class_symbol = self.current_scope.lookup(class_name) if class_name else None
+                class_symbol = self._type_named(class_name) if class_name else None  # type: ignore[attr-defined]
                 if isinstance(class_symbol, ClassSymbol):
                     attribute = self._find_attribute(class_symbol, str(target.children[0].value))
                     if attribute is not None and not attribute.is_mutable:

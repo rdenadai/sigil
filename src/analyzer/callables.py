@@ -476,7 +476,7 @@ class CallableAnalyzerMixin:
             wide = any(self._node_type(argument) == INT64 for argument in arguments)
             result_type = RangeType(INT64 if wide else INT32)
         elif is_builtin_call and node.value == "next" and arguments:
-            result_type = ResultType(OptionType(self._node_type(arguments[0]).element), ClassType("PipelineError"))
+            result_type = ResultType(OptionType(self._node_type(arguments[0]).element), self._pipeline_error())  # type: ignore[attr-defined]
         elif is_builtin_call and (node.value == "iter" or is_adapter_builtin) and arguments:
             result_type = IteratorType(self._iterator_element_type(self._node_type(arguments[0])))
         elif is_callback_builtin and arguments:
@@ -487,12 +487,12 @@ class CallableAnalyzerMixin:
         elif is_terminal_builtin and arguments:
             result_type = ResultType(
                 CollectionType("list", self._iterator_element_type(self._node_type(arguments[0]))),
-                ClassType("PipelineError"),
+                self._pipeline_error(),  # type: ignore[attr-defined]
             )
         elif is_reduce_builtin and arguments:
-            result_type = ResultType(self._node_type(arguments[1]), ClassType("PipelineError"))
+            result_type = ResultType(self._node_type(arguments[1]), self._pipeline_error())  # type: ignore[attr-defined]
         elif is_each_builtin and arguments:
-            result_type = ResultType(NONE, ClassType("PipelineError"))
+            result_type = ResultType(NONE, self._pipeline_error())  # type: ignore[attr-defined]
         else:
             result_type = signature.returns
         self._record_type(node, result_type)
@@ -506,7 +506,7 @@ class CallableAnalyzerMixin:
         base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
         if not isinstance(base, (ClassType, ProtocolType)):
             return False
-        symbol = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+        symbol = self._type_symbol(base)
         if isinstance(symbol, ClassSymbol):
             method = self._find_method(symbol, "len")
         elif isinstance(symbol, ProtocolSymbol):

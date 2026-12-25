@@ -12,12 +12,10 @@ from src.analyzer.type_system.resolution import spelled
 from src.analyzer.types import (
     INT32,
     NONE,
-    ClassType,
     FunctionType,
     GenericType,
     OptionType,
     PrimitiveType,
-    ResultType,
     SemanticType,
     TypeParameterType,
 )
@@ -215,18 +213,13 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             else self._annotation_type(node.value.return_type, node.value.return_type_name, node)
         )
         if node.type == ASTType.MAIN_DECLARATION:
-            is_pipeline_result = (
-                isinstance(return_type, ResultType)
-                and return_type.success == NONE
-                and isinstance(return_type.error, ClassType)
-                and return_type.error.name == "PipelineError"
-            ) or self._is_std_main_result(node, return_type)  # type: ignore[attr-defined]
-            if not is_pipeline_result and return_type not in {NONE, INT32}:
+            returns_result = self._is_std_main_result(node, return_type)  # type: ignore[attr-defined]
+            if not returns_result and return_type not in {NONE, INT32}:
                 self._raise_error(self._main_return_error(node), node, code="E0369")  # type: ignore[attr-defined]
-            self._main_returns_status = return_type == INT32 or is_pipeline_result
+            self._main_returns_status = return_type == INT32 or returns_result
             # Code generation runs the body of `async main` as a Task that returns this type.
             node.metadata["declared_return_type"] = return_type
-            if not is_pipeline_result:
+            if not returns_result:
                 return_type = INT32
         elif self._class_stack and node.value.name == "new":
             class_type = self._class_stack[-1].type

@@ -37,6 +37,7 @@ from src.codegen.statements.ownership.shared import memoized_by_type
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
 from src.codegen.typeops.arithmetic import ArithmeticTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
+from src.codegen.typeops.json_methods import JsonCodegenMixin
 from src.codegen.typeops.methods import MethodTypeOpsCodegenMixin
 from src.codegen.typeops.cloning import CloneTypeOpsCodegenMixin
 from src.codegen.typeops.ordering import OrderTypeOpsCodegenMixin
@@ -56,6 +57,7 @@ class TypeOpsCodegenMixin(
     OrderTypeOpsCodegenMixin,
     CloneTypeOpsCodegenMixin,
     StaticValueCodegenMixin,
+    JsonCodegenMixin,
     PersistentTypeOpsCodegenMixin,
     ScalarTypeOpsCodegenMixin,
     UnionTypeOpsCodegenMixin,
@@ -267,15 +269,6 @@ class TypeOpsCodegenMixin(
         return callbacks
 
     def _emit_content_equal(self, semantic_type: SemanticType, callbacks: tuple[ir.Function, ...]) -> ir.Function:
-        if isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
-            function = self._new_type_ops_function(
-                f".sigil.typeops.{semantic_type}.content_equal",
-                ir.IntType(1),
-                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
-            )
-            builder = ir.IRBuilder(function.append_basic_block("entry"))
-            builder.ret(builder.call(callbacks[4], function.args))
-            return function
         if isinstance(semantic_type, ClassType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):

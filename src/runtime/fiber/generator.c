@@ -23,10 +23,11 @@ typedef struct sigil_generator {
     /* The pull in progress: where a yield stores its value, and what the pull returns. */
     void *output;
     uint8_t status;
-    uint8_t error_code;
     uint8_t running;
     uint8_t released;
     uint8_t finished;
+    /* What the body ended with, until the pull hands it over. */
+    sigil_pipeline_error_value error;
     /* The generator that was running when this one was resumed. */
     struct sigil_generator *outer;
 } sigil_generator;
@@ -66,7 +67,7 @@ static void generator_resume(sigil_generator *generator) {
     }
 }
 
-static uint8_t generator_pull(void *source, void *output, uint8_t *error_code) {
+static uint8_t generator_pull(void *source, void *output, sigil_pipeline_error_value *error) {
     sigil_generator *generator = source;
     if (generator->running) die("generator pulled itself while running");
     if (generator->finished) return 0;
@@ -75,7 +76,10 @@ static uint8_t generator_pull(void *source, void *output, uint8_t *error_code) {
     generator->status = 0;
     generator_resume(generator);
     generator->output = NULL;
-    if (generator->status == 2) *error_code = generator->error_code;
+    if (generator->status == 2) {
+        *error = generator->error;
+        generator->error = (sigil_pipeline_error_value){NULL, NULL};
+    }
     return generator->status;
 }
 
@@ -91,6 +95,8 @@ static void generator_release(void *source) {
         if (!generator->finished) die("generator yielded after it was released");
     }
     if (generator->frame != NULL) generator->release_frame(generator->frame);
+    /* The cleanup of a released body can fail too, and nobody asks for that error. */
+    if (generator->error.code != NULL) sigil_pipeline_error_release(&generator->error);
     free(generator);
 }
 
@@ -116,9 +122,9 @@ uint8_t sigil_generator_yield(const void *value) {
     return generator->released;
 }
 
-/* The body ended with a pipeline error: the iterator keeps it. */
+/* The body ended with this error, and hands over its references. */
 void sigil_generator_fail(const sigil_pipeline_error_value *error) {
     sigil_generator *generator = running_generator;
     generator->status = 2;
-    generator->error_code = sigil_pipeline_error_code(error);
+    generator->error = *error;
 }
