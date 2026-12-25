@@ -271,6 +271,9 @@ def test_cloned_frames_own_independent_slots_and_shared_heap(tmp_path: Path) -> 
     source.write_text("""#include "runtime_internal.h"
 #include <assert.h>
 
+/* ownership.c has it, and this program links only effects.c. */
+uint8_t (*sigil_release_tracer)(void *object);
+
 typedef struct { int local; int *shared; } payload;
 
 static int retains;
@@ -345,6 +348,9 @@ def test_cloned_frame_graph_preserves_aliases_per_branch(tmp_path: Path) -> None
     source = tmp_path / "frame_graph.c"
     source.write_text("""#include "runtime_internal.h"
 #include <assert.h>
+
+/* ownership.c has it, and this program links only effects.c. */
+uint8_t (*sigil_release_tracer)(void *object);
 
 typedef struct { int value; } state;
 typedef struct { state *handler; state *continuation; } graph;
@@ -423,6 +429,9 @@ def test_parked_frame_wakes_once_or_runs_cleanup_when_dropped(tmp_path: Path) ->
     source = tmp_path / "park_test.c"
     source.write_text("""#include "runtime_internal.h"
 #include <assert.h>
+
+/* ownership.c has it, and this program links only effects.c. */
+uint8_t (*sigil_release_tracer)(void *object);
 
 static int cleanups;
 static int releases;
