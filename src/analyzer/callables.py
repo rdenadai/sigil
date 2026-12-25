@@ -581,9 +581,11 @@ class CallableAnalyzerMixin:
 
     def _check_float_values(self, node: ASTNode, signature: FunctionType) -> None:
         """Reject a list[int64] for a function that computes in float64."""
-        for value in self._call_argument_nodes(node, signature.parameters, signature.parameter_names):  # type: ignore[attr-defined]
+        parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
+        values = self._call_argument_nodes(node, parameters, signature.parameter_names)  # type: ignore[attr-defined]
+        for value, parameter in zip(values, parameters, strict=True):
             kind = self._node_type(value) if value is not None else None  # type: ignore[attr-defined]
-            if isinstance(kind, CollectionType) and kind.element == INT64:
+            if isinstance(kind, CollectionType) and kind.element == INT64 and kind != parameter:
                 self._raise_error(  # type: ignore[attr-defined]
                     f"{node.value} computes in float64, which does not hold every int64",
                     value,
