@@ -2,6 +2,7 @@
 
 import re
 
+import pytest
 from llvmlite import binding
 
 from src.analyzer import SemanticAnalyzer
@@ -24,7 +25,8 @@ fn main() -> None:
     let result: int32 = handle choose():
         effect Choice.pick():
             count := count + 1
-            return resume 1
+            let last: int32 = resume 1
+            return resume last
     print(result)
 """
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
@@ -38,6 +40,29 @@ fn main() -> None:
     assert not any("@malloc" in body for body in handlers.values())
     (request,) = (body for name, body in handlers.items() if ".resume.request." in name)
     assert "call i8* @sigil_effect_frame_new_owned(" in request or "call ptr @sigil_effect_frame_new_owned(" in request
+
+
+@pytest.mark.parametrize(
+    ("clause", "copies"),
+    [("return resume 1", 0), ("let last: int32 = resume 1\n            return last", 1), ("return abort 1", 0)],
+)
+def test_a_last_resume_makes_no_copy(clause: str, copies: int) -> None:
+    # docs/examples/04-expert/20-effects.sl
+    source = f"""effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {{Choice}}:
+    return perform Choice.pick()
+
+fn main() -> None:
+    print(handle choose():
+        effect Choice.pick():
+            {clause})
+"""
+    ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
+    ir = CodeGenerator(SemanticAnalyzer(ast).analyze()).generate()
+    assert len(re.findall(r"call [^\n]*@\"?sigil_effect_frame_clone_inside", ir)) == copies
 
 
 def test_handler_never_reenters_itself_for_indirect_calls() -> None:

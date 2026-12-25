@@ -809,7 +809,9 @@ the value of `iter`.
 - A record has no field of type `Error`, by the rule for every protocol value
   ([SEP-016](016-records.md)). An error that keeps its cause is a class.
 - `--verify` does not follow a function with a value of a protocol, and says so.
-- An `Error` cannot go to another worker, because it can hold an object. Send the record.
+- An `Error` cannot go to another worker, because it can hold an object. Send the record. An
+  entry can return a `Result[T, Error]`: its message crosses
+  ([SEP-045](045-workers-and-isolates.md#errors-that-cross)).
 - `Closeable` has no use in the language itself until there is a statement that closes
   ([SEP-024](024-regions.md)), and the handles of `std` do not conform.
 

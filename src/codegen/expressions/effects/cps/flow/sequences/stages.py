@@ -176,10 +176,13 @@ def emit_perform(
     if resumes:
         resumed, copied = self._emit_cps_resume(self._cps_request, performed)
         if statement.type == ASTType.RETURN_STATEMENT and initializer is performed and cleanup is None:
-            # Nothing runs after the resumed computation, so the loop keeps only the request, for its cleanups.
-            request = self._builder.load(self._locals[self._cps_request])
-            held = self._builder.call(self._cps_dispatch_hold(), (request,))
-            outcome = self._cps_request_resume(resumed, copied, request=held)
+            if performed.metadata["cps_last_resume"]:
+                outcome = self._cps_continue(resumed)
+            else:
+                # Nothing runs after the resumed computation, so the loop keeps only the request, for its cleanups.
+                request = self._builder.load(self._locals[self._cps_request])
+                held = self._builder.call(self._cps_dispatch_hold(), (request,))
+                outcome = self._cps_request_resume(resumed, copied, request=held)
             self._release_cps_managed_locals()
             self._builder.ret(outcome)
             return
@@ -303,6 +306,8 @@ def emit_perform(
         if parent_frame is not None:
             self._cps_clear_frame_cleanup(parent_frame)
     if resumes:
+        if performed.metadata["cps_last_resume"]:
+            copied = self._builder.call(self._cps_dispatch_hold(), (copied,))
         outcome = self._cps_request_resume(resumed, copied, environment=request, continuation=callback)
         self._release_cps_managed_locals()
         self._builder.ret(outcome)

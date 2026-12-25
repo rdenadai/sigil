@@ -47,9 +47,9 @@ async fn produce(job: tuple[Sender[tuple[int32, int64]], int32]) -> Result[None,
         try await worker.send(out, (who, int64(number)))
     return Ok(None)
 
-fn start() -> Result[list[Worker[Result[Part, WorkerError]]], WorkerError]:
+fn start() -> Result[list[Worker[Part]], WorkerError]:
     let (jobs, inbox) = try worker.channel[tuple[int32, int64]](8)
-    let started: list[Worker[Result[Part, WorkerError]]] = []
+    let started: list[Worker[Part]] = []
     for _ in 0..8:
         started.append(try worker.spawn(work, inbox))
     for who in 0..3:
@@ -61,7 +61,7 @@ async fn main() -> Result[None, WorkerError]:
     let sum: int64 = 0
     let in_order = true
     for one in try start():
-        let part = try try await worker.join(one)
+        let part = try await worker.join(one)
         count += part.count
         sum += part.sum
         in_order := in_order and part.in_order
@@ -179,7 +179,7 @@ async fn main() -> Result[None, WorkerError]:
         print(await worker.join(one))
     return Ok(None)
 """
-    expected = "one job\n" * 3 + f"{CLOSED}\nOk(None)\n(one job, one job)\n" + "Ok(Ok(None))\n" * 2
+    expected = "one job\n" * 3 + f"{CLOSED}\nOk(None)\n(one job, one job)\n" + "Ok(None)\n" * 2
     result = run(build(tmp_path, source))
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, TRAPPED)
     run_with_tsan(tmp_path, expected, stderr=TRAPPED)

@@ -34,10 +34,17 @@ typedef struct {
     /* Initialize the variables of the modules, and release them. */
     void (*start)(void);
     void (*end)(void);
+    /* The arguments, as one value. */
     const sigil_message_type *argument;
+    /* What the function returns, and what crosses. */
+    const sigil_type_ops *returned;
     const sigil_message_type *result;
+    /* Turn the first into the second in its place, or NULL when they are the same. */
+    void (*prepare)(void *result);
     /* The call gives a Task, which gives the result. */
     uint8_t is_async;
+    /* The result is a Result with the error of a join, so the join gives it as it is. */
+    uint8_t is_whole;
 } worker_entry;
 
 typedef enum { RUNNING, RETURNED, TRAPPED, CANCELLED } worker_outcome;
@@ -258,7 +265,7 @@ static worker_outcome run_async(worker_state *state) {
     pthread_mutex_unlock(&state->lock);
     void *box = NULL;
     uint8_t cancelled = sigil_task_run_root(root, &box);
-    if (!cancelled && box != NULL) sigil_value_copy(state->entry->result->ops, state->result, box);
+    if (!cancelled && box != NULL) sigil_value_copy(state->entry->returned, state->result, box);
     sigil_task_release(root);
     return cancelled ? CANCELLED : RETURNED;
 }
@@ -276,6 +283,7 @@ static void worker_body(void *argument) {
         state->entry->call(state->function, state->argument, state->result);
         drop_argument(state);
     }
+    if (outcome == RETURNED && state->entry->prepare != NULL) state->entry->prepare(state->result);
     state->entry->end();
     if (outcome == RETURNED) sigil_transfer(state->entry->result, state->result);
     state->body_outcome = outcome;
@@ -332,6 +340,7 @@ static void *worker_thread(void *argument) {
         sigil_assert_return_stdout();
         fflush(stdout);
         fprintf(stderr, "worker trapped: %s\n", state->message);
+        sigil_contract_report_clause();
         sigil_channels_stop();
         sigil_port_abandon();
         sigil_uv_abandon();
@@ -391,6 +400,11 @@ static std_error spawn_error(cause why, const char *problem) {
     char message[256];
     snprintf(message, sizeof(message), "spawn: %s", problem);
     return new_error(why, text(message));
+}
+
+/* The Error of an entry becomes an error of the join. An Error is two pointers, too. Takes over the message. */
+void sigil_worker_failed(std_error *error, sigil_string *message) {
+    *error = new_error(because(WORKER_FAILED), message);
 }
 
 /* The worker takes the argument, and the caller gives its reference. */
@@ -467,7 +481,8 @@ static void *join_reply(const join_request *request) {
     if (!state->result_adopted) sigil_message_adopt(state->entry->result, state->result);
     state->result_adopted = 1;
     uint8_t *result = new_reply(request->reply, 1);
-    sigil_value_copy(state->entry->result->ops, result + request->reply->value_offset, state->result);
+    sigil_value_copy(state->entry->result->ops, result + (state->entry->is_whole ? 0 : request->reply->value_offset),
+                     state->result);
     return result;
 }
 

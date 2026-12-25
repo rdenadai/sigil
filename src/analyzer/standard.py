@@ -181,11 +181,11 @@ def _shared_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
 
 
 def _worker_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
-    """The natives of std.worker. The analyzer adds the rules of what can cross between workers."""
+    """The natives of std.worker. src/analyzer/workers.py adds the parameters of the entry, and what can cross."""
     argument, returned = TypeParameterType("A"), TypeParameterType("R")
     functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
         "spawn": (
-            {"entry": FunctionType("callable", (argument,), returned), "argument": argument},
+            {"entry": FunctionType("callable", (argument,), returned)},
             ResultType(WorkerType(returned), WORKER_ERROR),
         ),
         "join": ({"worker": WorkerType(returned)}, TaskType(ResultType(returned, WORKER_ERROR))),
@@ -423,8 +423,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.collections": {
         **_INDEX_ERROR,
         "popcount": ({"bits": INT64}, INT64, "llvm.ctpop"),
-        # The hash and the equality of map keys and set elements.
         "hash_of": ({"value": _T}, INT64, "sigil_value_hash"),
+        "secret_hash_of": ({"value": _T}, INT64, "sigil_value_secret_hash"),
         "values_equal": ({"left": _T, "right": _T}, BOOL, "sigil_values_equal"),
         # What `clone` gives. It ends the program for a type without a copy, whose collection has none either.
         "clone_of": ({"value": _T}, _T, "sigil_value_clone"),

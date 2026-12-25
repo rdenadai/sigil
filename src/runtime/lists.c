@@ -1,4 +1,4 @@
-#include "hash.h"
+#include "hash_index.h"
 #include "lists_internal.h"
 
 #include <stdbool.h>
@@ -32,9 +32,14 @@ static uint8_t sigil_list_compare(const sigil_list *left, const sigil_list *righ
     return same;
 }
 
-/* The hash and the equality that sets and maps use, for the collections written in Sigil, in std.collections. */
+/* The hashes and the equality of a value, for the collections written in Sigil, in std.collections. */
 int64_t sigil_value_hash(const sigil_type_ops *ops, const void *value) {
     return (int64_t)ops->hash(value);
+}
+
+/* The bits of a number are its hash, and here they choose a slot by themselves. */
+int64_t sigil_value_secret_hash(const sigil_type_ops *ops, const void *value) {
+    return (int64_t)sigil_hash_mix(sigil_index_hash(ops, value), sigil_hash_secret[4], sigil_hash_secret[5]);
 }
 
 uint8_t sigil_values_equal(const sigil_type_ops *ops, const void *left, const void *right) {

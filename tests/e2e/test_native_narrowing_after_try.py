@@ -153,6 +153,6 @@ fn main() -> None:
             effect Ask.ask(x) => resume x
 """
     expected = """
-    2 true 2 true 3 true true 2 false 4 false 3 false 3
+    2 true 2 true 3 true false 4 false 3
     """
     run_with_asan(tmp_path, source, words(expected))

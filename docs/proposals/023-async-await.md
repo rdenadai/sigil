@@ -228,7 +228,7 @@ a Task. The Task ABI is internal and unstable: it is never exposed through
 FFI.
 
 Async Task resumption is one-shot even though SEP-022 supports multi-shot
-user effect handlers: each `resume` creates a distinct async branch whose own
+user effect handlers: each `resume` that copies creates a distinct async branch whose own
 `await` wake-ups are one-shot.
 
 ## Status
