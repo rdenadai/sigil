@@ -1,15 +1,15 @@
 ---
 sep: 067
-status: proposed
+status: accepted
 proposed: 2026-12-24
-approved:
+approved: 2026-12-24
 implemented:
 superseded-by:
 ---
 
 # Dates
 
-> **Status:** proposed. Answers #208. Comes before the TOML proposal (#210), whose files have dates.
+> **Status:** accepted. Answers #208. Comes before the TOML proposal (#210), whose files have dates.
 
 ## Motivation
 
