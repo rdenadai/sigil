@@ -62,7 +62,7 @@ EXPECTED_OUTPUTS = {
     "01-basics/03-primitive-types.sl": (
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
     ),
-    "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\n",
+    "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\ntrue\ntrue\n",
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\nnow: 21 C\n",
     "01-basics/05b-string-methods.sl": (
         "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n25\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
@@ -97,7 +97,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
-    "a\nb\ntrue\nfalse\n",
+    "a\nb\ntrue\nfalse\ntrue\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\nopen\nclosed\n3\n",

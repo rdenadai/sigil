@@ -34,7 +34,8 @@ from src.analyzer.types import (
 MEMBERSHIP_OPERATORS = {"in", "not in"}
 IDENTITY_OPERATORS = {"is", "is not"}
 SPECIAL_COMPARISONS = MEMBERSHIP_OPERATORS | IDENTITY_OPERATORS
-_NUMBERS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
+_INTEGERS = {BYTE, INT8, INT32, INT64}
+_NUMBERS = _INTEGERS | {FLOAT32, FLOAT64, COMPLEX}
 _VALUE_TYPES = _NUMBERS | {BOOL, CHAR, STRING}
 
 
@@ -85,6 +86,8 @@ def membership_targets(item: SemanticType, container: SemanticType) -> tuple[tup
     """Select the storage types and runtime operations that can compare the needle."""
     if container == STRING:
         return (("string", STRING),) if item == STRING else ()
+    if isinstance(container, RangeType) and {item, container.element} <= _INTEGERS:
+        return (("range", container.element),)  # Two integers of any size, as the bounds of a range.
     return tuple(
         (kind, element) for kind, element in _membership_candidates(container) if _can_compare_element(element, item)
     )

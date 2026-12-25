@@ -209,6 +209,8 @@ class JunctionLiteralAnalyzerMixin:
             node.metadata["junction_resolved_member_types"] = members
             self._record_type(node, JunctionType(self._node_type(node).mode, members))
             return True
+        if self._enter_literal(node, other):
+            return True
         if other in _LITERAL_TYPES:
             return self._adopt_operand_type(node, other)
         if self._node_type(node) == FLOAT32 and (targets := membership_targets(FLOAT32, other)):

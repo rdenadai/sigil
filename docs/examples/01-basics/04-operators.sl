@@ -45,4 +45,10 @@ fn main() -> None:
     let names = ['Ana', 'Bia']
     let alias = names
     print('Bia' in names)
+
+    # A literal beside `in` or `==` takes the type of the other side.
+    let id: int64 = 4
+    let rates: list[float64] = [1.0, 0.5]
+    print(id in [1, 4] and id not in (2, 3))
+    print(rates == [1, 0.5])
     print(alias is names)

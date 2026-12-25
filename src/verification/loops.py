@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.analyzer.contracts.loops import body_of, checks_of, has_measure
-from src.analyzer.types import BOOL, INT64, RangeType
+from src.analyzer.types import BOOL, INT32, INT64, RangeType
 from src.lexer import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.verification.program import NotModelled, is_list, nodes_of
@@ -220,6 +220,21 @@ class LoopsMixin:
         first, last = (self._plain(self._convert(bound, kind.element), bound) for bound in source.children)
         down = self.script.compare(">", first, last).term
         return _Range(first, last, down, source.value == TokenOperator.RANGE_INCLUSIVE)
+
+    def _within_range(self: Any, item: Value, source: ASTNode, node: ASTNode) -> str:
+        """Whether a range that is written out, which can count down, has a number."""
+        kinds = {item.kind, self.frame.types[id(source)].element}
+        kind = item.kind if len(kinds) == 1 else INT64 if INT64 in kinds else INT32
+        item = self._widened(item, kind, node)
+        first, last = (self._widened(self._value(bound), kind, bound) for bound in source.children)
+        end = "<=" if source.value == TokenOperator.RANGE_INCLUSIVE else "<"
+
+        def between(low: Value, high: Value, start: str, stop: str) -> str:
+            compare = self.script.compare
+            return self.script.both(compare(start, low, item).term, compare(stop, item, high).term)
+
+        up, down = between(first, last, "<=", end), between(last, first, end, "<=")
+        return f"(ite {self.script.compare('>', first, last).term} {down} {up})"
 
     def _either_way(self, values: _Range, up: str, down: str) -> str:
         return f"(ite {values.down} {down} {up})"

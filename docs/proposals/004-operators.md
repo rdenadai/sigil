@@ -84,12 +84,12 @@ store the checked integer or floating-point increment/decrement.
 
 `in` and `∈` search strings for a substring, lists, sets, arrays, and `tuple[T, ...]` for an
 equal element, and maps for an equal key (values are searched with
-`m.contains(value, by='value')`, see [SEP-009](009-collections.md#map-operations)). Range membership respects
-the bounds, direction, inclusivity, and step. An object answers with its method
+`m.contains(value, by='value')`, see [SEP-009](009-collections.md#map-operations)). `x in 0..10` is true for the
+numbers that a `for` loop over the range visits ([SEP-010](010-ranges.md)). An object answers with its method
 `contains(self, value: T) -> bool` ([SEP-058](058-core-protocols.md#iteration)). `not in` negates the result.
 Needles may use the same type as the stored element, a supported numeric
 widening, or promotion into an optional element. An object may be of a subclass of
-the element class, which may be generic. A literal takes the element type: `[1] in rows` works for a
+the element class, which may be generic. A literal takes the type of the other side ([SEP-009](009-collections.md#empty-and-ambiguous-literals)): `id in [1, 4]` works for an `int64`, and `[1] in rows` works for a
 `list[list[int64]]`, and `Ok(1) in results` for a `list[Result[int32, string]]`. Other type
 combinations are rejected during analysis.
 

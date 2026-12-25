@@ -42,6 +42,19 @@ indexed `for index, value` syntax applies to concrete collections and strings,
 not ranges. The compiler infers ascending or descending direction for the
 infix forms from their bounds.
 
+`in` tells whether the loop would visit a number:
+
+```sigil
+fn main() -> None:
+    let month: int64 = 12
+    print(month in 1..=12)       # true
+    print(month in 1..12)        # false: 12 is excluded
+    print(month not in 0..10 and month in range(0, 20, 4))    # true
+```
+
+No range is built for a test such as `month in 1..=12`. The number and the bounds can be
+integers of different sizes.
+
 Two ranges are equal when they have the same start, stop, and step, and both include the
 stop or both leave it out: `(0..3) == (0..3)` is true, and `(0..3) == (0..=2)` is false. A
 range can be a map key and an element of a set.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, cast
 
 from llvmlite import ir  # type: ignore[import-untyped]
@@ -13,7 +14,8 @@ from src.analyzer.expressions.comparisons import (
 )
 from src.analyzer.iterables import CONTAINER, NEEDLE
 from src.analyzer.types import BOOL, BYTE, COMPLEX, NONE, STRING, OptionType, SemanticType, UnionType
-from src.parser.schema import ASTNode
+from src.codegen.expressions.lowering.values import emit_range_fields
+from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
     from src.codegen.codegen import CodeGenerator
@@ -22,6 +24,13 @@ if TYPE_CHECKING:
 def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
     needle = None
     call = node.metadata.get("container_call")
+    if operator in MEMBERSHIP_OPERATORS and node.children[1].type == ASTType.RANGE_EXPRESSION:
+        # The numbers are compared without a range value.
+        item, container = node.children
+        value = codegen._emit_expression(item)
+        fields = emit_range_fields(codegen, container, _operand_type(codegen, container))
+        found = _emit_range_membership(codegen._builder, value, fields, _operand_type(codegen, item))
+        return codegen._builder.not_(found, name="negated_comparison") if operator == "not in" else found
     if operator in MEMBERSHIP_OPERATORS and call is None:
         item_type, container_type = (_operand_type(codegen, child) for child in node.children)
         needle = protocol_membership_element(item_type, container_type, codegen._protocol_ancestors(item_type))
@@ -193,7 +202,11 @@ def _emit_membership_test(
     item_type: SemanticType,
 ) -> ir.Value:
     if kind == "range":
-        return _emit_range_membership(codegen._builder, item, container, item_type)
+        builder, first = codegen._builder, ir.Constant(ir.IntType(32), 0)
+        fields = (
+            builder.load(builder.gep(container, (first, ir.Constant(ir.IntType(32), field)))) for field in range(4)
+        )
+        return _emit_range_membership(builder, item, fields, item_type)
     if kind == "string":
         return _call_comparison_helper(codegen, "sigil_string_contains", container, item)
     held = element_type.inner if isinstance(element_type, OptionType) else element_type
@@ -224,12 +237,11 @@ def _call_comparison_helper(codegen: CodeGenerator, name: str, left: ir.Value, r
 
 
 def _emit_range_membership(
-    builder: ir.IRBuilder, item: ir.Value, container: ir.Value, item_type: SemanticType
+    builder: ir.IRBuilder, item: ir.Value, fields: Iterable[ir.Value], item_type: SemanticType
 ) -> ir.Value:
-    start, stop, step, inclusive = (
-        builder.load(builder.gep(container, (ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field))))
-        for field in range(4)
-    )
+    start, stop, step, inclusive = fields
+    if item.type.width > start.type.width:
+        start, stop, step = (builder.sext(bound, item.type) for bound in (start, stop, step))
     if item.type.width < start.type.width:
         if item_type == BYTE:
             item = builder.zext(item, start.type)

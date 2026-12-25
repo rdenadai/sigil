@@ -27,8 +27,10 @@ remain binary. See
 [`09-chained-comparisons.sl`](../../examples/01-basics/09-chained-comparisons.sl).
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
-`'é' in 'café'`. On a map, `in` tests the keys. A literal on the left takes the type of the
-elements, as in `[1] in rows` for a `list[list[int64]]`. An object
+`'é' in 'café'`. On a map, `in` tests the keys. A literal on either side takes the
+type that fits the other: `[1] in rows` works for a `list[list[int64]]`, and `id in [1, 4]` for an
+`int64`. With a range, `id in 0..10` is true for the numbers that a `for` loop over it visits, so not
+for 10. An object
 answers with its method [`contains`](../03-advanced/02-protocols.md#iteration). Use `is` and `is not` for
 reference identity or to check whether an optional value is `None`. With a type on the right, `is` tests the
 member a union holds: `value is Point` is true when `value` holds a `Point`, and
@@ -72,6 +74,9 @@ and give its old value. See
 [`04-operators.sl`](../../examples/01-basics/04-operators.sl) for the full
 surface. Integer `**=` traps on a negative exponent or when the result does
 not fit the target, like `**`.
+
+List, set, map, tuple and record literals beside `==` take the type of the other side too:
+`rates == [1, 0.5]` works for a `list[float64]`.
 
 A numeric literal operand takes the type of the other operand, as it would in
 a declaration: with `count: int64`, `count + 1`, `count == 0` and `count += 1`
