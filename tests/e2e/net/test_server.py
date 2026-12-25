@@ -664,3 +664,36 @@ async fn main() -> Result[None, NetError]:
 """
     # The child writes what it printed when it ends, before the parent does.
     run_with_asan(tmp_path, source, "AddressInUse\n" + "Ok(None)\n" * 2 + "true\nOk(None)\n")
+
+
+def test_tasks_that_wait_get_their_clients_in_one_turn(tmp_path: Path) -> None:
+    """With one client for each turn, new clients of a busy program would wait for seconds."""
+    source = f"""import std.time as time
+{IMPORTS}class Turns:
+    pub count: int32 = 0
+    pub done: bool = false
+
+    pub async fn go(self) -> None:
+        loop not self.done:
+            self.count += 1
+            await time.sleep(time.milliseconds(0))
+
+{MAIN}    let clients: list[TcpStream] = []
+    for _ in 0..100:
+        clients.append(try await net.connect('127.0.0.1', port))
+    let turns = Turns()
+    let ticking = spawn(turns.go())
+    let waiting: list[Task[Result[TcpStream, NetError]]] = []
+    for _ in 0..100:
+        waiting.append(spawn(net.accept(server)))
+    for one in waiting:
+        clients.append(try await one)
+    turns.done := true
+    await ticking
+    # It took 95 turns with one client for each.
+    print(turns.count < 20)
+    return Ok(None)
+"""
+    for binary in binaries(tmp_path, source):
+        result = _run(binary)
+        assert (result.returncode, result.stdout, result.stderr) == (0, "true\n", "")

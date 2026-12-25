@@ -14,6 +14,8 @@ from std.url import Url
 
 # How long a client whose message was not read to its end has to take the answer
 const LINGER: Duration = time.seconds(2)
+# How many Tasks accept clients at the same time
+const ACCEPTS: int64 = 16
 const DAYS = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed']
 const MONTHS = ['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb']
 const SHORT_TEXTS: map[int32, string] = {
@@ -85,7 +87,7 @@ class Server:
 
     async fn run(self, listener: TcpListener) -> Result[None, HttpError]:
         try:
-            try await self.accept_clients(listener)
+            await self.accept_clients(listener)
             self.stopping := true
             let limit = time.monotonic().plus(self.finish_within)
             # A request that has just arrived is still answered.
@@ -100,18 +102,30 @@ class Server:
             for place in self.clients.values():
                 place.free()
 
-    async fn accept_clients(self, listener: TcpListener) -> Result[None, HttpError]:
+    # Several Tasks accept at the same time. With one, each new client waits until all requests that are ready have
+    # their answer, so a busy server would let new clients wait for seconds.
+    async fn accept_clients(self, listener: TcpListener) -> None:
         let count: int64 = 0
-        loop is_open(listener):
-            if self.clients.len() >= self.max_clients:
-                await time.sleep(time.milliseconds(10))
-                continue
-            count += 1
-            let place = Place()
-            match await net.accept(listener):
-                Ok(stream) => self.admit(count, place, spawn(self.serve_client(count, place, stream)))
-                Err(error) => await rest_after(error)
-        return Ok(None)
+        let asked: list[Task[Result[TcpStream, NetError]]] = []
+        try:
+            loop is_open(listener) or asked.len() > 0:
+                # Each of them has one of the max_clients places already.
+                loop is_open(listener) and asked.len() < ACCEPTS and self.clients.len() + asked.len() < self.max_clients:
+                    asked.append(spawn(net.accept(listener)))
+                if asked.len() == 0:
+                    await time.sleep(time.milliseconds(10))
+                    continue
+                count += 1
+                let place = Place()
+                # The first one asked first, so it gets the first client.
+                let found = await asked.get(0)
+                let _ = asked.remove(0)
+                match found:
+                    Ok(stream) => self.admit(count, place, spawn(self.serve_client(count, place, stream)))
+                    Err(error) => await rest_after(error)
+        finally:
+            for one in asked:
+                cancel(one)
 
     fn admit(self, number: int64, place: Place, work: Task[None]) -> None:
         place.work := work
