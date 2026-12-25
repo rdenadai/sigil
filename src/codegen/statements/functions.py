@@ -381,7 +381,7 @@ class FunctionsCodegenMixin:
                 (slot, semantic_type, getattr(self, "_active_try_handler", None), len(self._loop_targets)),
             ]
         try:
-            return self._emit_function_block(statements, function_name, is_main)
+            return self._emit_try_block(statements, function_name, is_main)  # type: ignore[attr-defined]
         finally:
             self._pending_finally_values = previous
 
