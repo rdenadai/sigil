@@ -205,9 +205,10 @@ class TypeOpsCodegenMixin(
             )
         else:
             content_equal = declared[4]
-            if (
-                isinstance(semantic_type, UnionType) or self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
-            ) and self._calls_method(semantic_type, "equals"):
+            if self._union_has_own_content(semantic_type) or (
+                self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
+                and self._calls_method(semantic_type, "equals")
+            ):
                 content_equal = self._new_type_ops_function(
                     f".sigil.typeops.{suffix}.content_equal", ir.IntType(1), (pointer, pointer)
                 )
@@ -302,9 +303,9 @@ class TypeOpsCodegenMixin(
                 for _, index, stored in self._stored_fields(layout_name)  # type: ignore[attr-defined]
             ]
             return self._emit_sequence_content_equal(str(semantic_type), self._record_types[layout_name], fields)
+        if self._union_has_own_content(semantic_type):
+            return self._emit_union_type_ops(semantic_type, content=True)[0]
         if self._compares_content_by_method(semantic_type):
-            if isinstance(semantic_type, UnionType):
-                return self._emit_union_type_ops(semantic_type, content=True)[0]
             return self._emit_same_handle(semantic_type)
         if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
