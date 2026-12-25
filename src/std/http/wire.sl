@@ -33,6 +33,9 @@ const PACKED_PIECE: int64 = 4096
 # The size of a chunk and what follows it, which nobody reads and no limit of a body counts
 const MAX_SIZE_LINE: int64 = 256
 
+# What a caller writes for headers, a query and the fields of a form
+export type Fields = Union[MultiMap[string, string], map[string, string]]
+
 # A MultiMap whose names ignore the case. They are in lower case.
 @derive(Cloneable)
 export class Headers(MultiMap[string, string]):
@@ -60,7 +63,7 @@ export class Headers(MultiMap[string, string]):
     pub override fn remove(self, key: string) -> list[string]:
         return super.remove(lower(key))
 
-export fn headers_of(values: Union[MultiMap[string, string], map[string, string]]) -> Headers:
+export fn headers_of(values: Fields) -> Headers:
     let found = Headers()
     if values is map[string, string]:
         for name, value in values:

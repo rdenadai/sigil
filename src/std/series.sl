@@ -1,6 +1,8 @@
 module std.series
 
-from std.matrix.numbers import matrix_of, numbers_of, size
+from std.matrix.numbers import Numbers, matrix_of, numbers_of, size
+
+export Numbers
 
 # What happens beside the first and the last point
 export enum Outside:
@@ -16,8 +18,8 @@ export enum Overlap:
 # The value at `at` on the line between the two points beside it. `x` grows. The compiler gives a call the member of the
 # result that belongs to `at`.
 export fn interpolate(
-    x: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    y: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
+    x: Numbers,
+    y: Numbers,
     at: Union[float64, list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
     outside: Outside = Outside.Stop
 ) -> Union[float64, list[float64], Matrix[float64]]:
@@ -37,11 +39,7 @@ export fn interpolate(
         places: Matrix[int8] => matrix_of(values_at(xs, ys, numbers(places)))
 
 # The area below the lines between the points. Without `x`, the points are `step` apart.
-export fn integrate(
-    y: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    x: Option[Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]] = None,
-    step: float64 = 1.0
-) -> float64:
+export fn integrate(y: Numbers, x: Option[Numbers] = None, step: float64 = 1.0) -> float64:
     requires in_a_row(y)
     requires step > 0.0
     requires x is None or step == 1.0
@@ -57,9 +55,7 @@ export fn integrate(
     return total
 
 # Each value less the one before it, so there is one less
-export fn differences(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> Union[list[float64], Matrix[float64]]:
+export fn differences(values: Numbers) -> Union[list[float64], Matrix[float64]]:
     requires in_a_row(values)
     let all_values = numbers(values)
     let found: list[float64] = []
@@ -69,17 +65,15 @@ export fn differences(
     return as_given(found, values)
 
 # The average of each window that is full: `size - window + 1` results
-export fn moving_average(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]], window: int64
-) -> Union[list[float64], Matrix[float64]]:
+export fn moving_average(values: Numbers, window: int64) -> Union[list[float64], Matrix[float64]]:
     requires in_a_row(values)
     requires 1 <= window <= size(values)
     return as_given(averages(numbers(values), window), values)
 
 # Each value spread by the kernel. Outside the values are zeros.
 export fn convolve(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    kernel: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
+    values: Numbers,
+    kernel: Numbers,
     overlap: Overlap = Overlap.Full
 ) -> Union[list[float64], Matrix[float64]]:
     requires in_a_row(values) and in_a_row(kernel)
@@ -90,8 +84,8 @@ export fn convolve(
 # How well the pattern fits at each place. The first result with `Full` is for the pattern `size - 1` places before the
 # start.
 export fn correlate(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    pattern: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
+    values: Numbers,
+    pattern: Numbers,
     overlap: Overlap = Overlap.Full
 ) -> Union[list[float64], Matrix[float64]]:
     requires in_a_row(values) and in_a_row(pattern)
@@ -99,9 +93,7 @@ export fn correlate(
     requires overlap != Overlap.Valid or size(pattern) <= size(values)
     return as_given(spread(numbers(values), backwards(numbers(pattern)), overlap), values)
 
-fn places_of(
-    x: Option[Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]]
-) -> Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]:
+fn places_of(x: Option[Numbers]) -> Numbers:
     return match x:
         None => m![]
         places: list[float64] => places
@@ -110,7 +102,7 @@ fn places_of(
         places: Matrix[int32] => places
         places: Matrix[int8] => places
 
-fn in_a_row(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> bool:
+fn in_a_row(values: Numbers) -> bool:
     return match values:
         _: list[float64] => true
         m: Matrix[float64] => m.rank() == 1
@@ -118,7 +110,7 @@ fn in_a_row(values: Union[list[float64], Matrix[float64], Matrix[float32], Matri
         m: Matrix[int32] => m.rank() == 1
         m: Matrix[int8] => m.rank() == 1
 
-fn numbers(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> list[float64]:
+fn numbers(values: Numbers) -> list[float64]:
     return match values:
         items: list[float64] => items
         m: Matrix[float64] => listed(m)
@@ -131,9 +123,7 @@ fn listed(m: Matrix[float64]) -> list[float64]:
         Ok(items) => items
         Err(_) => []
 
-fn as_given(
-    found: list[float64], values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> Union[list[float64], Matrix[float64]]:
+fn as_given(found: list[float64], values: Numbers) -> Union[list[float64], Matrix[float64]]:
     return match values:
         _: list[float64] => found
         _ => matrix_of(found)

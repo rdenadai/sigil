@@ -82,6 +82,11 @@ def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
             "fn f() -> None:\n    loop i < 3:\n        invariant (i + 1) > 0, 'x'\n        decreases -(i)\n        i += 1\n",
         ),
         pytest.param(
+            "type  Names=list[ string ]\nexport type Id=Union[int32,string]\n",
+            "type Names = list[string]\nexport type Id = Union[int32, string]\n",
+            id="type-alias",
+        ),
+        pytest.param(
             "type  A=int32 where (value%2)==0\nexport type B=int32 where  -value<3\n",
             "type A = int32 where (value % 2) == 0\nexport type B = int32 where -value < 3\n",
             id="refinement-type",

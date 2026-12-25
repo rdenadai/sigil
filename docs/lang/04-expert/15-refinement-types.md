@@ -16,6 +16,8 @@ fn connect(host: string, port: Port) -> None:
 After that every function that takes a `Port` can trust it. In memory a `Port` is an
 `int32`, so passing one costs nothing.
 
+Without `where`, `type` only gives a type [another name](../02-intermediate/07-match.md#name-a-type).
+
 ## Get a value of the type
 
 | Write | When the condition is false |
@@ -161,4 +163,4 @@ Run [`31-refinement-types.sl`](../../examples/04-expert/31-refinement-types.sl) 
 
 [Previous: Contracts](14-contracts.md) | [Expert](README.md) | Next: [Workers](16-workers.md)
 
-Designed in: [SEP-048: Refinement Types](../../proposals/048-refinement-types.md).
+Designed in: [SEP-048: Refinement Types and Type Aliases](../../proposals/048-refinement-types.md).

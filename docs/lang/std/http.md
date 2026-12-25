@@ -34,7 +34,7 @@ Each is `async` and gives a `Result[Response, HttpError]`. The `url` is a `strin
 | Option | Default | Meaning |
 |---|---|---|
 | `query` | `{}` | a `map[string, string]`, or a `MultiMap` for repeated names. It goes behind the query of the URL |
-| `headers` | `{}` | the same two types |
+| `headers` | `{}` | the same two types. The module names them together `Fields` |
 | `json` | | any value that [`Json`](json.md) takes. For a `null` alone, use `text` |
 | `form` | | a map, as a form in a page sends it, or a [`FormData`](#files) with files |
 | `text`, `body` | | a `string`, or a `list[byte]` |

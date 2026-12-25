@@ -80,6 +80,7 @@ suppression comments; the `L` code is the diagnostic code.
 | `L0003` | `unreachable-code` | warning | no |
 | `L0004` | `shadowed-variable` | warning | no |
 | `L0005` | `duplicate-match-arm` | warning | no |
+| `L0006` | `unused-alias` | warning | no |
 | `L0201` | `pure-candidate` | allowed | no |
 | `L0401` | `comptime-candidate` | warning | yes |
 | `L0501` | `sql-template` | warning | no |
@@ -125,6 +126,9 @@ not checked, and neither are names declared with `export` or re-exported with
   guarded arm never makes a later arm a duplicate, but a guarded arm can be a
   duplicate. The compiler already rejects arms after an irrefutable pattern
   and arms a union match has already covered.
+- **`unused-alias` (L0006).** A type alias
+  ([SEP-048](048-refinement-types.md#type-aliases)) that no other type and no expression of the
+  module names, unless it is exported.
 - **`pure-candidate` (L0201).** A function or method with no effect of any kind
   that is not declared `pure` ([SEP-046](046-pure-functions.md)). `main`,
   constructors, decorated and abstract functions, and local functions are not

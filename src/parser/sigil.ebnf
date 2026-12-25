@@ -194,10 +194,11 @@ record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;
 record_block = indent, { record_field }, { invariant_clause }, dedent;
 record_field = record_field_inline, newline;
-(* A refinement type (SEP-048), only at the top level of a file. `where` is a
-   contextual keyword after the base type, and `value` names the tested value
-   in the condition; both are ordinary identifiers everywhere else. *)
-type_declaration = "type", identifier, equal, type, "where", expression, newline;
+(* A type alias, or with `where` a refinement type (SEP-048), only at the top
+   level of a file. `where` is a contextual keyword after the type, and `value`
+   names the tested value in the condition; both are ordinary identifiers
+   everywhere else. *)
+type_declaration = "type", identifier, equal, type, [ "where", expression ], newline;
 (* The parents of a protocol are protocols whose members it also requires. *)
 protocol_declaration = "protocol", identifier, [ type_parameters ], [ protocol_parents ], colon,
                       protocol_block;

@@ -7,12 +7,12 @@ implemented: 2026-12-24
 superseded-by:
 ---
 
-# Refinement Types
+# Refinement Types and Type Aliases
 
 > **Status:** implemented, with checks at run time and for literals at compile time.
 > Builds on [SEP-046](046-pure-functions.md) and [SEP-047](047-design-by-contract.md).
 
-**Guide:** [Refinement types](../lang/04-expert/15-refinement-types.md). **Example:** [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl).
+**Guide:** [Refinement types](../lang/04-expert/15-refinement-types.md), [Name a type](../lang/02-intermediate/07-match.md#name-a-type). **Example:** [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl), [`15i-type-aliases.sl`](../examples/03-advanced/15i-type-aliases.sl).
 
 ## Motivation
 
@@ -64,15 +64,14 @@ the `where` predicate only; it is the value being tested. Everywhere else
 `value` stays an ordinary identifier (the examples corpus uses it widely).
 `where` is a contextual keyword after the base type of a `type` declaration.
 The predicate is one expression, without a message after it: the name of the type
-already says what the value should be. The declaration takes no type parameters. A
-`type Name = B` without `where` is error `E0400`: an alias would look like a new type
-and check nothing.
+already says what the value should be. The declaration takes no type parameters. Without
+`where` it declares a [type alias](#type-aliases).
 
 `export type` exports the refinement like any declaration
 ([SEP-013](013-modules.md)).
 
 ```ebnf
-type_declaration = "type", identifier, equal, type, "where", expression, newline;
+type_declaration = "type", identifier, equal, type, [ "where", expression ], newline;
                  (* at module level, also after "export" *)
 ```
 
@@ -93,7 +92,45 @@ record RefinementError:
     message: string
 ```
 
-## Semantics
+## Type aliases
+
+```sigil
+type Fields = Union[MultiMap[string, string], map[string, string]]
+
+export fn get(url: string, headers: Fields = {}) -> Response:
+    ...
+```
+
+`type Name = T` gives a type a second name. `Fields` and the union are the same type in every
+place, also in `is`, in a type pattern, and as a type argument. It is not a new type, unlike a
+refinement, an enum, or a record. So nothing converts, and the program that runs has no trace
+of it.
+
+- The type can be any type that a variable can have, and a protocol, as a bound. It can name
+  types that are declared later in the file, and other aliases.
+- The names in the type belong to the module that declares the alias. `export type` exports the
+  alias like any declaration, and a module that imports it needs none of those names.
+- An alias stands where its type can stand before a call, a field list, or a static member:
+  `Table()` for `type Table = SortedMap[string, int32]`, `Pair { a: 1, b: 2 }`,
+  `Size.parse(text)`, `Form.Circle`, and `class Special(Table)`. A union has no such places.
+- An alias has no type parameters, and it cannot name itself. Both are error `E0400`. A
+  declaration inside a function is `E0400` too. A generic type without its arguments,
+  `type Boxes = Box`, is `E0372`, as in any other place.
+- A message about a union writes the alias, and says once what it is. Of the types that
+  a program writes, only a union always comes from an annotation. A `list[string]` can be the type
+  of a literal, so it keeps its own name:
+
+  ```text
+  error[E0307]: Argument 1 expects stats.Numbers, got string
+     = note: Parameter 'values' is declared as stats.Numbers. stats.Numbers is Union[...]
+  ```
+
+- An alias that nothing uses is the finding `unused-alias` of the linter
+  ([SEP-036](036-linter.md)), unless it is exported.
+
+`std.http` exports `Fields`, and `std.stats`, `std.series`, and `std.cluster` export `Numbers`.
+
+## Semantics of refinements
 
 The rule behind everything below: **a value whose type is a refinement satisfies its
 predicate, always.** So no operation, conversion, or alias makes such a value without the
@@ -294,8 +331,11 @@ prerequisite of this SEP.
 - **Wrapper records** (`record Port: value: int32` with an `invariant`).
   Works today with SEP-047 alone, but every use needs `.value`, and there is
   no zero-cost conversion to `int32`. Kept as the user-level fallback.
-- **Plain type aliases first** (`type Port = int32`). Useful, but they add a
-  name without adding a guarantee, and `type` would then mean two things. Rejected.
+- **Another keyword for aliases.** `type Port = int32` and `type Port = int32 where ...` read
+  alike and differ in one word, but that word says what differs: the condition. Rejected.
+- **Aliases with parameters** (`type Table[T] = map[string, T]`) and recursive aliases
+  (`type Tree = Union[int32, list[Tree]]`). No type of the standard library needs the first, and
+  an enum or a record says the second. Not in this SEP.
 - **Preserving refinements through arithmetic by default** (with runtime
   checks on every operation). Rejected: silent checks on ordinary `+` hide
   costs and traps; the conversion should be visible, or proven by SEP-055.
@@ -318,7 +358,10 @@ and purity need no rule of their own. The type is a subclass of its base type, w
 name. After the analysis, `erasure.py` gives it the name of its base, so code generation does
 not know refinements.
 
-Tests: `tests/analyzer/test_refinements.py`, `tests/e2e/test_native_refinements.py`, and
+The alias of a declared type becomes the symbol of that type, as an import with `as` does. Any
+other alias keeps its type (`src/analyzer/type_aliases.py`). No later stage knows aliases.
+
+Tests: `tests/analyzer/test_type_aliases.py`, `tests/analyzer/test_refinements.py`, `tests/e2e/test_native_refinements.py`, and
 `tests/parser/test_parser_refinements.py`.
 
 ## See also
