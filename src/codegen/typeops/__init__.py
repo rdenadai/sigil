@@ -64,10 +64,21 @@ class TypeOpsCodegenMixin(
 ):
     """Emit immutable descriptors for supported types."""
 
+    def _generic_spelling(self, semantic_type: SemanticType) -> SemanticType:
+        """Return `Box[int32]` for its layout `Box.int32`, so that both share one set of functions."""
+        if not isinstance(semantic_type, ClassType):
+            return semantic_type
+        arguments = tuple(self._class_type_substitutions.get(semantic_type.name, {}).values())  # type: ignore[attr-defined]
+        name = semantic_type.name.split(".", 1)[0]
+        if not arguments or self._specialized_class_name(name, arguments) != semantic_type.name:  # type: ignore[attr-defined]
+            return semantic_type
+        return GenericType(ClassType(name), arguments)
+
     def _type_ops_descriptor(self, semantic_type: SemanticType, *, allow_complex: bool = False) -> ir.GlobalVariable:
         supported_complex = allow_complex and self._type_ops_contains_complex(semantic_type)
         if not self._type_ops_supported(semantic_type) and not supported_complex:
             raise self._error(f"TypeOps does not support '{semantic_type}' yet")
+        semantic_type = self._generic_spelling(semantic_type)
         descriptor = self._type_ops_cache.get(semantic_type)
         if descriptor is not None:
             return descriptor
@@ -183,6 +194,7 @@ class TypeOpsCodegenMixin(
         return semantic_type == STRING
 
     def _emit_type_ops_callbacks(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
+        semantic_type = self._generic_spelling(semantic_type)
         callbacks = self._type_ops_callbacks_cache.get(semantic_type)
         if callbacks is not None:
             return callbacks
