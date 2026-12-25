@@ -1,14 +1,14 @@
 ---
 sep: 093
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 # Groups of Tasks
 
-> **Status:** proposed
+> **Status:** accepted, not implemented yet
 
 ## Motivation
 
@@ -124,7 +124,7 @@ group, but the Tasks that it starts belong to the scope where it began.
 
 ## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | A function, or a block `taskgroup:`? | the function |
 | When `work` gives an `Err`: cancel the other Tasks, or wait for them? | cancel them |
