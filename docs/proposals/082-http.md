@@ -224,7 +224,8 @@ blocks.
 - A body that a server does not read, and that is not short, ends the connection. The server reads on
   for up to two seconds first, because the system can drop an answer when unread bytes are left.
 - A first line or headers that are too long give 431, and a request that is too slow 408.
-- The client asks for gzip and unpacks it (#343), within the limit. The server does not pack by
+- The client asks for gzip and unpacks it (#343), within the limit. It unpacks 4 KB at a time, so a
+  body goes at most about 4 MB over the limit before it stops. The server does not pack by
   itself.
 
 ## Implementation notes
