@@ -224,7 +224,8 @@ building from a list read every element.
 
 A map or a set is a tree of the same width, ordered by the hash of the keys, with
 the same costs. Building one from a `map` or a `set` fills its nodes in place, so it is
-much faster than adding the entries one by one.
+much faster than adding the entries one by one. Keys that somebody chooses to share one
+hash cost a little more each, and not a search through all of them.
 
 ## `MultiMap`
 

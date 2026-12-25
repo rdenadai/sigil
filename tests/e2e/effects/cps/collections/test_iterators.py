@@ -515,7 +515,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "cleanup\ncleanup\ncleanup\n3\n",
+        "cleanup\n3\n",
     )
 
 

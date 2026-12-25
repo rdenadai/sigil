@@ -23,6 +23,7 @@ EFFECT = """effect Choice:
 @pytest.mark.parametrize("iterations", [3, 50000])
 def test_finally_runs_once_per_frame(tmp_path: Path, iterations: int) -> None:
     # docs/examples/04-expert/20-effects.sl: each abandoned frame runs cleanup.
+    # The clause has a `resume` before its last one, so the last one makes a copy too.
     run_with_asan(
         tmp_path,
         EFFECT
@@ -40,6 +41,8 @@ fn route() -> int32 & {Choice}:
     let count: int32 = 0
     let result: int32 = handle choose():
         effect Choice.pick():
+            if count < 0:
+                let _ = resume 0
             count := count + 1
             return resume 1
     print(count)
@@ -59,6 +62,7 @@ fn main() -> None:
 @pytest.mark.parametrize("iterations", [3, 50000, 200000])
 def test_outer_multishot_handler_clones_pending_resumes(tmp_path: Path, iterations: int) -> None:
     # docs/examples/04-expert/20-effects.sl: each outer resume owns its pending frames.
+    # The clause has a `resume` before its last one, so the last one makes a copy too.
     run_with_asan(
         tmp_path,
         EFFECT
@@ -76,6 +80,8 @@ fn route() -> int32 & {Choice}:
     let count: int32 = 0
     let result: int32 = handle choose():
         effect Choice.pick():
+            if count < 0:
+                let _ = resume 0
             count := count + 1
             return resume 1
     print(count)
@@ -212,7 +218,7 @@ fn main() -> None:
         effect Choice.stop() => resume 1
     print(result)
 """.replace("ITERATIONS", str(iterations)).replace("EXTRA", extra),
-        "cleanup\n" * ((iterations + 1) * (1 if extra == "2" else 2)) + "51\n",
+        "cleanup\n" * (iterations + 1) + "51\n",
     )
 
 

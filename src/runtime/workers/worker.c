@@ -332,6 +332,7 @@ static void *worker_thread(void *argument) {
         sigil_assert_return_stdout();
         fflush(stdout);
         fprintf(stderr, "worker trapped: %s\n", state->message);
+        sigil_contract_report_clause();
         sigil_channels_stop();
         sigil_port_abandon();
         sigil_uv_abandon();

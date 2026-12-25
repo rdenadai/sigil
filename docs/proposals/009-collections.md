@@ -337,10 +337,11 @@ records through a multiplication with parts of the secret. The order of a set an
 map is the order of insertion, so a program does not see the secret, and
 `hash(x)` ([SEP-058](058-core-protocols.md)) does not use it.
 
-The secret does not reach two places. A `hash` method of a class, also one of
-`@derive(Hashable)`, gives a number that the class can keep, so it is the same in every
-run: objects whose methods give one number share one place. And `PersistentMap` and
-`PersistentSet` use `hash(x)` ([SEP-053](053-persistent-collections.md#what-is-sigil-and-what-is-native)).
+The secret does not reach a `hash` method of a class, also one of
+`@derive(Hashable)`. It gives a number that the class can keep, so it is the same in every
+run: objects whose methods give one number share one place. `PersistentMap` and
+`PersistentSet` use `hash(x)` first, and the hash with the secret for keys that share all
+of it ([SEP-053](053-persistent-collections.md#what-is-sigil-and-what-is-native)).
 
 ### Iterator invalidation
 

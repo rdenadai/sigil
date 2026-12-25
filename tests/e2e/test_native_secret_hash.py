@@ -60,17 +60,18 @@ def test_texts_that_shared_a_slot_are_spread(tmp_path: Path) -> None:
 
 # The arguments are the second numbers of pairs whose first ones are 0, 1, and so on.
 PAIRS = """import std.env as env
+from std.collections import PersistentSet
 
 extern 'C' fn clock() -> int64
 
 fn spent(seconds: list[int64]) -> int64:
     let least: int64 = 1000000000
     for _ in 0..3:
-        let pairs: set[tuple[int64, int64]] = {}
+        let pairs: KIND = START
         unsafe:
             let started = clock()
         for at in 0..seconds.len():
-            pairs.add((at, seconds.get(at)))
+            ADD
         unsafe:
             least := min(least, clock() - started)
         assert pairs.len() == seconds.len()
@@ -92,11 +93,23 @@ def signed(value: int) -> int:
     return value - 2**64 if value >= 2**63 else value
 
 
-def test_pairs_with_one_public_hash_are_spread(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("kind", "start", "add"),
+    [
+        ("set[tuple[int64, int64]]", "{}", "pairs.add((at, seconds.get(at)))"),
+        (
+            "PersistentSet[tuple[int64, int64]]",
+            "PersistentSet[tuple[int64, int64]]({})",
+            "pairs := pairs.add((at, seconds.get(at)))",
+        ),
+    ],
+    ids=["set", "persistent"],
+)
+def test_pairs_with_one_public_hash_are_spread(tmp_path: Path, kind: str, start: str, add: str) -> None:
     # The public hash of a pair is `(start * prime ^ first) * prime ^ second`, so all of these have the hash 5.
     alike = [signed((START * PRIME ^ first) * PRIME ^ 5) for first in range(4000)]
     program = tmp_path / "program.sl"
-    program.write_text(PAIRS)
+    program.write_text(PAIRS.replace("KIND", kind).replace("START", start).replace("ADD", add))
     assert (done := compile_program(program, tmp_path / "build")).returncode == 0, done.stderr
     lists = [",".join(map(str, numbers)) for numbers in (range(4000), alike)]
     result = subprocess.run([tmp_path / "build/program", *lists], capture_output=True, text=True, timeout=60)

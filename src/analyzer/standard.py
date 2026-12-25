@@ -423,8 +423,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.collections": {
         **_INDEX_ERROR,
         "popcount": ({"bits": INT64}, INT64, "llvm.ctpop"),
-        # The hash and the equality of map keys and set elements.
         "hash_of": ({"value": _T}, INT64, "sigil_value_hash"),
+        "secret_hash_of": ({"value": _T}, INT64, "sigil_value_secret_hash"),
         "values_equal": ({"left": _T, "right": _T}, BOOL, "sigil_values_equal"),
         # What `clone` gives. It ends the program for a type without a copy, whose collection has none either.
         "clone_of": ({"value": _T}, _T, "sigil_value_clone"),

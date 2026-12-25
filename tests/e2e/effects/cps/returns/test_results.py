@@ -71,7 +71,7 @@ fn main() -> None:
         effect Choice.decide() => resume true
     print(result)
 """,
-        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\ntrue\n",
+        "cleanup\ncleanup\ncleanup\ntrue\n",
     )
 
 

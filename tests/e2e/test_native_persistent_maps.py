@@ -95,6 +95,55 @@ fn main() -> None:
     assert run(tmp_path, source) == "0 -1\n1 1\n20 20\n3 -1\n5 3 2 20 1\ntrue\n"
 
 
+CROWDED = """
+fn copied(rows: map[tuple[int64, int64], string]) -> map[tuple[int64, int64], string]:
+    let copy: map[tuple[int64, int64], string] = {}
+    for key, value in rows:
+        copy.set(key, value)
+    return copy
+
+fn main() -> None:
+    let seconds: list[int64] = [SECONDS]
+    let current = PersistentMap[tuple[int64, int64], string]({})
+    let model: map[tuple[int64, int64], string] = {}
+    let versions: list[PersistentMap[tuple[int64, int64], string]] = []
+    let models: list[map[tuple[int64, int64], string]] = []
+    let seed: int64 = 12345
+    for step in 0..3000:
+        seed := (seed * 1103515245 + 12345) % 2147483648
+        let at = seed // 65536 % seconds.len()
+        let key = (at, seconds.get(at))
+        if seed // 7 % 5 < 3 and step < 2000:
+            current := current.set(key, `{step}`)
+            model.set(key, `{step}`)
+        else:
+            current := current.remove(key)
+            model.remove(key)
+        assert current.len() == model.len() and current.get(key, '') == model.get(key, '')
+        if step % 300 == 0:
+            versions.append(current)
+            models.append(copied(model))
+            assert current == PersistentMap[tuple[int64, int64], string](model)
+            assert hash(current) == hash(PersistentMap[tuple[int64, int64], string](model))
+    for at, version in versions:
+        assert version.to_map() == models.get(at)
+        for number, second in seconds:
+            let key = (number, second)
+            assert version.get(key, '') == models.get(at).get(key, '')
+            let other = version.set(key, 'new').remove(key)
+            assert not other.contains(key) and other.set(key, 'x').len() == version.set(key, 'y').len()
+    print('same')
+"""
+
+
+def test_a_crowd_of_equal_hashes_is_a_map_like_every_other(tmp_path: Path) -> None:
+    # Every key has one of three hashes, so the tree needs the levels of the second one.
+    prime, start = 1099511628211, 1469598103934665603
+    seconds = [((start * prime ^ first) * prime ^ first % 3) % 2**64 for first in range(200)]
+    numbers = ", ".join(str(second - 2**64 if second >= 2**63 else second) for second in seconds)
+    run_with_asan(tmp_path, IMPORT + CROWDED.replace("SECONDS", numbers), "same\n")
+
+
 def test_iteration_gives_entries_that_share_their_values(tmp_path: Path) -> None:
     source = """
 fn main() -> Result[None, PipelineError]:
