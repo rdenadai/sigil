@@ -41,6 +41,9 @@ MATRIX_FUNCTIONS = tuple(
     "sqrt exp expm1 log log1p log2 log10 sin cos tan asin acos atan floor ceil trunc round".split()
 )
 MATRIX_SPREADS = ("var", "std")
+MATRIX_QUANTILES = ("median", "quantile")
+# Methods that need no axis: what a call can give, in order. The result is one element without the axis.
+_OPTIONAL = {**dict.fromkeys(MATRIX_SPREADS, ("axis", "ddof")), "median": ("axis",), "quantile": ("part", "axis")}
 _ORDERED = ("cumsum", "cumprod", "sort")  # these keep the shape, along one axis
 _MASKS = {"all", "any", "both", "either", "negated"}
 _FLOATS = {"pow", *MATRIX_FUNCTIONS}
@@ -53,7 +56,7 @@ _NUMBERS = {
     "unique",
     "searchsorted",
     *_ORDERED,
-    *MATRIX_SPREADS,
+    *_OPTIONAL,
     *MATRIX_REDUCTIONS,
 } - _MASKS
 # What the elements of a matrix can be, for the methods and functions that do not take every type.
@@ -113,7 +116,8 @@ def matrix_methods(receiver: MatrixType) -> dict[str, FunctionType]:
         "argsort": ({"axis": INT64}, MatrixType(INT64)),
         **dict.fromkeys(MATRIX_FUNCTIONS, ({}, receiver)),
         **dict.fromkeys(_ORDERED, ({"axis": INT64}, receiver)),
-        **dict.fromkeys(MATRIX_SPREADS, ({}, matrix_quotient_element(element))),
+        **dict.fromkeys(("median", *MATRIX_SPREADS), ({}, matrix_quotient_element(element))),
+        "quantile": ({"part": FLOAT64}, matrix_quotient_element(element)),
         "convert": ({}, ResultType(UNKNOWN, MATRIX_ERROR)),
         **{name: ({}, matrix_reduction_element(name, element)) for name in MATRIX_REDUCTIONS},
         "to_list": ({}, ResultType(flat, MATRIX_ERROR)),
@@ -160,13 +164,16 @@ class MatrixTargetAnalyzerMixin:
             return self._matrix_target_signature(member, receiver)
         if name == "convert":
             return self._matrix_convert_signature(member, receiver)
-        if name in MATRIX_SPREADS and member.children:
+        if name in _OPTIONAL and member.children:
             positional = sum(child.type != ASTType.NAMED_ARGUMENT for child in member.children)
             named = {child.value for child in member.children if child.type == ASTType.NAMED_ARGUMENT}
-            given = tuple(part for index, part in enumerate(("axis", "ddof")) if index < positional or part in named)
-            member.metadata["matrix_spread"] = given
+            given = tuple(part for index, part in enumerate(_OPTIONAL[name]) if index < positional or part in named)
+            if name == "quantile" and "part" not in given:
+                given = ("part", *given)  # The check of the call reports it.
+            member.metadata["matrix_parts"] = given
             returns = MatrixType(signature.returns) if "axis" in given else signature.returns
-            return FunctionType(signature.name, (INT64,) * len(given), returns, parameter_names=given)
+            types = tuple(FLOAT64 if part == "part" else INT64 for part in given)
+            return FunctionType(signature.name, types, returns, parameter_names=given)
         if name in MATRIX_REDUCTIONS and member.children:
             # An axis keeps its place with the length 1, so the result is a matrix.
             return FunctionType(signature.name, (INT64,), MatrixType(signature.returns), parameter_names=("axis",))

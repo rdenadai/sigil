@@ -358,6 +358,11 @@ EXPECTED_OUTPUTS = {
         "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\ntrue\ntrue\n"
         "true\nfalse\ntrue\nfalse\n907060870\n"
     ),
+    "02-intermediate/36-statistics.sl": (
+        "mean 32, median 13.5\nthree of four took less than 33.75 ms\n4 values from 11 to 90\n"
+        "1.25\n1.6666666666666667\n1\ntrue\n5\n7\n[[0.3999999999999999],\n [1.5999999999999996]]\nvirginica\n"
+        "[[4],\n [2]]\n[[4.5, 6, 3]]\n"
+    ),
     "02-intermediate/37-logging.sl": (
         'false\n"info","message":"listening","port":8080}\n"warn","message":"disk almost full","free_mb":120}\n'
         '"debug","message":"started","request":"a81f","password":"***"}\n'

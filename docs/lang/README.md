@@ -99,6 +99,7 @@ Control over when and how a program runs.
 - [`std.time`](std/time.md): durations, clocks, and waiting
 - [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
+- [`std.stats`](std/stats.md): statistics, and distances between points
 - [`std.regex`](std/regex.md): search a text for a pattern
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.binary`](std/binary.md): numbers and text in bytes

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
+from src.analyzer.symbols import FunctionSymbol, HandleSymbol, module_codegen_prefix, qualified_codegen_name
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     ArchivePackerType,
@@ -80,6 +80,9 @@ PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
 SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
 DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", "Connection"))
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
+# The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
+# of large values, so they refuse it.
+FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats",))
 _BYTES = CollectionType("list", BYTE)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
