@@ -370,3 +370,57 @@ def test_builtin_rejects_a_named_argument(call: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(f"fn main() -> None:\n    {call}\n")
     assert [item.message for item in error.value.exceptions] == [f"'{call.split('(')[0]}' takes no named arguments"]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "len",
+        "print",
+        "spawn",
+        "let g = len",
+        "let g: Callable[string, int64] = len",
+        "f := len",
+        "let items = [len]",
+        "let pair = (1, len)",
+        "let table = {'a': len}",
+        "let both = any(1, len)",
+        "let g = lambda => len",
+        "let g = true ? 1 : len",
+        "print(len)",
+        "print(`{len}`)",
+        "print(apply(len))",
+        "print([1] |> transform(abs) |> to_list)",
+        "len |> print",
+        "print(1 == len)",
+        "match len:\n        _ => print(1)",
+        "return len",
+    ],
+)
+def test_a_builtin_is_not_a_value(statement: str) -> None:
+    # Coverage program: docs/examples/01-basics/08-builtins-and-casts.sl
+    source = f"""fn apply(f: Callable[string, int64]) -> int64:
+    return f('ab')
+fn run(f: Callable[string, int64]) -> Callable[string, int64]:
+    {statement}
+    return f
+"""
+    name = next(name for name in ("spawn", "abs", "len", "print") if name in statement)
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    [found] = error.value.exceptions
+    assert (found.message, found.code) == (f"'{name}' can only be called: it is not a value", "E0371")
+    assert found.line == 4
+
+
+def test_a_builtin_name_can_be_a_stage_or_a_variable() -> None:
+    analyze(
+        """
+        fn main() -> None:
+            [1, 2] |> len |> print
+            let f = lambda text: string => len(text)
+            print(f('ab'))
+            let len = 3
+            print(len)
+        """
+    )

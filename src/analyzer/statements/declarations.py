@@ -9,7 +9,7 @@ from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.place_help import place_help
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.symbols import FunctionSymbol, VariableSymbol, linkable_codegen_name
+from src.analyzer.symbols import FunctionSymbol, VariableSymbol, discard_name, linkable_codegen_name
 from src.analyzer.types import (
     CALLABLE,
     INT8,
@@ -78,7 +78,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             if declaration.type_name and declaration.declared_type is None:
                 declared = self._validate_named_type(declaration.type_name, node)
             else:
-                declared = self._declared_type(declaration)
+                declared = self._declared_type(declaration, node)
         except SemanticError:
             return UNKNOWN
         return UNKNOWN if declared == CALLABLE or self._contains_unknown(declared) else declared
@@ -98,7 +98,9 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
         annotated = node.value.declared_type is not None or node.value.type_name is not None
         # Without a type, a declaration reads as one of type None.
         declared_hint = (
-            self._declared_type(node.value) if annotated or node.value.var_type != TokenAnnotationTypes.NONE else None
+            self._declared_type(node.value, node)
+            if annotated or node.value.var_type != TokenAnnotationTypes.NONE
+            else None
         )
         self._expected_expression_type = (
             declared_hint
@@ -126,7 +128,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             self._expected_expression_type = previous_expected
         node.children[0] = value
         value_type = self._value_type(value)
-        declared = self._declared_type(node.value)
+        declared = self._declared_type(node.value, node)
         if node.value.type_name and node.value.declared_type is None:
             declared = self._validate_named_type(node.value.type_name, node)
         if (
@@ -255,8 +257,8 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
         if isinstance(callable_target, VariableSymbol) and not callable_target.is_mutable:
             callable_target = callable_target.callable_target
         if name == "_":
-            # A discard binds no name, so it can repeat; it keeps its value under a name that no source can write.
-            name = node.value.name = f"_.{node.token.line}.{node.token.column}"
+            # A discard binds no name, so it can repeat.
+            name = node.value.name = discard_name(node.token.line, node.token.column)
         symbol = VariableSymbol(
             name=name,
             type=declared,

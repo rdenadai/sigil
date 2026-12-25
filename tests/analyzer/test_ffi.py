@@ -688,3 +688,7 @@ def test_lambda_capturing_through_a_match_or_a_shadowing_lambda_is_rejected(call
         f"fn run(items: ptr[byte], flag: int32) -> None:\n    qsort(items, 2, 1, {callback}"
     )
     assert_error(source, "E0350", "captures nothing")
+
+
+def test_the_internal_name_of_an_index_call_is_unknown() -> None:
+    assert_error("fn main() -> None:\n    __junction_index_call()\n", "E0361", "Unknown callable")

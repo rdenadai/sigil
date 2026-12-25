@@ -82,3 +82,79 @@ fn main() -> None:
     print(same[Producer[Item=int32]](One()).get())
 """
     SemanticAnalyzer(parse(source)).analyze()
+
+
+@pytest.mark.parametrize("name", ["Pair", "Tree"])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "record Holder:\n    part: {}",
+        "enum Holder:\n    One {{ part: {} }}",
+        "enum Holder[T]:\n    One {{ part: {} }} -> Holder[int64]",
+        "class Holder:\n    pub part: {}",
+        "let make = lambda part: {} => 1",
+    ],
+)
+def test_a_generic_type_needs_its_arguments_everywhere(parse, name: str, use: str) -> None:
+    declarations = DECLARATIONS.partition("fn main")[0]
+    with pytest.raises(SemanticExceptionGroup) as caught:
+        SemanticAnalyzer(parse(f"{declarations}{use.format(name)}\n")).analyze()
+
+    count = 2 if name == "Pair" else 1
+    found = [(error.code, error.message) for error in caught.value.exceptions]
+    assert found == [("E0372", f"Generic type '{name}' expects {count} argument(s), got 0")]
+
+
+def test_a_generic_enum_cannot_contain_itself_without_arguments(parse) -> None:
+    source = "enum Chain[T]:\n    Link { value: T, next: Chain }\n    End\n"
+    with pytest.raises(SemanticExceptionGroup) as caught:
+        SemanticAnalyzer(parse(source)).analyze()
+    assert [error.code for error in caught.value.exceptions] == ["E0372"]
+
+
+@pytest.mark.parametrize("name", ["list", "set", "map", "tuple", "array"])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "fn take(part: {}) -> None:\n    print(1)",
+        "fn make(part: int32) -> {}:\n    return part",
+        "let make = lambda part: {} => 1",
+        "let part: list[{}] = 1",
+        "record Holder:\n    part: {}",
+        "enum Holder:\n    One {{ part: {} }}",
+        "class Holder:\n    pub part: {}",
+        "class Holder:\n    pub fn take(self, part: {}) -> None:\n        print(1)",
+        "protocol Holder:\n    part: {}",
+        "protocol Holder:\n    fn take(self, part: {}) -> None:\n        ...",
+        "effect Log:\n    fn take(part: {}) -> None:\n        ...",
+    ],
+)
+def test_a_collection_type_needs_its_arguments(parse, name: str, use: str) -> None:
+    with pytest.raises((SemanticError, SemanticExceptionGroup)) as caught:
+        SemanticAnalyzer(parse(use.format(name) + "\n")).analyze()
+
+    (error,) = getattr(caught.value, "exceptions", [caught.value])
+    assert (error.code, error.line is not None) == ("E0372", True)
+    assert error.message.startswith(f"Type '{name}' needs type arguments, as in `{name}[")
+
+
+@pytest.mark.parametrize(("name", "kind"), [("print", "function"), ("string_of", "function"), ("limit", "variable")])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "fn take(part: {}) -> None:\n    print(1)",
+        "fn give() -> {}:\n    return 1",
+        "class Holder:\n    pub fn take(self, part: {}) -> None:\n        print(1)",
+        "record Holder:\n    part: {}",
+        "let make = lambda part: {} => 1",
+        "let part: {} = 1",
+    ],
+)
+def test_the_name_of_a_value_is_not_a_type(parse, name: str, kind: str, use: str) -> None:
+    values = "let limit = 3\nfn string_of(value: int32) -> string:\n    return 'a'\n"
+    with pytest.raises((SemanticError, SemanticExceptionGroup)) as caught:
+        SemanticAnalyzer(parse(f"{values}{use.format(name)}\n")).analyze()
+
+    found = getattr(caught.value, "exceptions", [caught.value])
+    assert [(error.code, error.message) for error in found] == [("E0361", f"'{name}' is a {kind}, not a type")]
+    assert found[0].line >= 4
