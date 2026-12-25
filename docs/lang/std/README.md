@@ -12,6 +12,7 @@ with their signatures, their errors, and a small program.
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
 | [`std.env`](env.md) | read program arguments and environment variables | |
+| [`std.settings`](settings.md) | fill a record from environment variables and a `.env` file | |
 | [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
 | [`std.csv`](csv.md) | read and write CSV, also files larger than the memory | |
 | [`std.url`](url.md) | read, change, and write URLs | |
@@ -78,6 +79,7 @@ example.
 | `UrlError` | `std.url` |
 | `GzipError` | `std.gzip` |
 | `JsonError` | `std.json` |
+| `SettingsError` | `std.settings` |
 | `UuidError` | `std.uuid` |
 | `CsvError` | `std.csv` |
 | `SqliteError` | `std.sqlite` |

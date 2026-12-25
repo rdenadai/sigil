@@ -92,6 +92,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/30-urls.sl`](02-intermediate/30-urls.sl) | `std.url`: the parts of a URL, links, escapes, queries, and the place of an error | passing |
 | [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |
 | [`02-intermediate/32-uuids.sl`](02-intermediate/32-uuids.sl) | `std.uuid`: random ones, ones in order of time, ones made from a name, and `parse` | passing |
+| [`02-intermediate/33-settings.sl`](02-intermediate/33-settings.sl) | `std.settings`: a record from the environment, a file, and defaults, a `Secret`, and every mistake at once | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |

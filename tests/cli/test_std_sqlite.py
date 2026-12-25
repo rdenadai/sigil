@@ -88,6 +88,17 @@ def test_records_that_no_row_can_fill(tmp_path: Path, source: str, message: str)
     assert message in errors(tmp_path, source)
 
 
+def test_a_class_says_which_part_of_its_method_is_wrong(tmp_path: Path) -> None:
+    source = (
+        f"{IMPORTS}class Own:\n    fn new():\n        pass\n\n    static fn from_row(row: sqlite.Row) -> int32:\n"
+        "        return 1\n\nfn made[T: FromRow](row: sqlite.Row) -> Result[T, SqliteError]:\n    return T.from_row(row)\n\n"
+        f"fn use(row: sqlite.Row) -> None:\n    print(made[Own](row))\n\n{MAIN}"
+    )
+    assert "'Own.from_row' is not `static fn from_row(row: Row) -> Result[Self, SqliteError]`" in errors(
+        tmp_path, source
+    )
+
+
 def test_a_record_can_derive_both_forms(tmp_path: Path) -> None:
     source = (
         f"{IMPORTS}from std.json import FromJson, ToJson\n\n@derive(FromRow, FromJson, ToJson)\n"
