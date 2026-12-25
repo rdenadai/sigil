@@ -7,9 +7,15 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.matrix.elements import split_nested
-from src.analyzer.matrix.methods import MATRIX_FUNCTIONS, MATRIX_REDUCTIONS, MATRIX_SPREADS, matrix_reduction_element
+from src.analyzer.matrix.methods import (
+    MATRIX_FUNCTIONS,
+    MATRIX_QUANTILES,
+    MATRIX_REDUCTIONS,
+    MATRIX_SPREADS,
+    matrix_reduction_element,
+)
 from src.analyzer.symbols import module_codegen_prefix
-from src.analyzer.types import BOOL, FLOAT32, INT64, ArrayType, CollectionType, MatrixType, SemanticType
+from src.analyzer.types import BOOL, FLOAT32, FLOAT64, INT64, ArrayType, CollectionType, MatrixType, SemanticType
 from src.codegen.matrix.layout import DATA, FLAG, FROZEN, INDEX, KIND, POINTER, RANK, SIZE
 from src.codegen.matrix.layout import call_runtime, dtype_code, load_dimension, load_field, mark_position
 from src.parser.schema import ASTNode, ASTType
@@ -47,6 +53,8 @@ class MatrixMemberCodegenMixin:
             return self._emit_matrix_reduction(node, name, matrix, element, arguments)
         if name in MATRIX_SPREADS:
             return self._emit_matrix_spread(node, member, matrix, element, arguments)
+        if name in MATRIX_QUANTILES:
+            return self._emit_matrix_quantile(node, member, matrix, element, arguments)
         if name in _OPERAND_METHODS:
             return self._emit_matrix_operand_method(node, name, matrix, kind, arguments[0])
         if name == "convert":
@@ -110,7 +118,7 @@ class MatrixMemberCodegenMixin:
     ) -> ir.Value:
         """Compute `var` or `std` of one axis as a matrix, or of everything as one element."""
         values = [self._emit_member_index(argument) for argument in arguments]
-        given = dict(zip(member.metadata.get("matrix_spread", ()), values, strict=True))
+        given = dict(zip(member.metadata.get("matrix_parts", ()), values, strict=True))
         element = matrix_reduction_element("mean", element)
         slot = self._entry_alloca(self._collection_element_llvm_type(element), "matrix_spread")
         operands = (
@@ -123,6 +131,30 @@ class MatrixMemberCodegenMixin:
         )
         mark_position(self)
         result = call_runtime(self.module, self._builder, "sigil_matrix_spread", POINTER, operands)
+        if "axis" in given:
+            return self._mark_owned_typeops_result(node, result)
+        return self._load_member_element(slot, element)
+
+    def _emit_matrix_quantile(
+        self: Any, node: ASTNode, member: ASTNode, matrix: ir.Value, element: SemanticType, arguments: list[ASTNode]
+    ) -> ir.Value:
+        """Compute `median` or `quantile` of one axis as a matrix, or of everything as one element."""
+        given = {
+            part: self._emit_expression(argument, FLOAT64) if part == "part" else self._emit_member_index(argument)
+            for part, argument in zip(member.metadata.get("matrix_parts", ("part",)), arguments)
+        }
+        element = matrix_reduction_element("mean", element)
+        slot = self._entry_alloca(self._collection_element_llvm_type(element), "matrix_quantile")
+        operands = (
+            matrix,
+            FLAG(int("axis" not in given)),
+            given.get("axis", INDEX(0)),
+            FLAG(int(member.value == "median")),
+            given.get("part", ir.Constant(ir.DoubleType(), 0.5)),
+            self._builder.bitcast(slot, POINTER),
+        )
+        mark_position(self)
+        result = call_runtime(self.module, self._builder, "sigil_matrix_quantile", POINTER, operands)
         if "axis" in given:
             return self._mark_owned_typeops_result(node, result)
         return self._load_member_element(slot, element)
