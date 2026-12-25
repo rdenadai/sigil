@@ -427,6 +427,20 @@ void sigil_sqlite_close(connection *closed) {
     closed->handle = NULL;
 }
 
+/* SQLite does not call the handler of a lock when a connection turns this on while another one uses the file. */
+static void use_wal(request *asked, const char *where) {
+    connection *used = asked->connection;
+    int64_t end = now() + used->wait;
+    int code;
+    used->author = SQL_OF_RUNTIME;
+    while (((code = sqlite3_exec(used->handle, "PRAGMA journal_mode = WAL", NULL, NULL, NULL)) & 0xff) == SQLITE_BUSY &&
+           now() < end && !stopped(used)) {
+        nanosleep(&(struct timespec){.tv_nsec = 5 * MILLISECOND}, NULL);
+    }
+    used->author = SQL_OF_PROGRAM;
+    if (code != SQLITE_OK) fail_sqlite(asked, where);
+}
+
 static void open_file(request *asked) {
     static const int flags[] = {SQLITE_OPEN_READONLY, SQLITE_OPEN_READWRITE, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE};
     connection *used = asked->connection;
@@ -460,7 +474,7 @@ static void open_file(request *asked) {
                 where);
     }
     if (asked->reason == NO_REASON && used->wal && used->mode != OPEN_READS) {
-        run_own(asked, "PRAGMA journal_mode = WAL", where);
+        use_wal(asked, where);
     }
     if (asked->reason != NO_REASON) sigil_sqlite_close(used);
     free(where);
