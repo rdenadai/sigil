@@ -141,10 +141,17 @@ class Account:
 | `static fn make()` | Private |
 | `pub static fn make()` | Public |
 | `pub const VERSION: string` | Public and immutable |
+| `fn new(...)`, `pub fn new(...)` | Public |
 
 There is no `private` keyword. Omitting `pub` is the explicit language default:
 public API surface must be declared rather than inferred. Access checking is an
 analyzer rule; the parser records the choice in the member's `is_pub` metadata.
+
+A constructor is the exception: it is always public, and `pub` before it changes
+nothing. A class that another module can name is a class that it can make. A
+module that wants to keep the making of its objects to itself does not export the
+class, and exports a function that returns them. Other modules can use the public
+members of such an object, but cannot name its class.
 
 ## Abstract Classes
 

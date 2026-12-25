@@ -180,7 +180,7 @@ def test_variadic_call_through_a_module_member(tmp_path: Path) -> None:
         "export extern 'C' fn printf(format: string, ...) -> int32\n",
         "import clib\n\nfn main() -> int32:\n    clib.printf('%d %f\\n', 1, 2.5)\n    return 0\n",
     )
-    assert re.search(r'call i32 \(i8\*, \.\.\.\) @"?printf"?\(i8\* %"?[\w.]+"?, i32 1, double 2\.5', ir_text)
+    assert re.search(r'call i32 \(ptr, \.\.\.\) @"?printf"?\(ptr %"?[\w.]+"?, i32 1, double 2\.5', ir_text)
     assert "sigil_ffi_cstring" in ir_text
 
 
@@ -193,7 +193,7 @@ def test_export_in_a_non_root_module_runs_every_initializer(tmp_path: Path) -> N
     export = ir_text[re.search(r'define i32 @"?shift"?\(', ir_text).start() :]
     export = export[: export.index("}")]
     assert re.search(r'call void @"?sigil\.ffi\.init"?\(\)', export)
-    assert re.search(r'call i32 @"?sigil_module_\w*clib\w*shift"?\(i8\* null', export)
+    assert re.search(r'call i32 @"?sigil_module_\w*clib\w*shift"?\(ptr null', export)
     init = ir_text[re.search(r'define void @"?sigil\.ffi\.init"?\(\)', ir_text).start() :]
     init = init[: init.index("}")]
     assert init.count(".sigil.module.init.") == 2

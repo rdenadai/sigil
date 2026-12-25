@@ -111,10 +111,12 @@ Waits for the next client and gives its `TcpStream`. Tasks that wait together ge
 the clients in the order in which they asked, so a fixed number of Tasks that accept
 and answer is a limit on the clients that are served at once.
 
-A cancelled `accept` loses no client: the next `accept` gets it. A client that
-dropped the connection while it waited is skipped. When no file can be opened any
-more, the clients that wait are closed, and `accept` gives `Other` with the number of
-`EMFILE`; the next one waits again.
+A cancelled `accept` loses no client: the next `accept` gets it. This holds for the
+Task of `accept` itself: a function of yours that returns the client has its result
+dropped like any other, which closes the connection. A client that dropped the
+connection while it waited is skipped. When no file can be opened any more, the clients
+that wait are closed, and `accept` gives `Other` with the number of `EMFILE`; the next
+one waits again.
 
 ### `stop`
 
