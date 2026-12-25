@@ -432,6 +432,7 @@ class CodegenBase(LlvmTypeMixin):
         self._emit_c_import_wrappers()  # type: ignore[attr-defined]
         if self._worker_program:
             self._emit_worker_module()  # type: ignore[attr-defined]
+        self._extend_native_arguments()  # type: ignore[attr-defined]
         self._move_stack_slots_to_entry()
         return str(self.module)
 
