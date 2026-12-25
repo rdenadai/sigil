@@ -31,6 +31,11 @@ fn show(x: float64, l: int64, s: int8, c: C[float64]) -> None:
     let found: %s = %s
 """
 
+CHOICE = """match l:
+        1 => %s
+        _ => %s
+    """
+
 
 def errors(parse, source: str) -> list[str]:
     try:
@@ -87,6 +92,14 @@ def test_the_order_of_the_arguments_does_not_matter(parse, kind: str, left: str,
         ("C[float64]", "C(3.0, x)"),
         ("C[int8]", "C(3, s)"),
         ("list[float64]", "[apply(3, x, lambda v => v * 2)]"),
+        ("list[int64]", f"[first({CHOICE % (3, 4)}, l)]"),
+        ("list[int8]", f"[first(s, {CHOICE % (3, -4)})]"),
+        ("list[float64]", f"[first({CHOICE % (0.5, 4)}, x)]"),
+        ("list[int64]", f"[first({CHOICE % (3, 5000000000)}, 4)]"),
+        ("list[float64]", f"[min({CHOICE % (3, 'true ? 4 : 5')}, x)]"),
+        ("list[list[float64]]", f"[first([{CHOICE % (3, 4)}], [x])]"),
+        ("P[int64]", f"P {{ a: {CHOICE % (3, 4)}, b: l }}"),
+        ("C[float64]", f"C({CHOICE % (0.5, 1.5)}, x)"),
     ],
 )
 def test_other_places(parse, kind: str, value: str) -> None:
@@ -106,6 +119,8 @@ def test_other_places(parse, kind: str, value: str) -> None:
         ("first([1, 200], [s])", "E0380 Value 200 out of range for int8"),
         ("P { a: 300, b: s }.a", "E0380 Value 300 out of range for int8"),
         ("C(300, s).a", "E0380 Value 300 out of range for int8"),
+        (f"first({CHOICE % (3, 300)}, s)", "E0380 Value 300 out of range for int8"),
+        (f"first({CHOICE % (3, 's')}, l)", "E0373 Conflicting inference for type parameter 'T': int32 and int64"),
         ("first(s, 3.0)", "E0373 Conflicting inference for type parameter 'T': int8 and float32"),
         ("first(3, 'a')", "E0373 Conflicting inference for type parameter 'T': int32 and string"),
         ("first(l, s)", "E0373 Conflicting inference for type parameter 'T': int64 and int8"),
