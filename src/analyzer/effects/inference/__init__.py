@@ -25,6 +25,7 @@ from src.analyzer.types import (
     TypeParameterType,
 )
 from src.lexer.token import TokenAnnotationTypes
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -697,7 +698,7 @@ class BlockingEffectInference:
                     if param.name == "self" or param.type_name == "Self"
                     else analyzer._type_from_ast(param.declared_type)
                     if param.declared_type is not None
-                    else analyzer._annotation_type(param.value, param.type_name, node)
+                    else analyzer._annotation_type(param.value, param.type_name, type_place(param, node))
                     for param in node.value.params
                 )
             finally:

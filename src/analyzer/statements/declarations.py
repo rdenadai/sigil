@@ -35,6 +35,7 @@ from src.analyzer.types import (
 )
 from src.lexer.scanners import decode_integer_literal
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
@@ -76,7 +77,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             return UNKNOWN
         try:
             if declaration.type_name and declaration.declared_type is None:
-                declared = self._validate_named_type(declaration.type_name, node)
+                declared = self._validate_named_type(declaration.type_name, type_place(declaration, node))
             else:
                 declared = self._declared_type(declaration, node)
         except SemanticError:
@@ -130,7 +131,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
         value_type = self._value_type(value)
         declared = self._declared_type(node.value, node)
         if node.value.type_name and node.value.declared_type is None:
-            declared = self._validate_named_type(node.value.type_name, node)
+            declared = self._validate_named_type(node.value.type_name, type_place(node.value, node))
         if (
             node.value.declared_type is None
             and node.value.var_type == TokenAnnotationTypes.NONE

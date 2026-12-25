@@ -45,6 +45,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.tasks import _mentions_type_parameter
 from src.lexer.token import TokenAnnotationTypes
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -355,8 +356,8 @@ class RecordAnalyzerMixin:
         if declaration.declared_type is not None:
             return self._type_from_ast(declaration.declared_type)
         if declaration.type_name:
-            return self._validate_named_type(declaration.type_name, member)
-        return self._annotation_type(declaration.attr_type, declaration.type_name, member)
+            return self._validate_named_type(declaration.type_name, type_place(declaration, member))
+        return self._annotation_type(declaration.attr_type, declaration.type_name, type_place(declaration, member))
 
     def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
         record = self.current_scope.lookup(str(node.value))

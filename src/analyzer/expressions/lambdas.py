@@ -7,6 +7,7 @@ from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.place_help import place_help
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import NONE, FunctionType, OptionType, ResultType, SemanticType, UnknownType
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -46,9 +47,9 @@ class LambdaAnalyzerMixin(AnalyzerBase):
             else (
                 expected_parameters[index]
                 if index < len(expected_parameters) and not param.has_annotation
-                else self._validate_named_type(param.type_name, node)
+                else self._validate_named_type(param.type_name, type_place(param, node))
                 if param.type_name
-                else self._annotation_type(param.value, param.type_name, node)
+                else self._annotation_type(param.value, param.type_name, type_place(param, node))
             )
             for index, param in enumerate(declaration.params)
         )
@@ -68,9 +69,11 @@ class LambdaAnalyzerMixin(AnalyzerBase):
         elif unannotated and isinstance(expected, FunctionType):
             return_type = expected.returns
         elif declaration.return_type_name:
-            return_type = self._validate_named_type(declaration.return_type_name, node)
+            return_type = self._validate_named_type(declaration.return_type_name, type_place(declaration, node))
         else:
-            return_type = self._annotation_type(declaration.return_type, declaration.return_type_name, node)
+            return_type = self._annotation_type(
+                declaration.return_type, declaration.return_type_name, type_place(declaration, node)
+            )
         previous_scope = self.current_scope
         previous_loop_depth = self._loop_depth
         self._enter_scope().is_function = True

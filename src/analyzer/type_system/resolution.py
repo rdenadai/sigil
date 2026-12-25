@@ -57,7 +57,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes
-from src.parser.generics import type_text
+from src.parser.generics import type_place, type_text
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -334,7 +334,7 @@ class TypeResolutionMixin:
         declared = getattr(declaration, "declared_type", None)
         if declared is not None:
             return self._type_from_ast(declared)
-        return self._annotation_type(declaration.var_type, declaration.type_name, node)
+        return self._annotation_type(declaration.var_type, declaration.type_name, type_place(declaration, node))
 
     def _type_from_ast(self: Any, node: ASTNode) -> SemanticType:
         if node.type == ASTType.ROW_TYPE:

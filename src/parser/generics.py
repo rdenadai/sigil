@@ -12,7 +12,16 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser.constants import LITERALS_EQUAL_TO_TYPES, TYPE_ANNOTATIONS
-from src.parser.schema import ASTNode, ASTType, ParserError
+from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ParserError
+
+
+def type_place(declared: Any, node: ASTNode) -> ASTNode:
+    """Return the place of the type that a parameter, a field, a variable, or a function declares, for an error.
+
+    `node` is the declaration, for a type that no source has.
+    """
+    token = declared.return_type_token if isinstance(declared, ASTFunctionDeclaration) else declared.type_token
+    return node if token is None else ASTNode(ASTType.IDENTIFIER, value=token.value, token=token)
 
 
 def type_text(node: ASTNode) -> str:
