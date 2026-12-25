@@ -44,8 +44,19 @@ ASYNC_RUNTIME_SOURCES = (
 ASYNC_RUNTIME_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_task_", re.MULTILINE)
 # The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
 # loop or use such natives.
-EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c", "std/listener.c", "std/streams.c", "std/process.c")
+EVENT_LOOP_SOURCES = (
+    "tasks/uv_backend.c",
+    "std/io.c",
+    "std/net.c",
+    "std/listener.c",
+    "std/streams.c",
+    "std/process.c",
+    "std/stop.c",
+)
 EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process)_", re.MULTILINE)
+
+# The natives that take the signals of the process, or end it. They need a program of their own.
+SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|finish_within)\"?\(", re.MULTILINE)
 
 # The natives of std.fs and of the files and buffers of std.io, linked only into programs that import one of them.
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")

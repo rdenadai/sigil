@@ -140,6 +140,22 @@ def test_library_rejects_main(
     assert f"--emit={kind} builds a library for C; remove main" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("call", ["wait_for_stop()", "finish_within(time.seconds(1))"])
+def test_library_rejects_what_ends_the_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], call: str
+) -> None:
+    """docs/examples/04-expert/21j-stopping-a-service.sl"""
+    toolchain_calls(monkeypatch)
+    source = tmp_path / "lib.sl"
+    source.write_text(
+        "import std.process as process\nimport std.time as time\n\n"
+        f"extern 'C' fn begin() -> None:\n    let _ = process.{call}\n"
+    )
+    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=staticlib") == 1
+    message = f"a library for C cannot call process.{call.split('(')[0]}: the signals"
+    assert message in capsys.readouterr().err
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the shared library suffix and export file are per platform")
 def test_shared_library_links_a_pic_object_and_exports_only_c_exports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

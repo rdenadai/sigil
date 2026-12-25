@@ -23,7 +23,9 @@ async fn main() -> Result[None, ProcessError]:
 
 This prints `a`, `b`, `true`, and `NotFound`. Run
 [`21d-child-processes.sl`](../../examples/04-expert/21d-child-processes.sl) for a
-complete program.
+complete program, and
+[`21j-stopping-a-service.sl`](../../examples/04-expert/21j-stopping-a-service.sl) for a
+server that stops when it is asked.
 
 ## Run a program
 
@@ -96,6 +98,32 @@ fn exit(code: int32) -> None
 `finally` blocks; see
 [Exit status](../04-expert/10-processes.md#exit-status-of-your-program).
 
+## Stop this program
+
+```text
+async fn wait_for_stop() -> int32
+fn finish_within(limit: Duration) -> None
+```
+
+`wait_for_stop` waits until somebody asks the program to stop, and gives `SIGTERM` or
+`SIGINT`. From the call on, before the `await`, these two signals no longer end the
+program. A second one does. Any number of Tasks and workers can wait, and after the
+signal every call returns at once. A signal that the program was started to ignore, as
+with `nohup`, stays ignored.
+
+`finish_within` gives the program this long to end. At the limit:
+
+- all Tasks and workers are cancelled, `finally` blocks run, and a line on stderr says how
+  many there were;
+- the status is 1, unless `main` returned another one that is not 0;
+- one second later the program ends, whatever still runs.
+
+A second call can only make the time shorter. In a worker the limit is that of its own
+Tasks, and of the workers that it started; work without an `await` ends only with the
+limit of the main thread. A C library cannot call either function.
+
+See [Stop a service](../04-expert/10-processes.md#stop-a-service).
+
 ## Errors
 
 `ProcessError` is a record with `reason: ProcessReason` and `message: string`:
@@ -113,4 +141,4 @@ A program that fails is not an error of `run`: look at its `status`.
 
 [Standard library](README.md)
 
-Designed in: [SEP-044: Child Processes and Shared Buffers](../../proposals/044-process.md).
+Designed in: [SEP-044: Child Processes and Shared Buffers](../../proposals/044-process.md), [SEP-069: Stopping a Service](../../proposals/069-stopping-a-service.md).

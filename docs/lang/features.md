@@ -128,6 +128,7 @@ Designs without a guide page are in the
 | [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
 | [TOML](std/toml.md) | [065](../proposals/065-toml.md) | [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
+| [Stopping a service](04-expert/10-processes.md#stop-a-service) | [069](../proposals/069-stopping-a-service.md) | [`21j-stopping-a-service.sl`](../examples/04-expert/21j-stopping-a-service.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [Worker pools](04-expert/16-workers.md#several-workers-for-one-queue) | [070](../proposals/070-worker-pools.md) | [`21i-worker-pools.sl`](../examples/04-expert/21i-worker-pools.sl) | implemented |

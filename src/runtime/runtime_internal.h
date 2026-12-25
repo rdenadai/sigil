@@ -35,8 +35,8 @@ typedef struct {
     void (*report)(const char *message);
     /* End the worker that runs on this thread. */
     void (*trap)(void);
-    /* `async main` was cancelled: cancel its workers too. */
-    void (*cancel)(void);
+    /* Cancel the workers that this thread started, and return how many still run. */
+    uint64_t (*cancel)(void);
     /* The process ends now, without waiting for the workers. */
     void (*leave)(void);
     /* A cancellation of the worker that runs on this thread waits in its event loop. */

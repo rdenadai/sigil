@@ -129,7 +129,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [066](066-csv.md) | CSV | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [067](067-dates.md) | Dates | partial | 2026-12-24 | 2026-12-24 |  | |
 | [068](068-time-limits.md) | Time Limits for Tasks | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [069](069-stopping-a-service.md) | Stopping a Service | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [069](069-stopping-a-service.md) | Stopping a Service | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [070](070-worker-pools.md) | Worker Pools | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [071](071-text-operations.md) | Text Operations | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
