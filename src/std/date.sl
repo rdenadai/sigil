@@ -6,6 +6,7 @@ from std.time import Timestamp
 from std.date.patterns import Pattern, Piece, pieces
 from std.date.zones import Civil, civil, clock_seconds, days_to, floor_of, in_calendar, month_length, months_later
 from std.date.zones import DAY, HOUR, MINUTE, seconds_of, weekday_of, Zone, fixed_zone, local_zone, named_zone
+from std.json import Json, JsonError
 
 export Pattern
 
@@ -192,6 +193,15 @@ export class Date:
             fraction := `.{padded(self.millisecond(), 3)}`
         let zone = self.zone.is_utc() ? 'Z' : offset_text(self.clock - self.moment)
         return `{self.format('YYYY-MM-DD[T]HH:mm:ss')}{fraction}{zone}`
+
+    # The text of `to_string`, which `from_json` reads back
+    pub fn to_json(self) -> Json:
+        return self.to_string()
+
+    pub static fn from_json(value: Json) -> Result[Date, JsonError]:
+        return match parse(try string.from_json(value)):
+            Ok(day) => Ok(day)
+            Err(error) => Err(JsonError { message: error.message })
 
     # The same time of day as this one, where the clock shows `clock`
     fn on(self, clock: int64) -> Date:

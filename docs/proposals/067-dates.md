@@ -1,16 +1,15 @@
 ---
 sep: 067
-status: partial
+status: implemented
 proposed: 2026-12-24
 approved: 2026-12-24
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Dates
 
-> **Status:** partial. Answers #208. Comes before the TOML proposal (#210), whose files have dates.
-> `FromJson` and `ToJson` for `Date` wait for these protocols of [SEP-063](063-json.md).
+> **Status:** implemented. Answers #208.
 
 **Guide:** [`std.date`](../lang/std/date.md). **Example:** [`29-dates.sl`](../examples/02-intermediate/29-dates.sl).
 
@@ -178,7 +177,7 @@ the same with its dates.
   work. `TZDIR` names another folder, as for the C library. `TZ` can also have a rule of its own, such as
   `EST5EDT,M3.2.0,M11.1.0`. Each zone is read once.
 - Reading the clock or a zone looks outside of the program, so `now`, `today`, `of`, `parse`,
-  `from_timestamp`, `from_now`, `to_local`, and `to_zone` are not `pure`. The other methods are.
+  `from_json`, `from_timestamp`, `from_now`, `to_local`, and `to_zone` are not `pure`. The other methods are.
 - As a class, a `Date` does not go to another worker. Send its text or its timestamp.
 - Stages: the calendar, patterns, and `from_now` in UTC and with offsets; then the zones; then
   JSON.

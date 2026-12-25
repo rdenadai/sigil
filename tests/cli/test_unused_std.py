@@ -35,6 +35,13 @@ def test_every_function_of_a_module_compiles(tmp_path: Path, module: str) -> Non
     compile_module_graph(graph, analyze_module_graph(graph, Runner(tmp_path / "build", check=False)))
 
 
+@pytest.mark.parametrize("module", ["date", "random"])
+def test_the_contracts_of_a_class_go_with_it(tmp_path: Path, module: str) -> None:
+    graph, analyses = analyze(tmp_path, f"import std.{module} as {module}\n\nfn main() -> None:\n    print(1)\n")
+    assert _kept(analyses, f"std.{module}") == set()
+    compile_module_graph(graph, analyses)
+
+
 @pytest.mark.parametrize(
     ("source", "module", "kept"),
     [
@@ -69,6 +76,20 @@ def test_a_derived_record_has_the_functions_that_its_code_calls(tmp_path: Path) 
     """As in docs/examples/02-intermediate/30-sqlite.sl; the compiler writes the calls, so the source has no names."""
     source = "from std.sqlite import FromRow\n\n@derive(FromRow)\nrecord One:\n    name: string\n\nfn main() -> None:\n    print(1)\n"
     assert {"field", "string_of"} <= _kept(analyze(tmp_path, source)[1], "std.sqlite")
+
+
+def test_a_class_has_its_methods_of_json_in_a_program_with_documents(tmp_path: Path) -> None:
+    source = "import std.date as date\n{}\nfn main() -> None:\n    print(date.today()){}\n"
+    _, analyses = analyze(tmp_path, source.format("", ""))
+    assert _kept(analyses, "std.date").isdisjoint({"parse", "Reader"})
+    assert _kept(analyses, "std.json") == set()
+    for start, end in (
+        ("", "\n    print(date.today().to_json())"),
+        ("import std.json as json\n", "\n    print(json.dump(date.today()))"),
+        ("import std.toml as toml\n", "\n    print(toml.parse_as[date.Date](''))"),
+    ):
+        _, analyses = analyze(tmp_path, source.format(start, end))
+        assert {"parse", "Reader"} <= _kept(analyses, "std.date")
 
 
 @pytest.mark.parametrize(

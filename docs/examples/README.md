@@ -86,7 +86,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/28c-json-records.sl`](02-intermediate/28c-json-records.sl) | `@derive(FromJson, ToJson)`: records from JSON and back, errors with a path, and a class with its own form | passing |
 | [`02-intermediate/28d-toml-documents.sl`](02-intermediate/28d-toml-documents.sl) | `std.toml`: a TOML document as a map and as records, writing one, and the place of an error | passing |
 | [`02-intermediate/29-csv.sl`](02-intermediate/29-csv.sl) | `std.csv`: `parse`, `dump`, the place of an error, and rows read and written one by one | passing |
-| [`02-intermediate/29-dates.sl`](02-intermediate/29-dates.sl) | `std.date`: moving, comparing, writing, and reading dates | passing |
+| [`02-intermediate/29-dates.sl`](02-intermediate/29-dates.sl) | `std.date`: moving, comparing, writing, and reading dates, also in JSON | passing |
 | [`02-intermediate/29-multi-map.sl`](02-intermediate/29-multi-map.sl) | `std.collections`: `MultiMap`, several values for one key | passing |
 | [`02-intermediate/30-sqlite.sl`](02-intermediate/30-sqlite.sl) | `std.sqlite`: steps, values, records with `@derive(FromRow)`, a transaction that is undone, and rows one by one | passing |
 | [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |

@@ -225,6 +225,7 @@ EXPECTED_OUTPUTS = {
         "2026-12-24T21:30:00-03:00\n24/12/2026 21:30\n24 de dezembro de 2026\n2026-12-25T00:30:00Z\n"
         "2026-12-25T09:30:00-03:00\nMon 21 Dec\n31\n2027-02-24\n2028-02-29\n34\n2027-02-28\ntrue\n"
         "Thursday, 24 December 2026\ncannot read '31/02/2026' as DD/MM/YYYY: February 2026 has 28 days\n"
+        'true\n{"id":8,"created":"2026-12-31T21:30:00-03:00"}\n'
         "in 3 days\nhá 2 horas\n"
     ),
     "02-intermediate/28b-json-documents.sl": (
