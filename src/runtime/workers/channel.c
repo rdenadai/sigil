@@ -263,6 +263,7 @@ static void retain_end(channel_end *end) {
 }
 
 static void release_end(channel_end *end) {
+    if (sigil_release_tracer != NULL) return;
     if (end == NULL || --end->refcount > 0) return;
     disown(end);
     leave_channel(end);

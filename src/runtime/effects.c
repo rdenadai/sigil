@@ -286,6 +286,7 @@ void sigil_effect_frame_set_ancestor(void *payload, void *ancestor) {
 }
 
 void sigil_effect_frame_release(void *payload) {
+    if (sigil_release_tracer != NULL) return;
     sigil_effect_frame_header *pending = NULL;
     sigil_effect_worklist work = {0};
     for (;;) {
