@@ -1,15 +1,15 @@
 ---
 sep: 091
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Fuzzy Logic
 
-> **Status:** proposed. Answers #370.
+> **Status:** accepted. Answers #370.
 
 ## Motivation
 
@@ -17,10 +17,14 @@ superseded-by:
 degree from 0 to 1, combines rules, and gets one number back. Small controllers use it, and it is
 a good example of what a library in Sigil can look like.
 
+Few programs need it, and it needs nothing special from the compiler. So it is a package
+([SEP-039](039-package-manager.md)) in the folder `packages/fuzzy` of this repository, the first
+official one, and not a part of the standard library.
+
 ## Proposal
 
 ```sigil
-import std.fuzzy as fuzzy
+import fuzzy.logic as fuzzy
 
 fn main() -> None:
     let warm = fuzzy.rises(20, 30)
@@ -65,7 +69,7 @@ each place, and the center of the area is the answer.
 
 ## Implementation notes
 
-- In Sigil, without anything new in the runtime. scikit-fuzzy is the other side.
+- In Sigil, without anything new in the runtime, with its own tests. scikit-fuzzy is the other side.
 - The number of inputs is fixed by the first rule. If a list of `float64` turns out simpler than
   any number of arguments, `when` and `decide` take a list.
 
@@ -75,9 +79,9 @@ each place, and the center of the area is the answer.
   positions.
 - **A type `Degree`.** It would have to be opened for each comparison and each print.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | In the standard library, or a package? | a package, the first official one: few programs need it, and it needs nothing special |
 
