@@ -438,3 +438,9 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(false, false)\nall(true, true)\n2\n"
+
+
+def test_none_members_are_compared(tmp_path: Path) -> None:
+    source = "fn main() -> None:\n    print(None == any(None, None))\n    print(all(None, None) != None)\n"
+    result = run_program(tmp_path, source)
+    assert (result.returncode, result.stdout) == (0, "any(true, true)\nall(false, false)\n")

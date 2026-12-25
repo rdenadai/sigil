@@ -177,9 +177,7 @@ class JunctionAssignmentAnalyzerMixin:
         for index, field_name in enumerate(field_path):
             class_type = field_type.base if isinstance(field_type, GenericType) else field_type
             if isinstance(class_type, ProtocolType):
-                protocol = self.current_scope.lookup(class_type.name) or self._lookup_symbol_by_codegen_name(
-                    class_type.name
-                )
+                protocol = self._type_symbol(class_type)
                 if not isinstance(protocol, ProtocolSymbol):
                     self._raise_error(
                         f"Type '{field_type}' has no mutable members", target, TypeMismatchError, code="E0366"
@@ -198,11 +196,7 @@ class JunctionAssignmentAnalyzerMixin:
                     bindings.update(dict(field_type.associated_bindings))
                 field_type = self._substitute_type(attribute.type, bindings)
                 continue
-            class_symbol = (
-                self.current_scope.lookup(class_type.name) or self._lookup_symbol_by_codegen_name(class_type.name)
-                if isinstance(class_type, ClassType)
-                else None
-            )
+            class_symbol = self._type_symbol(class_type) if isinstance(class_type, ClassType) else None
             if not isinstance(class_symbol, ClassSymbol):
                 self._raise_error(
                     "Nested junction field writes require class fields", target, TypeMismatchError, code="E0382"

@@ -5,11 +5,13 @@ from __future__ import annotations
 from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
+from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.renamed_names import old_code_help
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
 from src.analyzer.open_types import is_open
 from src.analyzer.place_help import place_help
+from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -143,10 +145,11 @@ class RecordAnalyzerMixin:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
-            if semantic_type in checked:  # `_validate_record_cycles` reports a cycle.
+            # `_validate_record_cycles` reports a cycle, and a record that grows without an end.
+            if semantic_type in checked or too_deep_to_specialize(semantic_type):
                 return
             checked.add(semantic_type)
-            symbol = self.current_scope.lookup(semantic_type.base.name)
+            symbol = self._type_symbol(semantic_type.base)  # type: ignore[attr-defined]
             if isinstance(symbol, RecordSymbol):
                 substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 for field in symbol.fields.values():
@@ -360,6 +363,13 @@ class RecordAnalyzerMixin:
             self._raise_error(f"Unknown record '{node.value}'", node, code="E0361")
         if "contract_checked" in node.metadata and id(node) in self.node_types:  # type: ignore[attr-defined]
             return node  # The call of its check visits it again, as an argument.
+        if record.type == PIPELINE_ERROR and not self.module_name.startswith("std."):  # type: ignore[attr-defined]
+            self._raise_error(  # type: ignore[attr-defined]
+                "A program cannot build a PipelineError",
+                node,
+                code="E0300",
+                help="Declare a record with a `message`, and return it as an Error",
+            )
         enum = record.enum
         if enum:
             self._check_variant_literal(record, node)  # type: ignore[attr-defined]

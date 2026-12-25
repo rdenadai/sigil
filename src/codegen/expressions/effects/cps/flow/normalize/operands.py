@@ -138,6 +138,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             ASTType.INDEX_EXPRESSION,
             ASTType.JUNCTION_LITERAL,
             ASTType.MATRIX_LITERAL,
+            ASTType.RANGE_EXPRESSION,
             ASTType.SET_LITERAL,
         } and self._cps_supported_operation_result(result_type):
             children = [

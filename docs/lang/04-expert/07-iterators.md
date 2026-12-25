@@ -96,6 +96,22 @@ The next pull reports a `PipelineError` through `next`, `for`, or a terminal
 such as `to_list()`. In the example above, `try` unwraps the collected list or
 returns that error.
 
+A `PipelineError` has a `code`, such as `source_mutated`, and a `message`. A function
+that uses `for` over an iterator, or `try next(iterator)`, returns
+`Result[..., PipelineError]`, or [`Result[..., Error]`](../03-advanced/02-protocols.md#errors-and-resources)
+when it can fail in other ways too:
+
+```sigil
+import std.fs as fs
+
+fn longest(path: string) -> Result[int64, Error]:
+    let file = try fs.open(path)          # an IoError
+    let size: int64 = 0
+    for line in file.lines():             # a PipelineError
+        size := max(size, len(line))
+    return Ok(size)
+```
+
 A function that contains `yield` returns this same `Iterator[T]`; see
 [Generators](08-generators.md).
 

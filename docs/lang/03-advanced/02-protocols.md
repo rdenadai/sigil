@@ -499,7 +499,7 @@ fn main() -> Result[None, PipelineError]:
 
 - A loop over an object can fail, like every
   [loop over an iterator](../04-expert/07-iterators.md), so the function returns
-  `Result[..., PipelineError]`. The same holds for `[...shelf]`. A loop over a list or
+  `Result[..., PipelineError]` or `Result[..., Error]`. The same holds for `[...shelf]`. A loop over a list or
   another built-in collection cannot fail and does not need it.
 - When the loop ends early, the iterator is released, and the `finally` blocks of a
   generator run.

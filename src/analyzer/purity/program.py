@@ -430,7 +430,7 @@ class PurityAnalysis:
             return None
         if name in self._types:
             return self._types[name]
-        symbol = home.current_scope.lookup(name) or home._lookup_symbol_by_codegen_name(name)
+        symbol = home._type_named(name)
         return symbol if isinstance(symbol, (ClassSymbol, ProtocolSymbol, RecordSymbol)) else None
 
     def json_function(self, kind: SemanticType, method: str) -> tuple[FunctionSymbol, dict[str, SemanticType]] | None:

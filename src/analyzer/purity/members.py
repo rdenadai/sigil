@@ -217,7 +217,7 @@ class MemberScannerMixin:
         kind = data.get("default_type_substitutions", {}).get("Self")
         text = self.calls(f"{kind}.{member.value}" if kind is not None else str(member.value))
         given = {**arguments, "self": receiver}
-        protocol = self.home.current_scope.lookup(str(data.get("resolved_method_owner")))
+        protocol = self.home._type_named(str(data.get("resolved_method_owner")))
         if not isinstance(protocol, ProtocolSymbol) and kind is not None:
             bound = self.home._lookup_symbol_by_codegen_name(str(data.get("resolved_method_owner")))
             protocol = bound or self.program.type_symbol(kind, self.home)

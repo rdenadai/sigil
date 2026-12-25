@@ -90,8 +90,10 @@ Control over when and how a program runs.
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.json`](std/json.md): read and write JSON as maps and lists
+- [`std.csv`](std/csv.md): read and write CSV
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
+- [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.process`](std/process.md): other programs
@@ -99,7 +101,7 @@ Control over when and how a program runs.
 - [`std.worker`](std/worker.md): threads, and channels between them
 - [`std.testing`](std/testing.md): generators for property tests
 - [`std.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
-- [`std.net`](std/net.md): names and TCP clients
+- [`std.net`](std/net.md): names, TCP clients and servers
 
 ### [Tools](tools/README.md)
 

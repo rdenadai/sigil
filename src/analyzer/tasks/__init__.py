@@ -31,18 +31,29 @@ from src.analyzer.types import (
     SemanticType,
     TaskType,
     TypeParameterType,
+    UnionType,
     UnknownType,
     JSON_NAME,
     is_json,
 )
-from src.analyzer.core_protocols import ERROR
+from src.analyzer.core_protocols import ERROR, PIPELINE_ERROR
 from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these errors, matched by std module identity, never by bare name.
-ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
-SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
+ASYNC_MAIN_ERRORS = (
+    PIPELINE_ERROR,
+    IO_ERROR,
+    NET_ERROR,
+    PROCESS_ERROR,
+    SHARED_ERROR,
+    WORKER_ERROR,
+    MATRIX_ERROR,
+    RANDOM_ERROR,
+    ERROR,
+)
+SYNC_MAIN_ERRORS = (PIPELINE_ERROR, IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
     {
@@ -172,7 +183,7 @@ class TaskAnalyzerMixin:
         record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
         if not isinstance(record_type, RecordType):
             return []
-        symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(record_type.name)
+        symbol = self._type_symbol(record_type)
         if not isinstance(symbol, RecordSymbol):
             return []
         bindings = (
@@ -186,7 +197,11 @@ class TaskAnalyzerMixin:
         self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
     ) -> None:
         # Comparing an Option with None tests presence, not the handle itself.
-        if operator in {"==", "!="} and NONE in (left, right):
+        if (
+            operator in {"==", "!="}
+            and NONE in (left, right)
+            and not isinstance(right if left == NONE else left, UnionType)
+        ):
             return
         if kind := self._held_handle(left) or self._held_handle(right):
             self._raise_error(f"{kind} values have no ==", node, TypeMismatchError, code="E0300")
@@ -225,7 +240,9 @@ class TaskAnalyzerMixin:
         # A bare `T: Named` can become a record that holds a handle too, so any type parameter defers the check.
         if _mentions_type_parameter(value) and node is not None:
             # One node can convert several values, such as the elements of a list literal.
-            node.metadata.setdefault(DEFERRED_HANDLE_PROTOCOL_VALUE, []).append((target, value))
+            conversions = node.metadata.get(DEFERRED_HANDLE_PROTOCOL_VALUE, ())
+            if (target, value) not in conversions:
+                node.metadata[DEFERRED_HANDLE_PROTOCOL_VALUE] = (*conversions, (target, value))
         self._reject_unboxed_value(target, value, node)
         if isinstance(record, RecordType) and (handle := self._held_handle(value)):
             kind = "row type" if is_row_type(target) else "protocol"
