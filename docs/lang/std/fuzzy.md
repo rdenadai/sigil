@@ -61,15 +61,15 @@ fn opposite(a: float64) -> float64
 ## Decide
 
 ```text
-class Controller[T]:
-    fn new(low: float64, high: float64, steps: int64 = 200) -> None
-    fn rule(when: Callable[T, float64], then: Curve) -> None
-    fn decide(now: T) -> Option[float64]
+Controller[T](low: float64, high: float64, steps: int64 = 200)
+fn rule(when: Callable[T, float64], then: Curve) -> None
+fn decide(now: T) -> Option[float64]
 
 fn center(places: list[float64], degrees: list[float64]) -> Option[float64]
 ```
 
-- `T` is what the rules look at: a record with a name for each input, or a `list[float64]`.
+- A `Controller` holds the rules. `T` is what they look at: a record with a name for each input, or a
+  `list[float64]`.
 - `rule(when, then)` adds a rule: `when` gives the degree to which it applies, and `then` is what it
   asks for.
 - `decide` follows the method of Mamdani. Each rule cuts its curve at its degree, the largest one
