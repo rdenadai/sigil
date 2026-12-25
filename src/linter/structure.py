@@ -1,4 +1,4 @@
-"""Control rules: unreachable-code (L0003) and duplicate-match-arm (L0005)."""
+"""Control rules, unreachable-code (L0003) and duplicate-match-arm (L0005), and sql-template (L0501)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,10 @@ from collections.abc import Iterator
 from dataclasses import fields, is_dataclass
 from typing import Any
 
-from src.linter.rules import DUPLICATE_MATCH_ARM, UNREACHABLE_CODE, LintDiagnostic
+from src.analyzer.symbols import qualified_codegen_name
+from src.linter.rules import DUPLICATE_MATCH_ARM, SQL_TEMPLATE, UNREACHABLE_CODE, LintDiagnostic
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.nodes import walk_protected_nodes
 
 TERMINATORS: dict[str, str] = {
     ASTType.RETURN_STATEMENT: "return",
@@ -25,6 +27,7 @@ CLAUSE_TYPES = {
 }
 MATCH_TYPES = {ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION}
 CATCH_ALL = ("_",)
+_SQLITE = qualified_codegen_name("std.sqlite", "")
 
 
 def structure_findings(program: list[ASTNode], source_lines: list[str]) -> list[LintDiagnostic]:
@@ -34,6 +37,30 @@ def structure_findings(program: list[ASTNode], source_lines: list[str]) -> list[
             findings.extend(_unreachable(item, source_lines))
         elif item.type in MATCH_TYPES:
             findings.extend(_duplicate_arms(item))
+    return findings
+
+
+def sql_findings(analyzed: list[ASTNode]) -> list[LintDiagnostic]:
+    """Report the values that a template puts into the SQL of std.sqlite. The analyzed tree has the types."""
+    findings = []
+    for call in walk_protected_nodes(analyzed):
+        if call.type != ASTType.CALL_EXPRESSION or "sql" not in call.metadata.get("bound_argument_names", ()):
+            continue
+        if not getattr(call.metadata.get("receiver_type"), "name", "").startswith(_SQLITE):
+            continue
+        sql = call.metadata["bound_arguments"][0]
+        if sql.type == ASTType.STRING_TEMPLATE and any(part.type != ASTType.STRING_LITERAL for part in sql.children):
+            line, column = _start(sql)
+            findings.append(
+                LintDiagnostic(
+                    "this SQL has a value in its text",
+                    SQL_TEMPLATE,
+                    line,
+                    column,
+                    note="a text with a quote in it can change what the statement does",
+                    help="write `?` there, and give the value in the list after the SQL",
+                )
+            )
     return findings
 
 

@@ -52,6 +52,8 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
             "let ok: bool = process.success(ExitStatus { code: 0 })",
             "let signals = [process.SIGHUP, process.SIGINT, process.SIGQUIT, process.SIGKILL, process.SIGTERM]",
             "let leave: Callable[int32, None] = process.exit",
+            "let stop: Task[int32] = process.wait_for_stop()",
+            "cancel(stop)",
             "cancel(started)",
             "cancel(full)",
             "cancel(ran)",
@@ -132,6 +134,7 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
         using(
+            "cancel(process.run('ls'))",
             "cancel(process.start('ls', stdout='pipe'))",
             "cancel(process.wait(child))",
             "let killed = process.kill(child, 9)",

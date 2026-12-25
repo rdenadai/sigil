@@ -67,14 +67,18 @@ from src.analyzer.types.composite import (
     is_json,
 )
 from src.analyzer.types.handles import (
+    ArchivePackerType,
     ChildType,
     FileHandleType,
+    GzipStreamType,
     HandleType,
     MatrixType,
     PipeType,
     ReceiverType,
     SenderType,
     SharedBufferType,
+    SqliteConnectionType,
+    SqliteRequestType,
     TaskType,
     TcpListenerType,
     TcpStreamType,
@@ -84,6 +88,7 @@ from src.analyzer.types.handles import (
 from src.analyzer.types.substitution import TO_BASE, EnumType, substitute_type
 
 __all__ = [
+    "ArchivePackerType",
     "ArrayType",
     "AssociatedType",
     "PartType",
@@ -106,6 +111,7 @@ __all__ = [
     "FLOAT32",
     "FLOAT64",
     "FileHandleType",
+    "GzipStreamType",
     "FunctionType",
     "GenericType",
     "HandleType",
@@ -135,6 +141,8 @@ __all__ = [
     "SemanticType",
     "SenderType",
     "SharedBufferType",
+    "SqliteConnectionType",
+    "SqliteRequestType",
     "TO_BASE",
     "TaskType",
     "TcpListenerType",

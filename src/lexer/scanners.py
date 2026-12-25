@@ -409,6 +409,9 @@ def match_string_interpolation(i: int, line: str) -> tuple[str, int]:
                 raise _syntax_error("Escape not allowed inside interpolation body", j)
             j += 2
             continue
+        if ch == "\\" and depth == 0 and line[j + 1 : j + 2] == "\\":
+            j += 2  # A backslash itself, which does not escape what follows it.
+            continue
 
         if ch == "`":
             if depth == 1:
@@ -481,6 +484,10 @@ def match_string_interpolation_internals(lexeme: str) -> list[tuple[str, int, bo
         if ch == "\\" and i + 1 < L and lexeme[i + 1] in "{}":
             # Local escape: emit the literal brace, drop the backslash.
             raw_buf.append(lexeme[i + 1])
+            i += 2
+            continue
+        if ch == "\\" and lexeme[i + 1 : i + 2] == "\\":
+            raw_buf += "\\\\"  # The parser reads the escape.
             i += 2
             continue
         if ch == "{":

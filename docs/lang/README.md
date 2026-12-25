@@ -91,12 +91,17 @@ Control over when and how a program runs.
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.json`](std/json.md): read and write JSON as maps and lists
 - [`std.csv`](std/csv.md): read and write CSV
+- [`std.url`](std/url.md): read, change, and write URLs
+- [`std.sqlite`](std/sqlite.md): keep data in a SQLite database
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
 - [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.regex`](std/regex.md): search a text for a pattern
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
+- [`std.gzip`](std/gzip.md): compressed data and files
+- [`std.uuid`](std/uuid.md): names for rows and requests
+- [`std.archive`](std/archive.md): ZIP and TAR archives
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
 - [`std.worker`](std/worker.md): threads, and channels between them

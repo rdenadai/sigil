@@ -46,20 +46,41 @@ ASYNC_RUNTIME_SOURCES = (
 ASYNC_RUNTIME_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_task_", re.MULTILINE)
 # The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
 # loop or use such natives.
-EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c", "std/listener.c", "std/streams.c", "std/process.c")
-EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process)_", re.MULTILINE)
+EVENT_LOOP_SOURCES = (
+    "tasks/uv_backend.c",
+    "std/io.c",
+    "std/net.c",
+    "std/listener.c",
+    "std/streams.c",
+    "std/process.c",
+    "std/stop.c",
+)
+EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|sqlite)_", re.MULTILINE)
+
+# The natives that take the signals of the process, or end it. They need a program of their own.
+SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|finish_within)\"?\(", re.MULTILINE)
 
 # The natives of std.fs and of the files and buffers of std.io, linked only into programs that import one of them.
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The natives of std.env, std.time and std.random that ask the system, linked only into programs that use one.
+# The natives of std.gzip and std.archive, linked with the zlib of the system only into programs that use one of
+# them.
+GZIP_SOURCES = ("std/gzip.c", "std/archive.c")
+GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:gzip|archive)_", re.MULTILINE)
+
+# The natives of std.env, std.time, std.random and std.uuid that ask the system, linked only into programs that use one.
 ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
 ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy)_", re.MULTILINE)
 
 # The natives of std.shared, linked only into programs that import it.
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
+
+# The natives of std.sqlite, linked with the SQLite of the system only into programs that import it. An async one waits,
+# so they come with the event loop.
+SQLITE_SOURCES = ("std/sqlite/sqlite.c", "std/sqlite/perform.c", "std/sqlite/later.c")
+SQLITE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_sqlite_", re.MULTILINE)
 
 # The threads of std.worker, linked only into programs that import it.
 WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/channel.c", "workers/worker.c")
@@ -124,10 +145,22 @@ def env_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
 
 
+def gzip_runtime_inputs() -> list[str]:
+    """Return the C sources of std.gzip and std.archive; tests can supply a prebuilt object instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in GZIP_SOURCES]
+
+
 def shared_memory_inputs() -> list[str]:
     """Return the C sources of std.shared; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
+
+
+def sqlite_runtime_inputs() -> list[str]:
+    """Return the C sources of std.sqlite; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in SQLITE_SOURCES]
 
 
 def worker_runtime_inputs() -> list[str]:
@@ -177,7 +210,9 @@ def runtime_link_options(
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
+        "gzip": GZIP_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        "sqlite": SQLITE_SYMBOLS.search(llvm_ir) is not None,
         "workers": workers,
         "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
         "patterns": REGEX_SYMBOLS.search(llvm_ir) is not None,

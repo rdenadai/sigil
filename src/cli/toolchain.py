@@ -127,15 +127,27 @@ def archive_command(compiler: str, objects: Sequence[str], output: str, *, platf
 def libuv_flags(
     compiler: str, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 ) -> tuple[list[str], LinkOptions]:
-    """Return the compile flags and link options for libuv: what pkg-config reports, or else the plain `uv` library."""
+    return _library_flags(compiler, "libuv", "uv", run)
+
+
+def sqlite_flags(
+    compiler: str, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> tuple[list[str], LinkOptions]:
+    return _library_flags(compiler, "sqlite3", "sqlite3", run)
+
+
+def _library_flags(
+    compiler: str, package: str, library: str, run: Callable[..., subprocess.CompletedProcess[str]]
+) -> tuple[list[str], LinkOptions]:
+    """Return the compile flags and link options that pkg-config reports, or else the plain name of the library."""
 
     def query(flag: str) -> list[str]:
-        result = run(["pkg-config", flag, "libuv"], capture_output=True, text=True, timeout=30, check=True)
+        result = run(["pkg-config", flag, package], capture_output=True, text=True, timeout=30, check=True)
         return shlex.split(result.stdout)
 
     if not is_msvc(compiler) and which("pkg-config") is not None:
         try:
             return query("--cflags"), LinkOptions(args=tuple(query("--libs")))
         except (OSError, subprocess.SubprocessError):
-            pass  # Without libuv.pc, the library may still be on the default search path.
-    return [], LinkOptions(libs=("uv",))
+            pass  # Without its .pc file, the library may still be on the default search path.
+    return [], LinkOptions(libs=(library,))

@@ -1,15 +1,17 @@
 ---
 sep: 074
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # UUIDs
 
-> **Status:** accepted. Answers #212.
+> **Status:** implemented. Answers #212.
+
+**Guide:** [`std.uuid`](../lang/std/uuid.md). **Example:** [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl).
 
 ## Motivation
 
@@ -73,8 +75,14 @@ The constants are `DNS`, `URL`, `OID`, and `X500` for `v5` and `v3`, and `NIL` a
 
 ## Implementation notes
 
-- In Sigil, with `random.secure_bytes` and the clock of `std.time`. SHA-1 and MD5 stay private to
-  the module: they are not for new uses.
+- In Sigil, with the clock of `std.time`, and a private native that asks the system for 64 random
+  bits, as `random.secure_bytes` does, and ends the program without them. SHA-1 and MD5 stay
+  private to the module: they are not for new uses.
+- `v7` fills the 74 bits after the time at random. In the same millisecond, or when the clock goes
+  back, it keeps the last time and adds a random step to these bits (RFC 9562, section 6.2,
+  method 2). The last one is a variable of the module, which each worker has for itself.
+- It is the first standard module with a refinement type. The compiler trusts the literals of the
+  standard library, which the tests check, so that a program does not pay for them.
 - Tests: the examples of RFC 9562, one million of `v7` in order, a clock that goes back, all forms
   of `parse`, and Python's `uuid` as the other side.
 

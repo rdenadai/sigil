@@ -25,7 +25,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
-from src.parser.generics import type_text
+from src.parser.generics import type_place, type_text
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.base_fields import class_owners, has_several_bases
 from src.specialization.nodes import walk_nodes
@@ -440,9 +440,9 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 parameters = tuple(
                     self._type_from_ast(param.declared_type)
                     if param.declared_type is not None
-                    else self._validate_named_type(param.type_name, operation)
+                    else self._validate_named_type(param.type_name, type_place(param, operation))
                     if param.type_name is not None
-                    else self._annotation_type(param.value, param.type_name, operation)
+                    else self._annotation_type(param.value, param.type_name, type_place(param, operation))
                     for param in declaration.params
                 )
                 for param, parameter_type in zip(declaration.params, parameters, strict=True):

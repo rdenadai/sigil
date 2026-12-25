@@ -14,12 +14,17 @@ with their signatures, their errors, and a small program.
 | [`std.env`](env.md) | read program arguments and environment variables | |
 | [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
 | [`std.csv`](csv.md) | read and write CSV, also files larger than the memory | |
+| [`std.url`](url.md) | read, change, and write URLs | |
+| [`std.sqlite`](sqlite.md) | keep data in tables, in a single file | |
 | [`std.toml`](toml.md) | read and write TOML, the format of configuration files | |
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
+| [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
+| [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
+| [`std.archive`](archive.md) | read and write ZIP and TAR archives | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -52,13 +57,13 @@ is a record with a `reason` for the program and a `message` for people. The `rea
 of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
 Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
 type in place of a reason. A `JsonError`, a `TomlError`, and a `CsvError` have the line and the column of
-the text, or the path of a field, and an `EncodingError` the
-position of what is wrong. [Errors of files](../02-intermediate/08-files.md#errors) has an
+the text, or the path of a field, and an `EncodingError` and a `UrlError` the position of what is wrong.
+A `UuidError` has only the message. [Errors of files](../02-intermediate/08-files.md#errors) has an
 example.
 
 | Error | Modules |
 |---|---|
-| `IoError` | `std.fs`, `std.path`, `std.io` |
+| `IoError` | `std.fs`, `std.path`, `std.io`, `std.gzip` |
 | `NetError` | `std.net` |
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |
@@ -67,8 +72,13 @@ example.
 | `DateError` | `std.date` |
 | `RandomError` | `std.random` |
 | `EncodingError` | `std.encoding` |
+| `UrlError` | `std.url` |
+| `GzipError` | `std.gzip` |
+| `ArchiveError` | `std.archive` |
 | `JsonError` | `std.json` |
+| `UuidError` | `std.uuid` |
 | `CsvError` | `std.csv` |
+| `SqliteError` | `std.sqlite` |
 | `TomlError` | `std.toml` |
 | `RefinementError` | `std.refinement` |
 

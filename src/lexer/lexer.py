@@ -15,8 +15,7 @@ from src.lexer.rules import (
     KEYWORD_CASEFOLD,
     KEYWORD_LEXEMES,
     KEYWORD_SPECIAL_MAP,
-    OPERATORS_SORTED,
-    OP_FIRST_CHARS,
+    OPERATORS_BY_START,
     OP_MAP,
     TYPE_LEXEMES,
     TYPE_CASEFOLD,
@@ -64,8 +63,8 @@ class Lexer:
         self._indentation = 0  # Leading spaces of the current line
         self._errors: list[Exception] = []
         # Operator and keyword lookup tables are module-level constants
-        # (OPERATORS_SORTED, OP_FIRST_CHARS, KEYWORD_SPECIAL_MAP,
-        # KEYWORD_LEXEMES, TYPE_LEXEMES), referenced directly; no per-instance
+        # (OPERATORS_BY_START, KEYWORD_SPECIAL_MAP, KEYWORD_LEXEMES,
+        # TYPE_LEXEMES), referenced directly; no per-instance
         # rebuild.
 
     def _add_token(self, token_type: TokenType, value: str, index: int, end: int | None = None):
@@ -94,10 +93,6 @@ class Lexer:
     def _is_ident_part(self, ch: str) -> bool:
         """Returns True if ch can continue an identifier (alnum, underscore, non-ASCII)."""
         return ch.isalnum() or ch == "_" or ord(ch) > 127
-
-    def _is_operator_start(self, ch: str) -> bool:
-        """Returns True if ch is the first character of any known operator."""
-        return ch in OP_FIRST_CHARS
 
     def _match_regular_keyword(
         self, lexeme: str, index: int
@@ -131,9 +126,7 @@ class Lexer:
 
     def _match_operator(self, line: str, i: int):
         """Finds the longest matching operator at the current position."""
-        if not self._is_operator_start(line[i]):
-            return None
-        for op in OPERATORS_SORTED:
+        for op in OPERATORS_BY_START.get(line[i], ()):
             if line.startswith(op, i):
                 if op == "?." and line[i + 2 : i + 3].isdigit():
                     continue  # ``c ?.5 : 1.5`` is a ternary with a float branch.

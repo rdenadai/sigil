@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from src.analyzer.json_methods import JSON_STATIC
 from src.analyzer.purity.calls import Arguments
 from src.analyzer.purity.cells import Cell, join
 from src.analyzer.purity.facts import BOUND_CALL, EFFECT, NOT_EFFECTS, UNKNOWN, Fact
@@ -27,12 +28,12 @@ class StaticValueScannerMixin:
                 self.bound_call((BOUND_CALL, "", "default"), kind, node, text, None)
             else:
                 self.run_defaults((BOUND_CALL, "", "default"), parts, kind, node, text)
-        elif call.value == "from_json":
+        elif call.value in JSON_STATIC:
             return self.call_json(call, kind, arguments, node)
         return Cell()
 
     def call_json(self: Any, call: ASTNode, kind: SemanticType, arguments: Arguments, node: ASTNode) -> Cell | None:
-        """Call the function behind `from_json` or `to_json` of a type that is no class."""
+        """Call the function behind `from_json`, `from_row` or `to_json` of a type that is no class."""
         name = f"{kind}.{call.value}"
         if (found := self.program.json_function(kind, str(call.value))) is None:
             self.add((UNKNOWN,), node, self.calls(name))

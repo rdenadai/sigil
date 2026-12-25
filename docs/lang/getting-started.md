@@ -13,12 +13,15 @@ You need:
 - **[LLVM](https://releases.llvm.org/) 20 or later**, with `llc` and `opt` on your
   `PATH`; `llc --version` shows what you have;
 - **a C compiler**: `cc` on Linux, `clang` on macOS;
-- **libuv** and `pkg-config`, only for programs with `async` code.
+- **libuv** and `pkg-config`, only for programs with `async` code;
+- **zlib**, only for programs with [`std.gzip`](std/gzip.md) or [`std.archive`](std/archive.md).
+  Archives with a password also need **OpenSSL 1.1 or later**, which most systems have.
+- **SQLite** 3.37 or later, and libuv, only for programs with [`std.sqlite`](std/sqlite.md).
 
 On Ubuntu 24.04:
 
 ```sh
-sudo apt install git build-essential llvm-20 libuv1-dev pkg-config
+sudo apt install git build-essential llvm-20 libuv1-dev libsqlite3-dev pkg-config zlib1g-dev
 export PATH="/usr/lib/llvm-20/bin:$PATH"
 ```
 

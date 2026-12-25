@@ -51,7 +51,7 @@ def test_the_calendar_is_pure(tmp_path: Path) -> None:
         f"{IMPORTS}pure fn text(day: Date) -> string:\n"
         "    let next = day.add(1, 'month').start_of('week').end_of('day').at(9).to_utc()\n"
         "    let count = next.diff(day, 'days') + next.weekday()\n"
-        "    return `{next} {next.format('dddd', 'pt')} {count} {next < day} {next.timestamp()}`\n" + MAIN,
+        "    return `{next} {next.format('dddd', 'pt')} {count} {next < day} {next.timestamp()} {next.to_json()}`\n" + MAIN,
     )
 
 
@@ -64,6 +64,7 @@ def test_the_calendar_is_pure(tmp_path: Path) -> None:
         "date.parse('2026-01-01')",
         "day.from_now()",
         "day.to_local()",
+        "Date.from_json(day.to_json())",
         "day.to_zone('Asia/Tokyo')",
     ],
 )
@@ -108,7 +109,7 @@ def test_a_date_does_not_go_to_a_worker(tmp_path: Path) -> None:
 def test_a_part_of_the_module_is_not_a_module(tmp_path: Path, name: str) -> None:
     with pytest.raises(ModuleGraphError) as caught:
         analyze(tmp_path, f"import std.date.{name} as part\n{MAIN}")
-    assert f"unknown standard module 'std.date.{name}'; available: std.collections, " in str(
+    assert f"unknown standard module 'std.date.{name}'; available: std." in str(
         caught.value
     )
 

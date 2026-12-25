@@ -26,6 +26,7 @@ from src.analyzer.types import (
     TupleType,
     UnknownType,
 )
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -79,7 +80,7 @@ class PredeclarationMixin(AnalyzerBase):
                 params = tuple(
                     self._type_from_ast(param.declared_type)
                     if param.declared_type is not None
-                    else self._annotation_type(param.value, param.type_name, node)
+                    else self._annotation_type(param.value, param.type_name, type_place(param, node))
                     for param in node.value.params
                 )
             finally:
@@ -87,7 +88,9 @@ class PredeclarationMixin(AnalyzerBase):
             returns = (
                 self._type_from_ast(node.value.return_type_node)
                 if node.value.return_type_node is not None
-                else self._annotation_type(node.value.return_type, node.value.return_type_name, node)
+                else self._annotation_type(
+                    node.value.return_type, node.value.return_type_name, type_place(node.value, node)
+                )
             )
             self._pop_type_parameters()
             self._signature_constants = None

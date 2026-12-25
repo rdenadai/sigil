@@ -11,7 +11,6 @@ from src.analyzer.place_help import place_help
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol, discard_name, linkable_codegen_name
 from src.analyzer.types import (
-    CALLABLE,
     INT8,
     INT32,
     INT64,
@@ -24,7 +23,6 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
-    PrimitiveType,
     RecordType,
     ResultType,
     SemanticType,
@@ -35,6 +33,7 @@ from src.analyzer.types import (
 )
 from src.lexer.scanners import decode_integer_literal
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
@@ -76,12 +75,12 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             return UNKNOWN
         try:
             if declaration.type_name and declaration.declared_type is None:
-                declared = self._validate_named_type(declaration.type_name, node)
+                declared = self._validate_named_type(declaration.type_name, type_place(declaration, node))
             else:
                 declared = self._declared_type(declaration, node)
         except SemanticError:
             return UNKNOWN
-        return UNKNOWN if declared == CALLABLE or self._contains_unknown(declared) else declared
+        return UNKNOWN if self._contains_unknown(declared) else declared
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
@@ -130,7 +129,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
         value_type = self._value_type(value)
         declared = self._declared_type(node.value, node)
         if node.value.type_name and node.value.declared_type is None:
-            declared = self._validate_named_type(node.value.type_name, node)
+            declared = self._validate_named_type(node.value.type_name, type_place(node.value, node))
         if (
             node.value.declared_type is None
             and node.value.var_type == TokenAnnotationTypes.NONE
@@ -144,13 +143,6 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
                 and name != "_"
                 else value_type
             )
-        if isinstance(declared, PrimitiveType) and declared == "Callable":
-            self._raise_error(
-                "Bare Callable is not supported for variable declarations; use Callable[...]",
-                node,
-                code="E0381",
-            )
-
         if node.value.declared_type is not None and self._contains_unknown(declared):
             self._raise_error(f"Unknown type in declaration '{name}'", node, code="E0361")
         if isinstance(declared, OptionType) or value.type in {

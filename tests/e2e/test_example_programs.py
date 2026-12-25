@@ -225,6 +225,7 @@ EXPECTED_OUTPUTS = {
         "2026-12-24T21:30:00-03:00\n24/12/2026 21:30\n24 de dezembro de 2026\n2026-12-25T00:30:00Z\n"
         "2026-12-25T09:30:00-03:00\nMon 21 Dec\n31\n2027-02-24\n2028-02-29\n34\n2027-02-28\ntrue\n"
         "Thursday, 24 December 2026\ncannot read '31/02/2026' as DD/MM/YYYY: February 2026 has 28 days\n"
+        'true\n{"id":8,"created":"2026-12-31T21:30:00-03:00"}\n'
         "in 3 days\nhá 2 horas\n"
     ),
     "02-intermediate/28b-json-documents.sl": (
@@ -303,10 +304,34 @@ EXPECTED_OUTPUTS = {
         'name,age,tall\n"Ana ""Lu""",41,true\n"Bia, the 2nd",,\n\n1,2.5\n,\n\n'
         "name,age\nAna,41\nBia,18\n\nline 3, column 1: expected 2 fields but got 1\n"
     ),
+    "02-intermediate/30-sqlite.sl": (
+        "2\nAccount { id: 1, owner: Ana, cents: 700, note: None }\n"
+        "Account { id: 2, owner: Bia, cents: 300, note: '); DROP TABLE accounts; -- }\n"
+        "Constraint: CHECK constraint failed: cents >= 0\n"
+        "Account { id: 1, owner: Ana, cents: 700, note: None }\n"
+        "Account { id: 2, owner: Bia, cents: 300, note: '); DROP TABLE accounts; -- }\n"
+        "{owner: Ana, total: 7}\n{owner: Bia, total: 3}\nClosed: the database is closed\n"
+    ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
     ),
+    "02-intermediate/32-uuids.sl": (
+        "true\n7\nfalse\nBia\n4fd35a71-71ef-5a55-a9d9-aa75c889a6d0\ntrue\n"
+        + "550e8400-e29b-41d4-a716-446655440000\n" * 3
+        + "parse: expected 32 digits, or 36 characters with `-`\nparse: expected a digit at position 35\n16\ntrue\n"
+    ),
+    "02-intermediate/31-gzip.sl": (
+        "true\ntrue\nTooLarge: the data has more than 1000 bytes inside\n"
+        "Damaged: the data is damaged, or it is not in the gzip format\nGET /\nGET /about\nNone\n\n\n\n"
+        "Incomplete\none two three\ncomplete\n"
+    ),
+    "02-intermediate/33-archives.sl": (
+        "Folder data 0\nFile data/sales.csv 15\nFile README.txt 17\nSales of December\n"
+        "TooLarge\nunpacked\nAlreadyExists\nunpacked\nday,total\n1,10\n\n"
+    )
+    * 2
+    + "day,total\n",
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"
@@ -319,6 +344,15 @@ EXPECTED_OUTPUTS = {
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
         "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
+    ),
+    "02-intermediate/30-urls.sl": (
+        "example.com\nsigil\n[sigil, new]\n"
+        "https://example.com/search?tag=sigil&tag=new&name=Ana%20%26%20Bia\n"
+        "https://example.com/help\nhttps://example.com/search?page=2\nhttps://docs.example.com/a/b\n"
+        "a%2Fb%20%C3%A9\na/b é\nfrom=S%C3%A3o%20Paulo&to=Rio\ncolor: red\ncolor: blue\nsize: 10 cm\n"
+        "[files, 2026/12, report]\nhttps://ana:***@example.com:8443/\n::1 on port 8080\n"
+        "expected a scheme, as 'https:' at position 0\nexpected %20 in the place of a space at position 22\n"
+        "expected a port from 1 to 65535 at position 19\n"
     ),
     "02-intermediate/29-multi-map.sl": (
         "sent: 5 values\n  accept: text/html\n  accept: text/plain\n  host: example.com\n  cookie: theme=dark\n"
@@ -447,10 +481,13 @@ EXPECTED_OUTPUTS = {
     "04-expert/21h-time-limits.sl": "no result after 50ms\nanswered\nhello Ana\nsoup: the kitchen is clean\n"
     "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
     "fish: the kitchen is clean\nno result after 100ms\n",
+    "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
     "04-expert/21i-worker-pools.sl": "1479\na new worker starts\nno result after 200ms\n(12, 9)\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
     "Trapped: Runtime error: list.get: index 2 out of range for length 2\n",
+    "04-expert/21k-async-sqlite.sl": "1\n2\n[Note { id: 2, text: read a book }]\n{text: water the plants}\n"
+    "{text: read a book}\n[{notes: 2}]\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",

@@ -3,6 +3,7 @@
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
+    ArchivePackerType,
     BOOL,
     BYTE,
     FLOAT64,
@@ -16,6 +17,7 @@ from src.analyzer.types import (
     CollectionType,
     FileHandleType,
     FunctionType,
+    GzipStreamType,
     IteratorType,
     MapType,
     MatrixType,
@@ -27,11 +29,14 @@ from src.analyzer.types import (
     SemanticType,
     SenderType,
     SharedBufferType,
+    SqliteConnectionType,
+    SqliteRequestType,
     TaskType,
     TcpListenerType,
     TcpStreamType,
     TupleType,
     TypeParameterType,
+    UnionType,
     WorkerType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -60,10 +65,14 @@ STD_ERRORS: dict[SemanticType, str] = {
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
+ARCHIVE_PACKER = ArchivePackerType(qualified_codegen_name("std.archive.shared", "Packer"))
+GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.gzip", "Stream"))
 TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
 PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
 SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
+DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", "Connection"))
+DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
 # Parameters whose argument must be one of these string literals, because no enum type can name the choice.
 # The runtime checks the value again for a call through a Callable value.
 LITERAL_CHOICES: dict[str, dict[str, frozenset[str]]] = {
@@ -72,6 +81,11 @@ LITERAL_CHOICES: dict[str, dict[str, frozenset[str]]] = {
     ),
 }
 _BYTES = CollectionType("list", BYTE)
+# What SQLite stores. A program can also write a bool, which becomes 0 or 1.
+DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
+DATABASE_ROW = MapType(STRING, DATABASE_VALUE)
+_GIVEN_VALUE = OptionType(UnionType((BOOL, INT64, FLOAT64, STRING, _BYTES)))
+DATABASE_GIVEN = UnionType((CollectionType("list", _GIVEN_VALUE), MapType(STRING, _GIVEN_VALUE)))
 
 
 def _io_task(success: SemanticType) -> TaskType:
@@ -157,6 +171,41 @@ def _worker_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
     return {name: (*signature, f"sigil_worker_{name}") for name, signature in functions.items()}
 
 
+def _sqlite_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
+    """The natives of std.sqlite: a request takes the SQL and the values, and has the answer when it is done."""
+    asked: dict[str, SemanticType] = {"request": DATABASE_REQUEST}
+    named: dict[str, SemanticType] = {**asked, "name": STRING}
+    place: dict[str, SemanticType] = {**asked, "row": INT64, "column": INT64}
+    functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
+        "connection_new": ({"path": STRING, "mode": INT32, "wait": INT64, "wal": BOOL}, DATABASE_CONNECTION),
+        "request_new": ({"connection": DATABASE_CONNECTION, "kind": INT32, "sql": STRING}, DATABASE_REQUEST),
+        "within": ({**asked, "owner": DATABASE_REQUEST}, NONE),
+        "bind_null": (named, NONE),
+        "bind_int": ({**named, "value": INT64}, NONE),
+        "bind_real": ({**named, "value": FLOAT64}, NONE),
+        "bind_text": ({**named, "value": STRING}, NONE),
+        "bind_bytes": ({**named, "value": _BYTES}, NONE),
+        "now": (asked, NONE),
+        "pull": (asked, NONE),  # `now` for an iterator, which has no effect: the call that made it had one
+        "later": (asked, TaskType(NONE)),
+        "reason": (asked, INT32),
+        "code": (asked, INT32),
+        "message": (asked, STRING),
+        "changes": (asked, INT64),
+        "last_id": ({"connection": DATABASE_CONNECTION}, INT64),
+        "finished": (asked, BOOL),
+        "row_count": (asked, INT64),
+        "column_count": (asked, INT64),
+        "column_name": ({**asked, "column": INT64}, STRING),
+        "kind_at": (place, INT32),
+        "int_at": (place, INT64),
+        "real_at": (place, FLOAT64),
+        "text_at": (place, OptionType(STRING)),
+        "bytes_at": (place, _BYTES),
+    }
+    return {name: (*signature, f"sigil_sqlite_{name}") for name, signature in functions.items()}
+
+
 # Each entry maps a name to its parameters, its return type, and its lowering: an LLVM intrinsic, or a C symbol.
 # Every std.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
@@ -225,9 +274,49 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "close": ({"pipe": PIPE}, _process_task(NONE), "sigil_stream_close"),
         "id": ({}, INT32, "sigil_process_id"),
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
+        "wait_for_stop": ({}, TaskType(INT32), "sigil_process_wait_for_stop"),
+        "finish_within": ({"limit": _DURATION}, NONE, "sigil_process_finish_within"),
     },
     "std.shared": _shared_functions(),
+    "std.sqlite": _sqlite_functions(),
     "std.worker": _worker_functions(),
+    "std.archive.shared": {
+        "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
+        "layer": ({"file": FILE_HANDLE, "level": INT32}, NONE, "sigil_gzip_layer"),
+        "open_part": (
+            {
+                "file": FILE_HANDLE,
+                "name": STRING,
+                "start": INT64,
+                "stored": INT64,
+                "form": INT32,
+                "skip": INT64,
+                "size": INT64,
+                "crc": INT64,
+                "lock": INT32,
+                "password": STRING,
+                "check": BYTE,
+            },
+            _io_result(FILE_HANDLE),
+            "sigil_archive_open_part",
+        ),
+        "can_lock": ({}, BOOL, "sigil_archive_can_lock"),
+        "packer_new": (
+            {"level": INT32, "password": STRING, "salt": _BYTES},
+            ARCHIVE_PACKER,
+            "sigil_archive_packer_new",
+        ),
+        "packer_crc": ({"packer": ARCHIVE_PACKER}, INT64, "sigil_archive_packer_crc"),
+        "pack": ({"packer": ARCHIVE_PACKER, "data": _BYTES, "last": BOOL}, _BYTES, "sigil_archive_pack"),
+    },
+    "std.gzip": {
+        "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
+        "stream_new": ({}, GZIP_STREAM, "sigil_gzip_stream_new"),
+        "pack": ({"stream": GZIP_STREAM, "data": _BYTES, "last": BOOL, "level": INT32}, _BYTES, "sigil_gzip_pack"),
+        "unpack": ({"stream": GZIP_STREAM, "data": _BYTES, "limit": INT64}, _BYTES, "sigil_gzip_unpack"),
+        "problem": ({"stream": GZIP_STREAM, "ended": BOOL}, INT32, "sigil_gzip_problem"),
+        "layer": ({"file": FILE_HANDLE, "level": INT32}, NONE, "sigil_gzip_layer"),
+    },
     # The matrix kernels take the numbers of their types; see src/codegen/matrix/natives.py.
     "std.matrix": {
         "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
@@ -342,6 +431,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
         "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
     },
+    "std.uuid": {"random_bits": ({}, INT64, "sigil_entropy_uuid")},
     # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
     "std.encoding": {
         "utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
@@ -419,12 +509,15 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
     | {("std.net", name) for name in ("peer_host", "peer_port")}
     | {("std.date.zones", "zone_file")}
-    | {("std.random", "system_seed")}
+    | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between")}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
+    | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
+    | {("std.archive.shared", name) for name in _NATIVE_FUNCTIONS["std.archive.shared"]}
+    | {("std.sqlite", name) for name in _NATIVE_FUNCTIONS["std.sqlite"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
@@ -460,6 +553,10 @@ def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
     if module_name == "std.fs":
         return name != "current_dir"  # The system answers it from memory.
+    if module_name in {"std.gzip", "std.archive.shared"}:
+        return name in {"open_file", "open_part"}
+    if module_name == "std.sqlite":
+        return name == "now"
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
@@ -500,9 +597,19 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
     return tuple(symbols)
 
 
+_PRIVATE_HANDLES = {
+    "std.io": (FILE_HANDLE,),
+    "std.gzip": (GZIP_STREAM,),
+    "std.archive.shared": (FILE_HANDLE, ARCHIVE_PACKER),
+}
+
+
 def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
-    if module_name == "std.io":
-        return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
+    if module_name in _PRIVATE_HANDLES:
+        return tuple(
+            HandleSymbol(handle.kind, handle, codegen_name=handle.name, is_private_native=True)
+            for handle in _PRIVATE_HANDLES[module_name]
+        )
     if module_name == "std.json":
         return (HandleSymbol("Json", JSON, codegen_name=JSON.name),)
     if module_name == "std.net":
@@ -521,6 +628,20 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
                 type_parameters=_type_parameters(FunctionType("handle", (handle,))),
             )
             for handle in handles
+        )
+    if module_name == "std.sqlite":
+        return (
+            HandleSymbol("Value", DATABASE_VALUE, codegen_name=qualified_codegen_name(module_name, "Value")),
+            HandleSymbol("Row", DATABASE_ROW, codegen_name=qualified_codegen_name(module_name, "Row")),
+            *(
+                HandleSymbol(name, kind, codegen_name=qualified_codegen_name(module_name, name), is_private_native=True)
+                for name, kind in (
+                    ("Connection", DATABASE_CONNECTION),
+                    ("Request", DATABASE_REQUEST),
+                    ("Given", _GIVEN_VALUE),
+                    ("Values", DATABASE_GIVEN),
+                )
+            ),
         )
     if module_name == "std.shared":
         return (HandleSymbol(SHARED_BUFFER.kind, SHARED_BUFFER, codegen_name=SHARED_BUFFER.name),)

@@ -177,8 +177,8 @@ fn main() -> int32:
 ```
 
 Bare `Callable`
-is parser-supported for compatibility but semantic analysis rejects it in
-variable declarations and parameters. Use a typed `Callable[...]` signature.
+is parser-supported for compatibility but semantic analysis rejects it
+wherever a type is written, as in `list[Callable]`. Use a typed `Callable[...]` signature.
 
 SEP-022 specifies `Callable[P, R] & {E}` for a callable that may perform `E`
 when invoked. Tasks carry no effect
