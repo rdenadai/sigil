@@ -112,6 +112,7 @@ Control over when and how a program runs.
 - [`std.digest`](std/digest.md): digests, signed messages, and passwords
 - [`std.gzip`](std/gzip.md): compressed data and files
 - [`std.uuid`](std/uuid.md): names for rows and requests
+- [`std.weak`](std/weak.md): references that do not keep an object alive
 - [`std.archive`](std/archive.md): ZIP and TAR archives
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share

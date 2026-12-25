@@ -1,8 +1,9 @@
 """Reject the lambdas of a method that would keep the receiver alive through a reference cycle."""
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.symbols import ClassSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.symbols import WEAK, ClassSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
+    ClassType,
     FunctionType,
     GenericType,
     IteratorType,
@@ -34,7 +35,10 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
             symbol = self.current_scope.lookup(name)
             if name == "self" or isinstance(symbol, VariableSymbol) and symbol.type == self._class_stack[-1].type:
                 self._raise_error(
-                    "Lambdas cannot capture self because this creates an uncollectable cycle", node, code="E0381"
+                    "Lambdas cannot capture self because this creates an uncollectable cycle",
+                    node,
+                    code="E0381",
+                    help="Capture `Weak(self)` of std.weak, and call `get` in the lambda",
                 )
             if isinstance(symbol, VariableSymbol) and self._can_own_receiver(symbol.type):
                 self._raise_error(
@@ -68,6 +72,8 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
             if item in seen:
                 continue
             seen.add(item)
+            if isinstance(item, GenericType) and isinstance(item.base, ClassType) and item.base.name == WEAK:
+                continue
             if isinstance(item, OPAQUE_TYPES) or isinstance(getattr(item, "base", None), ProtocolType):
                 return True
             for name in ("inner", "success", "error", "element", "key", "value"):

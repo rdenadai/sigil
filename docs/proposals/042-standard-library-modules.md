@@ -74,6 +74,7 @@ Empty modules are not added to reserve a name.
 | `std.binary` | [SEP-085](085-binary-data.md) |
 | `std.json` | [SEP-063](063-json.md) |
 | `std.uuid` | [SEP-074](074-uuids.md) |
+| `std.weak` | [SEP-092](092-weak-references.md) |
 | `std.settings` | [SEP-075](075-settings.md) |
 
 ## Using a module
@@ -166,6 +167,7 @@ src/std/
   binary.sl      std.binary (SEP-085)
   json.sl        std.json (SEP-063)
   uuid.sl        std.uuid (SEP-074)
+  weak.sl        std.weak (SEP-092)
   settings.sl    std.settings (SEP-075)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)

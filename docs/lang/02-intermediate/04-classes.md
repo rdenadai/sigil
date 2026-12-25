@@ -145,6 +145,27 @@ has an initializer, so the constructor changes it with `:=`; `=` only fills a
 field that has no value yet. See
 [`16-implicit-self-and-positional-super.sl`](../../examples/02-intermediate/16-implicit-self-and-positional-super.sl).
 
+## Objects that refer to each other
+
+An object is freed when nothing refers to it any more. When a parent holds its children and
+each child holds its parent, neither is ever freed. Give one side a `Weak`, which refers to
+an object and does not keep it alive:
+
+```sigil
+from std.weak import Weak
+
+class Folder:
+    pub parent: Weak[Folder] = Weak[Folder]()
+    pub children: list[Folder] = []
+
+    pub fn add(self, child: Folder) -> None:
+        child.parent := Weak(self)
+        self.children.append(child)
+```
+
+`folder.parent.get()` is the parent, or `None` when it is gone. See [`std.weak`](../std/weak.md)
+and [`11e-weak-references.sl`](../../examples/02-intermediate/11e-weak-references.sl).
+
 ## Modifiers
 
 Members are private unless marked `pub`. `static` makes a member belong to the

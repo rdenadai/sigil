@@ -36,6 +36,7 @@ with their signatures, their errors, and a small program.
 | [`std.digest`](digest.md) | check data, sign messages, and store passwords | |
 | [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
+| [`std.weak`](weak.md) | refer to an object without keeping it alive | [Classes](../02-intermediate/04-classes.md#objects-that-refer-to-each-other) |
 | [`std.archive`](archive.md) | read and write ZIP and TAR archives | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
