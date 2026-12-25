@@ -12,7 +12,8 @@ from pathlib import Path
 from tests.e2e.native_harness import binaries, run_asan_binary
 
 IMPORTS = (
-    "import std.encoding as encoding\nimport std.io as io\nimport std.time as time\nimport std.net as net\nfrom std.io import IoError\n"
+    "import std.encoding as encoding\nimport std.io as io\nimport std.net as net\nimport std.time as time\n"
+    "from std.io import IoError\n"
     "from std.net import NetError, TcpStream\n\n"
     "async fn pause(ms: int64) -> None:\n    await time.sleep(time.milliseconds(ms))\n\n"
     # One word for the outcome of an operation.

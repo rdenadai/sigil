@@ -669,8 +669,7 @@ async fn main() -> Result[None, NetError]:
 
 def test_tasks_that_wait_get_their_clients_in_one_turn(tmp_path: Path) -> None:
     """With one client for each turn, new clients of a busy program would wait for seconds."""
-    source = f"""import std.time as time
-{IMPORTS}class Turns:
+    source = f"""{IMPORTS}class Turns:
     pub count: int32 = 0
     pub done: bool = false
 

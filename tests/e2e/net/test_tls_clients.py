@@ -330,8 +330,7 @@ def test_cancel_at_each_step(tmp_path: Path, authority: Authority) -> None:
         return received[:1] == b"\x16"
 
     source = (
-        "import std.time as time\n\n"
-        f"async fn give_up(ms: int64) -> None:\n"
+        "async fn give_up(ms: int64) -> None:\n"
         f"    let connecting = spawn(net.connect('localhost', PORT, tls=true, trust='{authority.trust}'))\n"
         "    await pause(ms)\n"
         "    cancel(connecting)\n\n"
