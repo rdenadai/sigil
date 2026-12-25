@@ -13,20 +13,22 @@ extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr
 # A callback is a top-level function or a lambda that captures nothing, with
 # exactly the types of its cfn type and no effects.
 fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
-    return memcmp(left, right, 1)
+    unsafe:
+        return memcmp(left, right, 1)
 
 fn main() -> int32:
-    let letters = malloc(16)
-    if letters.is_null():
-        return 1
-    snprintf(letters, 16, '%s', 'callback')
+    unsafe:
+        let letters = malloc(16)
+        if letters.is_null():
+            return 1
+        snprintf(letters, 16, '%s', 'callback')
 
-    qsort(letters, 8, 1, ascending)
-    puts(letters)
+        qsort(letters, 8, 1, ascending)
+        puts(letters)
 
-    # A lambda takes its parameter types from the cfn type.
-    qsort(letters, 8, 1, lambda left, right => memcmp(right, left, 1))
-    puts(letters)
+        # A lambda takes its parameter types from the cfn type.
+        qsort(letters, 8, 1, lambda left, right => memcmp(right, left, 1))
+        puts(letters)
 
-    free(letters)
+        free(letters)
     return 0

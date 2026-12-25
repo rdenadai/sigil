@@ -35,19 +35,23 @@ def test_similar_keys_do_not_make_the_index_slow(tmp_path: Path, key: str, count
 extern 'C' fn clock() -> int64
 
 fn main() -> None:
-    let started = clock()
+    unsafe:
+        let started = clock()
     let items: map[{kind}, int64] = {{}}
     let values: set[{kind}] = {{}}
     for i in range(int64({count})):
         items.set({key}, i)
         values.add({key})
-    let filled = clock()
+    unsafe:
+        let filled = clock()
     let kept_items = PersistentMap(items)
     let kept_values = PersistentSet(values)
-    let kept = clock()
+    unsafe:
+        let kept = clock()
     print(kept_items.to_map().len())
     print(kept_values.to_set().len())
-    print(clock() - kept + filled - started)
+    unsafe:
+        print(clock() - kept + filled - started)
 """)
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
@@ -111,10 +115,12 @@ def test_the_time_of_a_removal_does_not_grow_with_the_collection(tmp_path: Path,
         items.set(i, i)
         values.add(i)
     let first: int64 = 0
-    let started = clock()
+    unsafe:
+        let started = clock()
     for i in range(count):
         {removal}
-    return clock() - started
+    unsafe:
+        return clock() - started
 """,
     )
     # Both remove 64,000 entries from a map and a set. When a removal moved the entries after it and numbered the
@@ -130,10 +136,12 @@ def test_a_loop_that_removes_elements_takes_linear_time(tmp_path: Path) -> None:
     let values: set[int64] = {}
     for i in range(count):
         values.add(i)
-    let started = clock()
+    unsafe:
+        let started = clock()
     for value in values:
         values.remove(value)
-    return clock() - started
+    unsafe:
+        return clock() - started
 """,
     )
     # When each step closed the hole of the last one, the large set took 16 times longer.
@@ -153,14 +161,16 @@ def test_a_collection_that_was_large_removes_as_fast_as_a_small_one(tmp_path: Pa
     for i in range(peak - 4):
         items.remove(i)
         values.remove(i)
-    let started = clock()
+    unsafe:
+        let started = clock()
     # A queue with four entries.
     for i in range(int64(4000)):
         items.set(peak + i, i)
         values.add(peak + i)
         items.remove(peak - 4 + i)
         values.remove(peak - 4 + i)
-    return (clock() - started) * peak // 4000
+    unsafe:
+        return (clock() - started) * peak // 4000
 """,
     )
     # The result is the time of 16 times 4,000 steps in both. When every few removals read the whole index, which

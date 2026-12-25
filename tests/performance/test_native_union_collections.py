@@ -18,7 +18,8 @@ def test_a_list_that_grows_in_a_map_is_not_compared_with_itself(tmp_path: Path) 
     program.write_text("""extern 'C' fn clock() -> int64
 
 fn main() -> None:
-    let started = clock()
+    unsafe:
+        let started = clock()
     let fields: map[string, Union[int64, list[Union[int64, string]]]] = {}
     let kept: list[Union[int64, list[Union[int64, string]]]] = [int64(0)]
     let items: list[Union[int64, string]] = []
@@ -27,7 +28,8 @@ fn main() -> None:
         fields.set('a', items)
         kept.set(0, items)
     print(items.len())
-    print(clock() - started)
+    unsafe:
+        print(clock() - started)
 """)
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr

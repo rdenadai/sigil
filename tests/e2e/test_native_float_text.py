@@ -107,7 +107,8 @@ def test_float_text_ignores_the_locale_of_c_code(tmp_path: Path) -> None:
     start = f"""extern 'C' fn setlocale(category: int32, name: string) -> int64
 
 fn main() -> None:
-    assert(setlocale({locale.LC_ALL}, '{_comma_locale()}') != 0)
+    unsafe:
+        assert(setlocale({locale.LC_ALL}, '{_comma_locale()}') != 0)
 """
     result = run_program(
         tmp_path,
