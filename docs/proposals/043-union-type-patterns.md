@@ -399,6 +399,8 @@ match (light, waiting):                          # tuple[Light, bool]
   `tuple[Union[Dog, Cat], int32]`, and the other values of a protocol need a name or `_`.
 - `true` and `false` together cover a `bool`, alone and as a part. The pair
   `(true, _)`, `(false, true)` leaves out `(false, false)`.
+- `None` covers a value of the type `None`, which has no other value: `Ok(None)` and `Err(_)`
+  cover a `Result[None, string]`. For an `Option` it covers only the absent value.
 - Other literals, ranges, guards, and list patterns other than `[...rest]` cover
   nothing, at any depth. Two equal literals are the matter of the
   [linter](036-linter.md), not of this rule.
