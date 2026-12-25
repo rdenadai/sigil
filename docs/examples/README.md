@@ -48,6 +48,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/08g-map-methods.sl`](02-intermediate/08g-map-methods.sl) | Map methods that query and remove entries | passing |
 | [`02-intermediate/08h-empty-literals.sl`](02-intermediate/08h-empty-literals.sl) | Empty lists and maps, and `None` arms, typed by the values beside them | passing |
 | [`02-intermediate/08i-shared-objects.sl`](02-intermediate/08i-shared-objects.sl) | One object in several collections, and a class with a list of itself | passing |
+| [`02-intermediate/08j-get-and-remove.sl`](02-intermediate/08j-get-and-remove.sl) | `get` and `remove` by key, position, value, and end, and what each does when nothing is there | passing |
 | [`02-intermediate/09-ranges.sl`](02-intermediate/09-ranges.sl) | `..`, `..=`, indexed `for` | passing |
 | [`02-intermediate/10-pipe-operator.sl`](02-intermediate/10-pipe-operator.sl) | `\|>`, `f`, `f(a)`, `_` | passing |
 | [`02-intermediate/11-classes.sl`](02-intermediate/11-classes.sl) | Classes, methods, `self`, inheritance | passing |

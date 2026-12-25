@@ -67,9 +67,11 @@ COLLECTION_LITERALS = {
 }
 _ELEMENT_OPERATIONS = {
     "array.contains",
+    "array.get",
     "array.set",
     "list.append",
     "list.contains",
+    "list.get",
     "list.insert",
     "list.set",
     "map.contains",
