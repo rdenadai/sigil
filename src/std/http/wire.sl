@@ -150,13 +150,7 @@ export class Connection:
             if end >= 0 and end - self.at <= limit:
                 let start = self.at
                 self.at := end + 1
-                if end == start or self.data.get(end - 1) != b'\r':
-                    return Err(refused('a line ends without CR'))
-                for place in start..end - 1:
-                    let letter = self.data.get(place)
-                    if int32(letter) < 32 and letter != b'\t' or int32(letter) == 127:
-                        return Err(refused('a line has a control character'))
-                return Ok(text_between(self.data, start, end - 1))
+                return line_at(self.data, start, end)
             searched := self.data.len() - self.at
             if searched > limit:
                 return Err(failed(HttpReason.TooLarge, `a line is longer than {limit} bytes`))
@@ -195,6 +189,20 @@ export class Connection:
     pub fn is_quiet(self) -> bool:
         return self.at == self.data.len() and is_silent(self.stream)
 
+# The next end of a line, or -1
+export fn next_line(data: list[byte], start: int64) -> int64:
+    return line_end(data, start)
+
+# The line up to its end at `end`, without the CR in front of it
+export fn line_at(data: list[byte], start: int64, end: int64) -> Result[string, HttpError]:
+    if end == start or data.get(end - 1) != b'\r':
+        return Err(refused('a line ends without CR'))
+    for place in start..end - 1:
+        let letter = data.get(place)
+        if int32(letter) < 32 and letter != b'\t' or int32(letter) == 127:
+            return Err(refused('a line has a control character'))
+    return Ok(text_between(data, start, end - 1))
+
 # The first line and the headers of a message
 export class Head:
     pub start: string
@@ -221,15 +229,19 @@ export async fn read_head(connection: Connection) -> Result[Head, HttpError]:
         if count > MAX_NAMES:
             return Err(failed(HttpReason.TooLarge, `more than {MAX_NAMES} headers`))
         left -= encoding.utf8(line).len() + 2
-        let colon = line.find(':') ?? -1
-        let data = encoding.utf8(line)
-        # A space before the colon, or at the start for a line that goes on, is no part of a name.
-        if colon < 1 or not is_token(text_between(data, 0, colon)):
-            return Err(refused('a header has a wrong name'))
-        headers.add(text_between(data, 0, colon), trimmed(data, colon + 1))
+        try add_header(headers, line)
+
+export fn add_header(headers: Headers, line: string) -> Result[None, HttpError]:
+    let colon = line.find(':') ?? -1
+    let data = encoding.utf8(line)
+    # A space before the colon, or at the start for a line that goes on, is no part of a name.
+    if colon < 1 or not is_token(text_between(data, 0, colon)):
+        return Err(refused('a header has a wrong name'))
+    headers.add(text_between(data, 0, colon), trimmed(data, colon + 1))
+    return Ok(None)
 
 # HTTP has two kinds of blanks. With the others of Unicode, a length means nothing to the program in front of this one.
-fn trimmed(data: list[byte], from_place: int64) -> string:
+export fn trimmed(data: list[byte], from_place: int64) -> string:
     let start = from_place
     let end = data.len()
     loop start < end and is_blank(data.get(start)):
@@ -238,7 +250,7 @@ fn trimmed(data: list[byte], from_place: int64) -> string:
         end -= 1
     return text_between(data, start, end)
 
-pure fn is_blank(letter: byte) -> bool:
+export pure fn is_blank(letter: byte) -> bool:
     return letter == b' ' or letter == b'\t'
 
 export pure fn is_token(text: string) -> bool:
@@ -420,6 +432,11 @@ export fn chunk_of(data: list[byte]) -> list[byte]:
 
 export fn append_all(target: list[byte], data: list[byte]) -> None:
     append_bytes(target, data, 0, data.len())
+
+export fn bytes_between(data: list[byte], start: int64, end: int64) -> list[byte]:
+    let found: list[byte] = []
+    append_bytes(found, data, start, end)
+    return found
 
 export fn without_start(text: string, count: int64) -> string:
     let data = encoding.utf8(text)

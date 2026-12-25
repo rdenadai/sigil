@@ -36,7 +36,7 @@ Each is `async` and gives a `Result[Response, HttpError]`. The `url` is a `strin
 | `query` | `{}` | a `map[string, string]`, or a `MultiMap` for repeated names. It goes behind the query of the URL |
 | `headers` | `{}` | the same two types |
 | `json` | | any value that [`Json`](json.md) takes. For a `null` alone, use `text` |
-| `form` | | a map, as a form in a page sends it |
+| `form` | | a map, as a form in a page sends it, or a [`FormData`](#files) with files |
 | `text`, `body` | | a `string`, or a `list[byte]` |
 | `timeout` | 30 seconds | for the whole answer, its body included |
 | `redirects` | 10 | how many to follow. With 0, the redirect itself is the answer |
@@ -98,7 +98,7 @@ async fn main() -> Result[None, Error]:
 
 An `Err` becomes the answer 500 without a detail, and its message goes to stderr. The errors of a
 body are not yours to handle: give them back with `try`, and the answer is 400 for a text that is not
-the JSON you asked for, with what is wrong as its text. It is 413 for a body that is too long, and
+the JSON or the form you asked for, with what is wrong as its text. It is 413 for a body that is too long, and
 408 for one that stopped coming.
 
 | Option | Default | |
@@ -171,6 +171,105 @@ All take `status=` and `headers=`. `Response(204)` has no body. The answer of a 
   something is missing.
 - `file` takes the path as it is. Check a path that comes from a request: `..` can be in it.
 
+### Cookies
+
+`request.cookies()` is a `map[string, string]` of what the browser sent. An answer sets and deletes them:
+
+```sigil
+async fn answer(request: Request) -> Result[Response, Error]:
+    if request.path() == '/logout':
+        let bye = http.redirect('/')
+        try bye.delete_cookie('session')
+        return Ok(bye)
+    let made = http.text(`hello {request.cookies().get('name', 'stranger')}`)
+    try made.set_cookie('session', '6f1c', max_age=time.hours(12))
+    return Ok(made)
+```
+
+| Option of `set_cookie` | Default | |
+|---|---|---|
+| `path` | `'/'` | the browser sends it for this path and all below |
+| `max_age` | | a [`Duration`](time.md). Without it, the cookie ends with the browser |
+| `secure` | `true` | only over `https`. On `http://localhost`, most browsers take it, too. Other addresses without `https` need `secure=false` |
+| `http_only` | `true` | JavaScript in the page cannot read it |
+| `same_site` | `SameSite.Lax` | what another site can cause: `Lax` sends it when the user follows a link, `Strict` never, and `Everywhere` always, which needs `secure` |
+
+- A value has printable ASCII without spaces, `"`, `,`, `;`, and `\`. Everything else is an `Err`, so that nobody
+  adds an option through a value. For other texts, use [`url.encode`](url.md) and `url.decode`.
+- A cookie comes from the client, who can change it. Send a random name of a session, not `admin=yes`.
+- `delete_cookie(name)` needs the `path` and the `secure` that the cookie was set with.
+- For the client, `answer.cookies()` has what the answer sets. It is not kept: send it with
+  `` headers={'cookie': `session={value}`} ``.
+
+### Forms
+
+```sigil
+async fn order(request: Request) -> Result[Response, Error]:
+    let form = try await request.form()
+    return match int64.parse(form.get('count', '')):
+        Ok(count) => Ok(http.text(`{count} of {form.get_all('kind')}`))
+        Err(_) => Ok(http.text('count: expected a number', status=400))
+```
+
+`form()` gives a [`MultiMap`](collections.md#multimap): a page can send a name several times.
+
+> **Do not write `int64(text)` for a text from a request.** A text that is no number ends the program, or the
+> worker, for all clients. `int64.parse` gives a `Result`. The same holds for `list.get(at)` with a number from
+> outside.
+
+A body that is not a form gives 400, and more than `max_fields=1000` of them 413. Return the error with `try`.
+
+### Files
+
+A page sends files with `<form method="post" enctype="multipart/form-data">`:
+
+```sigil
+async fn upload(request: Request) -> Result[Response, Error]:
+    let form = try await request.form_data(limit=5000000, max_parts=20, max_part=1000000)
+    for file in form.files.get_all('photo'):
+        print(`{file.name} {file.kind} {file.data.len()}`)       # cat.png image/png 48213
+    return Ok(http.text(form.fields.get('title', '')))
+```
+
+It gives a `FormData`: `fields` is a `MultiMap[string, string]`, and `files` a `MultiMap[string, Upload]`.
+
+| Option | Default | More than that is 413 |
+|---|---|---|
+| `limit` | `max_body` | the whole body |
+| `max_parts` | 1000 | fields and files |
+| `max_part` | the whole body | the bytes of each |
+
+- **`name` is only the last part of what the client sent**, without folders, and empty for `..`. It is still a
+  text of the client: two of them can send the same one, or `.htaccess`. Save a file under a name of your own, such as a
+  [`uuid`](uuid.md), and keep `name` to show it.
+- `kind` is what the client says. An `.html` or `.svg` that you send back runs in your site.
+- All of it is in memory. For a large file, let the client send it as the body, and use `read()`.
+- A field of a page without a chosen file is not in `files`.
+
+A client sends the same with `form=`:
+
+```sigil
+let form = FormData(fields={'title': 'Cat'}, files={'photo': Upload('cat.png', data)})
+let answer = try await http.post(url, form=form)
+```
+
+`kind=` is a third argument of `Upload`. Without it, the name decides.
+
+### The status in your log
+
+A handler that gives an error back does not see the answer. `request.status_of(error)` is the status that the client
+gets: 400, 408, or 413 for what is wrong with the body of this request, and otherwise 500.
+
+```sigil
+async fn logged(request: Request) -> Result[Response, Error]:
+    let answer = await handler(request)
+    let status = match answer:
+        Ok(found) => found.status
+        Err(error) => request.status_of(error)
+    log.info('request', {'path': request.path(), 'status': status})
+    return answer
+```
+
 ## `Request` and `Response`
 
 | `Request` | `Response` | |
@@ -188,6 +287,8 @@ async fn text(limit: Option[int64] = None) -> Result[string, HttpError]
 async fn bytes(limit: Option[int64] = None) -> Result[list[byte], HttpError]
 async fn json(limit: Option[int64] = None) -> Result[Json, HttpError]
 async fn json_as[T: FromJson](limit: Option[int64] = None) -> Result[T, HttpError]
+async fn form(limit: Option[int64] = None, max_fields: int64 = 1000) -> Result[MultiMap[string, string], HttpError]
+async fn form_data(limit: Option[int64] = None, max_parts: int64 = 1000, max_part: Option[int64] = None) -> Result[FormData, HttpError]
 async fn read() -> Result[Option[list[byte]], HttpError]
 async fn load() -> Result[None, HttpError]
 ```
@@ -233,6 +334,10 @@ header, and a length behind a blank other than a space or a tab. The server also
 with a `#`, a user, or bytes that are not UTF-8. It answers 400 and ends the connection. Its first
 line can have 8 KB (or it answers 431), and the headers 64 KB and 200 lines.
 
+A form with files is read as strictly, and gives 400: bytes in front of the first boundary or after the last one, a
+boundary behind a line end without CR, a part without a name or with `filename*`, a name that comes twice in
+one header, and a `content-transfer-encoding` such as `base64`.
+
 A header that you send with a line end in it is an error, so nobody adds a header through a value.
 
 It speaks HTTP/1.1, and the server also HTTP/1.0, whose connections end after one answer. The server
@@ -247,13 +352,13 @@ A record with a `message: string` and a `reason` of the enum `HttpReason`:
 | Reason | Meaning |
 |---|---|
 | `BadUrl` | the text is no URL, or not one of HTTP |
-| `InvalidArgument` | two bodies, a wrong method or header, or a body that was read before |
+| `InvalidArgument` | two bodies, a wrong method, header, or cookie, or a body that was read before |
 | `Connection` | there is no connection, it ended too early, or the certificate is wrong. The message says which |
 | `Timeout` | the time is over |
 | `TooLarge` | the headers or the body |
 | `TooManyRedirects` | |
 | `BadMessage` | the other side does not follow HTTP |
-| `InvalidBody` | the body is not UTF-8 or not the JSON that was asked for, or the `source` of a stream failed |
+| `InvalidBody` | the body is not UTF-8, or not the JSON or the form that was asked for, or the `source` of a stream failed |
 
 [Standard library](README.md)
 
