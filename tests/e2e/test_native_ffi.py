@@ -27,6 +27,7 @@ from src.main import (
     property_runtime_inputs,
     matrix_runtime_inputs,
     shared_memory_inputs,
+    sqlite_runtime_inputs,
     worker_runtime_inputs,
 )
 from tests.e2e.native_harness import ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
@@ -353,10 +354,11 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *event_loop_inputs(),
         *worker_runtime_inputs(),
         *gzip_runtime_inputs(),
+        *sqlite_runtime_inputs(),
     ]
     compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
     if compiled.returncode != 0:
-        pytest.skip(f"the runtime needs the headers of libuv and zlib: {compiled.stderr[:200]}")
+        pytest.skip(f"the runtime needs the headers of libuv, zlib, and SQLite: {compiled.stderr[:200]}")
     objects = sorted(str(path) for path in tmp_path.glob("*.o"))
 
     def symbols(*flags: str) -> set[str]:

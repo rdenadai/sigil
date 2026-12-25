@@ -129,7 +129,8 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
             value = self._builder.load(self._builder.bitcast(box, self._llvm_type(result_type).as_pointer()))
             status = value if result_type == INT32 else self._main_result_status(value, result_type.error)
         self._builder.call(self._task_release(), (task,))
-        self._builder.ret(status)
+        exit_status = self._task_runtime("sigil_task_exit_status", int32, (int32,))
+        self._builder.ret(self._builder.call(exit_status, (status,)))
 
     def _emit_task_scope(self: Any, node: ASTNode, emit: Callable[[], ir.Value]) -> ir.Value:
         """Emit a `handle` of an async body that spawns: its Tasks join before the handle returns."""

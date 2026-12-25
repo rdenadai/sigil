@@ -35,8 +35,8 @@ typedef struct {
     void (*report)(const char *message);
     /* End the worker that runs on this thread. */
     void (*trap)(void);
-    /* `async main` was cancelled: cancel its workers too. */
-    void (*cancel)(void);
+    /* Cancel the workers that this thread started, and return how many still run. */
+    uint64_t (*cancel)(void);
     /* The process ends now, without waiting for the workers. */
     void (*leave)(void);
     /* A cancellation of the worker that runs on this thread waits in its event loop. */
@@ -56,6 +56,8 @@ _Noreturn void sigil_stop(int status);
 /* A position in the source: the name of the file, and the line and the column in the halves of a number. */
 typedef uint64_t sigil_place;
 void sigil_report_at(const char *file, sigil_place place, const char *format, ...);
+/* What is wrong with the arguments of the operation that sigil_runtime_error reports. */
+enum { SIGIL_EMPTY_SEPARATOR = 0, SIGIL_BAD_INDEX = 1, SIGIL_BAD_NUMBER = 2 };
 /* A change of a frozen or a held value on this thread has printed its reason. */
 extern _Thread_local uint8_t sigil_change_refused;
 /* The clause of a contract that runs on this thread, for the report of a stop inside of it. Safe in a signal handler. */
@@ -106,6 +108,7 @@ int sigil_float_digits(char digits[SIGIL_FLOAT_DIGITS], double value, int is_flo
 int sigil_float_text(char *out, double value, int is_float32);
 int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
+sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length);
 sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length, uint64_t *bad_offset);
@@ -359,6 +362,18 @@ int64_t sigil_string_find(const sigil_string *value, const sigil_string *text);
 sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops);
 sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string *old, const sigil_string *replacement);
 sigil_string *sigil_string_trim(const sigil_string *value);
+sigil_string *sigil_string_trim_start(const sigil_string *value);
+sigil_string *sigil_string_trim_end(const sigil_string *value);
+int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *text);
+uint8_t sigil_string_split_once(const sigil_string *value, const sigil_string *separator, sigil_string *parts[2]);
+sigil_list *sigil_string_lines(const sigil_string *value, const sigil_type_ops *ops);
+sigil_string *sigil_string_lower(const sigil_string *value);
+sigil_string *sigil_string_upper(const sigil_string *value);
+sigil_string *sigil_string_slice(const sigil_string *value, int64_t start, int64_t end);
+/* These return NULL for a negative count or width. */
+sigil_string *sigil_string_repeat(const sigil_string *value, int64_t count);
+sigil_string *sigil_string_pad_start(sigil_string *value, int64_t width, uint32_t fill);
+sigil_string *sigil_string_pad_end(sigil_string *value, int64_t width, uint32_t fill);
 sigil_string *sigil_string_join(const sigil_string *separator, const sigil_list *parts);
 sigil_string *sigil_string_decode_utf8(const sigil_list *bytes);
 sigil_string *sigil_string_decode_part(const sigil_list *bytes, int64_t start, int64_t end);

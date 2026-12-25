@@ -41,6 +41,10 @@ OPEN_FIELDS = "json_open_fields"
 class RecordWriter:
     """Writes the functions that turn a Json into a record, and back."""
 
+    # The module of the functions that the written ones call, and the method that reads a record.
+    module = MODULE
+    method = "from_json"
+
     def __init__(self, record: RecordSymbol, kinds: list[SemanticType], helpers: dict[str, Any]) -> None:
         self._record = record
         self._kinds = kinds
@@ -67,22 +71,32 @@ class RecordWriter:
                 read = f"text{index} in fields_ ? {read} : default{index}"
                 given[f"default{index}"] = field.children[0]
             lines.append(f"    let field{index}_: type{index} = {read}")
-            given |= {f"type{index}": identifier_node(kind, token), f"text{index}": name}
-            if isinstance(kind, UnknownType):
-                # The default gives the type, once the record is analyzed.
-                self._record.declaration.metadata.setdefault(OPEN_FIELDS, {})[name] = given[f"type{index}"]  # type: ignore[union-attr]
+            given |= {f"type{index}": self._open_type(field, kind, token), f"text{index}": name}
+        lines += self._made(given)
+        kind = self._kind()
+        function = self._function("from_json", JSON, ResultType(kind, RecordType(JSON_ERROR)), lines, given, token)
+        return [*self._readers, function]
+
+    def _open_type(self, field: ASTNode, kind: SemanticType, token: Token) -> ASTNode:
+        """The type of the variable for a field."""
+        node = identifier_node(kind, token)
+        if isinstance(kind, UnknownType):
+            # The default gives the type, once the record is analyzed.
+            open_fields = self._record.declaration.metadata.setdefault(OPEN_FIELDS, {})  # type: ignore[union-attr]
+            open_fields.setdefault(field.value.name, []).append(node)
+        return node
+
+    def _made(self, given: dict[str, Any]) -> list[str]:
+        """The lines that make the record from the variables, check its invariants, and return it."""
         values = ", ".join(f"{field.value.name}: field{index}_" for index, field in enumerate(self._fields()))
-        lines.append(f"    let made_ = {self._record.name} {{ {values} }}")
+        lines = [f"    let made_ = {self._record.name} {{ {values} }}"]
         for number, clause in enumerate(self._record.declaration.metadata.get("contract", ()), start=1):  # type: ignore[union-attr]
             if constant(clause.children[0], {}) is True:
                 continue  # It has no function.
             given[f"clause{number}"] = clause_name(self._record.name, clause.value, number)
             given[f"broken{number}"] = f"{self._record.name} breaks its {clause.metadata['source_text']}"
             lines += [f"    if not clause{number}(made_):", f"        return Err(problem(broken{number}))"]
-        lines.append("    return Ok(made_)")
-        kind = self._kind()
-        function = self._function("from_json", JSON, ResultType(kind, RecordType(JSON_ERROR)), lines, given, token)
-        return [*self._readers, function]
+        return [*lines, "    return Ok(made_)"]
 
     def _fields(self) -> list[ASTNode]:
         return self._record.declaration.children  # type: ignore[union-attr]
@@ -135,9 +149,9 @@ class RecordWriter:
         value = ASTTypeValue(
             "$value", TokenAnnotationTypes.OBJECT, declared_type=identifier_node(taken, token), has_annotation=True
         )
-        protocol = JSON_METHODS["to_json" if method == "to_json" else "from_json"][0]
+        protocol = JSON_METHODS[method if method == "to_json" else self.method][0]
         bound = identifier_node(protocol, token)
-        bound.metadata["bound_type"] = ProtocolType(qualified_codegen_name(MODULE, protocol))
+        bound.metadata["bound_type"] = ProtocolType(qualified_codegen_name(self.module, protocol))
         bound.metadata[ADDED_BOUND] = True
         node.value = ASTFunctionDeclaration(
             f"{self._record.name}${method}",
@@ -181,7 +195,7 @@ class RecordWriter:
                 if self._record.type_parameters:
                     names = self._record.type_parameters
                     node.metadata["type_arguments"] = tuple(identifier_node(name, token) for name in names)
-            elif helper := self._helpers.get(qualified_codegen_name(MODULE, str(node.value))):
+            elif helper := self._helpers.get(qualified_codegen_name(self.module, str(node.value))):
                 node.metadata["resolved_symbol"] = helper
         elif node.type == ASTType.CLASS_MEMBER_ACCESS:
             name = str(node.value)

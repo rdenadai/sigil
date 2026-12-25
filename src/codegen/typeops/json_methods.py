@@ -1,4 +1,4 @@
-"""The calls of `T.from_json(value)` and `value.to_json()` for a type that is no class: each has a function."""
+"""The calls of `T.from_json(value)`, `T.from_row(row)` and `value.to_json()` for a type that is no class: each has a function."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class JsonCodegenMixin:
 
     def _emit_from_json(self: Any, node: ASTNode, call: ASTNode, kind: SemanticType) -> ir.Value:
         signature = self._substitute_type(call.metadata["specialized_signature"], self._type_substitutions)
-        function = self._json_function(kind, "from_json", signature)
+        function = self._json_function(kind, str(call.value), signature)
         arguments, temporaries = self._emit_call_arguments(
             call.children,
             call.metadata.get("bound_arguments"),
@@ -28,7 +28,7 @@ class JsonCodegenMixin:
             argument_types=call.metadata.get("bound_argument_types"),
             source_indices=call.metadata.get("bound_argument_source_indices"),
         )
-        result = self._builder.call(function, (self._null_environment(), *arguments), name="from_json")
+        result = self._builder.call(function, (self._null_environment(), *arguments), name=str(call.value))
         self._release_call_temporaries(temporaries)
         return self._mark_owned_typeops_result(node, result)
 

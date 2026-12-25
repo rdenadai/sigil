@@ -501,3 +501,56 @@ def test_wrong_values_of_a_running_program_stop_it(tmp_path: Path) -> None:
         )
         assert result.returncode != 0
         assert message in result.stderr
+
+
+def test_a_date_in_a_document_is_its_text(tmp_path: Path) -> None:
+    source = """import std.date as date
+import std.json as json
+import std.toml as toml
+from std.date import Date
+from std.json import FromJson, ToJson
+
+@derive(FromJson, ToJson)
+record Order:
+    created: Date
+    paid: Option[Date]
+    visits: list[Date] = []
+    days: map[string, Date] = {}
+
+fn show(text: string) -> None:
+    match json.parse_as[Order](text):
+        Ok(order) => print(try_dump(order))
+        Err(error) => print(error.message)
+
+fn try_dump(order: Order) -> string:
+    return match json.dump(order):
+        Ok(text) => text
+        Err(error) => error.message
+
+fn main() -> Result[None, Error]:
+    show('{"created": "2026-12-24T21:30:00.250-03:00", "visits": ["2026-01-02T00:00:00Z"]}')
+    show('{"created": "2026-12-24 21:30Z", "paid": "0001-01-01T00:00:00Z", "days": {"a": "9999-12-31T00:00:00Z"}}')
+    show('{"created": 5}')
+    show('{"created": null}')
+    show('{}')
+    show('{"created": "24/12/2026"}')
+    show('{"created": "2026-12-24", "visits": ["2026-12-24", "2026-02-30"]}')
+    print(try_dump(try toml.parse_as[Order]('created = 2026-12-24T21:30:00Z\\nvisits = [2026-01-02T00:00:00Z]')))
+    print((try json.parse_as[Date]('"2026-12-24"')) == date.of(2026, 12, 24))
+    let first = date.of(2026, 12, 24).to_utc().start_of('year')
+    print(try json.dump([first]))
+    return Ok(None)
+"""
+    expected = """{"created":"2026-12-24T21:30:00.250-03:00","paid":null,"visits":["2026-01-02T00:00:00Z"],"days":{}}
+{"created":"2026-12-24T21:30:00Z","paid":"0001-01-01T00:00:00Z","visits":[],"days":{"a":"9999-12-31T00:00:00Z"}}
+created: expected a text but got 5
+created: expected a text but got null
+created: the field is missing
+created: cannot read '24/12/2026' as ISO 8601: expected 4 digits but got '24/12/2026'
+visits[1]: cannot read '2026-02-30' as ISO 8601: February 2026 has 28 days
+{"created":"2026-12-24T21:30:00Z","paid":null,"visits":["2026-01-02T00:00:00Z"],"days":{}}
+true
+["2026-01-01T00:00:00Z"]
+"""
+    for program in binaries(tmp_path, source):
+        assert output(program) == expected

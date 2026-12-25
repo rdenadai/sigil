@@ -68,6 +68,18 @@ uint8_t sigil_task_settle(sigil_task *task);
 /* Idempotent; a no-op on finished Tasks. A cold Task is cancelled at once. */
 void sigil_task_cancel(sigil_task *task);
 
+/* Cancel the root Task of this thread, which cancels the others when it has ended, or the others when it has returned. */
+void sigil_task_cancel_root(void);
+/* Cancel every Task of this thread, and those that they start later. Returns how many of them had not ended: the root
+ * Task and those that the program spawned. */
+uint64_t sigil_task_cancel_all(void);
+
+/* Work was lost, on any thread, so a program that succeeds otherwise ends with status 1. */
+void sigil_task_fail_program(void);
+uint8_t sigil_task_program_failed(void);
+/* The status of a program whose `async main` ended with `status`. */
+int32_t sigil_task_exit_status(int32_t status);
+
 /* Join scopes for `handle` in async code. Tasks started while a scope is the innermost
  * one of the running Task (or of the Task that started it) belong to it. Close joins them
  * and pops the scope; scopes close in LIFO order. With cancel_children, or when the closing
@@ -97,7 +109,7 @@ struct uv_loop_s *sigil_uv_loop(void);
 /* Open the loop of this thread if it has none. Return 0, or the libuv status when the system refuses. */
 int sigil_uv_open(void);
 /* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
- * Registering the same function again changes nothing; the runtime registers at most four. */
+ * Registering the same function again changes nothing; the runtime registers at most five. */
 void sigil_uv_before_close(void (*close_handles)(void));
 /* Close what the loop of this thread has open, after a trap: no callback runs and no Task goes on. */
 void sigil_uv_abandon(void);

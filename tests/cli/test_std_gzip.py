@@ -41,7 +41,8 @@ def test_only_a_program_with_the_module_links_zlib(tmp_path: Path) -> None:
         return runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
 
     found = options(f"{IMPORTS}fn main() -> None:\n    print(gzip.compress([]))\n")
-    assert (found["gzip"], found["files"], found["event_loop"]) == (True, True, False)
+    # The runtime adds the natives of files that those of gzip call.
+    assert (found["gzip"], found["files"], found["event_loop"]) == (True, False, False)
     assert not options("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('x'))\n")["gzip"]
 
 

@@ -34,8 +34,8 @@ fn cpu_count() -> int32
 
 `spawn` calls a top-level function in a new thread. For an `async fn`, `R` is the
 type that it returns. `join` waits for the worker and for the workers that it
-started, and can be called again. `cancel` stops an async function at its next
-`await`. In the initializer of a module variable, `spawn` works only in the main
+started, and can be called again. `cancel` stops an async function, and the Tasks
+that it spawned, at the next `await`. In the initializer of a module variable, `spawn` works only in the main
 thread. `cpu_count` is the number of processors that this program may use.
 
 Only the worker that called `spawn` can use the `Worker`: it cannot be sent.

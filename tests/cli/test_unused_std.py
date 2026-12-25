@@ -1,0 +1,106 @@
+"""Which code of the standard modules a program gets, as with docs/examples/02-intermediate/28d-toml-documents.sl."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from src.comptime.runner import Runner
+from src.module_compiler import compile_module_graph
+from src.module_graph import declaration_of
+from src.parser.schema import ASTType
+from tests.cli.std_modules import analyze, errors
+
+STD = Path(__file__).parents[2] / "src" / "std"
+CODE = {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_DECLARATION}
+
+
+def _kept(analyses: dict, module: str) -> set[str]:
+    """The functions and classes that the program has of a module."""
+    nodes = [node for node in map(declaration_of, analyses[module]["body"]) if node.type in CODE]
+    names = {node.value if isinstance(node.value, str) else node.value.name for node in nodes}
+    return {name for name in names if "$" not in name}
+
+
+@pytest.mark.parametrize("module", sorted(path.stem for path in STD.glob("*.sl") if path.stem != "core"))
+def test_every_function_of_a_module_compiles(tmp_path: Path, comptime_folder: Path, module: str) -> None:
+    """A program has only what it uses, so an error in another function would not show there."""
+    declared = re.findall(r"^(?:export |pure |async )*(?:fn|class) (\w+)", (STD / f"{module}.sl").read_text(), re.M)
+    source = f"import std.{module} as {module}\n\nfn main() -> None:\n    print('{' '.join(declared)}')\n"
+    # Some modules compute their tables with `comptime`.
+    graph, analyses = analyze(tmp_path, source, Runner(comptime_folder, check=False))
+    assert _kept(analyses, f"std.{module}") == set(declared)
+    compile_module_graph(graph, analyses)
+
+
+@pytest.mark.parametrize("module", ["date", "random"])
+def test_the_contracts_of_a_class_go_with_it(tmp_path: Path, module: str) -> None:
+    graph, analyses = analyze(tmp_path, f"import std.{module} as {module}\n\nfn main() -> None:\n    print(1)\n")
+    assert _kept(analyses, f"std.{module}") == set()
+    compile_module_graph(graph, analyses)
+
+
+def test_a_class_with_contracts_goes_with_them(tmp_path: Path) -> None:
+    graph, analyses = analyze(tmp_path, "import std.date as date\n\nfn main() -> None:\n    print(1)\n")
+    assert _kept(analyses, "std.date") == set()
+    compile_module_graph(graph, analyses)
+
+
+@pytest.mark.parametrize(
+    ("source", "module", "kept"),
+    [
+        ("import std.path as path\n\nfn main() -> None:\n    print(1)\n", "std.path", set()),
+        ("from std.path import extension\n\nfn main() -> None:\n    print(1)\n", "std.path", {"extension"}),
+        (
+            "from std.path import extension as cut\n\nfn main() -> None:\n    print(cut('a'))\n",
+            "std.path",
+            {"extension"},
+        ),
+        ("import std.path\n\nfn main() -> None:\n    print(`{std.path.extension('a')}`)\n", "std.path", {"extension"}),
+        ("import std.json as json\n\nfn main() -> None:\n    print(json.dump(1))\n", "std.document", {"quoted"}),
+        # A name in a private function of the module, and a name in another module.
+        ("import std.fs as fs\n\nfn main() -> None:\n    print(fs.glob('a'))\n", "std.path", {"matches", "join"}),
+    ],
+)
+def test_a_program_has_what_it_names(tmp_path: Path, source: str, module: str, kept: set[str]) -> None:
+    _, analyses = analyze(tmp_path, source)
+    found = _kept(analyses, module)
+    assert kept <= found and (kept or not found)
+
+
+def test_reading_json_needs_no_writer(tmp_path: Path) -> None:
+    source = "import std.json as json\n\nfn main() -> None:\n    print(json.parse('')){}\n"
+    assert _kept(analyze(tmp_path, source.format(""))[1], "std.json") >= {"Reader", "parse"}
+    assert "Writer" not in _kept(analyze(tmp_path, source.format(""))[1], "std.json")
+    # The functions that a method of a number calls have no name in the source.
+    assert "int32_to_json" in _kept(analyze(tmp_path, source.format("\n    print(int32(1).to_json())"))[1], "std.json")
+
+
+def test_a_derived_record_has_the_functions_that_its_code_calls(tmp_path: Path) -> None:
+    """As in docs/examples/02-intermediate/30-sqlite.sl; the compiler writes the calls, so the source has no names."""
+    source = "from std.sqlite import FromRow\n\n@derive(FromRow)\nrecord One:\n    name: string\n\nfn main() -> None:\n    print(1)\n"
+    assert {"field", "string_of"} <= _kept(analyze(tmp_path, source)[1], "std.sqlite")
+
+
+def test_a_class_has_its_methods_of_json_in_a_program_with_documents(tmp_path: Path) -> None:
+    source = "import std.date as date\n{}\nfn main() -> None:\n    print(date.today()){}\n"
+    _, analyses = analyze(tmp_path, source.format("", ""))
+    assert _kept(analyses, "std.date").isdisjoint({"parse", "Reader"})
+    assert _kept(analyses, "std.json") == set()
+    for start, end in (
+        ("", "\n    print(date.today().to_json())"),
+        ("import std.json as json\n", "\n    print(json.dump(date.today()))"),
+        ("import std.toml as toml\n", "\n    print(toml.parse_as[date.Date](''))"),
+    ):
+        _, analyses = analyze(tmp_path, source.format(start, end))
+        assert {"parse", "Reader"} <= _kept(analyses, "std.date")
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [("path.joined('a')", "Unknown member 'joined' on module"), ("path.split_drive('a')", "module")],
+)
+def test_the_errors_of_a_wrong_name_stay(tmp_path: Path, line: str, message: str) -> None:
+    assert message in errors(tmp_path, f"import std.path as path\n\nfn main() -> None:\n    print({line})\n")

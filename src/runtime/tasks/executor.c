@@ -3,6 +3,7 @@
 #include "../fiber/fiber.h"
 #include "../runtime_internal.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -56,6 +57,7 @@ struct sigil_task_scope {
 /* One for each worker, and one for the main thread. */
 static _Thread_local struct {
     uint8_t active;
+    sigil_task *main;
     sigil_task *current;
     sigil_task *ready_head;
     sigil_task *ready_tail;
@@ -392,6 +394,49 @@ static void cancel_members(sigil_task_scope *scope) {
     }
 }
 
+/* A cancelled member can leave the scope at once, so the count comes first. */
+static uint64_t count_work(const sigil_task_scope *scope) {
+    uint64_t count = 0;
+    for (const sigil_task *member = scope->members; member != NULL; member = member->member_next) {
+        /* A timer that nobody waits for, as that of a time limit, is no work. */
+        uint8_t is_timer = member->start != NULL && member->release_result == NULL;
+        if (member == executor.main || (member->spawned && !is_timer)) ++count;
+        for (const sigil_task_scope *inner = member->scope; inner != NULL; inner = inner->parent) {
+            count += count_work(inner);
+        }
+    }
+    return count;
+}
+
+uint64_t sigil_task_cancel_all(void) {
+    uint64_t count = count_work(&executor.root);
+    cancel_members(&executor.root);
+    return count;
+}
+
+void sigil_task_cancel_root(void) {
+    if (executor.main->state == SIGIL_TASK_DONE) {
+        cancel_members(&executor.root);
+    } else {
+        sigil_task_cancel(executor.main);
+    }
+}
+
+/* Workers set it, too. */
+static atomic_uchar program_failed;
+
+void sigil_task_fail_program(void) {
+    atomic_store(&program_failed, 1);
+}
+
+uint8_t sigil_task_program_failed(void) {
+    return atomic_load(&program_failed);
+}
+
+int32_t sigil_task_exit_status(int32_t status) {
+    return status == 0 && sigil_task_program_failed() ? 1 : status;
+}
+
 sigil_task_scope *sigil_task_scope_open(void) {
     sigil_task *self = running_task("join scope outside a running task");
     sigil_task_scope *scope = calloc(1, sizeof(*scope));
@@ -451,6 +496,7 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
     if (executor.active || main->state != SIGIL_TASK_COLD) abort();
     executor.active = 1;
     executor.root = (sigil_task_scope){0};
+    executor.main = main;
     start(main);
     uint8_t cancelled_children = 0;
     for (;;) {
@@ -486,7 +532,7 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
 
 uint8_t sigil_task_run_main(sigil_task *main, void **result) {
     if (sigil_task_run_root(main, result) == 0) return 0;
-    fputs("cancelled\n", stderr);
+    if (!sigil_task_program_failed()) fputs("cancelled\n", stderr);
     /* The process waits for its workers when it exits. */
     if (sigil_workers != NULL) sigil_workers->cancel();
     return 1;
