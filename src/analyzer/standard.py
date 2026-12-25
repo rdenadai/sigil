@@ -223,6 +223,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "close": ({"pipe": PIPE}, _process_task(NONE), "sigil_stream_close"),
         "id": ({}, INT32, "sigil_process_id"),
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
+        "wait_for_stop": ({}, TaskType(INT32), "sigil_process_wait_for_stop"),
+        "finish_within": ({"limit": _DURATION}, NONE, "sigil_process_finish_within"),
     },
     "std.shared": _shared_functions(),
     "std.worker": _worker_functions(),

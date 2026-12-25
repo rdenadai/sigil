@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 #include "../lists_internal.h"
 #include "../tasks/tasks.h"
+#include "duration.h"
 #include "files.h"
 
 #include <errno.h>
@@ -47,14 +48,6 @@ sigil_task *sigil_io_sleep(int64_t milliseconds) {
     }
     return sigil_task_sleep((uint64_t)milliseconds, &slept);
 }
-
-/* std.time.Duration: the header of an object, then its only field. */
-typedef struct {
-    uint64_t refcount;
-    const void *vtable;
-    uint64_t reserved;
-    int64_t nanoseconds;
-} duration;
 
 /* The timer counts milliseconds, so the rest rounds up: a sleep never ends early. */
 static uint64_t whole_milliseconds(const duration *length) {

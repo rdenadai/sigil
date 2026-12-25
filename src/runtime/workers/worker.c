@@ -5,6 +5,7 @@
 #include "transfer.h"
 
 #include "../fiber/fiber.h"
+#include "../std/stop.h"
 #include "../tasks/tasks.h"
 
 #include <errno.h>
@@ -12,6 +13,8 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <time.h>
+#include <unistd.h>
 #include <uv.h>
 
 /* std.worker (SEP-045): each worker is a thread with a runtime of its own.
@@ -74,8 +77,7 @@ struct worker_state {
     void *result;
     char *message;
     join_wait *waits;
-    /* An async entry: its Task, and where to ask for the cancellation. */
-    sigil_task *root;
+    /* An async entry: where to ask for the cancellation. */
     sigil_port *port;
     sigil_wake cancel;
 };
@@ -121,9 +123,10 @@ static worker_runtime *runtime_here(void) {
 
 /* Cancellation */
 
+/* Its Tasks can go on after the entry function has returned. */
 static void cancel_root(sigil_wake *wake) {
-    worker_state *state = (worker_state *)((char *)wake - offsetof(worker_state, cancel));
-    sigil_task_cancel(state->root);
+    (void)wake;
+    sigil_task_cancel_root();
 }
 
 static void drop_cancel(sigil_wake *wake) {
@@ -140,15 +143,40 @@ static void request_cancel(worker_state *state) {
     pthread_mutex_unlock(&state->lock);
 }
 
-static void cancel_workers(worker_runtime *runtime) {
+static uint64_t cancel_workers(worker_runtime *runtime) {
     pthread_mutex_lock(&runtime->lock);
     for (worker_state *state = runtime->running; state != NULL; state = state->next) request_cancel(state);
+    uint64_t count = runtime->count;
     pthread_mutex_unlock(&runtime->lock);
+    return count;
+}
+
+/* The clock of a condition can jump, so the caller looks at the time again. */
+static void wait_for_end(worker_runtime *runtime, uint64_t nanoseconds) {
+    enum { SECOND = 1000000000 };
+    struct timespec end;
+    clock_gettime(CLOCK_REALTIME, &end);
+    if (nanoseconds > SECOND) nanoseconds = SECOND;
+    end.tv_nsec += (long)nanoseconds;
+    end.tv_sec += end.tv_nsec / SECOND;
+    end.tv_nsec %= SECOND;
+    pthread_cond_timedwait(&runtime->ended, &runtime->lock, &end);
 }
 
 static void wait_for_workers(worker_runtime *runtime) {
     pthread_mutex_lock(&runtime->lock);
-    while (runtime->count > 0) pthread_cond_wait(&runtime->ended, &runtime->lock);
+    while (runtime->count > 0) {
+        uint64_t left = sigil_stop_time_left();
+        if (left == UINT64_MAX) {
+            pthread_cond_wait(&runtime->ended, &runtime->lock);
+        } else if (left > 0) {
+            wait_for_end(runtime, left);
+        } else {
+            pthread_mutex_unlock(&runtime->lock);
+            sigil_stop_time_over(0, cancel_workers(runtime));
+            pthread_mutex_lock(&runtime->lock);
+        }
+    }
     pthread_mutex_unlock(&runtime->lock);
 }
 
@@ -166,8 +194,8 @@ static void trap(void) {
     sigil_fiber_abandon();
 }
 
-static void cancel_all(void) {
-    cancel_workers(&main_runtime);
+static uint64_t cancel_own(void) {
+    return cancel_workers(runtime_here());
 }
 
 static void leave(void) {
@@ -179,13 +207,17 @@ static void end_program(void) {
     sigil_channels_stop();
     sigil_channels_leave();
     wait_for_workers(&main_runtime);
+    if (!sigil_task_program_failed()) return;
+    /* A worker did not end in time, and nothing else can change the status at this point. */
+    fflush(NULL);
+    _exit(1);
 }
 
 static uint8_t cancel_waits(void) {
     return own_runtime != NULL && atomic_load_explicit(&own_runtime->self->cancel_requested, memory_order_relaxed);
 }
 
-static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_all, leave, cancel_waits};
+static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_own, leave, cancel_waits};
 
 /* A failure that generated code finds. A program without workers has the trap instruction here. */
 _Noreturn void sigil_worker_trap(void) {
@@ -220,7 +252,6 @@ static worker_outcome run_async(worker_state *state) {
     pthread_mutex_lock(&state->lock);
     state->cancel.run = cancel_root;
     state->cancel.drop = drop_cancel;
-    state->root = root;
     state->port = port;
     if (state->cancel_requested) sigil_port_post(port, &state->cancel);
     pthread_mutex_unlock(&state->lock);

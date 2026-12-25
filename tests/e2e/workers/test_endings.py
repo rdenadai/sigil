@@ -308,6 +308,30 @@ async fn main() -> Result[None, WorkerError]:
     run_with_tsan(tmp_path, result.stdout)
 
 
+def test_cancel_reaches_the_tasks_that_an_entry_left_behind(tmp_path: Path) -> None:
+    source = """import std.io as io
+
+async fn endless() -> None:
+    try:
+        loop:
+            await io.sleep(1)
+    finally:
+        print('stopped')
+
+async fn entry(value: int32) -> int32:
+    let _ = spawn(endless())
+    return value
+
+async fn main() -> Result[None, WorkerError]:
+    let started = try worker.spawn(entry, 5)
+    await io.sleep(100)
+    worker.cancel(started)
+    print(await worker.join(started))
+    return Ok(None)
+"""
+    run_everywhere(tmp_path, source, "stopped\nOk(5)\n")
+
+
 def test_cancel_reaches_a_worker_whose_waits_all_finish_at_once(tmp_path: Path) -> None:
     source = """import std.io as io
 

@@ -374,6 +374,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/21h-time-limits.sl": "no result after 50ms\nanswered\nhello Ana\nsoup: the kitchen is clean\n"
     "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
     "fish: the kitchen is clean\nno result after 100ms\n",
+    "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
     "04-expert/21i-worker-pools.sl": "1479\na new worker starts\nno result after 200ms\n(12, 9)\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"

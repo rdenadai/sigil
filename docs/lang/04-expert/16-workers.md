@@ -171,8 +171,8 @@ too: when all workers have failed, `send` would wait for it, and not return
 ## Async functions in a worker
 
 The function of a worker can be `async`. The worker then runs its own Tasks, and
-ends when all of them have ended. `worker.cancel(started)` stops it at the next
-`await`, and `finally` blocks run. A function that is not `async` has no such
+ends when all of them have ended. `worker.cancel(started)` stops all of them at the
+next `await`, and `finally` blocks run. A function that is not `async` has no such
 point and runs to its end.
 
 ## When a worker fails

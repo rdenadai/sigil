@@ -68,6 +68,7 @@ from src.runtime_sources import (
     MATRIX_RUNTIME_SOURCES as MATRIX_RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES as PROPERTY_RUNTIME_SOURCES,
     RUNTIME_SOURCES as RUNTIME_SOURCES,
+    SERVICE_SYMBOLS,
     SHARED_MEMORY_SOURCES as SHARED_MEMORY_SOURCES,
     WORKER_RUNTIME_SOURCES as WORKER_RUNTIME_SOURCES,
     async_runtime_inputs as async_runtime_inputs,
@@ -741,6 +742,10 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
 
     if not llvm_ir:
         print("Error: LLVM IR generation failed.", file=sys.stderr)
+        return 1
+    if library and (called := SERVICE_SYMBOLS.search(llvm_ir)):
+        problem = f"a library for C cannot call process.{called[1]}: the signals and the end belong to the C program"
+        print(f"Error: {problem}.", file=sys.stderr)
         return 1
 
     ll_path.write_text(llvm_ir)
