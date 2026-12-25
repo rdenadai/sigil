@@ -11,6 +11,7 @@ from src.analyzer.types import (
     ArrayType,
     CollectionType,
     OptionType,
+    ResultType,
     SemanticType,
     TupleType,
     UnionType,
@@ -24,8 +25,25 @@ _LONGEST = 6
 
 
 def place_help(value: ASTNode | None, source: SemanticType, target: SemanticType, default: str | None) -> str | None:
-    """Say how to write a value that fits: the other sequence literal, or a member of a union, else ``default``."""
-    return _sequence_help(value, source, target) or _union_help(source, target, default)
+    """Say how to write a value that fits: the other sequence literal, the value inside, or a member of a union, else ``default``."""
+    return _sequence_help(value, source, target) or _inner_help(source, target) or _union_help(source, target, default)
+
+
+def _inner_help(source: SemanticType, target: SemanticType) -> str | None:
+    """Name what takes the value out of a Result or an Option whose value fits."""
+    if isinstance(source, ResultType) and can_assign(target, source.success):
+        return unwrap_help(source)
+    if isinstance(source, OptionType) and can_assign(target, source.inner):
+        return unwrap_help(source)
+    return None
+
+
+def unwrap_help(source: SemanticType) -> str | None:
+    if isinstance(source, ResultType):
+        return "Take the value out with `try`, `catch` or `match`"
+    if isinstance(source, OptionType):
+        return "Give the value for None with `??`, or take the value out with `match`"
+    return None
 
 
 def _sequence_help(value: ASTNode | None, source: SemanticType, target: SemanticType) -> str | None:
@@ -71,4 +89,4 @@ def _elements(literal: ASTNode) -> str:
     return ", ".join(str(child.value) for child in literal.children)
 
 
-__all__ = ["place_help"]
+__all__ = ["place_help", "unwrap_help"]
