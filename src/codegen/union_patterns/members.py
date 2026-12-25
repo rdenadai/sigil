@@ -28,7 +28,7 @@ class UnionMemberCodegenMixin:
         if isinstance(subject, OptionType):
             present = builder.extract_value(value, 0, name="option_present")
             inner = subject.inner
-            if not isinstance(inner, UnionType) or set(inner.members) <= set(_selected(selected)):
+            if not isinstance(inner, (OptionType, UnionType)) or set(_selected(inner)) <= set(_selected(selected)):
                 return present
             # An absent option holds a zero payload, so its tag reads as a harmless constant.
             payload = builder.extract_value(value, 1, name="option_payload")

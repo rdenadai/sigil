@@ -495,6 +495,9 @@ class _Follower(
     def _convert(self, node: ASTNode, kind: SemanticType) -> Term:
         if node.type == ASTType.NONE_LITERAL and isinstance(kind, OptionType):
             return self._built(kind, 0, ())
+        cell = self._find(str(node.value)) if node.type == ASTType.IDENTIFIER else None
+        if cell is not None and self.cells[cell].kind == kind:
+            return self.cells[cell]  # A name that is not None is still the Option that was declared.
         return self._widened(self._any(node), kind, node)
 
     def _widened(self, value: Term, kind: SemanticType, node: ASTNode) -> Term:
@@ -692,8 +695,11 @@ class _Follower(
         )
         return self._merged(condition, first, second, node)
 
-    def _cast(self, node: ASTNode) -> Value:
-        value, kind = self._value(node.children[0]), self._kind(node)
+    def _cast(self, node: ASTNode) -> Term:
+        kind = self._kind(node)
+        if isinstance(kind, OptionType):  # A name that is not None, in a place that reads an Option.
+            return self._convert(node.children[0], kind)
+        value = self._value(node.children[0])
         if value.kind == BOOL != kind or kind == STRING:
             raise NotModelled(f"a conversion from {value.kind} to {kind}", node)
         result, checks = self.script.cast(value, kind)
