@@ -17,7 +17,10 @@ void sigil_stream_pop_write(sigil_stream *stream) {
 }
 
 static void chunk_written(uv_write_t *request, int status) {
-    sigil_stream_chunk_sent(request->handle->data, status);
+    sigil_stream *stream = request->handle->data;
+    sigil_stream_enter(stream);
+    sigil_stream_chunk_sent(stream, status);
+    sigil_stream_leave(stream);
 }
 
 /* Settle the first write, and keep the first failure for a close that waits for the drain. */
@@ -132,9 +135,11 @@ static void start_write(sigil_task *task, void *env) {
     *(stream->last_write != NULL ? &stream->last_write->next : &stream->first_write) = write;
     stream->last_write = write;
     request->admitted = write;
+    sigil_stream_enter(stream);
     if (stream->tls.session != NULL) sigil_stream_can_exchange(stream);
     sigil_stream_send_next(stream);
     sigil_stream_update_reading(stream);
+    sigil_stream_leave(stream);
 }
 
 static void stop_write(void *env) {
@@ -172,7 +177,7 @@ static void stop_write(void *env) {
 static void release_writer(void *env) {
     writer *request = env;
     sigil_list_release(request->data);
-    sigil_stream_drop_hold(request->stream);
+    sigil_stream_release(request->stream);
     free(request);
 }
 
@@ -180,7 +185,7 @@ sigil_task *sigil_stream_write(sigil_stream *stream, sigil_list *data) {
     writer *request = allocate(sizeof(*request));
     request->stream = stream;
     request->data = data;
-    ++stream->holds;
+    sigil_stream_retain(stream);
     sigil_list_retain(data);
     sigil_task *task = sigil_task_new_native(start_write, stop_write, request, release_writer, release_none_result);
     /* Later changes to `data` must not reach the snapshot. */

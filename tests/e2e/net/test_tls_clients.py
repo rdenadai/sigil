@@ -366,6 +366,23 @@ def test_a_cancelled_write_and_a_stream_that_is_dropped(tmp_path: Path, authorit
         check(tmp_path, server, source, "", results=["cut"])
 
 
+def test_the_last_task_of_a_stream_without_a_name(tmp_path: Path, authority: Authority) -> None:
+    def handle(connection: ssl.SSLSocket) -> None:
+        connection.sendall(connection.recv(10) * 2)
+        goodbye(connection)
+
+    source = (
+        "async fn start() -> Result[list[Task[Result[Option[list[byte]], NetError]]], NetError]:\n"
+        f"    let s = try await net.connect('localhost', PORT, trust='{authority.trust}', tls=true)\n"
+        "    spawn(net.write(s, encoding.utf8('ab')))\n"
+        "    return Ok([spawn(net.read(s, 2)), spawn(net.read(s, 2))])\n\n"
+        "async fn main() -> Result[None, NetError]:\n"
+        "    for task in try await start():\n        print(shown(await task))\n    return Ok(None)\n"
+    )
+    with serve(secure(server_context(good(authority)), handle)) as server:
+        check(tmp_path, server, source, "'ab'\n'ab'\n")
+
+
 def test_the_function_as_a_value_has_tls(tmp_path: Path, authority: Authority) -> None:
     source = (
         "async fn use(connect: Callable[string, int32, bool, string, Task[Result[TcpStream, NetError]]])"

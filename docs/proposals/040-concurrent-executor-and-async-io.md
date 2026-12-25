@@ -146,21 +146,17 @@ Other close Tasks already pending on that stream also return `Err` with code
 `Closed` after the forced shutdown; cancelling one close never reports a
 successful drain through another.
 
-The runtime tracks user aliases separately from internal holds by I/O Tasks
-and native callbacks. If the last user alias of a `TcpStream` is dropped with
-no explicit close already scheduled, it starts an implicit native shutdown
-even when pending I/O still holds the stream. Pending reads finish with
-`Err(Closed)`; unfinished writes are cancelled, so later chunks stop and any
-awaiters are cancelled under SEP-023. Bytes already accepted locally cannot
-be undone. Internal holds keep the stream and write snapshots alive through
-their final callbacks; the event loop stays alive until native shutdown
-completes. Implicit close has no caller to observe errors and does not promise
-a drained write. A scheduled explicit `net.close` continues its drain if the
-last user alias drops, even if nobody awaits its result. Use
-`await net.close(stream)` to inspect whether accepted writes drained locally.
-A cold Task of `net.read`, `net.write`, or `net.close` is an internal hold, not
-a user alias: it does not keep the connection open, and when it starts after
-the implicit shutdown it returns `Err(Closed)`, as does `net.close`. Streams
+A Task of `net.read`, `net.write`, or `net.close` is an alias of its stream
+until it ends, cold or started, like any other value that names it. So
+`await net.close(try await net.accept(server))` works, and a spawned read or
+write goes on when the program names the stream no more; to stop it, cancel it.
+When the last alias of a `TcpStream` goes away, an implicit native shutdown
+starts. The native handle keeps the memory of the stream through its final
+callbacks, and the event loop stays alive until the shutdown completes. A chunk
+of a cancelled write can still be on its way then, and is cancelled too. Bytes
+already accepted locally cannot be undone. Implicit close has no caller to
+observe errors. Use `await net.close(stream)` to inspect whether accepted
+writes drained locally. Streams
 that globals or reference cycles still hold when the program ends are closed
 then, without a drain.
 
@@ -257,9 +253,8 @@ as SEP-018 already does for `PipelineError`. A cancelled async `main` prints
 
 `TcpStream` is a compiler-owned opaque handle type. Programs cannot construct
 it, and it has no fields, `==`, print form, or hash. It may be stored in
-collections and captured by closures. The runtime keeps two counts: user
-aliases and internal holds by I/O Tasks and native callbacks. Cloning a
-multi-shot frame that holds a `TcpStream` counts as a user alias. The type name
+collections and captured by closures. Cloning a multi-shot frame that holds a
+`TcpStream` counts as an alias. The type name
 can be imported, renamed, re-exported, and used in annotations and in `is`
 tests and patterns on a union or `Option`; it is not a value.
 
@@ -422,7 +417,7 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   connect (`sigil_net_resolve`, `sigil_net_connect`). `streams/` next to it
   reads, writes and closes the connections (`sigil_stream_read`,
   `sigil_stream_write`, `sigil_stream_close`), and `sigil_stream_retain` and
-  `sigil_stream_release` count user aliases. `results.h` next to them
+  `sigil_stream_release` count aliases. `results.h` next to them
   has the result boxes it shares with `io.c`. Natives that return lists get the
   type operations of the element as their last argument. libuv gets one chunk
   of a write at a time, so a cancelled write stops at the next chunk. Stop
@@ -447,9 +442,7 @@ the runtime call it; it is never exposed through FFI. It has three layers:
     admission. Bound native queued chunks, stream a single oversized write
     without requiring user chunking,
    return `Backpressure` if admission is blocked by earlier writes, and
-    release snapshots after completion or cancellation callbacks. Distinguish
-    user aliases from internal I/O holds so last-user-drop shutdown cancels
-    pending I/O without waiting for their references to reach zero.
+    release snapshots after completion or cancellation callbacks.
 4. Fix CLI linking and package libuv, run the platform matrix, test real I/O
    overlap and cleanup, then promote the user guide and examples. The separate
    generator contract in SEP-041 is not a prerequisite for this executor.
