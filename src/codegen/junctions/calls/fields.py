@@ -72,7 +72,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             current_member = current_member.children[0]
             current_type = field_type
         value = current_value
-        output_type = self._llvm_type(result_type)
+        output_type = self._result_payload_llvm_type(result_type)  # type: ignore[attr-defined]
         if (
             value.type != output_type
             and isinstance(value.type, ir.PointerType)
@@ -193,11 +193,17 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             if self._type_ops_contains_complex(result_type):
                 value = self._snapshot_typeops_value(value, result_type, builder)  # type: ignore[attr-defined]
             else:
-                value_slot = builder.alloca(self._llvm_type(result_type), name="junction_projection_value")
+                value_slot = builder.alloca(
+                    self._result_payload_llvm_type(result_type),  # type: ignore[attr-defined]
+                    name="junction_projection_value",
+                )
                 builder.store(value, value_slot)
                 callbacks = self._emit_type_ops_callbacks(result_type)
                 builder.call(callbacks[1], (builder.bitcast(value_slot, pointer),))
-        builder.store(value, builder.bitcast(callback.args[1], self._llvm_type(result_type).as_pointer()))
+        builder.store(
+            value,
+            builder.bitcast(callback.args[1], self._result_payload_llvm_type(result_type).as_pointer()),  # type: ignore[attr-defined]
+        )
         builder.ret_void()
         return callback
 
@@ -245,7 +251,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             function_pointer = builder.load(
                 builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)])
             )
-            function_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+            function_type = ir.FunctionType(self._result_payload_llvm_type(field_type), (ir.IntType(8).as_pointer(),))  # type: ignore[attr-defined]
             callee = builder.bitcast(function_pointer, function_type.as_pointer())
             field_value = builder.call(callee, (data,))
         else:
@@ -277,14 +283,20 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                 member = member.children[0]
             value, value_is_owned = self._emit_junction_project_value(builder, receiver, receiver_type, path)
             if not value_is_owned:
-                value_slot = builder.alloca(self._llvm_type(result_type), name="junction_protocol_nested_field_value")
+                value_slot = builder.alloca(
+                    self._result_payload_llvm_type(result_type),  # type: ignore[attr-defined]
+                    name="junction_protocol_nested_field_value",
+                )
                 builder.store(value, value_slot)
                 callbacks = self._emit_type_ops_callbacks(result_type)
                 if self._type_ops_contains_complex(result_type):
                     value = self._snapshot_typeops_value(value, result_type, builder)  # type: ignore[attr-defined]
                 else:
                     builder.call(callbacks[1], (builder.bitcast(value_slot, ir.IntType(8).as_pointer()),))
-            builder.store(value, builder.bitcast(callback.args[1], self._llvm_type(result_type).as_pointer()))
+            builder.store(
+                value,
+                builder.bitcast(callback.args[1], self._result_payload_llvm_type(result_type).as_pointer()),  # type: ignore[attr-defined]
+            )
             builder.ret_void()
             return callback
         protocol_name = self._protocol_global_name(receiver_type)
@@ -296,16 +308,19 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]),
             name="junction_protocol_field_pointer",
         )
-        function_type = ir.FunctionType(self._llvm_type(result_type), (pointer,))
+        function_type = ir.FunctionType(self._result_payload_llvm_type(result_type), (pointer,))  # type: ignore[attr-defined]
         callee = builder.bitcast(function_pointer, function_type.as_pointer())
         value = builder.call(callee, (data,), name="junction_protocol_field_read")
-        value_slot = builder.alloca(self._llvm_type(result_type), name="junction_protocol_field_value")
+        value_slot = builder.alloca(self._result_payload_llvm_type(result_type), name="junction_protocol_field_value")  # type: ignore[attr-defined]
         builder.store(value, value_slot)
         callbacks = self._emit_type_ops_callbacks(result_type)
         if self._type_ops_contains_complex(result_type):
             value = self._snapshot_typeops_value(value, result_type, builder)  # type: ignore[attr-defined]
         else:
             builder.call(callbacks[1], (builder.bitcast(value_slot, pointer),))
-        builder.store(value, builder.bitcast(callback.args[1], self._llvm_type(result_type).as_pointer()))
+        builder.store(
+            value,
+            builder.bitcast(callback.args[1], self._result_payload_llvm_type(result_type).as_pointer()),  # type: ignore[attr-defined]
+        )
         builder.ret_void()
         return callback

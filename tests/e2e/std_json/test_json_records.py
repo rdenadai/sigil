@@ -466,3 +466,26 @@ fn main() -> None:
         f"{names} a text |  0 0\n"
         'Ok("Info")\nOk({"a":"Debug"})\nInfo\n',
     )
+
+
+def test_a_field_of_type_none_is_a_null(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        IMPORTS
+        + AGAIN
+        + """
+@derive(FromJson, ToJson)
+record Reply[T]:
+    answer: T
+    note: None
+    every: list[None] = []
+
+fn main() -> None:
+    print(again[Reply[None]]('{"answer":null,"note":null,"every":[null,null]}'))
+    print(again[Reply[int64]]('{"answer":4}'))
+    print(again[Reply[None]]('{"answer":5,"note":null}'))
+    print(None.to_json())
+""",
+        '{"answer":null,"note":null,"every":[null,null]}\n{"answer":4,"note":null,"every":[]}\n'
+        "answer: expected null but got 5 | answer 0 0\nNone\n",
+    )

@@ -413,3 +413,20 @@ fn take[T: Stringable](value: Need[Expr[T]]) -> None:
     print(1)
 """)
     assert (error.code, error.message) == ("E0304", "Type 'Expr[T]' does not conform to protocol 'Stringable'")
+
+
+@pytest.mark.parametrize("value", ["name", "keeper.kept", "None"])
+def test_a_place_of_type_none_has_a_text(value: str) -> None:
+    analyze(f"""
+class Keeper:
+    pub kept: None = None
+fn show[T](value: T) -> None:
+    print(`{{value}}`)
+fn main() -> None:
+    let keeper = Keeper()
+    let name: None = None
+    print({value})
+    print(`{{{value}}}`)
+    string({value})
+    show({value})
+""")

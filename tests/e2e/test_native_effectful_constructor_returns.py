@@ -124,27 +124,33 @@ class B(M, O):
             return
         self.log := `{self.log} b`
 """
-# What the constructor of a parent returns is not used.
-ANOTHER = """
+# `return self` is the same, and a function in the body returns its own value.
+WRITTEN = """
 class A:
     pub log: string = ''
     fn new(n: string) -> Self & {Ask}:
-        self.log := `a{n}{@(n)}`
+        fn twice(x: int64) -> int64:
+            if x > 1:
+                return x * 2
+            return x
+        self.log := `a{n}{@(n)} {twice(n.len())}`
         if n == 'bb':
-            return A('other')
+            return self
         self.log := `{self.log} end`
         return self
 
 class B(A):
     fn new(n: string, v: Union[int64, string]) -> Self & {Ask}:
         super(n)
-        self.log := `{self.log} {A(n).log}`
         if n == 'ccc' and v is string:
-            return B('new', 1)
+            return self
+        else if n == 'a':
+            return
         self.log := `{self.log} {@('B')}`
+        return self
 """
 QUIET = PARENTS.replace(" {@('O')}", "").replace(" {@('R')}", "").replace(" {@('B')}", "")
-CLASSES = {"own": OWN, "loops": LOOPS, "cleanup": CLEANUP, "parents": PARENTS, "another": ANOTHER, "one-effect": QUIET}
+CLASSES = {"own": OWN, "loops": LOOPS, "cleanup": CLEANUP, "parents": PARENTS, "written": WRITTEN, "one-effect": QUIET}
 
 
 @pytest.mark.parametrize("name", CLASSES)
