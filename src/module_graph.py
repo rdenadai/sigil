@@ -103,6 +103,13 @@ class ModuleGraph:
     is_part: bool = False
 
 
+def declaration_of(node: ASTNode) -> ASTNode:
+    """The declaration under `export` and decorators."""
+    while node.type == ASTType.DECORATOR or node.type == ASTType.EXPORT_DECLARATION and node.value == "declaration":
+        node = node.children[0]
+    return node
+
+
 def _import_draw(ast: dict[str, Any]) -> None:
     """Import the effect of the explicit generators of a file's tests, which the file itself need not name."""
     body = ast.get("body", [])

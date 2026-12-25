@@ -66,4 +66,4 @@ def test_only_a_program_that_sleeps_links_the_event_loop(tmp_path: Path, waits: 
     graph, analyses = analyze(tmp_path, f"import std.time as time\n\nfn main() -> None:\n{body}")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
     used = {name for name, value in options.items() if value}
-    assert used == {"environment"} | ({"async_runtime", "event_loop"} if waits else set())
+    assert used == ({"async_runtime", "event_loop"} if waits else {"environment"})

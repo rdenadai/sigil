@@ -44,6 +44,7 @@ from src.module_graph import ModuleGraph, ModuleUnit, attach_filename
 from src.parser import ASTType
 from src.specialization.base_fields import displaced_fields
 from src.specialization.graph import propagate_module_specializations, share_inherited_types
+from src.unused_std import without_unused_std
 
 if TYPE_CHECKING:
     from src.comptime.runner import Runner
@@ -58,6 +59,7 @@ def analyze_module_graph(
     program is still analyzed, but it cannot be compiled. `optimize` also evaluates the calls that could be `comptime`,
     and lists them in "evaluated_calls" of the root module.
     """
+    graph = without_unused_std(graph)
     evaluator = None
     if any(unit.ast.get("uses_comptime") for unit in graph.modules.values()):
         from src.comptime.evaluate import Evaluator, reject_changed, report_doubts
