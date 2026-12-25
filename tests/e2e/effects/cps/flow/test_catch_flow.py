@@ -140,3 +140,34 @@ fn main() -> None:
         "a\ncaught\nerror\n",
         input_data="a\n",
     )
+
+
+@pytest.mark.parametrize("value", ["error", "'text'", "1 + 2"])
+def test_catch_may_end_with_a_value_that_nothing_reads(tmp_path: Path, value: str) -> None:
+    # docs/examples/04-expert/20b-effects-result-catch.sl: a clause without a `perform` is lowered like the others.
+    run_with_asan(
+        tmp_path,
+        f"""effect Ask:
+    fn ask() -> int32:
+        ...
+
+fn fails() -> Result[int32, string]:
+    return Err('x')
+
+fn asks() -> Result[int32, string] & {{Ask}}:
+    try:
+        print(perform Ask.ask())
+        print(try fails())
+    catch error:
+        {value}
+    return Ok(1)
+
+fn main() -> None:
+    let answer: Result[int32, string] = handle asks():
+        effect Ask.ask() => resume 5
+    match answer:
+        Ok(result) => print(result)
+        Err(error) => print(error)
+""",
+        "5\n1\n",
+    )
