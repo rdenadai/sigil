@@ -456,6 +456,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
         "utf8_text": ({"data": _BYTES}, ResultType(STRING, INT64), "sigil_encoding_from_utf8"),
     },
+    # The variant of an enum without fields in this place, or None after the last one.
+    "std.document": {"variant_at": ({"place": INT64}, OptionType(_T), "sigil_enum_variant_at")},
     # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
     "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
     # A compiled pattern is a list of numbers, and so are the places of its matches: see src/runtime/regex/.
@@ -531,7 +533,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.date.zones", "zone_file")}
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
-    | {("std.csv", "text_between")}
+    | {("std.csv", "text_between"), ("std.document", "variant_at")}
     | {("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
@@ -556,6 +558,7 @@ PURE_NATIVES = frozenset(
         *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         ("std.csv", "text_between"),
         *(("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]),
+        ("std.document", "variant_at"),
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
