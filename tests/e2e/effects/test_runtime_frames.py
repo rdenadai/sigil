@@ -147,22 +147,22 @@ def _preflight_script() -> str:
         ("pinned", None),
         ("missing-opt", "expected opt at"),
         ("shadowed-llc", "expected llc at"),
-        ("wrong-version", "expected opt from LLVM 14"),
+        ("wrong-version", "expected opt from LLVM 20"),
         ("missing-asan", "AddressSanitizer runtime is unavailable"),
     ],
 )
 def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scenario: str, error: str | None) -> None:
     # docs/examples/04-expert/20-effects.sl: CI requires the pinned LLVM toolchain and ASan.
-    pinned = tmp_path / "llvm-14" / "bin"
+    pinned = tmp_path / "llvm-20" / "bin"
     pinned.mkdir(parents=True)
     tools = tmp_path / "tools"
     tools.mkdir()
     if scenario != "missing-opt":
-        opt_version = 15 if scenario == "wrong-version" else 14
+        opt_version = 21 if scenario == "wrong-version" else 20
         _write_fake_tool(pinned / "opt", f"printf 'Ubuntu LLVM version {opt_version}.0.0\\n'")
-    _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 14.0.0\\n'")
+    _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 20.0.0\\n'")
     if scenario == "shadowed-llc":
-        _write_fake_tool(tools / "llc", "printf 'LLVM version 14.0.0\\n'")
+        _write_fake_tool(tools / "llc", "printf 'LLVM version 20.0.0\\n'")
     runtime = tmp_path / "libasan.so"
     if scenario != "missing-asan":
         runtime.touch()
@@ -176,7 +176,7 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
     )
     if error is None:
         assert result.returncode == 0, result.stderr
-        assert result.stdout.count("LLVM version 14.0.0") == 2
+        assert result.stdout.count("LLVM version 20.0.0") == 2
         assert f"native ASan runtime: {runtime}" in result.stdout
     else:
         assert result.returncode != 0, result.stdout

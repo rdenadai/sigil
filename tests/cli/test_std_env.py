@@ -38,15 +38,15 @@ def test_async_code_can_call_every_export(tmp_path: Path) -> None:
 def test_main_hands_its_arguments_to_std_env_first(tmp_path: Path, main: str) -> None:
     graph, analyses = analyze(tmp_path, f"import std.env as env\n\n{main}{USES}")
     ir_text = compile_module_graph(graph, analyses)
-    entry = ir_text[ir_text.index("define i32 @main(i32 %.1, i8** %.2)") :]
+    entry = ir_text[ir_text.index("define i32 @main(i32 %.1, ptr %.2)") :]
     first_call = entry[entry.index("call ") :]
-    first_calls = "call void @sigil_stack_watch()\n  call void @sigil_env_start(i32 %.1, i8** %.2)"
+    first_calls = "call void @sigil_stack_watch()\n  call void @sigil_env_start(i32 %.1, ptr %.2)"
     assert first_call.startswith(first_calls)
 
 
 def test_tests_run_without_arguments(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, "import std.env as env\n\ntest 'a':\n    assert env.args().len() == 0\n")
-    assert "call void @sigil_env_start(i32 1, i8** %.2)" in compile_module_graph(graph, analyses, test_mode=True)
+    assert "call void @sigil_env_start(i32 1, ptr %.2)" in compile_module_graph(graph, analyses, test_mode=True)
 
 
 def test_other_programs_keep_a_main_without_arguments(tmp_path: Path) -> None:
