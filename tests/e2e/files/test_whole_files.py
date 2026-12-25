@@ -214,8 +214,8 @@ fn saved(path: string) -> bool:
             "    try fs.write_text(path, 'x')\n    perform Log.log('end')\n    return Ok(None)\n",
             "Result[None, IoError]",
         ),
-        ("    if not fs.exists(path):\n        print('missing')\n    fs.write_text(path, 'x')\n", "None"),
-        ("    if not saved(path):\n        print('missing')\n    fs.write_text(path, 'x')\n", "None"),
+        ("    if not fs.exists(path):\n        print('missing')\n    let _ = fs.write_text(path, 'x')\n", "None"),
+        ("    if not saved(path):\n        print('missing')\n    let _ = fs.write_text(path, 'x')\n", "None"),
     ],
     ids=["try", "condition", "helper"],
 )

@@ -135,8 +135,7 @@ async fn sleep(duration: Duration) -> None
 ```
 
 Other Tasks run while one sleeps. The wait is never shorter than the duration, and one
-of zero or less only lets the other ready Tasks run first. `io.sleep(milliseconds)` of
-[`std.io`](io.md) does the same with a number.
+of zero or less only lets the other ready Tasks run first.
 
 Only `sleep` needs `await`. The clocks answer at once, in an `async fn` and in any other
 function. `elapsed` includes the time in which the Task waited:

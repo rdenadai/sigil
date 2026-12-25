@@ -33,7 +33,7 @@ def test_try_borrowed_complex_result_survives_destructuring(tmp_path):
     print(value)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         capture_native_output=True,
     )
@@ -89,7 +89,7 @@ fn run() -> Result[int32, string]:
     let ((text,), ignored) = ((`hello {42}`,), try fail())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -165,7 +165,7 @@ fn run() -> Result[int32, string]:
     let holder = Holder { value: (make(),), number: try fail() }
     return Ok(1)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -222,7 +222,7 @@ fn run() -> Result[int32, string]:
     let pair = ((make(),), try fail())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -235,7 +235,7 @@ fn run(flag: bool) -> Result[int32, complex]:
         _ => 2
     return Ok(number)
 fn main() -> None:
-    run(true)
+    let _ = run(true)
 """,
             "",
         ),
@@ -257,8 +257,8 @@ fn run(flag: bool) -> Result[int32, complex]:
         _ => `fallback {1}`
     return Ok(0)
 fn main() -> None:
-    run(true)
-    run(false)
+    let _ = run(true)
+    let _ = run(false)
 """,
             "",
         ),
@@ -361,8 +361,8 @@ fn run(flag: bool) -> Result[int32, complex]:
     print(text)
     return Ok(0)
 fn main() -> None:
-    run(true)
-    run(false)
+    let _ = run(true)
+    let _ = run(false)
 """,
             "hello 42\nfallback 1\n",
         ),
@@ -373,7 +373,7 @@ fn run() -> Result[int32, complex]:
     let value: Option[tuple[complex, string]] = try fetch()
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -401,7 +401,7 @@ fn run() -> Result[int32, complex]:
     print(box.text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\n",
         ),
@@ -417,7 +417,7 @@ fn run() -> Result[int32, string]:
     let box = Box { pair: try make(), number: try fail() }
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -429,7 +429,7 @@ fn run() -> Result[int32, complex]:
     let value: Option[complex] = try make()
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -463,7 +463,7 @@ fn attempt() -> Result[None, string]:
     let (kept, ignored) = (make(), try fail())
     return Ok(None)
 fn main() -> None:
-    attempt()
+    let _ = attempt()
 """,
             "",
         ),
@@ -475,7 +475,7 @@ fn run() -> Result[int32, complex]:
     print(values.len())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "1\n",
         ),
@@ -492,7 +492,7 @@ fn run() -> Result[int32, complex]:
     print(box.text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\n",
         ),
@@ -504,7 +504,7 @@ fn run() -> Result[int32, complex]:
     print(value)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\n",
         ),
@@ -516,7 +516,7 @@ fn run() -> Result[int32, complex]:
     let value: Option[Option[string]] = try make()
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -566,7 +566,7 @@ fn run() -> Result[int32, complex]:
     print(text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\n",
         ),
@@ -579,7 +579,7 @@ fn run() -> Result[int32, complex]:
     print(text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\n",
         ),
@@ -590,7 +590,7 @@ fn run() -> Result[int32, complex]:
     let text: Option[string] = try fetch()
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -601,7 +601,7 @@ fn run() -> Result[int32, complex]:
     print(try fetch())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "[42]\n",
         ),
@@ -612,7 +612,7 @@ fn run() -> Result[int32, complex]:
     print(len(try fetch()))
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "1\n",
         ),
@@ -622,7 +622,7 @@ fn main() -> None:
 fn relay() -> Result[Option[complex], string]:
     return try make()
 fn main() -> None:
-    relay()
+    let _ = relay()
 """,
             "",
         ),
@@ -635,7 +635,7 @@ fn relay() -> Result[Option[complex], string]:
     finally:
         print(1)
 fn main() -> None:
-    relay()
+    let _ = relay()
 """,
             "1\n",
         ),
@@ -647,7 +647,7 @@ fn run() -> None:
         print(1)
     return None
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "1\n",
         ),
@@ -686,7 +686,7 @@ fn run() -> Result[int32, complex]:
     let pair = (try make(), 2i)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),

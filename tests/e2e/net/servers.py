@@ -12,9 +12,9 @@ from pathlib import Path
 from tests.e2e.native_harness import binaries, run_asan_binary
 
 IMPORTS = (
-    "import std.encoding as encoding\nimport std.io as io\nimport std.net as net\nfrom std.io import IoError\n"
+    "import std.encoding as encoding\nimport std.io as io\nimport std.time as time\nimport std.net as net\nfrom std.io import IoError\n"
     "from std.net import NetError, TcpStream\n\n"
-    "async fn pause(ms: int64) -> None:\n    let slept = await io.sleep(ms)\n\n"
+    "async fn pause(ms: int64) -> None:\n    await time.sleep(time.milliseconds(ms))\n\n"
     # One word for the outcome of an operation.
     "fn word(result: Result[None, NetError]) -> string:\n"
     "    return match result:\n        Err(e) => `{e.reason}`\n        _ => 'ok'\n\n"

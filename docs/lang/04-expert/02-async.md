@@ -73,7 +73,8 @@ The group waits for all the Tasks that `page` starts, and for those that they st
 
 A Task that can fail is a `Task[Result[T, E]]`, and `try await` unwraps it. An
 `Err` of a spawned Task that nobody awaits goes unseen: `async main` waits for the
-Task to end, but does not fail.
+Task to end, but does not fail. So `spawn(work())` without a name is error `E0437` when
+`work` can fail: keep the Task and await it, or write `let _ = spawn(work())`.
 
 ## Tasks as values
 
@@ -93,29 +94,29 @@ async body. A `handle` waits for the Tasks spawned inside it before it returns, 
 
 ```sigil
 import std.io as io
+import std.time as time
 from std.io import IoError
 
-async fn countdown(name: string, ms: int64) -> Result[None, IoError]:
-    try await io.sleep(ms)
+async fn countdown(name: string, wait: time.Duration) -> None:
+    await time.sleep(wait)
     print(`{name} is ready`)
-    return Ok(None)
 
 async fn main() -> Result[None, IoError]:
-    let tea = spawn(countdown('tea', 300))
-    let toast = spawn(countdown('toast', 200))
-    try await tea
-    try await toast
+    let tea = spawn(countdown('tea', time.milliseconds(300)))
+    let toast = spawn(countdown('toast', time.milliseconds(200)))
+    await tea
+    await toast
     let line = (try await io.read_line()) ?? 'nothing'
     print(`you typed {line}`)
     return Ok(None)
 ```
 
 Both countdowns wait at once, so the program takes 300 ms, not 500.
-[`time.sleep`](../std/time.md#waiting) waits for a `Duration`, such as `time.seconds(2)`.
+[`time.sleep`](../std/time.md#waiting) cannot fail, so it needs no `try`.
 
 | Call | Result when awaited |
 |---|---|
-| `io.sleep(milliseconds)` | `Result[None, IoError]` |
+| `time.sleep(duration)` | `None` |
 | `io.read_line()` | `Result[Option[string], IoError]`, with `None` at the end of the input |
 | `io.read_text(path)`, `io.read_bytes(path)` | `Result[string, IoError]` or `Result[list[byte], IoError]`, the whole file |
 | `io.write_text(path, text)`, `io.write_bytes(path, data)` | `Result[None, IoError]`; creates the file or replaces its content |

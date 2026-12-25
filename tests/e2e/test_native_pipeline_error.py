@@ -28,6 +28,7 @@ BAD = """fn bad(values: list[string]) -> Iterator[string]:
 def test_loops_in_every_kind_of_function(tmp_path: Path) -> None:
     require_libuv()
     source = """import std.io as io
+import std.time as time
 from std.io import IoError
 
 fn bad(values: list[string]) -> Iterator[string]:
@@ -55,7 +56,7 @@ class Shelf[T]:
 async fn sum(values: list[string]) -> Result[int64, Error]:
     let n: int64 = 0
     for value in bad(values):
-        try await io.sleep(1)
+        await time.sleep(time.milliseconds(1))
         n += value.len()
     return Ok(n)
 

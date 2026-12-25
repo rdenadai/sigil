@@ -348,7 +348,7 @@ async fn scaled(m: Matrix, by: float64) -> Matrix:
 
 async fn main() -> Result[None, MatrixError]:
     let m = m![[1, 2], [3, 4], [5, 6]]
-    show(m)
+    let _ = show(m)
     let one = spawn(scaled(m, 2.0))
     let two = spawn(scaled(m, 0.5))
     print(await one)

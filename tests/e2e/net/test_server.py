@@ -22,6 +22,7 @@ LIMIT_SECONDS = 45
 
 IMPORTS = """import std.encoding as encoding
 import std.io as io
+import std.time as time
 import std.net as net
 from std.io import IoError
 from std.net import NetError, TcpListener, TcpStream
@@ -172,7 +173,7 @@ def test_tasks_get_the_clients_in_order_and_stop_ends_the_rest(tmp_path: Path) -
     let client = try await next
     let waiting = spawn(wait_for('fifth', server))
     let last = spawn(wait_for('sixth', server))
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     net.stop(server)
     net.stop(server)
     print('stopped')
@@ -204,12 +205,12 @@ async fn forget(server: TcpListener, waiting: list[Task[None]]) -> Result[list[T
     print(await name_of(await net.accept(server)))
     for next in waiting:
         spawn(next)
-    let _ = await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     print('forget')
     return Ok([forgotten, other])
 
 {MAIN}    let waiting = spawn(wait_for('waiting', server))
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     cancel(waiting)
     let early = try await call(port, 'early')
     await wait_for('next', server)
@@ -269,12 +270,12 @@ async fn main() -> Result[None, NetError]:
 def test_the_program_ends_with_a_listener(tmp_path: Path, ending: str) -> None:
     wait = """    let server = try await net.listen('127.0.0.1', 0)
     let waiting = spawn(wait_for('waiting', server))
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
 """
     main = {
         "exit": f"{wait}    process.exit(3)\n",
         # main waits for a cancelled Task, and is cancelled with it. The Tasks that it started go too.
-        "cancel": f"{wait}    let cancelled = spawn(io.sleep(100000))\n    cancel(cancelled)\n    await cancelled\n",
+        "cancel": f"{wait}    let cancelled = spawn(time.sleep(time.milliseconds(100000)))\n    cancel(cancelled)\n    await cancelled\n",
         "global": """    keeper.server := try await net.listen('127.0.0.1', 0)
     keeper.itself := keeper
     keeper.client := try await net.connect('127.0.0.1', net.port(keeper.server ?? try await net.listen('::', 0)))
@@ -392,7 +393,7 @@ def test_each_end_knows_the_address_of_the_other(tmp_path: Path) -> None:
     # A client that comes back to the listener keeps its address.
     let returned = [spawn(net.accept(server))]
     let second = try await net.connect('127.0.0.1', port)
-    let _ = await io.sleep(5)
+    await time.sleep(time.milliseconds(5))
     let place = net.peer(second)
     returned.clear()
     print(net.peer(try await net.accept(server)).host == place.host)
@@ -448,7 +449,7 @@ async fn take_all(sink: TcpListener, taken: list[TcpStream]) -> Result[None, Net
 {MAIN}    let sink = try await net.listen('127.0.0.1', 0)
     let waiting = spawn(net.accept(server))
     let behind = spawn(wait_for('behind', server))
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     let taken: list[TcpStream] = []
     print(await take_all(sink, taken))
     taken.pop()
@@ -483,7 +484,7 @@ async fn main() -> Result[None, NetError]:
     print(await take_all(sink, taken))
     # One free descriptor is enough for the socket and not for the spare.
     taken.pop()
-    let _ = await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     match await net.listen('127.0.0.1', 0):
         Ok(_) => print('listens')
         Err(e) => print(`{{e.reason}}`)

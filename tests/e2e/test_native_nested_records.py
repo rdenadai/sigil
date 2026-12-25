@@ -345,9 +345,10 @@ export fn first(p: Page) -> string:
 """
     )
     source = """import std.io as io
+import std.time as time
 from shapes import Page, Row, first, row
 async fn later(p: Page) -> Page:
-    let _ = await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     return Page { ...p, more: row('later') }
 async fn main() -> None:
     let p = Page { row: row('a'), more: None }

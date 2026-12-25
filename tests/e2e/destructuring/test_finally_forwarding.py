@@ -64,7 +64,7 @@ fn run() -> Result[int32, string]:
         return Ok(7)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "return is not allowed inside finally",
     )
@@ -119,7 +119,7 @@ def test_return_through_inner_finally_releases_loop_source(tmp_path):
         print(9)
     return Ok(0)
 fn main() -> None:
-    run([42])
+    let _ = run([42])
 """,
         "42\n9\n",
     )
@@ -139,7 +139,7 @@ def test_return_through_finally_releases_string_item(tmp_path):
         print(9)
     return Ok(0)
 fn main() -> None:
-    run([`hello {42}`])
+    let _ = run([`hello {42}`])
 """,
         "hello 42\n9\n",
     )
@@ -419,7 +419,7 @@ fn run() -> Result[int32, int32]:
         print(values)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "[2]\n",
     )
@@ -632,7 +632,7 @@ fn run() -> Result[int32, string]:
     print(value)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "0+2i\n",
     )
@@ -686,7 +686,7 @@ fn run() -> Result[int32, int32]:
             print(e)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "1\n",
     )
@@ -742,7 +742,7 @@ fn run() -> Result[int32, int32]:
             print(2)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "2\n",
     )

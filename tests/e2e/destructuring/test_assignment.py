@@ -436,7 +436,7 @@ fn run() -> Result[int32, string]:
         print(b)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "1\n2\n",
     )
@@ -457,7 +457,7 @@ fn run() -> Result[int32, string]:
         print(b)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "old 1\nold 2\n",
     )

@@ -22,15 +22,15 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
         "import std.io as io\n"
         "from std.io import IoError\n\n"
         "fn main() -> None:\n"
-        "    let nap: Task[Result[None, IoError]] = io.sleep(milliseconds=-1)\n"
+        "    let data: Task[Result[list[byte], IoError]] = io.read_bytes(path='a')\n"
         "    let line: Task[Result[Option[string], IoError]] = io.read_line()\n"
-        "    let pause: Callable[int64, Task[Result[None, IoError]]] = io.sleep\n"
+        "    let read: Callable[string, Task[Result[string, IoError]]] = io.read_text\n"
         "    let error = IoError { reason: io.IoReason.Closed, message: 'done' }\n"
         "    print(error.reason)\n",
     )
 
 
-@pytest.mark.parametrize("name", ["open_file", "sigil_io_sleep", "IO_ERROR"])
+@pytest.mark.parametrize("name", ["open_file", "sleep", "sigil_io_read_line", "IO_ERROR"])
 def test_names_that_std_io_does_not_have_are_reported_like_any_other(tmp_path: Path, name: str) -> None:
     imported = errors(tmp_path, f"from std.io import {name}\n\nfn main() -> None:\n    print(1)\n")
     assert f"Unknown symbol '{name}' in module 'std.io'" in imported
@@ -41,8 +41,8 @@ def test_names_that_std_io_does_not_have_are_reported_like_any_other(tmp_path: P
 @pytest.mark.parametrize(
     ("statement", "message"),
     [
-        ("    await io.sleep('10')\n", "int64"),
-        ("    io.sleep(10)\n", "Task is discarded without running"),
+        ("    let _ = await io.read_text(10)\n", "string"),
+        ("    io.read_line()\n", "Task is discarded without running"),
         ("    let line: string = await io.read_line()\n", "Cannot assign"),
     ],
 )
@@ -95,12 +95,12 @@ def test_a_synchronous_main_reports_io_error_too(tmp_path: Path) -> None:
 def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
-        "import std.io as io\n\nfn main() -> None:\n    cancel(io.sleep(5))\n    cancel(io.read_line())\n",
+        "import std.io as io\n\nfn main() -> None:\n    cancel(io.read_text('a'))\n    cancel(io.read_line())\n",
     )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     entry = str(llvm_module.get_function("main"))
-    assert "call ptr @sigil_io_sleep(i64 5)" in entry
+    assert "call ptr @sigil_io_read_text(" in entry
     assert "call ptr @sigil_io_read_line()" in entry
 
 
@@ -110,15 +110,15 @@ SYNC = "fn main() -> None:\n    print(1)\n"
 @pytest.mark.parametrize(
     ("source", "modules", "linked"),
     [
-        ("import std.io as io\n\nfn main() -> None:\n    cancel(io.sleep(1))\n", {}, True),
+        ("import std.io as io\n\nfn main() -> None:\n    cancel(io.read_line())\n", {}, True),
         (
-            "from lib import sleep\n\nfn main() -> None:\n    let pause = sleep\n",
-            {"lib": "from std.io import sleep\nexport sleep\n"},
+            "from lib import read_line\n\nfn main() -> None:\n    let read = read_line\n",
+            {"lib": "from std.io import read_line\nexport read_line\n"},
             True,
         ),
         ("import std.io\n\n" + SYNC, {}, False),
         ("import std.math\n\n" + SYNC, {}, False),
-        ("import io\n\n" + SYNC, {"io": "export fn sleep(ms: int64) -> int64:\n    return ms\n"}, False),
+        ("import io\n\n" + SYNC, {"io": "export fn read_line() -> int64:\n    return 1\n"}, False),
     ],
     ids=["std.io", "re-export as a value", "unused std.io", "std.math", "local io.sl"],
 )

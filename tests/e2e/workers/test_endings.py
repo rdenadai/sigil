@@ -73,15 +73,16 @@ fn ok(value: int32) -> int32:
 
 def test_a_trap_in_a_task_leaves_the_program_alone(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn child(value: int32) -> int32:
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     return [1].get(value)
 
 async fn entry(value: int32) -> int32:
-    let waiting = spawn(io.sleep(100000))
+    let waiting = spawn(time.sleep(time.milliseconds(100000)))
     let other = spawn(child(value))
-    await waiting
+    let _ = await waiting
     return await other
 
 async fn main() -> Result[None, WorkerError]:
@@ -89,7 +90,7 @@ async fn main() -> Result[None, WorkerError]:
     match await worker.join(failed):
         Ok(value) => print(value)
         Err(error) => print(error.reason)
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     return Ok(None)
 """
     result = run(build(tmp_path, source))
@@ -193,9 +194,10 @@ def test_a_division_by_zero_in_the_main_thread_still_ends_it_with_a_signal(tmp_p
 
 def test_the_program_waits_for_its_workers(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn slow(name: string) -> list[string]:
-    await io.sleep(20)
+    await time.sleep(time.milliseconds(20))
     print(name)
     return [name]
 
@@ -215,9 +217,10 @@ fn main() -> Result[None, WorkerError]:
 
 def test_a_join_waits_for_the_workers_of_the_worker(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn slow(name: string) -> None:
-    await io.sleep(20)
+    await time.sleep(time.milliseconds(20))
     print(name)
 
 fn parent(name: string) -> Result[string, WorkerError]:
@@ -233,9 +236,10 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_several_tasks_join_one_worker_and_share_the_result(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn slow(name: string) -> list[string]:
-    await io.sleep(20)
+    await time.sleep(time.milliseconds(20))
     return [name]
 
 async fn wait(started: Worker[list[string]], name: string) -> Result[None, WorkerError]:
@@ -249,7 +253,7 @@ async fn main() -> Result[None, WorkerError]:
     let first = spawn(wait(started, 'first'))
     let second = spawn(wait(started, 'second'))
     let gone = spawn(worker.join(started))
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     cancel(gone)
     try await first
     try await second
@@ -262,10 +266,11 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_cancel_reaches_an_async_entry_and_its_tasks(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn child(name: string) -> None:
     try:
-        await io.sleep(100000)
+        await time.sleep(time.milliseconds(100000))
     finally:
         print(`{name} cleaned`)
 
@@ -282,7 +287,7 @@ fn quick(value: int32) -> int32:
 
 async fn main() -> Result[None, WorkerError]:
     let started = try worker.spawn(entry, 'child')
-    await io.sleep(20)
+    await time.sleep(time.milliseconds(20))
     worker.cancel(started)
     worker.cancel(started)
     print(await worker.join(started))
@@ -311,11 +316,12 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_cancel_reaches_the_tasks_that_an_entry_left_behind(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn endless() -> None:
     try:
         loop:
-            await io.sleep(1)
+            await time.sleep(time.milliseconds(1))
     finally:
         print('stopped')
 
@@ -325,7 +331,7 @@ async fn entry(value: int32) -> int32:
 
 async fn main() -> Result[None, WorkerError]:
     let started = try worker.spawn(entry, 5)
-    await io.sleep(100)
+    await time.sleep(time.milliseconds(100))
     worker.cancel(started)
     print(await worker.join(started))
     return Ok(None)
@@ -335,6 +341,7 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_cancel_reaches_a_worker_whose_waits_all_finish_at_once(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn busy(name: string) -> Result[None, WorkerError]:
     let (tx, rx) = try worker.channel[int32](2)
@@ -348,7 +355,7 @@ async fn busy(name: string) -> Result[None, WorkerError]:
 
 async fn main() -> Result[None, WorkerError]:
     let started = try worker.spawn(busy, 'stopped')
-    await io.sleep(20)
+    await time.sleep(time.milliseconds(20))
     worker.cancel(started)
     match await worker.join(started):
         Ok(_) => print('not cancelled')
@@ -360,21 +367,22 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_a_cancelled_main_cancels_its_workers(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 async fn endless(name: string) -> None:
     try:
-        await io.sleep(100000)
+        await time.sleep(time.milliseconds(100000))
     finally:
         print(name)
 
 async fn never(value: int32) -> int32:
-    await io.sleep(100000)
+    await time.sleep(time.milliseconds(100000))
     return value
 
 async fn main() -> Result[None, WorkerError]:
     let _ = try worker.spawn(endless, 'stopped')
     let task = spawn(never(1))
-    await io.sleep(20)
+    await time.sleep(time.milliseconds(20))
     cancel(task)
     print(await task)
     return Ok(None)
@@ -528,9 +536,10 @@ async fn main() -> Result[None, WorkerError]:
 
 # Starts workers that wait until all have started, and counts how each one ends.
 CROWD = """import std.io as io
+import std.time as time
 
 async fn wait(value: int32) -> int32:
-    await io.sleep(300)
+    await time.sleep(time.milliseconds(300))
     return value
 
 async fn main() -> Result[None, WorkerError]:

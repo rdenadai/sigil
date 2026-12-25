@@ -512,7 +512,7 @@ fn run() -> Result[None, complex]:
     print(b)
     return Ok(None)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -525,7 +525,7 @@ fn run() -> Result[None, complex]:
     print(second)
     return Ok(None)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\nhello 42\n",
         ),
@@ -589,7 +589,7 @@ fn run() -> Result[int32, complex]:
     print(text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\n",
         ),
@@ -602,7 +602,7 @@ fn main() -> None:
         print(error)
         return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "0+2i\n",
         ),
@@ -620,8 +620,8 @@ fn run(flag: bool) -> Result[complex, string]:
     finally:
         print(1)
 fn main() -> None:
-    run(false)
-    run(true)
+    let _ = run(false)
+    let _ = run(true)
 """,
             "1\n1\n",
         ),
@@ -662,7 +662,7 @@ fn main() -> None:
     print(value)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "0+2i\n",
         ),
@@ -684,7 +684,7 @@ fn forward() -> Result[int32, Failure]:
     let (value, _) = (try fail(), 0)
     return Ok(value)
 fn main() -> None:
-    forward()
+    let _ = forward()
 """,
             "",
         ),
@@ -704,7 +704,7 @@ fn recover() -> Result[int32, Failure]:
     finally:
         print(1)
 fn main() -> None:
-    recover()
+    let _ = recover()
 """,
             "bad 42\n1\n",
         ),
@@ -734,7 +734,7 @@ fn recover() -> Result[int32, Failure]:
     finally:
         print(1)
 fn main() -> None:
-    recover()
+    let _ = recover()
 """,
             "bad 42\n1\n",
         ),

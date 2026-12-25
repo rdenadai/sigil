@@ -70,6 +70,7 @@ STATEMENT_BLOCKS = frozenset(
     }
 )
 DISCARDED_TASK = "E0309"
+DISCARDED_RESULT = "E0437"
 EXPRESSION_STATEMENT = "expression_statement"
 DEFERRED_HANDLE_COMPARISON = "deferred_handle_comparison"
 DEFERRED_HANDLE_PROTOCOL_VALUE = "deferred_handle_protocol_value"
@@ -101,6 +102,13 @@ class TaskAnalyzerMixin:
                 code=DISCARDED_TASK,
                 note="Calling an async function creates a cold Task; its body runs only when awaited or spawned",
                 help="await it, spawn it, or discard it explicitly with 'let _ = ...'",
+            )
+        if _discards_result(node, self.node_types.get(id(node))):
+            self._raise_error(
+                "A failure would go unseen: this Result is discarded",
+                node,
+                code=DISCARDED_RESULT,
+                help="Pass the error on with 'try', look at it with 'match', or discard it on purpose with 'let _ = ...'",
             )
         return result
 
@@ -378,6 +386,17 @@ class TaskAnalyzerMixin:
 def _discards_task(node: ASTNode) -> bool:
     # Only an expression that makes a Task can discard a cold one; a spawned Task already runs.
     return node.metadata.get(EXPRESSION_STATEMENT, False) and node.type in TASK_SOURCES and not _spawned(node)
+
+
+def _discards_result(node: ASTNode, semantic_type: SemanticType | None) -> bool:
+    """True for a statement that drops a Result, or the only handle of a spawned Task that gives one."""
+    if isinstance(semantic_type, TaskType) and _spawned(node):
+        semantic_type = semantic_type.result
+    return (
+        isinstance(semantic_type, ResultType)
+        and node.metadata.get(EXPRESSION_STATEMENT, False)
+        and node.type in TASK_SOURCES
+    )
 
 
 def _spawned(node: ASTNode) -> bool:

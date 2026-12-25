@@ -33,7 +33,7 @@ export class LruCache[K, V]:
     pub fn set(self, key: K, value: V) -> None:
         self.used(key, value)
         if self.entries.len() > self.limit:
-            self.drop_first()
+            let _ = self.drop_first()
 
     pub fn remove(self, key: K) -> Option[V]:
         return self.entries.remove(key)
