@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, MutableMapping
 from copy import copy
+from typing import Any
 
 from llvmlite import binding, ir
 
@@ -131,6 +132,9 @@ class CodegenBase(LlvmTypeMixin):
         self._source_place = ("", 0, 0)
         self._trap_places: dict[tuple[str, str, str], ir.PhiInstr] = {}
         self._class_types: dict[str, ir.IdentifiedStructType] = {}
+        # A search for a name reads every class of the program, and lowering asks for the same few names many times.
+        self._found_symbols: dict[str, Any] = {}
+        self._found_classes: dict[str, ClassSymbol] = {}
         self._class_source_names: dict[str, str] = {}
         self._class_type_substitutions: dict[str, dict[str, SemanticType]] = {}
         self._class_fields: dict[str, dict[str, int]] = {}
@@ -503,6 +507,12 @@ class CodegenBase(LlvmTypeMixin):
         return iter_class_symbols(self._analysis)
 
     def _symbol_by_codegen_name(self, codegen_name: str):
+        symbol = self._found_symbols.get(codegen_name)
+        if symbol is None and (symbol := self._search_codegen_name(codegen_name)) is not None:
+            self._found_symbols[codegen_name] = symbol
+        return symbol
+
+    def _search_codegen_name(self, codegen_name: str):
         record = self._analysis.get("module_record_symbols", {}).get(codegen_name)
         if record is not None:
             return record
@@ -526,7 +536,10 @@ class CodegenBase(LlvmTypeMixin):
         return None
 
     def _class_symbol_by_name(self, name: str):
-        return class_symbol_by_name(self._analysis, name)
+        symbol = self._found_classes.get(name)
+        if symbol is None and (symbol := class_symbol_by_name(self._analysis, name)) is not None:
+            self._found_classes[name] = symbol
+        return symbol
 
     def _declare_class_types(self) -> None:
         """Create opaque class handles before lowering fields, including recursive fields."""
