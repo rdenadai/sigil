@@ -89,6 +89,7 @@ Control over when and how a program runs.
 - [`std.path`](std/path.md): paths as text
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
 - [`std.env`](std/env.md): program arguments and environment variables
+- [`std.settings`](std/settings.md): the settings of a program as a record
 - [`std.json`](std/json.md): read and write JSON as maps and lists
 - [`std.csv`](std/csv.md): read and write CSV
 - [`std.url`](std/url.md): read, change, and write URLs

@@ -121,7 +121,7 @@ class RecordWriter:
             body = "converted(type0, value)"
         name = f"reader{len(self._readers)}_"
         made = self._function(
-            f"from_json{name}", JSON, ResultType(kind, RecordType(JSON_ERROR)), [f"    return {body}"], given, token
+            f"{self.method}{name}", JSON, ResultType(kind, RecordType(JSON_ERROR)), [f"    return {body}"], given, token
         )
         self._readers.append(made)
         return name
@@ -190,6 +190,8 @@ class RecordWriter:
                 node.metadata["type_arguments"] = (_type_node(given[node.children.pop(0).value], token),)
             if node.value == "convert":
                 node.value, node.metadata = "from", {"resolved_symbol": given["convert"]}
+            elif str(node.value).startswith("reader"):
+                node.value = f"{self._record.name}${self.method}{node.value}"
             elif str(node.value) in given:
                 node.value = given[str(node.value)]
                 if self._record.type_parameters:
@@ -209,7 +211,7 @@ class RecordWriter:
                 node.type, node.value, node.children = default.type, default.value, default.children
                 node.token, node.metadata = default.token, default.metadata
             elif name.startswith("reader"):
-                node.value = f"{self._record.name}$from_json{name}"
+                node.value = f"{self._record.name}${self.method}{name}"
             else:
                 node.value = f"${name}"
 

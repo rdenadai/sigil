@@ -60,7 +60,8 @@ def qualified_codegen_name(module_name: str | None, name: str) -> str:
 
 # The versions that never change, and the nodes of their trees. The other classes of the module are plain objects.
 _PERSISTENT_CLASSES = frozenset({"PersistentMap", "PersistentSet", "PersistentVector", "MapNode", "Node"})
-_DATE = qualified_codegen_name("std.date", "Date")
+# Classes of other modules whose objects never change.
+_VALUES = frozenset({qualified_codegen_name("std.date", "Date"), qualified_codegen_name("std.settings", "Secret")})
 
 
 def is_persistent_class(codegen_name: str) -> bool:
@@ -71,13 +72,13 @@ def is_persistent_class(codegen_name: str) -> bool:
     prefix = qualified_codegen_name("std.collections", "")
     # The name of a specialization goes on with its type arguments.
     kind = codegen_name[len(prefix) :].partition(".")[0]
-    return (codegen_name.startswith(prefix) and kind in _PERSISTENT_CLASSES) or codegen_name == _DATE
+    return (codegen_name.startswith(prefix) and kind in _PERSISTENT_CLASSES) or codegen_name in _VALUES
 
 
 def persistent_arguments(semantic_type: SemanticType) -> tuple[SemanticType, ...] | None:
     """Return the types that an object which never changes holds, or None for any other type."""
     if isinstance(semantic_type, ClassType):
-        return () if semantic_type.name == _DATE else None
+        return () if semantic_type.name in _VALUES else None
     if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
         return semantic_type.arguments if is_persistent_class(semantic_type.base.name) else None
     return None

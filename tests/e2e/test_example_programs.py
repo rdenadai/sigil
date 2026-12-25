@@ -321,6 +321,16 @@ EXPECTED_OUTPUTS = {
         + "550e8400-e29b-41d4-a716-446655440000\n" * 3
         + "parse: expected 32 digits, or 36 characters with `-`\nparse: expected a digit at position 35\n16\ntrue\n"
     ),
+    "02-intermediate/33-settings.sl": (
+        "127.0.0.1:9000\n[a.com, b.com]\nshop #1.db\n***\ntrue\n"
+        "AppConfig { host: 127.0.0.1, port: 9000, level: info, hosts: [a.com, b.com], timeout: None, "
+        "database_url: shop #1.db, api_token: *** }\n5 settings are wrong\n"
+        "  SHOP_PORT: requires value in 1..65536\n  SHOP_LEVEL: requires value in ['info', 'debug']\n"
+        "  SHOP_TIMEOUT: expected a float64\n  SHOP_DATABASE_URL is missing\n"
+        "  SHOP_DATABSE_URL in build/example-settings/shop.env: did you mean SHOP_DATABASE_URL?\n"
+        "  SHOP_API_TOKEN is missing\nbuild/example-settings/shop.env, line 1: expected NAME=value\n"
+        "read_text 'build/example-settings/shop.env': No such file or directory\n"
+    ),
     "02-intermediate/31-gzip.sl": (
         "true\ntrue\nTooLarge: the data has more than 1000 bytes inside\n"
         "Damaged: the data is damaged, or it is not in the gzip format\nGET /\nGET /about\nNone\n\n\n\n"
