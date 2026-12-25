@@ -247,5 +247,5 @@ void sigil_gzip_layer(sigil_file *file, int32_t level) {
     sigil_gzip_begin(&used->stream, level, WINDOW_GZIP);
     used->functions = level >= 0 ? (sigil_layer){.writes = write_layer, .closes = close_layer}
                                  : (sigil_layer){.reads = read_layer, .closes = close_layer};
-    used->system = sigil_file_put_layer(file, sigil_layer_open(&used->functions));
+    used->system = sigil_file_put_layer(file, sigil_layer_open(&used->functions), &used->failure);
 }
