@@ -67,13 +67,13 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             parameters = tuple(
                 self._type_from_ast(param.declared_type)
                 if param.declared_type is not None
-                else self._annotation_type(param.value, param.type_name)
+                else self._annotation_type(param.value, param.type_name, node)
                 for param in node.value.params
             )
             returns = (
                 self._type_from_ast(node.value.return_type_node)
                 if node.value.return_type_node is not None
-                else self._annotation_type(node.value.return_type, node.value.return_type_name)
+                else self._annotation_type(node.value.return_type, node.value.return_type_name, node)
             )
         finally:
             self._pop_type_parameters()
@@ -212,7 +212,7 @@ class FunctionAnalyzerMixin(AnalyzerBase):
         return_type = (
             self._type_from_ast(node.value.return_type_node)
             if node.value.return_type_node is not None
-            else self._annotation_type(node.value.return_type, node.value.return_type_name)
+            else self._annotation_type(node.value.return_type, node.value.return_type_name, node)
         )
         if node.type == ASTType.MAIN_DECLARATION:
             is_pipeline_result = (
@@ -262,7 +262,7 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             parameter_type = (
                 self._type_from_ast(param.declared_type)
                 if param.declared_type is not None
-                else self._annotation_type(param.value, param.type_name)
+                else self._annotation_type(param.value, param.type_name, node)
             )
             if isinstance(parameter_type, PrimitiveType) and parameter_type == "Callable":
                 self._raise_error(

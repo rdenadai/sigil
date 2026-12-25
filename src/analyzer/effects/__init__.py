@@ -441,7 +441,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                     if param.declared_type is not None
                     else self._validate_named_type(param.type_name, operation)
                     if param.type_name is not None
-                    else self._annotation_type(param.value, param.type_name)
+                    else self._annotation_type(param.value, param.type_name, operation)
                     for param in declaration.params
                 )
                 for param, parameter_type in zip(declaration.params, parameters, strict=True):

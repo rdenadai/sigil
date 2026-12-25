@@ -351,7 +351,7 @@ class RecordAnalyzerMixin:
             return self._type_from_ast(declaration.declared_type)
         if declaration.type_name:
             return self._validate_named_type(declaration.type_name, member)
-        return self._annotation_type(declaration.attr_type, declaration.type_name)
+        return self._annotation_type(declaration.attr_type, declaration.type_name, member)
 
     def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
         record = self.current_scope.lookup(str(node.value))

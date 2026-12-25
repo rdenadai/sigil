@@ -28,6 +28,10 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 Builtins take their arguments by position. A named argument, as in
 `min(a=1, b=2)`, is error `E0306`.
 
+A builtin is not a value, since its code depends on the types of its
+arguments. Its name anywhere except as the callee of a call or as a pipe stage
+is error `E0371`. A lambda that calls it is a value.
+
 | Builtin | Signature | Notes |
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), collections, records, classes, unions, `Option`, and `Result` at any depth ([SEP-058](058-core-protocols.md#what-each-type-has)). Floats use the float text rule below. |

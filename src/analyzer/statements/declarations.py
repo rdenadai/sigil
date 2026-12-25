@@ -78,7 +78,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             if declaration.type_name and declaration.declared_type is None:
                 declared = self._validate_named_type(declaration.type_name, node)
             else:
-                declared = self._declared_type(declaration)
+                declared = self._declared_type(declaration, node)
         except SemanticError:
             return UNKNOWN
         return UNKNOWN if declared == CALLABLE or self._contains_unknown(declared) else declared
@@ -98,7 +98,9 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
         annotated = node.value.declared_type is not None or node.value.type_name is not None
         # Without a type, a declaration reads as one of type None.
         declared_hint = (
-            self._declared_type(node.value) if annotated or node.value.var_type != TokenAnnotationTypes.NONE else None
+            self._declared_type(node.value, node)
+            if annotated or node.value.var_type != TokenAnnotationTypes.NONE
+            else None
         )
         self._expected_expression_type = (
             declared_hint
@@ -126,7 +128,7 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
             self._expected_expression_type = previous_expected
         node.children[0] = value
         value_type = self._value_type(value)
-        declared = self._declared_type(node.value)
+        declared = self._declared_type(node.value, node)
         if node.value.type_name and node.value.declared_type is None:
             declared = self._validate_named_type(node.value.type_name, node)
         if (
