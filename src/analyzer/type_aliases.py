@@ -22,6 +22,7 @@ from src.analyzer.symbols import (
     RefinementSymbol,
     SymbolTable,
 )
+from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.resolution import ANNOTATION_TYPES
 from src.analyzer.types import (
     BOOL,
@@ -121,6 +122,10 @@ class TypeAliasMixin:
             for name, symbol in self.current_scope.symbols.items()
             if isinstance(symbol, ProtocolSymbol) and symbol.name != name and not symbol.type_parameters
         }
+        # A lookup can add a protocol of the language to the symbols.
+        for name, symbol in list(self.current_scope.symbols.items()):
+            if isinstance(symbol, AliasSymbol) and (bound := self._protocol_alias(symbol)) is not None:
+                renamed[name] = bound
         if not renamed:
             return
         for node in self._run_nodes(self._ast.get("body", []), lambdas=True):
@@ -131,6 +136,27 @@ class TypeAliasMixin:
                 declaration.type_parameter_bounds = _resolved(bounds, renamed)
             if node.type == ASTType.PROTOCOL_DECLARATION:
                 self.current_scope.lookup(node.value.name).type_parameter_bounds = node.value.type_parameter_bounds
+
+    def _protocol_alias(self: Any, symbol: AliasSymbol) -> ASTNode | None:
+        """Return the bound that an alias of a generic protocol stands for, as `Show[int32]`."""
+        seen: list[AliasSymbol] = []
+        while not symbol.is_known:
+            base = symbol.declaration.metadata["base"]
+            seen.append(symbol)
+            target = self.current_scope.lookup(str(base.value))
+            if base.type == ASTType.GENERIC_TYPE:
+                # Its arguments can name types that are not declared yet.
+                return base if isinstance(target, ProtocolSymbol) else None
+            if (
+                base.type != ASTType.IDENTIFIER
+                or not isinstance(target, AliasSymbol)
+                or any(target is one for one in seen)
+            ):
+                return None
+            symbol = target
+        if protocol_base(symbol.type) is None:
+            return None
+        return ASTNode(ASTType.IDENTIFIER, symbol.name, [], None, {"bound_type": symbol.type})
 
     def _check_aliases(self: Any) -> None:
         """Resolve every alias, now that all types have their names."""
