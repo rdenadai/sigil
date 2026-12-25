@@ -11,10 +11,20 @@ export const DAY: int64 = 86400
 const FIRST_DAY: int64 = -719162  # January 1 of the year 1, counted from 1970
 const LAST_DAY: int64 = 2932896  # December 31 of the year 9999
 
-export pure fn seconds_of(part: string) -> int64:
+export enum TimeUnit:
+    Year
+    Month
+    Week
+    Day
+    Hour
+    Minute
+    Second
+    Millisecond
+
+export pure fn seconds_of(part: TimeUnit) -> int64:
     return match part:
-        'hour' => HOUR
-        'minute' => MINUTE
+        TimeUnit.Hour => HOUR
+        TimeUnit.Minute => MINUTE
         _ => 1
 
 # The calendar. A day is a number that counts from January 1, 1970.
@@ -61,14 +71,14 @@ export pure fn months_later(clock: int64, months: int64) -> int64:
     let month = total % 12 + 1
     return days_to(year, month, min(start.day, month_length(year, month))) * DAY + clock % DAY
 
-export pure fn floor_of(clock: int64, part: string) -> int64:
+export pure fn floor_of(clock: int64, part: TimeUnit) -> int64:
     let day = clock // DAY
     let date = civil(day)
     return match part:
-        'year' => days_to(date.year, 1, 1) * DAY
-        'month' => days_to(date.year, date.month, 1) * DAY
-        'week' => (day - weekday_of(day) + 1) * DAY
-        'day' => day * DAY
+        TimeUnit.Year => days_to(date.year, 1, 1) * DAY
+        TimeUnit.Month => days_to(date.year, date.month, 1) * DAY
+        TimeUnit.Week => (day - weekday_of(day) + 1) * DAY
+        TimeUnit.Day => day * DAY
         _ => clock - clock % seconds_of(part)
 
 # How far the clocks of a place are from UTC, in seconds. `offsets` has one more than `changes`: what was before them.
