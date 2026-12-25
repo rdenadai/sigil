@@ -1,6 +1,6 @@
 # Benchmarks
 
-Twelve Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
+Fifteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
 Sigil: two commits, or two sets of flags. They say nothing about other languages, and no CI job fails because of a time.
 
 | Program | What it exercises |
@@ -11,7 +11,10 @@ Sigil: two commits, or two sets of flags. They say nothing about other languages
 | `sort_search` | the `sort` of a list, and a binary search written in Sigil |
 | `histogram` | reads and writes of a `map`, with few and with many keys |
 | `graph_bfs` | lists in a list, and a list that grows as a queue |
+| `graph_bfs_flat` | the same graph and search with flat fixed-degree adjacency |
 | `text_parse` | templates, `split`, `trim`, and text read as numbers |
+| `text_parse_repeated` | repeatedly split, trim, and convert the same input |
+| `text_parse_cached` | parse that input once, then run the same checksum loop |
 | `objects` | method calls that write to fields, and an object made in each step |
 | `calls` | recursion, and a closure called through a parameter |
 | `results` | `Result` with `try` and `match`; two calls in seven fail |

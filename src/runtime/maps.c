@@ -350,12 +350,17 @@ static uint8_t sigil_map_replace(sigil_map *map, uint8_t *destination, const voi
     const sigil_type_ops *ops = &map->value_ops;
     sigil_type_ops_equals equals = ops->content_equals != NULL ? ops->content_equals : ops->equals;
     uint8_t unchanged = equals != NULL ? equals(destination, value) : memcmp(destination, value, (size_t)ops->size) == 0;
-    uint8_t *replacement = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
-    if (replacement == NULL) return 0;
-    sigil_value_copy(ops, replacement, value);
-    if (ops->release != NULL) ops->release(destination);
-    memcpy(destination, replacement, (size_t)ops->size);
-    free(replacement);
+    if (ops->copy == NULL && ops->retain == NULL && ops->release == NULL) {
+        /* A plain value needs no ownership transfer, and the source can be the slot itself. */
+        memmove(destination, value, (size_t)ops->size);
+    } else {
+        uint8_t *replacement = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+        if (replacement == NULL) return 0;
+        sigil_value_copy(ops, replacement, value);
+        if (ops->release != NULL) ops->release(destination);
+        memcpy(destination, replacement, (size_t)ops->size);
+        free(replacement);
+    }
     if (!unchanged) ++map->mutation_version;
     return 1;
 }
