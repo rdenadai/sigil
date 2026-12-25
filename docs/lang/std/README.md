@@ -22,18 +22,21 @@ with their signatures, their errors, and a small program.
 | [`std.sqlite`](sqlite.md) | keep data in tables, in a single file | |
 | [`std.toml`](toml.md) | read and write TOML, the format of configuration files | |
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
+| [`std.tasks`](tasks.md) | end work together with all the Tasks that it started | [Async](../04-expert/02-async.md#groups-of-tasks) |
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.stats`](stats.md) | summarize numbers, compare two rows of them, and measure distances | |
 | [`std.series`](series.md) | find values between measurements, areas below them, and smoother lines | |
 | [`std.linalg`](linalg.md) | solve equations, fit lines, and find the rank and the inverse of a matrix | |
 | [`std.cluster`](cluster.md) | find the rows most like one, and put rows into groups | |
+| [`std.fuzzy`](fuzzy.md) | decide by rules without exact limits, such as "if it is warm" | |
 | [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.binary`](binary.md) | read and write numbers and text in bytes, as file formats and protocols do | |
 | [`std.digest`](digest.md) | check data, sign messages, and store passwords | |
 | [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
+| [`std.weak`](weak.md) | refer to an object without keeping it alive | [Classes](../02-intermediate/04-classes.md#objects-that-refer-to-each-other) |
 | [`std.archive`](archive.md) | read and write ZIP and TAR archives | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |

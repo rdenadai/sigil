@@ -58,9 +58,18 @@ def emit_native_intrinsic(
         return codegen._emit_provided_clone(arguments[0], type_argument, provided=True)
     if name == "sigil_enum_variant_at":
         return codegen._emit_variant_at(builder, type_argument, arguments[0])
+    if name == "sigil_weak_cell_of":
+        arguments = [codegen._void_pointer(arguments[0])]
+        type_argument = None
+    if name == "sigil_weak_object":
+        assert type_argument is not None
+        return _emit_weak_object(codegen, builder, arguments[0], type_argument)
     if type_argument is not None and any(isinstance(kind, TypeParameterType) for kind in symbol.signature.parameters):
         values = [codegen._store_member_operand(argument, type_argument, "native_value") for argument in arguments]
         arguments = [codegen._void_pointer(value) for value in (codegen._type_ops_descriptor(type_argument), *values)]
+    if name == "sigil_task_run_group":
+        fallible = isinstance(type_argument, ResultType)
+        arguments = [*arguments, ir.Constant(ir.IntType(8), int(fallible))]
     for element in _returned_elements(returns):
         descriptor = codegen._type_ops_descriptor(element)
         arguments = [*arguments, builder.bitcast(descriptor, ir.IntType(8).as_pointer())]
@@ -78,6 +87,16 @@ def emit_native_intrinsic(
         function = ir.Function(module, function_type, name=name)
     result = builder.call(function, arguments)
     return result if slot is None else builder.load(slot)
+
+
+def _emit_weak_object(codegen: Any, builder: ir.IRBuilder, cell: ir.Value, kind: SemanticType) -> ir.Value:
+    """Return the object of a Weak as an Option, None when it is gone."""
+    pointer = ir.IntType(8).as_pointer()
+    read = codegen._runtime_function("sigil_weak_object", pointer, pointer)
+    found = builder.call(read, (codegen._void_pointer(cell),), name="weak_object")
+    option = ir.Constant(codegen._llvm_type(OptionType(kind)), ir.Undefined)
+    option = builder.insert_value(option, builder.icmp_unsigned("!=", found, ir.Constant(pointer, None)), 0)
+    return builder.insert_value(option, builder.bitcast(found, codegen._llvm_type(kind)), 1)
 
 
 def emit_native_function(codegen: Any, symbol: FunctionSymbol) -> None:

@@ -330,8 +330,7 @@ def test_cancel_at_each_step(tmp_path: Path, authority: Authority) -> None:
         return received[:1] == b"\x16"
 
     source = (
-        "import std.time as time\n\n"
-        f"async fn give_up(ms: int64) -> None:\n"
+        "async fn give_up(ms: int64) -> None:\n"
         f"    let connecting = spawn(net.connect('localhost', PORT, tls=true, trust='{authority.trust}'))\n"
         "    await pause(ms)\n"
         "    cancel(connecting)\n\n"
@@ -374,7 +373,7 @@ def test_the_last_task_of_a_stream_without_a_name(tmp_path: Path, authority: Aut
     source = (
         "async fn start() -> Result[list[Task[Result[Option[list[byte]], NetError]]], NetError]:\n"
         f"    let s = try await net.connect('localhost', PORT, trust='{authority.trust}', tls=true)\n"
-        "    spawn(net.write(s, encoding.utf8('ab')))\n"
+        "    let _ = spawn(net.write(s, encoding.utf8('ab')))\n"
         "    return Ok([spawn(net.read(s, 2)), spawn(net.read(s, 2))])\n\n"
         "async fn main() -> Result[None, NetError]:\n"
         "    for task in try await start():\n        print(shown(await task))\n    return Ok(None)\n"

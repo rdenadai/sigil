@@ -138,7 +138,7 @@ export class Client:
                     return Err(failed(HttpReason.TooManyRedirects, `more than {redirects} redirects`))
                 return Ok(answer)
             left -= 1
-            try message.follow(answer.status, place ?? '')
+            try message.follow(answer.status, place)
             await throw_away(answer)
 
     fn address_of(self, url: Union[string, Url]) -> Result[Url, HttpError]:
@@ -232,7 +232,7 @@ fn content_of(json: Json, form: Option[Union[Fields, FormData]], text: Option[st
         let boundary = try new_boundary()
         return Ok(Content(`multipart/form-data; boundary={boundary}`, try write_form(form, boundary)))
     if form is not None:
-        return Ok(Content('application/x-www-form-urlencoded', encoding.utf8(urls.query(form ?? {}))))
+        return Ok(Content('application/x-www-form-urlencoded', encoding.utf8(urls.query(form))))
     if text is string:
         return Ok(Content('text/plain; charset=utf-8', encoding.utf8(text)))
     return Ok(Content(body is None ? '' : 'application/octet-stream', body))

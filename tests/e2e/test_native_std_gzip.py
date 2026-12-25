@@ -18,6 +18,7 @@ import std.encoding as encoding
 import std.fs as fs
 import std.gzip as gzip
 import std.io as io
+import std.time as time
 
 fn told[T](result: Result[T, gzip.GzipError]) -> string:
     return match result:
@@ -278,7 +279,7 @@ def test_async_code_can_use_the_pieces(tmp_path: Path) -> None:
 async fn endless(zip: gzip.Compressor) -> None:
     loop true:
         zip.add(encoding.utf8('more'))
-        await io.sleep(1)
+        await time.sleep(time.milliseconds(1))
 
 async fn main() -> Result[None, Error]:
     let zip = gzip.Compressor(level=9)
@@ -293,7 +294,7 @@ async fn main() -> Result[None, Error]:
     try unzip.finish()
     print(encoding.from_utf8_lossy(plain).len())
     let task = spawn(endless(gzip.Compressor()))
-    await io.sleep(10)
+    await time.sleep(time.milliseconds(10))
     cancel(task)
     print(told(unzip.finish()))
     return Ok(None)

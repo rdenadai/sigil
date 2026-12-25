@@ -277,11 +277,11 @@ def test_text_must_be_utf8_line_by_line(tmp_path: Path) -> None:
 def test_lines_are_a_lazy_iterator(tmp_path: Path) -> None:
     out, _ = run(
         tmp_path,
-        "print_lines((try fs.open(`{box}/file`)).lines())\n"
+        "let _ = print_lines((try fs.open(`{box}/file`)).lines())\n"
         "let file = try fs.open(`{box}/file`)\n"
-        "print_lines(file.lines() |> filter(lambda line: string -> bool => line != 'one'))\n"
+        "let _ = print_lines(file.lines() |> filter(lambda line: string -> bool => line != 'one'))\n"
         "try file.seek(0)\n"
-        "print_lines(file.lines() |> take(1))\n"
+        "let _ = print_lines(file.lines() |> take(1))\n"
         "print((try file.read_line()) ?? 'none')",
         setup=two_lines,
         functions=FUNCTIONS,
@@ -293,7 +293,7 @@ def test_lines_are_a_lazy_iterator(tmp_path: Path) -> None:
     ("close", "printed", "error"),
     [
         ("", "[ok]\n", "invalid_data]: a line is not valid UTF-8"),
-        ("    file.close()\n", "", "closed]: the file is closed"),
+        ("    let _ = file.close()\n", "", "closed]: the file is closed"),
     ],
     ids=["bad text", "closed"],
 )
@@ -335,7 +335,7 @@ def test_a_buffer_is_a_file_in_memory(tmp_path: Path) -> None:
         "say(out.read(-1))\n"
         "let filled = io.buffer('x\\r\\ny')\n"
         "let alias = filled\n"
-        "print_lines(alias.lines())\n"
+        "let _ = print_lines(alias.lines())\n"
         "try filled.flush()\n"
         "print(filled.size())",
         functions=FUNCTIONS,

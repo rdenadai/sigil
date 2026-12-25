@@ -1,6 +1,6 @@
 ---
 sep: 092
-status: accepted
+status: partial
 proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 
@@ -9,7 +9,10 @@ superseded-by:
 
 # Weak References
 
-> **Status:** accepted. Answers #615. Not implemented yet.
+> **Status:** partial. Answers #615. `Weak[T]` is implemented; the lint rule and the report
+> of `sigil test` are not.
+
+**Guide:** [`std.weak`](../lang/std/weak.md). **Example:** [`11e-weak-references.sl`](../examples/02-intermediate/11e-weak-references.sl).
 
 ## Motivation
 
@@ -53,7 +56,7 @@ When `home` goes away, the folder is freed, and `photos.parent.get()` is `None`.
 
 | Form | Meaning |
 |---|---|
-| `Weak(object)` | refers to the object |
+| `Weak(value)` | refers to the object |
 | `Weak[T]()` | refers to nothing, for a field that gets its object later |
 | `weak.get() -> Option[T]` | the object, or `None` when it is gone |
 
@@ -62,20 +65,24 @@ There is nothing more. `weak.get() is None` tells whether the object is gone.
 ### Rules
 
 - **`T` is a class**, also a generic one such as `Weak[Tree[int32]]`, or a class of
-  `std.collections`. Other types are an error of the compiler. Records, tuples and
-  numbers are values without an identity. A list or a map can be a field of a class.
+  `std.collections`. Other types are an error of the compiler (`E0372`). Records, tuples and
+  numbers are values without an identity. A list or a map can be a field of a class. The type
+  parameter of another declaration is an error too, because it can be any type.
 - **`get` keeps the object alive** for as long as the program holds what it got, so an
   object cannot disappear while it is in use.
 - **An object is gone** at the moment when its last ordinary reference ends, before its
   fields are freed. Nothing that runs during that can get it back.
 - **Equality and hash** are those of the identity: two `Weak` are equal when they were
   made from the same object, also after it is gone. So a `Weak` can be in a set or be
-  the key of a map. All `Weak[T]()` are equal.
+  the key of a map. All `Weak[T]()` are equal. The identity is that of `==` for objects, so
+  a `Weak` to a frozen copy of an object is equal to one to the object.
 - **Text**: `print(weak)` prints `Weak`, like every class without a `to_string`. It does
   not print the object, which could lead back to itself.
-- **Copies**: `clone`, and the frozen copy that a tuple or a record stores, give a `Weak`
-  to the same object. So in a copy of a whole tree, the parents are still those of the
-  first tree. The class can write its own `clone` that connects them again.
+- **Copies**: a `Weak` never changes, so `clone`, a tuple and a record share it, and a field of
+  a record can have the type `Weak[T]`, although it cannot have the type `T`. So in a copy of
+  a whole tree, the parents are still those of the first tree. The class can write its own
+  `clone` that connects them again. A tuple stores a frozen copy of an object, which is another
+  object: a `Weak` to the first one does not see it.
 - **Frozen values**: a frozen object with a `Weak` stays frozen, and what `get` gives is
   as it was. The `Weak` does not freeze its object.
 - **Workers**: a `Weak` cannot be sent to another worker (`E0329`), like the class it
@@ -129,9 +136,12 @@ self.on_change = lambda text => rename(me, text)     # does not keep self alive
   second bit marks an object that a `Weak` refers to. Only when the count reaches zero
   does the runtime look at it, so a program without `Weak` has one test for each freed
   object, and its objects stay as large as they are.
-- A `Weak` holds a small counted cell with the address of its object. A table of the
-  runtime leads from an object with the bit to its cell, so that there is one cell for
-  each object, which gives equality and hash.
+- A `Weak` is a class of `src/std/weak.sl` that holds a small counted cell (`src/runtime/weak.c`)
+  with the address of its object and its number, which gives equality and hash. A table of the
+  runtime leads from an object with the bit to its cell, so that there is one cell for each
+  object. The end of the last `Weak` removes the cell and the bit.
+- An object with the bit is never taken for one that a single reference holds, so nothing changes
+  or freezes it in place while a `Weak` can still see it.
 - When the count reaches zero, the runtime clears the address in the cell first, and then
   frees the object, or puts it in the queue of objects to free. `get` sees the address or
   nothing.

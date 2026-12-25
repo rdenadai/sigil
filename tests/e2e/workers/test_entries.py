@@ -79,6 +79,7 @@ def test_an_entry_takes_arguments_as_a_call_does(tmp_path: Path) -> None:
 
 
 ERRORS = """import std.io as io
+import std.time as time
 import std.fs as fs
 from std.io import IoError
 from std.worker import Receiver, Sender
@@ -102,7 +103,7 @@ fn check(text: string, limit: int32 = 3) -> Result[string, Error]:
     return Ok(`{text}!`)
 
 async fn wrap(text: string) -> Result[None, Error]:
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     return match check(text):
         Ok(_) => Ok(None)
         Err(error) => Err(Wrapped(`wrapped: {error.message}`, error))
@@ -119,7 +120,7 @@ fn identity[T](value: T) -> T:
 
 async fn endless(_: string) -> Result[None, Error]:
     loop:
-        await io.sleep(1)
+        await time.sleep(time.milliseconds(1))
 
 record Job:
     text: string

@@ -33,6 +33,11 @@ class Triangle(Shape):
         return self.base + self.height
 
 
+# A class that adds nothing has `pass` as its body.
+class Dot(Triangle):
+    pass
+
+
 fn area_of(shape: Shape) -> int32:
     return shape.area()
 
@@ -40,4 +45,4 @@ fn area_of(shape: Shape) -> int32:
 fn main() -> int32:
     let circle: Circle = Circle(40)
     let triangle: Triangle = Triangle(1, 1)
-    return area_of(circle) + area_of(triangle)
+    return area_of(circle) + area_of(triangle) + area_of(Dot(0, 0))

@@ -39,7 +39,7 @@ def check_ends_children(tmp_path: Path, source: str, marker: str, expected: str,
 def test_cancelling_run_kills_and_reaps_its_child(tmp_path: Path) -> None:
     source = program(
         f"let task = spawn(process.run({sleeper('MARKER')}))",
-        "let slept = await io.sleep(100)",
+        "await time.sleep(time.milliseconds(100))",
         "cancel(task)",
         "print('cancelled')",
     )
@@ -93,7 +93,7 @@ def test_a_cancelled_wait_or_read_leaves_the_child_and_other_tasks_alone(tmp_pat
         "    let status = await process.wait(child)\n"
         "    return 'finished'\n\n"
         "async fn ticks(count: int32) -> int32:\n"
-        "    for i in 0..count:\n        let slept = await io.sleep(10)\n"
+        "    for i in 0..count:\n        await time.sleep(time.milliseconds(10))\n"
         "    return count\n\n"
     )
     source = program(
@@ -103,7 +103,7 @@ def test_a_cancelled_wait_or_read_leaves_the_child_and_other_tasks_alone(tmp_pat
         "let ticking = spawn(ticks(5))",
         "if output is Pipe:",
         "    let reading = spawn(process.read(output, 10))",
-        "    let slept = await io.sleep(50)",
+        "    await time.sleep(time.milliseconds(50))",
         "    cancel(reading)",
         "cancel(waiting)",
         "print(await ticking)",
@@ -145,7 +145,7 @@ def test_exit_from_a_synchronous_main_flushes_open_files(tmp_path: Path) -> None
 
 
 def test_is_terminal_tells_a_terminal_from_a_pipe(tmp_path: Path) -> None:
-    source = "import std.io as io\n\nasync fn main() -> None:\n    print(io.stdout().is_terminal())\n"
+    source = "import std.io as io\nimport std.time as time\n\nasync fn main() -> None:\n    print(io.stdout().is_terminal())\n"
     source += "    print(io.stdin().is_terminal())\n"
     for binary in binaries(tmp_path, source):
         piped = run_asan_binary(binary)

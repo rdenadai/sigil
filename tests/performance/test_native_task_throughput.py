@@ -48,21 +48,20 @@ def test_many_tasks_sleep_at_once(tmp_path: Path) -> None:
     source = tmp_path / "sleepers.sl"
     build_dir = tmp_path / "build"
     source.write_text(
-        """from std.io import IoError, sleep
+        """from std.time import milliseconds, sleep
 
-async fn nap(value: int32) -> Result[int32, IoError]:
-    try await sleep(100 + value % 100)
-    return Ok(value)
+async fn nap(value: int32) -> int32:
+    await sleep(milliseconds(100 + value % 100))
+    return value
 
-async fn main() -> Result[None, IoError]:
-    let naps: list[Task[Result[int32, IoError]]] = []
+async fn main() -> None:
+    let naps: list[Task[int32]] = []
     for i in 0..10000:
         naps.append(spawn(nap(i)))
     let total = 0
     for nap in naps:
-        total += try await nap
+        total += await nap
     print(total)
-    return Ok(None)
 """
     )
     compilation = compile_program(source, build_dir)

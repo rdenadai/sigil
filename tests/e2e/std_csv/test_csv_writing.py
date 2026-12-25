@@ -16,6 +16,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 HEADER = """import std.csv as csv
 import std.fs as fs
 import std.io as io
+import std.time as time
 from std.csv import CsvError
 from std.json import Json
 
@@ -197,7 +198,7 @@ fn each_row(text: string) -> Result[int64, Error] & {{Seen}}:
 async fn total(text: string) -> Result[int64, Error]:
     let sum: int64 = 0
     for row in csv.read(io.buffer(text).lines()):
-        try await io.sleep(1)
+        await time.sleep(time.milliseconds(1))
         sum += row.len()
     return Ok(sum)
 

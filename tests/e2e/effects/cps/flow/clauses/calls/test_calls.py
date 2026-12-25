@@ -374,7 +374,7 @@ fn choose() -> int32 & {Choice}:
 fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
     return handle callback():
         effect Choice.first():
-            read()
+            let _ = read()
             return resume 1
 
 fn main() -> None:
@@ -406,7 +406,7 @@ fn choose() -> int32 & {Choice}:
 fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
     return handle callback():
         effect Choice.first():
-            read()
+            let _ = read()
             return resume 1
 
 fn main() -> None:
@@ -444,7 +444,7 @@ fn choose() -> int32 & {Choice}:
 fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
     return handle callback():
         effect Choice.first():
-            read()
+            let _ = read()
             return resume 1
 
 fn main() -> None:
@@ -604,7 +604,7 @@ fn choose() -> int32 & {Choice}:
 fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
     return handle callback():
         effect Choice.first():
-            read()
+            let _ = read()
             return resume 1
 
 fn main() -> None:
@@ -647,7 +647,7 @@ fn route(callback: Callable[int32] & {Choice}, label: string) -> int32 & {Choice
     return handle callback():
         effect Choice.first():
             let selected: int32 = perform Choice.second()
-            decorate(label)
+            let _ = decorate(label)
             return resume selected
 
 fn main() -> None:

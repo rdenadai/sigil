@@ -32,7 +32,8 @@ type that fits the other: `[1] in rows` works for a `list[list[int64]]`, and `id
 `int64`. With a range, `id in 0..10` is true for the numbers that a `for` loop over it visits, so not
 for 10. An object
 answers with its method [`contains`](../03-advanced/02-protocols.md#iteration). Use `is` and `is not` for
-reference identity or to check whether an optional value is `None`. With a type on the right, `is` tests the
+reference identity or to check whether an optional value is `None`. Where it is not `None`, the name
+[can be used as the value](03-values.md#test-for-none). With a type on the right, `is` tests the
 member a union holds: `value is Point` is true when `value` holds a `Point`, and
 narrows `value` in the code the test guards. See
 [Test a Member With `is`](../02-intermediate/07-match.md#test-a-member-with-is).
@@ -138,7 +139,7 @@ This prints `many` and `true`. Branches of different types make a
 `value?.member` accesses a member only when `value` is present. Method
 arguments and defaults are not evaluated for `None`; optional results are
 flattened. `value ?? fallback` unwraps one optional layer and evaluates the
-fallback only for `None`.
+fallback only for `None`. After a test such as `if value is None: return`, neither is needed.
 
 Both operators work with [effects](../04-expert/01-effects.md). The receiver,
 the arguments, the method body, and every operand of a `??` chain can

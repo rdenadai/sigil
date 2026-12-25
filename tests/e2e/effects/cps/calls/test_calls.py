@@ -1000,7 +1000,7 @@ fn choose(label: string) -> Option[string] & {Choice}:
     return value
 
 fn wrap(label: string) -> int32 & {Choice}:
-    choose(label)
+    let _ = choose(label)
     return 7
 
 fn main() -> None:
@@ -1030,7 +1030,7 @@ fn choose(label: string) -> Result[int32, string] & {Choice}:
     return value
 
 fn wrap(label: string) -> int32 & {Choice}:
-    choose(label)
+    let _ = choose(label)
     return 7
 
 fn main() -> None:

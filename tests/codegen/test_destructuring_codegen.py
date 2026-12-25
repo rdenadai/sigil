@@ -114,7 +114,7 @@ fn run() -> Result[int32, string]:
     print(value)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
@@ -129,7 +129,7 @@ fn run() -> Result[int32, complex]:
     let value = try fail()
     return Ok(value)
 fn main() -> None:
-    run()
+    let _ = run()
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
@@ -146,7 +146,7 @@ fn run() -> None:
         _ => (x := make())
     return None
 fn main() -> None:
-    run()
+    let _ = run()
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
@@ -162,7 +162,7 @@ fn run() -> None:
     cell := Cell { first: 3i, second: 4i }
     return None
 fn main() -> None:
-    run()
+    let _ = run()
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()

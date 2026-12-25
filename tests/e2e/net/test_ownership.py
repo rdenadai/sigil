@@ -91,8 +91,8 @@ def test_a_scheduled_close_outlives_the_last_alias(tmp_path: Path) -> None:
     source = (
         DOUBLED + "async fn send() -> Result[None, NetError]:\n"
         "    let s = try await net.connect('127.0.0.1', PORT)\n"
-        "    spawn(net.write(s, doubled('ab', 21)))\n"
-        "    spawn(net.close(s))\n"
+        "    let _ = spawn(net.write(s, doubled('ab', 21)))\n"
+        "    let _ = spawn(net.close(s))\n"
         "    return Ok(None)\n\n"
         "async fn main() -> Result[None, NetError]:\n"
         "    return await send()\n"

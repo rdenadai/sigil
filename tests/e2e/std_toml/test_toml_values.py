@@ -212,6 +212,7 @@ b: a color is a text | b 0 0
 def test_tasks_and_workers(tmp_path: Path) -> None:
     require_libuv()
     source = """import std.io as io
+import std.time as time
 import std.toml as toml
 import std.worker as worker
 
@@ -220,7 +221,7 @@ fn measure(text: string) -> Result[int64, toml.TomlError]:
 
 async fn read(text: string) -> Result[int64, toml.TomlError]:
     let fields = try toml.parse(text)
-    let _ = await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     return Ok((try toml.dump(fields)).len())
 
 async fn main() -> Result[None, Error]:

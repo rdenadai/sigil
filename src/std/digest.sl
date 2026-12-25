@@ -82,7 +82,7 @@ fn file_digest(path: string, sum: Pieces) -> Result[list[byte], IoError]:
     let file = try fs.open(path)
     let piece = try file.read(PIECE)
     loop piece is not None:
-        sum.add(piece ?? [])
+        sum.add(piece)
         piece := try file.read(PIECE)
     return Ok(sum.finish())
 

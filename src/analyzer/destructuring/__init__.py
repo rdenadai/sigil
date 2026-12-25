@@ -36,7 +36,9 @@ if TYPE_CHECKING:
 class DestructuringAnalyzerMixin:
     def _visit_SafeMemberExpression(self: Any, node: ASTNode) -> ASTNode:
         receiver, member = node.children
-        receiver_type = self._node_type(self._safe_visit(receiver))
+        self._safe_visit(receiver)
+        self._read_as_option(receiver)
+        receiver_type = self._node_type(receiver)
         if not isinstance(receiver_type, OptionType):
             self._require_known(receiver_type)
             self._raise_error("Receiver of ?. must be Option", node, TypeMismatchError, code="E0300")
@@ -68,7 +70,9 @@ class DestructuringAnalyzerMixin:
         try:
             while current.type == ASTType.COALESCE_EXPRESSION:
                 left, fallback = current.children
-                left_type = self._node_type(self._safe_visit(left))
+                self._safe_visit(left)
+                self._read_as_option(left)  # type: ignore[attr-defined]
+                left_type = self._node_type(left)
                 if not isinstance(left_type, OptionType):
                     try:
                         self._require_known(left_type)

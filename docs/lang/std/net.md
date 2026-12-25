@@ -122,7 +122,7 @@ async fn echo(client: TcpStream) -> Result[None, NetError]:
         let data = try await net.read(client, 4096)
         if data is None:
             break
-        try await net.write(client, data ?? [])
+        try await net.write(client, data)
     return await net.close(client)
 
 async fn serve(server: TcpListener) -> Result[None, NetError]:

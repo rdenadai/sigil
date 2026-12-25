@@ -1,20 +1,12 @@
-# `fuzzy`: Fuzzy Logic
+# `std.fuzzy`: Fuzzy Logic
 
 **Status: implemented.**
 
 "If it is warm, run the fan fast" has no exact number for warm. Fuzzy logic gives each value a
 degree from 0 to 1, combines rules, and gets one number back.
 
-`fuzzy` is a [package](../02-intermediate/10-packages.md), and not a part of the standard library.
-It is in the folder [`packages/fuzzy`](../../../packages/fuzzy) of the Sigil repository. Add it to a
-project by its path:
-
-```sh
-sigil add fuzzy --path ../sigil/packages/fuzzy
-```
-
 ```sigil
-import fuzzy.logic as fuzzy
+import std.fuzzy as fuzzy
 
 record Room:
     heat: float64
@@ -46,8 +38,8 @@ fn triangle(left: float64, top: float64, right: float64) -> Curve
 fn trapezoid(left: float64, top_start: float64, top_end: float64, right: float64) -> Curve
 fn bell(center: float64, width: float64) -> Curve
 
-fn at(self, value: float64) -> float64
-fn over(self, values: Matrix[float64]) -> Matrix[float64]
+fn at(value: float64) -> float64
+fn over(values: Matrix[float64]) -> Matrix[float64]
 ```
 
 - `rises` goes from 0 at `start` to 1 at `end`, and stays there. `falls` goes from 1 to 0.
@@ -69,15 +61,15 @@ fn opposite(a: float64) -> float64
 ## Decide
 
 ```text
-class Controller[T]:
-    fn new(low: float64, high: float64, steps: int64 = 200) -> None
-    fn rule(self, when: Callable[T, float64], then: Curve) -> None
-    fn decide(self, now: T) -> Option[float64]
+Controller[T](low: float64, high: float64, steps: int64 = 200)
+fn rule(when: Callable[T, float64], then: Curve) -> None
+fn decide(now: T) -> Option[float64]
 
 fn center(places: list[float64], degrees: list[float64]) -> Option[float64]
 ```
 
-- `T` is what the rules look at: a record with a name for each input, or a `list[float64]`.
+- A `Controller` holds the rules. `T` is what they look at: a record with a name for each input, or a
+  `list[float64]`.
 - `rule(when, then)` adds a rule: `when` gives the degree to which it applies, and `then` is what it
   asks for.
 - `decide` follows the method of Mamdani. Each rule cuts its curve at its degree, the largest one
@@ -95,6 +87,6 @@ of 0 to 1 end the program:
 contract violated: requires start < end
 ```
 
-[Packages](../02-intermediate/10-packages.md) | [Guide](../README.md)
+[Standard library](README.md)
 
 Designed in: [SEP-091: Fuzzy Logic](../../proposals/091-fuzzy-logic.md).

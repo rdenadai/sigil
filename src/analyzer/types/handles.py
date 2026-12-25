@@ -116,6 +116,14 @@ class DigestStateType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class WeakCellType(HandleType):
+    """What every Weak of one object shares: its address, until it is gone."""
+
+    kind: ClassVar[str] = "Cell"
+    runtime: ClassVar[str] = "sigil_weak_cell"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class SqliteConnectionType(HandleType):
     """The database behind the classes of std.sqlite."""
 

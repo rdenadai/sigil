@@ -41,7 +41,7 @@ and `std.net` (SEP-040).
 | Place | Use it for | Examples |
 |---|---|---|
 | Builtin function or type method | Features that need the internal layout of a type, or that almost every program uses | `print`, `len`, `list.append` |
-| Native function of a `std` module | Features that need LLVM or the operating system | `math.sqrt`, `io.sleep` |
+| Native function of a `std` module | Features that need LLVM or the operating system | `math.sqrt`, `io.read_line` |
 | Sigil code in a `std` module | Everything else | `math.clamp` |
 
 Prefer the last row. Code written in Sigil keeps the compiler small, and its
@@ -68,11 +68,13 @@ Empty modules are not added to reserve a name.
 | `std.series` | [SEP-088](088-series-of-measurements.md) |
 | `std.linalg` | [SEP-089](089-linear-algebra.md) |
 | `std.cluster` | [SEP-090](090-neighbors-and-clusters.md) |
+| `std.fuzzy` | [SEP-091](091-fuzzy-logic.md) |
 | `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.binary` | [SEP-085](085-binary-data.md) |
 | `std.json` | [SEP-063](063-json.md) |
 | `std.uuid` | [SEP-074](074-uuids.md) |
+| `std.weak` | [SEP-092](092-weak-references.md) |
 | `std.settings` | [SEP-075](075-settings.md) |
 
 ## Using a module
@@ -165,6 +167,7 @@ src/std/
   binary.sl      std.binary (SEP-085)
   json.sl        std.json (SEP-063)
   uuid.sl        std.uuid (SEP-074)
+  weak.sl        std.weak (SEP-092)
   settings.sl    std.settings (SEP-075)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
@@ -449,7 +452,7 @@ SEP-040 owns these modules. This SEP gives them:
 - native functions whose table entries return `Task` values and carry no
   effect set: awaiting one needs no handler (SEP-040).
 
-`std.io` ships with `sleep`, `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
+`std.io` ships with `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
 `NetReason`, `NetError`, and `TcpStream`, and the servers of
 [SEP-064](064-tcp-servers.md). A native that waits returns a Task made in C, and
 a program that uses one links libuv (SEP-040).
