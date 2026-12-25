@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import run_with_asan
+from tests.e2e.native_harness import run_program, run_with_asan
 
 # Coverage: docs/examples/03-advanced/16e-text-of-values.sl
 
@@ -447,3 +447,11 @@ fn main() -> None:
 def test_text_of(tmp_path: Path, name: str) -> None:
     source, expected = PROGRAMS[name]
     run_with_asan(tmp_path, source, expected)
+
+
+def test_a_backslash_before_an_interpolation(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path, "fn main() -> None:\n    let name = 'x'\n    print(`a \\\\{name} \\\\\\{name\\} \\\\`)\n"
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "a \\x \\{name} \\\n"
