@@ -68,12 +68,20 @@ A record gets the protocol `Settings` from `@derive(Settings)`. Each field needs
 | `Option[T]` | `None` when it is not set |
 | `list[T]` | values between commas: `HOSTS=a.com, b.com`. An empty text is an empty list |
 | a [refinement type](../04-expert/15-refinement-types.md) | checked: `port: Port` with `type Port = int32 where value in 1..65536` |
+| an [enum](../03-advanced/08-enums.md) whose variants have no fields | the name of a variant, such as `Debug` |
 | `Secret` | a text that does not show itself |
 
 A variable that is set but empty has the empty text: it wins over the file and the default.
 
-For a setting with a few fixed values, take a type with a condition, such as
-`type Level = string where value in ['info', 'debug']`.
+For a setting with a few fixed values, declare an enum:
+
+```sigil
+enum Level:
+    Info
+    Debug
+```
+
+With the field `level: Level = Level.Info`, `LEVEL=Debug` gives `Level.Debug`.
 
 ## Secrets
 
@@ -104,7 +112,7 @@ makes one, for a test or a default.
 ```text
 3 settings are wrong
   PORT: expected an int32
-  LEVEL: requires value in ['info', 'debug']
+  LEVEL: expected one of 'Info', 'Debug'
   DATABASE_URL is missing
   DATABSE_URL in .env: did you mean DATABASE_URL?
 ```

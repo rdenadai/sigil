@@ -1,5 +1,6 @@
 module std.sqlite
 
+from std.document import variant_named, variant_names
 from std.refinement import RefinementError
 from std.time import Duration, seconds
 
@@ -376,6 +377,14 @@ fn string_of(value: Value) -> Result[string, string]:
     return match value:
         text: string => Ok(text)
         _ => Err(other(value, 'a string'))
+
+fn enum_of[T](value: Value) -> Result[T, string]:
+    let found: Option[T] = match value:
+        text: string => variant_named[T](text)
+        _ => None
+    return match found:
+        None => Err(other(value, variant_names[T]()))
+        variant: T => Ok(variant)
 
 fn bytes_of(value: Value) -> Result[list[byte], string]:
     return match value:

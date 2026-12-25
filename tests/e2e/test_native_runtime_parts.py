@@ -16,6 +16,10 @@ from src.analyzer.standard import _NATIVE_FUNCTIONS, standard_functions
 from src.runtime_sources import runtime_link_options
 
 
+# The compiler writes the code of these.
+COMPILED = {"sigil_value_clone", "sigil_enum_variant_at"}
+
+
 @cache
 def _symbols(source: str, folder: Path) -> tuple[frozenset[str], frozenset[str]]:
     """What a C file defines, and what it needs from another one."""
@@ -33,9 +37,7 @@ def test_a_native_brings_all_that_it_needs(tmp_path_factory: pytest.TempPathFact
     for module in _NATIVE_FUNCTIONS:
         for native in standard_functions(module):
             symbol = native.native_intrinsic
-            if (
-                symbol is None or not symbol.startswith("sigil_") or symbol == "sigil_value_clone"
-            ):  # The compiler writes its code.
+            if symbol is None or not symbol.startswith("sigil_") or symbol in COMPILED:
                 continue
             options = runtime_link_options({"main": {"body": []}}, "main", f"declare void @{symbol}(i8*)\n")
             parts = [_symbols(source, folder) for source in main._runtime_sources("cc", **options)[0]]

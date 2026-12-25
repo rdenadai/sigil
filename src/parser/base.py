@@ -294,6 +294,16 @@ class ParserBase:
         # Some literals compare equal to the type of the same name; see LITERALS_EQUAL_TO_TYPES.
         return self._match({TokenIdentifier.IDENTIFIER} if token and type(token.type) is TokenLiteral else METHOD_NAMES)
 
+    def _starts_named_field(self) -> bool:
+        """Report whether a colon follows the current word, which then names a field, also when it is reserved."""
+        return getattr(self._next_token(), "type", None) == TokenDelimiter.COLON
+
+    def _field_name(self, others: set[Any] | None = None) -> Token:
+        """Consume the name of a field. It can be a reserved word where a colon follows, as in `type: string`."""
+        if self._starts_named_field():
+            return self._method_name()
+        return self._match({TokenIdentifier.IDENTIFIER} | (others or set()))
+
     def _indentation_error(self, token: Token | None) -> ParserError:
         return ParserError(
             "Unexpected indentation",

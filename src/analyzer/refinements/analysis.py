@@ -239,8 +239,11 @@ class RefinementAnalyzerMixin(ComptimePartsMixin):
         return self._visit_CallExpression(node)
 
     def _visit_refinement_member(self: Any, node: ASTNode, member: ASTNode, symbol: RefinementSymbol) -> ASTNode:
-        if member.type == ASTType.CALL_EXPRESSION and member.value in STATIC_METHODS:
+        if member.value in STATIC_METHODS:
             return self._visit_static_value(node, member, symbol.type)
+        if member.type != ASTType.CALL_EXPRESSION and member.value == "from":
+            assert symbol.convert is not None
+            self._read_method(member, symbol.convert.type, on_type=True)
         if member.type != ASTType.CALL_EXPRESSION or member.value != "from":
             self._raise_error(
                 f"The type '{symbol.name}' has no member '{member.value}'",

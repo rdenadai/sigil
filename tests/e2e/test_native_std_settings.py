@@ -34,6 +34,10 @@ from std.json import ToJson
 type Port = int32 where value in 1..65536
 type Name = string where value.len() < 6
 
+enum Level:
+    Info
+    Debug
+
 @derive(Settings, ToJson)
 record App:
     text: string
@@ -55,6 +59,8 @@ record App:
     more: Option[list[bool]]
     fallback: string = 'default'
     count: Option[int32] = 7
+    level: Level = Level.Info
+    levels: list[Level] = []
 
 fn main() -> int32:
     match settings.load[App](env_file=''):
@@ -152,21 +158,35 @@ def test_every_type(types: tuple[Path, ...], tmp_path: Path) -> None:
     fields = (
         "text:  as it is, x , small: 255, tiny: -128, whole: -2147483648, large: 9223372036854775807, short: 0.5, "
         "real: -1.5, flag: true, port: 80, name: None, items: [a.com, b.com], ports: [1, 65535], few: [], "
-        "token: ***, tokens: [***, ***], spare: None, more: None, fallback: default, count: 7"
+        "token: ***, tokens: [***, ***], spare: None, more: None, fallback: default, count: 7, level: Info, levels: []"
     )
     output = run_both(types, tmp_path, **GOOD)
     assert output.startswith(f"App {{ {fields} }} *** [***] Ok({{")
     assert output.endswith(" true 7\n") and '"token":"***","tokens":["***","***"],"spare":null' in output
     assert "hunter2" not in output
-    more = run_both(types, tmp_path, **GOOD, NAME="Ana", SPARE="hunter2", MORE="true,0", FALLBACK="", COUNT="-1")
-    assert "name: Ana," in more and "spare: ***, more: [true, false], fallback: , count: -1 }" in more
+    more = run_both(
+        types,
+        tmp_path,
+        **GOOD,
+        NAME="Ana",
+        SPARE="hunter2",
+        MORE="true,0",
+        FALLBACK="",
+        COUNT="-1",
+        LEVEL="Debug",
+        LEVELS="Info, Debug",
+    )
+    assert (
+        "name: Ana," in more
+        and "spare: ***, more: [true, false], fallback: , count: -1, level: Debug, levels: [Info, Debug] }" in more
+    )
 
 
 def test_every_mistake_at_once_and_no_value(types: tuple[Path, ...], tmp_path: Path) -> None:
-    wrong = dict.fromkeys((*GOOD, "NAME", "SPARE", "MORE", "COUNT"), "hunter2")
+    wrong = dict.fromkeys((*GOOD, "NAME", "SPARE", "MORE", "COUNT", "LEVEL", "LEVELS"), "hunter2")
     del wrong["TOKEN"]
     assert run_both(types, tmp_path, **wrong, TOKENN="hunter2", UNLIKE="hunter2") == (
-        "14 settings are wrong\n"
+        "16 settings are wrong\n"
         "  SMALL: expected a byte\n"
         "  TINY: expected an int8\n"
         "  WHOLE: expected an int32\n"
@@ -182,6 +202,8 @@ def test_every_mistake_at_once_and_no_value(types: tuple[Path, ...], tmp_path: P
         "  TOKENN in the environment: did you mean TOKEN?\n"
         "  MORE: expected true, false, 1, or 0\n"
         "  COUNT: expected an int32\n"
+        "  LEVEL: expected one of 'Info', 'Debug'\n"
+        "  LEVELS: expected one of 'Info', 'Debug'\n"
     )
     out_of_range = GOOD | {"SMALL": "256", "TINY": "128", "WHOLE": "2147483648", "PORT": "0", "FEW": "1,,3"}
     assert run_both(types, tmp_path, **out_of_range) == (

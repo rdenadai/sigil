@@ -2,6 +2,7 @@ module std.settings
 
 import std.env as env
 import std.fs as fs
+from std.document import variant_named, variant_names
 from std.io import IoReason
 from std.json import Json
 from std.refinement import RefinementError
@@ -159,6 +160,11 @@ fn bool_of(text: string) -> Result[bool, string]:
     if text == 'true' or text == '1':
         return Ok(true)
     return text == 'false' or text == '0' ? Ok(false) : Err('expected true, false, 1, or 0')
+
+fn enum_of[T](text: string) -> Result[T, string]:
+    return match variant_named[T](text):
+        None => Err(`expected {variant_names[T]()}`)
+        variant: T => Ok(variant)
 
 fn byte_of(text: string) -> Result[byte, string]:
     return expected(byte.parse(text), 'a byte')

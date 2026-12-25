@@ -1,15 +1,17 @@
 ---
 sep: 085
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Binary Data
 
-> **Status:** accepted. Answers #342.
+> **Status:** implemented. Answers #342.
+
+**Guide:** [`std.binary`](../lang/std/binary.md). **Example:** [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl).
 
 ## Motivation
 
@@ -50,11 +52,15 @@ fn main() -> Result[None, Error]:
   for that.
 - The enum `Order` has `Big`, as networks write, and `Little`, as most computers do. A method takes
   `order=` too, for data that mixes both.
-- **Everything that reads gives a `Result`.** `BinaryError` has a `message` and the `position`.
-  Its `reason` is `TooShort`, `DoesNotFit` for 8 bytes over the largest `int64`, or `NotText`.
-  After an error, the position is where it was.
+- **Everything that reads gives a `Result`.** `BinaryError` has a `message` and the `position`: where
+  the value starts, or the first wrong byte of a text. Its `reason`, a `BinaryReason`, is `TooShort`,
+  `DoesNotFit` for 8 bytes over the largest `int64`, or `NotText`. After an error, the reader is
+  where it was.
+- A size and a count can come from the data, too. So a size outside of its range, such as
+  `uint(bytes=9)`, and a negative count are `DoesNotFit`, and never end the program.
 - `uint` and `int` of a `Writer` give a `Result` too: 70,000 does not fit in 2 bytes. The others
-  always work.
+  always work. A `float` too large for 4 bytes becomes infinity, and a size other than 4 and 8 for it
+  is a broken contract of the program.
 - A `count` that comes from the data reserves no memory before the bytes are there. So a wrong
   length cannot use up the memory.
 
@@ -68,11 +74,13 @@ let body = try file.read_exact(try head.uint(bytes=4))
 ```
 
 `read_exact(count)` is new for `File`, and `net.read_exact(stream, count)` for a connection. Both
-give all the bytes, or an error when there are fewer.
+give all the bytes, or an error when there are fewer: `InvalidData` for a file, which is then at its
+end, and `Closed` for a connection. A `Buffer` of `std.io` has `read_exact` too, so that it can take
+the place of a file.
 
 ## Implementation notes
 
-- In Sigil. Tests: each size and order against Python's `struct`, the largest and smallest
+- In Sigil. Private natives give the bits of a float, and copy a part of a list. Tests: each size and order against Python's `struct`, the largest and smallest
   numbers, data cut at each byte, random writes that are read back.
 
 ## Alternatives considered
@@ -87,6 +95,8 @@ give all the bytes, or an error when there are fewer.
 | Question | Decision |
 |---|---|
 | `Order.Big` when nothing is said? | yes: formats that others made mostly use it |
+| A size or a count that is wrong? | an error with a reason, because it can come from the data |
+| Does `to_bytes` give the list of the writer? | no, a copy: a later write must not change it |
 
 ## Not included
 

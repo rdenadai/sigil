@@ -209,6 +209,9 @@ equal, so this is cheap even for a large tree.
 - `==` compares the variant, then the fields. `<` does so with
   [`@derive(Comparable)`](02-protocols.md#derived-methods): the first variant comes first.
 - `print` and string interpolation show `Circle { radius: 2 }`, or `Empty`.
+- An enum whose variants have no fields can be a field of a record that derives
+  [`FromJson`, `ToJson`](../std/json.md#records), [`FromRow`](../std/sqlite.md#records), or
+  [`Settings`](../std/settings.md#fields). It is written as the name of its variant.
 - An enum can be a map key or a set element when all its fields can. For an `Expr[int64]`,
   only the variants that can build it count.
 - A field cannot hold a class instance or a function, as in a record.
