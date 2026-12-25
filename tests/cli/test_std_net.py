@@ -34,6 +34,7 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
             "let addresses: Task[Result[list[string], NetError]] = net.resolve(host='h')",
             "let connected: Task[Result[TcpStream, NetError]] = net.connect(host='h', port=80)",
             "let data: Task[Result[Option[list[byte]], NetError]] = net.read(stream=stream, count=10)",
+            "let part: Task[Result[list[byte], NetError]] = net.read_exact(stream=stream, count=10)",
             "let written: Task[Result[None, NetError]] = net.write(stream=stream, data=[byte(1)])",
             "let closed: Task[Result[None, NetError]] = net.close(stream=stream)",
             "let closing: Callable[TcpStream, Task[Result[None, NetError]]] = net.close",

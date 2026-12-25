@@ -1,4 +1,4 @@
-"""Native tests of methods as values. Coverage program: docs/examples/02-intermediate/34-methods-as-values.sl."""
+"""Native tests of methods as values. Coverage program: docs/examples/02-intermediate/35-methods-as-values.sl."""
 
 from __future__ import annotations
 

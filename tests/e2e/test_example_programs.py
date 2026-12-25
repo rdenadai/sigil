@@ -342,8 +342,14 @@ EXPECTED_OUTPUTS = {
     )
     * 2
     + "day,total\n",
-    "02-intermediate/34-methods-as-values.sl": (
+    "02-intermediate/35-methods-as-values.sl": (
         "Ana, Bia\nUsers: Ana, Bia\nhammer\n2\n4\na,b\nc\nOk(41)\n[q, w]\n(5, true)\nadd 1\n6\nlater: 4\n"
+    ),
+    "02-intermediate/34-binary-data.sl": (
+        "38\nDRAW\n1\nPoint { name: café, x: -3, y: 0.5 }\nPoint { name: b, x: 300, y: -2.25 }\n"
+        "TooShort at 0: uint: expected 4 bytes at position 0 but the data ends after 3\n5\n"
+        "NotText at 2: text: the byte at position 2 is not UTF-8\n1\n"
+        "DoesNotFit: uint: with bytes=2 the value is from 0 to 65535, not 70000\n"
     ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"

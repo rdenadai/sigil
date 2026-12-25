@@ -156,7 +156,7 @@ of the types of the language work too: `','.join`, `names.append`, `int32.parse`
 
 When you forget the `()`, the types find it: `print(user.name)` says ``Did you mean
 `user.name()`?``. See
-[`34-methods-as-values.sl`](../../examples/02-intermediate/34-methods-as-values.sl).
+[`35-methods-as-values.sl`](../../examples/02-intermediate/35-methods-as-values.sl).
 
 The [temperature monitor](../temperature-monitor.md#1-check-one-reading)
 uses a named function to keep a comparison separate from the message it

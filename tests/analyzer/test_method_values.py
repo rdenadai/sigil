@@ -1,4 +1,4 @@
-"""Methods without parentheses. Coverage program: docs/examples/02-intermediate/34-methods-as-values.sl."""
+"""Methods without parentheses. Coverage program: docs/examples/02-intermediate/35-methods-as-values.sl."""
 
 from __future__ import annotations
 

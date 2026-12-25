@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #507.
 
-**Guide:** [Methods as values](../lang/01-basics/07-functions.md#methods-as-values). **Example:** [`34-methods-as-values.sl`](../examples/02-intermediate/34-methods-as-values.sl).
+**Guide:** [Methods as values](../lang/01-basics/07-functions.md#methods-as-values). **Example:** [`35-methods-as-values.sl`](../examples/02-intermediate/35-methods-as-values.sl).
 
 ## Motivation
 

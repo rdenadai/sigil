@@ -116,6 +116,7 @@ _STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] 
     "read_line": (_FILE, _io_result(OptionType(STRING)), "sigil_file_read_line"),
     "read_text": (_FILE, _io_result(STRING), "sigil_file_read_text"),
     "read_bytes": (_FILE, _io_result(_BYTES), "sigil_file_read_bytes"),
+    "read_exact": ({**_FILE, "count": INT64}, _io_result(_BYTES), "sigil_file_read_exact"),
     "lines": (_FILE, IteratorType(STRING), "sigil_file_lines"),
     "write": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write"),
     "write_line": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write_line"),
@@ -468,6 +469,12 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "group_named": ({"program": _PROGRAM, "name": STRING}, INT64, "sigil_regex_group_named"),
         "group_numbered": ({"program": _PROGRAM, "number": INT64}, INT64, "sigil_regex_group_numbered"),
     },
+    # `bits` has the number in its lowest `bytes`, 4 or 8. `part_of` stays inside the list.
+    "std.binary": {
+        "float_bits": ({"value": FLOAT64, "bytes": INT64}, INT64, "sigil_encoding_float_bits"),
+        "float_of": ({"bits": INT64, "bytes": INT64}, FLOAT64, "sigil_encoding_float_of"),
+        "part_of": ({"data": _BYTES, "start": INT64, "count": INT64}, _BYTES, "sigil_encoding_part"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -525,6 +532,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between")}
+    | {("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
@@ -547,6 +555,7 @@ PURE_NATIVES = frozenset(
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
         *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         ("std.csv", "text_between"),
+        *(("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]),
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
