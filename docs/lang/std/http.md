@@ -17,7 +17,8 @@ async fn main() -> Result[None, Error]:
 ```
 
 Run [`21m-http.sl`](../../examples/04-expert/21m-http.sl) for a server and its client in one
-program.
+program. [`34-web-service/`](../../examples/04-expert/34-web-service/main.sl) is a small service with
+a router, a login, SQLite, a log, and workers.
 
 ## The client
 
@@ -60,7 +61,7 @@ stays in `/v1/`, and `/users` does not.
 
 ### What leaves the program
 
-- `authorization`, `cookie`, and `proxy-authorization` stay with their server. A redirect to another
+- `authorization`, `cookie`, `proxy-authorization`, and a `host` of your own stay with their server. A redirect to another
   host or port loses them, and so do the shared headers of a `Client` for a URL of another server.
 - `https` checks the server, and nothing turns that off. A redirect from `https` to `http` is an error.
 - After status 303, and for a POST also after 301 and 302, the next request is a GET without a body.
@@ -97,7 +98,8 @@ async fn main() -> Result[None, Error]:
 
 An `Err` becomes the answer 500 without a detail, and its message goes to stderr. The errors of a
 body are not yours to handle: give them back with `try`, and the answer is 400 for a text that is not
-the JSON you asked for, 413 for a body that is too long, and 408 for one that stopped coming.
+the JSON you asked for, with what is wrong as its text. It is 413 for a body that is too long, and
+408 for one that stopped coming.
 
 | Option | Default | |
 |---|---|---|
@@ -217,17 +219,19 @@ It has the same names and options, and nothing has an `await`. These are the dif
 - A call returns when the whole answer is in memory, at most 100 MB. A `Client` shares its headers, but
   opens a connection for each request.
 - `serve` takes an ordinary function, calls it for one request after the other, and has no
-  `serve_on`. A handler that asks its own server gets no answer.
+  `serve_on`. A handler that asks its own server gets no answer. It reads the bodies of all clients
+  before their turn, so they can take `max_clients` times `max_body` of memory. Lower one of them.
 - The `source` of `stream` is an ordinary function.
 - Async code cannot call it: that would stop every Task.
 
 ## What it refuses
 
 A message that two programs could read in two ways is the way into a service behind a proxy. Both
-sides refuse it: two lengths, also when they are the same, a length and chunks, a header that goes on in the next line, a space
-before the `:`, a line that ends without CR, and a control character in a header. The server
-answers 400 and ends the connection. Its first line can have 8 KB (or it answers 431), and the
-headers 64 KB.
+sides refuse it: two lengths, also when they are the same, a length and chunks, a header that goes on
+in the next line, a space before the `:`, a line that ends without CR, a control character in a
+header, and a length behind a blank other than a space or a tab. The server also refuses an address
+with a `#`, a user, or bytes that are not UTF-8. It answers 400 and ends the connection. Its first
+line can have 8 KB (or it answers 431), and the headers 64 KB and 200 lines.
 
 A header that you send with a line end in it is an error, so nobody adds a header through a value.
 

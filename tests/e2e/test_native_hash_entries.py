@@ -186,7 +186,32 @@ static void run(void) {
     CHECK(live == 0);
 }
 
+static uint8_t float_equal(const void *left, const void *right) {
+    return *(const double *)left == *(const double *)right;
+}
+
+static void check_plain_replace(void) {
+    size = 8;
+    reads = 0;
+    sigil_type_ops keys = {.size = 8, .alignment = 8, .equals = equals, .hash = hash, .shared = 1};
+    sigil_type_ops values = {.size = sizeof(double), .alignment = _Alignof(double), .content_equals = float_equal};
+    sigil_map *items = sigil_map_new(&keys, &values, NULL, NULL, 0);
+    CHECK(items != NULL);
+    entry key = make(3);
+    double first = 0.0, equal = -0.0, changed = 1.0;
+    CHECK(sigil_map_set(items, &key, &first));
+    uint64_t version = items->mutation_version;
+    CHECK(sigil_map_set(items, &key, items->values));
+    CHECK(items->mutation_version == version);
+    CHECK(sigil_map_set(items, &key, &equal));
+    CHECK(items->mutation_version == version && memcmp(items->values, &equal, sizeof(equal)) == 0);
+    CHECK(sigil_map_set(items, &key, &changed));
+    CHECK(items->mutation_version == version + 1 && sigil_map_len(items) == 1);
+    sigil_map_release(items);
+}
+
 int main(void) {
+    check_plain_replace();
     static const int sizes[] = {8, 24, 72, 200};
     for (seed = 1; seed <= 48; ++seed) {
         state = seed;

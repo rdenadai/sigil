@@ -57,7 +57,7 @@ async fn answer(request: Request) -> Result[Response, Error]:
         await time.sleep(time.seconds(float64(int64(request.url.query.get('s', '1')))))
         return Ok(http.text('slow'))
     if path == '/count':
-        let count = Count(5)
+        let count = Count(int64(request.url.query.get('n', '5')))
         return Ok(http.stream(lambda => count.next()))
     if path == '/broken':
         return Ok(http.stream(broken))
@@ -189,6 +189,39 @@ def test_stopping(binary: Path) -> None:
         server.output, server.errors = server.process.communicate(timeout=20)
         server.status = server.process.returncode
     assert server.output == "saved\n" and server.errors == ""
+
+
+def test_an_answer_that_ends_after_the_stop(binary: Path) -> None:
+    with running(binary, "100", "60000") as server:
+        with connect(server.port) as client:
+            client.sendall(ask("/count?n=60"))
+            assert client.recv(1000).startswith(b"HTTP/1.1 200 ")
+            started = time.monotonic()
+            server.process.send_signal(signal.SIGTERM)
+            assert read_all(client).endswith(b"0\r\n\r\n")
+            # The connection does not wait for another request until the limit.
+            assert time.monotonic() - started < 2
+        server.output, server.errors = server.process.communicate(timeout=20)
+        server.status = server.process.returncode
+
+
+def test_the_memory_of_a_client_that_waits(tmp_path: Path) -> None:
+    def memory(clients: int) -> int:
+        start = server.memory()
+        waiting = []
+        for _ in range(clients):
+            waiting.append(connect(server.port))
+            waiting[-1].sendall(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 60000\r\n\r\n" + b"x" * 60000)
+            assert waiting[-1].recv(1000).endswith(b"60000")
+        found = server.memory() - start
+        for client in waiting:
+            client.close()
+        return found // clients
+
+    # ASan keeps memory that is free.
+    with running(build(tmp_path, PROGRAM, asan=False), "1000", "60000") as server:
+        # Without the bytes of the last request, which were 60 KB more
+        assert memory(300) < 60
 
 
 def test_the_limit_for_the_last_answers(binary: Path) -> None:
