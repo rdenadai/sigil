@@ -193,8 +193,8 @@ def emit_named_call(
         is_ok = node.value == "Ok"
         payload_type = semantic_type.success if is_ok else semantic_type.error
         if payload_type == NONE:
-            if node.children[0].metadata.get("result_spread_payload"):
-                codegen._emit_expression(node.children[0], payload_type)
+            # The value has no content, but what gives it can do work or fail.
+            codegen._emit_expression(node.children[0], payload_type)
             payload = ir.Constant(ir.IntType(8), 0)
         else:
             payload = codegen._emit_expression(node.children[0], payload_type)
