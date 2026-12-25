@@ -122,12 +122,14 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
         ast = dict(units[name].ast)
         body = (_without_names(node, modules) for node in ast["body"] if id(node) not in dropped)
         ast["body"] = [node for node in body if node is not None]
-        # The declarations with a contract are listed besides the body, too.
+        # The functions and methods with a contract are listed besides the body, too.
+        gone: set[int] = set()
         for statement in module.declared.values():
             if id(statement) in dropped:
                 node = declaration_of(statement)
-                dropped.update(map(id, (node, *node.children)))
-        ast["contracts"] = [node for node in ast.get("contracts", ()) if id(node) not in dropped]
+                methods = (child.value.fn for child in node.children if child.type == ASTType.CLASS_METHOD)
+                gone.update(map(id, (node.value, *methods)))
+        ast["contracts"] = [node for node in ast.get("contracts", ()) if id(node.value) not in gone]
         units[name] = replace(units[name], ast=ast)
     return replace(graph, modules=units)
 
