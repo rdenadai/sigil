@@ -67,6 +67,7 @@ Empty modules are not added to reserve a name.
 | `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.json` | [SEP-063](063-json.md) |
+| `std.uuid` | [SEP-074](074-uuids.md) |
 
 ## Using a module
 
@@ -152,6 +153,7 @@ src/std/
   random.sl      std.random (SEP-060)
   encoding.sl    std.encoding (SEP-062)
   json.sl        std.json (SEP-063)
+  uuid.sl        std.uuid (SEP-074)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   collections.sl std.collections  (SEP-053, SEP-080)

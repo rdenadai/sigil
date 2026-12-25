@@ -7,6 +7,7 @@ import std.math as math
 import std.path as path
 import std.shared as shared
 from std.date import Date
+import std.uuid as uuid
 from std.encoding import EncodingError
 from std.testing import Draw, list_of, one_of
 
@@ -188,3 +189,18 @@ test 'diff counts what add adds'(day: Date from any_date(), other: Date from any
     if last >= first:
         assert first.add(count, part) <= last
         assert last < first.add(count + 1, part)
+
+test 'an uuid survives as text and as bytes'(first: int64, second: int64):
+    let data: list[byte] = []
+    for half in [first, second]:
+        for place in int64(0)..8:
+            data.append(byte((half >> (place * 8)) & 0xff))
+    match uuid.from_bytes(data):
+        Ok(id) => check_uuid(id, data)
+        Err(error) => assert_eq(error.message, '')
+
+fn check_uuid(id: uuid.Uuid, data: list[byte]) -> None:
+    assert uuid.to_bytes(id) == data
+    match uuid.parse(id.replace('-', '')):
+        Ok(read) => assert_eq(read, id)
+        Err(error) => assert_eq(error.message, '')

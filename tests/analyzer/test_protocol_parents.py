@@ -290,16 +290,16 @@ STATIC = "Protocol 'Default' has a static method, so it can only be a bound"
 @pytest.mark.parametrize(
     ("code", "line", "column"),
     [
-        ("fn use(value: Default) -> None:\n    print(1)", 0, 1),
+        ("fn use(value: Default) -> None:\n    print(1)", 0, 15),
         ("fn use(value: list[Default]) -> None:\n    print(1)", 0, 20),
         ("fn use() -> Option[Default]:\n    return None", 0, 20),
         ("class Use:\n    item: Option[Default] = None", 1, 18),
-        ("class Use:\n    item: Default", 1, 5),
-        ("protocol Use:\n    fn take(self, value: Default) -> None", 1, 5),
+        ("class Use:\n    item: Default", 1, 11),
+        ("protocol Use:\n    fn take(self, value: Default) -> None", 1, 26),
         ("protocol Use:\n    fn give(self) -> list[Default]", 1, 27),
-        ("protocol Use:\n    item: Default", 1, 5),
-        ("fn main() -> None:\n    let value: Default = Bob()", 1, 9),
-        ("fn main() -> None:\n    let read = lambda value: Default => 1", 1, 16),
+        ("protocol Use:\n    item: Default", 1, 11),
+        ("fn main() -> None:\n    let value: Default = Bob()", 1, 16),
+        ("fn main() -> None:\n    let read = lambda value: Default => 1", 1, 30),
     ],
 )
 def test_a_protocol_with_a_static_member_is_only_a_bound(code: str, line: int, column: int) -> None:

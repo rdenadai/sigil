@@ -96,6 +96,7 @@ Control over when and how a program runs.
 - [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
+- [`std.uuid`](std/uuid.md): names for rows and requests
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
 - [`std.worker`](std/worker.md): threads, and channels between them

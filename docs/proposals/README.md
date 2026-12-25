@@ -134,7 +134,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [071](071-text-operations.md) | Text Operations | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [073](073-regular-expressions.md) | Regular Expressions | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [074](074-uuids.md) | UUIDs | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [074](074-uuids.md) | UUIDs | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [075](075-settings.md) | Settings | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [076](076-gzip.md) | Gzip | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [077](077-archives.md) | ZIP and TAR Archives | accepted | 2026-12-25 | 2026-12-25 |  | |

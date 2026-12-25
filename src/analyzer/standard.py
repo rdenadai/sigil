@@ -342,6 +342,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
         "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
     },
+    "std.uuid": {"random_bits": ({}, INT64, "sigil_entropy_uuid")},
     # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
     "std.encoding": {
         "utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
@@ -408,7 +409,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
     | {("std.net", name) for name in ("peer_host", "peer_port")}
     | {("std.date.zones", "zone_file")}
-    | {("std.random", "system_seed")}
+    | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}

@@ -62,7 +62,7 @@ SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|fini
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The natives of std.env, std.time and std.random that ask the system, linked only into programs that use one.
+# The natives of std.env, std.time, std.random and std.uuid that ask the system, linked only into programs that use one.
 ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
 ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy)_", re.MULTILINE)
 
