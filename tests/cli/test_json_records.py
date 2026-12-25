@@ -5,10 +5,12 @@ Coverage program: docs/examples/02-intermediate/28c-json-records.sl.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
 
+from src import module_graph
 from src.module_compiler import compile_module_graph
 from tests.cli.std_modules import analyze
 
@@ -114,6 +116,42 @@ pure fn write(server: Server) -> Result[string, JsonError]:
     loud = "\nfn start() -> int32:\n    print('x')\n    return 1\n"
     source = source.replace("    box:", "    more: int32 = start()\n    box:") + loud
     assert "'read' is declared pure" in str(_problems(tmp_path, source + MAIN.format("print(1)")))
+
+
+def test_a_date_can_be_a_field(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A record holds no object, but those of `std.date` never change. This class stands for the one of that module.
+    library = tmp_path / "std"
+    shutil.copytree(module_graph.STD_MODULE_ROOT, library)
+    (library / "date.sl").write_text(
+        """module std.date
+
+from std.json import Json, JsonError
+
+export class Date:
+    zone: string
+
+    fn new(self, zone: string):
+        self.zone = zone
+
+    pub static fn from_json(value: Json) -> Result[Date, JsonError]:
+        return Ok(Date(string(value)))
+
+    pub fn to_json(self) -> Json:
+        return self.zone
+"""
+    )
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", library)
+    source = f"""from std.date import Date
+{IMPORTS}
+@derive(FromJson, ToJson)
+record Order:
+    created: Date
+    sent: Option[Date]
+    days: list[Date] = []
+"""
+    line = "print(json.dump(try json.parse_as[Order]('{}')))\n    return Ok(None)"
+    main = MAIN.format(line).replace("None:", "Result[None, Error]:")
+    compile_module_graph(*analyze(tmp_path, source + main))
 
 
 @pytest.mark.parametrize("line", ["number.to_json()", "int32.from_json(None)"])

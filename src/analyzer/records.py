@@ -292,14 +292,9 @@ class RecordAnalyzerMixin:
             return
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error(f"{noun} field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
-        if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
-            self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         held = persistent_arguments(semantic_type)
-        if (
-            held is None
-            and isinstance(semantic_type, GenericType)
-            and isinstance(semantic_type.base, (ClassType, ProtocolType))
-        ):
+        base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+        if held is None and (isinstance(base, (ClassType, ProtocolType, FunctionType)) or base == CALLABLE):
             self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         nested = held or ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
