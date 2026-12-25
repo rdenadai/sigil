@@ -28,7 +28,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "memset", "mkdir", "mkdtemp", "mmap", "mprotect", "munmap", "nanosleep", "open", "openat", "opendir", "poll",
         "printf", "puts", "qsort", "raise", "read", "readdir", "readlink", "realloc", "realpath", "rename",
         "rewinddir", "rmdir", "sigaction", "sigaltstack", "sigemptyset", "signal", "snprintf", "stat", "stderr",
-        "stdin", "stdout", "stpcpy", "strcasecmp", "strchr", "strcmp", "strcspn", "strdup", "strerror", "strlen", "strncmp",
+        "stdin", "stdout", "stpcpy", "strcasecmp", "strchr", "strcmp", "strcpy", "strcspn", "strdup", "strerror", "strlen", "strncmp",
         "strndup", "strrchr", "strspn", "strtoll", "symlink", "unlink", "unlinkat", "uv_async_init",
         "uv_async_send", "uv_buf_init", "uv_cancel", "uv_close", "uv_cond_init", "uv_cond_signal", "uv_cond_wait",
         "uv_freeaddrinfo", "uv_getaddrinfo", "uv_handle_get_type", "uv_ip4_name", "uv_ip6_name", "uv_is_closing",
