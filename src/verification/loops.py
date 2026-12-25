@@ -367,7 +367,8 @@ class LoopsMixin:
         """What an iteration gives to its names."""
         found = [place, self._read(self._contents(walk.source), place)][-len(node.value) :]
         for name, value in zip(node.value, found, strict=True):
-            if self._site is None and name.value != "_":
+            # A pattern has a hidden name.
+            if self._site is None and name.value != "_" and not str(name.value).startswith("."):
                 self.states[str(name.value)] = value
         return found
 

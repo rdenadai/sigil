@@ -142,6 +142,7 @@ their methods carry `Blocking`. An in-memory `io.buffer()` is a value like a
 list, so a pure function can fill one that it created. A pure function can
 import C functions that are declared pure, such as
 `extern 'C' fn abs(x: int32) -> int32 & {}`; the compiler trusts that clause.
+The call still needs [`unsafe:`](038-ffi.md#calls-of-c-functions): pure does not mean safe.
 
 Because purity is "empty effect set", everything SEP-022 already does for
 effects applies with no new rules: a pure function may call another function

@@ -72,6 +72,12 @@ for binding in iterable:
 
 for index, value in iterable:
     body
+
+for key, value in entries:
+    body
+
+for (first, second) in iterable:
+    body
 ```
 
 `for` supports the following iterable categories with one or two bindings:
@@ -84,22 +90,47 @@ for index, value in iterable:
 | `set[T]` | element in insertion order | `index, element` in insertion order |
 | `tuple[T, ...]` | element | `index, element` |
 | `string` | `char` | `index, char` |
+| `map[K, V]` | key | `key, value` |
 | `Iterator[T]` | next element | `index, next element` |
-| a class, protocol value, or type parameter with `iter(self) -> Iterator[T]` | as `Iterator[T]` | as `Iterator[T]` |
+| a class, protocol value, or type parameter with `iter(self) -> Iterator[Entry[K, V]]`, such as `SortedMap` | key | `key, value` |
+| another class, protocol value, or type parameter with `iter(self) -> Iterator[T]` | as `Iterator[T]` | as `Iterator[T]` |
 
-The index is an `int64`, as `len()` and the argument of `get()` are. A map needs `iter(...)`. A fixed tuple is not iterable
+The index is an `int64`, as `len()` and the argument of `get()` are. A fixed tuple is not iterable
 (`E0300`), and neither is a variadic tuple that holds `complex` values (`E0381`),
 in a loop, in `iter`, in a pipeline stage, or in `yield from`.
 String loops decode complete Unicode scalar values and never expose UTF-8
 continuation bytes. `Iterator[T]` binding behavior is
 specified by SEP 028; its two-binding form supplies a generated `int64` pull
-index and the current element, not tuple destructuring.
+index and the current element, not tuple destructuring. So `iter(m)` of a map gives
+an `Entry` for one name, and an index with an `Entry` for two.
+
+A loop over an object whose `iter` gives entries reads the key, or the key and the value,
+from each entry of `iter`. A `MultiMap` gives each key once for one name, and one pair for
+each value of a key for two. The entries come from `for entry in value.iter()`.
+
+A loop over a map visits the entries in the order in which their keys were added. It
+reads them from the map, without a list of the keys, and cannot fail.
+
+A binding can also be a pattern of a `let`: `(name, age)`, `(name, _)`,
+`(a, (b, c))`, `(first, ...rest)`, or `Point { x, y }`. Each element is taken apart
+when the body starts, with the rules and the errors of `let` ([SEP-033](033-surface-ergonomics.md)),
+and `_` leaves a part out. With two bindings either can be a pattern:
+`for index, (name, age) in people`, or `for (x, y), color in pixels` where the keys of
+the map are tuples. The clauses of a loop
+([SEP-047](047-design-by-contract.md)) cannot name what a pattern binds.
 
 A loop over an object calls its `iter` once and reads the iterator
 ([SEP-058](058-core-protocols.md#iteration)). An Iterator loop is fallible. Its enclosing function must return a compatible
 `Result[..., PipelineError]` or `Result[..., Error]`; exhaustion is normal, while iterator failure is
 propagated after releasing the current owned item and loop locals. A direct loop
 over a collection, a range, or a string is not fallible.
+
+A direct loop over a list, a set, or a map reads its next position in each step, also when
+its body changed the collection: it visits what the body added at the end, and removing an
+entry that the loop has passed moves the others, so it skips one. Loop over `m.keys()` to
+change `m` in the loop. A loop in a generator that yields in its body, and an iterator,
+report the change with `source_mutated`
+([SEP-028](028-iterator-values-and-consumption.md#mutation-invalidation)).
 
 `break` and `continue` target the nearest enclosing loop. The loop body
 runs in a fresh lexical scope; bindings do not overwrite outer variables
@@ -140,6 +171,12 @@ for index, value in values:
     if index == 0:
         continue
     print(value)
+
+for name, age in {'ana': 31, 'bia': 27}:
+    print(`{name}: {age}`)
+
+for (name, age) in [('ana', 31), ('bia', 27)]:
+    print(`{name}: {age}`)
 ```
 
 The loop variable is a mutable binding inside the body. `break` exits the

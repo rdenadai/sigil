@@ -17,7 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from src.analyzer.contracts.names import clause_name
-from src.analyzer.shadowing import uses_variable
+from src.analyzer.shadowing import declared_names, uses_variable
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.types import BYTE, INT8, INT32, INT64, RangeType, SemanticType, UnknownType
 from src.lexer import TokenAnnotationTypes, TokenKeyword, TokenLiteral, TokenOperator
@@ -163,8 +163,14 @@ class LoopContractMixin:
 
     def _check_named_variables(self: Any, loop: ASTNode, source: SemanticType) -> None:
         """Only a loop over a range has a value for its variable before the first iteration and after the last one."""
+        checks = checks_of(loop)
+        if not checks:
+            return
         variables = {variable.value for variable in loop.value}
-        for check in checks_of(loop):
+        for statement in body_of(loop):  # A pattern of the loop takes one of its variables apart.
+            if statement.type == ASTType.DESTRUCTURING_DECLARATION and statement.children[0].value in variables:
+                variables.update(declared_names(statement))
+        for check in checks:
             condition = check.children[0]
             check.metadata["names_variable"] = any(uses_variable(condition, name) for name in variables)
             if check.metadata["names_variable"] and not isinstance(source, RangeType | UnknownType):

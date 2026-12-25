@@ -94,7 +94,8 @@ fn deep(x: int32) -> int32:
 """
 
 PURE = """pure fn ok_c(x: int32) -> int32:
-    return abs(x)
+    unsafe:
+        return abs(x)
 pure fn ok_h() -> int32:
     return handle asks():
         effect Ask.ask() => resume 41
@@ -249,7 +250,7 @@ def test_functions_with_no_effect_outside_of_themselves_are_pure(purity_errors) 
             id="static_read",
         ),
         pytest.param(
-            "pure fn f() -> int32:\n    return rand()",
+            "pure fn f() -> int32:\n    unsafe:\n        return rand()",
             "E0390",
             "'f' is declared pure but calls 'rand', a C function that is not declared with `& {}`",
             id="c_function",

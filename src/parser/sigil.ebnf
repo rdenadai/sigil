@@ -281,7 +281,8 @@ conditional_statement = "if", expression, colon, block,
 loop_statement = "loop", [ expression ], colon, loop_block;
 for_statement = "for", binding, [ comma, binding ], "in", expression,
                 colon, loop_block;
-binding = identifier | placeholder;
+(* `for (name, age) in people`, and `for index, (name, age) in people`. *)
+binding = declaration_pattern;
 match_statement = "match", expression, colon, match_block;
 match_expression = "match", expression, colon, match_block;
 match_block = newline, indent, match_arm, { match_arm }, dedent;

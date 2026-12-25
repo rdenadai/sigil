@@ -501,6 +501,7 @@ void sigil_pipeline_error(const void *iterator, sigil_pipeline_error_value *erro
 void sigil_pipeline_error_report(const sigil_string *code, const sigil_string *message);
 void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops);
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset);
+uint8_t sigil_map_entry_at(const sigil_map *map, uint64_t index, void *key, void *value);
 uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
                                uint64_t value_offset);
 void *sigil_take_iterator_new(void *source, const sigil_type_ops *ops, int64_t count);

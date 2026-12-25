@@ -53,10 +53,11 @@ extern 'C' fn getenv(name: ptr[byte]) -> cstring
 
 # An import that returns a pointer cannot take a string, so the name goes in a C-owned buffer.
 fn env(name: string) -> cstring:
-    let buffer = malloc(64)
-    snprintf(buffer, 64, '%s', name)
-    let value = getenv(buffer)
-    free(buffer)
+    unsafe:
+        let buffer = malloc(64)
+        snprintf(buffer, 64, '%s', name)
+        let value = getenv(buffer)
+        free(buffer)
     return value
 """
 
@@ -81,14 +82,17 @@ def test_libc_calls(tmp_path: Path) -> None:
         LIBC
         + """
 fn main() -> int32:
-    print(strlen('héllo'))
-    print(abs(-42))
-    let measure = strlen
+    unsafe:
+        print(strlen('héllo'))
+        print(abs(-42))
+    unsafe:
+        let measure = lambda text: string => strlen(text)
     print(measure('abc'))
-    let buffer = malloc(64)
-    let written = snprintf(buffer, 64, '%d|%ld|%.2f|%s|%s', -7, int64(5000000000), 1.5, 'text', 'é')
-    puts(buffer)
-    free(buffer)
+    unsafe:
+        let buffer = malloc(64)
+        let written = snprintf(buffer, 64, '%d|%ld|%.2f|%s|%s', -7, int64(5000000000), 1.5, 'text', 'é')
+        puts(buffer)
+        free(buffer)
     print(written)
     print(env('SIGIL_FFI_SET').is_null())
     print(env('SIGIL_FFI_UNSET').is_null())
@@ -116,11 +120,13 @@ fn piece(index: int32) -> string:
     return `part {index}`
 
 fn main() -> int32:
-    let total = strlen(`{piece(1)}{piece(2)}`) + strlen('static')
+    unsafe:
+        let total = strlen(`{piece(1)}{piece(2)}`) + strlen('static')
     let found = env(`SIGIL_FFI_{'SET'}`)
     print(string(found))
     for index in range(3):
-        print(strlen(piece(index)))
+        unsafe:
+            print(strlen(piece(index)))
     print(total)
     return 0
 """,
@@ -131,7 +137,7 @@ fn main() -> int32:
 @pytest.mark.parametrize(
     ("statement", "message"),
     [
-        ("print(strlen('a\\0b'))", "string passed to C contains a NUL byte"),
+        ("unsafe:\n        print(strlen('a\\0b'))", "string passed to C contains a NUL byte"),
         ("print(string(env('SIGIL_FFI_UNSET')))", "cannot convert a null cstring to string"),
     ],
 )
@@ -149,9 +155,10 @@ def test_c_function_that_keeps_its_argument_gets_a_c_owned_buffer(tmp_path: Path
         + """extern 'C' fn putenv(text: ptr[byte]) -> int32
 
 fn main() -> int32:
-    let setting = malloc(32)
-    snprintf(setting, 32, '%s=%d', 'SIGIL_FFI_KEPT', 42)
-    print(putenv(setting))
+    unsafe:
+        let setting = malloc(32)
+        snprintf(setting, 32, '%s=%d', 'SIGIL_FFI_KEPT', 42)
+        print(putenv(setting))
     print(string(env('SIGIL_FFI_KEPT')))
     return 0
 """,
@@ -176,9 +183,9 @@ def test_extern_from_another_module(tmp_path: Path) -> None:
     result = run(
         tmp_path,
         "import clib\nfrom clib import labs, printf\n\nfn main() -> int32:\n"
-        "    print(clib.labs(-3) + labs(-4))\n"
-        "    clib.printf('%d %s\\n', 1, 'module')\n"
-        "    printf('%d %s\\n', 2, 'import')\n"
+        "    unsafe:\n        print(clib.labs(-3) + labs(-4))\n"
+        "    unsafe:\n        clib.printf('%d %s\\n', 1, 'module')\n"
+        "        printf('%d %s\\n', 2, 'import')\n"
         "    return 0\n",
     )
     assert result.returncode == 0, result.stderr
@@ -208,13 +215,13 @@ def test_c_library_linked_with_link_flags(tmp_path: Path) -> None:
         "extern 'C' fn counter_high(value: byte) -> byte\n"
         "extern 'C' fn counter_half(value: float32) -> float64\n\n"
         "fn main() -> int32:\n"
-        "    counter_add(5)\n"
-        "    let total = counter_add(-2)\n"
+        "    unsafe:\n        counter_add(5)\n"
+        "        let total = counter_add(-2)\n"
         "    print(total)\n"
-        "    print(counter_is_odd(total))\n"
-        "    print(counter_negate(int8(-100)))\n"
-        "    print(counter_high(byte(1)))\n"
-        "    print(counter_half(float32(3.0)))\n"
+        "    unsafe:\n        print(counter_is_odd(total))\n"
+        "        print(counter_negate(int8(-100)))\n"
+        "        print(counter_high(byte(1)))\n"
+        "        print(counter_half(float32(3.0)))\n"
         "    return 0\n"
     )
     result = compile_program(program, tmp_path / "build", "--link-lib=counter", f"--link-search={library}", "--run")
@@ -398,18 +405,20 @@ fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
     # Managed values inside a callback are released as in any other call.
     let label = `{len(calls)}`
     calls.append(int32(len(label)))
-    return memcmp(left, right, 1)
+    unsafe:
+        return memcmp(left, right, 1)
 
 fn main() -> int32:
-    let buffer = malloc(16)
-    snprintf(buffer, 16, '%s', 'sigil')
-    qsort(buffer, 5, 1, ascending)
-    puts(buffer)
-    qsort(buffer, 5, 1, lambda left, right => memcmp(right, left, 1))
-    puts(buffer)
-    qsort(buffer, 5, 1, compare=lambda left: ptr[byte], right: ptr[byte] -> int32 => memcmp(left, right, 1))
-    puts(buffer)
-    free(buffer)
+    unsafe:
+        let buffer = malloc(16)
+        snprintf(buffer, 16, '%s', 'sigil')
+        qsort(buffer, 5, 1, ascending)
+        puts(buffer)
+        qsort(buffer, 5, 1, lambda left, right => memcmp(right, left, 1))
+        puts(buffer)
+        qsort(buffer, 5, 1, compare=lambda left: ptr[byte], right: ptr[byte] -> int32 => memcmp(left, right, 1))
+        puts(buffer)
+        free(buffer)
     print(len(calls) > 0)
     return 0
 """,
@@ -427,9 +436,10 @@ fn refuse(left: ptr[byte], right: ptr[byte]) -> int32:
     return 0
 
 fn main() -> int32:
-    let buffer = malloc(16)
-    snprintf(buffer, 16, '%s', 'ab')
-    qsort(buffer, 2, 1, refuse)
+    unsafe:
+        let buffer = malloc(16)
+        snprintf(buffer, 16, '%s', 'ab')
+        qsort(buffer, 2, 1, refuse)
     print('unreachable')
     return 0
 """,
@@ -443,16 +453,16 @@ def test_callback_from_another_module(tmp_path: Path) -> None:
     (tmp_path / "clib.sl").write_text("module clib\n" + QSORT.replace("extern 'C'", "export extern 'C'"))
     (tmp_path / "order.sl").write_text(
         "module order\nfrom clib import memcmp\n\n"
-        "export fn descending(left: ptr[byte], right: ptr[byte]) -> int32:\n    return memcmp(right, left, 1)\n"
+        "export fn descending(left: ptr[byte], right: ptr[byte]) -> int32:\n    unsafe:\n        return memcmp(right, left, 1)\n"
     )
     result = run(
         tmp_path,
         "import clib\nfrom order import descending\n\nfn main() -> int32:\n"
-        "    let buffer = clib.malloc(16)\n"
-        "    clib.snprintf(buffer, 16, '%s', 'abc')\n"
-        "    clib.qsort(buffer, 3, 1, descending)\n"
-        "    clib.puts(buffer)\n"
-        "    clib.free(buffer)\n"
+        "    unsafe:\n        let buffer = clib.malloc(16)\n"
+        "        clib.snprintf(buffer, 16, '%s', 'abc')\n"
+        "        clib.qsort(buffer, 3, 1, descending)\n"
+        "        clib.puts(buffer)\n"
+        "        clib.free(buffer)\n"
         "    return 0\n",
     )
     assert result.returncode == 0, result.stderr
@@ -486,10 +496,10 @@ def test_c_library_calls_back_with_each_boundary_type(tmp_path: Path) -> None:
         "fn step(index: int32, half: float64) -> int64:\n    return int64(index) * 10 + int64(half * 2.0)\n\n"
         "fn visit(index: int32) -> None:\n    print(`visit {index}`)\n\n"
         "fn main() -> int32:\n"
-        "    print(each_sum(4, step))\n"
-        "    each_visit(2, visit)\n"
-        "    print(each_count(4, lambda small, wide => small > int8(-2) and wide < byte(203)))\n"
-        "    print(each_scale(lambda value => value * float32(2.0)))\n"
+        "    unsafe:\n        print(each_sum(4, step))\n"
+        "        each_visit(2, visit)\n"
+        "        print(each_count(4, lambda small, wide => small > int8(-2) and wide < byte(203)))\n"
+        "        print(each_scale(lambda value => value * float32(2.0)))\n"
         "    return 0\n"
     )
     result = compile_program(program, tmp_path / "build", "--link-lib=each", f"--link-search={library}", "--run")
@@ -503,7 +513,7 @@ def test_explicit_c_names_link_both_ways(tmp_path: Path) -> None:
     library.write_text(
         "extern 'C' as 'abs' fn absolute(value: int32) -> int32\n\n"
         "extern 'C' as 'named_distance' fn distance(left: int32, right: int32) -> int32:\n"
-        "    return absolute(left - right)\n"
+        "    unsafe:\n        return absolute(left - right)\n"
     )
     build = tmp_path / "build"
     result = compile_program(library, build, "--emit=staticlib", "--emit=header")
@@ -542,13 +552,15 @@ fn ascending(left: ptr[int32], right: ptr[int32]) -> int32:
         return left.read() - right.read()
 
 fn main() -> int32:
-    let memory = malloc(64)
+    unsafe:
+        let memory = malloc(64)
     let numbers = ptr[int32](memory)
     let values = [5, -3, 9, 1]
     unsafe:
         for index in range(4):
             numbers.offset(int64(index)).write(values.get(int64(index)))
-    qsort(numbers, 4, 4, ascending)
+    unsafe:
+        qsort(numbers, 4, 4, ascending)
     unsafe:
         for index in range(4):
             print(numbers.offset(int64(index)).read())
@@ -560,7 +572,8 @@ fn main() -> int32:
     print(`{second.id} {second.weight} {second.valid}`)
     print(ptr[Sample]().is_null())
     print(ptr[byte](samples) == memory)
-    free(memory)
+    unsafe:
+        free(memory)
     return 0
 """,
         "-3\n1\n5\n9\n2 1.5 false\ntrue\ntrue\n",
@@ -610,7 +623,8 @@ extern 'C' fn shape_label(node: ptr[Node]) -> cstring:
         return node.read().label
 
 fn main() -> int32:
-    let nodes = shape_make()
+    unsafe:
+        let nodes = shape_make()
     unsafe:
         let first = nodes.read()
         let following = nodes.offset(1)
@@ -621,8 +635,9 @@ fn main() -> int32:
     unsafe:
         nodes.write(Node{tag: 5, weight: 1.25, inner: Inner{flag: true, small: -2}, count: 77,
             label: second.label, next: nodes, ratio: 0.25, wide: byte(255)})
-    print(shape_check(nodes))
-    free(nodes)
+    unsafe:
+        print(shape_check(nodes))
+        free(nodes)
     return 0
 """
 

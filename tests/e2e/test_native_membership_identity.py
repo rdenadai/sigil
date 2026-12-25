@@ -26,7 +26,7 @@ def test_membership_uses_container_semantics(tmp_path: Path, options: tuple[str,
     print(2 in entries)
     print(3 not in entries)
     print(4 not in {1: 3, 2: 4})
-    print(entries.contains('one', by='value'))
+    print(entries.contains('one', by=MapPart.Value))
     print(false in [false])
     let optional: list[Option[int32]] = [None, 3]
     print(None in optional)

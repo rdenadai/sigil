@@ -100,7 +100,7 @@ void install(int32_t number) {
 OTHER_FAULTS = {
     "bad-pointer": ("read_null(16)", -signal.SIGSEGV, ""),
     "sent": ("send_signal(11)", -signal.SIGSEGV, ""),
-    "own-handler": ("install(11)\n    print(deep(0))", 7, "own handler\n"),
+    "own-handler": ("install(11)\n        print(deep(0))", 7, "own handler\n"),
 }
 
 
@@ -112,7 +112,7 @@ def test_other_faults_and_other_handlers_are_left_alone(tmp_path: Path, fault: s
     subprocess.run(["ar", "rcs", "libfaults.a", "faults.o"], cwd=tmp_path, check=True, timeout=60)
     program = tmp_path / "program.sl"
     imports = "".join(f"extern 'C' fn {name}(n: int32) -> None\n" for name in ("read_null", "send_signal", "install"))
-    program.write_text(f"{imports}\n{DEEP}fn main() -> None:\n    print('before')\n    {call}\n")
+    program.write_text(f"{imports}\n{DEEP}fn main() -> None:\n    print('before')\n    unsafe:\n        {call}\n")
     built = compile_program(program, tmp_path / "build", "--link-lib=faults", f"--link-search={tmp_path}")
     assert built.returncode == 0, built.stderr
 

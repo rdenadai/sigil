@@ -536,7 +536,7 @@ def test_persistent_collections_are_iterable(tmp_path: Path) -> None:
             expected := expected - 1
         print(expected)
         print([...reversed(PersistentVector[int32]([]))])
-        for entry in PersistentMap[string, int32]({'a': 1}):
+        for entry in PersistentMap[string, int32]({'a': 1}).iter():
             print(`{entry.key} {entry.value}`)
         print('a' in PersistentMap[string, int32]({'a': 1}))
         let names: Collection[string] = PersistentSet[string]({'n'})

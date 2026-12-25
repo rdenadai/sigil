@@ -63,8 +63,8 @@ export class Headers(MultiMap[string, string]):
 export fn headers_of(values: Union[MultiMap[string, string], map[string, string]]) -> Headers:
     let found = Headers()
     if values is map[string, string]:
-        for name in values.keys():
-            found.add(name, values.get(name, ''))
+        for name, value in values:
+            found.add(name, value)
     else:
         for header in values.to_list():
             found.add(header.key, header.value)
