@@ -70,6 +70,20 @@ def test_reading_json_needs_no_writer(tmp_path: Path) -> None:
     assert "int32_to_json" in _kept(analyze(tmp_path, source.format("\n    print(int32(1).to_json())"))[1], "std.json")
 
 
+def test_a_class_has_its_methods_of_json_in_a_program_with_documents(tmp_path: Path) -> None:
+    source = "import std.date as date\n{}\nfn main() -> None:\n    print(date.today()){}\n"
+    _, analyses = analyze(tmp_path, source.format("", ""))
+    assert _kept(analyses, "std.date").isdisjoint({"parse", "Reader"})
+    assert _kept(analyses, "std.json") == set()
+    for start, end in (
+        ("", "\n    print(date.today().to_json())"),
+        ("import std.json as json\n", "\n    print(json.dump(date.today()))"),
+        ("import std.toml as toml\n", "\n    print(toml.parse_as[date.Date](''))"),
+    ):
+        _, analyses = analyze(tmp_path, source.format(start, end))
+        assert {"parse", "Reader"} <= _kept(analyses, "std.date")
+
+
 @pytest.mark.parametrize(
     ("line", "message"),
     [("path.joined('a')", "Unknown member 'joined' on module"), ("path.split_drive('a')", "module")],

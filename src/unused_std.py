@@ -2,7 +2,8 @@
 
 A program with one call of a module would otherwise pay for the analysis and the compilation of all of it. The syntax
 decides: a declaration stays when a statement that stays has its name in any place, so a name that means another thing
-only keeps too much. Every other statement stays, and so does the code of the program itself.
+only keeps too much. Every other statement stays, and so does the code of the program itself. A class stays whole, but
+for its methods of std.json, which a program that writes and reads no documents does not have.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
-from src.analyzer.json_methods.functions import JSON_PROTOCOLS, MODULE as JSON_MODULE
+from src.analyzer.json_methods.functions import JSON_METHODS, JSON_PROTOCOLS, MODULE as JSON_MODULE
 from src.analyzer.standard import standard_functions
 from src.lexer.token import Token
 from src.module_graph import ModuleGraph, declaration_of
@@ -54,11 +55,15 @@ class _Module:
         # The functions that no program can name.
         self.private: set[str] = set()
         self.imports: list[tuple[str, dict[str, str]]] = []
+        # The classes with methods of std.json, each without them.
+        self.plain: dict[int, ASTNode] = {}
         for statement in body:
             node = declaration_of(statement)
             if node.type in _PRUNED:
                 declared = str(node.value if node.type == ASTType.CLASS_DECLARATION else node.value.name)
                 self.declared[declared] = statement
+                if node.type == ASTType.CLASS_DECLARATION and any(map(_is_json_method, node.children)):
+                    self.plain[id(statement)] = _without_json_methods(statement)
                 if node.type == ASTType.FUNCTION_DECLARATION and statement.type != ASTType.EXPORT_DECLARATION:
                     self.private.add(declared)
             elif node.type == ASTType.IMPORT_STATEMENT:
@@ -67,6 +72,16 @@ class _Module:
                 self.start.append(statement)
         # A native can return an object of a class of its module.
         self.of_natives = {word for native in standard_functions(name) for word in _WORD.findall(str(native.type))}
+
+
+def _is_json_method(member: ASTNode) -> bool:
+    return member.type == ASTType.CLASS_METHOD and member.value.fn.name in JSON_METHODS
+
+
+def _without_json_methods(statement: ASTNode) -> ASTNode:
+    if declaration_of(statement) is not statement:
+        return replace(statement, children=[_without_json_methods(child) for child in statement.children])
+    return replace(statement, children=[child for child in statement.children if not _is_json_method(child)])
 
 
 def _imported(node: ASTNode) -> tuple[str, dict[str, str]]:
@@ -83,6 +98,9 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
     if not modules:
         return graph
     pending: list[tuple[list[tuple[str, dict[str, str]]], set[str]]] = []
+    # The classes that wait for a program with documents, which needs their methods of std.json too.
+    waiting: list[tuple[list[tuple[str, dict[str, str]]], set[str]]] = []
+    has_documents = False
 
     def keep(name: str, words: Iterable[str]) -> None:
         module = modules[name]
@@ -90,7 +108,10 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
             statement = module.declared.get(word)
             if statement is not None and id(statement) not in module.kept:
                 module.kept.add(id(statement))
-                pending.append(([(name, {}), *module.imports], _words(statement)))
+                seen = [(name, {}), *module.imports]
+                if (plain := module.plain.get(id(statement))) is not None:
+                    (pending if has_documents else waiting).append((seen, _words(statement)))
+                pending.append((seen, _words(plain or statement)))
 
     for name, unit in graph.modules.items():
         if name not in modules:
@@ -111,16 +132,20 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
         imports, words = pending.pop()
         if JSON_MODULE in modules and not words.isdisjoint(_JSON_NAMES):
             keep(JSON_MODULE, modules[JSON_MODULE].private)  # What `@derive` and the methods of a type call.
+            has_documents = True
+            pending += waiting
+            waiting.clear()
         for source, names in imports:
             if source in modules:
                 keep(source, {names[word] for word in words & names.keys()} if names else words)
     units = dict(graph.modules)
     for name, module in modules.items():
         dropped = {id(node) for node in module.declared.values()} - module.kept
-        if not dropped:
+        plain = {} if has_documents else module.plain
+        if not dropped and not plain:
             continue
         ast = dict(units[name].ast)
-        body = (_without_names(node, modules) for node in ast["body"] if id(node) not in dropped)
+        body = (_without_names(plain.get(id(node), node), modules) for node in ast["body"] if id(node) not in dropped)
         ast["body"] = [node for node in body if node is not None]
         # The declarations with a contract are listed besides the body, too.
         for statement in module.declared.values():
@@ -128,8 +153,15 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
                 node = declaration_of(statement)
                 dropped.update(map(id, (node, node.value)))
                 dropped.update(id(member.value.fn) for member in node.children if member.type == ASTType.CLASS_METHOD)
+        shorter = {
+            id(declaration_of(node)): declaration_of(plain[id(node)])
+            for node in module.declared.values()
+            if id(node) in plain
+        }
         ast["contracts"] = [
-            node for node in ast.get("contracts", ()) if id(node) not in dropped and id(node.value) not in dropped
+            shorter.get(id(node), node)
+            for node in ast.get("contracts", ())
+            if id(node) not in dropped and id(node.value) not in dropped
         ]
         units[name] = replace(units[name], ast=ast)
     return replace(graph, modules=units)
