@@ -463,6 +463,8 @@ fn main() -> None:
 - A record and an enum have the other protocols already, and derive only `Comparable`. A
   record also derives arithmetic and `Default`. An enum orders its variants as it declares them, then
   compares their fields.
+- A record can also derive `FromJson` and `ToJson` of [`std.json`](../std/json.md#records), once
+  the file imports them.
 - `@derive` stands once before a class, record, or enum of a module, with any decorators.
 
 [`16i-clone-and-derive.sl`](../../examples/03-advanced/16i-clone-and-derive.sl) uses both.
