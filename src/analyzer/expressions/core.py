@@ -55,6 +55,7 @@ from src.analyzer.types import (
     UnknownType,
     substitute_type,
     promote_numeric,
+    is_json,
 )
 from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
@@ -96,6 +97,8 @@ class ExpressionAnalyzerMixin(
     def _unbound_associated_type(self, semantic_type: SemanticType) -> AssociatedType | None:
         if isinstance(semantic_type, AssociatedType):
             return semantic_type
+        if is_json(semantic_type):
+            return None
         for attribute in ("inner", "element", "key", "value", "returns"):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, SemanticType):

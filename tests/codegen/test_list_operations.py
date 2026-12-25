@@ -22,7 +22,7 @@ def test_codegen_lowers_list_append_and_len() -> None:
 
     assert 'call i8 @"sigil_list_append"' in ir_text
     assert 'call i64 @".sigil.list.len"' in ir_text
-    assert 'call i8 @"sigil_list_get"' in ir_text
+    assert 'call i8 @".sigil.list.get.int32"' in ir_text
 
 
 def test_codegen_lowers_float32_list_runtime() -> None:
@@ -40,7 +40,7 @@ def test_codegen_lowers_float32_list_runtime() -> None:
 
     assert 'call i8* @"sigil_list_new"' in ir_text
     assert 'call i8 @"sigil_list_append"' in ir_text
-    assert 'call i8 @"sigil_list_get"' in ir_text
+    assert 'call i8 @".sigil.list.get.float32"' in ir_text
 
 
 def test_codegen_lowers_wider_primitive_lists() -> None:

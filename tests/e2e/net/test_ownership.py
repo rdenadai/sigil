@@ -28,7 +28,7 @@ def test_dropping_the_last_alias_ends_pending_operations(tmp_path: Path) -> None
         "    let s = try await net.connect('127.0.0.1', PORT)\n"
         "    let alias = s\n"
         "    let tasks = [read_for(spawn(net.read(s, 5))), write_for(spawn(net.write(s, zeros)))]\n"
-        "    tasks.append(write_for(spawn(net.write(alias, io.encode_utf8('queued')))))\n"
+        "    tasks.append(write_for(spawn(net.write(alias, encoding.utf8('queued')))))\n"
         # Both are still cold when the stream goes away.
         "    tasks.append(read_for(net.read(s, 5)))\n"
         "    tasks.append(write_for(net.close(s)))\n"
@@ -93,7 +93,7 @@ HOLDERS = {
     ),
     "closure": (
         "",
-        "let held = lambda text: string -> Task[Result[None, NetError]] => net.write(s, io.encode_utf8(text))\n    try await held('')",
+        "let held = lambda text: string -> Task[Result[None, NetError]] => net.write(s, encoding.utf8(text))\n    try await held('')",
         "s",
     ),
 }
@@ -111,7 +111,7 @@ def test_a_held_stream_stays_open_and_closes_with_its_holder(tmp_path: Path, hol
         f"    {hold.replace('{{', '{').replace('}}', '}')}\n"
         "    await pause(1)\n"
         f"    let stream = {use}\n"
-        "    try await net.write(stream, io.encode_utf8('hi'))\n"
+        "    try await net.write(stream, encoding.utf8('hi'))\n"
         "    print(shown(await net.read(stream, 10)))\n"
         "    return Ok(None)\n\n"
         "async fn session() -> Result[None, NetError]:\n"
@@ -120,7 +120,7 @@ def test_a_held_stream_stays_open_and_closes_with_its_holder(tmp_path: Path, hol
         "    try await session()\n"
         # The server answers the second connection only after the first one closed.
         "    let s = try await net.connect('127.0.0.1', PORT)\n"
-        "    try await net.write(s, io.encode_utf8('?'))\n"
+        "    try await net.write(s, encoding.utf8('?'))\n"
         "    print(shown(await net.read(s, 10)))\n"
         "    return Ok(None)\n"
     )
@@ -151,7 +151,7 @@ def test_streams_that_outlive_main_are_closed_at_the_exit(tmp_path: Path) -> Non
         "let kept: list[TcpStream] = []\n\n"
         "async fn main() -> Result[None, NetError]:\n"
         "    kept.append(try await net.connect('127.0.0.1', PORT))\n"
-        "    try await net.write(kept.get(0), io.encode_utf8('global'))\n"
+        "    try await net.write(kept.get(0), encoding.utf8('global'))\n"
         "    print('done')\n"
         "    return Ok(None)\n"
     )
@@ -165,7 +165,7 @@ def test_each_resume_of_a_handler_holds_the_stream(tmp_path: Path) -> None:
         "fn queue(s: TcpStream, tasks: list[Task[Result[None, NetError]]]) -> int32 & {Choice}:\n"
         "    let alias = s\n"
         "    let value = perform Choice.pick()\n"
-        "    tasks.append(net.write(alias, io.encode_utf8(`{value}`)))\n"
+        "    tasks.append(net.write(alias, encoding.utf8(`{value}`)))\n"
         "    return value\n\n"
         "fn both(s: TcpStream, tasks: list[Task[Result[None, NetError]]]) -> int32:\n"
         "    return handle queue(s, tasks):\n"

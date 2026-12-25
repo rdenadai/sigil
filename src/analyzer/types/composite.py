@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from src.analyzer.types.base import CStringType, SemanticType
+from src.analyzer.types.base import CStringType, PrimitiveType, SemanticType
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -53,7 +53,7 @@ class OptionType(SemanticType):
     inner: SemanticType
 
     def __init__(self, inner: SemanticType) -> None:
-        object.__setattr__(self, "name", f"Option[{inner}]")
+        object.__setattr__(self, "name", JSON_NAME if inner.name == _JSON_VALUE else f"Option[{inner}]")
         object.__setattr__(self, "inner", inner)
 
 
@@ -256,6 +256,26 @@ class CFunctionPointerType(PointerType):
     def signature(self) -> FunctionType:
         assert isinstance(self.target, FunctionType)
         return self.target
+
+
+# `Json` of std.json: the only type that contains itself. It is an ordinary Option of a union, and its name ends every
+# text. A walk through the parts of a type would come back to it, so the walk stops where `is_json` is true.
+JSON_NAME = "sigil_module_3_std_4_json___Json"
+_JSON_VALUE = f"Union[bool, float64, int64, list[{JSON_NAME}], map[string, {JSON_NAME}], string]"
+
+
+def _json_type() -> OptionType:
+    json = OptionType(SemanticType(_JSON_VALUE))
+    members = (*map(PrimitiveType, ("bool", "float64", "int64", "string")), CollectionType("list", json))
+    object.__setattr__(json, "inner", UnionType((*members, MapType(PrimitiveType("string"), json))))
+    return json
+
+
+JSON = _json_type()
+
+
+def is_json(semantic_type: object) -> bool:
+    return isinstance(semantic_type, OptionType) and semantic_type.name == JSON_NAME
 
 
 def is_c_pointer(semantic_type: object) -> bool:
