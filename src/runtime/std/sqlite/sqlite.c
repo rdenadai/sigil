@@ -31,6 +31,7 @@ void sigil_sqlite_connection_retain(connection *kept) {
 }
 
 void sigil_sqlite_connection_release(connection *dropped) {
+    if (sigil_release_tracer != NULL) return;
     if (dropped == NULL || --dropped->refcount != 0) return;
     sigil_sqlite_close(dropped);
     free(dropped->reading);
@@ -75,6 +76,7 @@ static void end(request *dropped) {
 }
 
 void sigil_sqlite_request_release(request *dropped) {
+    if (sigil_release_tracer != NULL) return;
     if (dropped == NULL || --dropped->refcount != 0) return;
     if (dropped->kind != REQUEST_END && (dropped->statement != NULL || dropped->transaction != 0)) end(dropped);
     for (uint64_t index = 0; index < dropped->parameter_count; ++index) {

@@ -89,6 +89,9 @@ then the test whose index is its first argument. The file's own `main` is not
 emitted, so a file without `main` works. The runner starts the binary once per
 test, so a trap or abort in one test does not stop the others.
 
+A test that passed fails when it leaves objects that nothing can reach
+([SEP-092](092-weak-references.md#finding-cycles)).
+
 A failed `assert` prints `assertion failed:`, its source text, and its
 location to stderr, then aborts. `assert_eq` and `assert_ne` accept exactly
 what `==` and `!=` accept, literal adoption included. Each argument is

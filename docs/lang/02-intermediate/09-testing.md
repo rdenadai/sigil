@@ -234,6 +234,36 @@ A case that fails, and then passes when it runs again on its own, is reported as
 **flaky**. All cases run in one process, so it may depend on a global variable that an
 earlier case changed, or on something outside the test, such as a file.
 
+## Objects left behind
+
+Two objects that refer to each other are never freed. When a test passes, the runner looks for
+objects that are still there and that nothing in the program can reach. Then the test fails:
+
+```sigil
+class Person:
+    pub friends: list[Person] = []
+
+test 'friends':
+    let ana = Person()
+    let rui = Person()
+    ana.friends.append(rui)
+    rui.friends.append(ana)
+```
+
+```text
+2 objects are left that nothing can reach: 2 Person
+help: objects that refer to each other are never freed; use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing
+```
+
+The count includes what only these objects refer to, but no `Weak`. What a module variable reaches is in use, not left.
+Use a [`Weak`](../std/weak.md) for one direction. A test that wants the cycle calls
+`allow_cycles()` of [`std.testing`](../std/testing.md#objects-left-behind) anywhere in its body.
+
+A test that fails for another reason shows only that. Objects of other
+[workers](../04-expert/16-workers.md) are not counted, and neither are those that a paused generator
+holds. When the search takes more than 5 seconds, the test passes with a `note:` under its name that
+says so. An ordinary program does not count anything, and does not get slower.
+
 ## Running tests
 
 ```sh
@@ -324,4 +354,4 @@ are checked but not run; run those files themselves, or their folder.
 
 [Previous: Files](08-files.md) | [Intermediate](README.md) | Next: [Packages](10-packages.md)
 
-Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md), [SEP-054: Property-Based Testing](../../proposals/054-property-based-testing.md).
+Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md), [SEP-054: Property-Based Testing](../../proposals/054-property-based-testing.md), [SEP-092: Weak References](../../proposals/092-weak-references.md).

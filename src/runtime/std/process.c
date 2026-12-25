@@ -216,6 +216,7 @@ void sigil_process_child_retain(sigil_process_child *child) {
  * for them, and keeping them could make it wait forever. The native handle keeps the record until libuv reaps the
  * child. */
 void sigil_process_child_release(sigil_process_child *child) {
+    if (sigil_release_tracer != NULL) return;
     if (child == NULL || --child->aliases != 0) return;
     kill_unwanted(child);
     release_pipes(child);

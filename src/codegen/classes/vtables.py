@@ -309,6 +309,9 @@ class ClassVtableMixin:
             self.module, ir.FunctionType(ir.VoidType(), (pointer_type,)), name=f"{class_name}.__destroy"
         )
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        if self._tracks_objects:  # type: ignore[attr-defined]
+            ends = self._test_runtime("sigil_test_object_ends", (pointer_type,))  # type: ignore[attr-defined]
+            self._builder.call(ends, (function.args[0],))
         instance = self._builder.bitcast(function.args[0], class_type.as_pointer(), name="instance")
         for field_name, field_type in self._class_field_types[class_name].items():
             pointer = self._builder.gep(

@@ -457,6 +457,7 @@ class HandleTypeOpsCodegenMixin:
                 self._emit_out_of_memory(failure_builder)  # type: ignore[attr-defined]
                 builder.position_at_end(ready)
                 clone = builder.bitcast(allocation, candidate_type.as_pointer())
+                self._emit_object_begins(builder, clone, candidate_name)  # type: ignore[attr-defined]
                 source_header = builder.load(
                     builder.gep(source_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)])
                 )

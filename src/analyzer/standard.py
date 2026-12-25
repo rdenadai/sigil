@@ -468,6 +468,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     # The answers to the operations of the effect std.testing.Draw. Only the handler that the compiler puts around an
     # explicit generator of a test calls them.
     "std.testing": {
+        "allow_cycles": ({}, NONE, "sigil_test_allow_cycles"),
         "draw_int32": ({"low": INT32, "high": INT32}, INT32, "sigil_draw_int32"),
         "draw_int64": ({"low": INT64, "high": INT64}, INT64, "sigil_draw_int64"),
         "draw_float64": ({"low": FLOAT64, "high": FLOAT64}, FLOAT64, "sigil_draw_float64"),
@@ -644,7 +645,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.http.server", name) for name in ("log_line", "is_open")}
     | {("std.collections.queues", "index_error")}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
-    | {(module, name) for module in _PRIVATE_MODULES for name in _NATIVE_FUNCTIONS[module]}
+    | {(module, name) for module in _PRIVATE_MODULES for name in _NATIVE_FUNCTIONS[module] if name != "allow_cycles"}
 )
 
 
