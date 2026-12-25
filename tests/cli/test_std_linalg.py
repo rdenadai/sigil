@@ -48,7 +48,7 @@ def test_the_result_has_the_elements_of_the_arguments(tmp_path: Path, kind: str,
         ("linalg.inverse(large)", "Argument 1 expects"),
         ("linalg.determinant(flags)", "Argument 1 expects"),
         ("linalg.solved(m![[1.0]], m![1.0], 0.0)", "solved"),
-        ("linalg.inverse(m![[1.0]]).shape()", "shape"),
+        ("linalg.inverse(m![[1.0]]).shape()", "has no members"),
     ],
 )
 def test_wrong_uses_are_errors(tmp_path: Path, line: str, message: str) -> None:
@@ -63,5 +63,5 @@ def test_the_error_goes_through_try(tmp_path: Path) -> None:
     analyze(
         tmp_path,
         f"{IMPORTS}fn main() -> Result[None, Error]:\n    let x: Matrix[float64] = try linalg.solve(m![[2]], m![1])\n"
-        "    let y: Matrix[float64] = try linalg.inverse(m![[2]])\n    print(x + y.flatten())\n    return Ok(None)\n",
+        "    let y: Matrix[float64] = try linalg.inverse(m![[2]])\n    print(y.matmul(x))\n    return Ok(None)\n",
     )

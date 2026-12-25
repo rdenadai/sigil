@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import random
 import struct
+from collections.abc import Sequence
 from fractions import Fraction
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from tests.e2e.native_harness import E2E_SKIP, asan_binary, run_asan_binary, run
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 Rows = list[list[Fraction]]
+# Two equations in units so far apart that the second one is noise for least squares, and not for the others.
+FAR_ROWS = [[3e200, 1e200], [1e-200, 2e-200]]
 
 # Each line of the input is the number of columns and the bytes of a matrix. Two lines belong together: `a` and `b`.
 CALLS = """import std.binary as binary
@@ -30,7 +33,9 @@ from std.linalg import LinalgError
 
 fn matrix_of(line: string) -> Result[Matrix[float64], Error]:
     let parts = line.split(' ')
-    let width = try int64.parse(parts.get(0))
+    let width: int64 = match int64.parse(parts.get(0)):
+        Ok(count) => count
+        Err(_) => 0
     let data = binary.Reader(try encoding.from_hex(parts.get(1)))
     let values: list[float64] = []
     loop data.left() > 0:
@@ -98,15 +103,16 @@ def closest(a: Rows, b: Rows) -> Rows | None:
     return exact(product(turned, a), product(turned, b))[0]
 
 
-def is_near(shown: str, expected: Rows, limit: float) -> bool:
-    """Whether each column of the result is as near as `limit` parts of its largest value."""
+def is_near(shown: str, expected: Rows, limit: float, units: Sequence[Fraction] | None = None) -> bool:
+    """Whether each column of the result is as near as `limit` parts of its largest value, with each row in its unit."""
+    units = units or [Fraction(1)] * len(expected)
     data = bytes.fromhex(shown)
     values = [Fraction(value) for value in struct.unpack(f">{len(data) // 8}d", data)]
     columns = [values[index :: len(expected[0])] for index in range(len(expected[0]))]
     return all(
-        abs(value - wanted) <= Fraction(limit) * max(map(abs, column))
+        abs(value - wanted) * unit <= Fraction(limit) * max(abs(part) * size for part, size in zip(column, units))
         for found, column in zip(columns, zip(*expected), strict=True)
-        for value, wanted in zip(found, column, strict=True)
+        for value, wanted, unit in zip(found, column, units, strict=True)
     )
 
 
@@ -128,7 +134,7 @@ def test_every_result_against_exact_numbers(tmp_path: Path) -> None:
         # Rows and columns in units that are far apart are no reason to call a matrix singular.
         ([[1, 0], [0, 1e-200]], [[1], [2]], 1e-15),
         ([[1e-300, 0], [0, 1e300]], [[1e-5], [2]], 1e-15),
-        ([[3e200, 1e200], [1e-200, 2e-200]], [[1], [2]], 1e-14),
+        (FAR_ROWS, [[1], [2]], 1e-14),
     ]
     for size in (1, 2, 3, 5, 8, 20):
         cases.append((table(generator, size, size), table(generator, size, 2), 1e-12))
@@ -148,9 +154,11 @@ def test_every_result_against_exact_numbers(tmp_path: Path) -> None:
     for left, right, limit in cases:
         a, b = ([[Fraction(value) for value in row] for row in part] for part in (left, right))
         size = len(left[0])
-        found = closest(a, b)
+        found = None if left == FAR_ROWS else closest(a, b)
         line = next(shown)
-        assert line == "singular" if found is None else is_near(line, found, max(limit, 1e-14)), (left, line)
+        # Reflections mix the rows, so what they round is measured in the unit of each column of `a`.
+        units = [max(map(abs, column)) for column in zip(*a)]
+        assert line == "singular" if found is None else is_near(line, found, max(limit, 1e-14), units), (left, line)
         rank = int(next(shown))
         spread = max(abs(value) for row in left for value in row) / min(abs(v) for row in left for v in row if v)
         assert rank == (1 if found is None or spread > 1e150 else size), left

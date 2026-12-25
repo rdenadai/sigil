@@ -43,7 +43,9 @@ Whether there is one answer depends on the numbers, so these three give a `Resul
 that no digit of the answer would be right. In a singular matrix one row is a sum of the others, as
 `[2, 4]` is two times `[1, 2]`.
 
-The unit of a row or a column does not matter: `m![[1, 0], [0, 1.0e-200]]` has an answer.
+The unit of a column does not matter: `m![[1, 0], [0, 1.0e-200]]` has an answer. For `solve` and
+`inverse` neither does the unit of a row. In `least_squares` a row with larger numbers counts more, so
+write all rows in one unit.
 
 ## What a matrix is like
 
