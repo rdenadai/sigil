@@ -28,6 +28,8 @@ export const MAX_LINE: int64 = 8192
 export const MAX_HEADERS: int64 = 65536
 const MAX_NAMES: int64 = 200
 const PIECE: int64 = 65536
+# The size of a chunk and what follows it, which nobody reads and no limit of a body counts
+const MAX_SIZE_LINE: int64 = 256
 
 # A MultiMap whose names ignore the case. They are in lower case.
 @derive(Cloneable)
@@ -326,7 +328,7 @@ export class BodyReader:
         if self.in_chunk and (try await self.connection.line(2)) != '':
             return Err(refused('a chunk is longer than its size'))
         self.in_chunk := true
-        self.left := try chunk_size(try await self.connection.line(MAX_LINE))
+        self.left := try chunk_size(try await self.connection.line(MAX_SIZE_LINE))
         if self.left == 0:
             # The headers after the last chunk come too late for everybody who used the others.
             let left = MAX_HEADERS

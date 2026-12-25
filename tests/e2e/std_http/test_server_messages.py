@@ -205,6 +205,7 @@ CHUNKS = {
     "a space": b" 3\r\nabc\r\n0\r\n\r\n",
     "a size that does not fit": b"10000000000000003\r\nabc\r\n0\r\n\r\n",
     "more bytes than the size": b"3\r\nabcd\r\n0\r\n\r\n",
+    "a long extension": b"3;" + b"a" * 1000 + b"\r\nabc\r\n0\r\n\r\n",
     "a size without CR": b"3\nabc\r\n0\r\n\r\n",
     "a chunk without CR": b"3\r\nabc\n0\r\n\r\n",
 }
