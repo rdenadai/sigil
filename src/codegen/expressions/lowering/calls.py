@@ -396,6 +396,7 @@ def emit_named_call(
         else:
             codegen._mark_matrix_call(function_name)  # type: ignore[attr-defined]
             result = builder.call(function, [codegen._null_environment(), *arguments], name="call")
+            result = codegen._decided_result(node, result)  # type: ignore[attr-defined]
         codegen._release_call_temporaries(temporaries)
         return codegen._mark_owned_typeops_result(node, result)
     if isinstance(symbol, VariableSymbol) and symbol.codegen_name is not None:

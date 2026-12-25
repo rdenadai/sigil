@@ -121,11 +121,12 @@ MATRIX_RUNTIME_SOURCES = (
     "matrix/sort.c",
     "matrix/reduce.c",
     "matrix/product.c",
+    "matrix/linalg.c",
     "matrix/from_values.c",
     "matrix/to_values.c",
     "matrix/render.c",
 )
-MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
+MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:matrix|linalg)_", re.MULTILINE)
 
 # The patterns of std.regex and their search, linked only into programs that import it.
 REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")

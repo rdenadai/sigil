@@ -114,6 +114,21 @@ class UnionTypeOpsCodegenMixin:
         builder.store(stored, slot)
         return slot
 
+    def _decided_result(self, call, result):
+        """Take the member out of a Union result when the analyzer knows from the arguments which one it is."""
+        if "result_member" not in call.metadata:
+            return result
+        returned, found = call.metadata["result_member"]
+        if not isinstance(returned, ResultType):
+            return self._union_member_value(self._builder, result, returned, found)
+        parts = [self._builder.extract_value(result, index) for index in range(3)]
+        # Without a value the union is all zeros, and so is its member.
+        parts[1] = self._union_member_value(self._builder, parts[1], returned.success, found.success)
+        taken = ir.Constant(self._llvm_type(found), None)
+        for index, part in enumerate(parts):
+            taken = self._builder.insert_value(taken, part, index)
+        return taken
+
     def _union_with_member(self, builder, value, union, member, member_value):
         index = union_inline_index(union, member)
         if index is None:
