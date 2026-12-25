@@ -83,12 +83,8 @@ class AssignabilityMixin:
         if isinstance(target, GenericType) and isinstance(target.base, ClassType):
             actual = value.base if isinstance(value, GenericType) else value
             if isinstance(actual, ClassType):
-                class_symbol = self.current_scope.lookup(actual.name) or self._lookup_symbol_by_codegen_name(
-                    actual.name
-                )
-                target_symbol = self.current_scope.lookup(target.base.name) or self._lookup_symbol_by_codegen_name(
-                    target.base.name
-                )
+                class_symbol = self._type_symbol(actual)
+                target_symbol = self._type_symbol(target.base)
                 target_name = (
                     class_symbol.name_of_base(target_symbol)
                     if isinstance(class_symbol, ClassSymbol) and isinstance(target_symbol, ClassSymbol)
@@ -114,10 +110,8 @@ class AssignabilityMixin:
                     )
         value_class = value.base if isinstance(value, GenericType) else value
         if isinstance(target, ClassType) and isinstance(value_class, ClassType):
-            actual = self.current_scope.lookup(value_class.name) or self._lookup_symbol_by_codegen_name(
-                value_class.name
-            )
-            expected = self.current_scope.lookup(target.name) or self._lookup_symbol_by_codegen_name(target.name)
+            actual = self._type_symbol(value_class)
+            expected = self._type_symbol(target)
             if isinstance(actual, ClassSymbol) and isinstance(expected, ClassSymbol):
                 return any(
                     base is expected or expected.codegen_name is not None and base.codegen_name == expected.codegen_name
@@ -275,9 +269,7 @@ class AssignabilityMixin:
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
-            symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
-                record_type.name
-            )
+            symbol = self._type_symbol(record_type)
             bindings = (
                 dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 if isinstance(semantic_type, GenericType)

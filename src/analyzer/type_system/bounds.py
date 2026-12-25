@@ -120,7 +120,7 @@ class ProtocolBoundMixin:
     # Parents.
 
     def _protocol_symbol(self: Any, name: str) -> ProtocolSymbol | None:
-        symbol = self.current_scope.lookup(name) or self._lookup_symbol_by_codegen_name(name)
+        symbol = self._type_named(name)
         return symbol if isinstance(symbol, ProtocolSymbol) else None
 
     def _protocol_parents(self: Any, protocol: ProtocolSymbol) -> tuple[SemanticType, ...]:
@@ -278,7 +278,7 @@ class ProtocolBoundMixin:
     def _bound_symbol(self: Any, bound: str | ASTNode | None) -> ProtocolSymbol | None:
         """Return the protocol of a bound declared in the current module."""
         if not isinstance(bound, ASTNode):
-            symbol = self.current_scope.lookup(bound) if bound else None
+            symbol = self._type_named(bound) if bound else None
             return symbol if isinstance(symbol, ProtocolSymbol) else None
         base = protocol_base(self._bound_type(bound))
         return self._protocol_symbol(base.name) if base is not None else None
@@ -293,7 +293,7 @@ class ProtocolBoundMixin:
         if bound.type == ASTType.BOUND_LIST:
             kind: SemanticType = self._bound_list_symbol(bound).type
         elif bound.type == ASTType.IDENTIFIER:
-            symbol = self.current_scope.lookup(str(bound.value))
+            symbol = self._type_named(str(bound.value))
             if isinstance(symbol, ProtocolSymbol) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic protocol bound '{symbol.name}' expects {len(symbol.type_parameters)} argument(s), got 0",

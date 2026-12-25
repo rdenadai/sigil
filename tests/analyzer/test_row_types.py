@@ -217,13 +217,11 @@ def test_row_rejections_report_their_codes(source: str, code: str, text: str) ->
     assert any(item_code == code and text in message for item_code, message in found), found
 
 
-def test_a_variable_that_hides_the_record_of_a_value_is_an_error() -> None:
+def test_a_variable_can_hide_the_record_of_a_value() -> None:
     source = """fn named(p: { name: string, ... }) -> string:
     return p.name
 fn main() -> None:
     let Person = Person { name: 'a', age: 1 }
     print(named(Person))
 """
-    assert [(item.code, item.message) for item in errors(HEADER + source)] == [
-        ("E0360", "Another 'Person' hides the record 'Person' here")
-    ]
+    analyze(HEADER + source)

@@ -40,7 +40,7 @@ class AssignmentAnalyzerMixin(AnalyzerBase):
         base = kind.base if isinstance(kind, GenericType) else kind
         if not isinstance(base, ClassType):
             return None
-        owner = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+        owner = self._type_symbol(base)
         if not isinstance(owner, ClassSymbol):
             return None
         name = str(target.children[0].value)
@@ -121,9 +121,7 @@ class AssignmentAnalyzerMixin(AnalyzerBase):
             attribute = None
             if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, (RecordType, GenericType)):
                 record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
-                record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
-                    record_type.name
-                )
+                record = self._type_symbol(record_type)
                 if isinstance(record, RecordSymbol) and left.children:
                     field_name = str(left.children[0].value)
                     if field_name not in record.fields:
@@ -149,9 +147,7 @@ class AssignmentAnalyzerMixin(AnalyzerBase):
                 if isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
                     self._raise_error(f"Cannot assign through constant variable '{left.value}'", left, code="E0366")
                 protocol_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
-                protocol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
-                    protocol_type.name
-                )
+                protocol = self._type_symbol(protocol_type)
                 attribute = (
                     protocol.attributes.get(str(left.children[0].value))
                     if isinstance(protocol, ProtocolSymbol)
@@ -186,7 +182,7 @@ class AssignmentAnalyzerMixin(AnalyzerBase):
             if receiver is not None:
                 receiver_type = receiver.type
                 class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
-                class_symbol = self.current_scope.lookup(class_name) or self._lookup_symbol_by_codegen_name(class_name)
+                class_symbol = self._type_named(class_name)
             if isinstance(class_symbol, ClassSymbol) and left.children:
                 attribute = self._find_attribute(class_symbol, str(left.children[0].value))
                 if attribute is not None:

@@ -117,7 +117,10 @@ def _compile_once(directory: Path, name: str, command: list[str], sources: list[
         # The other workers wait for these objects, so a few compilers can run at the same time.
         with ThreadPoolExecutor(3) as jobs:
             compiled = jobs.map(
-                lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=HANG_SECONDS), sources
+                lambda source: subprocess.run(
+                    [*command, "-c", source], cwd=directory, check=True, timeout=HANG_SECONDS
+                ),
+                sources,
             )
             list(compiled)
 
@@ -294,7 +297,9 @@ def _asan_is_available() -> bool:
 
 @lru_cache(maxsize=1)
 def _asan_pipeline() -> str:
-    version = subprocess.run(["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS).stdout
+    version = subprocess.run(
+        ["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS
+    ).stdout
     match = re.search(r"LLVM version (\d+)", version)
     if match is None:
         raise RuntimeError("Could not determine LLVM opt version")
@@ -468,3 +473,16 @@ def run_asan_binary(
 
 def run_asan(tmp_path: Path, source: str, expected: str) -> None:
     run_with_asan(tmp_path, source, expected)
+
+
+def run_limited(binary: Path, limit: int, value: int) -> subprocess.CompletedProcess[str]:
+    """Run a program with a lower limit of the system."""
+    command = [sys.executable, "-c", _LIMITED, str(limit), str(value), str(binary)]
+    return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+
+
+_LIMITED = """import os, resource, sys
+limit, value, binary = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+resource.setrlimit(limit, (value, resource.getrlimit(limit)[1]))
+os.execv(binary, [binary])
+"""

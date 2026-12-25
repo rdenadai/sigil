@@ -148,7 +148,7 @@ class RecordAnalyzerMixin:
             if semantic_type in checked or too_deep_to_specialize(semantic_type):
                 return
             checked.add(semantic_type)
-            symbol = self.current_scope.lookup(semantic_type.base.name)
+            symbol = self._type_symbol(semantic_type.base)  # type: ignore[attr-defined]
             if isinstance(symbol, RecordSymbol):
                 substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 for field in symbol.fields.values():

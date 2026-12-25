@@ -282,9 +282,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 return self._analyze_record_pattern(pattern, subject_type, record)
             if not isinstance(subject_type, ClassType):
                 self._raise_error("Struct pattern requires a class subject", pattern, TypeMismatchError, code="E0300")
-            class_symbol = self.current_scope.lookup(subject_type.name) or self._lookup_symbol_by_codegen_name(
-                subject_type.name
-            )
+            class_symbol = self._type_symbol(subject_type)
             if not isinstance(class_symbol, ClassSymbol):
                 self._raise_error(f"Unknown class '{subject_type.name}'", pattern, code="E0361")
                 return {}

@@ -173,7 +173,7 @@ class TaskAnalyzerMixin:
         record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
         if not isinstance(record_type, RecordType):
             return []
-        symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(record_type.name)
+        symbol = self._type_symbol(record_type)
         if not isinstance(symbol, RecordSymbol):
             return []
         bindings = (

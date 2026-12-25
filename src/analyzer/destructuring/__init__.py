@@ -159,7 +159,7 @@ class DestructuringAnalyzerMixin:
         target_base = target_type.base if isinstance(target_type, GenericType) else target_type
         if not isinstance(target_base, RecordType) or target_type.wide is not None:
             self._raise_error("Record rest requires a nominal record destination", rest, code="E0376")
-        target = self.current_scope.lookup(target_base.name) or self._lookup_symbol_by_codegen_name(target_base.name)
+        target = self._type_symbol(target_base)
         if not isinstance(target, RecordSymbol):
             self._raise_error("Record rest requires a nominal record destination", rest, code="E0376")
         source_bindings = (
@@ -504,7 +504,7 @@ class DestructuringAnalyzerMixin:
             base = subject_type.base if isinstance(subject_type, GenericType) else subject_type
             if isinstance(record, ClassSymbol) and isinstance(base, ClassType):
                 pattern.metadata["class_pattern"] = True
-                actual = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+                actual = self._type_symbol(base)
                 pending = [actual] if isinstance(actual, ClassSymbol) else []
                 seen_classes: set[int] = set()
                 compatible = False

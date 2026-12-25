@@ -84,6 +84,6 @@ class FieldTargetAnalyzerMixin:
             symbol = self.current_scope.lookup(str(owner.value))
             kind = getattr(symbol, "type", None)
         name = getattr(kind.base if isinstance(kind, GenericType) else kind, "name", None)
-        holder = self.current_scope.lookup(name) or self._lookup_symbol_by_codegen_name(name) if name else None
+        holder = self._type_named(name) if name else None
         field = self._find_attribute(holder, str(owner.children[0].value)) if isinstance(holder, ClassSymbol) else None
         return field is None or field.is_mutable
