@@ -196,7 +196,7 @@ def test_run_command_uses_safe_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert result.returncode == 0
     assert captured["command"] == ["tool", "arg"]
     assert captured["capture_output"] is True
-    assert captured["timeout"] == 60
+    assert captured["timeout"] == main_module.BUILD_TIMEOUT
     assert captured["check"] is True
 
 

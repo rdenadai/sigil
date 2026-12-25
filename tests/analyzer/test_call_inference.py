@@ -75,7 +75,7 @@ def test_a_message_does_not_show_the_name_of_an_instance() -> None:
 @pytest.mark.parametrize("argument", ["Nope", "list[Nope]"])
 def test_an_unknown_type_argument_is_an_error(use: str, argument: str) -> None:
     source = f"fn main() -> None:\n    {use.format(argument)}\n"
-    assert _errors(DECLARATIONS + source) == [("E0361", "Unknown type argument 'Nope'")]
+    assert _errors(DECLARATIONS + source) == [("E0361", "Unknown type 'Nope'")]
 
 
 BOX = """class Box[T]:

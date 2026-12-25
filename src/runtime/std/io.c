@@ -220,13 +220,20 @@ static void input_arrived(uv_async_t *handle) {
     serve_readers();
 }
 
+static void require_input(int error) {
+    if (error == 0) return;
+    sigil_report("cannot start reading the standard input: %s", uv_strerror(error));
+    sigil_stop(SIGIL_ABORT);
+}
+
 /* Ask the thread for a chunk while a reader waits; otherwise let the loop go. */
 static void update_request(void) {
     uv_async_t *closing = NULL;
     if (lines.first != NULL && !lines.thread_started) {
         uv_thread_t thread;
-        if (uv_mutex_init(&input.lock) != 0 || uv_cond_init(&input.requested) != 0) abort();
-        if (uv_thread_create(&thread, read_input, NULL) != 0) abort();
+        require_input(uv_mutex_init(&input.lock));
+        require_input(uv_cond_init(&input.requested));
+        require_input(uv_thread_create(&thread, read_input, NULL));
         lines.thread_started = 1;
     }
     if (!lines.thread_started) return;
@@ -237,7 +244,7 @@ static void update_request(void) {
     } else {
         if (input.wake == NULL) {
             input.wake = allocate(sizeof(*input.wake));
-            if (uv_async_init(sigil_uv_loop(), input.wake, input_arrived) != 0) abort();
+            require_input(uv_async_init(sigil_uv_loop(), input.wake, input_arrived));
             /* A read that a cancelled reader left behind may have returned with nobody to wake. */
             if (input.state == ARRIVED) uv_async_send(input.wake);
         }

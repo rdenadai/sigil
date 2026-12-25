@@ -7,7 +7,7 @@ from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 from .junctions import JunctionCPSCodegenMixin
 from .statement_values import StatementValueCPSCodegenMixin
 from .statements import StatementCPSCodegenMixin as StatementCPSCodegenMixin
-from .surface import SurfaceCPSCodegenMixin
+from .surface import DROPPED_VALUES, SurfaceCPSCodegenMixin
 from .wrappers import WrapperCPSCodegenMixin
 
 
@@ -77,6 +77,11 @@ class NormalizeCPSCodegenMixin(
         changed = False
         for index, statement in enumerate(statements):
             position = f"{path}.{index}" if path else str(index)
+            if statement.type in DROPPED_VALUES:
+                # The surface pass binds these values, but not in a block that holds nothing else to rewrite.
+                self._cps_surface_bind(statement, body)
+                changed = True
+                continue
             *staged, statement = self._cps_stage_assignment_target(statement)
             body.extend(staged)
             changed |= bool(staged)

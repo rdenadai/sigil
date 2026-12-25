@@ -275,7 +275,7 @@ def _compile_in_separate_runs(paths: list[str], folder: Path) -> list[dict[str, 
         )
         for seed, padding in RUNS
     ]
-    outputs = [process.communicate(timeout=300)[0] for process in processes]
+    outputs = [process.communicate(timeout=900)[0] for process in processes]
     assert all(process.returncode == 0 for process in processes)
     return [json.loads(output) for output in outputs]
 

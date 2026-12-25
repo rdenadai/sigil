@@ -100,8 +100,12 @@ def c_compiler() -> str:
     return "cc"
 
 
+# Seconds for one step of a build. It ends a tool that hangs, not one on a slow or busy machine.
+BUILD_TIMEOUT = 600
+
+
 def run_command(
-    command: list[str], capture_output: bool = True, timeout: int | None = 60, check: bool = True
+    command: list[str], capture_output: bool = True, timeout: int | None = BUILD_TIMEOUT, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run a subprocess with captured output and timeout defaults."""
     try:
@@ -752,12 +756,12 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
 
     output_ll = ll_path
     if args.optimize:
-        run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
+        run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)])
         output_ll = opt_ll_path
 
     # A library is linked into programs that may be position independent, or loaded at any address.
     relocation = ["-relocation-model=pic"] if library else []
-    run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
+    run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)])
     runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir, optimize=args.optimize)
     build_cache.save(key, ll_path, opt_ll_path, obj_path, runtime_options)
     if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
