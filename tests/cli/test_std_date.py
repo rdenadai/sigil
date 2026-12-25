@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import runtime_link_options
+from src.runtime_sources import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY, ModuleGraphError
 from tests.cli.std_modules import analyze, errors
@@ -51,7 +51,8 @@ def test_the_calendar_is_pure(tmp_path: Path) -> None:
         f"{IMPORTS}pure fn text(day: Date) -> string:\n"
         "    let next = day.add(1, 'month').start_of('week').end_of('day').at(9).to_utc()\n"
         "    let count = next.diff(day, 'days') + next.weekday()\n"
-        "    return `{next} {next.format('dddd', 'pt')} {count} {next < day} {next.timestamp()} {next.to_json()}`\n" + MAIN,
+        "    return `{next} {next.format('dddd', 'pt')} {count} {next < day} {next.timestamp()} {next.to_json()}`\n"
+        + MAIN,
     )
 
 
@@ -109,9 +110,7 @@ def test_a_date_does_not_go_to_a_worker(tmp_path: Path) -> None:
 def test_a_part_of_the_module_is_not_a_module(tmp_path: Path, name: str) -> None:
     with pytest.raises(ModuleGraphError) as caught:
         analyze(tmp_path, f"import std.date.{name} as part\n{MAIN}")
-    assert f"unknown standard module 'std.date.{name}'; available: std." in str(
-        caught.value
-    )
+    assert f"unknown standard module 'std.date.{name}'; available: std." in str(caught.value)
 
 
 def test_std_date_links_no_event_loop(tmp_path: Path) -> None:
@@ -119,4 +118,4 @@ def test_std_date_links_no_event_loop(tmp_path: Path) -> None:
         tmp_path, "import std.date as date\n\nfn main() -> None:\n    print(date.now().year() > 1)\n"
     )
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert {name for name, value in options.items() if value} == {"environment"}
+    assert options == RuntimeParts(environment=True)

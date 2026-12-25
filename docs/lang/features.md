@@ -29,6 +29,7 @@ Designs without a guide page are in the
 | [Scripts without `main`](01-basics/07-functions.md#a-script-without-main) | [007](../proposals/007-functions.md) | [`11-script-without-main.sl`](../examples/01-basics/11-script-without-main.sl) | implemented |
 | [Default and named arguments](01-basics/07-functions.md#defaults-and-named-arguments) | [007](../proposals/007-functions.md) | [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl) | implemented |
 | [Local functions and captures](01-basics/07-functions.md#pass-a-function-as-a-value) | [007](../proposals/007-functions.md) | [`07c-local-functions-captures-and-generics.sl`](../examples/01-basics/07c-local-functions-captures-and-generics.sl) | implemented |
+| [Methods as values](01-basics/07-functions.md#methods-as-values) | [086](../proposals/086-methods-as-values.md) | [`35-methods-as-values.sl`](../examples/02-intermediate/35-methods-as-values.sl) | implemented |
 | [Spread arguments, `f(...pair)`](01-basics/07-functions.md#fixed-tuple-spread) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [`print`, `len`, `range`, and other built-ins](01-basics/08-builtins.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |
 | [Casts, `int32(x)`](01-basics/09-casts.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |
@@ -126,13 +127,15 @@ Designs without a guide page are in the
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Regular expressions](std/regex.md) | [073](../proposals/073-regular-expressions.md) | [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
+| [Binary data](std/binary.md) | [085](../proposals/085-binary-data.md) | [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl) | implemented |
+| [Digests and passwords](std/digest.md) | [084](../proposals/084-digests-and-passwords.md) | [`36-digests.sl`](../examples/02-intermediate/36-digests.sl) | implemented |
 | [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
 | [UUIDs](std/uuid.md) | [074](../proposals/074-uuids.md) | [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl) | implemented |
 | [Settings](std/settings.md) | [075](../proposals/075-settings.md) | [`33-settings.sl`](../examples/02-intermediate/33-settings.sl) | implemented |
 | [Archives](std/archive.md) | [077](../proposals/077-archives.md) | [`33-archives.sl`](../examples/02-intermediate/33-archives.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |
 | [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
-| [HTTP](std/http.md) | [082](../proposals/082-http.md) | [`21k-http.sl`](../examples/04-expert/21k-http.sl) | partial |
+| [HTTP](std/http.md) | [082](../proposals/082-http.md) | [`21m-http.sl`](../examples/04-expert/21m-http.sl) | partial |
 | [URLs](std/url.md) | [081](../proposals/081-urls.md) | [`30-urls.sl`](../examples/02-intermediate/30-urls.sl) | implemented |
 | [SQLite](std/sqlite.md) | [078](../proposals/078-sqlite.md) | [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl), [`21k-async-sqlite.sl`](../examples/04-expert/21k-async-sqlite.sl) | implemented |
 | [TOML](std/toml.md) | [065](../proposals/065-toml.md) | [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl) | implemented |
@@ -151,6 +154,7 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | implemented |
+| [Fuzzy logic, the package `fuzzy`](packages/fuzzy.md) | [091](../proposals/091-fuzzy-logic.md) | [`36-fuzzy/`](../examples/02-intermediate/36-fuzzy/main.sl) | implemented |
 | [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | implemented |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
 | [Property tests](02-intermediate/09-testing.md#property-tests) | [054](../proposals/054-property-based-testing.md) | [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl) | implemented |

@@ -1,6 +1,6 @@
 """How the server of std.http treats slow and lost clients, how many it takes, and how it stops.
 
-Coverage program: docs/examples/04-expert/21k-http.sl.
+Coverage program: docs/examples/04-expert/21m-http.sl.
 """
 
 from __future__ import annotations

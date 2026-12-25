@@ -1,6 +1,6 @@
 """The client of std.http against servers that write plain bytes, right and wrong ones.
 
-Coverage program: docs/examples/04-expert/21k-http.sl.
+Coverage program: docs/examples/04-expert/21m-http.sl.
 """
 
 from __future__ import annotations

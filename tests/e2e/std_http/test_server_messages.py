@@ -1,6 +1,6 @@
 """What the server of std.http takes, and what it refuses.
 
-Coverage program: docs/examples/04-expert/21k-http.sl.
+Coverage program: docs/examples/04-expert/21m-http.sl.
 """
 
 from __future__ import annotations

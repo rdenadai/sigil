@@ -22,6 +22,7 @@ from src.analyzer.types import (
     JSON,
     NONE,
     ClassType,
+    EnumType,
     FunctionType,
     GenericType,
     OptionType,
@@ -49,6 +50,7 @@ from src.analyzer.json_methods.functions import (
     MODULE,
     JSON_STATIC,
     RECORD_ONLY,
+    has_names,
     json_signature,
     part_of,
 )
@@ -99,6 +101,16 @@ def _is_literal(node: ASTNode) -> bool:
     return (node.children[0] if node.type == ASTType.UNARY_EXPRESSION else node).type in _LITERALS
 
 
+def _payload_problem(kind: SemanticType) -> _Problem | None:
+    """Say which variant of an enum, or of the enum in an Option or a list, has fields."""
+    while (part := part_of(kind)) is not None:
+        kind = part[1]
+    if not isinstance(kind, EnumType) or has_names(kind):
+        return None
+    variant = next(name for name in kind.variants() if kind.symbol.variants[name].declaration.children)
+    return f"The variant '{variant}' of '{kind.symbol.name}' has fields, and only its name would be written", None
+
+
 class JsonAnalyzerMixin:
     """Decide which types have the methods of std.json, and write those of the records that derive them."""
 
@@ -133,6 +145,8 @@ class JsonAnalyzerMixin:
             )
         if is_json(kind) or kind in JSON_SCALARS or isinstance(kind, UnknownType):
             return None
+        if isinstance(kind, EnumType):
+            return _payload_problem(kind)
         if (part := part_of(kind)) is not None:
             return self._json_problem(part[1], method)
         base = base_type(kind)
@@ -173,10 +187,11 @@ class JsonAnalyzerMixin:
         """Like `_json_problem`, for a field, whose type the function of the record knows with its refinements."""
         if method == "from_row":
             fits = isinstance(kind, UnknownType) or has_column(kind)
-            return None if fits else (f"SQLite has no value for the type {kind}", None)
+            return None if fits else _payload_problem(kind) or (f"SQLite has no value for the type {kind}", None)
         if method == "from_settings":
             fits = isinstance(kind, UnknownType) or has_text(kind)
-            return None if fits else (f"The text of a setting does not become a value of type {kind}", None)
+            what = f"The text of a setting does not become a value of type {kind}"
+            return None if fits else _payload_problem(kind) or (what, None)
         while method == "from_json" and holds_refinement(kind) and (kind.wide or part_of(kind)):
             kind = kind.wide or part_of(kind)[1]  # type: ignore[index]
         return self._json_problem(kind, method)

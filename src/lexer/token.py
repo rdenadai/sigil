@@ -72,7 +72,6 @@ class TokenKeyword(TokenType):
     CASE = "CASE"
     ANY = "ANY"
     ALL = "ALL"
-    UNIT = "UNIT"
     ENUM = "ENUM"
     STRUCT = "STRUCT"
     UNION = "UNION"

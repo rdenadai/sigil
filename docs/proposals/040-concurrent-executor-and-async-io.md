@@ -58,16 +58,20 @@ spawned. The two synchronous helpers for UTF-8 that `std.io` first had are now
 | `net.resolve(host: string)` | `Task[Result[list[string], NetError]]` |
 | `net.connect(host: string, port: int32)` | `Task[Result[TcpStream, NetError]]` |
 | `net.read(stream: TcpStream, count: int32)` | `Task[Result[Option[list[byte]], NetError]]` |
+| `net.read_exact(stream: TcpStream, count: int64)` | `Task[Result[list[byte], NetError]]` ([SEP-085](085-binary-data.md)) |
 | `net.write(stream: TcpStream, data: list[byte])` | `Task[Result[None, NetError]]` |
 | `net.close(stream: TcpStream)` | `Task[Result[None, NetError]]` |
 
 The first TCP API is a **client** API: `connect`, `read`, `write`, and `close`.
 Listening and accepting server connections are in [SEP-064](064-tcp-servers.md).
 
-`net.connect` tries the addresses of a name one after another, in the order
-of the resolver, until one accepts. When none does, it reports the first
-refusal of an address that answered; an unreachable address counts only when
-every address was unreachable. A host name that is empty, contains a NUL
+`net.connect` tries the addresses of a name as RFC 8305 (Happy Eyeballs) does:
+IPv6 and IPv4 take turns, in the order of the resolver. The next attempt starts
+250 ms after the one before, or at once when an attempt fails, and the earlier
+ones go on. The first connection wins, and the others are closed. When none
+succeeds, it reports the first refusal that arrived; an unreachable address
+counts only when every address was unreachable. Waiting for one address at a
+time would take minutes on a network that loses the packets of IPv6. A host name that is empty, contains a NUL
 character, or is rejected by libuv before any lookup (too long, not encodable)
 gives `InvalidArgument`.
 

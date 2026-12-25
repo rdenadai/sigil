@@ -67,7 +67,7 @@ it:
 ```text
 3 settings are wrong
   PORT: expected an int32
-  LEVEL: requires value in ['info', 'debug']
+  LEVEL: expected one of 'Info', 'Debug'
   DATABASE_URL is missing
   DATABSE_URL in .env: did you mean DATABASE_URL?
 ```
@@ -88,6 +88,7 @@ it:
 | `Option[T]` | `None` when it is not set |
 | `list[T]` | values between commas: `HOSTS=a.com,b.com` |
 | a type with a condition | checked, such as `port: Port` with `type Port = int32 where value in 1..65536` |
+| an enum whose variants have no fields | the name of a variant |
 | `Secret` | a text that does not show itself |
 
 `print`, templates, and JSON write a `Secret` as `***`, also when the whole record is printed.

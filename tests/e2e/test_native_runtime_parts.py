@@ -11,16 +11,20 @@ from pathlib import Path
 
 import pytest
 
-from src import main
 from src.analyzer.standard import _NATIVE_FUNCTIONS, standard_functions
+from src.cli.toolchain import libuv_flags, openssl_flags, sqlite_flags
 from src.runtime_sources import runtime_link_options
+
+
+# The compiler writes the code of these.
+COMPILED = {"sigil_value_clone", "sigil_enum_variant_at"}
 
 
 @cache
 def _symbols(source: str, folder: Path) -> tuple[frozenset[str], frozenset[str]]:
     """What a C file defines, and what it needs from another one."""
     compiled = folder / f"{source.replace('/', '_')}.o"
-    flags = [*main.libuv_flags("cc")[0], *main.sqlite_flags("cc")[0], "-pthread"]
+    flags = [*libuv_flags("cc")[0], *sqlite_flags("cc")[0], *openssl_flags()[0], "-pthread"]
     subprocess.run(["cc", *flags, "-c", source, "-o", str(compiled)], check=True, timeout=300)
     listing = subprocess.run(["nm", str(compiled)], capture_output=True, text=True, check=True, timeout=60).stdout
     rows = [line.split()[-2:] for line in listing.splitlines()]
@@ -33,12 +37,10 @@ def test_a_native_brings_all_that_it_needs(tmp_path_factory: pytest.TempPathFact
     for module in _NATIVE_FUNCTIONS:
         for native in standard_functions(module):
             symbol = native.native_intrinsic
-            if (
-                symbol is None or not symbol.startswith("sigil_") or symbol == "sigil_value_clone"
-            ):  # The compiler writes its code.
+            if symbol is None or not symbol.startswith("sigil_") or symbol in COMPILED:
                 continue
             options = runtime_link_options({"main": {"body": []}}, "main", f"declare void @{symbol}(i8*)\n")
-            parts = [_symbols(source, folder) for source in main._runtime_sources("cc", **options)[0]]
+            parts = [_symbols(source, folder) for source in options.sources("cc")[0]]
             defined = frozenset().union(*(part[0] for part in parts))
             needed = frozenset().union(*(part[1] for part in parts)) | {symbol}
             if absent := sorted(name for name in needed - defined if name.startswith("sigil_")):

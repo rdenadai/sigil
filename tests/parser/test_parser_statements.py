@@ -617,7 +617,6 @@ FUTURE_RESERVED_NAMES = [
     "case",
     "any",
     "all",
-    "unit",
     "Self",
 ]
 
@@ -667,13 +666,14 @@ def test_reserved_keyword_rejected_as_parameter_name(parse: Callable[[str], dict
 
 
 @pytest.mark.parametrize("keyword", FUTURE_RESERVED_NAMES)
-def test_reserved_keyword_rejected_as_class_attribute_name(
+def test_reserved_keyword_rejected_as_class_attribute_without_a_type(
     parse: Callable[[str], dict[str, Any]], keyword: str
 ) -> None:
+    """With a type it is a field: tests/e2e/test_native_reserved_field_names.py."""
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse(f"class Box:\n    {keyword}: int32\n")
+        parse(f"class Box:\n    {keyword} = 1\n")
     assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
 
 

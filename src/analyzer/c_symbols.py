@@ -65,6 +65,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "sqlite3_open_v2", "sqlite3_prepare_v2", "sqlite3_prepare_v3",
         "sqlite3_progress_handler", "sqlite3_reset", "sqlite3_set_authorizer", "sqlite3_sql", "sqlite3_step",
         "sqlite3_stricmp", "sqlite3_system_errno", "sqlite3_total_changes64",
+        "EVP_PBE_scrypt", "RAND_bytes",
         "ASN1_TIME_to_tm", "BIO_ctrl", "BIO_new", "BIO_s_mem", "BIO_write_ex", "ERR_clear_error",
         "ERR_peek_error", "ERR_reason_error_string", "SSL_CTX_ctrl", "SSL_CTX_free", "SSL_CTX_get_cert_store",
         "SSL_CTX_new", "SSL_CTX_set_default_passwd_cb", "SSL_CTX_set_default_passwd_cb_userdata",

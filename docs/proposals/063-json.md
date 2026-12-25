@@ -217,6 +217,9 @@ fn main() -> Result[None, Error]:
   accepts every `ToJson`, and `Json` is one, so the calls of stage 1 stay valid.
 - `bool`, the numbers, `string`, `Option`, `list`, `map[string, T]`, and `Json` have both
   protocols when their parts have them. A field of another type is `E0410` at the field.
+- An enum whose variants have no fields has both without a `@derive`, as a text with the name of the
+  variant. An unknown name is an error with the names that exist. An enum with a variant that has fields has
+  neither: many forms are possible, and none is the usual one. `FromRow` and `Settings` follow the same rule.
 - Names are the names of the fields. A field that is missing takes its declared default, or
   `None` for an `Option`; otherwise it is an error. A field that the record does not know is
   ignored, so that a service can add one. A default runs only when the field is missing.
@@ -300,14 +303,14 @@ generics need no rule of their own.
 | NaN in `dump` | an error; `null` loses it without a word |
 | Unknown fields in stage 2 | ignored |
 | `line` and `column` of an error in a record | 0, and `path` names the field |
-| `@derive` for a class or an enum | an error; a class writes the two methods |
+| `@derive` for a class or an enum | an error; a class writes the two methods, and an enum of names has them |
 | `parse_as` and `dump` with a method that is not pure | allowed; the call is then not pure either |
 
 ## Not included
 
 - Reading and writing in pieces, and JSON Lines. For the latter, `parse` each line.
 - Options to accept comments, or to sort the fields.
-- Other names for fields, and enums.
+- Other names for fields and variants, and enums with fields in a variant.
 - JSON Schema and JSON Pointer.
 
 ## See also

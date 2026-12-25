@@ -71,7 +71,10 @@ def runtime_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def _build(source: Path, runtime: Path) -> subprocess.CompletedProcess[str]:
     inputs = [str(runtime / filename) for filename in ("a.c", "b.c")]
-    entrypoint = f"import sys; from src import main; main.runtime_inputs = lambda: {inputs!r}; sys.exit(main.main())"
+    entrypoint = (
+        "import sys; from src import main, runtime_sources; "
+        f"runtime_sources.runtime_inputs = lambda: {inputs!r}; sys.exit(main.main())"
+    )
     return subprocess.run(
         [sys.executable, "-c", entrypoint, str(source), "--run"],
         cwd=ROOT,

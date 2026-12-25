@@ -14,7 +14,7 @@ superseded-by:
 > [SEP-064](064-tcp-servers.md) (TCP), [SEP-068](068-time-limits.md) (time limits),
 > [SEP-081](081-urls.md) (URLs), and [SEP-076](076-gzip.md) (gzip).
 
-**Guide:** [`std.http`](../lang/std/http.md). **Example:** [`21k-http.sl`](../examples/04-expert/21k-http.sl).
+**Guide:** [`std.http`](../lang/std/http.md). **Example:** [`21m-http.sl`](../examples/04-expert/21m-http.sl).
 
 ## Motivation
 

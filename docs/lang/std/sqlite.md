@@ -113,11 +113,12 @@ or a column cannot be a `?`: choose it from a list of your own.
 
 `@derive(FromRow)` fills the fields of a record from the columns with the same names. A field can
 have the type `int64`, `int32`, `int8`, `byte`, `float64`, `float32`, `bool`, `string`, or
-`list[byte]`, a [refinement type](../04-expert/15-refinement-types.md) of one of them, or an `Option`
-of these.
+`list[byte]`, a [refinement type](../04-expert/15-refinement-types.md) of one of them, an
+[enum](../03-advanced/08-enums.md) whose variants have no fields, or an `Option` of these.
 
 - A value that does not fit its field, or a column that is missing, is an error with the name of the
   column: `the column 'port' has NULL, which is not an int32`.
+- An enum is a `TEXT` with the name of its variant. Write it with `string(level)`.
 - A missing column gives a field its default when the declaration has one.
 - A column without a field is ignored.
 - A field needs a type, and the record can have no type parameters.

@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import re
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 
+from src.cli.toolchain import LinkOptions, is_msvc, libuv_flags, openssl_flags, sqlite_flags
 from src.parser.schema import ASTType
+
+# The runtime reads one block of memory as several types, and an overflow of its counters must not be undefined.
+OPTIMIZED_RUNTIME = ("-O2", "-fno-strict-aliasing", "-fwrapv")
 
 # C runtime files linked into every program
 RUNTIME_SOURCES = (
@@ -73,6 +79,14 @@ SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|fini
 # The natives of std.fs and of the files and buffers of std.io, linked only into programs that import one of them.
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
+
+# The digests of std.digest, linked only into programs that use one.
+DIGEST_SOURCES = ("std/digest.c",)
+DIGEST_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_digest_", re.MULTILINE)
+
+# The passwords of std.digest, linked with OpenSSL only into programs that use one.
+PASSWORD_SOURCES = ("std/password.c",)
+PASSWORD_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_password_", re.MULTILINE)
 
 # The natives of std.gzip and std.archive, linked with the zlib of the system only into programs that use one of
 # them.
@@ -161,6 +175,18 @@ def env_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
 
 
+def digest_runtime_inputs() -> list[str]:
+    """Return the C sources of the digests of std.digest; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in DIGEST_SOURCES]
+
+
+def password_runtime_inputs() -> list[str]:
+    """Return the C sources of the passwords of std.digest; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in PASSWORD_SOURCES]
+
+
 def gzip_runtime_inputs() -> list[str]:
     """Return the C sources of std.gzip and std.archive; tests can supply a prebuilt object instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -203,6 +229,88 @@ def property_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in PROPERTY_RUNTIME_SOURCES]
 
 
+def generator_runtime_inputs() -> list[str]:
+    """Return the C sources of the generator runtime; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in GENERATOR_RUNTIME_SOURCES]
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeParts:
+    """The parts of the C runtime that a program links besides the one of every program."""
+
+    async_runtime: bool = False  # The fibers and the executor of Tasks.
+    event_loop: bool = False  # What waits: the libuv backend and the natives that use it, with libuv.
+    tls: bool = False  # With OpenSSL.
+    files: bool = False  # std.fs, and the files of std.io.
+    environment: bool = False  # std.env, std.time, std.random and std.uuid.
+    shared_memory: bool = False
+    digests: bool = False  # std.digest, but for its passwords.
+    passwords: bool = False  # Those of std.digest, with OpenSSL.
+    gzip: bool = False  # std.gzip and std.archive, with zlib.
+    sqlite: bool = False  # With the SQLite of the system.
+    workers: bool = False
+    matrices: bool = False
+    patterns: bool = False  # std.regex.
+    properties: bool = False  # Tests with parameters.
+    generators: bool = False
+    optimize: bool = False  # Compile the runtime with optimizations.
+
+    def sources(self, compiler: str) -> tuple[list[str], list[str], LinkOptions]:
+        """The C runtime inputs, their compile flags, and the libraries they need."""
+        inputs = runtime_inputs()
+        cflags: list[str] = []
+        libraries = LinkOptions()
+        if self.async_runtime:
+            inputs += async_runtime_inputs()
+        if self.event_loop:
+            cflags, libraries = libuv_flags(compiler)
+            inputs += event_loop_inputs()
+        if self.tls or self.passwords:
+            openssl_cflags, openssl = openssl_flags()
+            cflags, libraries = [*cflags, *openssl_cflags], libraries.extended(openssl)
+        if self.tls:
+            inputs += tls_runtime_inputs()
+        if self.digests:
+            inputs += digest_runtime_inputs()
+        if self.passwords:
+            inputs += password_runtime_inputs()
+        # The async natives of std.io and the natives of std.shared, std.gzip and std.archive use the errors and the
+        # byte lists of files.
+        if self.files or self.event_loop or self.shared_memory or self.gzip:
+            inputs += file_runtime_inputs()
+        if self.environment:
+            inputs += env_runtime_inputs()
+        if self.shared_memory:
+            inputs += shared_memory_inputs()
+            if sys.platform.startswith("linux"):
+                # glibc before 2.34 has shm_open in a library of its own.
+                libraries = libraries.extended(LinkOptions(("rt",)))
+        if self.gzip:
+            inputs += gzip_runtime_inputs()
+            # glibc before 2.34 has dlopen in a library of its own.
+            libraries = libraries.extended(LinkOptions(("z", "dl") if sys.platform.startswith("linux") else ("z",)))
+        if self.sqlite:
+            sqlite_cflags, sqlite_libraries = sqlite_flags(compiler)
+            cflags, libraries = [*cflags, *sqlite_cflags], libraries.extended(sqlite_libraries)
+            inputs += sqlite_runtime_inputs()
+        if self.workers:
+            cflags = [*cflags, "-pthread"]
+            inputs += worker_runtime_inputs()
+        if self.matrices:
+            inputs += matrix_runtime_inputs()
+        if self.patterns:
+            inputs += regex_runtime_inputs()
+        if self.properties:
+            inputs += property_runtime_inputs()
+        if self.generators:
+            inputs += generator_runtime_inputs()
+        if self.optimize and not is_msvc(compiler):
+            cflags = [*cflags, *OPTIMIZED_RUNTIME]
+        # Async Tasks and generators share the fiber runtime: link each source once.
+        return list(dict.fromkeys(inputs)), cflags, libraries
+
+
 def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
     """Whether the program runs an event loop of its own: it has `async main` or runs async tests."""
     for node in analyses[root_name]["body"]:
@@ -215,31 +323,27 @@ def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
 
 def runtime_link_options(
     analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False, optimize: bool = False
-) -> dict[str, bool]:
-    """The runtime arguments of `link_program` for an analyzed graph and its linked LLVM IR."""
+) -> RuntimeParts:
+    """The parts to link for an analyzed graph and its linked LLVM IR."""
     # A native that waits creates Tasks even when no Sigil code uses async syntax.
     workers = WORKER_SYMBOLS.search(llvm_ir) is not None
     waits = workers or EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
     uses_async = waits or ASYNC_RUNTIME_SYMBOLS.search(llvm_ir) is not None
-    return {
-        "async_runtime": uses_async,
-        "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
-        "tls": TLS_SYMBOLS.search(llvm_ir) is not None,
-        "files": FILE_SYMBOLS.search(llvm_ir) is not None,
-        "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
-        "gzip": GZIP_SYMBOLS.search(llvm_ir) is not None,
-        "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
-        "sqlite": SQLITE_SYMBOLS.search(llvm_ir) is not None,
-        "workers": workers,
-        "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
-        "patterns": REGEX_SYMBOLS.search(llvm_ir) is not None,
-        "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
-        "generators": any(module.get("uses_generators") for module in analyses.values()),
-        "optimize": optimize,
-    }
-
-
-def generator_runtime_inputs() -> list[str]:
-    """Return the C sources of the generator runtime; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in GENERATOR_RUNTIME_SOURCES]
+    return RuntimeParts(
+        async_runtime=uses_async,
+        event_loop=waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
+        tls=TLS_SYMBOLS.search(llvm_ir) is not None,
+        files=FILE_SYMBOLS.search(llvm_ir) is not None,
+        environment=ENV_SYMBOLS.search(llvm_ir) is not None,
+        digests=DIGEST_SYMBOLS.search(llvm_ir) is not None,
+        passwords=PASSWORD_SYMBOLS.search(llvm_ir) is not None,
+        gzip=GZIP_SYMBOLS.search(llvm_ir) is not None,
+        shared_memory=SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        sqlite=SQLITE_SYMBOLS.search(llvm_ir) is not None,
+        workers=workers,
+        matrices=MATRIX_SYMBOLS.search(llvm_ir) is not None,
+        patterns=REGEX_SYMBOLS.search(llvm_ir) is not None,
+        properties=PROPERTY_SYMBOLS.search(llvm_ir) is not None,
+        generators=any(module.get("uses_generators") for module in analyses.values()),
+        optimize=optimize,
+    )

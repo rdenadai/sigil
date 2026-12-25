@@ -1,6 +1,6 @@
 """A server of std.http in several workers, where a handler that traps ends only its own worker.
 
-Coverage program: docs/examples/04-expert/21k-http.sl.
+Coverage program: docs/examples/04-expert/21m-http.sl.
 """
 
 from __future__ import annotations

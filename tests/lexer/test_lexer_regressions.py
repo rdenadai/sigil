@@ -827,7 +827,6 @@ FUTURE_RESERVED_KEYWORDS = [
     "case",
     "any",
     "all",
-    "unit",
 ]
 
 
@@ -917,5 +916,5 @@ def test_reserved_keyword_cannot_be_identifier() -> None:
 
 
 def test_delete_is_a_name() -> None:
-    """It names a method of HTTP, as in docs/examples/04-expert/21k-http.sl, and the language has no use for it."""
+    """It names a method of HTTP, as in docs/examples/04-expert/21m-http.sl, and the language has no use for it."""
     assert Lexer("a.sl", ["delete"]).tokenize()[0].type == TokenIdentifier.IDENTIFIER

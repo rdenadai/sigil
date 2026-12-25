@@ -50,6 +50,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
     """Resolve module, protocol, record, class, collection, and map members."""
 
     _called_methods: dict[int, Any]
+    # What MethodValueAnalyzerMixin reads when a member is no field
+    _names_generic_method: Any
+    _read_builtin_method: Any
+    _read_class_method: Any
+    _read_protocol_method: Any
 
     def _visit_ClassMemberAccess(self, node: ASTNode) -> ASTNode:
         """Analyze member access, calls, and super dispatch."""
@@ -131,7 +136,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 self._static_receiver_type(node, receiver)  # type: ignore[attr-defined]
                 return self._visit_module_member_access(node, namespace)
         if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:
-            if node.children[0].metadata.get("type_arguments"):
+            if node.children[0].metadata.get("type_arguments") and not self._names_generic_method(node, receiver):
                 self._raise_error("Type arguments require a function", node.children[0], code="E0372")  # type: ignore[attr-defined]
         receiver_type: Any = node.metadata.get("receiver_type")
         if receiver_type is None:
@@ -177,6 +182,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         member = node.children[0]
         name = str(member.value)
         method = protocol.methods.get(name) if protocol is not None else None
+        if method is not None and method.is_static and member.type != ASTType.CALL_EXPRESSION:
+            bindings = {**protocol_bindings(self._type_parameter_bound_type(parameter.name)), "Self": parameter}
+            self._read_method(member, self._substitute_type(method.type, bindings), on_type=True)
         if method is None or member.type != ASTType.CALL_EXPRESSION:
             self._raise_error(
                 f"Type parameter '{node.value}' has no static method '{name}'",
@@ -424,6 +432,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return node
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
+                self._read_protocol_method(member, protocol, bindings)
+                self._read_builtin_method(member, receiver_type)
                 self._raise_error(
                     f"Unknown member '{member_name}' on '{protocol.name}'",
                     member,
@@ -483,6 +493,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return node
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
+                self._read_protocol_method(member, protocol, bindings)
+                self._read_builtin_method(member, receiver_type)
                 self._raise_error(
                     f"Unknown member '{member_name}' on '{protocol.name}'",
                     member,
@@ -505,6 +517,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member = node.children[0]
             attribute = self._record_field(record, str(member.value))  # type: ignore[attr-defined]
             if attribute is None:
+                self._read_builtin_method(member, receiver_type)
                 self._raise_error(
                     f"Unknown member '{member.value}' on '{record.name}'",
                     member,
@@ -536,6 +549,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         class_symbol = self._type_named(class_name) if hasattr(receiver_type, "name") else None  # type: ignore[attr-defined]
         if not isinstance(class_symbol, ClassSymbol):
             self._require_known(receiver_type)  # type: ignore[attr-defined]
+            if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:
+                self._read_builtin_method(node.children[0], receiver_type)
             self._raise_error(
                 f"Type '{receiver_type}' has no members",
                 node,
@@ -620,6 +635,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0368",
                     help=f"Write `{class_symbol.name}.{member_name}`",
                 )
+            self._read_class_method(member, class_symbol, receiver_type, on_type=on_class)
+            if not on_class:
+                self._read_builtin_method(member, receiver_type)
             self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362")
         self._validate_class_member_visibility(class_symbol, member_name, attribute, member, "attribute")
         if on_class:
