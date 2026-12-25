@@ -326,7 +326,7 @@ class ProtocolBoundMixin:
                 self._raise_error(f"Bound '{type_text(child)}' is repeated", child, code="E0386")
             parents.append(kind)
         if len(parents) == 1:
-            return self._protocol_symbol(protocol_base(parents[0]).name)
+            return self._protocol_symbol(parents[0].name)  # The added one alone, which has no arguments.
         root = self.current_scope
         while root.enclosing_scope is not None:
             root = root.enclosing_scope
