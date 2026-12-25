@@ -57,11 +57,35 @@ typedef struct {
 } duration;
 
 /* The timer counts milliseconds, so the rest rounds up: a sleep never ends early. */
-sigil_task *sigil_io_sleep_for(const duration *length) {
+static uint64_t whole_milliseconds(const duration *length) {
     enum { MILLISECOND = 1000000 };
-    static uint8_t none;
     int64_t left = length->nanoseconds > 0 ? length->nanoseconds : 0;
-    return sigil_task_sleep((uint64_t)(left / MILLISECOND + (left % MILLISECOND != 0)), &none);
+    return (uint64_t)(left / MILLISECOND + (left % MILLISECOND != 0));
+}
+
+sigil_task *sigil_io_sleep_for(const duration *length) {
+    static uint8_t none;
+    return sigil_task_sleep(whole_milliseconds(length), &none);
+}
+
+/* Wait until the work has ended, and cancel it when it takes longer than the limit. Returns 0 only for work that the
+ * limit stopped; an await of the work tells the rest. */
+uint8_t sigil_io_ended_within(sigil_task *work, const duration *limit) {
+    sigil_task *alarm = NULL;
+    if (limit->nanoseconds > 0) {
+        alarm = sigil_task_alarm(whole_milliseconds(limit), work);
+        sigil_task_spawn(alarm);
+    } else {
+        sigil_task_cancel(work);
+    }
+    uint8_t stopped = sigil_task_settle(work);
+    if (stopped) sigil_task_cancel(work);
+    uint8_t late = alarm == NULL || sigil_task_status(alarm) == SIGIL_TASK_DONE;
+    if (alarm != NULL) {
+        sigil_task_cancel(alarm);
+        sigil_task_release(alarm);
+    }
+    return stopped || !late || sigil_task_status(work) == SIGIL_TASK_DONE;
 }
 
 /* read_line

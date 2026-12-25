@@ -274,3 +274,105 @@ def test_a_literal_is_checked_with_the_text_that_it_stands_for(tmp_path: Path, l
     assert errors(tmp_path, source) == (
         [] if fits else [("E0401", 4, f"'{literal}' is not a valid One: requires len(value) == 1")]
     )
+
+
+UNIT = "requires value in ['day', 'month']"
+
+
+@pytest.mark.parametrize(
+    ("condition", "good", "bad"),
+    [
+        ("string where value in ['a', 'b']", ["'a'", "'b'"], ["'x2'", "''"]),
+        ("string where value in {'a', 'b'}", ["'b'"], ["'x2'"]),
+        ("string where value not in ['a', 'b']", ["'x2'"], ["'a'"]),
+        ("string where 'a' in value", ["'cab'"], ["'x2'"]),
+        ("string where value in 'abc'", ["'bc'", "''"], ["'ca'"]),
+        ("string where value.len() == 1", ["'é'"], ["'x2'"]),
+        ("string where 0 < value.len() <= 2 and value not in ['ab']", ["'x2'"], ["'ab'", "'abc'", "''"]),
+        ("string where 'a' <= value < 'c'", ["'a'", "'bz'"], ["'A'", "'c'", "'é'"]),
+        ("int32 where value in [1, -2]", ["1", "-2"], ["5", "2"]),
+        ("int32 where value in {1, 2}", ["2"], ["5"]),
+        ("int32 where value in (1, 2)", ["2"], ["5"]),
+        ("int32 where value in (1..4)", ["1", "3"], ["0", "4"]),
+        ("int32 where value in (1..=4)", ["1", "4"], ["0", "5"]),
+        ("int32 where value in (4..1)", ["4", "2"], ["1", "5"]),
+        ("int32 where value in (3..3)", [], ["3"]),
+        ("int32 where value not in (1..4)", ["4"], ["2"]),
+        ("bool where value in [true]", ["true"], ["false"]),
+        ("float32 where value in [1.5, 2.5]", ["1.5"], ["3.5"]),
+    ],
+)
+def test_membership_and_length_of_a_literal(tmp_path: Path, condition: str, good: list[str], bad: list[str]) -> None:
+    source = f"type W = {condition}\nfn use(w: W) -> None:\n    print(w)\n"
+    calls = "".join(f"    use({literal})\n" for literal in [*good, *bad]) + "    print(1)\n"
+    _, _, text = condition.partition(" where ")
+    assert errors(tmp_path, f"{source}fn main() -> None:\n{calls}") == [
+        ("E0401", 5 + len(good) + index, f"{literal} is not a valid W: requires {text}")
+        for index, literal in enumerate(bad)
+    ]
+
+
+ENTERED = """\
+from units import TimeUnit
+import units as units
+class Clock:
+    part: TimeUnit = 'day'
+    pub fn new(part: TimeUnit):
+        self.part := part
+    pub fn turn(self, part: TimeUnit) -> None:
+        self.part := part
+    pub static fn of(part: TimeUnit) -> TimeUnit:
+        return part
+record Step:
+    part: TimeUnit
+fn wait(part: TimeUnit = 'day', other: TimeUnit = 'day') -> TimeUnit:
+    return part
+fn main() -> None:
+    let clock = Clock('day')
+"""
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "wait('day')",
+        "wait(part='day')",
+        "wait('month', 'day')",
+        "Clock('day')",
+        "clock.turn('day')",
+        "Clock.of('day')",
+        "print(Step { part: 'day' })",
+        "let a: TimeUnit = 'day'",
+        "let a: units.TimeUnit = 'day'",
+        "let a: Option[TimeUnit] = 'day'",
+        "let a: list[TimeUnit] = ['month', 'day']",
+        "let a: set[TimeUnit] = {'day'}",
+        "let a: map[TimeUnit, int32] = {'day': 1}",
+        "let a: map[int32, TimeUnit] = {1: 'day'}",
+        "let a: tuple[TimeUnit, int32] = ('day', 1)",
+        "let a = TimeUnit('day')",
+        "let a = lambda n: int32 -> TimeUnit => 'day'",
+    ],
+)
+def test_every_place_checks_a_value_of_a_list(tmp_path: Path, line: str) -> None:
+    units = f"module units\nexport type TimeUnit = string where {UNIT.removeprefix('requires ')}\n"
+    assert errors(tmp_path, f"{ENTERED}    {line}\n    print(1)\n", units=units) == []
+    found = errors(tmp_path, f"{ENTERED}    {line.replace('day', 'dayz')}\n    print(1)\n", units=units)
+    assert found == [("E0401", 17, f"'dayz' is not a valid TimeUnit: {UNIT}")]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "line"),
+    [
+        ("part: TimeUnit = 'day'\n", "part: TimeUnit = 'dayz'\n", 4),
+        ("fn wait(part: TimeUnit = 'day'", "fn wait(part: TimeUnit = 'dayz'", 13),
+        ("self.part := part\n    pub fn turn", "self.part := 'dayz'\n    pub fn turn", 6),
+        ("self.part := part\n    pub static", "self.part := 'dayz'\n    pub static", 8),
+        ("return part\nrecord", "return 'dayz'\nrecord", 10),
+    ],
+)
+def test_a_declaration_checks_a_value_of_a_list(tmp_path: Path, old: str, new: str, line: int) -> None:
+    units = f"module units\nexport type TimeUnit = string where {UNIT.removeprefix('requires ')}\n"
+    assert old in ENTERED
+    found = errors(tmp_path, ENTERED.replace(old, new), units=units)
+    assert found == [("E0401", line, f"'dayz' is not a valid TimeUnit: {UNIT}")]

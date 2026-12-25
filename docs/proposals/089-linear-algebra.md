@@ -1,15 +1,15 @@
 ---
 sep: 089
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Linear Algebra
 
-> **Status:** proposed. Answers #373. Extends [SEP-059](059-numeric-matrices.md).
+> **Status:** accepted. Answers #373. Extends [SEP-059](059-numeric-matrices.md).
 
 ## Motivation
 
@@ -63,9 +63,9 @@ fn main() -> Result[None, Error]:
   It can come later behind the same functions.
 - **Methods**, `a.solve(b)`. A matrix has many methods already, and few programs need these.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | C of our own, or LAPACK? | our own for the start |
 

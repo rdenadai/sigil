@@ -160,10 +160,9 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
 
     def _close_task_scopes(self: Any) -> None:
         """Join the scopes this function still has open, before an early exit leaves them."""
-        close = self._task_scope_close()
         for function, scope in reversed(self._task_scopes):
             if function is self._builder.function:
-                self._builder.call(close, (scope, UNIT))
+                self._builder.call(self._task_scope_close(), (scope, UNIT))
 
     def _emit_cancel_exit(self: Any) -> None:
         """Leave the running Task body after a cancellation, through its ordinary return path."""

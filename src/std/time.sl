@@ -108,6 +108,15 @@ export fn now() -> Timestamp:
 export fn at(since_epoch: Duration) -> Timestamp:
     return Timestamp(since_epoch.nanoseconds())
 
+export record TimeoutError:
+    message: string
+
+# The result of the work, or an error when the limit comes first. The work is then cancelled, and has stopped.
+export async fn timeout[T](work: Task[T], limit: Duration) -> Result[T, TimeoutError]:
+    if ended_within(work, limit):
+        return Ok(await work)
+    return Err(TimeoutError { message: `no result after {limit}` })
+
 # The whole part apart from the rest, because the product of a large count has more digits than a float64.
 fn rounded(count: float64, size: int64) -> int64:
     let whole = trunc(count)

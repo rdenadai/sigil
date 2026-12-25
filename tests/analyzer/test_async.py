@@ -659,8 +659,9 @@ def test_bounded_type_parameter_holding_a_task_cannot_become_a_protocol_value(he
 def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     source = PRELUDE + "async fn main() -> None:\n    let o: Option[Task[int32]] = fetch(1)\n"
     assert messages(source + "    print(o is None)\n") == []
-    # `==` with None follows the ordinary Option rule rather than the Task ban.
-    assert messages(source + "    print(o == None)\n") == ["Cannot compare Option[Task[int32]] with none"]
+    # `==` with None compares no Task, so the Task ban does not reach it.
+    assert messages(source + "    print(o == None)\n    print(None != o)\n") == []
+    assert messages(source + "    print(o == fetch(1))\n") == ["Task values have no =="]
 
 
 @pytest.mark.parametrize(

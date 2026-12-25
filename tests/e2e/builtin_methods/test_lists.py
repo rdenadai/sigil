@@ -67,6 +67,33 @@ def test_sort_orders_each_element_type(tmp_path, element: str, values: str, expe
     )
 
 
+def test_append_takes_an_element_of_the_same_list(tmp_path) -> None:
+    """The elements move when the list grows. A large element does not fit in the buffer on the stack."""
+    run_asan(
+        tmp_path,
+        """record Wide:
+    name: string
+    a: int64
+    b: int64
+    c: int64
+    d: int64
+    e: int64
+    f: int64
+    g: int64
+    h: int64
+
+fn main() -> None:
+    let names = [`a{1}`]
+    let wides = [Wide { name: `b{2}`, a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 }]
+    for index in 0..40:
+        names.append(names.get(index))
+        wides.append(wides.get(index))
+    print(`{names.len()} {names.get(40)} {wides.len()} {wides.get(40).name} {wides.get(40).h}`)
+""",
+        "41 a1 41 b2 8\n",
+    )
+
+
 def test_sort_is_stable_and_places_nan_last(tmp_path) -> None:
     run_asan(
         tmp_path,
