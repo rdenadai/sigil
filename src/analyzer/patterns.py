@@ -108,7 +108,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             self._set_compile_time_integer(symbol, merged_integer(*values))
         if coverage is not None:
             self._finish_member_coverage(coverage, node, subject_type)  # type: ignore[attr-defined]
-        elif not isinstance(subject_type, UnknownType):
+        elif not isinstance(subject_type, UnknownType) and "method_value" not in node.metadata:
             missing = missing_parts(node.children, subject_type)
             result_arms = {
                 arm.children[0].value

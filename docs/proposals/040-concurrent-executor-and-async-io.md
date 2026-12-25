@@ -58,6 +58,7 @@ spawned. The two synchronous helpers for UTF-8 that `std.io` first had are now
 | `net.resolve(host: string)` | `Task[Result[list[string], NetError]]` |
 | `net.connect(host: string, port: int32)` | `Task[Result[TcpStream, NetError]]` |
 | `net.read(stream: TcpStream, count: int32)` | `Task[Result[Option[list[byte]], NetError]]` |
+| `net.read_exact(stream: TcpStream, count: int64)` | `Task[Result[list[byte], NetError]]` ([SEP-085](085-binary-data.md)) |
 | `net.write(stream: TcpStream, data: list[byte])` | `Task[Result[None, NetError]]` |
 | `net.close(stream: TcpStream)` | `Task[Result[None, NetError]]` |
 

@@ -92,6 +92,9 @@ fn longest(path: string) -> Result[int64, Error]:
     return Ok(size)
 ```
 
+For a file that is not text, `read_exact(count)` gives the next `count` bytes, or an error when there
+are fewer. [`std.binary`](../std/binary.md) takes numbers and text out of them.
+
 ## Buffers and standard streams
 
 `io.buffer(text='')` from `std.io` is a file in memory. It has the same methods

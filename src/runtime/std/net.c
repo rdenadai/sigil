@@ -72,18 +72,21 @@ static void fail_lookup(lookup *search, cause why, const char *reason) {
         const char *verb = search->purpose == CONNECT ? "connect" : "listen";
         snprintf(operation, sizeof(operation), "%s '%s' port %d", verb, host, (int)search->port);
     }
-    failure error = failed(why, operation, reason);
+    /* Longer than the message of a failure: it can have the paths of two files. */
+    char message[280 + TLS_PROBLEM_SIZE];
+    snprintf(message, sizeof(message), "%s: %s", operation, reason);
+    std_error error = new_error(why, text(message));
     if (search->purpose == RESOLVE) {
         addresses_result *result = allocate(sizeof(*result));
-        result->error = failure_error(&error);
+        result->error = error;
         sigil_task_complete(search->task, result);
     } else if (search->purpose == LISTEN) {
         listener_result *result = allocate(sizeof(*result));
-        result->error = failure_error(&error);
+        result->error = error;
         sigil_task_complete(search->task, result);
     } else {
         stream_result *result = allocate(sizeof(*result));
-        result->error = failure_error(&error);
+        result->error = error;
         sigil_task_complete(search->task, result);
     }
 }

@@ -191,7 +191,7 @@ def test_a_client_that_fails_fails_alone(servers: list[Path], authority: Authori
 
 
 def test_the_files_of_a_server(tmp_path: Path, authority: Authority) -> None:
-    folder = authority.folder
+    folder = authority.folder  # Two paths of it are longer than the message of any other error.
     authority.issue("second", "DNS:localhost")
     locked = folder / "locked.key"
     subprocess.run(

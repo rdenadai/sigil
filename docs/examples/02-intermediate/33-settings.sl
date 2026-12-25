@@ -5,13 +5,16 @@ import std.settings as settings
 from std.settings import Secret, Settings
 
 type Port = int32 where value in 1..65536
-type Level = string where value in ['info', 'debug']
+
+enum Level:
+    Info
+    Debug
 
 @derive(Settings)
 record AppConfig:
     host: string = '127.0.0.1'
     port: Port = 8080
-    level: Level = 'info'
+    level: Level = Level.Info
     hosts: list[string] = []
     timeout: Option[float64]
     database_url: string

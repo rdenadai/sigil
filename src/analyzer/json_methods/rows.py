@@ -6,11 +6,11 @@ from typing import Any
 
 from src.analyzer.static_values import has_declared_default
 from src.analyzer.standard import DATABASE_ROW, DATABASE_VALUE
-from src.analyzer.types import BYTE, STRING, CollectionType, OptionType, RecordType, ResultType, SemanticType
+from src.analyzer.types import BYTE, STRING, CollectionType, EnumType, OptionType, RecordType, ResultType, SemanticType
 from src.lexer.token import Token
 from src.parser.schema import ASTNode
 
-from src.analyzer.json_methods.functions import JSON_SCALARS, SQLITE, SQLITE_ERROR
+from src.analyzer.json_methods.functions import JSON_SCALARS, SQLITE, SQLITE_ERROR, has_names
 from src.analyzer.json_methods.records import RecordWriter
 
 _BYTES = CollectionType("list", BYTE)
@@ -19,7 +19,7 @@ _BYTES = CollectionType("list", BYTE)
 def has_column(kind: SemanticType) -> bool:
     """Tell whether a value of SQLite can become a field of this type."""
     kind = kind.inner if isinstance(kind, OptionType) else kind
-    return (kind.wide or kind) in {*JSON_SCALARS, _BYTES}
+    return has_names(kind) or (kind.wide or kind) in {*JSON_SCALARS, _BYTES}
 
 
 class RowWriter(RecordWriter):
@@ -45,10 +45,13 @@ class RowWriter(RecordWriter):
 
     def _read(self, kind: SemanticType, token: Token) -> str:
         """Return the name for the function that reads a type, after writing it when std.sqlite has none."""
-        if kind.wide is None and not isinstance(kind, OptionType):
+        if kind.wide is None and not isinstance(kind, OptionType | EnumType):
             return "bytes_of" if kind == _BYTES else f"{kind}_of"
         inside: dict[str, Any] = {}
-        if kind.wide is not None:
+        if isinstance(kind, EnumType):
+            inside["type0"] = kind
+            lines = ["    return enum_of(type0, value)"]
+        elif kind.wide is not None:
             inside["convert"] = kind.symbol  # type: ignore[attr-defined]
             lines = [f"    return checked(convert(try {self._read(kind.wide, token)}(value)))"]
         else:
