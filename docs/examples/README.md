@@ -96,11 +96,13 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/36-digests.sl`](02-intermediate/36-digests.sl) | `std.digest`: digests of data, files, and pieces, a message with a key, and passwords | passing |
 | [`02-intermediate/32-uuids.sl`](02-intermediate/32-uuids.sl) | `std.uuid`: random ones, ones in order of time, ones made from a name, and `parse` | passing |
 | [`02-intermediate/33-settings.sl`](02-intermediate/33-settings.sl) | `std.settings`: a record from the environment, a file, and defaults, a `Secret`, and every mistake at once | passing |
+| [`02-intermediate/37-logging.sl`](02-intermediate/37-logging.sl) | `std.log`: levels, fields, a logger with fields of its own, and JSON lines in a file | passing |
 | [`02-intermediate/33-archives.sl`](02-intermediate/33-archives.sl) | `std.archive`: write and read a ZIP and a `.tar.gz`, one entry, a limit, and unpacking | passing |
 | [`02-intermediate/34-binary-data.sl`](02-intermediate/34-binary-data.sl) | `std.binary`: write and read a small file format, both orders of bytes, `read_exact`, and errors with a position | passing |
 | [`02-intermediate/30-regular-expressions.sl`](02-intermediate/30-regular-expressions.sl) | `std.regex`: `r'...'`, matches and their groups, `replace`, `split`, a wrong pattern, and a method named `match` | passing |
 | [`02-intermediate/35-methods-as-values.sl`](02-intermediate/35-methods-as-values.sl) | Methods as values: of an object, a class, a protocol, and a type of the language, also `async` and with effects | passing |
 | [`02-intermediate/36-fuzzy/main.sl`](02-intermediate/36-fuzzy/main.sl) | The package `fuzzy`: sets with soft edges, and rules that give one number | passing |
+| [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -143,6 +145,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/21h-time-limits.sl`](04-expert/21h-time-limits.sl) | `time.timeout`: a client that says nothing, and one limit for several steps | passing |
 | [`04-expert/21i-worker-pools.sl`](04-expert/21i-worker-pools.sl) | `std.worker`: workers that share one queue of jobs, and a new worker for one that failed | passing |
 | [`04-expert/21j-stopping-a-service.sl`](04-expert/21j-stopping-a-service.sl) | `std.process`: a server that answers its clients before it stops, and a limit for the rest | passing |
+| [`04-expert/21m-http.sl`](04-expert/21m-http.sl) | `std.http`: a server and its client in one program, JSON, a body in pieces, and a handler that is called without a network | passing |
 | [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.sqlite` with `await`, and a query that is cancelled | passing |
 | [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |

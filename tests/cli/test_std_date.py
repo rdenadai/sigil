@@ -14,7 +14,9 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY, ModuleGraphError
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.date as date\nimport std.worker as worker\nfrom std.date import Date, DateError\n\n"
+IMPORTS = (
+    "import std.date as date\nimport std.worker as worker\nfrom std.date import Date, DateError, Locale, TimeUnit\n\n"
+)
 MAIN = "\nfn main() -> None:\n    print(1)\n"
 
 
@@ -22,9 +24,9 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
     analyze(
         tmp_path,
         f"{IMPORTS}from std.time import Timestamp\n\nfn main() -> Result[None, Error]:\n"
-        "    let part: date.TimeUnit = 'day'\n"
+        "    let part: date.TimeUnit = date.TimeUnit.Day\n"
         "    let pattern: date.Pattern = 'DD/MM'\n"
-        "    let locale: date.Locale = 'pt'\n"
+        "    let locale: date.Locale = date.Locale.Pt\n"
         "    let now: Date = date.now()\n"
         "    let today: Date = date.today()\n"
         "    let day: Date = date.of(year=2026, month=12, day=24).at(hour=9, minute=30, second=1)\n"
@@ -49,9 +51,9 @@ def test_the_calendar_is_pure(tmp_path: Path) -> None:
     analyze(
         tmp_path,
         f"{IMPORTS}pure fn text(day: Date) -> string:\n"
-        "    let next = day.add(1, 'month').start_of('week').end_of('day').at(9).to_utc()\n"
-        "    let count = next.diff(day, 'days') + next.weekday()\n"
-        "    return `{next} {next.format('dddd', 'pt')} {count} {next < day} {next.timestamp()} {next.to_json()}`\n"
+        "    let next = day.add(1, TimeUnit.Month).start_of(TimeUnit.Week).end_of(TimeUnit.Day).at(9).to_utc()\n"
+        "    let count = next.diff(day, TimeUnit.Day) + next.weekday()\n"
+        "    return `{next} {next.format('dddd', Locale.Pt)} {count} {next < day} {next.timestamp()} {next.to_json()}`\n"
         + MAIN,
     )
 
@@ -83,19 +85,17 @@ def test_the_clock_and_the_zones_are_not_pure(tmp_path: Path, call: str) -> None
         ("date.of(2026, 13, 1)", "breaks the contract of 'of': requires 1 <= month <= 12"),
         ("date.of(0, 1, 1)", "breaks the contract of 'of': requires 1 <= year <= 9999"),
         ("date.now().at(24)", "breaks the contract of 'at': requires 0 <= hour <= 23"),
-        ("date.now().add(3, 'dayz')", "'dayz' is not a valid TimeUnit: requires value in ['year', 'years'"),
-        ("date.now().start_of('Day')", "'Day' is not a valid TimeUnit"),
-        ("date.now().format('YYYY', locale='fr')", "'fr' is not a valid Locale: requires value in ['en', 'pt']"),
+        ("date.now().add(3, TimeUnit.Days)", "Enum 'TimeUnit' has no variant 'Days'"),
+        ("date.now().start_of('day')", "expects TimeUnit, got string"),
+        ("date.now().format('YYYY', locale='pt')", "expects Locale, got string"),
     ],
 )
 def test_a_wrong_constant_does_not_compile(tmp_path: Path, call: str, message: str) -> None:
     assert message in errors(tmp_path, f"{IMPORTS}fn main() -> None:\n    let found = {call}\n")
 
 
-def test_a_leap_day_and_the_short_names_compile(tmp_path: Path) -> None:
-    analyze(
-        tmp_path, f"{IMPORTS}fn main() -> None:\n    let found = date.of(2000, 2, 29).add(1, 'day').end_of('days')\n"
-    )
+def test_a_leap_day_compiles(tmp_path: Path) -> None:
+    analyze(tmp_path, f"{IMPORTS}fn main() -> None:\n    let found = date.of(2000, 2, 29)\n")
 
 
 def test_a_date_does_not_go_to_a_worker(tmp_path: Path) -> None:

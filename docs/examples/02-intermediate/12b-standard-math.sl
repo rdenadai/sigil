@@ -15,3 +15,9 @@ fn main() -> None:
     print(math.log10(1000))
     print(math.degrees(math.atan2(y=1, x=1)))
     print(math.sin(PI / 2))
+    let smallest = math.INFINITY
+    let values: list[float64] = [2.5, -1.5, 4.0]
+    for value in values:
+        smallest := min(smallest, value)
+    print(smallest)
+    print(math.is_nan(math.NAN))

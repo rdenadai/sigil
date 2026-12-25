@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.native_harness import ASAN_OPTIONS, E2E_SKIP, asan_binary, compile_program, require_asan, tsan_binary
-from tests.e2e.tasks.c_harness import require_tsan, tsan_environment
+from tests.e2e.tasks.c_harness import require_tsan, run_until_started, tsan_environment
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -63,7 +63,10 @@ def run(
         for index, number in enumerate(numbers):
             deadline = time.monotonic() + 20
             while index == 0 and not catches(process, number):
-                assert process.poll() is None and time.monotonic() < deadline, process.communicate(timeout=5)
+                if process.poll() is not None:
+                    output, errors = process.communicate(timeout=5)
+                    return process.returncode, output, errors
+                assert time.monotonic() < deadline
                 time.sleep(0.01)
             time.sleep(pause)
             process.send_signal(number)
@@ -84,7 +87,8 @@ def run_everywhere(tmp_path: Path, source: str, *numbers: int, expected: tuple[i
     environment = tsan_environment(tmp_path)
     # Its own wait at the end would be the second that finish_within leaves.
     environment["TSAN_OPTIONS"] += ":atexit_sleep_ms=0"
-    assert run([str(tsan_binary(tmp_path, program_ll))], *numbers, environment=environment) == expected
+    command = [str(tsan_binary(tmp_path, program_ll))]
+    assert run_until_started(lambda: run(command, *numbers, environment=environment)) == expected
 
 
 SERVICE = """async fn answer(client: TcpStream) -> Result[None, NetError]:
@@ -265,3 +269,24 @@ async fn main() -> Result[None, NetError]:
     status, output, errors = run([str(build(tmp_path, source))])
     assert (status, output) == (1, "")
     assert errors.startswith(OVER.format("1 Task") + "net error [InvalidArgument]:")
+
+
+def test_a_worker_that_waits_for_the_end_can_trap(tmp_path: Path) -> None:
+    """Its listeners close with it, and what waits for the signal is none of them."""
+    source = """async fn work(number: int64) -> Result[None, NetError]:
+    let server = try await net.listen('127.0.0.1', 0)
+    let _ = spawn(process.wait_for_stop())
+    let accepting = spawn(net.accept(server))
+    await time.sleep(time.milliseconds(20))
+    print([1].get(number))
+    let _ = try await accepting
+    return Ok(None)
+
+async fn main() -> Result[None, WorkerError]:
+    match await worker.join(try worker.spawn(work, 1)):
+        Ok(_) => print('no trap')
+        Err(error) => print(error.reason)
+    return Ok(None)
+"""
+    status, output, errors = run([str(build(tmp_path, source))])
+    assert (status, output) == (0, "Trapped\n"), errors

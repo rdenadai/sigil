@@ -141,8 +141,10 @@ class ExpressionAnalyzerMixin(
             try:
                 decoded = decode_string_value(str(node.value))
                 decoded.encode("utf-8")
-            except (SyntaxError, UnicodeError, ValueError):
+            except UnicodeError:
                 self._raise_error("string literal must contain valid UTF-8 text", node, code="E0380")
+            except ValueError as error:
+                self._raise_error(f"string literal has an {error}", node, code="E0380")
             else:
                 if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded):
                     self._raise_error("string literal cannot contain Unicode surrogates", node, code="E0380")

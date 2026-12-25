@@ -20,7 +20,7 @@ A built-in can only be called. Its name alone, as in `let f = len` or
 | `clone(value)` | `(T) -> T` | A copy that shares nothing that can change. A class takes part through a method `clone(self) -> Self`, which it can write or derive. See [Copies](../03-advanced/02-protocols.md#copies). |
 | `reversed(value)` | `(T) -> Iterator[U]` | Reads a list, array, `tuple[T, ...]`, string, or range from its end. A class takes part through a method `reversed(self) -> Iterator[U]`. See [Iteration](../03-advanced/02-protocols.md#iteration). |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
-| `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two values of one type: numbers, strings, characters, tuples of them, or objects [with `compare`](../03-advanced/02-protocols.md#order). The first when they have the same place. |
+| `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two values of one type: numbers, strings, characters, tuples of them, or objects [with `compare`](../03-advanced/02-protocols.md#order). The first when they have the same place. A number literal takes the type of the other value. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
 | `assert(condition)` | `(bool) -> None` | Aborts when the condition is false, after printing the assertion's source text and location to stderr. |
 | `assert_eq(actual, expected)` / `assert_ne(actual, expected)` | `(T, T) -> None` | Compares like `==` or `!=`; on failure prints the source text, location, and both values, then aborts. See [Testing](../02-intermediate/09-testing.md). |

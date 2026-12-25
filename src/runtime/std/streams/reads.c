@@ -90,14 +90,15 @@ static void collect(reader *waiting, const uint8_t *bytes, size_t count) {
 static void bytes_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *buffer) {
     sigil_stream *stream = handle->data;
     if (count == 0) return;
+    sigil_stream_enter(stream);
     if (count > 0) {
         reader *first = stream->first_reader;
         if (first->collect) {
             collect(first, (const uint8_t *)buffer->base, (size_t)count);
-            return;
+        } else {
+            unlink_reader(first);
+            complete_read(first, (const uint8_t *)buffer->base, (size_t)count, NULL);
         }
-        unlink_reader(first);
-        complete_read(first, (const uint8_t *)buffer->base, (size_t)count, NULL);
     } else if (count == UV_EOF) {
         stream->at_eof = 1;
         sigil_stream_end_reads(stream, NULL);
@@ -107,6 +108,7 @@ static void bytes_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *bu
         sigil_stream_end_reads(stream, &error);
     }
     sigil_stream_update_reading(stream);
+    sigil_stream_leave(stream);
 }
 
 /* Give the readers what TLS already has, in the order in which they asked. */
@@ -136,6 +138,7 @@ static void serve_secure_readers(sigil_stream *stream) {
 static void wire_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *buffer) {
     sigil_stream *stream = handle->data;
     if (count == 0) return;
+    sigil_stream_enter(stream);
     if (count == UV_EOF) {
         /* Somebody between the two sides can cut the connection, but cannot say goodbye. */
         const char *reason = stream->tls.greeted ? "the connection was cut: it ended without the goodbye of TLS"
@@ -151,6 +154,7 @@ static void wire_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *buf
         }
     }
     sigil_stream_update_reading(stream);
+    sigil_stream_leave(stream);
 }
 
 /* A reader waits for bytes of the socket, and so does whoever needs the greeting of TLS. */
@@ -208,8 +212,10 @@ static void start_read(sigil_task *task, void *env) {
         waiting->previous = stream->last_reader;
         *(stream->last_reader != NULL ? &stream->last_reader->next : &stream->first_reader) = waiting;
         stream->last_reader = waiting;
+        sigil_stream_enter(stream);
         if (stream->tls.session != NULL && sigil_stream_can_exchange(stream)) serve_secure_readers(stream);
         sigil_stream_update_reading(stream);
+        sigil_stream_leave(stream);
     }
 }
 
@@ -221,7 +227,7 @@ static void stop_read(void *env) {
 
 static void release_reader(void *env) {
     reader *waiting = env;
-    sigil_stream_drop_hold(waiting->stream);
+    sigil_stream_release(waiting->stream);
     free(waiting->collected);
     free(waiting);
 }
@@ -238,7 +244,7 @@ static reader *new_reader(sigil_stream *stream, int32_t count, const sigil_type_
     waiting->stream = stream;
     waiting->count = count;
     waiting->byte_ops = byte_ops;
-    ++stream->holds;
+    sigil_stream_retain(stream);
     return waiting;
 }
 

@@ -89,15 +89,18 @@ Control over when and how a program runs.
 - [`std.path`](std/path.md): paths as text
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
 - [`std.env`](std/env.md): program arguments and environment variables
+- [`std.log`](std/log.md): say what a program does, line by line
 - [`std.settings`](std/settings.md): the settings of a program as a record
 - [`std.json`](std/json.md): read and write JSON as maps and lists
 - [`std.csv`](std/csv.md): read and write CSV
 - [`std.url`](std/url.md): read, change, and write URLs
+- [`std.http`](std/http.md): an HTTP client and server, also without async
 - [`std.sqlite`](std/sqlite.md): keep data in a SQLite database
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
 - [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
+- [`std.stats`](std/stats.md): statistics, and distances between points
 - [`std.regex`](std/regex.md): search a text for a pattern
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.binary`](std/binary.md): numbers and text in bytes

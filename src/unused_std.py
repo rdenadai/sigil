@@ -56,6 +56,9 @@ class _Module:
         # The functions that no program can name.
         self.private: set[str] = set()
         self.imports: list[tuple[str, dict[str, str]]] = []
+        # The names that it passes on from other modules, and those of them that something needs.
+        self.passed_on: set[str] = set()
+        self.needed: set[str] = set()
         # The classes with methods of std.json, each without them.
         self.plain: dict[int, ASTNode] = {}
         for statement in body:
@@ -69,6 +72,10 @@ class _Module:
                     self.private.add(declared)
             elif node.type == ASTType.IMPORT_STATEMENT:
                 self.imports.append(_imported(node))
+            elif statement.type == ASTType.EXPORT_DECLARATION and statement.value == "names":
+                imported = {name for _, names in self.imports for name in names}
+                self.passed_on.update(imported.intersection(str(child.value) for child in statement.children))
+                self.start.append(replace(statement, children=[]))
             else:
                 self.start.append(statement)
         # A native can return an object of a class of its module.
@@ -113,6 +120,9 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
                 if (plain := module.plain.get(id(statement))) is not None:
                     (pending if has_documents else waiting).append((seen, _words(statement)))
                 pending.append((seen, _words(plain or statement)))
+            elif word in module.passed_on - module.needed:
+                module.needed.add(word)
+                pending.append((module.imports, {word}))
 
     for name, unit in graph.modules.items():
         if name not in modules:
@@ -144,10 +154,11 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
     for name, module in modules.items():
         dropped = {id(node) for node in module.declared.values()} - module.kept
         plain = {} if has_documents else module.plain
-        if not dropped and not plain:
+        if not dropped and not plain and module.passed_on <= module.needed:
             continue
         ast = dict(units[name].ast)
-        body = (_without_names(plain.get(id(node), node), modules) for node in ast["body"] if id(node) not in dropped)
+        nodes = (plain.get(id(node), node) for node in ast["body"] if id(node) not in dropped)
+        body = (_without_names(node, module, modules) for node in nodes)
         ast["body"] = [node for node in body if node is not None]
         # The functions and methods with a contract are listed besides the body, too.
         for statement in module.declared.values():
@@ -169,14 +180,18 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
     return replace(graph, modules=units)
 
 
-def _without_names(node: ASTNode, modules: dict[str, _Module]) -> ASTNode | None:
-    """An import without the names of declarations that are gone."""
+def _without_names(node: ASTNode, own: _Module, modules: dict[str, _Module]) -> ASTNode | None:
+    """An import or a list of exports without the names of declarations that are gone."""
+    if node.type == ASTType.EXPORT_DECLARATION and node.value == "names":
+        kept = [child for child in node.children if str(child.value) not in own.passed_on - own.needed]
+        return replace(node, children=kept) if kept else None
     if node.type != ASTType.IMPORT_STATEMENT or not node.children or (source := modules.get(str(node.value))) is None:
         return node
     children = [
         child
         for child in node.children
-        if (statement := source.declared.get(child.value[0])) is None or id(statement) in source.kept
+        if child.value[0] not in source.passed_on - source.needed
+        and ((statement := source.declared.get(child.value[0])) is None or id(statement) in source.kept)
     ]
     return replace(node, children=children) if children else None
 

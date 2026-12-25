@@ -191,7 +191,9 @@ This prints:
 
 The variance and the standard deviation are `var()` and `std()`, with the same optional
 axis. They divide by the number of elements; `std(ddof=1)` divides by one less, as for a
-sample. `cumsum(axis)` and `cumprod(axis)` keep every step, so the shape stays.
+sample. `median()` is the value in the middle, and `quantile(part)` the value below which a part
+from 0 to 1 of the elements lies, also with an optional axis. [`std.stats`](../std/stats.md) has
+more for lists and matrices. `cumsum(axis)` and `cumprod(axis)` keep every step, so the shape stays.
 
 ## Comparisons and masks
 
@@ -379,4 +381,4 @@ The programs are
 
 [Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
 
-Designed in: [SEP-059: Numeric Arrays and Matrices](../../proposals/059-numeric-matrices.md).
+Designed in: [SEP-059: Numeric Arrays and Matrices](../../proposals/059-numeric-matrices.md), [SEP-087: Statistics](../../proposals/087-statistics.md).

@@ -26,6 +26,7 @@ from src.analyzer.types import (
     MatrixType,
     SemanticType,
     TupleType,
+    TypeParameterType,
     UnknownType,
     is_printable,
 )
@@ -274,6 +275,9 @@ class CallArgumentAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"abs expects a numeric argument, got {types[0]}", node, code="E0307")
             return
         if name in {"min", "max"} and types:
+            shared = TypeParameterType("T")
+            self._fit_number_literals([(shared, argument) for argument in arguments])  # type: ignore[attr-defined]
+            types = [self._node_type(argument) for argument in arguments]
             for value in types:
                 self._require_order(value, node, f"{name} expects values that have an order, got {value}", "E0307")
             if len(types) == 2 and types[0] != types[1]:

@@ -669,7 +669,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         a collection whose values are an Option gives one `None` for a missing key: the fallback is `None` there.
         """
         owner = class_symbol.owner(self._method_owner(class_symbol, "get_or") or "")
-        if owner is None or not owner.unique_name.startswith(module_codegen_prefix("std.collections")):
+        prefixes = tuple(module_codegen_prefix(module) for module in ("std.collections", "std.http.wire"))
+        if owner is None or not owner.unique_name.startswith(prefixes):
             return False
         values = kind.arguments[1] if isinstance(kind, GenericType) and len(kind.arguments) == 2 else None
         if isinstance(values, OptionType) and is_only_key(call):

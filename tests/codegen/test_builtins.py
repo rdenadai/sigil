@@ -495,7 +495,8 @@ def test_codegen_rejects_min_mixed_types() -> None:
         _generate(
             """
             fn main() -> None:
-                let v: int32 = min(3, 0.5)
+                let count: int32 = 3
+                let v: int32 = min(count, 0.5)
             """
         )
     assert "min" in str(error.value)

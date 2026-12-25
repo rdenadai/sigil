@@ -427,7 +427,8 @@ class RecordAnalyzerMixin:
                             note=f"{record.noun} '{record.name}' declares '{field.value.name}' without a default",
                             help=f"Provide a value for '{field.value.name}'",
                         )
-        for field_node in node.children:
+        # A number literal takes the type that the other fields decide, so it comes after them.
+        for field_node in sorted(node.children, key=lambda field: self._literal_rank(field.children[0])):  # type: ignore[attr-defined]
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._safe_visit(field_node.children[0]))  # type: ignore[attr-defined]
                 base = source.base if isinstance(source, GenericType) else source
@@ -470,7 +471,10 @@ class RecordAnalyzerMixin:
                 field_node.children[0], self._substitute_type(field.type, bindings), unbound
             )
             value = self._visit_expecting(field_node.children[0], kind)
-            if len(fixed) < len(record.type_parameters):  # what is left in a fixed type belongs to the enclosing body
+            if len(fixed) < len(record.type_parameters):
+                if self._literal_rank(value) and not self._contains_type_parameter(kind):  # type: ignore[attr-defined]
+                    self._enter_number_literal(value, kind.wide or kind)  # type: ignore[attr-defined]
+                # What is left in a fixed type belongs to the enclosing body
                 self._infer_type_arguments(
                     self._substitute_type(field.type, fixed),  # type: ignore[attr-defined]
                     self._node_type(value),

@@ -84,7 +84,6 @@ class TokenKeyword(TokenType):
     IMPORT = "IMPORT"
     FROM = "FROM"
     AS = "AS"
-    DELETE = "DELETE"
     FN = "FUNCTION"
     FUNCTION = "FUNCTION"
     OVERRIDE = "OVERRIDE"

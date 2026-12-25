@@ -237,14 +237,14 @@ def test_a_large_literal_is_accepted_where_float64_is_expected(parse, body):
 @pytest.mark.parametrize("kind", ["float64", "Option[float64]", "complex"])
 def test_literals_of_a_long_expression_are_declared_in_linear_time(parse, monkeypatch, kind):
     calls = 0
-    literal_only = conversions._literal_only
+    literal_only = conversions.literal_only
 
     def counted(node):
         nonlocal calls
         calls += 1
         return literal_only(node)
 
-    monkeypatch.setattr(conversions, "_literal_only", counted)
+    monkeypatch.setattr(conversions, "literal_only", counted)
 
     def count(terms: int) -> int:
         nonlocal calls

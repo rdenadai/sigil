@@ -63,8 +63,11 @@ EVENT_LOOP_SOURCES = (
     "std/streams/secure.c",
     "std/process.c",
     "std/stop.c",
+    "std/http.c",
 )
-EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|sqlite|tls)_", re.MULTILINE)
+EVENT_LOOP_SYMBOLS = re.compile(
+    r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|http|sqlite|tls)_", re.MULTILINE
+)
 
 # TLS over OpenSSL, linked only into programs that can ask for it.
 TLS_RUNTIME_SOURCES = ("std/tls.c",)
@@ -90,9 +93,9 @@ PASSWORD_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_password_", re.MULTILINE)
 GZIP_SOURCES = ("std/gzip.c", "std/archive.c")
 GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:gzip|archive)_", re.MULTILINE)
 
-# The natives of std.env, std.time, std.random and std.uuid that ask the system, linked only into programs that use one.
-ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
-ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy)_", re.MULTILINE)
+# The natives of std.env, std.time, std.random, std.uuid and std.log that ask the system, linked only into programs that use one.
+ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c", "std/log.c")
+ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy|log)_", re.MULTILINE)
 
 # The natives of std.shared, linked only into programs that import it.
 SHARED_MEMORY_SOURCES = ("std/shared.c",)

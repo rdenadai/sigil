@@ -238,9 +238,10 @@ worker. Every copy names the same connection or listener.
 When the last copy of a `TcpListener` goes away, it stops by itself. A Task that
 waits in `accept` has a copy.
 
-When the last copy of a `TcpStream` goes away, the connection closes by itself: pending reads end
-with `Closed`, and unfinished writes are cancelled. Call `close` when your writes
-have to be sent.
+When the last copy of a `TcpStream` goes away, the connection closes by itself. A
+Task of `read`, `write`, or `close` has a copy until it ends, so a spawned `read`
+keeps the connection open while it waits: cancel it to stop it. Call `close` when
+you want to know that your writes were sent.
 
 ## Errors
 

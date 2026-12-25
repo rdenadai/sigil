@@ -32,14 +32,14 @@ without a name, between workers of one process.
 ```sigil
 import std.encoding as encoding
 import std.process as process
-from std.process import Pipe, ProcessError
+from std.process import Pipe, ProcessError, Stdio
 
 async fn main() -> Result[None, ProcessError]:
     let listed = try await process.run('ls', ['-l', '/tmp'])
     print(encoding.from_utf8_lossy(listed.stdout))
     print(process.success(listed.status))
 
-    let child = try await process.start('cat', stdin='pipe', stdout='pipe')
+    let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe)
     let input = process.stdin(child)
     if input is Pipe:
         try await process.write(input, encoding.utf8('ping'))
@@ -103,6 +103,11 @@ export record ProcessError:
     reason: ProcessReason
     message: string
 
+export enum Stdio:
+    Inherit
+    Pipe
+    Null
+
 # Exactly one field is set: `code` when the child exited, `signal` when a signal ended it.
 export record ExitStatus:
     code: Option[int32] = None
@@ -119,7 +124,7 @@ export const SIGQUIT: int32 = 3
 export const SIGKILL: int32 = 9
 export const SIGTERM: int32 = 15
 
-export fn start(program: string, args: list[string] = [], cwd: Option[string] = None, env: map[string, string] = {}, inherit_env: bool = true, stdin: string = 'inherit', stdout: string = 'inherit', stderr: string = 'inherit', kill_on_drop: bool = false) -> Task[Result[Child, ProcessError]]:
+export fn start(program: string, args: list[string] = [], cwd: Option[string] = None, env: map[string, string] = {}, inherit_env: bool = true, stdin: Stdio = Stdio.Inherit, stdout: Stdio = Stdio.Inherit, stderr: Stdio = Stdio.Inherit, kill_on_drop: bool = false) -> Task[Result[Child, ProcessError]]:
     ...
 
 export async fn run(program: string, args: list[string] = [], cwd: Option[string] = None, env: map[string, string] = {}, inherit_env: bool = true, input: Option[list[byte]] = None) -> Result[ProcessResult, ProcessError]:
@@ -224,22 +229,10 @@ file that the user may execute; one that exists but may not be executed gives
 - Environment: `inherit_env = true` starts from the parent's environment and
   then applies `env`, which replaces variables of the same name (extend);
   `inherit_env = false` uses exactly `env` (replace).
-- `stdin`, `stdout`, `stderr`: each is `'inherit'`, `'pipe'`, or `'null'`
+- `stdin`, `stdout`, `stderr`: each is `Stdio.Inherit`, `Stdio.Pipe`, or `Stdio.Null`
   (`/dev/null`).
-- `kill_on_drop`: when the last user alias of the `Child` is released while
-  the child still runs, the runtime sends `SIGKILL`. Default `false`.
-
-The stdio modes are string literals checked at compile time, like the `by`
-argument of `map.contains` (SEP-009), because Sigil has no enum type yet. An
-argument of `start` for `stdin`, `stdout`, or `stderr` that is not one of the
-three literals, including a variable or a constant, is error `E0346`:
-
-```text
-error[E0346]: Argument 'stdout' of start must be one of the literals 'inherit', 'null', 'pipe'
-```
-
-A call through a `Callable` value escapes the check. The runtime checks the
-modes again and reports any other string as `Err(InvalidArgument)`.
+- `kill_on_drop`: when no value and no Task of `wait` names the `Child` any
+  more and the child still runs, the runtime sends `SIGKILL`. Default `false`.
 
 Strings with an embedded NUL in `program`, `args`, `cwd`, or `env`, an empty
 `program` or `cwd`, and an `env` name that is empty or contains `=` are
@@ -275,7 +268,7 @@ OS pid, which stays readable after exit.
 
 ### Pipes
 
-`process.stdin(child)` returns the `Pipe` when `stdin` was `'pipe'`, and
+`process.stdin(child)` returns the `Pipe` when `stdin` was `Stdio.Pipe`, and
 `None` otherwise; the same for `stdout` and `stderr`. Repeated calls return
 aliases of one `Pipe`. A program tests the `Option` with `is Pipe`, `is None`,
 or `??`.
@@ -284,23 +277,25 @@ or `??`.
 contract word for word, with `ProcessError` in place of `NetError`: FIFO
 reads and writes, sticky EOF as `Ok(None)`, partial reads, write snapshots
 taken at admission, bounded native queues with `Backpressure`, close that
-drains accepted writes, implicit close when the last user alias drops, and
-the two-count model (user aliases and internal holds). Writing to a pipe
+drains accepted writes, and implicit close when the last alias drops, a Task
+that uses the pipe included. Writing to a pipe
 whose reader is gone is `Err(Closed)`. A read on the stdin pipe, or a write on
 the stdout or stderr pipe, is `Err(InvalidArgument)`.
 
 The `Child` holds an alias of each of its pipes until its own last alias is
 released. Dropping the `Child` therefore closes the pipes that the program no
 longer names: the child sees the end of its input, and a write to an output
-pipe nobody reads fails in the child instead of blocking it forever.
+pipe nobody reads fails in the child instead of blocking it forever. A Task of
+`wait` does not keep the pipes open: it has no use for them, and a child that
+waits for the end of its input would never exit.
 
 ### `run`
 
-`process.run(program, args, ...)` starts the child with `stdout = 'pipe'`
-and `stderr = 'pipe'`, reads both concurrently, waits for the child, and
+`process.run(program, args, ...)` starts the child with `stdout=Stdio.Pipe`
+and `stderr=Stdio.Pipe`, reads both concurrently, waits for the child, and
 returns a `ProcessResult`. When `input` holds a list, stdin is a pipe that
 receives those bytes and is then closed; with `None`
-stdin is `'null'`, so a captured child cannot block on the parent's terminal.
+stdin is `Stdio.Null`, so a captured child cannot block on the parent's terminal.
 A child that exits without reading all of its input is not an error of `run`.
 `run` always sets `kill_on_drop`: cancelling the `run` Task kills the child
 with `SIGKILL`, reaps it, and releases the pipes.
@@ -317,7 +312,7 @@ too, as in other languages.
 ### Lifetime and program exit
 
 No child is ever left a zombie. The runtime holds every child internally
-until libuv reports its exit, even after the last user alias is gone, and
+until libuv reports its exit, even after the last alias is gone, and
 then reaps it.
 
 When `async main` finishes (normally, with an error, or cancelled), the
@@ -509,13 +504,7 @@ does for `IoError`. SEP-023's list of `main` return types gains these when
 this SEP is implemented. Types are matched by `std` module identity, not by
 record name.
 
-Compile-time diagnostics:
-
-| Code | Meaning |
-|---|---|
-| `E0346` | A stdio mode of `process.start` is not one of the literals `'inherit'`, `'pipe'`, `'null'` |
-
-`E0347`-`E0349` stay reserved for this SEP. Every other invalid argument is a
+`E0347`-`E0349` stay reserved for this SEP. An invalid argument is a
 run-time `Err` (SEP-040 decision), and every type check is an ordinary E0300 /
 E0307 signature mismatch.
 
@@ -603,7 +592,7 @@ Each stage is one pull request with its tests.
 
 1. **`std.process` modules and native table.** `src/std/process.sl` with its
    records, constants, and Sigil functions, the native table entries, the
-   opaque types `Child` and `Pipe`, and the stdio-mode check `E0346`. Tests:
+   and the opaque types `Child` and `Pipe`. Tests:
    imports, signatures, defaults, `--check` on usage, opaque-type rules.
 2. **`std.shared`.** `src/std/shared.sl`, the opaque type `SharedBuffer`, the
    C runtime and lowering for create, open, unlink, allocate, views, bounds
@@ -634,7 +623,7 @@ Implemented on Linux, 2026-12-23, with native tests under AddressSanitizer in
 `tests/e2e/process/` and `tests/e2e/shared/`, and performance tests in
 `tests/performance/test_process_performance.py`:
 
-- stage 1: `std.process`, `Child`, `Pipe`, and `E0346`;
+- stage 1: `std.process`, `Child`, and `Pipe`;
 - stage 2: `std.shared`, `SharedBuffer`, `SharedError` at `main` and
   `async main`;
 - stage 3: `start`, `wait`, `kill`, `pid`, `id`, PATH resolution, argument
@@ -653,10 +642,12 @@ Future work: macOS verification, and Windows.
 - **`process.spawn`.** Rejected: it would hide the `spawn` builtin of
   SEP-023 in every program that imports it bare, and in `std.process`, whose
   `run` needs that builtin.
-- **An `Options` record and a `Stdio` record.** Rejected for named
-  parameters: the compile-time check of the stdio modes reads call arguments,
-  and named parameters with defaults give the same call sites
-  (`process.start('ls', cwd='/', stdout='pipe')`) without two more types.
+- **An `Options` record.** Rejected: named parameters with defaults give the
+  same call sites (`process.start('ls', cwd='/', stdout=Stdio.Pipe)`) without
+  one more type.
+- **A text for each stream, `stdout='pipe'`.** The first version, from before
+  Sigil had enums. It needed an error of its own, `E0346`, a literal at each
+  call, and a second check when the program ran. The enum needs none of these (#561).
 - **Methods on `Child` (`child.wait()`).** Rejected for consistency with
   `TcpStream`: compiler-owned handles expose module functions, and SEP-042
   native entries are module functions.

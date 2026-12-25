@@ -913,3 +913,8 @@ def test_reserved_keyword_cannot_be_identifier() -> None:
         # No IDENTIFIER token for the reserved name; the keyword takes its slot.
         ident_for_reserved = [t for t in toks if t.type == TokenIdentifier.IDENTIFIER and t.value == keyword]
         assert ident_for_reserved == []
+
+
+def test_delete_is_a_name() -> None:
+    """It names a method of HTTP, as in docs/examples/04-expert/21m-http.sl, and the language has no use for it."""
+    assert Lexer("a.sl", ["delete"]).tokenize()[0].type == TokenIdentifier.IDENTIFIER

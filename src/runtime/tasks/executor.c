@@ -499,6 +499,8 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
     executor.main = main;
     start(main);
     uint8_t cancelled_children = 0;
+    enum { ROUNDS_FOR_EACH_POLL = 16 };
+    uint32_t rounds = 0;
     for (;;) {
         run_ready_round();
         if (main->state == SIGIL_TASK_CANCELLED && !cancelled_children) {
@@ -512,7 +514,12 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
         if (executor.cancelled_ready > 0) continue;
         if (executor.native_pending > 0) {
             if (executor.poll == NULL) die("native task without a wait backend");
-            executor.poll(executor.ready_head == NULL);
+            /* A look at the system costs more than most rounds, and most await a Task that needs no event. */
+            if (executor.ready_head == NULL) {
+                executor.poll(1);
+            } else if (++rounds % ROUNDS_FOR_EACH_POLL == 0) {
+                executor.poll(0);
+            }
         } else if (executor.ready_head != NULL) {
             /* Channels that never make a Task wait would keep a worker away from its loop. */
             if (sigil_workers != NULL && sigil_workers->cancel_waits()) executor.poll(0);

@@ -178,7 +178,7 @@ def test_string_escape_errors_are_reported_during_analysis() -> None:
         """
     )
 
-    with pytest.RaisesGroup(semantic_diagnostic(SemanticError, "string literal must contain valid UTF-8 text")):
+    with pytest.RaisesGroup(semantic_diagnostic(SemanticError, r"string literal has an unsupported escape \q")):
         SemanticAnalyzer(ast).analyze()
 
 
