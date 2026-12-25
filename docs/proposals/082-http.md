@@ -215,7 +215,7 @@ blocks.
   messages. The answer is 400, and the connection ends.
 - A header with a line end in its name or value is `Err` when it is sent, so that nobody can add
   headers through a value.
-- The first line and the headers have limits of 8 KB and 64 KB.
+- The first line and the headers have limits of 8 KB and 64 KB, and there are at most 200 headers.
 - The client removes `authorization` and cookies when it follows a redirect to another host or port,
   and does not go from `https` to `http`. After 303 it uses GET, and for a POST also after 301 and
   302, as browsers do.
