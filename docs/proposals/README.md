@@ -130,6 +130,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [067](067-dates.md) | Dates | accepted | 2026-12-24 | 2026-12-24 |  | |
 | [068](068-time-limits.md) | Time Limits for Tasks | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [069](069-stopping-a-service.md) | Stopping a Service | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [070](070-worker-pools.md) | Worker Pools | accepted | 2026-12-25 | 2026-12-25 |  | |
 
 ## Platforms
 
