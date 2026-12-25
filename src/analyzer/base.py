@@ -185,6 +185,8 @@ class AnalyzerBase(
         self._pattern_equalities: dict[str, SemanticType] | None = None
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
+        self._types_named = False  # Set when every type of the module has its symbol.
+        self._unknown_type_names: list[tuple[str, ASTNode]] = []
         self._empty_literals: list[ASTNode] = []
         self._option_inference_nodes: dict[int, set[int]] = {}
         # Declarations whose only value so far is None, by symbol id; an assignment gives them a type.
@@ -665,6 +667,7 @@ class AnalyzerBase(
         symbol.compile_time_integer = value
 
     def _finish(self) -> AnalysisResult:
+        self._report_unknown_types()
         # An expression can be analyzed more than once, as a piped value is; its error is still one.
         distinct: dict[tuple[str, int | None, int | None], SemanticError] = {}
         for error in self.diagnostics:
@@ -713,6 +716,7 @@ class AnalyzerBase(
                 self.diagnostics.append(error)
 
     def _analyze_bodies(self) -> AnalysisResult:
+        self._types_named = True
         body = self._ast.get("body", [])
         self._declare_protocols(body)
         self._declare_bound_lists()
