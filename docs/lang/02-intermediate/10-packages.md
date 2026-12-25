@@ -54,6 +54,8 @@ error. `import text` alone is an error: import a module of the package.
   any version tag matches.
 - `{ git = "<url>", tag = "v1.2.0" }` or `{ git = "<url>", rev = "<commit>" }`:
   one tag or one revision.
+- `{ git = "<url>", folder = "libs/text", version = "^1.2" }`: a package in a
+  folder of its repository. See below.
 - `"^1.2"` or `{ version = "^1.2", registry = "work" }`: the highest version
   that a registry index lists and the range accepts.
 
@@ -62,6 +64,25 @@ absolute path. `http://` and `git://` are refused (E0345) because they are not
 encrypted, and so is a URL that holds a password or token: git's credential
 helpers and ssh keys authenticate instead. Version ranges are
 `1.2.0` (exact), `=1.2`, `^1.2.0`, `~1.2.0`, `>=1.0,<2.0`, and `*`.
+
+### A package in a folder
+
+A repository can hold several packages. `folder` says where the `sigil.toml` of
+the one you want is, from the top of the repository:
+
+```toml
+[dependencies]
+text = { git = "https://example.com/all.git", folder = "libs/text", tag = "v1.2.0" }
+```
+
+Only the files of that folder are fetched, and only they count for the checksum
+in `sigil.lock`. The tags belong to the repository, so its packages share their
+versions. The folder must stay inside of the repository: `..`, an absolute path,
+and a symbolic link are errors. A link in the package that leads out of the
+folder is an error too.
+
+A fetched package cannot have a path dependency. When it needs another package
+of its own repository, it names that one with `git` and `folder` too.
 
 ## Registries
 
@@ -137,6 +158,7 @@ version satisfies are an error.
 ```sh
 sigil add text --path vendor/text
 sigil add json --git https://example.com/json.git --version '^1.2'
+sigil add text --git https://example.com/all.git --folder libs/text
 sigil add csv --version '^0.3'          # from the default index
 sigil add report --registry work --version 2.0
 sigil remove json

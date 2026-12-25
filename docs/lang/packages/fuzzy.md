@@ -7,9 +7,10 @@ degree from 0 to 1, combines rules, and gets one number back.
 
 `fuzzy` is a [package](../02-intermediate/10-packages.md), and not a part of the standard library.
 It is in the folder [`packages/fuzzy`](../../../packages/fuzzy) of the Sigil repository. Add it to a
-project by its path:
+project from the repository, or by its path in a clone:
 
 ```sh
+sigil add fuzzy --git https://git.rdenadai.dev/rdenadai/sigil.git --folder packages/fuzzy --rev main
 sigil add fuzzy --path ../sigil/packages/fuzzy
 ```
 
