@@ -12,10 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import ASAN_OPTIONS, E2E_SKIP, HANG_SECONDS, binaries, run_with_asan
+from tests.e2e.native_harness import ASAN_OPTIONS, E2E_SKIP, binaries, run_with_asan
 from tests.e2e.net.servers import reset
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+# A program that loses a client waits for ever. These take less than a second when nothing is wrong.
+LIMIT_SECONDS = 45
 
 IMPORTS = """import std.io as io
 import std.net as net
@@ -227,7 +230,9 @@ async fn forget(server: TcpListener, waiting: list[Task[None]]) -> Result[list[T
         "waiting cancelled\nnext early\nother\nforget\nnext forgotten\nother\nforget\nlast forgotten\nother\nforget\n"
         "ConnectionReset\nstopped Closed\n"
     )
-    run_with_asan(tmp_path, source, expected)
+    for binary in binaries(tmp_path, source):
+        result = _run(binary)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
 
 
 def test_the_last_reference_stops_the_listener(tmp_path: Path) -> None:
@@ -399,7 +404,7 @@ def _run(binary: Path, **options: object) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
-        timeout=HANG_SECONDS,
+        timeout=LIMIT_SECONDS,
         **options,  # type: ignore[call-overload]
     )
     assert result.returncode != 99 and "Sanitizer" not in result.stderr, result.stderr
@@ -549,7 +554,7 @@ def test_a_client_that_left_is_skipped(tmp_path: Path) -> None:
                 finished.sendall(b"finished")
                 finished.shutdown(socket.SHUT_WR)
                 open_client.sendall(b"open")
-                output, errors = program.communicate("go\n", timeout=HANG_SECONDS)
+                output, errors = program.communicate("go\n", timeout=LIMIT_SECONDS)
         assert (program.returncode, output, errors) == (0, "Ok(None)\nfinished\nopen\n", "")
 
 
