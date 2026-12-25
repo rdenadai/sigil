@@ -43,6 +43,13 @@ fn peer(stream: TcpStream) -> Address
 
 Gives the addresses of a name.
 
+### `connect`
+
+A name can have several addresses. An address that does not answer in 250 ms, or
+that refuses, does not hold the next one, and the first connection wins. When all
+fail, `connect` gives the first refusal. If no address answers, that can take
+minutes: [`time.timeout`](time.md#time-limits-timeout) sets a limit.
+
 ### `read`
 
 Gives 1 to `count` bytes as soon as some arrive, or `None` when the peer has
