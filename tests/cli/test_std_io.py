@@ -100,8 +100,8 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     entry = str(llvm_module.get_function("main"))
-    assert "call i8* @sigil_io_sleep(i64 5)" in entry
-    assert "call i8* @sigil_io_read_line()" in entry
+    assert "call ptr @sigil_io_sleep(i64 5)" in entry
+    assert "call ptr @sigil_io_read_line()" in entry
 
 
 SYNC = "fn main() -> None:\n    print(1)\n"

@@ -512,8 +512,8 @@ class ForeignFunctionAnalyzerMixin:
 
     def _c_pointer_constructor(self: Any, node: ASTNode) -> bool:
         """Recognize `ptr[T](...)`, which the parser reads as an index call when T is a type name."""
-        if node.value == "__junction_index_call":
-            receiver = node.metadata["junction_callable_receiver_expression"]
+        receiver = node.metadata.get("junction_callable_receiver_expression")
+        if node.value == "__junction_index_call" and receiver is not None:
             base, target = receiver.children
             if base.type != ASTType.IDENTIFIER or base.value != "ptr" or self.current_scope.lookup("ptr") is not None:
                 return False

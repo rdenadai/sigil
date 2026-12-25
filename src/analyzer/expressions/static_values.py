@@ -197,9 +197,17 @@ class StaticValueAnalyzerMixin:
         name = self._type_symbol(base_type(kind)).name
         if symbol is None:
             return f"The record '{name}' does not derive it", f"Add `@derive(Default)` to '{name}'"
-        for field, part in zip(symbol.declaration.children, self._record_field_types(kind), strict=True):
-            if not has_declared_default(field) and (problem := self._default_problem(part)) is not None:
-                return f"Field '{name}.{field.value.name}': {problem[0]}", problem[1]
+        if (kind, "default") in self._derived_checks:
+            return _endless_default(name)
+        self._derived_checks.add((kind, "default"))
+        try:
+            # The symbol has no field whose declaration is an error.
+            declared = {field.value.name: field for field in symbol.declaration.children}
+            for field, part in zip(symbol.fields, self._record_field_types(kind), strict=True):
+                if not has_declared_default(declared[field]) and (problem := self._default_problem(part)) is not None:
+                    return f"Field '{name}.{field}': {problem[0]}", problem[1]
+        finally:
+            self._derived_checks.discard((kind, "default"))
         return None
 
     def _class_default_problem(self: Any, kind: SemanticType) -> _Problem | None:
@@ -221,9 +229,7 @@ class StaticValueAnalyzerMixin:
     def _derived_default_problem(self: Any, kind: SemanticType, symbol: ClassSymbol) -> _Problem | None:
         """Check the fields that a derived `default` fills by their types. One can lead back to the class."""
         if (kind, "default") in self._derived_checks:
-            return f"The default of '{symbol.name}' needs another '{symbol.name}', without an end", (
-                "Give one of the fields a default, or make it an `Option`"
-            )
+            return _endless_default(symbol.name)
         self._derived_checks.add((kind, "default"))
         try:
             for name, holder, part in self._undeclared_fields(kind, symbol):
@@ -261,6 +267,12 @@ class StaticValueAnalyzerMixin:
                     note=problem[0],
                     help=problem[1],
                 )
+
+
+def _endless_default(name: str) -> _Problem:
+    return f"The default of '{name}' needs another '{name}', without an end", (
+        "Give one of the fields a default, or make it an `Option`"
+    )
 
 
 def _found(problems: Any) -> Any:

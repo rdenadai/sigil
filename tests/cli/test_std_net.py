@@ -205,12 +205,12 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     ir_text = str(llvm_module)
-    assert re.search(r"call i8\* @sigil_net_connect\(i8\* \S+, i32 80\)", ir_text)
-    assert re.search(r"call i8\* @sigil_stream_write\(i8\* \S+, i8\* \S+\)", ir_text)
-    assert re.search(r"call i8\* @sigil_stream_close\(i8\* \S+\)", ir_text)
+    assert re.search(r"call ptr @sigil_net_connect\(ptr \S+, i32 80\)", ir_text)
+    assert re.search(r"call ptr @sigil_stream_write\(ptr \S+, ptr \S+\)", ir_text)
+    assert re.search(r"call ptr @sigil_stream_close\(ptr \S+\)", ir_text)
     # A native whose result holds a list also gets the descriptor of its elements.
-    for call, element in ((r"net_resolve\(i8\* \S+", "string"), (r"stream_read\(i8\* \S+, i32 10", "byte")):
-        found = re.search(rf"@sigil_{call}, i8\* (\S+)\)", ir_text)
+    for call, element in ((r"net_resolve\(ptr \S+", "string"), (r"stream_read\(ptr \S+, i32 10", "byte")):
+        found = re.search(rf"@sigil_{call}, ptr (\S+)\)", ir_text)
         assert found is not None
         assert re.search(rf"{re.escape(found[1])} = bitcast \S+ @\.sigil\.typeops\.{element}", ir_text)
     assert "call void @sigil_stream_retain(" in ir_text
