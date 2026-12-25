@@ -105,6 +105,8 @@ class DeclarationStatementParserMixin(ParserBase):
         depth = self._open_block()
         members: list[ASTNode] = []
         while self._next_block_line(depth):
+            if self._skip_empty_member():
+                continue
             finishes = self._finishes_method()  # type: ignore[attr-defined]
             modifiers = self._member_modifiers()
             is_override = TokenKeyword.OVERRIDE in modifiers
@@ -149,6 +151,16 @@ class DeclarationStatementParserMixin(ParserBase):
                 self._expect_line_end(members[-1])
             self._mark_finishing(members[-1], finishes)  # type: ignore[attr-defined]
         return members
+
+    def _skip_empty_member(self) -> bool:
+        """Consume `pass` or `...` alone on its line, which declares no member."""
+        token, following = self._current_token(), self._next_token()
+        if token is None or token.value != "pass" and token.type != TokenLiteral.ELLIPSIS:
+            return False
+        if following is not None and following.type not in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
+            return False
+        self._advance()
+        return True
 
     def _parent_list(self) -> tuple[ASTNode, ...]:
         """Parse the optional ``(A, B[int32])`` of a class or a protocol."""

@@ -388,3 +388,21 @@ def test_a_field_and_a_method_share_one_name(tmp_path: Path, source: str, error:
 def test_two_bases_do_not_mix_a_field_and_a_method(tmp_path: Path) -> None:
     source = f"class A:\n{FIELD}class B:\n{METHOD}class C(A, B):\n    pub n: int32 = 1\n"
     assert errors(tmp_path, source) == [("E0377", 6, "'tag' is a field of 'A' and a method of 'B'")]
+
+
+@pytest.mark.parametrize("field", ["size", "pub size", "pub const size"])
+def test_a_field_without_a_type_is_an_error(tmp_path: Path, field: str) -> None:
+    # docs/examples/02-intermediate/11-classes.sl
+    assert errors(tmp_path, f"class A:\n    {field}\n") == [("E0373", 2, "Class field 'size' requires a type")]
+
+
+@pytest.mark.parametrize("body", ["pass", "...", "pass\n    pub size: int32 = 1", "pub pass: int32 = 1"])
+def test_pass_declares_no_member(tmp_path: Path, body: str) -> None:
+    # docs/examples/02-intermediate/11b-abstract-classes.sl
+    analyze(tmp_path, f"class A:\n    {body}\n\nclass B(A):\n    pass\n\nlet made: A = B()\n")
+
+
+def test_a_subclass_with_only_pass_keeps_the_constructor(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/11b-abstract-classes.sl
+    base = "class Hat:\n    pub n: int32\n\n    fn new(self, n: int32):\n        self.n = n\n\n"
+    analyze(tmp_path, f"{base}class A(Hat):\n    pass\n\nprint(A(1).n)\n")

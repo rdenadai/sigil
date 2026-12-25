@@ -59,7 +59,12 @@ it is `E0360`, and it is `E0377` when a member would hide one of the other kind 
 or when two bases bring one each.
 
 A method can have the name of a reserved word, such as `match` or `handle`, but not `self` or
-`super` ([SEP-073](073-regular-expressions.md#two-additions-to-the-language)). A field cannot.
+`super` ([SEP-073](073-regular-expressions.md#two-additions-to-the-language)). So can a field with a
+written type.
+
+A field needs a type (`E0373`), also when it has an initializer. A class without members of its own
+has `pass` or `...` in its body, as `class Closed(Problem): pass` on two lines. Neither declares
+anything. A field named `pass` has its type behind the name: `pass: int32`.
 
 Every non-`Option` field declared directly by a class must have a parameter with
 the same name and type in `new`, unless it has a field initializer. Derived
