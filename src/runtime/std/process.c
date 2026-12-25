@@ -130,6 +130,12 @@ static char *c_text(const sigil_string *value) {
     return copy;
 }
 
+static char *copied(const char *value) {
+    char *copy = strdup(value);
+    if (copy == NULL) sigil_abort_oom();
+    return copy;
+}
+
 static sigil_string *string_at(const sigil_list *list, uint64_t index) {
     return *(sigil_string **)sigil_list_at(list, index);
 }
@@ -161,7 +167,7 @@ static char **child_environment(launch *request, const sigil_list *names, const 
     char **env = allocate((inherited + names->length + 1) * sizeof(*env));
     size_t count = 0;
     for (size_t index = 0; index < inherited; ++index) {
-        if (!is_named(environ[index], names)) env[count++] = strdup(environ[index]);
+        if (!is_named(environ[index], names)) env[count++] = copied(environ[index]);
     }
     for (uint64_t index = 0; index < names->length; ++index) {
         char *name = c_text(string_at(names, index));
@@ -413,13 +419,13 @@ sigil_task *sigil_process_start(const sigil_string *program, const sigil_list *a
     if (request->args[0] == NULL || request->args[0][0] == '\0') {
         reject(request, "the program name is empty or holds a NUL character");
         free(request->args[0]);
-        request->args[0] = strdup("");
+        request->args[0] = copied("");
     }
     for (uint64_t index = 0; index < args->length; ++index) {
         char *argument = c_text(string_at(args, index));
         if (argument == NULL) {
             reject(request, "an argument holds a NUL character");
-            argument = strdup("");
+            argument = copied("");
         }
         request->args[index + 1] = argument;
     }
