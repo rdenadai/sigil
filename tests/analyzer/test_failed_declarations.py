@@ -123,7 +123,7 @@ def test_value_without_a_type_reports_no_other_error(parse, use):
         ("let y = []", "Cannot infer the type of 'y' from an empty literal"),
         ("let y: array[int32, other] = ![1]", "Array length must be a non-negative compile-time integer"),
         ("print(same())", "Could not infer type parameter 'T'"),
-        ("let y = Ok(1)", "Inferred value has no concrete type (Unknown)"),
+        ("let y = Ok(1)", "Cannot infer the error type of 'Ok'"),
         ("print(two(x, 'a'))", "Argument 2 expects int32, got string"),
         ("print(two(x, 1, 2))", "'two' expects 2 arguments, got 3"),
         ("let x = 1", "Variable 'x' already declared in this scope"),
