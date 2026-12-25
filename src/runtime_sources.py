@@ -44,7 +44,7 @@ ASYNC_RUNTIME_SOURCES = (
 # The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
 # loop or use such natives.
 EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c", "std/streams.c", "std/process.c")
-EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|stream|process)_", re.MULTILINE)
+EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|stream|process|sqlite)_", re.MULTILINE)
 
 # The natives of std.fs and of the files and buffers of std.io, linked only into programs that import one of them.
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
@@ -57,6 +57,11 @@ ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy)_", re.MUL
 # The natives of std.shared, linked only into programs that import it.
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
+
+# The natives of std.sqlite, linked with the SQLite of the system only into programs that import it. An async one waits,
+# so they come with the event loop.
+SQLITE_SOURCES = ("std/sqlite/sqlite.c", "std/sqlite/perform.c", "std/sqlite/later.c")
+SQLITE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_sqlite_", re.MULTILINE)
 
 # The threads of std.worker, linked only into programs that import it.
 WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/channel.c", "workers/worker.c")
@@ -123,6 +128,12 @@ def shared_memory_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
 
 
+def sqlite_runtime_inputs() -> list[str]:
+    """Return the C sources of std.sqlite; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in SQLITE_SOURCES]
+
+
 def worker_runtime_inputs() -> list[str]:
     """Return the C sources of std.worker; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -165,6 +176,7 @@ def runtime_link_options(
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        "sqlite": SQLITE_SYMBOLS.search(llvm_ir) is not None,
         "workers": workers,
         "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,

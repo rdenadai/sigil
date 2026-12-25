@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from src.analyzer.json_methods import json_function
+from src.analyzer.json_methods import JSON_STATIC, json_function
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol
 from src.analyzer.type_parts import arm_is_live, component_types, too_deep_to_specialize
@@ -234,11 +234,12 @@ class SpecializationClosure:
         self._request_target(module, call, bindings, call)
 
     def _request_json(self, module: str, call: ASTNode, bindings: Bindings) -> None:
-        """Request the function that `T.from_json(value)` or `value.to_json()` calls for a type that is no class."""
+        """Request the function that `T.from_json(value)`, `T.from_row(row)` or `value.to_json()` calls for a type that is no class."""
         kind, method = call.metadata.get("json_receiver"), "to_json"
         if kind is None:
-            kind, method = call.metadata.get("static_type"), "from_json"
-        if kind is None or method == "from_json" and call.children[0].value != method:
+            kind = call.metadata.get("static_type")
+            method = "" if kind is None else str(call.children[0].value)
+        if kind is None or method not in {"to_json", *JSON_STATIC}:
             return
         target = json_function(substitute_type(kind, bindings), method)
         if target is None or (owner := self.owners.get(target[0])) is None:

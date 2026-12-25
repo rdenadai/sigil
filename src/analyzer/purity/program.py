@@ -434,7 +434,7 @@ class PurityAnalysis:
         return symbol if isinstance(symbol, (ClassSymbol, ProtocolSymbol, RecordSymbol)) else None
 
     def json_function(self, kind: SemanticType, method: str) -> tuple[FunctionSymbol, dict[str, SemanticType]] | None:
-        """The function behind `from_json` or `to_json` of a type that is no class, with what its type parameters are."""
+        """The function behind `from_json`, `from_row` or `to_json` of a type that is no class, with what its type parameters are."""
         if (target := json_function(kind, method)) is None:
             return None
         name, arguments = target

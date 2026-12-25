@@ -53,7 +53,7 @@ jobs:
           esac
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates curl git libsqlite3-0 libuv1-dev pkg-config "llvm-20=$llvm_version" xz-utils z3
+            build-essential ca-certificates curl git libsqlite3-dev libuv1-dev pkg-config "llvm-20=$llvm_version" xz-utils z3
           printf '%s\n' "$LLVM_BIN" >> "$GITHUB_PATH"
 
           node_release="node-${node_version}-linux-${node_arch}"

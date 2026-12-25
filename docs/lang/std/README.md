@@ -14,6 +14,7 @@ with their signatures, their errors, and a small program.
 | [`std.env`](env.md) | read program arguments and environment variables | |
 | [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
 | [`std.csv`](csv.md) | read and write CSV, also files larger than the memory | |
+| [`std.sqlite`](sqlite.md) | keep data in tables, in a single file | |
 | [`std.time`](time.md) | measure time, read the clock, and wait | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
@@ -65,6 +66,7 @@ example.
 | `EncodingError` | `std.encoding` |
 | `JsonError` | `std.json` |
 | `CsvError` | `std.csv` |
+| `SqliteError` | `std.sqlite` |
 | `RefinementError` | `std.refinement` |
 
 When `main` returns an `IoError`, the program prints `io error [NotFound]: message`,

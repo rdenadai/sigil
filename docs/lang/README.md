@@ -91,6 +91,7 @@ Control over when and how a program runs.
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.json`](std/json.md): read and write JSON as maps and lists
 - [`std.csv`](std/csv.md): read and write CSV
+- [`std.sqlite`](std/sqlite.md): keep data in a SQLite database
 - [`std.time`](std/time.md): durations, clocks, and waiting
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
