@@ -126,8 +126,11 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
         for statement in module.declared.values():
             if id(statement) in dropped:
                 node = declaration_of(statement)
-                dropped.update(map(id, (node, *node.children)))
-        ast["contracts"] = [node for node in ast.get("contracts", ()) if id(node) not in dropped]
+                dropped.update(map(id, (node, node.value)))
+                dropped.update(id(member.value.fn) for member in node.children if member.type == ASTType.CLASS_METHOD)
+        ast["contracts"] = [
+            node for node in ast.get("contracts", ()) if id(node) not in dropped and id(node.value) not in dropped
+        ]
         units[name] = replace(units[name], ast=ast)
     return replace(graph, modules=units)
 

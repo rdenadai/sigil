@@ -33,6 +33,13 @@ def test_every_function_of_a_module_compiles(tmp_path: Path, module: str) -> Non
     compile_module_graph(graph, analyses)
 
 
+@pytest.mark.parametrize("module", ["date", "random"])
+def test_the_contracts_of_a_class_go_with_it(tmp_path: Path, module: str) -> None:
+    graph, analyses = analyze(tmp_path, f"import std.{module} as {module}\n\nfn main() -> None:\n    print(1)\n")
+    assert _kept(analyses, f"std.{module}") == set()
+    compile_module_graph(graph, analyses)
+
+
 @pytest.mark.parametrize(
     ("source", "module", "kept"),
     [
