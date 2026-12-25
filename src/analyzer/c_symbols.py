@@ -15,7 +15,7 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "strcmp": (("pointer", "pointer"), "i32"),
 }
 
-# Symbols that the C runtime, the parts for async code and workers included, takes from the C library: `nm -u` of its objects, without
+# Symbols that the C runtime, the parts for async code, workers and SQLite included, takes from the C library: `nm -u` of its objects, without
 # the symbols they define and without names that start with `_`. glibc's `__isoc23_` aliases count as the plain
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
@@ -54,6 +54,16 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_translate_sys_error",
         "deflate", "deflateEnd", "deflateInit2_", "deflateReset", "inflate", "inflateEnd", "inflateInit2_", "inflateReset",
         "fopencookie", "setvbuf",
+        "sqlite3_bind_blob64", "sqlite3_bind_double", "sqlite3_bind_int64", "sqlite3_bind_null",
+        "sqlite3_bind_parameter_count", "sqlite3_bind_parameter_index", "sqlite3_bind_parameter_name",
+        "sqlite3_bind_text64", "sqlite3_busy_handler", "sqlite3_changes64", "sqlite3_clear_bindings",
+        "sqlite3_close_v2", "sqlite3_column_blob", "sqlite3_column_bytes", "sqlite3_column_count",
+        "sqlite3_column_double", "sqlite3_column_int64", "sqlite3_column_name", "sqlite3_column_text",
+        "sqlite3_column_type", "sqlite3_db_config", "sqlite3_db_readonly", "sqlite3_errmsg", "sqlite3_exec",
+        "sqlite3_extended_errcode", "sqlite3_finalize", "sqlite3_get_autocommit", "sqlite3_last_insert_rowid",
+        "sqlite3_open_v2", "sqlite3_prepare_v2", "sqlite3_prepare_v3",
+        "sqlite3_progress_handler", "sqlite3_reset", "sqlite3_set_authorizer", "sqlite3_sql", "sqlite3_step",
+        "sqlite3_stricmp", "sqlite3_system_errno", "sqlite3_total_changes64",
     }
 )  # fmt: skip
 # What libuv calls for its loop, sockets, DNS lookups and child processes. An export in the program replaces it there too.

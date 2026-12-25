@@ -14,6 +14,7 @@ with their signatures, their errors, and a small program.
 | [`std.env`](env.md) | read program arguments and environment variables | |
 | [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
 | [`std.csv`](csv.md) | read and write CSV, also files larger than the memory | |
+| [`std.sqlite`](sqlite.md) | keep data in tables, in a single file | |
 | [`std.toml`](toml.md) | read and write TOML, the format of configuration files | |
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
@@ -52,6 +53,9 @@ A call that can fail returns a [`Result`](../03-advanced/03-result.md). Its erro
 is a record with a `reason` for the program and a `message` for people. The `reason` is a value
 of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
 Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
+type in place of a reason, a `JsonError` the line and the column of the text or the path of a field, a `CsvError`
+the line and the column, and an `EncodingError` the
+position of what is wrong. [Errors of files](../02-intermediate/08-files.md#errors) has an
 type in place of a reason. A `JsonError`, a `TomlError`, and a `CsvError` have the line and the column of
 the text, or the path of a field, and an `EncodingError` the position of what is wrong. A `UuidError` has
 only the message. [Errors of files](../02-intermediate/08-files.md#errors) has an
@@ -72,6 +76,7 @@ example.
 | `JsonError` | `std.json` |
 | `UuidError` | `std.uuid` |
 | `CsvError` | `std.csv` |
+| `SqliteError` | `std.sqlite` |
 | `TomlError` | `std.toml` |
 | `RefinementError` | `std.refinement` |
 

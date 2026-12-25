@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 from src.analyzer.core_methods import ARITHMETIC, NEW_FROM_FIELDS
-from src.analyzer.json_methods import JSON_PROTOCOLS
+from src.analyzer.json_methods import JSON_METHODS, JSON_PROTOCOLS
 from src.analyzer.schema import SemanticError
 from src.analyzer.static_values import has_declared_default
 from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol, VariableSymbol
@@ -198,7 +198,7 @@ class DeriveAnalyzerMixin:
             note="A type decides what the product or the quotient of two of its values is"
             if name.value in _WRITTEN
             else None,
-            help=f"Import it: `from std.json import {name.value}`"
+            help=f"Import it: `from {JSON_METHODS[JSON_PROTOCOLS[name.value]][2]} import {name.value}`"
             if name.value in JSON_PROTOCOLS
             else f"The protocols are {', '.join(METHODS)}",
         )

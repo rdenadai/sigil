@@ -298,6 +298,14 @@ EXPECTED_OUTPUTS = {
         'name,age,tall\n"Ana ""Lu""",41,true\n"Bia, the 2nd",,\n\n1,2.5\n,\n\n'
         "name,age\nAna,41\nBia,18\n\nline 3, column 1: expected 2 fields but got 1\n"
     ),
+    "02-intermediate/30-sqlite.sl": (
+        "2\nAccount { id: 1, owner: Ana, cents: 700, note: None }\n"
+        "Account { id: 2, owner: Bia, cents: 300, note: '); DROP TABLE accounts; -- }\n"
+        "Constraint: CHECK constraint failed: cents >= 0\n"
+        "Account { id: 1, owner: Ana, cents: 700, note: None }\n"
+        "Account { id: 2, owner: Bia, cents: 300, note: '); DROP TABLE accounts; -- }\n"
+        "{owner: Ana, total: 7}\n{owner: Bia, total: 3}\nClosed: the database is closed\n"
+    ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
@@ -457,6 +465,8 @@ EXPECTED_OUTPUTS = {
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
     "Trapped: Runtime error: list.get: index 2 out of range for length 2\n",
+    "04-expert/21k-async-sqlite.sl": "1\n2\n[Note { id: 2, text: read a book }]\n{text: water the plants}\n"
+    "{text: read a book}\n[{notes: 2}]\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",

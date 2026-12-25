@@ -16,7 +16,7 @@ class Rule:
 
 
 # Codes by range: L00xx dead or unused code, L01xx style, L02xx effects, L03xx regions and linear values
-# (reserved), L04xx performance.
+# (reserved), L04xx performance, L05xx safety.
 UNUSED_VARIABLE = Rule("L0001", "unused-variable")
 UNUSED_IMPORT = Rule("L0002", "unused-import")
 UNREACHABLE_CODE = Rule("L0003", "unreachable-code")
@@ -24,6 +24,7 @@ SHADOWED_VARIABLE = Rule("L0004", "shadowed-variable")
 DUPLICATE_MATCH_ARM = Rule("L0005", "duplicate-match-arm")
 PURE_CANDIDATE = Rule("L0201", "pure-candidate", default="allow")
 COMPTIME_CANDIDATE = Rule("L0401", "comptime-candidate")
+SQL_TEMPLATE = Rule("L0501", "sql-template")
 
 RULES = {
     rule.name: rule
@@ -35,6 +36,7 @@ RULES = {
         DUPLICATE_MATCH_ARM,
         PURE_CANDIDATE,
         COMPTIME_CANDIDATE,
+        SQL_TEMPLATE,
     )
 }
 

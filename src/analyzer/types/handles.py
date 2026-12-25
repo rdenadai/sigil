@@ -99,6 +99,22 @@ class GzipStreamType(HandleType):
     runtime: ClassVar[str] = "sigil_gzip_stream"
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class SqliteConnectionType(HandleType):
+    """The database behind the classes of std.sqlite."""
+
+    kind: ClassVar[str] = "Connection"
+    runtime: ClassVar[str] = "sigil_sqlite_connection"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SqliteRequestType(HandleType):
+    """What a program asks of a database, with the answer. That of `begin` is the transaction."""
+
+    kind: ClassVar[str] = "Request"
+    runtime: ClassVar[str] = "sigil_sqlite_request"
+
+
 # What qualified_codegen_name puts before the names of std.worker.
 _WORKER_PREFIX = "sigil_module_3_std_6_worker___"
 
