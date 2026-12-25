@@ -46,6 +46,8 @@ export record TimeoutError:
 - At the limit the work is cancelled, as with `cancel`: it stops at its `await`, and its `finally`
   blocks run. `timeout` returns after them. The caller is not cancelled.
 - When the caller is cancelled, the work is cancelled too, also when something else still holds it.
+  A caller that is cancelled before `timeout` first runs is the exception, as with `group`
+  ([SEP-093](093-groups-of-tasks.md)): work that ran already goes on.
 - Work that computes without an `await` cannot be stopped, and holds the thread. `timeout` gives its
   result when it lets go, however late. Such work belongs in a worker.
 - If something else cancels the work, the caller is cancelled as well, as with `await`.
