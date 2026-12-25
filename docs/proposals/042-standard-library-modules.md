@@ -420,7 +420,8 @@ SEP-040 owns these modules. This SEP gives them:
   effect set: awaiting one needs no handler (SEP-040).
 
 `std.io` ships with `sleep`, `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
-`NetReason`, `NetError`, and `TcpStream`. A native that waits returns a Task made in C, and
+`NetReason`, `NetError`, and `TcpStream`, and the servers of
+[SEP-064](064-tcp-servers.md). A native that waits returns a Task made in C, and
 a program that uses one links libuv (SEP-040).
 [SEP-056](056-files-and-io-buffers.md) adds files and buffers.
 

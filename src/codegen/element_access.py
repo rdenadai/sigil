@@ -1,7 +1,7 @@
 """Access to the numbers of an array or a list without a call into the C runtime.
 
 Each access is a call of a small function in the program, which the optimizer puts in the place of the call. It reads the
-storage only when the runtime would accept the access. Every other access goes to the runtime, which refuses it and knows why.
+storage only when the runtime would accept the access. Mutation refusals still use the runtime to report their reason.
 """
 
 from __future__ import annotations
@@ -40,15 +40,15 @@ def access_function(codegen: Any, owner: str, operation: str, element: SemanticT
 
     `owner` is "array", "list" or "set"; the elements of a set always go through the runtime.
     """
-    runtime = _declared(codegen.module, f"sigil_{owner}_{operation}", _FLAG, (_POINTER, _LENGTH, _POINTER))
+    signature = ir.FunctionType(_FLAG, (_POINTER, _LENGTH, _POINTER))
     if owner not in HEADERS or element not in PLAIN_ELEMENTS:
-        return runtime
+        return _declared(codegen.module, f"sigil_{owner}_{operation}", _FLAG, signature.args)
     name = f".sigil.{owner}.{operation}.{element}"
     function = codegen.module.globals.get(name)
     if function is None:
-        function = _new_inline_function(codegen.module, name, runtime.function_type)
+        function = _new_inline_function(codegen.module, name, signature)
         layout = codegen._collection_element_llvm_type(element)
-        _emit_access(function, runtime, owner, operation, layout)
+        _emit_access(function, owner, operation, layout)
     return function
 
 
@@ -67,25 +67,37 @@ def length_function(module: ir.Module, owner: str) -> ir.Function:
     return function
 
 
-def _emit_access(function: ir.Function, runtime: ir.Function, owner: str, operation: str, layout: ir.Type) -> None:
+def _emit_access(function: ir.Function, owner: str, operation: str, layout: ir.Type) -> None:
     collection, index, slot = function.args
-    entry, bounds, access, refused = (
-        function.append_basic_block(name) for name in ("entry", "bounds", "access", "refused")
-    )
+    entry, bounds, access = (function.append_basic_block(name) for name in ("entry", "bounds", "access"))
     builder = ir.IRBuilder(entry)
-    builder.cbranch(_is_null(builder, collection), refused, bounds)
+    invalid = function.append_basic_block("invalid")
+    missing = builder.or_(_is_null(builder, collection), _is_null(builder, slot))
+    builder.cbranch(missing, invalid, bounds)
 
     builder.position_at_end(bounds)
     length = builder.load(_field(builder, collection, owner, "length"), name="length")
     accepted = builder.icmp_unsigned("<", index, length, name="in_bounds")
+    # Array writes check bounds before mutability in C. List writes report a refused mutation even out of bounds.
+    if operation == "set" and owner == "array":
+        mutable = function.append_basic_block("mutable")
+        builder.cbranch(accepted, mutable, invalid)
+        builder.position_at_end(mutable)
+        accepted = ir.IntType(1)(1)
     if operation == "set":
         for name in ("frozen", "held"):
             state = builder.load(_field(builder, collection, owner, name), name=name)
             accepted = builder.and_(accepted, builder.icmp_unsigned("==", state, state.type(0)))
+    refused = function.append_basic_block("refused") if operation == "set" else invalid
     builder.cbranch(accepted, access, refused)
 
-    builder.position_at_end(refused)
-    builder.ret(builder.call(runtime, function.args))
+    builder.position_at_end(invalid)
+    builder.ret(_FLAG(0))
+
+    if operation == "set":
+        builder.position_at_end(refused)
+        runtime = _declared(function.module, f"sigil_{owner}_set", _FLAG, function.function_type.args)
+        builder.ret(builder.call(runtime, function.args))
 
     builder.position_at_end(access)
     data = builder.load(_field(builder, collection, owner, "data"), name="data")
