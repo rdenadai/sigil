@@ -380,9 +380,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             and node.children
         ):
             protocol_type = receiver_type if isinstance(receiver_type, ProtocolType) else receiver_type.base
-            protocol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
-                protocol_type.name
-            )
+            protocol = self._type_symbol(protocol_type)  # type: ignore[attr-defined]
             if not isinstance(protocol, ProtocolSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
@@ -501,9 +499,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return node
         record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
         if isinstance(record_type, RecordType):
-            record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
-                record_type.name
-            )
+            record = self._type_symbol(record_type)  # type: ignore[attr-defined]
             if not isinstance(record, RecordSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
@@ -537,11 +533,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._record_type(node, attribute_type)
             return node
         class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
-        class_symbol = (
-            self.current_scope.lookup(class_name) or self._lookup_symbol_by_codegen_name(class_name)
-            if hasattr(receiver_type, "name")
-            else None
-        )
+        class_symbol = self._type_named(class_name) if hasattr(receiver_type, "name") else None  # type: ignore[attr-defined]
         if not isinstance(class_symbol, ClassSymbol):
             self._require_known(receiver_type)  # type: ignore[attr-defined]
             self._raise_error(

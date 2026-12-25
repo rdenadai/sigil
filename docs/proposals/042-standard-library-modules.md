@@ -211,6 +211,13 @@ SEP-040 defines those. The table lists them next to the native functions, so
 they are imported, renamed, and re-exported like any other name, but the type
 name has no value and no constructor.
 
+**A parameter with a few fixed values takes an `enum`, not a text:**
+`stats.distance(a, b, kind=Distance.Manhattan)`. The compiler finds a wrong name,
+an editor can list the right ones, and a `match` on the value has to handle each.
+The parameter has a default where one value is the usual one. A text stays for
+what is open, such as a pattern, a delimiter, or the name of a time zone.
+`std.date` and `std.process` are older than this rule, and change with #561.
+
 ## Compiling and linking
 
 1. **Loading.** The module graph has two roots: the entry directory and

@@ -173,7 +173,7 @@ class TaskAnalyzerMixin:
         record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
         if not isinstance(record_type, RecordType):
             return []
-        symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(record_type.name)
+        symbol = self._type_symbol(record_type)
         if not isinstance(symbol, RecordSymbol):
             return []
         bindings = (
@@ -230,7 +230,9 @@ class TaskAnalyzerMixin:
         # A bare `T: Named` can become a record that holds a handle too, so any type parameter defers the check.
         if _mentions_type_parameter(value) and node is not None:
             # One node can convert several values, such as the elements of a list literal.
-            node.metadata.setdefault(DEFERRED_HANDLE_PROTOCOL_VALUE, []).append((target, value))
+            conversions = node.metadata.get(DEFERRED_HANDLE_PROTOCOL_VALUE, ())
+            if (target, value) not in conversions:
+                node.metadata[DEFERRED_HANDLE_PROTOCOL_VALUE] = (*conversions, (target, value))
         self._reject_unboxed_value(target, value, node)
         if isinstance(record, RecordType) and (handle := self._held_handle(value)):
             kind = "row type" if is_row_type(target) else "protocol"

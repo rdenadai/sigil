@@ -217,9 +217,9 @@ def _build(
         if cached is None:
             ll_path.write_text(llvm_ir)
             if optimize:
-                main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)], timeout=120)
+                main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)])
             compiled = opt_path if optimize else ll_path
-            main.run_command(["llc", str(compiled), "-filetype=obj", "-o", str(obj_path)], timeout=60)
+            main.run_command(["llc", str(compiled), "-filetype=obj", "-o", str(obj_path)])
             runtime_options = main.runtime_link_options(
                 analyses, graph.root_name, llvm_ir, test_mode=True, optimize=optimize
             )

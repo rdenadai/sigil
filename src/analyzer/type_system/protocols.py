@@ -157,12 +157,8 @@ class ProtocolConformanceMixin:
                 if isinstance(actual_type, EnumType) and getattr(protocol, "attributes", None)
                 else f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
-        class_symbol = self.current_scope.lookup(actual_type.name) or self._lookup_symbol_by_codegen_name(
-            actual_type.name
-        )
-        protocol_symbol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
-            protocol_type.name
-        )
+        class_symbol = self._type_symbol(actual_type)
+        protocol_symbol = self._type_symbol(protocol_type)
         if not isinstance(class_symbol, ClassSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
             self._raise_error(
                 f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
@@ -473,12 +469,8 @@ class ProtocolConformanceMixin:
         error_code: str,
     ) -> None:
         record_type = value_type.base if isinstance(value_type, GenericType) else value_type
-        record_symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
-            record_type.name
-        )
-        protocol_symbol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
-            protocol_type.name
-        )
+        record_symbol = self._type_symbol(record_type)
+        protocol_symbol = self._type_symbol(protocol_type)
         if not isinstance(record_symbol, RecordSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
             self._raise_error(
                 f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
