@@ -6,6 +6,7 @@ Coverage program: docs/examples/02-intermediate/32-uuids.sl.
 from __future__ import annotations
 
 import cProfile
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,18 @@ def _analyze(folder: Path, number: int) -> None:
     graph = load_module_graph(program, Parser(Lexer("main.sl", source.splitlines()).tokenize()).parse())
     module_compiler.analyze_module_graph(graph, Runner(folder, check=False))
     assert len(list(folder.glob(f"{FOLDER}/*.json"))) == number  # The literal was evaluated.
+
+
+@pytest.mark.performance
+def test_an_evaluation_starts_no_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another interpreter would load llvmlite again, which took more time than the rest of the evaluation."""
+    _analyze(tmp_path, 1)  # This links the C runtime.
+
+    def refuse(command: object, *_: object, **__: object) -> None:
+        raise AssertionError(f"started {command}")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    _analyze(tmp_path, 2)
 
 
 @pytest.mark.performance
