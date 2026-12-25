@@ -99,8 +99,8 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 
 ## Implementation notes
 
-- In Sigil, on top of `std.fs` and `std.gzip`. AES and HMAC come from OpenSSL, loaded at the first
-  use as for TLS (#206).
+- In Sigil, on top of `std.fs` and `std.gzip`. AES and HMAC come from OpenSSL, linked only
+  into programs that use it, as for [TLS](072-tls.md).
 - ZIP64 for large files, and the long names of TAR (ustar, pax, GNU).
 - Reads and writes the disk, so it blocks, as `std.fs` does. An async program does it in a worker.
 - Tests: `zip`, `unzip`, `tar`, `7z`, and Python as the other side; each attack from above; bombs;

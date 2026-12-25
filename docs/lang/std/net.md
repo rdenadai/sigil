@@ -27,12 +27,12 @@ server starts at 1. More programs:
 
 ```text
 async fn resolve(host: string) -> Result[list[string], NetError]
-async fn connect(host: string, port: int32) -> Result[TcpStream, NetError]
+async fn connect(host: string, port: int32, tls: bool = false, trust: string = '') -> Result[TcpStream, NetError]
 async fn read(stream: TcpStream, count: int32) -> Result[Option[list[byte]], NetError]
 async fn read_exact(stream: TcpStream, count: int64) -> Result[list[byte], NetError]
 async fn write(stream: TcpStream, data: list[byte]) -> Result[None, NetError]
 async fn close(stream: TcpStream) -> Result[None, NetError]
-async fn listen(host: string, port: int32, shared: bool = false) -> Result[TcpListener, NetError]
+async fn listen(host: string, port: int32, shared: bool = false, certificate: string = '', key: string = '') -> Result[TcpListener, NetError]
 async fn accept(listener: TcpListener) -> Result[TcpStream, NetError]
 fn port(listener: TcpListener) -> int32
 fn stop(listener: TcpListener) -> None
@@ -90,8 +90,10 @@ proxy, it is the address of the proxy.
 Waits for the writes before it. If it matters that the peer gets them, read until
 `None` first: closing with unread input makes the system drop the connection, and
 with it what it had not sent yet. Cancelling a pending `close` closes the
-connection at once. Another `close` returns the result of the first. It ends a
-[`linear` or `affine`](../04-expert/13-linear-and-affine.md) variable.
+connection at once. Another `close` returns the result of the first. With
+[TLS](#tls), a client that never read waits up to a second for the server to end
+too. `close` ends a [`linear` or `affine`](../04-expert/13-linear-and-affine.md)
+variable.
 
 Reads of a stream are served in order, and so are its writes. A read and a write
 can wait at the same time.
@@ -173,6 +175,52 @@ Several programs of one user can share a port in the same way. Every listener of
 port needs `shared=true`; otherwise `listen` gives `AddressInUse`. When a listener
 stops, the clients that wait for it are dropped and do not go to the others.
 
+## TLS
+
+Most services on the internet take only encrypted connections. A client says `tls=true`:
+
+```sigil
+let server = try await net.connect('example.com', 443, tls=true)
+```
+
+The result is a `TcpStream` like any other: `read`, `write` and `close` work as before.
+`connect` returns after it has checked who answers. The certificate of the server must come
+from somebody that the system trusts, be valid today, and name the host that you asked for.
+The check cannot be turned off.
+
+A server of your own has a certificate that the system does not know. Name it, or the one of
+its authority, in a PEM file. Only the certificates of this file count then:
+
+```sigil
+let server = try await net.connect('localhost', 8443, tls=true, trust='ca.pem')
+```
+
+A server gives the file with its certificate, followed by those that sign it, and the file
+with its key:
+
+```sigil
+let server = try await net.listen('0.0.0.0', 443, certificate='cert.pem', key='key.pem')
+```
+
+[`21l-tls.sl`](../../examples/04-expert/21l-tls.sl) makes a certificate for a test and uses it on
+both sides.
+
+- `accept` does not wait for the greeting of TLS. The first `read` or `write` of a client does
+  it, so a client that fails gives the error to its own Task. Set a
+  [time limit](time.md#time-limits-timeout) there: a client can stay silent.
+- `listen` reads the files once. For a new certificate, open a second listener with
+  `shared=true`, and stop the first one.
+- A connection that ends without the goodbye of TLS gives `TlsFailed` from `read` and not
+  `None`: somebody may have cut it, and data may be missing. `close` says goodbye. A stream that
+  is only dropped does not.
+- After a `TlsFailed`, every later `read` and `write` of the connection gives it again.
+- The versions are TLS 1.2 and 1.3. The certificates of the system come from OpenSSL, and
+  the variables `SSL_CERT_FILE` and `SSL_CERT_DIR` replace them. Lists of revoked certificates
+  are not used.
+
+Such a program needs OpenSSL 3 to build and to run. A program that names none of these
+parameters does not, unless it uses `net.connect` or `net.listen` as a value.
+
 ## `TcpStream` and `TcpListener`
 
 Opaque types: no constructor, no fields, no `==`, and no printed form. They
@@ -193,7 +241,7 @@ have to be sent.
 
 | Reason | Meaning |
 |---|---|
-| `InvalidArgument` | a NUL character, a port outside 1 to 65535 (0 to 65535 for `listen`), or a negative count |
+| `InvalidArgument` | a NUL character, a port outside 1 to 65535 (0 to 65535 for `listen`), a negative count, `trust` without `tls`, or only one of `certificate` and `key` |
 | `DnsFailed` | the name has no address |
 | `ConnectionRefused` | nothing listens there |
 | `ConnectionReset` | the peer dropped the connection |
@@ -203,6 +251,7 @@ have to be sent.
 | `Backpressure` | too many writes still wait |
 | `AddressInUse` | another listener has the port |
 | `PermissionDenied` | the system refused, such as a port under 1024 without the right to use it |
+| `TlsFailed` | TLS did not accept the other side, a file, or the way the connection ended; the message says why |
 | `Other { errno: int32 }` | any other failure, with the number that the system gives it, or 0 |
 
 ## Limits
@@ -218,4 +267,4 @@ have to be sent.
 
 [Standard library](README.md)
 
-Designed in: [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md), [SEP-085: Binary Data](../../proposals/085-binary-data.md).
+Designed in: [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md), [SEP-072: TLS](../../proposals/072-tls.md), [SEP-085: Binary Data](../../proposals/085-binary-data.md).

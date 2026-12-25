@@ -11,6 +11,7 @@ from src.analyzer.types import FunctionType, SemanticType
 from src.cli.command import COMMANDS
 from src.cli.command import _parser as sigil_parser
 from src.main import build_parser as sigilc_parser
+from src.parser.schema import ASTNode, ASTType
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "lang"
@@ -144,6 +145,10 @@ def type_text(type_: SemanticType) -> str:
     return str(type_)
 
 
+def written(default: ASTNode) -> str:
+    return f"'{default.value}'" if default.type == ASTType.STRING_LITERAL else str(default.value)
+
+
 def standard_signatures(module: str) -> list[str]:
     """Every function, method, and constant that a standard module exports, from its natives and its Sigil file."""
     signatures = []
@@ -152,7 +157,7 @@ def standard_signatures(module: str) -> list[str]:
             defaults = signature.defaults or (None,) * len(signature.parameters)
             rows = zip(signature.parameter_names, signature.parameters, defaults, strict=True)
             parameters = ", ".join(
-                f"{name}: {type_text(type_)}" + (f" = {default.value}" if default else "")
+                f"{name}: {type_text(type_)}" + (f" = {written(default)}" if default else "")
                 for name, type_, default in rows
             )
             generics = f"[{', '.join(function.type_parameters)}]" if function.type_parameters else ""

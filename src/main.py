@@ -45,6 +45,7 @@ from src.cli.toolchain import (
     sqlite_flags,
     link_command,
     link_options,
+    openssl_flags,
     shared_library_command,
     shared_library_suffix,
 )
@@ -74,6 +75,7 @@ from src.runtime_sources import (
     SERVICE_SYMBOLS,
     SHARED_MEMORY_SOURCES as SHARED_MEMORY_SOURCES,
     SQLITE_SOURCES as SQLITE_SOURCES,
+    TLS_RUNTIME_SOURCES as TLS_RUNTIME_SOURCES,
     WORKER_RUNTIME_SOURCES as WORKER_RUNTIME_SOURCES,
     async_runtime_inputs as async_runtime_inputs,
     env_runtime_inputs as env_runtime_inputs,
@@ -88,6 +90,7 @@ from src.runtime_sources import (
     runtime_link_options as runtime_link_options,
     shared_memory_inputs as shared_memory_inputs,
     sqlite_runtime_inputs as sqlite_runtime_inputs,
+    tls_runtime_inputs as tls_runtime_inputs,
     worker_runtime_inputs as worker_runtime_inputs,
 )
 
@@ -149,6 +152,7 @@ def link_program(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    tls: bool = False,
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
@@ -164,7 +168,7 @@ def link_program(
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
+    libuv; `tls` adds OpenSSL; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
     std.time and std.random; `shared_memory` adds those of std.shared; `gzip` adds those of std.gzip and zlib;
     `sqlite` adds those of std.sqlite and the SQLite of the system; `matrices` adds those of Matrix; `patterns`
     adds those of std.regex; `properties` adds those of property tests; `generators` adds the generator runtime;
@@ -177,6 +181,7 @@ def link_program(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
+        tls=tls,
         files=files,
         environment=environment,
         shared_memory=shared_memory,
@@ -205,6 +210,7 @@ def _runtime_sources(
     *,
     async_runtime: bool,
     event_loop: bool,
+    tls: bool,
     files: bool,
     environment: bool,
     shared_memory: bool,
@@ -226,6 +232,10 @@ def _runtime_sources(
     if event_loop:
         cflags, libraries = libuv_flags(compiler)
         inputs += event_loop_inputs()
+    if tls:
+        tls_cflags, openssl = openssl_flags()
+        cflags, libraries = [*cflags, *tls_cflags], libraries.extended(openssl)
+        inputs += tls_runtime_inputs()
     # The async natives of std.io and the natives of std.shared, std.gzip and std.archive use the errors and the byte lists of files.
     if files or event_loop or shared_memory or gzip:
         inputs += file_runtime_inputs()
@@ -268,6 +278,7 @@ def archive_library(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    tls: bool = False,
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
@@ -283,7 +294,7 @@ def archive_library(
     """Pack the program object and the C runtime into a static library that a C program links.
 
     The runtime flags match `link_program`. A library with the event loop holds the libuv wait backend but not
-    libuv itself: the C program links libuv, and zlib and SQLite in the same way.
+    libuv itself: the C program links libuv, and OpenSSL, zlib and SQLite in the same way.
     """
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
@@ -292,6 +303,7 @@ def archive_library(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
+        tls=tls,
         files=files,
         environment=environment,
         shared_memory=shared_memory,
@@ -329,6 +341,7 @@ def shared_library(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    tls: bool = False,
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
@@ -355,6 +368,7 @@ def shared_library(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
+        tls=tls,
         files=files,
         environment=environment,
         shared_memory=shared_memory,

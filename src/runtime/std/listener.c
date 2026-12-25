@@ -43,6 +43,7 @@ struct sigil_listener {
     acceptor *first;
     acceptor *last;
     accepted *returned; /* clients that came back, oldest first */
+    tls_settings *tls;  /* or NULL */
     uv_poll_t poll;
     uv_idle_t idle; /* runs while a client that came back can go to a Task */
 };
@@ -141,6 +142,7 @@ static void close_socket(sigil_listener *listener) {
     close(listener->descriptor);
     if (listener->spare >= 0) close(listener->spare);
     listener->descriptor = listener->spare = -1;
+    if (listener->tls != NULL) listener->tls->layer->free_settings(listener->tls);
     while (listener->returned != NULL) free_accepted(take_returned(listener));
 }
 
@@ -202,6 +204,10 @@ sigil_listener *sigil_listener_open(const struct sockaddr *address, uint8_t shar
     listener->descriptor = descriptor;
     listener->port = port;
     return listener;
+}
+
+void sigil_listener_secure(sigil_listener *listener, tls_settings *tls) {
+    listener->tls = tls;
 }
 
 void sigil_listener_retain(sigil_listener *listener) {
@@ -278,6 +284,8 @@ static void hand_over(sigil_listener *listener, int client, const struct sockadd
     sigil_stream_set_peer(stream, address);
     int status = uv_tcp_open((uv_tcp_t *)sigil_stream_handle(stream), client);
     if (status == 0) {
+        /* The greeting waits for the first read or write, or one slow client would hold all others. */
+        if (listener->tls != NULL) sigil_stream_secure(stream, listener->tls->layer->open(listener->tls, NULL));
         complete_accept(take_first(listener), stream, NULL);
         return;
     }

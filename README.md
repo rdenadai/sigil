@@ -97,7 +97,8 @@ There is more: [protocols](docs/lang/03-advanced/02-protocols.md),
 You need Python 3.13 or later, [uv](https://docs.astral.sh/uv/),
 [LLVM](https://releases.llvm.org/) 20 or later with `llc` and `opt` on your
 `PATH`, and a C compiler: `cc`, or `clang` on macOS. Programs with `async` code
-also need libuv, those with `std.gzip` or `std.archive` need zlib, and those with `std.sqlite` need libuv and SQLite.
+also need libuv, those with `std.gzip` or `std.archive` need zlib, those with `std.sqlite` need libuv and SQLite,
+and those with TLS need OpenSSL 3.
 
 ```sh
 git clone https://git.rdenadai.dev/rdenadai/sigil.git

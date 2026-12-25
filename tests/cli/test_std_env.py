@@ -67,6 +67,7 @@ def test_std_env_links_only_its_own_natives(tmp_path: Path, body: str) -> None:
     assert options == {
         "async_runtime": False,
         "event_loop": False,
+        "tls": False,
         "files": False,
         "environment": True,
         "shared_memory": False,

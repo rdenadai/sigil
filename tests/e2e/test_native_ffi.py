@@ -29,6 +29,7 @@ from src.main import (
     matrix_runtime_inputs,
     shared_memory_inputs,
     sqlite_runtime_inputs,
+    tls_runtime_inputs,
     worker_runtime_inputs,
 )
 from tests.e2e.native_harness import ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
@@ -354,6 +355,7 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *regex_runtime_inputs(),
         *async_runtime_inputs(),
         *event_loop_inputs(),
+        *tls_runtime_inputs(),
         *worker_runtime_inputs(),
         *gzip_runtime_inputs(),
         *sqlite_runtime_inputs(),
