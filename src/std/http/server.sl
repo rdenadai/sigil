@@ -150,6 +150,8 @@ class Server:
             log_line(`{incoming.name()}: a wrong status or header`)
             response := short(500)
             head := head_of(response, incoming, keep)
+        # An interim answer in the middle of this one would be a part of its body.
+        incoming.reader.asks_first := false
         connection.limit := self.write_timeout
         let problem = match await send(connection, response, head, incoming):
             Ok(_) => ''

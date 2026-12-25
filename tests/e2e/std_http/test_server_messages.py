@@ -28,6 +28,9 @@ from std.json import FromJson, ToJson
 record User:
     name: string
 
+async fn piece_of(request: Request) -> Result[Option[list[byte]], Error]:
+    return Ok(try await request.read())
+
 async fn answer(request: Request) -> Result[Response, Error]:
     let path = request.path()
     if path == '/show':
@@ -47,6 +50,8 @@ async fn answer(request: Request) -> Result[Response, Error]:
                 break
             size += (piece ?? []).len()
         return Ok(http.text(`{size}`))
+    if path == '/echo':
+        return Ok(http.stream(lambda => piece_of(request)))
     if path == '/twice':
         let first = try await request.text()
         return Ok(http.text(match await request.text():
@@ -270,6 +275,14 @@ def test_a_client_that_asks_first(server: Server) -> None:
     # A handler that does not want the body answers at once.
     answer = talk(server.port, b"POST /x HTTP/1.1\r\nHost: h\r\n" + ask + b"\r\n")
     assert answer.startswith(b"HTTP/1.1 404 ") and b"connection: close" in answer
+
+
+def test_a_body_that_the_answer_reads(server: Server) -> None:
+    ask = b"POST /echo HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n"
+    assert talk(server.port, ask + LAST + b"ab").endswith(b"\r\n\r\n02\r\nab\r\n0\r\n\r\n")
+    # After the start of the answer it is too late to ask the client for the body.
+    answer = talk(server.port, ask + b"Expect: 100-continue\r\n" + LAST + b"ab")
+    assert answer.count(b"HTTP/1.1 ") == 1 and answer.endswith(b"\r\n\r\n02\r\nab\r\n0\r\n\r\n")
 
 
 def test_answers(server: Server) -> None:
