@@ -67,7 +67,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                 )
                 if protocol is not None:
                     return protocol
-        return self.current_scope.lookup(name)
+        return self._type_named(name)  # type: ignore[attr-defined]
 
     def _bound_protocol(self, bound: object, node: ASTNode, owner: object = None) -> SemanticType:
         """Return the protocol type of a bound, or raise at a bound that is not one."""
@@ -431,7 +431,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
         """Return the type arguments a class needs to build the expected class or one of its subclasses."""
         if expected.base == symbol.type:
             return dict(zip(symbol.type_parameters, expected.arguments, strict=True))
-        base = self.current_scope.lookup(expected.base.name) or self._lookup_symbol_by_codegen_name(expected.base.name)
+        base = self._type_symbol(expected.base)  # type: ignore[attr-defined]
         base_name = symbol.name_of_base(base) if isinstance(base, ClassSymbol) else None
         if base_name is None:
             return {}

@@ -442,10 +442,8 @@ class JunctionLiteralAnalyzerMixin:
                 and self._can_lower_junction_retype(source.value, target.value)
             )
         if isinstance(source, ClassType) and isinstance(target, GenericType) and isinstance(target.base, ClassType):
-            source_symbol = self.current_scope.lookup(source.name) or self._lookup_symbol_by_codegen_name(source.name)
-            target_symbol = self.current_scope.lookup(target.base.name) or self._lookup_symbol_by_codegen_name(
-                target.base.name
-            )
+            source_symbol = self._type_symbol(source)
+            target_symbol = self._type_symbol(target.base)
             if not isinstance(source_symbol, ClassSymbol) or not isinstance(target_symbol, ClassSymbol):
                 return False
             bindings = self._base_type_bindings(source_symbol, target_symbol.name, source)

@@ -1,3 +1,4 @@
+import signal
 from collections.abc import Iterator
 from textwrap import dedent
 
@@ -638,3 +639,28 @@ fn main() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(source)
     assert any("recursively expands type arguments" in str(item) for item in error.value.exceptions)
+
+
+def test_a_recursive_generic_function_can_give_its_value_to_a_protocol() -> None:
+    source = """protocol Named:
+    name: string
+record User:
+    name: string
+fn show(value: Named) -> int32:
+    return int32(len(value.name))
+fn count[T: Named](value: T, depth: int32) -> int32:
+    return depth == 0 ? 0 : count(value, depth - 1) + show(value)
+fn main() -> None:
+    print(count(User { name: 'Ana' }, 2))
+"""
+
+    def stop(*_: object) -> None:
+        raise TimeoutError("The check of the call does not end")
+
+    previous = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(10)
+    try:
+        analyze(source)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)

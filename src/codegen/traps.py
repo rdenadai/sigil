@@ -6,6 +6,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.codegen.ffi import compiler_c_function
 from src.parser.schema import ASTNode
 
 _POINTER = ir.IntType(8).as_pointer()
@@ -117,6 +118,16 @@ class TrapsCodegenMixin:
         )
         builder.call(stop, ())
         builder.unreachable()
+
+    def _emit_malloc(self: Any, size: ir.Value, name: str = "allocation") -> ir.Value:
+        """Allocate `size` bytes, or end the program when no memory is left."""
+        memory = self._builder.call(compiler_c_function(self.module, "malloc"), (size,), name=name)
+        failed = self._builder.append_basic_block(f"{name}_failed")
+        ready = self._builder.append_basic_block(f"{name}_ready")
+        self._builder.cbranch(self._builder.icmp_unsigned("==", memory, ir.Constant(memory.type, None)), failed, ready)
+        self._emit_out_of_memory(ir.IRBuilder(failed))
+        self._builder.position_at_end(ready)
+        return memory
 
     def _source_place_arguments(self: Any) -> tuple[ir.Value, ir.Value]:
         """Return the current position for a function of the runtime that can stop the program."""

@@ -126,7 +126,7 @@ class GeneratorCodegenMixin:
             self._builder.gep(ir.Constant(frame_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
             ir.IntType(64),
         )
-        frame = self._builder.call(self._generator_runtime("malloc", pointer, (ir.IntType(64),)), (size,))
+        frame = self._emit_malloc(size, "generator_frame")
         typed_frame = self._builder.bitcast(frame, frame_type.as_pointer())
         for index, (value, semantic_type) in enumerate(zip(public.args, argument_types, strict=True)):
             if semantic_type == ENVIRONMENT:

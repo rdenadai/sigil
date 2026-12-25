@@ -506,7 +506,7 @@ class CallableAnalyzerMixin:
         base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
         if not isinstance(base, (ClassType, ProtocolType)):
             return False
-        symbol = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+        symbol = self._type_symbol(base)
         if isinstance(symbol, ClassSymbol):
             method = self._find_method(symbol, "len")
         elif isinstance(symbol, ProtocolSymbol):
