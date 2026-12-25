@@ -182,7 +182,10 @@ class SumsMixin:
     def _same(self: Any, left: Term, right: Term, node: ASTNode) -> str:
         """Whether two values are equal: the same case, with the same fields."""
         if left.kind != right.kind:
-            raise NotModelled("a comparison of different types", node)
+            optional, held = (left, right) if isinstance(left.kind, OptionType) else (right, left)
+            if not isinstance(optional.kind, OptionType) or isinstance(held.kind, OptionType):
+                raise NotModelled("a comparison of different types", node)
+            left, right = optional, self._widened(held, optional.kind, node)
         if isinstance(left, Value) and isinstance(right, Value):
             return self.script.compare("==", left, right).term
         if isinstance(left, Ref | Seq) and isinstance(right, Ref | Seq):

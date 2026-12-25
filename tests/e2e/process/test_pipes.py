@@ -17,7 +17,7 @@ DOUBLED = (
     "fn doubled(text: string, times: int32) -> list[byte]:\n"
     "    let result = text\n"
     "    for i in 0..times:\n        result := `{result}{result}`\n"
-    "    return io.encode_utf8(result)\n\n"
+    "    return encoding.utf8(result)\n\n"
 )
 # Reads a pipe to its end, one read at a time.
 READ_ALL = (
@@ -38,8 +38,8 @@ def test_pipes_carry_bytes_both_ways_and_check_their_direction(tmp_path: Path) -
         "let input = process.stdin(child)",
         "if input is Pipe:",
         "    print(word(await process.read(input, 1)))",
-        "    try await process.write(input, io.encode_utf8('hello, '))",
-        "    try await process.write(input, io.encode_utf8('child'))",
+        "    try await process.write(input, encoding.utf8('hello, '))",
+        "    try await process.write(input, encoding.utf8('child'))",
         "    try await process.close(input)",
         "    print(word(await process.write(input, [])))",
         "let output = process.stdout(child)",

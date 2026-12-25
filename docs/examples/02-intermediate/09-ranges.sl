@@ -31,6 +31,12 @@ fn main() -> None:
     for i in range(len(letters)):
         print(letters.get(i))
 
+    # `in` is true for the numbers that the loop visits, whatever the size of the integer.
+    let month: int64 = 12
+    print(month in 1..=12)
+    print(month in 1..12 or month in 9..0)
+    print(month not in 0..10 and month in range(0, 20, 4))
+
     # Two ranges are equal when they are written with the same numbers and the same dots.
     print((0..3) == (0..3))
     print((0..3) == (0..=2))

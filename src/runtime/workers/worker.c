@@ -176,6 +176,7 @@ static void leave(void) {
 
 static void end_program(void) {
     if (atomic_load(&leaving)) return;
+    sigil_channels_stop();
     sigil_channels_leave();
     wait_for_workers(&main_runtime);
 }
@@ -301,7 +302,7 @@ static void *worker_thread(void *argument) {
         sigil_assert_return_stdout();
         fflush(stdout);
         fprintf(stderr, "worker trapped: %s\n", message);
-        sigil_channels_leave();
+        sigil_channels_stop();
         sigil_port_abandon();
         sigil_uv_abandon();
     }

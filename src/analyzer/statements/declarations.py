@@ -9,7 +9,7 @@ from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.place_help import place_help
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.symbols import FunctionSymbol, VariableSymbol, linkable_codegen_name
+from src.analyzer.symbols import FunctionSymbol, VariableSymbol, discard_name, linkable_codegen_name
 from src.analyzer.types import (
     CALLABLE,
     INT8,
@@ -257,8 +257,8 @@ class DeclarationAnalyzerMixin(AnalyzerBase):
         if isinstance(callable_target, VariableSymbol) and not callable_target.is_mutable:
             callable_target = callable_target.callable_target
         if name == "_":
-            # A discard binds no name, so it can repeat; it keeps its value under a name that no source can write.
-            name = node.value.name = f"_.{node.token.line}.{node.token.column}"
+            # A discard binds no name, so it can repeat.
+            name = node.value.name = discard_name(node.token.line, node.token.column)
         symbol = VariableSymbol(
             name=name,
             type=declared,

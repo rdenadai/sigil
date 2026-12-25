@@ -55,7 +55,7 @@ def test_zero_reads_and_a_sticky_end(tmp_path: Path) -> None:
         "    print(`{shown(await net.read(s, 5))} {shown(await net.read(s, 0))}`)\n"
         "    print(shown(await net.read(s, -1)))\n"
         # The other direction is still open.
-        "    try await net.write(s, io.encode_utf8('still here'))\n"
+        "    try await net.write(s, encoding.utf8('still here'))\n"
         "    print(word(await net.close(s)))\n"
         "    return Ok(None)\n"
     )
@@ -81,7 +81,7 @@ def test_readers_and_writers_are_served_in_order(tmp_path: Path) -> None:
         "    await pause(20)\n"
         "    let writes: list[Task[Result[None, NetError]]] = []\n"
         "    for text in ['one', 'two', '', 'three']:\n"
-        "        writes.append(spawn(net.write(s, io.encode_utf8(text))))\n"
+        "        writes.append(spawn(net.write(s, encoding.utf8(text))))\n"
         "    for task in writes:\n        print(word(await task))\n"
         "    for task in readers:\n        await task\n"
         "    return Ok(None)\n"
@@ -111,7 +111,7 @@ def test_an_oversized_write_and_the_echo_progress_together(tmp_path: Path) -> No
 
 def test_a_write_keeps_the_bytes_it_was_given(tmp_path: Path) -> None:
     source = MAIN + (
-        "    let data = io.encode_utf8('original')\n"
+        "    let data = encoding.utf8('original')\n"
         "    let sent = spawn(net.write(s, data))\n"
         "    data.set(0, byte(88))\n"
         "    data.append(byte(33))\n"
@@ -147,21 +147,21 @@ def test_backpressure_while_the_peer_does_not_read(tmp_path: Path) -> None:
         "    let first = spawn(net.write(s, big))\n"
         # The oversized write takes one of 16 places.
         "    let small: list[Task[Result[None, NetError]]] = []\n"
-        "    for i in 0..15:\n        small.append(spawn(net.write(s, io.encode_utf8(`{i},`))))\n"
-        "    print(word(await net.write(s, io.encode_utf8('rejected'))))\n"
+        "    for i in 0..15:\n        small.append(spawn(net.write(s, encoding.utf8(`{i},`))))\n"
+        "    print(word(await net.write(s, encoding.utf8('rejected'))))\n"
         "    print(word(await net.write(s, big)))\n"
         # Cancelling a queued write frees its place for one write, but not for an oversized one.
         "    cancel(small.get(3))\n"
         "    print(word(await net.write(s, big)))\n"
-        "    let late = spawn(net.write(s, io.encode_utf8('late')))\n"
-        "    print(word(await net.write(s, io.encode_utf8('rejected'))))\n"
+        "    let late = spawn(net.write(s, encoding.utf8('late')))\n"
+        "    print(word(await net.write(s, encoding.utf8('rejected'))))\n"
         "    let other = try await net.connect('127.0.0.1', PORT)\n"
         "    try await net.write(other, [byte(49)])\n"
         "    print(word(await first))\n"
         "    for i in 0..15:\n"
         "        if i != 3:\n            try await small.get(i)\n"
         "    try await late\n"
-        "    print(word(await net.write(s, io.encode_utf8('.'))))\n"
+        "    print(word(await net.write(s, encoding.utf8('.'))))\n"
         "    print(word(await net.close(s)))\n"
         "    return Ok(None)\n"
     )
@@ -195,7 +195,7 @@ def test_a_reset_is_an_error_and_never_a_clean_end(tmp_path: Path) -> None:
     source = MAIN + (
         "    let first = spawn(net.read(s, 5))\n"
         "    let second = spawn(net.read(s, 5))\n"
-        "    try await net.write(s, io.encode_utf8('go'))\n"
+        "    try await net.write(s, encoding.utf8('go'))\n"
         "    match await first:\n"
         "        Err(e) => print(`{e.reason} {e.message}`)\n"
         "        _ => print('read')\n"
@@ -220,7 +220,7 @@ def test_writing_without_reading_survives_a_closed_peer(tmp_path: Path) -> None:
         reset(connection)
 
     source = MAIN + (
-        "    try await net.write(s, io.encode_utf8('go'))\n"
+        "    try await net.write(s, encoding.utf8('go'))\n"
         "    let code = 'ok'\n"
         "    loop code == 'ok':\n"
         "        await pause(5)\n"
@@ -244,9 +244,9 @@ def test_two_connections_wait_at_the_same_time(tmp_path: Path) -> None:
     source = IMPORTS + (
         "async fn ask(name: string) -> Result[string, NetError]:\n"
         "    let s = try await net.connect('127.0.0.1', PORT)\n"
-        "    try await net.write(s, io.encode_utf8(name))\n"
+        "    try await net.write(s, encoding.utf8(name))\n"
         "    let answer = (try await net.read(s, 10)) ?? []\n"
-        "    return Ok(io.decode_utf8(answer))\n\n"
+        "    return Ok(encoding.from_utf8_lossy(answer))\n\n"
         "async fn main() -> Result[None, NetError]:\n"
         "    let a = spawn(ask('a'))\n"
         "    let b = spawn(ask('b'))\n"

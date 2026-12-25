@@ -14,7 +14,8 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 def test_pure_functions_with_objects_closures_and_pipelines(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
-        """import std.io as io
+        """import std.encoding as encoding
+import std.io as io
 import std.math as math
 import std.env as env
 from std.io import Buffer
@@ -65,7 +66,7 @@ pure fn ok2(p: Point) -> string:
 pure fn ok3(x: float64) -> float64:
     return math.sqrt(x)
 pure fn ok4(s: string) -> list[byte]:
-    return io.encode_utf8(s.trim().replace('a', 'b'))
+    return encoding.utf8(s.trim().replace('a', 'b'))
 pure fn ok5(xs: list[int64]) -> int64:
     let r = xs |> transform(lambda x => x * 2) |> filter(lambda x => x > 1) |> to_list
     let s = xs |> reduce(int64(0), lambda a, b => a + b)

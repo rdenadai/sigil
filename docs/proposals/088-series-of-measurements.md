@@ -1,15 +1,15 @@
 ---
 sep: 088
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Series of Measurements
 
-> **Status:** proposed. Answers #374, #375, and #376.
+> **Status:** accepted. Answers #374, #375, and #376.
 
 ## Motivation
 
@@ -32,19 +32,19 @@ fn main() -> None:
 
 | Function | Result |
 |---|---|
-| `interpolate(x, y, at, outside='error')` | the value on the line between two points. `at` is a number, or many |
+| `interpolate(x, y, at, outside=Outside.Stop)` | the value on the line between two points. `at` is a number, or many |
 | `integrate(y, x)`, `integrate(y, step=1.0)` | the area below the lines |
 | `differences(values)` | each value less the one before |
 | `moving_average(values, window)` | the average of each full window: `len - window + 1` values |
-| `convolve(values, kernel, mode='full')` | each value spread by the kernel |
-| `correlate(values, pattern, mode='full')` | how well the pattern fits at each place |
+| `convolve(values, kernel, overlap=Overlap.Full)` | each value spread by the kernel |
+| `correlate(values, pattern, overlap=Overlap.Full)` | how well the pattern fits at each place |
 
-- `outside` says what happens beside the first and the last point: `'error'` ends the program,
-  `'nearest'` takes the value at the end. A line that goes on by itself is a guess, so it is not
-  here.
-- `mode` is `'full'`, `'same'` for as many values as came in, or `'valid'` for places where the
-  whole kernel fits.
-- The first result of `correlate` with `'full'` is for the pattern `len(pattern) - 1` places
+- The enum `Outside` says what happens beside the first and the last point: `Stop` ends the
+  program, and `Nearest` takes the value at the end. A line that goes on by itself is a guess, so
+  it is not here.
+- The enum `Overlap` says which results come back: `Full` gives all, `Same` as many as values came
+  in, and `Valid` only those where the whole kernel fits.
+- The first result of `correlate` with `Full` is for the pattern `len(pattern) - 1` places
   before the start, and each next one a place later.
 - `x` has to grow. Two lengths that differ, a window larger than the values, and points that do
   not grow end the program.
@@ -64,11 +64,11 @@ fn main() -> None:
 - **An object that is made once for many questions.** `at` takes many at once, and that is as
   fast.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
-| `outside`: an error, or the nearest value, when nothing is said? | an error: the other one hides wrong data |
+| Beside the points: end the program, or take the nearest value, when nothing is said? | end it: the other one hides wrong data |
 
 ## Not included
 

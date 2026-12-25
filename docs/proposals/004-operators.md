@@ -84,12 +84,12 @@ store the checked integer or floating-point increment/decrement.
 
 `in` and `∈` search strings for a substring, lists, sets, arrays, and `tuple[T, ...]` for an
 equal element, and maps for an equal key (values are searched with
-`m.contains(value, by='value')`, see [SEP-009](009-collections.md#map-operations)). Range membership respects
-the bounds, direction, inclusivity, and step. An object answers with its method
+`m.contains(value, by='value')`, see [SEP-009](009-collections.md#map-operations)). `x in 0..10` is true for the
+numbers that a `for` loop over the range visits ([SEP-010](010-ranges.md)). An object answers with its method
 `contains(self, value: T) -> bool` ([SEP-058](058-core-protocols.md#iteration)). `not in` negates the result.
 Needles may use the same type as the stored element, a supported numeric
 widening, or promotion into an optional element. An object may be of a subclass of
-the element class, which may be generic. A literal takes the element type: `[1] in rows` works for a
+the element class, which may be generic. A literal takes the type of the other side ([SEP-009](009-collections.md#empty-and-ambiguous-literals)): `id in [1, 4]` works for an `int64`, and `[1] in rows` works for a
 `list[list[int64]]`, and `Ok(1) in results` for a `list[Result[int32, string]]`. Other type
 combinations are rejected during analysis.
 
@@ -99,10 +99,10 @@ and equal elements in the same order. Sets are equal when they have the same
 size and every element of one is in the other. Maps are equal when they have
 the same size and every key maps to an equal value in both, in any order.
 Elements use their own `==`, so a `NaN` element makes a collection unequal to
-itself. Both operands must have the same collection type. When one operand is a union and the other is one of its
-member types or a narrower union, the other operand widens to that union, so
-the comparison is true only when the active members match and their values are
-equal. Membership tests widen a needle into a union element type the same way.
+itself. Both operands must have the same collection type. When one operand is an `Option` or a union, the other can be a value that
+it holds, `None`, or a narrower one: `person.get('age') == 41` is true only when there is a value,
+it has that type, and the two are equal. [SEP-043](043-union-type-patterns.md#comparison) has the
+rules. Membership tests widen a needle into a union element type the same way.
 
 `<`, `<=`, `>`, and `>=` take two operands of the same type: a number other than
 `complex`, a `char`, a `string`, a tuple of them, or an object whose class has

@@ -8,6 +8,7 @@ from src.analyzer.types import (
     FLOAT64,
     INT32,
     INT64,
+    JSON,
     NONE,
     STRING,
     ChildType,
@@ -27,6 +28,7 @@ from src.analyzer.types import (
     SenderType,
     SharedBufferType,
     TaskType,
+    TcpListenerType,
     TcpStreamType,
     TupleType,
     TypeParameterType,
@@ -57,6 +59,7 @@ STD_ERRORS: dict[SemanticType, str] = {
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
+TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
 PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
 SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
@@ -162,8 +165,6 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "read_text": ({"path": STRING}, _io_task(STRING), "sigil_io_read_text"),
         "write_bytes": ({"path": STRING, "data": _BYTES, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_bytes"),
         "write_text": ({"path": STRING, "text": STRING, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_text"),
-        "decode_utf8": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
-        "encode_utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
         **{f"file_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},
         "file_flush": (_FILE, _io_result(NONE), "sigil_file_flush"),
         "file_sync": (_FILE, _io_result(NONE), "sigil_file_sync"),
@@ -184,6 +185,12 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
         "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
+        "listen": ({"host": STRING, "port": INT32, "shared": BOOL}, _net_task(TCP_LISTENER), "sigil_net_listen"),
+        "accept": ({"listener": TCP_LISTENER}, _net_task(TCP_STREAM), "sigil_listener_accept"),
+        "peer_host": ({"stream": TCP_STREAM}, STRING, "sigil_stream_peer_host"),
+        "peer_port": ({"stream": TCP_STREAM}, INT32, "sigil_stream_peer_port"),
+        "port": ({"listener": TCP_LISTENER}, INT32, "sigil_listener_port"),
+        "stop": ({"listener": TCP_LISTENER}, NONE, "sigil_listener_stop"),
         "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
         "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_stream_write"),
         "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_stream_close"),
@@ -326,10 +333,21 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "clock_monotonic": ({}, INT64, "sigil_clock_monotonic"),
         "clock_system": ({}, INT64, "sigil_clock_system"),
         "sleep": ({"duration": _DURATION}, TaskType(NONE), "sigil_io_sleep_for"),
+        "ended_within": ({"work": TaskType(_T), "limit": _DURATION}, BOOL, "sigil_io_ended_within"),
     },
     "std.random": {
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
         "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
+    },
+    # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
+    "std.encoding": {
+        "utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
+        "from_utf8_lossy": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
+        "hex": ({"data": _BYTES}, STRING, "sigil_encoding_hex"),
+        "hex_bytes": ({"text": STRING}, ResultType(_BYTES, INT64), "sigil_encoding_from_hex"),
+        "base64_text": ({"data": _BYTES, "url": BOOL}, STRING, "sigil_encoding_base64"),
+        "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
+        "utf8_text": ({"data": _BYTES}, ResultType(STRING, INT64), "sigil_encoding_from_utf8"),
     },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
@@ -382,8 +400,10 @@ _PRIVATE_NATIVES = frozenset(
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
-    | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
+    | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
+    | {("std.net", name) for name in ("peer_host", "peer_port")}
     | {("std.random", "system_seed")}
+    | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
@@ -392,7 +412,7 @@ _PRIVATE_NATIVES = frozenset(
 
 
 # Natives that end the value of a `linear` or `affine` variable, which is their first argument.
-FINISHING_NATIVES = frozenset({"sigil_stream_close"})
+FINISHING_NATIVES = frozenset({"sigil_stream_close", "sigil_listener_stop"})
 
 # Natives whose result depends only on their arguments. A buffer of std.io is memory, so it counts as a value.
 PURE_NATIVES = frozenset(
@@ -400,8 +420,7 @@ PURE_NATIVES = frozenset(
     for module_name, name in (
         *(("std.math", name) for name in _NATIVE_FUNCTIONS["std.math"]),
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
-        ("std.io", "decode_utf8"),
-        ("std.io", "encode_utf8"),
+        *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
     )
@@ -424,11 +443,11 @@ def _blocks(module_name: str, name: str) -> bool:
 
 
 def _defaults(module_name: str, name: str, count: int) -> tuple[ASTNode | None, ...]:
-    """The defaults of a native: only `atomic`, the last parameter of the writes of std.io, has one.
+    """The defaults of a native: only the last parameter of these has one, `atomic` or `shared`.
 
     A function in the .sl file could have it too, but every program that imports std.io would then link libuv.
     """
-    if (module_name, name) not in {("std.io", "write_bytes"), ("std.io", "write_text")}:
+    if (module_name, name) not in {("std.io", "write_bytes"), ("std.io", "write_text"), ("std.net", "listen")}:
         return ()
     return (*(None,) * (count - 1), ASTNode(ASTType.BOOLEAN_LITERAL, "false"))
 
@@ -463,8 +482,12 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
 def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
     if module_name == "std.io":
         return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
+    if module_name == "std.json":
+        return (HandleSymbol("Json", JSON, codegen_name=JSON.name),)
     if module_name == "std.net":
-        return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
+        return tuple(
+            HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (TCP_STREAM, TCP_LISTENER)
+        )
     if module_name == "std.process":
         return tuple(HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (CHILD, PIPE))
     if module_name == "std.worker":

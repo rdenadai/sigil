@@ -10,7 +10,7 @@ superseded-by:
 # HTTP
 
 > **Status:** accepted. Answers #207. Uses [SEP-064](064-tcp-servers.md) (TCP),
-[SEP-072](072-tls.md) (TLS), > [SEP-068](068-time-limits.md) (time limits), and SEP-081 (URLs,
+[SEP-072](072-tls.md) (TLS), [SEP-068](068-time-limits.md) (time limits), and SEP-081 (URLs,
 #341).
 
 ## Motivation
@@ -96,22 +96,42 @@ itself: a body that is too large gives 413, and one that is not the JSON that wa
 |---|---|
 | `max_body` | 10 MB |
 | `max_clients` | 10,000; the next ones wait |
-| `read_timeout`, `idle_timeout` | 30 and 60 seconds: for one request to arrive, and between two requests |
+| `read_timeout` | 30 seconds: for the headers to arrive, and then for each piece of the body |
+| `write_timeout` | 30 seconds: for the client to take each piece of the answer |
+| `idle_timeout` | 60 seconds, between two requests |
+| `finish_within` | 30 seconds, for the last answers after a stop |
 | `certificate`, `key`, `shared` | as in `net.listen` |
 
-`serve` returns after SIGTERM or Ctrl+C, when the last answers are out: it uses
-[SEP-069](069-stopping-a-service.md) with 30 seconds, or `finish_within=`. To do this yourself,
-give a listener, `http.serve_on(handler, server)`, and stop it.
+The limits count pieces and not whole bodies, so a slow but steady upload is not cut. They do not
+limit the handler, which can take as long as it needs. A client that never reads its answer loses
+the connection, and does not hold one of the `max_clients` places for ever.
+
+`serve` returns after SIGTERM or Ctrl+C ([SEP-069](069-stopping-a-service.md)), when the last
+answers are out. After `finish_within` it cuts the connections that are left. This is a limit of
+the server alone: it does not limit what the program does afterwards, such as saving its state.
+To decide yourself when to stop, give a listener, `http.serve_on(handler, server)`, and stop it.
+
+`serve` gives `Result[None, HttpError]`, with a plain record as its error, so a worker can return
+it.
 
 ### More than one core
 
 As with TCP: each worker listens for itself ([SEP-064](064-tcp-servers.md)). It also contains an
-error of the program, such as an index out of range. The worker ends, the others go on, and `keep`
-of [SEP-070](070-worker-pools.md) starts a new one:
+error of the program, such as an index out of range. The worker ends, the others go on, and a loop
+as in [SEP-070](070-worker-pools.md) starts a new one:
 
 ```sigil
-async fn start(port: int32) -> Result[None, Error]:
+async fn start(port: int32) -> Result[None, HttpError]:
     return await http.serve(answer, port=port, shared=true)
+
+# A worker that trapped gives an error, and a new one takes its place.
+async fn keep(port: int32) -> Result[None, WorkerError]:
+    loop:
+        let failed = match await worker.join(try worker.spawn(start, port)):
+            Ok(_) => false
+            Err(_) => true
+        if not failed:
+            return Ok(None)
 ```
 
 ## The two messages
