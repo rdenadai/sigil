@@ -51,10 +51,10 @@ EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|strea
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The natives of std.gzip, linked with the zlib of the system only into programs that import it. It imports std.fs, so
-# those of files are there too.
-GZIP_SOURCES = ("std/gzip.c",)
-GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_gzip_", re.MULTILINE)
+# The natives of std.gzip and std.archive, linked with the zlib of the system only into programs that import one of
+# them. Both import std.io, so those of files are there too.
+GZIP_SOURCES = ("std/gzip.c", "std/archive.c")
+GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:gzip|archive)_", re.MULTILINE)
 
 # The natives of std.env, std.time and std.random that ask the system, linked only into programs that use one.
 ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c")
@@ -124,7 +124,7 @@ def env_runtime_inputs() -> list[str]:
 
 
 def gzip_runtime_inputs() -> list[str]:
-    """Return the C source of std.gzip; tests can supply a prebuilt object instead."""
+    """Return the C sources of std.gzip and std.archive; tests can supply a prebuilt object instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in GZIP_SOURCES]
 

@@ -67,6 +67,7 @@ from src.analyzer.types.composite import (
     is_json,
 )
 from src.analyzer.types.handles import (
+    ArchivePackerType,
     ChildType,
     FileHandleType,
     GzipStreamType,
@@ -85,6 +86,7 @@ from src.analyzer.types.handles import (
 from src.analyzer.types.substitution import TO_BASE, EnumType, substitute_type
 
 __all__ = [
+    "ArchivePackerType",
     "ArrayType",
     "AssociatedType",
     "PartType",

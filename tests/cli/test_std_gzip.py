@@ -55,4 +55,4 @@ def test_a_build_without_zlib_says_what_to_install() -> None:
         timeout=60,
     )
     assert built.returncode != 0
-    assert "std.gzip needs the zlib library: install zlib1g-dev" in built.stderr
+    assert "std.gzip and std.archive need the zlib library: install zlib1g-dev" in built.stderr

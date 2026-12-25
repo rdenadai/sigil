@@ -137,7 +137,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [074](074-uuids.md) | UUIDs | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [075](075-settings.md) | Settings | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [076](076-gzip.md) | Gzip | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [077](077-archives.md) | ZIP and TAR Archives | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [077](077-archives.md) | ZIP and TAR Archives | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [078](078-sqlite.md) | SQLite | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [079](079-one-rule-for-get-and-remove.md) | One Rule for `get` and `remove` | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [080](080-more-collections.md) | More Collections | accepted | 2026-12-25 | 2026-12-25 |  | |

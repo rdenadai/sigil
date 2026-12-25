@@ -184,10 +184,10 @@ def _worker_objects(*flags: str) -> list[str]:
 
 @lru_cache
 def _gzip_objects(*flags: str) -> list[str]:
-    """Compile std.gzip next to the runtime objects, only for a program that uses it."""
+    """Compile std.gzip and std.archive next to the runtime objects, only for a program that uses it."""
     directory = _runtime_objects(*flags)
     _compile_once(directory, "gzip", ["cc", *flags], list(gzip_runtime_inputs()))
-    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz"]
+    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz", "-ldl"]
 
 
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
@@ -269,7 +269,7 @@ def compile_program(
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.
     if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
         require_libuv()
-    if status != 0 and "std.gzip needs" in result.stderr:
+    if status != 0 and "std.gzip and std.archive need" in result.stderr:
         pytest.skip("the zlib library is not installed")
     return result
 
@@ -413,7 +413,7 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
-            *(_gzip_objects(*flags) if "@sigil_gzip_" in program_ll.read_text() else ()),
+            *(_gzip_objects(*flags) if any(name in program_ll.read_text() for name in ("@sigil_gzip_", "@sigil_archive_")) else ()),
             "-no-pie",
             "-lm",
             "-o",

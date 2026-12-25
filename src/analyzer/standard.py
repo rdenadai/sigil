@@ -3,6 +3,7 @@
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
+    ArchivePackerType,
     BOOL,
     BYTE,
     FLOAT64,
@@ -60,6 +61,7 @@ STD_ERRORS: dict[SemanticType, str] = {
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
+ARCHIVE_PACKER = ArchivePackerType(qualified_codegen_name("std.archive.shared", "Packer"))
 GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.gzip", "Stream"))
 TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
@@ -228,6 +230,35 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     "std.shared": _shared_functions(),
     "std.worker": _worker_functions(),
+    "std.archive.shared": {
+        "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
+        "layer": ({"file": FILE_HANDLE, "level": INT32}, NONE, "sigil_gzip_layer"),
+        "open_part": (
+            {
+                "file": FILE_HANDLE,
+                "name": STRING,
+                "start": INT64,
+                "stored": INT64,
+                "form": INT32,
+                "skip": INT64,
+                "size": INT64,
+                "crc": INT64,
+                "lock": INT32,
+                "password": STRING,
+                "check": BYTE,
+            },
+            _io_result(FILE_HANDLE),
+            "sigil_archive_open_part",
+        ),
+        "can_lock": ({}, BOOL, "sigil_archive_can_lock"),
+        "packer_new": (
+            {"level": INT32, "password": STRING, "salt": _BYTES},
+            ARCHIVE_PACKER,
+            "sigil_archive_packer_new",
+        ),
+        "packer_crc": ({"packer": ARCHIVE_PACKER}, INT64, "sigil_archive_packer_crc"),
+        "pack": ({"packer": ARCHIVE_PACKER, "data": _BYTES, "last": BOOL}, _BYTES, "sigil_archive_pack"),
+    },
     "std.gzip": {
         "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
         "stream_new": ({}, GZIP_STREAM, "sigil_gzip_stream_new"),
@@ -422,6 +453,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
+    | {("std.archive.shared", name) for name in _NATIVE_FUNCTIONS["std.archive.shared"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
@@ -456,8 +488,8 @@ def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
     if module_name == "std.fs":
         return name != "current_dir"  # The system answers it from memory.
-    if module_name == "std.gzip":
-        return name == "open_file"
+    if module_name in {"std.gzip", "std.archive.shared"}:
+        return name in {"open_file", "open_part"}
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
@@ -498,11 +530,19 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
     return tuple(symbols)
 
 
+_PRIVATE_HANDLES = {
+    "std.io": (FILE_HANDLE,),
+    "std.gzip": (GZIP_STREAM,),
+    "std.archive.shared": (FILE_HANDLE, ARCHIVE_PACKER),
+}
+
+
 def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
-    if module_name == "std.io":
-        return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
-    if module_name == "std.gzip":
-        return (HandleSymbol(GZIP_STREAM.kind, GZIP_STREAM, codegen_name=GZIP_STREAM.name, is_private_native=True),)
+    if module_name in _PRIVATE_HANDLES:
+        return tuple(
+            HandleSymbol(handle.kind, handle, codegen_name=handle.name, is_private_native=True)
+            for handle in _PRIVATE_HANDLES[module_name]
+        )
     if module_name == "std.json":
         return (HandleSymbol("Json", JSON, codegen_name=JSON.name),)
     if module_name == "std.net":

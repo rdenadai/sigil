@@ -225,7 +225,8 @@ def _runtime_sources(
             libraries = libraries.extended(LinkOptions(("rt",)))
     if gzip:
         inputs += gzip_runtime_inputs()
-        libraries = libraries.extended(LinkOptions(("z",)))
+        # glibc before 2.34 has dlopen in a library of its own.
+        libraries = libraries.extended(LinkOptions(("z", "dl") if sys.platform.startswith("linux") else ("z",)))
     if workers:
         cflags = [*cflags, "-pthread"]
         inputs += worker_runtime_inputs()

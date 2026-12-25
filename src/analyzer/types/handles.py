@@ -99,6 +99,14 @@ class GzipStreamType(HandleType):
     runtime: ClassVar[str] = "sigil_gzip_stream"
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class ArchivePackerType(HandleType):
+    """The compression and the encryption of an entry that std.archive writes into a ZIP."""
+
+    kind: ClassVar[str] = "Packer"
+    runtime: ClassVar[str] = "sigil_archive_packer"
+
+
 # What qualified_codegen_name puts before the names of std.worker.
 _WORKER_PREFIX = "sigil_module_3_std_6_worker___"
 
