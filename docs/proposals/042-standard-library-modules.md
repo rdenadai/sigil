@@ -41,7 +41,7 @@ and `std.net` (SEP-040).
 | Place | Use it for | Examples |
 |---|---|---|
 | Builtin function or type method | Features that need the internal layout of a type, or that almost every program uses | `print`, `len`, `list.append` |
-| Native function of a `std` module | Features that need LLVM or the operating system | `math.sqrt`, `io.sleep` |
+| Native function of a `std` module | Features that need LLVM or the operating system | `math.sqrt`, `io.read_line` |
 | Sigil code in a `std` module | Everything else | `math.clamp` |
 
 Prefer the last row. Code written in Sigil keeps the compiler small, and its
@@ -449,7 +449,7 @@ SEP-040 owns these modules. This SEP gives them:
 - native functions whose table entries return `Task` values and carry no
   effect set: awaiting one needs no handler (SEP-040).
 
-`std.io` ships with `sleep`, `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
+`std.io` ships with `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
 `NetReason`, `NetError`, and `TcpStream`, and the servers of
 [SEP-064](064-tcp-servers.md). A native that waits returns a Task made in C, and
 a program that uses one links libuv (SEP-040).

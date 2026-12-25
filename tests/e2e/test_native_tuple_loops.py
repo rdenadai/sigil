@@ -115,6 +115,7 @@ def test_a_generator_and_an_async_function_loop_over_a_tuple(tmp_path: Path) -> 
     run_with_asan(
         tmp_path,
         """import std.io as io
+import std.time as time
 from std.io import IoError
 fn gen(t: tuple[string, ...]) -> Iterator[string]:
     for i, s in t:
@@ -137,7 +138,7 @@ async fn main() -> Result[None, IoError]:
     let _ = use()
     let t: tuple[string, ...] = (`p{1}`, 'q')
     for s in t:
-        try await io.sleep(1)
+        await time.sleep(time.milliseconds(1))
         print(s)
     return Ok(None)
 """,

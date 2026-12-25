@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 PRELUDE = (
-    "import std.encoding as encoding\nimport std.io as io\nimport std.process as process\n"
+    "import std.encoding as encoding\nimport std.io as io\nimport std.process as process\nimport std.time as time\n"
     "from std.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult, Stdio\n\n"
     # One word for the outcome of an operation.
     "fn word[T](result: Result[T, ProcessError]) -> string:\n"

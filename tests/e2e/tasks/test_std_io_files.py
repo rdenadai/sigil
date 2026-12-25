@@ -20,6 +20,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 HEADER = """import std.encoding as encoding
 import std.io as io
+import std.time as time
 from std.io import IoError
 
 async fn read(path: string) -> None:
@@ -224,7 +225,7 @@ def test_cancelled_and_dropped_transfers(tmp_path: Path) -> None:
 
     out = run(
         tmp_path,
-        "let large = spawn(io.read_bytes('large'))\ntry await io.sleep(1)\ncancel(large)\n"
+        "let large = spawn(io.read_bytes('large'))\nawait time.sleep(time.milliseconds(1))\ncancel(large)\n"
         "let _ = io.write_bytes('never', [byte(1)])\n"
         "let small = encoding.utf8('text')\nlet tasks: list[Task[Result[None, IoError]]] = []\n"
         "for number in 0..20:\n    let task = io.write_bytes(`file{number}`, small)\n    let _ = spawn(task)\n"

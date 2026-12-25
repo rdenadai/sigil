@@ -17,6 +17,7 @@ def test_a_template_left_by_try_or_by_a_cancelled_await_releases_its_parts(tmp_p
     run_with_asan(
         tmp_path,
         """import std.io as io
+import std.time as time
 
 fn same(text: string) -> string:
     return text
@@ -37,7 +38,7 @@ fn show(result: Result[string, string]) -> None:
     print(text)
 
 async fn slow() -> string:
-    let _ = await io.sleep(50)
+    await time.sleep(time.milliseconds(50))
     return 'never'
 
 async fn work(name: string) -> None:
@@ -47,7 +48,7 @@ async fn main() -> None:
     show(describe('a', true))
     show(describe('b', false))
     let task = spawn(work('c'))
-    let _ = await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     cancel(task)
 """,
         expected="aa: 2 a parsed\nfailed\n",

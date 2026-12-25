@@ -29,14 +29,14 @@ eventual result `T`; a call produces a cold `Task[T]`. `await task` is an
 expression valid only inside `async fn`:
 
 ```sigil
-from std.io import sleep, IoError
+from std.io import IoError, write_text
 
-async fn pause() -> Result[None, IoError]:
-    return await sleep(10)
+async fn save(path: string) -> Result[None, IoError]:
+    return await write_text(path, 'done')
 
 async fn main() -> Result[None, IoError]:
-    let first: Task[Result[None, IoError]] = spawn(pause())
-    let second: Task[Result[None, IoError]] = spawn(pause())
+    let first: Task[Result[None, IoError]] = spawn(save('a.txt'))
+    let second: Task[Result[None, IoError]] = spawn(save('b.txt'))
     try await first
     try await second
     return Ok(None)

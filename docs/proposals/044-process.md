@@ -458,7 +458,7 @@ bytes, so they work across processes. The runtime asserts
 `wait` / `notify` (futex style) are deferred. A blocking wait would stall the
 SEP-040 event loop; an async wait needs a libuv worker thread per waiter,
 which the default pool of four can exhaust. Processes coordinate with atomics
-plus `io.sleep`, or through pipes; workers use SEP-045 channels.
+plus `time.sleep`, or through pipes; workers use SEP-045 channels.
 
 ### Only flat data
 

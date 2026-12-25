@@ -242,7 +242,6 @@ _INDEX_ERROR: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] = {
 # Every std.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
     "std.io": {
-        "sleep": ({"milliseconds": INT64}, _io_task(NONE), "sigil_io_sleep"),
         "read_line": ({}, _io_task(OptionType(STRING)), "sigil_io_read_line"),
         "read_bytes": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_bytes"),
         "read_text": ({"path": STRING}, _io_task(STRING), "sigil_io_read_text"),

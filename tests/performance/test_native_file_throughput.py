@@ -16,7 +16,7 @@ from tests.performance.processor_time import cheapest, cpu_seconds
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
-HEADER = "import std.fs as fs\nimport std.io as io\nfrom std.io import IoError\n\nfn main() -> Result[None, IoError]:\n"
+HEADER = "import std.fs as fs\nimport std.io as io\nimport std.time as time\nfrom std.io import IoError\n\nfn main() -> Result[None, IoError]:\n"
 
 
 @pytest.mark.parametrize(
@@ -89,9 +89,9 @@ def test_a_large_tree_is_walked_and_searched_quickly(tmp_path: Path) -> None:
 def test_a_large_async_read_leaves_the_other_tasks_running(tmp_path: Path) -> None:
     program = tmp_path / "program.sl"
     program.write_text(
-        "import std.io as io\nfrom std.io import IoError\n\n"
-        "async fn ticks() -> Result[None, IoError]:\n    loop:\n        print('tick')\n        try await io.sleep(10)\n    return Ok(None)\n\n"
-        "async fn main() -> Result[None, IoError]:\n    let ticker = spawn(ticks())\n    try await io.sleep(30)\n"
+        "import std.io as io\nimport std.time as time\nfrom std.io import IoError\n\n"
+        "async fn ticks() -> Result[None, IoError]:\n    loop:\n        print('tick')\n        await time.sleep(time.milliseconds(10))\n    return Ok(None)\n\n"
+        "async fn main() -> Result[None, IoError]:\n    let ticker = spawn(ticks())\n    await time.sleep(time.milliseconds(30))\n"
         "    let data = try await io.read_bytes('file')\n    print(len(data))\n    cancel(ticker)\n    return Ok(None)\n"
     )
     assert compile_program(program, tmp_path / "build").returncode == 0
