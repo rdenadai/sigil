@@ -257,3 +257,36 @@ fn main() -> None:
 """,
         "a\na\nb4b4\na\na\n<<b5b5>>\n",
     )
+
+
+def test_a_field_of_the_objects_of_a_junction(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        SAID
+        + """
+class Keeper:
+    pub kept: None
+    pub maybe: Option[None] = None
+
+    fn new(kept: None):
+        self.kept = kept
+
+class Owner:
+    pub keeper: Keeper
+
+    fn new(keeper: Keeper):
+        self.keeper = keeper
+
+fn main() -> None:
+    let either = any(Keeper(None), Keeper(None))
+    either.kept := said('a')
+    either.maybe := said('b')
+    print(either.kept == None)
+    let nested = any(all(Keeper(None), Keeper(None)), Keeper(None))
+    nested.kept := said('c')
+    let owners = any(Owner(Keeper(None)), Owner(Keeper(None)))
+    owners.keeper.kept := said('d')
+    print(owners.keeper.kept == None)
+""",
+        "a\nb\nany(true, true)\nc\nd\nany(true, true)\n",
+    )
