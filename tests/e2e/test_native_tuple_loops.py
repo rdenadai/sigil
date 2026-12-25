@@ -103,7 +103,7 @@ fn main() -> None:
     let ts: tuple[string, ...] = ('a', 'b')
     print(each_(ts))
     print(each_[int32]((1, 2, 3)))
-    fin()
+    let _ = fin()
     for x in (true ? ts : g):
         print(x)
 """,
@@ -134,7 +134,7 @@ fn use() -> Result[None, PipelineError]:
         print(s)
     return Ok(None)
 async fn main() -> Result[None, IoError]:
-    use()
+    let _ = use()
     let t: tuple[string, ...] = (`p{1}`, 'q')
     for s in t:
         try await io.sleep(1)

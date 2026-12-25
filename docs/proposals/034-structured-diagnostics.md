@@ -189,6 +189,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0433` | `decreases` of a function that does not call itself ([SEP-055](055-static-verification.md#termination)) |
 | `E0435` | Variant with a result type that is not allowed, or in a place that cannot use it ([SEP-050](050-gadts.md)) |
 | `E0436` | Lemma, or use of one, that is not allowed ([SEP-055](055-static-verification.md)) |
+| `E0437` | Discarded `Result` ([SEP-018](018-result-and-try.md#discarded-results)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,

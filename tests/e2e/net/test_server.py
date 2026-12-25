@@ -172,7 +172,7 @@ def test_tasks_get_the_clients_in_order_and_stop_ends_the_rest(tmp_path: Path) -
     let client = try await next
     let waiting = spawn(wait_for('fifth', server))
     let last = spawn(wait_for('sixth', server))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     net.stop(server)
     net.stop(server)
     print('stopped')
@@ -209,7 +209,7 @@ async fn forget(server: TcpListener, waiting: list[Task[None]]) -> Result[list[T
     return Ok([forgotten, other])
 
 {MAIN}    let waiting = spawn(wait_for('waiting', server))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     cancel(waiting)
     let early = try await call(port, 'early')
     await wait_for('next', server)
@@ -269,7 +269,7 @@ async fn main() -> Result[None, NetError]:
 def test_the_program_ends_with_a_listener(tmp_path: Path, ending: str) -> None:
     wait = """    let server = try await net.listen('127.0.0.1', 0)
     let waiting = spawn(wait_for('waiting', server))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
 """
     main = {
         "exit": f"{wait}    process.exit(3)\n",
@@ -448,7 +448,7 @@ async fn take_all(sink: TcpListener, taken: list[TcpStream]) -> Result[None, Net
 {MAIN}    let sink = try await net.listen('127.0.0.1', 0)
     let waiting = spawn(net.accept(server))
     let behind = spawn(wait_for('behind', server))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     let taken: list[TcpStream] = []
     print(await take_all(sink, taken))
     taken.pop()

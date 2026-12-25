@@ -51,7 +51,8 @@ takes too long, and gives an `Err` to the one that waits.
 
 A Task that can fail is a `Task[Result[T, E]]`, and `try await` unwraps it. An
 `Err` of a spawned Task that nobody awaits goes unseen: `async main` waits for the
-Task to end, but does not fail.
+Task to end, but does not fail. So `spawn(work())` without a name is error `E0437` when
+`work` can fail: keep the Task and await it, or write `let _ = spawn(work())`.
 
 ## Tasks as values
 

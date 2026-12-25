@@ -31,7 +31,7 @@ async fn main() -> Result[None, Error]:
 
     # This query has no end, and a cancelled call stops.
     let endless = spawn(db.query('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT max(x) FROM n'))
-    await io.sleep(10)
+    try await io.sleep(10)
     cancel(endless)
     print(try await db.query('SELECT count(*) AS notes FROM notes'))
     try await db.close()

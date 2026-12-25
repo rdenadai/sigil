@@ -123,7 +123,9 @@ async function only to drop its Task never runs the body, which is almost
 always a mistake. `await` it, `spawn` it, or discard it explicitly with
 `let _ = f()`. `let _` binds no name, so it can repeat in one scope, and it
 drops its value at once ([SEP-002](002-variables.md#semantics)). A
-`spawn(...)` statement is not a discard: the Task is already scheduled.
+`spawn(...)` statement is not a discard: the Task is already scheduled. When the
+Task gives a `Result`, the statement is error `E0437`, because nobody can see its
+`Err` ([SEP-018](018-result-and-try.md#discarded-results)).
 
 Arguments, including defaults for omitted parameters, are evaluated when the
 async function is called, before the cold Task is created. A default's effects
@@ -286,7 +288,7 @@ Future work, outside the Linux implementation:
 - `await` in `finally`: rejected. `spawn` in `finally`: allowed.
 - `await` inside a `handle` expression: rejected (see Effects across Task
   boundaries).
-- Discarded cold Task statement: error `E0309`.
+- Discarded cold Task statement: error `E0309`; discarded `Result`: error `E0437`.
 
 ## See also
 

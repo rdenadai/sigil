@@ -32,7 +32,7 @@ BODY = """
     return int32(env.args().len())
 """
 SYNC = f"import std.env as env\n\nfn main() -> int32:{BODY}"
-ASYNC = f"import std.env as env\nimport std.io as io\n\nasync fn main() -> int32:\n    await io.sleep(0){BODY}"
+ASYNC = f"import std.env as env\nimport std.io as io\n\nasync fn main() -> int32:\n    let _ = await io.sleep(0){BODY}"
 VARIABLES: dict[str, str | bytes] = {
     "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
     "SIGIL_SET": "olá mundo",

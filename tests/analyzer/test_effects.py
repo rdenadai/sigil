@@ -956,7 +956,7 @@ def test_each_propagates_callback_effect_to_enclosing_function() -> None:
     input()
 
 fn consume() -> None:
-    each([1], ask)
+    let _ = each([1], ask)
 
 fn main() -> None:
     let callback: Callable[None] = consume

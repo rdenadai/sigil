@@ -168,4 +168,5 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0433", "`decreases` of a function that does not call itself", "055-static-verification.md#termination"),
     ("E0435", "Variant with a result type that is not allowed, or in a place that cannot use it", "050-gadts.md"),
     ("E0436", "Lemma, or use of one, that is not allowed", "055-static-verification.md"),
+    ("E0437", "Discarded `Result`", "018-result-and-try.md#discarded-results"),
 )

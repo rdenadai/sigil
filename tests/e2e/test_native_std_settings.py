@@ -239,7 +239,7 @@ let loaded = settings.load[App]()
 
 async fn main() -> Result[None, Error]:
     let app = try loaded
-    await io.sleep(0)
+    let _ = await io.sleep(0)
     print(app)
     return Ok(None)
 """

@@ -443,7 +443,7 @@ export fn give() -> list[int32]:
 @pytest.mark.parametrize(
     ("body", "text"),
     [
-        ("async fn", "await io.sleep(int64(1))"),
+        ("async fn", "let _ = await io.sleep(int64(1))"),
         ("fn", "let _ = env.get('HOME')"),
         ("fn", "let _ = io.stdout()"),
     ],

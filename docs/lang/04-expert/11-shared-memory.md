@@ -96,7 +96,7 @@ shared.atomic_store_i32(buffer, 0, 1)
 
 ```sigil
 loop shared.atomic_load_i32(buffer, 0) == 0:
-    await io.sleep(1)
+    let _ = await io.sleep(1)
 let data = shared.read_bytes(buffer, 8, 100)
 ```
 

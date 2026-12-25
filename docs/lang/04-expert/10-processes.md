@@ -114,7 +114,7 @@ async fn main() -> Result[None, Error]:
     let server = try await net.listen('0.0.0.0', 8080)
     let _ = spawn(serve(server))
 
-    await process.wait_for_stop()                # SIGTERM or Ctrl+C
+    let _ = await process.wait_for_stop()            # SIGTERM or Ctrl+C
     net.stop(server)                             # no new clients
     process.finish_within(time.seconds(30))      # the present ones have 30 seconds
     return Ok(None)

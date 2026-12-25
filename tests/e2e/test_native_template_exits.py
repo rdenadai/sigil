@@ -37,7 +37,7 @@ fn show(result: Result[string, string]) -> None:
     print(text)
 
 async fn slow() -> string:
-    await io.sleep(50)
+    let _ = await io.sleep(50)
     return 'never'
 
 async fn work(name: string) -> None:
@@ -47,7 +47,7 @@ async fn main() -> None:
     show(describe('a', true))
     show(describe('b', false))
     let task = spawn(work('c'))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     cancel(task)
 """,
         expected="aa: 2 a parsed\nfailed\n",

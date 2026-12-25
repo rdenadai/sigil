@@ -425,13 +425,13 @@ fn work() -> Iterator[int32]:
         yield 5
     finally:
         let h = Source(inner())
-        next(h.it)
+        let _ = next(h.it)
         h := Source(inner())
         print('after')
 
 fn once() -> None:
     let h = Source(work())
-    next(h.it)
+    let _ = next(h.it)
     print('leave')
 
 fn main() -> None:
