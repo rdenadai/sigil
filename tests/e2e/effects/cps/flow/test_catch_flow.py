@@ -150,10 +150,11 @@ fn main() -> None:
 def test_finally_runs_once_per_copy_when_a_catch_leaves(
     tmp_path: Path, leave: str, goes_on: bool, handler: str
 ) -> None:
-    # docs/examples/04-expert/20-effects.sl: each resumed copy runs the cleanup, and so does the original frame.
+    # docs/examples/04-expert/20-effects.sl: each copy runs the cleanup, and so does the original frame; a last `resume`
+    # makes no copy.
     copy = "5\ninner\nouter\n" + ("after\n" if goes_on else "")
     left = "inner\nouter\n"
-    expected = {"abort Ok(9)": left, "resume 5": copy + left, "again": copy + copy + left}[handler]
+    expected = {"abort Ok(9)": left, "resume 5": copy, "again": copy + copy + left}[handler]
     clause = " => " + handler
     if handler == "again":
         clause = ":\n            let first: Result[int32, string] = resume 5\n            return resume 5"

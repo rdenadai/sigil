@@ -19,6 +19,7 @@ EFFECT = """effect Choice:
 @pytest.mark.parametrize("iterations", [3, 200000])
 def test_finally_runs_once_per_frame(tmp_path: Path, iterations: int) -> None:
     # docs/examples/04-expert/20-effects.sl: each abandoned frame runs cleanup.
+    # The clause has a `resume` before its last one, so the last one makes a copy too.
     run_with_asan(
         tmp_path,
         EFFECT
@@ -36,6 +37,8 @@ fn main() -> None:
     let count: int32 = 0
     let result: int32 = handle choose():
         effect Choice.pick():
+            if count < 0:
+                let _ = resume 0
             count := count + 1
             return resume 1
     print(count)

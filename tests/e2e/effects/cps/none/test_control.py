@@ -364,7 +364,7 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize(("answer", "result"), [("Ok(2)", "ok"), ("Err('error')", "error")])
-def test_try_result_owned_error_runs_finally_on_both_frames(tmp_path: Path, answer: str, result: str) -> None:
+def test_try_result_owned_error_runs_finally_once(tmp_path: Path, answer: str, result: str) -> None:
     run_with_asan(
         tmp_path,
         """effect Choice:
@@ -385,7 +385,7 @@ fn main() -> None:
         Err(error) => print(error)
         _ => print('ok')
 """.replace("ANSWER", answer),
-        f"owned\nowned\n{result}\n",
+        f"owned\n{result}\n",
     )
 
 

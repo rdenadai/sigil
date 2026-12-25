@@ -12,7 +12,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 @pytest.mark.parametrize(
     ("flag", "handler", "expected"),
     [
-        ("true", "return resume 2", "1\n2\ncleanup\nafter\ncleanup\n1\n"),
+        ("true", "return resume 2", "1\n2\ncleanup\nafter\n1\n"),
         (
             "true",
             "let first = resume 2\n            let second = resume 3\n            return first + second",
@@ -94,15 +94,15 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """,
-        "1\ncleanup\nafter\ncleanup\n1\n",
+        "1\ncleanup\nafter\n1\n",
     )
 
 
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
-        ("return resume 3", "1\n2\n3\ncleanup\nafter\ncleanup\ncleanup\n1\n"),
-        ("abort 7", "1\ncleanup\ncleanup\n7\n"),
+        ("return resume 3", "1\n2\n3\ncleanup\nafter\n1\n"),
+        ("abort 7", "1\ncleanup\n7\n"),
     ],
 )
 def test_finally_effectful_call_then_perform(tmp_path: Path, handler: str, expected: str) -> None:
@@ -241,7 +241,7 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
-        ("return resume text", "1\nhello\ncleanup\nafter\ncleanup\n1\n"),
+        ("return resume text", "1\nhello\ncleanup\nafter\n1\n"),
         (
             "let first = resume text\n            let second = resume text\n            return first + second",
             "1\nhello\ncleanup\nafter\nhello\ncleanup\nafter\ncleanup\n2\n",
@@ -291,7 +291,7 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
-        ("resume 2", "1\n2\ncaptured\nlater\ncaptured\n1\n"),
+        ("resume 2", "1\n2\ncaptured\nlater\n1\n"),
         ("abort 7", "1\ncaptured\n7\n"),
     ],
 )
@@ -374,5 +374,5 @@ fn main() -> None:
         effect Choice.next() => resume 2
     print(result)
 """,
-        "1\n2\nfirst\n2\nsecond\nafter\nsecond\nfirst\n1\n",
+        "1\n2\nfirst\n2\nsecond\nafter\n1\n",
     )

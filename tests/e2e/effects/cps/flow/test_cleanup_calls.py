@@ -65,6 +65,6 @@ def test_finally_releases_what_a_method_call_owns(tmp_path: Path, body: str, lin
     run_with_asan(
         tmp_path,
         SOURCE.replace("BODY", body),
-        f"{line * 3}true\n{line}true\n{line * 7}true\n",
+        f"{line}true\n{line}true\n{line * 7}true\n",
         input_data="a\n",
     )

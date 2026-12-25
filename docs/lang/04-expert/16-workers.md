@@ -224,7 +224,7 @@ match await worker.join(started):
 
 | `error.reason` | Meaning |
 |---|---|
-| `Trapped` | the worker ended with a mistake, such as an index outside a list |
+| `Trapped` | the worker ended with a mistake: an index outside a list, a failed `assert`, a false clause of a contract |
 | `Cancelled` | the worker was cancelled |
 | `Failed` | the function of the worker returned an `Error` |
 | `Closed` | the channel is closed, or nobody has its `Receiver` any more |

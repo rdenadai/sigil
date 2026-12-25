@@ -146,8 +146,7 @@ fn main() -> None:
         effect Choice.log(value) => resume None
     print(result)
 """,
-        # The outer resume copies the request that `first` holds too, so its `finally` runs twice more.
-        "cleanup\n" * 7 + "5\n",
+        "cleanup\n" * 3 + "5\n",
     )
 
 

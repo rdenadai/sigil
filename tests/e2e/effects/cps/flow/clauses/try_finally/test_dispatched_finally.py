@@ -125,7 +125,9 @@ fn relay(p: string) -> string & {Out}:
 
 fn main() -> None:
     let r = handle relay('p'):
-        effect Out.o(t) => resume t
+        effect Out.o(t):
+            let done = resume t
+            return done
     print(r)
 """
 
@@ -158,7 +160,9 @@ fn relay(p: string) -> string & {Out}:
 
 fn main() -> None:
     let r = handle relay('p'):
-        effect Out.o(t) => resume t
+        effect Out.o(t):
+            let done = resume t
+            return done
     print(r)
 """
 
@@ -195,18 +199,20 @@ fn run() -> string & {Out}:
             return resume '1'
 fn main() -> None:
     print(handle run():
-        effect Out.o(t) => resume t)
+        effect Out.o(t):
+            let done = resume t
+            return done)
 """
 
 
 @pytest.mark.parametrize(
     ("program", "expected"),
     [
-        pytest.param(FORWARDED_TWICE, "fin 1\nfin 2\nend\nfin 2\nfin 2\nfin 1\nr\n", id="order"),
+        pytest.param(FORWARDED_TWICE, "fin 2\nend\nfin 2\nfin 1\nr\n", id="order"),
         pytest.param(FORWARDED_AFTER_COPY, "done A\nfin A\nagain\ndone A\nfin A\nfin A\nfin A\nr\n", id="count"),
         pytest.param(
             FORWARDED_IN_A_ROW,
-            "fin a\nmid\nfin n\nfin n\nbetween\nfin a\nmid\nfin n\nfin n\nfin a\n" + "fin n\nfin a\n" * 4 + "end\n",
+            "fin a\nmid\nfin n\nbetween\nfin a\nmid\nfin n\nfin a\n" + "fin n\nfin a\n" * 4 + "end\n",
             id="originals",
         ),
     ],

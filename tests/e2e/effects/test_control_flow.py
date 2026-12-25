@@ -462,7 +462,7 @@ fn main() -> None:
         effect Choice.second() => resume 3
     print(result)
 """,
-        "1\n1\n1\n1\n1\n9\n",
+        "1\n1\n1\n9\n",
     )
 
 
@@ -613,7 +613,7 @@ fn main() -> None:
         effect Choice.third() => abort 7
     print(result)
 """,
-        "1\n1\n1\n7\n",
+        "1\n7\n",
     )
 
 

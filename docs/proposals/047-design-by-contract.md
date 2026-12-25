@@ -172,7 +172,9 @@ contract violated: invariant balance >= 0: an account has no debt
 The `caller` line is left out when the call does not name the function: a call
 of a function value, a call through a protocol, a call from C, or a constructor
 that a derived class runs without `super(...)`. The program ends with
-`abort()`, like a failed `assert`.
+`abort()`, like a failed `assert`. In a worker
+([SEP-045](045-workers-and-isolates.md)) only the worker ends, with the same
+message in the `Err` of `join`.
 
 The test runner reports a contract violation
 in a test exactly like an assertion failure.
