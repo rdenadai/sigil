@@ -70,6 +70,15 @@ def test_a_program_has_what_it_names(tmp_path: Path, source: str, module: str, k
     assert kept <= found and (kept or not found)
 
 
+def test_what_a_module_passes_on_goes_with_its_use(tmp_path: Path) -> None:
+    """std.http has nothing of its own: its names come from the files in its folder."""
+    source = "import std.http as http\n\nfn main() -> None:\n    print(http.text('a').status)\n"
+    graph, analyses = analyze(tmp_path, source)
+    assert _kept(analyses, "std.http.server") == _kept(analyses, "std.http.client") == set()
+    assert "redirect" not in _kept(analyses, "std.http.messages")
+    compile_module_graph(graph, analyses)
+
+
 def test_reading_json_needs_no_writer(tmp_path: Path) -> None:
     source = "import std.json as json\n\nfn main() -> None:\n    print(json.parse('')){}\n"
     assert _kept(analyze(tmp_path, source.format(""))[1], "std.json") >= {"Reader", "parse"}

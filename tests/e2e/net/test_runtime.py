@@ -288,7 +288,10 @@ static void *cancel_writes_main(void *env) {
     for (int index = 1; index < 4; ++index) {
         note(sigil_task_status(writes[index]) == SIGIL_TASK_WAITING ? "admitted" : "rejected");
     }
-    for (int index = 0; index < 4; ++index) sigil_task_release(writes[index]);
+    for (int index = 0; index < 4; ++index) {
+        sigil_task_cancel(writes[index]); /* or it would keep the stream, and wait for a reader */
+        sigil_task_release(writes[index]);
+    }
     sigil_task_release(connecting);
     return NULL;
 }

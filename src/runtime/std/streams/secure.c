@@ -60,8 +60,10 @@ static void wire_sent(uv_write_t *request, int status) {
     sigil_stream *stream = request->handle->data;
     wire_kind kind = ((wire *)request)->kind;
     free(request);
+    sigil_stream_enter(stream);
     if (kind == WIRE_DATA) sigil_stream_chunk_sent(stream, status);
     if (kind == WIRE_GOODBYE && stream->state == DRAINING) said_goodbye(stream);
+    sigil_stream_leave(stream);
 }
 
 int sigil_stream_send_wire(sigil_stream *stream, wire_kind kind) {

@@ -189,6 +189,15 @@ def test_standard_library_reference_is_complete(module: str):
         assert f"`{name}`" in text, f"{page}: {name}"
 
 
+def test_the_page_of_http_names_all_of_it():
+    """Its files are in a folder, and std.http and std.http_sync only pass on their names."""
+    text = (GUIDE / "std" / "http.md").read_text()
+    for module in ("http", "http_sync"):
+        source = (ROOT / "src" / "std" / f"{module}.sl").read_text()
+        for name in re.findall(r"\w+", " ".join(re.findall(r"^export (.+)$", source, re.MULTILINE))):
+            assert name == "Message" or f"`{name}" in text, name
+
+
 def test_chapter_pages_link_in_the_order_of_their_index():
     for index in GUIDE.glob("[0-9][0-9]-*/README.md"):
         pages = re.findall(r"\]\(([^)]+\.md)\) - \w+", index.read_text())

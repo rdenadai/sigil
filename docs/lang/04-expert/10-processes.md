@@ -92,8 +92,8 @@ the bytes already written.
 - A child that nobody waits for is still reaped: it never becomes a zombie.
 - When `async main` ends, the children that still run are killed.
 - `process.start(..., kill_on_drop=true)` kills the child as soon as your
-  program no longer refers to it. `run` always does this, so cancelling a
-  `run` Task stops its program.
+  program no longer refers to it. A Task of `wait` does, until it ends. `run`
+  always asks for this, so cancelling a `run` Task stops its program.
 - When your program no longer refers to a `Child`, its pipes close.
 
 ## Exit status of your program
