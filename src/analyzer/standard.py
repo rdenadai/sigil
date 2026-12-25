@@ -85,7 +85,9 @@ DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", 
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
 # The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
 # of large values, so they refuse it.
-FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats", "std.series", "std.linalg", "std.cluster"))
+FLOAT_MODULES = tuple(
+    module_codegen_prefix(module) for module in ("std.stats", "std.series", "std.linalg", "std.cluster")
+)
 # These functions return a Union, and each names the parameters that decide which member a call gets.
 _DECIDED_BY = {
     qualified_codegen_name(module, name): parameters
