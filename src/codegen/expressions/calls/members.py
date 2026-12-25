@@ -234,7 +234,7 @@ class MemberAccessCodegenMixin:
             return self._builder.load(global_value, name=str(node.children[0].value))
         receiver_name = "self" if node.value == "super" else str(node.value)
         member = node.children[0]
-        class_symbol = self._analysis["symbols"].get(receiver_name)
+        class_symbol = node.metadata.get("static_class_symbol") or self._analysis["symbols"].get(receiver_name)
         if isinstance(class_symbol, ClassSymbol) and member.type == ASTType.CALL_EXPRESSION:
             method = class_symbol.methods.get(str(member.value))
             owner_symbol = class_symbol if method is not None else None
