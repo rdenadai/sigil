@@ -111,8 +111,6 @@ try fs.rename(path, '{tmp_path}/old.log')
 log.warn('two')
 try fs.remove(path)
 log.error('three')
-log.setup(file='{tmp_path}/missing/a.log')
-log.error('lost')
 log.setup(level=Level.Error, format=Format.Json, file='/dev/full')
 log.error('lost')
 log.setup(file=path)
@@ -122,6 +120,25 @@ print('end')
     run_with_asan(tmp_path, main(body), "end\n")
     assert without_time((tmp_path / "old.log").read_text()) == "T WARN  one\n"
     assert without_time((tmp_path / "a.log").read_text()) == "T ERROR three\nT INFO  four\n"
+
+
+def test_lines_go_to_stderr_while_their_file_cannot_be_opened(tmp_path: Path) -> None:
+    body = f"""
+let folder = '{tmp_path}/missing'
+if fs.exists(folder):
+    try fs.remove_dir(folder, recursive=true)
+log.setup(file=`{{folder}}/a.log`)
+log.info('one')
+log.info('two')
+try fs.make_dir(folder)
+log.info('three')
+"""
+    for program in binaries(tmp_path, main(body)):
+        result = run(program)
+        first, *lines = result.stderr.splitlines(keepends=True)
+        assert first == f"cannot open the log file '{tmp_path}/missing/a.log': No such file or directory\n"
+        assert without_time("".join(lines)) == "T INFO  one\nT INFO  two\n"
+        assert without_time((tmp_path / "missing/a.log").read_text()) == "T INFO  three\n"
 
 
 @pytest.mark.parametrize("target", ["closed pipe", "closed descriptor"])

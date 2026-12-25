@@ -78,7 +78,8 @@ output, where they do not mix with the result of the program.
   `{"time":"2026-12-25T10:00:00.123Z","level":"info","message":"done","status":200}`. A field named
   `time`, `level`, or `message` gets a `_` at the end.
 - `file` is a file that grows. When a tool such as `logrotate` moves it away, the next line starts a
-  new one.
+  new one. While the file cannot be opened, the lines go to the standard error output, after one line
+  that says why.
 - **Call it in `main`, and only there.** It holds for the whole program, also for its
   [workers](worker.md).
 - The environment variables `LOG_LEVEL` and `LOG_FORMAT` win over it: `LOG_LEVEL=debug ./service`.

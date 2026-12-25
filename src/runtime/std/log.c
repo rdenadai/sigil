@@ -24,7 +24,8 @@ static atomic_int form = UNKNOWN;
 /* `lock` guards the rest. */
 static char *path; /* NULL for the standard error output */
 static int file = -1;
-static uint8_t is_cut; /* the last line has no end, as the disk was full */
+static uint8_t is_cut;  /* the last line has no end, as the disk was full */
+static uint8_t is_told; /* the program knows that the file cannot be opened */
 
 /* The place of the value of a variable among the names, or `other` */
 static int chosen(const char *variable, const char *const *names, int count, int other) {
@@ -57,6 +58,7 @@ void sigil_log_setup(int32_t level, int32_t format, const sigil_string *name) {
     path = copy;
     file = -1;
     is_cut = 0;
+    is_told = 0;
     choose(level, format);
     pthread_mutex_unlock(&lock);
 }
@@ -92,7 +94,13 @@ static int target(void) {
     }
     /* A pipe that nobody reads must not stop the program. */
     int found = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOCTTY | O_NONBLOCK, 0666);
-    if (found < 0) return file;
+    if (found < 0) {
+        if (file >= 0) return file;
+        /* A wrong path must not lose every line without a word. */
+        if (!is_told) dprintf(STDERR_FILENO, "cannot open the log file '%s': %s\n", path, strerror(errno));
+        is_told = 1;
+        return STDERR_FILENO;
+    }
     if (file >= 0) close(file);
     is_cut = 0;
     return file = found;
