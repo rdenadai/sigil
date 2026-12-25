@@ -636,7 +636,7 @@ def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.C
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=600,  # A slow machine that runs other tests too
     )
 
     assert compile_result.returncode == 0, f"{path} {options}:\n{compile_result.stdout}\n{compile_result.stderr}"
