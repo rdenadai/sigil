@@ -10,13 +10,16 @@
 
 typedef struct tls_layer tls_layer;
 
+/* Room for the paths of a certificate and of its key, which can have 4096 bytes each */
+enum { TLS_PROBLEM_SIZE = 8500 };
+
 /* What connect or listen asks for. One owner frees it. */
 typedef struct {
     const tls_layer *layer;
     uint8_t is_server;
     char *files[2];    /* `trust`, or `certificate` and `key`; NULL when not given */
     const char *wrong; /* the arguments do not fit together, or NULL */
-    char problem[320]; /* why `load` failed, or empty */
+    char problem[TLS_PROBLEM_SIZE]; /* why `load` failed, or empty */
     void *context;     /* the SSL_CTX, once loaded */
 } tls_settings;
 
