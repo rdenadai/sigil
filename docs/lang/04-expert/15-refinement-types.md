@@ -54,6 +54,15 @@ contract violated: Port requires 1 <= value <= 65535
   blame: conversion
 ```
 
+For a value from a short list, use `in`. A typo then does not compile:
+
+```sigil
+type TimeUnit = string where value in ['day', 'month', 'year']
+
+let part: TimeUnit = 'dayz'
+# error[E0401]: 'dayz' is not a valid TimeUnit: requires value in ['day', 'month', 'year']
+```
+
 ## Use it as the base type
 
 A `Port` goes everywhere an `int32` goes. Operators, methods, `==`, and text are those of

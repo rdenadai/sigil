@@ -699,7 +699,7 @@ class BlockingEffectInference:
                     if param.name == "self" or param.type_name == "Self"
                     else analyzer._type_from_ast(param.declared_type)
                     if param.declared_type is not None
-                    else analyzer._annotation_type(param.value, param.type_name)
+                    else analyzer._annotation_type(param.value, param.type_name, node)
                     for param in node.value.params
                 )
             finally:

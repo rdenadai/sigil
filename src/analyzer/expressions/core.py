@@ -206,6 +206,13 @@ class ExpressionAnalyzerMixin(
             self._raise_undefined(node)
         node.metadata["resolved_symbol"] = symbol
         if isinstance(symbol, FunctionSymbol):
+            if symbol.is_builtin:
+                self._raise_error(
+                    f"'{node.value}' can only be called: it is not a value",
+                    node,
+                    code="E0371",
+                    help=f"Call `{node.value}(...)`, or give a lambda that calls it",
+                )
             self._reject_call_only_value(symbol, node)  # type: ignore[attr-defined]
             if symbol.codegen_name is not None:
                 node.metadata["codegen_name"] = symbol.codegen_name

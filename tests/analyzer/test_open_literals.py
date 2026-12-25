@@ -299,3 +299,15 @@ fn main() -> None:
 """
     with pytest.raises((ExceptionGroup, SemanticError)):
         SemanticAnalyzer(Parser(Lexer("open.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+
+def test_a_spread_empty_literal_of_another_kind_is_an_error() -> None:
+    _, errors = _analyze("    let a = wide_only(...([],))\nfn wide_only(a: int64) -> int64:\n    return a\n")
+    assert [error.message for error in errors] == ["Argument 1 expects int64, got list[Unknown]"]
+
+
+def test_a_spread_empty_literal_takes_the_type_of_the_parameter() -> None:
+    result, errors = _analyze("    let a = pick(...([], [1]))\n    let b = same[list[string]](...([],))")
+    assert errors == []
+    kinds = {str(kind) for kind in result["node_types"].values()}
+    assert "list[string]" in kinds and not any("Unknown" in kind for kind in kinds)

@@ -1,8 +1,11 @@
+from collections.abc import Iterator
 from textwrap import dedent
 
 import pytest
 
-from src.analyzer import SemanticAnalyzer
+from src.analyzer import SemanticAnalyzer, tasks
+from src.analyzer.tasks import all_parts
+from src.analyzer.types import SemanticType
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -607,3 +610,31 @@ def test_ternary_accepts_same_option_type() -> None:
 
 def test_result_constructor_requires_one_argument() -> None:
     rejects("let value = Ok()", "expects")
+
+
+def test_a_specialization_that_doubles_is_rejected_quickly(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = """class Pair[A, B]:
+    pub a: A
+    pub b: B
+    fn new(a: A, b: B):
+        self.a = a
+        self.b = b
+    fn dup(self) -> int32:
+        let p = Pair[Pair[A, B], Pair[A, B]](self, self)
+        return 1
+fn main() -> None:
+    print(Pair[int32, string](1, 'a').dup())
+"""
+    parts = 0
+
+    def counted(kind: SemanticType) -> Iterator[SemanticType]:
+        nonlocal parts
+        for part in all_parts(kind):
+            parts += 1
+            assert parts < 1_000_000, "The bindings went into the type twice"
+            yield part
+
+    monkeypatch.setattr(tasks, "all_parts", counted)
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert any("recursively expands type arguments" in str(item) for item in error.value.exceptions)
