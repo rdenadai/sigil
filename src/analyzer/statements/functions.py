@@ -391,7 +391,8 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             value = self._visit_expecting(node.children[0], expected)
             self._contextualize_literal(value, expected)  # type: ignore[attr-defined]
             actual = self._placed_type(value, expected)  # type: ignore[attr-defined]
-        if self._current_function_name == "main" and not self._main_returns_status:
+        is_main = self._current_function_name == "main" and not self._class_stack
+        if is_main and not self._main_returns_status:
             valid_return = actual == NONE
         else:
             valid_return = (

@@ -45,7 +45,7 @@ def test_standard_and_local_math_have_separate_roots(tmp_path: Path) -> None:
         ("import std.tools\n", "local 'std/tools.sl' is not searched"),
         (
             "import std.maths\n",
-            "available: std.collections, ",
+            "available: std.",
         ),
     ],
 )

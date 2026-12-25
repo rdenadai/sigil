@@ -69,6 +69,7 @@ from src.runtime_sources import (
     GZIP_SOURCES as GZIP_SOURCES,
     MATRIX_RUNTIME_SOURCES as MATRIX_RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES as PROPERTY_RUNTIME_SOURCES,
+    REGEX_RUNTIME_SOURCES as REGEX_RUNTIME_SOURCES,
     RUNTIME_SOURCES as RUNTIME_SOURCES,
     SERVICE_SYMBOLS,
     SHARED_MEMORY_SOURCES as SHARED_MEMORY_SOURCES,
@@ -82,6 +83,7 @@ from src.runtime_sources import (
     gzip_runtime_inputs as gzip_runtime_inputs,
     matrix_runtime_inputs as matrix_runtime_inputs,
     property_runtime_inputs as property_runtime_inputs,
+    regex_runtime_inputs as regex_runtime_inputs,
     runtime_inputs as runtime_inputs,
     runtime_link_options as runtime_link_options,
     shared_memory_inputs as shared_memory_inputs,
@@ -154,6 +156,7 @@ def link_program(
     sqlite: bool = False,
     workers: bool = False,
     matrices: bool = False,
+    patterns: bool = False,
     properties: bool = False,
     generators: bool = False,
     optimize: bool = False,
@@ -163,9 +166,9 @@ def link_program(
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
     libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
     std.time and std.random; `shared_memory` adds those of std.shared; `gzip` adds those of std.gzip and zlib;
-    `sqlite` adds those of std.sqlite and the SQLite of the system; `matrices` adds those of Matrix; `properties`
-    adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with
-    optimizations. Other programs link as before.
+    `sqlite` adds those of std.sqlite and the SQLite of the system; `matrices` adds those of Matrix; `patterns`
+    adds those of std.regex; `properties` adds those of property tests; `generators` adds the generator runtime;
+    `optimize` compiles the runtime with optimizations. Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
@@ -181,6 +184,7 @@ def link_program(
         sqlite=sqlite,
         workers=workers,
         matrices=matrices,
+        patterns=patterns,
         properties=properties,
         generators=generators,
         optimize=optimize,
@@ -208,6 +212,7 @@ def _runtime_sources(
     sqlite: bool,
     workers: bool,
     matrices: bool,
+    patterns: bool,
     properties: bool,
     generators: bool,
     optimize: bool,
@@ -244,6 +249,8 @@ def _runtime_sources(
         inputs += worker_runtime_inputs()
     if matrices:
         inputs += matrix_runtime_inputs()
+    if patterns:
+        inputs += regex_runtime_inputs()
     if properties:
         inputs += property_runtime_inputs()
     if generators:
@@ -268,6 +275,7 @@ def archive_library(
     sqlite: bool = False,
     workers: bool = False,
     matrices: bool = False,
+    patterns: bool = False,
     properties: bool = False,
     generators: bool = False,
     optimize: bool = False,
@@ -291,6 +299,7 @@ def archive_library(
         sqlite=sqlite,
         workers=workers,
         matrices=matrices,
+        patterns=patterns,
         properties=properties,
         generators=generators,
         optimize=optimize,
@@ -327,6 +336,7 @@ def shared_library(
     sqlite: bool = False,
     workers: bool = False,
     matrices: bool = False,
+    patterns: bool = False,
     properties: bool = False,
     generators: bool = False,
     optimize: bool = False,
@@ -352,6 +362,7 @@ def shared_library(
         sqlite=sqlite,
         workers=workers,
         matrices=matrices,
+        patterns=patterns,
         properties=properties,
         generators=generators,
         optimize=optimize,
