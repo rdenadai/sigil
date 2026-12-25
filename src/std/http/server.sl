@@ -222,6 +222,10 @@ fn url_of(target: string, host: string) -> Result[Url, HttpError]:
     for letter in encoding.utf8(host):
         if encoding.utf8('/?#@\\').contains(letter):
             return Err(refused('the host is wrong'))
+    # No client sends a fragment, a user in front of the host is a trap for the reader, and bytes that are not UTF-8
+    # have been replaced here, so two addresses would become one.
+    if target.contains('#') or target.contains('\u{FFFD}') or target.starts_with('http://') and target.split('?').get(0).split('/').get(2).contains('@'):
+        return Err(refused('the address of the request is wrong'))
     let plain: list[byte] = []
     for letter in encoding.utf8(target):
         # Browsers send these as they are.

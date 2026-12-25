@@ -207,7 +207,8 @@ It has the same names and options, and nothing has an `await`. These are the dif
 
 A message that two programs could read in two ways is the way into a service behind a proxy. Both
 sides refuse it: two lengths, a length and chunks, a header that goes on in the next line, a space
-before the `:`, a line that ends without CR, a control character in a header, and a length behind a blank other than a space or a tab. The server
+before the `:`, a line that ends without CR, a control character in a header, and a length behind a blank other than a space or a tab. The
+server also refuses an address with a `#`, a user, or bytes that are not UTF-8. It
 answers 400 and ends the connection. Its first line can have 8 KB (or it answers 431), and the
 headers 64 KB.
 

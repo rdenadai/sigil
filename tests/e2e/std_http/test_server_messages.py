@@ -191,6 +191,9 @@ REFUSED = {
     "a wrong method": b"G(T /show HTTP/1.1\r\nHost: h\r\n\r\n",
     "no slash": b"GET show HTTP/1.1\r\nHost: h\r\n\r\n",
     "a wrong escape": b"GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n",
+    "a fragment": b"GET /a#b HTTP/1.1\r\nHost: h\r\n\r\n",
+    "an address that is not UTF-8": b"GET /\xff HTTP/1.1\r\nHost: h\r\n\r\n",
+    "an address with a user": b"GET http://a@h/show HTTP/1.1\r\nHost: h\r\n\r\n",
     "a request for a proxy": b"CONNECT h:443 HTTP/1.1\r\nHost: h\r\n\r\n",
     "TLS": bytes.fromhex("16030100f1010000ed0303") + b"\n",
 }
