@@ -26,8 +26,8 @@ The primitive type vocabulary is:
 
 `byte`, `char`, `int8`, `int32`, `int64`, `float32`, `float64`, `complex`,
 `bool`, `string`, `None`, `Ellipsis`, `Object`, and `Callable`. Bare `Callable` is
-recognized by the parser but rejected by semantic analysis for variable
-declarations and parameters because it has no lowerable function signature.
+recognized by the parser but rejected by semantic analysis wherever a type is written,
+also inside of another type, because it has no lowerable function signature.
 
 Callable signatures use parameter types followed by return type. For example,
 `Callable[int32, int32, int32]` accepts two `int32` arguments and returns
@@ -68,6 +68,17 @@ computed exactly while its values fit `int64` and converted after, so
 A literal that its type rounds to infinity is an error (`E0380`) at the literal,
 so `print(1e300)` needs `float64(1e300)`; every finite value of the type is
 accepted. Constant arithmetic follows IEEE 754 instead: `3e38 * 10.0` is `inf`.
+
+Values that share one type parameter also give a literal its type: the arguments of a generic
+call, of a generic constructor, and of `min` and `max`, and the fields of a generic record. The
+literal takes the type that the other values decide, whatever the order, as if the parameter had
+that type: with `x: float64`, `min(x, 3)` and `min(0.1, x)` are `float64`, and `both([1], [x])` is
+a `list[float64]` twice. This includes signs, arithmetic, collections, ternaries and `match`
+expressions whose values are only literals. When every value is a literal, a floating one decides, then an integer beyond `int32`.
+A literal that does not fit is error `E0380`; `both(small, 300)` does not make an `int8` wider. An
+integer value does not turn a floating literal into an integer (`E0373`, or `E0307` for `min` and
+`max`). The elements of a literal without a declared type have a common type instead
+([SEP-009](009-collections.md)): `[small, 300]` is a `list[int32]`.
 
 The parser can infer a declaration annotation from a literal when no explicit
 annotation is present. It also creates a default AST value for some annotated

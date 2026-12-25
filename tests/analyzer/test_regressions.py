@@ -71,7 +71,7 @@ def test_lambda_body_is_analyzed_and_assignable_to_callable() -> None:
     messages = errors(
         """
         fn main() -> None:
-            const transform: Callable = lambda x: int32 -> int32 => x + missing
+            const transform: Callable[int32, int32] = lambda x: int32 -> int32 => x + missing
         """
     )
 

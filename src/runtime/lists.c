@@ -277,6 +277,13 @@ uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination
     return 1;
 }
 
+/* The slot holds the fallback, which stays there when nothing has this index. */
+uint8_t sigil_list_get_or(const sigil_list *list, uint64_t index, void *slot) {
+    if (index >= sigil_list_len(list)) return 0;
+    if (list->ops.release != NULL) list->ops.release(slot);
+    return sigil_list_get(list, index, slot);
+}
+
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
     if (list == NULL || destination == NULL || sigil_refuse_change(list->frozen, list->held, "list") || index >= list->length) return 0;
     uint8_t *removed = sigil_list_at(list, index);
@@ -292,6 +299,12 @@ uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
 uint8_t sigil_list_append(sigil_list *list, const void *value) {
     if (list == NULL || value == NULL || sigil_refuse_change(list->frozen, list->held, "list") || list->length == UINT64_MAX) {
         return 0;
+    }
+    if (list->ops.size == 1 && list->length < list->capacity) {
+        /* A byte owns nothing. Text is built from many of them. */
+        list->data[list->length++] = *(const uint8_t *)value;
+        ++list->mutation_version;
+        return 1;
     }
     /* The value can be an element of this list, so it is copied before the elements move. */
     _Alignas(max_align_t) uint8_t small[64];
@@ -318,6 +331,12 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
     if (source->length == 0) return 1;
     if (sigil_refuse_change(list->frozen, list->held, "list") || source->length > UINT64_MAX - list->length) return 0;
     if (!sigil_list_reserve(list, list->length + source->length)) return 0;
+    if (list->ops.copy == NULL && list->ops.retain == NULL) {
+        memcpy(sigil_list_at(list, list->length), source->data, (size_t)(source->length * list->ops.size));
+        list->length += source->length;
+        list->mutation_version += source->length;
+        return 1;
+    }
     for (uint64_t i = 0; i < source->length; ++i) {
         sigil_value_copy(&list->ops, sigil_list_at(list, list->length), sigil_list_at(source, i));
         ++list->length;

@@ -3,6 +3,7 @@
 #include "../fiber/fiber.h"
 #include "../runtime_internal.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -15,6 +16,10 @@ struct sigil_task {
     /* Started by a spawn, which promises that the operation runs even when the handle is dropped. */
     uint8_t spawned;
     uint8_t eager;
+    /* An await gave the result to its Task. */
+    uint8_t received;
+    /* Parked in sigil_task_settle, which outlives the cancellation of its Task. */
+    uint8_t settling;
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -52,6 +57,7 @@ struct sigil_task_scope {
 /* One for each worker, and one for the main thread. */
 static _Thread_local struct {
     uint8_t active;
+    sigil_task *main;
     sigil_task *current;
     sigil_task *ready_head;
     sigil_task *ready_tail;
@@ -132,6 +138,10 @@ void sigil_task_release(sigil_task *task) {
     release_env(task);
     if (task->result != NULL && task->release_result != NULL) task->release_result(task->result);
     free(task);
+}
+
+uint8_t sigil_task_was_received(const sigil_task *task) {
+    return task->received;
 }
 
 uint8_t sigil_task_status(const sigil_task *task) {
@@ -230,7 +240,7 @@ static void finish(sigil_task *task, uint8_t state) {
     while (task->waiters_head != NULL) {
         sigil_task *waiter = task->waiters_head;
         unlink_waiter(waiter);
-        if (state == SIGIL_TASK_CANCELLED) waiter->cancel_requested = 1;
+        if (state == SIGIL_TASK_CANCELLED && !waiter->settling) waiter->cancel_requested = 1;
         make_ready(waiter);
     }
     leave_scope(task);
@@ -286,23 +296,45 @@ void sigil_task_spawn(sigil_task *task) {
     if (task->state == SIGIL_TASK_COLD) start(task);
 }
 
+static uint8_t has_ended(const sigil_task *task) {
+    return task->state == SIGIL_TASK_DONE || task->state == SIGIL_TASK_CANCELLED;
+}
+
+static void park_on(sigil_task *self, sigil_task *task) {
+    self->state = SIGIL_TASK_WAITING;
+    self->awaited = task;
+    self->wait_prev = task->waiters_tail;
+    if (task->waiters_tail != NULL) {
+        task->waiters_tail->wait_next = self;
+    } else {
+        task->waiters_head = self;
+    }
+    task->waiters_tail = self;
+    sigil_fiber_suspend();
+}
+
+uint8_t sigil_task_settle(sigil_task *task) {
+    sigil_task *self = running_task("wait outside a running task");
+    if (self->cancel_requested) return 1;
+    if (task->state == SIGIL_TASK_COLD) start(task);
+    sigil_task_retain(task);
+    if (!has_ended(task)) {
+        self->settling = 1;
+        park_on(self, task);
+        self->settling = 0;
+    }
+    sigil_task_release(task);
+    return self->cancel_requested;
+}
+
 uint8_t sigil_task_await(sigil_task *task, void **result) {
     sigil_task *self = running_task("await outside a running task");
     if (self->cancel_requested) return deliver_cancel(self);
     if (task->state == SIGIL_TASK_COLD) start(task);
     /* The caller's pointer may be borrowed and released by another Task while this one waits. */
     sigil_task_retain(task);
-    if (task->state != SIGIL_TASK_DONE && task->state != SIGIL_TASK_CANCELLED) {
-        self->state = SIGIL_TASK_WAITING;
-        self->awaited = task;
-        self->wait_prev = task->waiters_tail;
-        if (task->waiters_tail != NULL) {
-            task->waiters_tail->wait_next = self;
-        } else {
-            task->waiters_head = self;
-        }
-        task->waiters_tail = self;
-        sigil_fiber_suspend();
+    if (!has_ended(task)) {
+        park_on(self, task);
     } else if (task->eager) {
         /* It may have finished inside the start above. Suspend anyway, so a loop that retries such an
          * operation lets other Tasks and the event loop run. */
@@ -310,7 +342,10 @@ uint8_t sigil_task_await(sigil_task *task, void **result) {
         sigil_fiber_suspend();
     }
     uint8_t cancelled = self->cancel_requested || task->state == SIGIL_TASK_CANCELLED;
-    if (!cancelled) *result = task->result;
+    if (!cancelled) {
+        *result = task->result;
+        task->received = 1;
+    }
     sigil_task_release(task);
     if (!cancelled) return 0;
     self->cancel_requested = 1;
@@ -357,6 +392,49 @@ static void cancel_members(sigil_task_scope *scope) {
         sigil_task_cancel(member);
         member = next;
     }
+}
+
+/* A cancelled member can leave the scope at once, so the count comes first. */
+static uint64_t count_work(const sigil_task_scope *scope) {
+    uint64_t count = 0;
+    for (const sigil_task *member = scope->members; member != NULL; member = member->member_next) {
+        /* A timer that nobody waits for, as that of a time limit, is no work. */
+        uint8_t is_timer = member->start != NULL && member->release_result == NULL;
+        if (member == executor.main || (member->spawned && !is_timer)) ++count;
+        for (const sigil_task_scope *inner = member->scope; inner != NULL; inner = inner->parent) {
+            count += count_work(inner);
+        }
+    }
+    return count;
+}
+
+uint64_t sigil_task_cancel_all(void) {
+    uint64_t count = count_work(&executor.root);
+    cancel_members(&executor.root);
+    return count;
+}
+
+void sigil_task_cancel_root(void) {
+    if (executor.main->state == SIGIL_TASK_DONE) {
+        cancel_members(&executor.root);
+    } else {
+        sigil_task_cancel(executor.main);
+    }
+}
+
+/* Workers set it, too. */
+static atomic_uchar program_failed;
+
+void sigil_task_fail_program(void) {
+    atomic_store(&program_failed, 1);
+}
+
+uint8_t sigil_task_program_failed(void) {
+    return atomic_load(&program_failed);
+}
+
+int32_t sigil_task_exit_status(int32_t status) {
+    return status == 0 && sigil_task_program_failed() ? 1 : status;
 }
 
 sigil_task_scope *sigil_task_scope_open(void) {
@@ -418,8 +496,11 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
     if (executor.active || main->state != SIGIL_TASK_COLD) abort();
     executor.active = 1;
     executor.root = (sigil_task_scope){0};
+    executor.main = main;
     start(main);
     uint8_t cancelled_children = 0;
+    enum { ROUNDS_FOR_EACH_POLL = 16 };
+    uint32_t rounds = 0;
     for (;;) {
         run_ready_round();
         if (main->state == SIGIL_TASK_CANCELLED && !cancelled_children) {
@@ -433,7 +514,12 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
         if (executor.cancelled_ready > 0) continue;
         if (executor.native_pending > 0) {
             if (executor.poll == NULL) die("native task without a wait backend");
-            executor.poll(executor.ready_head == NULL);
+            /* A look at the system costs more than most rounds, and most await a Task that needs no event. */
+            if (executor.ready_head == NULL) {
+                executor.poll(1);
+            } else if (++rounds % ROUNDS_FOR_EACH_POLL == 0) {
+                executor.poll(0);
+            }
         } else if (executor.ready_head != NULL) {
             /* Channels that never make a Task wait would keep a worker away from its loop. */
             if (sigil_workers != NULL && sigil_workers->cancel_waits()) executor.poll(0);
@@ -453,7 +539,7 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
 
 uint8_t sigil_task_run_main(sigil_task *main, void **result) {
     if (sigil_task_run_root(main, result) == 0) return 0;
-    fputs("cancelled\n", stderr);
+    if (!sigil_task_program_failed()) fputs("cancelled\n", stderr);
     /* The process waits for its workers when it exits. */
     if (sigil_workers != NULL) sigil_workers->cancel();
     return 1;

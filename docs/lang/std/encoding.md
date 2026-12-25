@@ -92,7 +92,8 @@ from_hex: expected a digit at position 3 but got 'g'
 - Every function is [`pure`](../04-expert/12-pure-functions.md), and works in
   [`comptime`](../04-expert/18-comptime.md).
 - Hex and base64 hide nothing: everybody can read them back. They are no encryption.
-- The time depends on the data. Do not compare secrets as text.
+- The time depends on the data. Do not compare secrets as text: use
+  [`digest.same`](digest.md).
 
 [Standard library](README.md)
 

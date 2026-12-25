@@ -28,6 +28,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/05-strings-and-interpolation.sl`](01-basics/05-strings-and-interpolation.sl) | Strings, backtick templates, and classes with `to_string` | passing |
 | [`01-basics/05b-string-methods.sl`](01-basics/05b-string-methods.sl) | String methods that search, split, replace, trim, and join | passing |
 | [`01-basics/05c-string-order.sl`](01-basics/05c-string-order.sl) | Comparing, sorting, and picking the first of strings and characters | passing |
+| [`01-basics/05d-text-operations.sl`](01-basics/05d-text-operations.sl) | Case, parts of a text, lines, columns, and what a character is | passing |
 | [`01-basics/06-control-flow.sl`](01-basics/06-control-flow.sl) | `if`, `loop`, `break`, `continue`, ternary | passing |
 | [`01-basics/07-functions.sl`](01-basics/07-functions.sl) | `fn`, `function`, lambdas and the types they take from their context | passing |
 | [`01-basics/07b-named-and-default-arguments.sl`](01-basics/07b-named-and-default-arguments.sl) | Named and default parameters | passing |
@@ -47,6 +48,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/08g-map-methods.sl`](02-intermediate/08g-map-methods.sl) | Map methods that query and remove entries | passing |
 | [`02-intermediate/08h-empty-literals.sl`](02-intermediate/08h-empty-literals.sl) | Empty lists and maps, and `None` arms, typed by the values beside them | passing |
 | [`02-intermediate/08i-shared-objects.sl`](02-intermediate/08i-shared-objects.sl) | One object in several collections, and a class with a list of itself | passing |
+| [`02-intermediate/08j-get-and-remove.sl`](02-intermediate/08j-get-and-remove.sl) | `get` and `remove` by key, position, value, and end, and what each does when nothing is there | passing |
 | [`02-intermediate/09-ranges.sl`](02-intermediate/09-ranges.sl) | `..`, `..=`, indexed `for` | passing |
 | [`02-intermediate/10-pipe-operator.sl`](02-intermediate/10-pipe-operator.sl) | `\|>`, `f`, `f(a)`, `_` | passing |
 | [`02-intermediate/11-classes.sl`](02-intermediate/11-classes.sl) | Classes, methods, `self`, inheritance | passing |
@@ -82,6 +84,27 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/27-encodings.sl`](02-intermediate/27-encodings.sl) | `std.encoding`: UTF-8, hex and base64, and errors with a position | passing |
 | [`02-intermediate/28-json-values.sl`](02-intermediate/28-json-values.sl) | `Json` of `std.json`: maps and lists whose shape a program learns when it runs | passing |
 | [`02-intermediate/28b-json-documents.sl`](02-intermediate/28b-json-documents.sl) | `std.json`: `parse`, `parse_value`, `dump`, the place of an error, and a document that the compiler checks | passing |
+| [`02-intermediate/28c-json-records.sl`](02-intermediate/28c-json-records.sl) | `@derive(FromJson, ToJson)`: records from JSON and back, errors with a path, and a class with its own form | passing |
+| [`02-intermediate/28d-toml-documents.sl`](02-intermediate/28d-toml-documents.sl) | `std.toml`: a TOML document as a map and as records, writing one, and the place of an error | passing |
+| [`02-intermediate/29-csv.sl`](02-intermediate/29-csv.sl) | `std.csv`: `parse`, `dump`, the place of an error, and rows read and written one by one | passing |
+| [`02-intermediate/29-dates.sl`](02-intermediate/29-dates.sl) | `std.date`: moving, comparing, writing, and reading dates, also in JSON | passing |
+| [`02-intermediate/29-multi-map.sl`](02-intermediate/29-multi-map.sl) | `std.collections`: `MultiMap`, several values for one key | passing |
+| [`02-intermediate/30-sqlite.sl`](02-intermediate/30-sqlite.sl) | `std.sqlite`: steps, values, records with `@derive(FromRow)`, a transaction that is undone, and rows one by one | passing |
+| [`02-intermediate/30-urls.sl`](02-intermediate/30-urls.sl) | `std.url`: the parts of a URL, links, escapes, queries, and the place of an error | passing |
+| [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |
+| [`02-intermediate/36-digests.sl`](02-intermediate/36-digests.sl) | `std.digest`: digests of data, files, and pieces, a message with a key, and passwords | passing |
+| [`02-intermediate/32-uuids.sl`](02-intermediate/32-uuids.sl) | `std.uuid`: random ones, ones in order of time, ones made from a name, and `parse` | passing |
+| [`02-intermediate/33-settings.sl`](02-intermediate/33-settings.sl) | `std.settings`: a record from the environment, a file, and defaults, a `Secret`, and every mistake at once | passing |
+| [`02-intermediate/37-logging.sl`](02-intermediate/37-logging.sl) | `std.log`: levels, fields, a logger with fields of its own, and JSON lines in a file | passing |
+| [`02-intermediate/33-archives.sl`](02-intermediate/33-archives.sl) | `std.archive`: write and read a ZIP and a `.tar.gz`, one entry, a limit, and unpacking | passing |
+| [`02-intermediate/34-binary-data.sl`](02-intermediate/34-binary-data.sl) | `std.binary`: write and read a small file format, both orders of bytes, `read_exact`, and errors with a position | passing |
+| [`02-intermediate/30-regular-expressions.sl`](02-intermediate/30-regular-expressions.sl) | `std.regex`: `r'...'`, matches and their groups, `replace`, `split`, a wrong pattern, and a method named `match` | passing |
+| [`02-intermediate/35-methods-as-values.sl`](02-intermediate/35-methods-as-values.sl) | Methods as values: of an object, a class, a protocol, and a type of the language, also `async` and with effects | passing |
+| [`02-intermediate/36-fuzzy/main.sl`](02-intermediate/36-fuzzy/main.sl) | The package `fuzzy`: sets with soft edges, and rules that give one number | passing |
+| [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
+| [`02-intermediate/40-series.sl`](02-intermediate/40-series.sl) | `std.series`: values between measurements, areas, differences, a moving average, convolution, and a pattern in a signal | passing |
+| [`02-intermediate/38-linear-algebra.sl`](02-intermediate/38-linear-algebra.sl) | `std.linalg`: equations, a line through points, the determinant, the inverse, and a singular matrix | passing |
+| [`02-intermediate/39-clusters.sl`](02-intermediate/39-clusters.sl) | `std.cluster`: the nearest rows, groups with `kmeans`, and the best of some seeds | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -119,6 +142,14 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/21c-async-files.sl`](04-expert/21c-async-files.sl) | `io.read_text`, `io.write_bytes`, and the others in async code | passing |
 | [`04-expert/21d-child-processes.sl`](04-expert/21d-child-processes.sl) | `std.process`: run a program, talk to a child through pipes, and stop it with a signal | passing |
 | [`04-expert/21e-shared-memory.sl`](04-expert/21e-shared-memory.sl) | `std.shared`: two child processes read one buffer and add to one total | passing |
+| [`04-expert/21f-workers.sl`](04-expert/21f-workers.sl) | `std.worker`: threads that compute in parallel, a channel, shared memory, and a worker that fails | passing |
+| [`04-expert/21g-tcp-server.sl`](04-expert/21g-tcp-server.sl) | `std.net`: a server and its clients in one program, one Task for each client | passing |
+| [`04-expert/21h-time-limits.sl`](04-expert/21h-time-limits.sl) | `time.timeout`: a client that says nothing, and one limit for several steps | passing |
+| [`04-expert/21i-worker-pools.sl`](04-expert/21i-worker-pools.sl) | `std.worker`: workers that share one queue of jobs, and a new worker for one that failed | passing |
+| [`04-expert/21j-stopping-a-service.sl`](04-expert/21j-stopping-a-service.sl) | `std.process`: a server that answers its clients before it stops, and a limit for the rest | passing |
+| [`04-expert/21m-http.sl`](04-expert/21m-http.sl) | `std.http`: a server and its client in one program, JSON, a body in pieces, and a handler that is called without a network | passing |
+| [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.sqlite` with `await`, and a query that is cancelled | passing |
+| [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |
 | [`04-expert/23-linear-types.sl`](04-expert/23-linear-types.sl) | `linear`, `affine`, and `@finishes`: a transaction and a file that must end correctly | passing |
 | [`04-expert/24-hot-reload.sl`](04-expert/24-hot-reload.sl) | `live`, `reloadable` | xfail reserved |
@@ -126,7 +157,6 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/26-iterators.sl`](04-expert/26-iterators.sl) | List and range iterators | passing |
 | [`04-expert/27-lazy-pipeline.sl`](04-expert/27-lazy-pipeline.sl) | Observe when a lazy pipeline runs and where `take` stops it | passing |
 | [`04-expert/27b-pipeline-stages.sl`](04-expert/27b-pipeline-stages.sl) | `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, `each`, and `next` | passing |
-| [`04-expert/21f-workers.sl`](04-expert/21f-workers.sl) | `std.worker`: threads that compute in parallel, a channel, shared memory, and a worker that fails | passing |
 | [`04-expert/28-c-ffi.sl`](04-expert/28-c-ffi.sl) | Call libc functions, name them with `as`, and export a Sigil function to C | passing |
 | [`04-expert/28b-c-callbacks.sl`](04-expert/28b-c-callbacks.sl) | Pass Sigil functions to `qsort` as C callbacks | passing |
 | [`04-expert/28c-c-structs.sl`](04-expert/28c-c-structs.sl) | `@repr(C)` structs, read and written through pointers in `unsafe:` | passing |
@@ -144,9 +174,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.
 
-`std.net` has no program here, because one needs a server to talk to. The
-example in [Async and Await](../lang/04-expert/02-async.md) is tested against a
-local server.
+The HTTP request in [Async and Await](../lang/04-expert/02-async.md) is not a program
+here, because it needs a network. It is tested against a local server.
 
 ## Tests
 

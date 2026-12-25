@@ -25,6 +25,7 @@ from src.analyzer.types import (
     TypeParameterType,
 )
 from src.lexer.token import TokenAnnotationTypes
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -163,9 +164,7 @@ class BlockingEffectInference:
             return method
         candidate = owner if ancestor == owner.name else owner.base_symbols.get(ancestor)
         if not isinstance(candidate, ClassSymbol):
-            candidate = self.analyzer.current_scope.lookup(ancestor) or self.analyzer._lookup_symbol_by_codegen_name(
-                ancestor
-            )
+            candidate = self.analyzer._type_named(ancestor)
         return candidate.methods.get(method_name) if isinstance(candidate, ClassSymbol) else None
 
     @staticmethod
@@ -263,7 +262,7 @@ class BlockingEffectInference:
         for candidate in owner.mro or (owner.name,):
             current = owner if candidate == owner.name else owner.base_symbols.get(candidate)
             if not isinstance(current, ClassSymbol):
-                current = self.analyzer.current_scope.lookup(candidate)
+                current = self.analyzer._type_named(candidate)
             if not isinstance(current, ClassSymbol):
                 continue
             field = current.attributes.get(name)
@@ -699,7 +698,7 @@ class BlockingEffectInference:
                     if param.name == "self" or param.type_name == "Self"
                     else analyzer._type_from_ast(param.declared_type)
                     if param.declared_type is not None
-                    else analyzer._annotation_type(param.value, param.type_name, node)
+                    else analyzer._annotation_type(param.value, param.type_name, type_place(param, node))
                     for param in node.value.params
                 )
             finally:

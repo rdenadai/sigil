@@ -77,7 +77,7 @@ class MatchParserMixin(ParserBase):
                         fields.append(self._record_rest_pattern())  # type: ignore[attr-defined]
                         self._accept({TokenDelimiter.COMMA})
                         break
-                    name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+                    name = self._field_name({TokenIdentifier.PLACEHOLDER})
                     if self._accept({TokenDelimiter.COLON}):
                         value = self._match_pattern()
                     else:

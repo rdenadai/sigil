@@ -1,15 +1,17 @@
 ---
 sep: 075
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Settings
 
-> **Status:** accepted. Answers #215. Uses the way in which [SEP-063](063-json.md) fills a record.
+> **Status:** implemented. Answers #215. Uses the way in which [SEP-063](063-json.md) fills a record.
+
+**Guide:** [`std.settings`](../lang/std/settings.md). **Example:** [`33-settings.sl`](../examples/02-intermediate/33-settings.sl).
 
 ## Motivation
 
@@ -63,15 +65,18 @@ it:
 ### All mistakes at once
 
 ```text
-SettingsError: 3 settings are wrong
-  DATABASE_URL is missing
+3 settings are wrong
   PORT: expected an int32
-  LEVEL: requires value in ['info', 'debug']
+  LEVEL: expected one of 'Info', 'Debug'
+  DATABASE_URL is missing
+  DATABSE_URL in .env: did you mean DATABASE_URL?
 ```
 
+- `SettingsError` has this text as its `message`. The lines follow the order of the fields.
+
 - The message never shows a value, because people put passwords in the wrong place.
-- It says so when a name in `.env` looks like a field: `DATABSE_URL in .env: did you mean
-  DATABASE_URL?`
+- Below a setting that is missing stand the names like it that no field uses, from the file and from the
+  environment. A typing mistake for a field with a default is not found: the default is taken.
 
 ### Fields
 
@@ -83,6 +88,7 @@ SettingsError: 3 settings are wrong
 | `Option[T]` | `None` when it is not set |
 | `list[T]` | values between commas: `HOSTS=a.com,b.com` |
 | a type with a condition | checked, such as `port: Port` with `type Port = int32 where value in 1..65536` |
+| an enum whose variants have no fields | the name of a variant |
 | `Secret` | a text that does not show itself |
 
 `print`, templates, and JSON write a `Secret` as `***`, also when the whole record is printed.
@@ -101,20 +107,25 @@ TEXT="two\nlines"
 - UTF-8. Without quotes, the value ends before ` #` and has no space at its ends. In `'...'`
   nothing has a meaning, and in `"..."` `\n`, `\t`, `\"`, and `\\` have.
 - `$NAME` is not replaced: what stands there is the value.
-- A line that is none of these is an error with its number.
+- A line that is none of these is an error with its number, also when a quote does not end in its line.
+- The last line of a name wins. A set but empty value is an empty text, not a missing one.
 - The file is searched for in the current directory only, so no file of a parent is used by
   surprise.
 - `load` does not change the environment, and child processes do not get the values.
 
 ## Implementation notes
 
-- `@derive(Settings)` writes a function for the record, with the machinery of `FromJson`:
-  defaults, `Option`, and conditions behave alike.
+- `@derive(Settings)` writes a function for the record, with the machinery of `FromJson`
+  (`src/analyzer/json_methods/settings.py`): defaults, `Option`, conditions, and the invariant of the
+  record behave alike. The function reads every field before it returns the first error. As with
+  `FromRow`, each field needs a type, and the record takes no type parameters.
 - `Secret` is a class whose objects never change. Records of settings may hold it, by the
   exception that `Date` has ([SEP-067](067-dates.md)).
-- `load` reads a file, so it blocks. Call it at the start, before the first `await`.
+- `load` reads a file, so it blocks, and an `async` function cannot call it. An `async` program calls it
+  outside of the functions, `let loaded = settings.load[AppConfig]()`, which runs before `main`, and
+  `main` starts with `let config = try loaded`.
 - Tests: each place against the others, all types, all mistakes together, the file format against
-  `python-dotenv`, and no message, print, or JSON with a secret in it.
+  the values that `python-dotenv` reads, and no message, print, or JSON with a secret in it.
 
 ## Alternatives considered
 

@@ -108,7 +108,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             self._set_compile_time_integer(symbol, merged_integer(*values))
         if coverage is not None:
             self._finish_member_coverage(coverage, node, subject_type)  # type: ignore[attr-defined]
-        elif not isinstance(subject_type, UnknownType):
+        elif not isinstance(subject_type, UnknownType) and "method_value" not in node.metadata:
             missing = missing_parts(node.children, subject_type)
             result_arms = {
                 arm.children[0].value
@@ -282,9 +282,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 return self._analyze_record_pattern(pattern, subject_type, record)
             if not isinstance(subject_type, ClassType):
                 self._raise_error("Struct pattern requires a class subject", pattern, TypeMismatchError, code="E0300")
-            class_symbol = self.current_scope.lookup(subject_type.name) or self._lookup_symbol_by_codegen_name(
-                subject_type.name
-            )
+            class_symbol = self._type_symbol(subject_type)
             if not isinstance(class_symbol, ClassSymbol):
                 self._raise_error(f"Unknown class '{subject_type.name}'", pattern, code="E0361")
                 return {}

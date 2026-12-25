@@ -19,7 +19,6 @@ from src.analyzer.types import (
 )
 from src.codegen.record_cells import RecordCellType
 from src.parser.schema import ASTNode, ASTType
-from src.codegen.ffi import compiler_c_function
 from src.codegen.protocol_parents import ProtocolParentCodegenMixin, uses_self_argument
 
 
@@ -399,21 +398,11 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
     def _box_record_value(self, value, layout_name: str, node: ASTNode):
         self._ensure_record_box_vtable(layout_name)
         box_type = self._record_box_types[layout_name]
-        malloc = compiler_c_function(self.module, "malloc")
         size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(box_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
             ir.IntType(64),
         )
-        allocation = self._builder.call(malloc, (size,))
-        failed = self._builder.icmp_unsigned("==", allocation, ir.Constant(allocation.type, None))
-        failure = self._builder.append_basic_block("record_box_allocation_failed")
-        success = self._builder.append_basic_block("record_box_allocated")
-        self._builder.cbranch(failed, failure, success)
-        self._builder.position_at_end(failure)
-        abort = compiler_c_function(self.module, "abort")
-        self._builder.call(abort, ())
-        self._builder.unreachable()
-        self._builder.position_at_end(success)
+        allocation = self._emit_malloc(size, "record_box")  # type: ignore[attr-defined]
         box = self._builder.bitcast(allocation, box_type.as_pointer())
         self._builder.store(
             ir.Constant(ir.IntType(64), 1),

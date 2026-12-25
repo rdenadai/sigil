@@ -210,7 +210,7 @@ class DestructuringParserMixin:
                 fields.append(self._record_rest_pattern())
                 self._accept({TokenDelimiter.COMMA})
                 break
-            field = self._match({TokenIdentifier.IDENTIFIER})
+            field = self._field_name()
             child = (
                 self._destructuring_pattern()
                 if self._accept({TokenDelimiter.COLON})

@@ -8,7 +8,7 @@ from pathlib import Path
 
 PRELUDE = (
     "import std.encoding as encoding\nimport std.io as io\nimport std.process as process\n"
-    "from std.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult\n\n"
+    "from std.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult, Stdio\n\n"
     # One word for the outcome of an operation.
     "fn word[T](result: Result[T, ProcessError]) -> string:\n"
     "    return match result:\n        Err(e) => `{e.reason}`\n        _ => 'ok'\n\n"

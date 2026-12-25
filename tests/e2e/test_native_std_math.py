@@ -278,4 +278,37 @@ fn main() -> None:
     )
     assert (tmp_path / "build/program").is_file(), result.stderr
     assert result.returncode != 0
-    assert "assertion failed: assert(low <= high)\n  --> <std>/math.sl:14:5" in result.stderr
+    assert "assertion failed: assert(low <= high)\n  --> <std>/math.sl:17:5" in result.stderr
+
+
+@pytest.mark.parametrize("optimize", [False, True], ids=["default", "optimized"])
+def test_infinity_and_nan(tmp_path: Path, optimize: bool) -> None:
+    if optimize and shutil.which("opt") is None:
+        pytest.skip("opt is required for optimized native tests")
+    result = run_program(
+        tmp_path,
+        """import std.math as math
+from std.math import INFINITY, NAN
+
+const LOWEST: float64 = -INFINITY
+const KNOWN: float64 = comptime math.INFINITY
+
+fn limit(most: float64 = INFINITY) -> float64:
+    return most
+
+fn main() -> None:
+    let zero: float64 = 0.0
+    print(math.INFINITY)
+    print(math.NAN)
+    print(LOWEST)
+    assert(INFINITY == 1.0 / zero and LOWEST == -1.0 / zero and KNOWN == INFINITY and limit() == INFINITY)
+    assert(LOWEST < -1.7976931348623157e308 and 1.7976931348623157e308 < INFINITY)
+    assert(NAN != NAN and math.is_nan(NAN) and not math.is_nan(INFINITY))
+    assert(not math.is_finite(NAN) and not math.is_finite(INFINITY))
+    print(min(INFINITY, float64(3)))
+""",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "inf\nnan\n-inf\n3\n"

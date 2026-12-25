@@ -5,11 +5,13 @@ from __future__ import annotations
 from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
+from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.renamed_names import old_code_help
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
 from src.analyzer.open_types import is_open
 from src.analyzer.place_help import place_help
+from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -44,6 +46,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.tasks import _mentions_type_parameter
 from src.lexer.token import TokenAnnotationTypes
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -143,10 +146,11 @@ class RecordAnalyzerMixin:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
-            if semantic_type in checked:  # `_validate_record_cycles` reports a cycle.
+            # `_validate_record_cycles` reports a cycle, and a record that grows without an end.
+            if semantic_type in checked or too_deep_to_specialize(semantic_type):
                 return
             checked.add(semantic_type)
-            symbol = self.current_scope.lookup(semantic_type.base.name)
+            symbol = self._type_symbol(semantic_type.base)  # type: ignore[attr-defined]
             if isinstance(symbol, RecordSymbol):
                 substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 for field in symbol.fields.values():
@@ -284,6 +288,7 @@ class RecordAnalyzerMixin:
                 self._validate_record_storage(field_type, member, record.noun)
         finally:
             self._pop_type_parameters()
+        self._close_json_fields(record)  # type: ignore[attr-defined]
         self._record_type(node, record.type)
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode, noun: str = "Record") -> None:
@@ -291,14 +296,9 @@ class RecordAnalyzerMixin:
             return
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error(f"{noun} field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
-        if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
-            self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         held = persistent_arguments(semantic_type)
-        if (
-            held is None
-            and isinstance(semantic_type, GenericType)
-            and isinstance(semantic_type.base, (ClassType, ProtocolType))
-        ):
+        base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+        if held is None and (isinstance(base, (ClassType, ProtocolType, FunctionType)) or base == CALLABLE):
             self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         nested = held or ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
@@ -353,8 +353,8 @@ class RecordAnalyzerMixin:
         if declaration.declared_type is not None:
             return self._type_from_ast(declaration.declared_type)
         if declaration.type_name:
-            return self._validate_named_type(declaration.type_name, member)
-        return self._annotation_type(declaration.attr_type, declaration.type_name, member)
+            return self._validate_named_type(declaration.type_name, type_place(declaration, member))
+        return self._annotation_type(declaration.attr_type, declaration.type_name, type_place(declaration, member))
 
     def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
         record = self.current_scope.lookup(str(node.value))
@@ -364,6 +364,13 @@ class RecordAnalyzerMixin:
             self._raise_error(f"Unknown record '{node.value}'", node, code="E0361")
         if "contract_checked" in node.metadata and id(node) in self.node_types:  # type: ignore[attr-defined]
             return node  # The call of its check visits it again, as an argument.
+        if record.type == PIPELINE_ERROR and not self.module_name.startswith("std."):  # type: ignore[attr-defined]
+            self._raise_error(  # type: ignore[attr-defined]
+                "A program cannot build a PipelineError",
+                node,
+                code="E0300",
+                help="Declare a record with a `message`, and return it as an Error",
+            )
         enum = record.enum
         if enum:
             self._check_variant_literal(record, node)  # type: ignore[attr-defined]
@@ -420,7 +427,8 @@ class RecordAnalyzerMixin:
                             note=f"{record.noun} '{record.name}' declares '{field.value.name}' without a default",
                             help=f"Provide a value for '{field.value.name}'",
                         )
-        for field_node in node.children:
+        # A number literal takes the type that the other fields decide, so it comes after them.
+        for field_node in sorted(node.children, key=lambda field: self._literal_rank(field.children[0])):  # type: ignore[attr-defined]
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._safe_visit(field_node.children[0]))  # type: ignore[attr-defined]
                 base = source.base if isinstance(source, GenericType) else source
@@ -463,7 +471,10 @@ class RecordAnalyzerMixin:
                 field_node.children[0], self._substitute_type(field.type, bindings), unbound
             )
             value = self._visit_expecting(field_node.children[0], kind)
-            if len(fixed) < len(record.type_parameters):  # what is left in a fixed type belongs to the enclosing body
+            if len(fixed) < len(record.type_parameters):
+                if self._literal_rank(value) and not self._contains_type_parameter(kind):  # type: ignore[attr-defined]
+                    self._enter_number_literal(value, kind.wide or kind)  # type: ignore[attr-defined]
+                # What is left in a fixed type belongs to the enclosing body
                 self._infer_type_arguments(
                     self._substitute_type(field.type, fixed),  # type: ignore[attr-defined]
                     self._node_type(value),

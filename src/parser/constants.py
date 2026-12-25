@@ -12,6 +12,7 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
+from src.lexer.rules import KEYWORD_LEXEMES, TYPE_LEXEMES
 from src.parser.schema import ASTNode, ASTType
 
 COMPARISON_OPERATORS = {
@@ -53,20 +54,15 @@ COLLECTION_ANNOTATIONS = {
 TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
 # These compare equal to the token types of `string`, `char`, `byte` and `complex`, so look at the class too.
 LITERALS_EQUAL_TO_TYPES = {TokenLiteral.STRING, TokenLiteral.CHAR, TokenLiteral.BYTE, TokenLiteral.COMPLEX}
-# These are types, and also methods: `set` changes one element of a list, an array, or a map, and `rng.float()` and
-# `rng.bool()` draw a value of their type.
-METHOD_NAMES: set[str] = {
+# The reserved words that can also name a method, such as `match`, `set`, or `handle`: after `fn` in a class or a
+# protocol, and after a dot, nothing else can start. `self`, `super` and `Self` stay what they are.
+METHOD_NAMES: set[str] = {  # type: ignore[assignment]
     TokenIdentifier.IDENTIFIER,
     TokenIdentifier.PLACEHOLDER,
-    TokenAnnotationTypes.SET,
-    TokenAnnotationTypes.FLOAT32,
-    TokenAnnotationTypes.BOOL,
-}
-# After a dot no type, junction or declaration can start, so these words are names there: `mask.all()`, `m.var()`, or
-# `Port.from(x)` of a refinement type.
-MEMBER_NAMES: set[str] = (
-    METHOD_NAMES | TYPE_ANNOTATIONS | {TokenKeyword.ALL, TokenKeyword.ANY, TokenKeyword.VAR, TokenKeyword.FROM}
-)
+    *(word for lexeme, word in (KEYWORD_LEXEMES | TYPE_LEXEMES).items() if lexeme.islower()),
+} - {TokenKeyword.SELF, TokenKeyword.SUPER}
+# `None` and the other types with a capital letter are members, too: `Kind.None` of an enum.
+MEMBER_NAMES: set[str] = METHOD_NAMES | TYPE_ANNOTATIONS
 TYPE_DEFAULT_FACTORIES = {
     TokenAnnotationTypes.BOOL: lambda: ASTNode(type=ASTType.BOOLEAN_LITERAL, value="false", token=None),
     TokenAnnotationTypes.BYTE: lambda: ASTNode(type=ASTType.BYTE_LITERAL, value="0b0", token=None),

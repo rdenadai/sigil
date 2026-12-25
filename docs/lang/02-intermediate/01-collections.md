@@ -76,8 +76,36 @@ These calls print `7`, `35`, and `20` on separate lines. `append` adds `35` at
 position 1, because the first list position is 0. The map call uses `2` as a
 key; the second argument, `0`, is the value to return if the key is missing.
 
-When the values of a map are an `Option`, you can leave the second argument out. It is
-then `None`:
+**A wrong position is a mistake in the program. A missing key is an answer.** Every
+collection follows this rule:
+
+| You ask by | Calls | When it is not there |
+|---|---|---|
+| position, in a list, an array, or a tuple | `get(index)`, `set`, `insert`, `remove` | the program stops, with the position and the length |
+| key, in a map | `get(key)`, `remove(key)` | `None` |
+| value, in a set | `remove(value)`, `value in items` | `false` |
+| the end, in a list | `pop()` | `None` |
+
+`get` takes a fallback in both cases. `row.get(index, 0)` is for a position that can be
+outside, such as the neighbor of the first element:
+
+```sigil
+fn main() -> None:
+    let stock = {'pen': 3}
+    print(stock.get('pen'))         # 3
+    print(stock.get('ink'))         # None
+    print(stock.get('ink', 0))      # 0
+
+    let row = [10, 20]
+    print(row.get(5, 0))            # 0
+    print(row.get(-1, 0))           # 0: a position does not count from the end
+```
+
+The fallback is computed also when it is not needed. If that is expensive, write
+`stock.get('ink') ?? count_again()`. See
+[`08j-get-and-remove.sl`](../../examples/02-intermediate/08j-get-and-remove.sl).
+
+When the values of a map are an `Option` themselves, `get(key)` gives one of them:
 
 ```sigil
 fn main() -> None:
@@ -87,7 +115,7 @@ fn main() -> None:
 ```
 
 A missing key and a key with the value `None` then look the same. `'Bia' in nicknames`
-tells them apart. For a map with other values, `get(key)` alone is error `E0306`.
+tells them apart. `nicknames.get('Caio') == 'Cacá'` is true, and false for a missing key.
 
 See [`08a-collection-operations.sl`](../../examples/02-intermediate/08a-collection-operations.sl)
 for both operations, or the
@@ -98,11 +126,11 @@ new list from a filter.
 
 | Type | Available now | Current limitation |
 |---|---|---|
-| `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time, by a literal or a [`comptime`](../04-expert/18-comptime.md) value. |
-| `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains(value)` is `value in items`, for every element type with `==`. |
+| `array[T, N]` | `len()`, `get(index)`, `get(index, fallback)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time, by a literal or a [`comptime`](../04-expert/18-comptime.md) value. |
+| `list[T]` | `append(value)`, `len()`, `get(index)`, `get(index, fallback)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains(value)` is `value in items`, for every element type with `==`. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
-| `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
-| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `len()`, `get(index)`, `contains(value)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
+| `map[K, V]` | `get(key)`, `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
+| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `len()`, `get(index)`, `get(index, fallback)`, `contains(value)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
 
 ### List Methods
 
@@ -280,7 +308,7 @@ as one nested element. In `[first, ...more, last]`, Sigil evaluates and copies
 each contribution into the new list from left to right. The
 source can also be a set, an array, a `tuple[T, ...]`, a string, or a range, and an
 [object or an iterator](../03-advanced/02-protocols.md#iteration) in a function that
-returns `Result[..., PipelineError]`. The
+returns `Result[..., PipelineError]` or `Result[..., Error]`. The
 elements join the type of the new list like the elements beside them: a
 `list[int32]` in `[...numbers, 'text']` gives a `list[Union[int32, string]]`, and
 its elements convert to `int64` in a `list[int64]` destination. See
@@ -294,4 +322,4 @@ release by hand.
 
 [Intermediate](README.md) | Next: [Ranges](02-ranges.md)
 
-Designed in: [SEP-009: Collections and Generic Types](../../proposals/009-collections.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).
+Designed in: [SEP-009: Collections and Generic Types](../../proposals/009-collections.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-079: One Rule for `get` and `remove`](../../proposals/079-one-rule-for-get-and-remove.md).

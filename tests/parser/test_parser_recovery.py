@@ -179,7 +179,8 @@ def test_nested_block_without_indent_preserves_enclosing_dedent() -> None:
     ("source", "message"),
     [
         ("fn all() -> None:\n    return", "Expected a name but got 'all'"),
-        ("class Bag:\n    fn all(self) -> None:\n        return", "Expected a name but got 'all'"),
+        ("class Bag:\n    fn 'all'(self) -> None:\n        return", "Expected a name but got 'all'"),
+        ("class Bag:\n    fn self(self) -> None:\n        return", "Expected a name but got 'self'"),
         ("let x: list[] = 3", "Expected a type but got ']'"),
         ("fn f() -> int32\n    return 1", "Expected ':' but got a new line"),
         ("effect E:\n    let x = 3", "Expected 'fn' but got 'let'"),

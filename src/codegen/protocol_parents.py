@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.json_methods import JSON_STATIC
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.type_system.bounds import protocol_closure
 from src.analyzer.type_parts import component_types
@@ -107,6 +108,8 @@ class ProtocolParentCodegenMixin:
         base = kind.base if isinstance(kind, GenericType) else kind
         symbol = self._class_symbol_by_name(base.name) if isinstance(base, ClassType) else None  # type: ignore[attr-defined]
         if not isinstance(symbol, ClassSymbol):
+            if call.value in JSON_STATIC:
+                return self._emit_from_json(node, call, kind)  # type: ignore[attr-defined]
             return self._emit_static_value(node, kind)  # type: ignore[attr-defined]
         owner_name = next(name for name in (symbol.name, *symbol.mro[1:]) if call.value in symbol.owner(name).methods)  # type: ignore[union-attr]
         owner = symbol.owner(owner_name)

@@ -124,18 +124,53 @@ def archive_command(compiler: str, objects: Sequence[str], output: str, *, platf
     return ["ar", "rcs", output, *objects]
 
 
+_NO_OPENSSL = """\
+Error: this program uses TLS or passwords, which need OpenSSL 3 with its headers, and pkg-config does not find them.
+Debian, Ubuntu: sudo apt install libssl-dev pkg-config
+Fedora: sudo dnf install openssl-devel pkgconf
+macOS: brew install openssl@3 pkgconf"""
+
+
+def openssl_flags(
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> tuple[list[str], LinkOptions]:
+    """Return the compile flags and link options for OpenSSL. Without it, say what to install and end the build."""
+
+    def query(flag: str) -> list[str]:
+        command = ["pkg-config", flag, "openssl >= 3"]
+        return shlex.split(run(command, capture_output=True, text=True, timeout=30, check=True).stdout)
+
+    try:
+        return query("--cflags"), LinkOptions(args=tuple(query("--libs")))
+    except (OSError, subprocess.SubprocessError):
+        print(_NO_OPENSSL, file=sys.stderr)
+        raise SystemExit(1) from None
+
+
 def libuv_flags(
     compiler: str, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 ) -> tuple[list[str], LinkOptions]:
-    """Return the compile flags and link options for libuv: what pkg-config reports, or else the plain `uv` library."""
+    return _library_flags(compiler, "libuv", "uv", run)
+
+
+def sqlite_flags(
+    compiler: str, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> tuple[list[str], LinkOptions]:
+    return _library_flags(compiler, "sqlite3", "sqlite3", run)
+
+
+def _library_flags(
+    compiler: str, package: str, library: str, run: Callable[..., subprocess.CompletedProcess[str]]
+) -> tuple[list[str], LinkOptions]:
+    """Return the compile flags and link options that pkg-config reports, or else the plain name of the library."""
 
     def query(flag: str) -> list[str]:
-        result = run(["pkg-config", flag, "libuv"], capture_output=True, text=True, timeout=30, check=True)
+        result = run(["pkg-config", flag, package], capture_output=True, text=True, timeout=30, check=True)
         return shlex.split(result.stdout)
 
     if not is_msvc(compiler) and which("pkg-config") is not None:
         try:
             return query("--cflags"), LinkOptions(args=tuple(query("--libs")))
         except (OSError, subprocess.SubprocessError):
-            pass  # Without libuv.pc, the library may still be on the default search path.
-    return [], LinkOptions(libs=("uv",))
+            pass  # Without its .pc file, the library may still be on the default search path.
+    return [], LinkOptions(libs=(library,))

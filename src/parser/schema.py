@@ -200,6 +200,7 @@ class ASTTypeValue:
     declared_type: ASTNode | None = None
     default: ASTNode | None = None
     has_annotation: bool = field(default=False, compare=False)
+    type_token: Any | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)
@@ -230,6 +231,7 @@ class ASTFunctionDeclaration:
     is_async: bool = False
     is_pure: bool = False
     is_lemma: bool = False
+    return_type_token: Any | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)
@@ -249,6 +251,7 @@ class ASTDeclaration:
     var_type: str | None
     type_name: str | None = None
     declared_type: ASTNode | None = None
+    type_token: Any | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)
@@ -274,6 +277,7 @@ class ASTClassAttribute:
     is_const: bool
     type_name: str | None = None
     declared_type: ASTNode | None = None
+    type_token: Any | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)
@@ -303,6 +307,7 @@ class ASTRecordField:
     type_name: str | None = None
     declared_type: ASTNode | None = None
     default: ASTNode | None = None
+    type_token: Any | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)
@@ -330,6 +335,7 @@ class ASTProtocolField:
     attr_type: str | None
     type_name: str | None = None
     declared_type: ASTNode | None = None
+    type_token: Any | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)

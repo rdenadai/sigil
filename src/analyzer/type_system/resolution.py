@@ -6,11 +6,14 @@ from typing import Any
 
 from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.analyzer.matrix.elements import matrix_element_problem
+from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import (
     ClassSymbol,
+    EffectSymbol,
     EnumSymbol,
     FunctionSymbol,
     HandleSymbol,
+    ModuleSymbol,
     ProtocolSymbol,
     RecordSymbol,
     RefinementSymbol,
@@ -54,7 +57,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes
-from src.parser.generics import type_text
+from src.parser.generics import type_place, type_text
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -75,12 +78,30 @@ ANNOTATION_TYPES = {
     TokenAnnotationTypes.CALLABLE: CALLABLE,
 }
 
-_COLLECTION_EXAMPLES = {
+_BARE_EXAMPLES = {
     TokenAnnotationTypes.LIST: "list[int32]",
     TokenAnnotationTypes.SET: "set[int32]",
     TokenAnnotationTypes.MAP: "map[string, int32]",
     TokenAnnotationTypes.TUPLE: "tuple[int32, string]",
     TokenAnnotationTypes.ARRAY: "array[int32, 3]",
+    TokenAnnotationTypes.CALLABLE: "Callable[int32, string]",
+}
+
+_GENERIC_EXAMPLES = {
+    "Iterator": "Iterator[int32]",
+    "Option": "Option[int32]",
+    "Range": "Range[int32]",
+    "Result": "Result[int32, string]",
+    "Union": "Union[int32, string]",
+}
+
+_BUILTIN_ARITIES = {"iterator": 1, "list": 1, "map": 2, "option": 1, "range": 1, "result": 2, "set": 1}
+
+_NOT_TYPES = {
+    EffectSymbol: "an effect",
+    FunctionSymbol: "a function",
+    ModuleSymbol: "a module",
+    VariableSymbol: "a variable",
 }
 
 
@@ -132,6 +153,8 @@ class TypeResolutionMixin:
                 return symbol.type
             if isinstance(symbol, RecordSymbol) and symbol.enum:
                 return UnknownType("variant")  # The declaration of the name reports it, where its place is known.
+            if symbol is None and node is not None:
+                self._note_unknown_type(type_name, node)
             if isinstance(symbol, (EnumSymbol, RecordSymbol)) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
@@ -143,10 +166,10 @@ class TypeResolutionMixin:
                 if isinstance(symbol, (ClassSymbol, EnumSymbol, HandleSymbol, RecordSymbol, RefinementSymbol))
                 else ClassType(type_name)
             )
+        if node is not None:
+            self._reject_bare_type(annotation, node)
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
-        if node is not None:
-            self._reject_bare_collection(annotation, node)
         return UnknownType(f"unknown annotation: {annotation}")
 
     def _push_type_parameters(self: Any, names: tuple[str, ...], bounds: tuple[ASTNode | str | None, ...] = ()) -> None:
@@ -253,29 +276,53 @@ class TypeResolutionMixin:
             return CSTRING
         if symbol is None and type_name == "Matrix":
             return MatrixType(FLOAT64)
-        if symbol is None and type_name == "ptr":
-            self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
-        if symbol is None and type_name == "Task":
-            self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
         if symbol is None:
-            self._raise_error(f"Unknown type '{type_name}'", node, code="E0361")
+            self._reject_unknown_type(type_name, node)
         self._reject_variant_type(symbol, node)
         self._reject_value_name(symbol, type_name, node)
         self._reject_bare_generic(symbol, type_name, node)
         self._reject_static_protocol_value(symbol, node)
         return symbol.type
 
-    def _reject_bare_collection(self: Any, annotation: Any, node: ASTNode) -> None:
-        """Reject `list` and the like alone, which do not say what they hold."""
-        if (example := _COLLECTION_EXAMPLES.get(annotation)) is not None:
+    def _reject_bare_type(self: Any, annotation: Any, node: ASTNode) -> None:
+        """Reject `list`, `Callable`, and the like alone, which do not say what they hold or take."""
+        if (example := _BARE_EXAMPLES.get(annotation)) is not None:
             name = example.partition("[")[0]
             self._raise_error(f"Type '{name}' needs type arguments, as in `{example}`", node, code="E0372")
 
     def _reject_value_name(self: Any, symbol: object, name: str, node: ASTNode | None) -> None:
-        """Reject the name of a function or a variable; as a type argument it can be the length of an array."""
-        if isinstance(symbol, (FunctionSymbol, VariableSymbol)):
-            kind = "function" if isinstance(symbol, FunctionSymbol) else "variable"
-            self._raise_error(f"'{name}' is a {kind}, not a type", node, code="E0361")
+        """Reject the name of something else than a type."""
+        kind = next((text for symbol_type, text in _NOT_TYPES.items() if isinstance(symbol, symbol_type)), None)
+        if kind is not None:
+            self._raise_error(f"'{name}' is {kind}, not a type", node, code="E0361")
+
+    def _reject_unknown_type(self: Any, name: str, node: ASTNode) -> None:
+        """Reject a name without a declaration: no type at all, or a generic type of the compiler alone."""
+        if name == "ptr":
+            self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
+        if name == "Task":
+            self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
+        if (example := _GENERIC_EXAMPLES.get(name)) is not None:
+            self._raise_error(f"Type '{name}' needs type arguments, as in `{example}`", node, code="E0372")
+        self._raise_error(f"Unknown type '{name}'", node, code="E0361")
+
+    def _note_unknown_type(self: Any, name: str, node: ASTNode) -> None:
+        """Reject a type name that no declaration gives. Until all names are declared, only keep it for the end."""
+        if self._types_named:
+            self._reject_unknown_type(name, node)
+        self._unknown_type_names.append((name, node))
+
+    def _report_unknown_types(self: Any) -> None:
+        """Report the type names that no declaration gives, except on a line that has another kind of error."""
+        reported = {error.line for error in self.diagnostics if error.code != "E0361"}
+        for name, node in self._unknown_type_names:
+            if self.current_scope.lookup(name) is not None or node.token.line in reported:
+                continue
+            try:
+                self._reject_unknown_type(name, node)
+            except SemanticError as error:
+                self.diagnostics.append(error)
+        self._unknown_type_names.clear()
 
     def _reject_bare_generic(self: Any, symbol: object, name: str, node: ASTNode) -> None:
         """Reject the name of a generic type alone, which says nothing about its parts."""
@@ -288,7 +335,7 @@ class TypeResolutionMixin:
         declared = getattr(declaration, "declared_type", None)
         if declared is not None:
             return self._type_from_ast(declared)
-        return self._annotation_type(declaration.var_type, declaration.type_name, node)
+        return self._annotation_type(declaration.var_type, declaration.type_name, type_place(declaration, node))
 
     def _type_from_ast(self: Any, node: ASTNode) -> SemanticType:
         if node.type == ASTType.ROW_TYPE:
@@ -302,23 +349,17 @@ class TypeResolutionMixin:
                 if self._protocol_self_type is not None:
                     return self._protocol_self_type
                 if not self._class_stack:
+                    if self._types_named:
+                        self._raise_error("'Self' is only valid inside a class", node, code="E0371")
                     return UnknownType("Self outside class")
                 return self._declaring_class_type()
+            self._reject_bare_type(value, node)
             if value in ANNOTATION_TYPES:
                 return self._annotation_type(value)
-            self._reject_bare_collection(value, node)
-            if str(value).lower() in {"option", "result", "union"}:
-                return UnknownType(f"generic type requires arguments: {value}")
-            if str(value) == "Task" and self.current_scope.lookup("Task") is None:
-                self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
-            if str(value) in {"cstring", "ptr"} and self.current_scope.lookup(str(value)) is None:
-                if str(value) == "ptr":
-                    self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
+            if str(value) == "cstring" and self.current_scope.lookup("cstring") is None:
                 return CSTRING
             if str(value) == "Matrix" and self.current_scope.lookup("Matrix") is None:
                 return MatrixType(FLOAT64)
-            if str(value) == "PipelineError":
-                return ClassType("PipelineError")
             parameter = self._lookup_type_parameter(str(value))
             if parameter is not None:
                 return parameter
@@ -326,9 +367,13 @@ class TypeResolutionMixin:
                 return AssociatedType(str(value))
             symbol = self.current_scope.lookup(str(value))
             self._reject_variant_type(symbol, node)
+            self._reject_value_name(symbol, str(value), node)
             self._reject_bare_generic(symbol, str(value), node)
             self._reject_static_protocol_value(symbol, node)
-            return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
+            if symbol is None:
+                self._note_unknown_type(str(value), node)
+                return UnknownType(f"unknown type: {value}")
+            return symbol.type
         if node.type == ASTType.NAMED_ARGUMENT:
             # Only a protocol has associated types to bind; its generic type reads the names itself.
             self._raise_error(
@@ -352,8 +397,6 @@ class TypeResolutionMixin:
             self._raise_error(f"Duplicate associated type binding '{duplicate}'", node, code="E0360")
         if named_associated and not isinstance(self.current_scope.lookup(str(value)), (ClassSymbol, ProtocolSymbol)):
             self._type_from_ast(next(child for child in node.children if child.type == ASTType.NAMED_ARGUMENT))
-        args = tuple(self._type_from_ast(child) for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
-        positional_nodes = tuple(child for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         if name == "array":
             if len(node.children) != 2:
                 self._raise_error("Array type expects an element type and compile-time length", node, code="E0372")
@@ -373,6 +416,8 @@ class TypeResolutionMixin:
                     help=self._comptime_help(node.children[1]),
                 )
             return ArrayType(element, length)
+        positional_nodes = tuple(child for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
+        args = tuple(self._type_from_ast(child) for child in positional_nodes)
         if name in {"list", "set"} and len(args) == 1:
             self._reject_complex_collection_element(args[0], node)
             if name == "set":
@@ -511,5 +556,10 @@ class TypeResolutionMixin:
             return GenericType(symbol.type, args, canonical_bindings)
         if symbol is not None:
             self._raise_error(f"'{value}' is not a generic type", node, code="E0372")
+        if (arity := _BUILTIN_ARITIES.get(name)) is not None:
+            written = type_text(node).partition("[")[0]
+            self._raise_error(
+                f"Generic type '{written}' expects {arity} argument(s), got {len(args)}", node, code="E0372"
+            )
         self._raise_error(f"Unknown generic type '{value}'", node, code="E0361")
         return UnknownType(f"unknown generic type: {value}")

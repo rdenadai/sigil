@@ -1,4 +1,4 @@
-"""Imports, types, stdio-mode checks, lowering, and linking of `std.process`.
+"""Imports, types, lowering, and linking of `std.process`.
 
 Coverage program: docs/examples/04-expert/21d-child-processes.sl.
 """
@@ -11,25 +11,19 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.process as process\nfrom std.process import Child, ExitStatus, Pipe, ProcessError, ProcessReason, ProcessResult\n\n"
+IMPORTS = "import std.process as process\nfrom std.process import Child, ExitStatus, Pipe, ProcessError, ProcessReason, ProcessResult, Stdio\n\n"
 SYNC = "fn main() -> None:\n    print(1)\n"
 
 
 def using(*lines: str) -> str:
     """Return a program with the lines in a function that has a child and a pipe."""
     body = "".join(f"    {line}\n" for line in lines)
-    return f"{IMPORTS}fn use(child: Child, pipe: Pipe, mode: string) -> None:\n{body}\n{SYNC}"
-
-
-def error_codes(tmp_path: Path, source: str) -> list[str | None]:
-    with pytest.raises(ExceptionGroup) as caught:
-        analyze(tmp_path, source)
-    return [getattr(error, "code", None) for error in caught.value.exceptions]
+    return f"{IMPORTS}fn use(child: Child, pipe: Pipe) -> None:\n{body}\n{SYNC}"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
@@ -38,7 +32,7 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
         using(
             "let started: Task[Result[Child, ProcessError]] = process.start('ls')",
             "let full: Task[Result[Child, ProcessError]] = process.start(program='ls', args=['-l'], cwd='/', "
-            "env={'A': 'b'}, inherit_env=false, stdin='pipe', stdout='null', stderr='inherit', kill_on_drop=true)",
+            "env={'A': 'b'}, inherit_env=false, stdin=Stdio.Pipe, stdout=Stdio.Null, stderr=Stdio.Inherit, kill_on_drop=true)",
             "let ran: Task[Result[ProcessResult, ProcessError]] = process.run('ls', ['-l'], cwd=None, env={}, "
             "inherit_env=true, input=[byte(1)])",
             "let waited: Task[Result[ExitStatus, ProcessError]] = process.wait(child)",
@@ -52,6 +46,8 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
             "let ok: bool = process.success(ExitStatus { code: 0 })",
             "let signals = [process.SIGHUP, process.SIGINT, process.SIGQUIT, process.SIGKILL, process.SIGTERM]",
             "let leave: Callable[int32, None] = process.exit",
+            "let stop: Task[int32] = process.wait_for_stop()",
+            "cancel(stop)",
             "cancel(started)",
             "cancel(full)",
             "cancel(ran)",
@@ -85,29 +81,13 @@ def test_a_child_and_a_pipe_are_opaque_handles(tmp_path: Path, statement: str, m
     assert message in errors(tmp_path, using(statement))
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        "process.start('ls', stdout=mode)",
-        "process.start('ls', stdin='file')",
-        "process.start('ls', stderr='PIPE')",
-        "process.start('ls', [], None, {}, true, 'pipe', mode)",
-        "start('ls', stdout=`{mode}`)",
-    ],
-)
-def test_a_stdio_mode_must_be_a_literal_the_compiler_knows(tmp_path: Path, call: str) -> None:
-    source = using(f"cancel({call})").replace(IMPORTS, IMPORTS + "from std.process import start\n")
-    assert error_codes(tmp_path, source) == ["E0346"]
-    assert "must be one of the literals 'inherit', 'null', 'pipe'" in errors(tmp_path, source)
-
-
-def test_the_stdio_literals_and_defaults_pass(tmp_path: Path) -> None:
+def test_the_choices_for_a_stream_and_the_defaults_pass(tmp_path: Path) -> None:
     analyze(
         tmp_path,
         using(
             "cancel(process.start('ls'))",
-            "cancel(process.start('ls', stdin='null', stdout='pipe', stderr='inherit'))",
-            "cancel(process.start('ls', [], None, {}, true, 'pipe', 'pipe', 'pipe', false))",
+            "cancel(process.start('ls', stdin=Stdio.Null, stdout=Stdio.Pipe, stderr=Stdio.Inherit))",
+            "cancel(process.start('ls', [], None, {}, true, Stdio.Pipe, Stdio.Pipe, Stdio.Pipe, false))",
         ),
     )
 
@@ -132,7 +112,8 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
         using(
-            "cancel(process.start('ls', stdout='pipe'))",
+            "cancel(process.run('ls'))",
+            "cancel(process.start('ls', stdout=Stdio.Pipe))",
             "cancel(process.wait(child))",
             "let killed = process.kill(child, 9)",
             "cancel(process.read(pipe, 10))",
@@ -150,7 +131,7 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     assert "call void @sigil_process_child_retain(" in ir_text
     assert "call void @sigil_process_child_release(" in ir_text
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text)
-    assert (options["async_runtime"], options["event_loop"]) == (True, True)
+    assert (options.async_runtime, options.event_loop) == (True, True)
 
 
 def test_is_terminal_does_not_block_async_code(tmp_path: Path) -> None:

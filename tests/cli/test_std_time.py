@@ -1,6 +1,6 @@
 """Types, purity, and linking of `std.time`.
 
-Coverage program: docs/examples/02-intermediate/25-time.sl.
+Coverage programs: docs/examples/02-intermediate/25-time.sl and docs/examples/04-expert/21h-time-limits.sl.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import runtime_link_options
+from src.runtime_sources import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -27,6 +27,9 @@ IMPORTS = "import std.time as time\nimport std.worker as worker\nfrom std.time i
         ("time.seconds(1) + 1", "Argument 1 expects Duration, got int32"),
         ("time.nanoseconds(1.5)", "Argument 1 expects int64, got float32"),
         ("time.clock_system()", "Unknown member 'clock_system'"),
+        ("time.ended_within(time.sleep(time.seconds(1)), time.seconds(1))", "Unknown member 'ended_within'"),
+        ("time.timeout(time.seconds(1), time.seconds(1))", "Could not infer type parameter 'T'"),
+        ("time.timeout(time.sleep(time.seconds(1)), 5)", "Argument 2 expects Duration, got int32"),
     ],
 )
 def test_units_and_clocks_do_not_mix(tmp_path: Path, expression: str, message: str) -> None:
@@ -60,10 +63,25 @@ def test_a_duration_does_not_go_to_a_worker(tmp_path: Path) -> None:
     assert "Duration" in errors(tmp_path, program)
 
 
-@pytest.mark.parametrize("waits", [False, True])
-def test_only_a_program_that_sleeps_links_the_event_loop(tmp_path: Path, waits: bool) -> None:
-    body = "    let task = time.sleep(time.seconds(1))\n" if waits else "    print(time.monotonic().elapsed())\n"
+def test_timeout_keeps_the_type_of_the_work(tmp_path: Path) -> None:
+    analyze(
+        tmp_path,
+        "import std.net as net\nimport std.time as time\nfrom std.net import NetError, TcpStream\n"
+        "from std.time import TimeoutError\n\nasync fn answer(client: TcpStream) -> Result[None, Error]:\n"
+        "    let work: Task[Result[Result[Option[list[byte]], NetError], TimeoutError]] = "
+        "time.timeout(net.read(client, 10), limit=time.seconds(1))\n"
+        "    let data: Option[list[byte]] = try try await work\n"
+        "    let slept: None = try await time.timeout(time.sleep(time.seconds(1)), time.seconds(2))\n"
+        "    return Ok(None)\n\nfn main() -> None:\n    print(1)\n",
+    )
+
+
+@pytest.mark.parametrize("wait", ["", "time.sleep(time.seconds(1))", "time.timeout(early, time.seconds(1))"])
+def test_only_a_program_that_waits_links_the_event_loop(tmp_path: Path, wait: str) -> None:
+    waits = wait != ""
+    body = "    print(time.monotonic().elapsed())\n"
+    if waits:
+        body = f"    let early = time.sleep(time.seconds(1))\n    let task = {wait}\n"
     graph, analyses = analyze(tmp_path, f"import std.time as time\n\nfn main() -> None:\n{body}")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    used = {name for name, value in options.items() if value}
-    assert used == {"environment"} | ({"async_runtime", "event_loop"} if waits else set())
+    assert options == (RuntimeParts(async_runtime=True, event_loop=True) if waits else RuntimeParts(environment=True))

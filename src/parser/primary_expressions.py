@@ -449,7 +449,7 @@ class PrimaryExpressionParserMixin(
                 if current.type == TokenLiteral.ELLIPSIS:
                     fields.append(self._list_literal_element())  # type: ignore[attr-defined]
                 else:
-                    field = self._match({TokenIdentifier.IDENTIFIER})
+                    field = self._field_name()
                     self._match({TokenDelimiter.COLON})
                     fields.append(
                         ASTNode(

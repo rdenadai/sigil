@@ -41,7 +41,6 @@ from src.cli.toolchain import (
     archive_command,
     export_list,
     is_msvc,
-    libuv_flags,
     link_command,
     link_options,
     shared_library_command,
@@ -56,38 +55,10 @@ from src.packages import load_packages
 from src.parser import Parser
 from src.parser.schema import ASTType, ParserError
 from src.properties import add_property_arguments, property_settings
-
-# Tests and other modules read the names of the runtime from here.
-from src.runtime_sources import (
-    ASYNC_RUNTIME_SOURCES as ASYNC_RUNTIME_SOURCES,
-    ENV_RUNTIME_SOURCES as ENV_RUNTIME_SOURCES,
-    EVENT_LOOP_SOURCES as EVENT_LOOP_SOURCES,
-    FIBER_RUNTIME_SOURCES as FIBER_RUNTIME_SOURCES,
-    FILE_RUNTIME_SOURCES as FILE_RUNTIME_SOURCES,
-    GENERATOR_RUNTIME_SOURCES as GENERATOR_RUNTIME_SOURCES,
-    MATRIX_RUNTIME_SOURCES as MATRIX_RUNTIME_SOURCES,
-    PROPERTY_RUNTIME_SOURCES as PROPERTY_RUNTIME_SOURCES,
-    RUNTIME_SOURCES as RUNTIME_SOURCES,
-    SHARED_MEMORY_SOURCES as SHARED_MEMORY_SOURCES,
-    WORKER_RUNTIME_SOURCES as WORKER_RUNTIME_SOURCES,
-    async_runtime_inputs as async_runtime_inputs,
-    env_runtime_inputs as env_runtime_inputs,
-    event_loop_inputs as event_loop_inputs,
-    file_runtime_inputs as file_runtime_inputs,
-    generator_runtime_inputs as generator_runtime_inputs,
-    matrix_runtime_inputs as matrix_runtime_inputs,
-    property_runtime_inputs as property_runtime_inputs,
-    runtime_inputs as runtime_inputs,
-    runtime_link_options as runtime_link_options,
-    shared_memory_inputs as shared_memory_inputs,
-    worker_runtime_inputs as worker_runtime_inputs,
-)
+from src.runtime_sources import SERVICE_SYMBOLS, RuntimeParts, runtime_link_options
 
 # Maximum accepted input file size (10 MiB)
 MAX_INPUT_BYTES = 10 * 1024 * 1024
-
-# The runtime reads one block of memory as several types, and an overflow of its counters must not be undefined.
-OPTIMIZED_RUNTIME = ("-O2", "-fno-strict-aliasing", "-fwrapv")
 
 
 def c_compiler() -> str:
@@ -99,8 +70,12 @@ def c_compiler() -> str:
     return "cc"
 
 
+# Seconds for one step of a build. It ends a tool that hangs, not one on a slow or busy machine.
+BUILD_TIMEOUT = 600
+
+
 def run_command(
-    command: list[str], capture_output: bool = True, timeout: int | None = 60, check: bool = True
+    command: list[str], capture_output: bool = True, timeout: int | None = BUILD_TIMEOUT, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run a subprocess with captured output and timeout defaults."""
     try:
@@ -134,42 +109,13 @@ def link_program(
     exec_path: Path,
     build_dir: Path,
     link: LinkOptions,
-    *,
-    async_runtime: bool = False,
-    event_loop: bool = False,
-    files: bool = False,
-    environment: bool = False,
-    shared_memory: bool = False,
-    workers: bool = False,
-    matrices: bool = False,
-    properties: bool = False,
-    generators: bool = False,
-    optimize: bool = False,
+    parts: RuntimeParts = RuntimeParts(),
 ) -> bool:
-    """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
-
-    `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
-    std.time and std.random; `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties`
-    adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
-    Other programs link as before.
-    """
+    """Link a program object with the C runtime; print the problem and return False when the runtime is not ready."""
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
-    inputs, cflags, libraries = _runtime_sources(
-        compiler,
-        async_runtime=async_runtime,
-        event_loop=event_loop,
-        files=files,
-        environment=environment,
-        shared_memory=shared_memory,
-        workers=workers,
-        matrices=matrices,
-        properties=properties,
-        generators=generators,
-        optimize=optimize,
-    )
+    inputs, cflags, libraries = parts.sources(compiler)
     link = link.extended(libraries)
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
@@ -181,91 +127,21 @@ def link_program(
     return True
 
 
-def _runtime_sources(
-    compiler: str,
-    *,
-    async_runtime: bool,
-    event_loop: bool,
-    files: bool,
-    environment: bool,
-    shared_memory: bool,
-    workers: bool,
-    matrices: bool,
-    properties: bool,
-    generators: bool,
-    optimize: bool,
-) -> tuple[list[str], list[str], LinkOptions]:
-    """The C runtime inputs, their compile flags, and the libraries they need."""
-    inputs = runtime_inputs()
-    cflags: list[str] = []
-    libraries = LinkOptions()
-    if async_runtime:
-        inputs += async_runtime_inputs()
-    if event_loop:
-        cflags, libraries = libuv_flags(compiler)
-        inputs += event_loop_inputs()
-    # The async natives of std.io and the natives of std.shared use the errors and the byte lists of files.
-    if files or event_loop or shared_memory:
-        inputs += file_runtime_inputs()
-    if environment:
-        inputs += env_runtime_inputs()
-    if shared_memory:
-        inputs += shared_memory_inputs()
-        if sys.platform.startswith("linux"):
-            # glibc before 2.34 has shm_open in a library of its own.
-            libraries = libraries.extended(LinkOptions(("rt",)))
-    if workers:
-        cflags = [*cflags, "-pthread"]
-        inputs += worker_runtime_inputs()
-    if matrices:
-        inputs += matrix_runtime_inputs()
-    if properties:
-        inputs += property_runtime_inputs()
-    if generators:
-        inputs += generator_runtime_inputs()
-    if optimize and not is_msvc(compiler):
-        cflags = [*cflags, *OPTIMIZED_RUNTIME]
-    # Async Tasks and generators share the fiber runtime: link each source once.
-    return list(dict.fromkeys(inputs)), cflags, libraries
-
-
 def archive_library(
     obj_path: Path,
     library_path: Path,
     build_dir: Path,
-    *,
-    async_runtime: bool = False,
-    event_loop: bool = False,
-    files: bool = False,
-    environment: bool = False,
-    shared_memory: bool = False,
-    workers: bool = False,
-    matrices: bool = False,
-    properties: bool = False,
-    generators: bool = False,
-    optimize: bool = False,
+    parts: RuntimeParts = RuntimeParts(),
 ) -> bool:
     """Pack the program object and the C runtime into a static library that a C program links.
 
-    The runtime flags match `link_program`. A library with the event loop holds the libuv wait backend but not
-    libuv itself: the C program links libuv.
+    A library with the event loop holds the libuv wait backend but not libuv itself: the C program links libuv, and
+    OpenSSL, zlib and SQLite in the same way.
     """
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
-    inputs, cflags, _ = _runtime_sources(
-        compiler,
-        async_runtime=async_runtime,
-        event_loop=event_loop,
-        files=files,
-        environment=environment,
-        shared_memory=shared_memory,
-        workers=workers,
-        matrices=matrices,
-        properties=properties,
-        generators=generators,
-        optimize=optimize,
-    )
+    inputs, cflags, _ = parts.sources(compiler)
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
     except OSError as error:
@@ -288,17 +164,7 @@ def shared_library(
     build_dir: Path,
     link: LinkOptions,
     exports: list[str],
-    *,
-    async_runtime: bool = False,
-    event_loop: bool = False,
-    files: bool = False,
-    environment: bool = False,
-    shared_memory: bool = False,
-    workers: bool = False,
-    matrices: bool = False,
-    properties: bool = False,
-    generators: bool = False,
-    optimize: bool = False,
+    parts: RuntimeParts = RuntimeParts(),
 ) -> bool:
     """Link the program object and a private, position-independent copy of the runtime into a shared library.
 
@@ -310,19 +176,7 @@ def shared_library(
     if is_msvc(compiler):
         print("Error: --emit=shared is not supported with cl.exe yet; use --emit=staticlib", file=sys.stderr)
         return False
-    inputs, cflags, libraries = _runtime_sources(
-        compiler,
-        async_runtime=async_runtime,
-        event_loop=event_loop,
-        files=files,
-        environment=environment,
-        shared_memory=shared_memory,
-        workers=workers,
-        matrices=matrices,
-        properties=properties,
-        generators=generators,
-        optimize=optimize,
-    )
+    inputs, cflags, libraries = parts.sources(compiler)
     link = link.extended(libraries)
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
@@ -658,7 +512,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     cached = build_cache.load(key)
     if cached is not None:
         cached.write(ll_path, opt_ll_path, obj_path)
-        if not link_program(obj_path, exec_path, build_dir, link_options(args), **cached.runtime_options):
+        if not link_program(obj_path, exec_path, build_dir, link_options(args), cached.runtime_parts):
             return 1
         return 0
 
@@ -742,26 +596,30 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     if not llvm_ir:
         print("Error: LLVM IR generation failed.", file=sys.stderr)
         return 1
+    if library and (called := SERVICE_SYMBOLS.search(llvm_ir)):
+        problem = f"a library for C cannot call process.{called[1]}: the signals and the end belong to the C program"
+        print(f"Error: {problem}.", file=sys.stderr)
+        return 1
 
     ll_path.write_text(llvm_ir)
 
     output_ll = ll_path
     if args.optimize:
-        run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
+        run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)])
         output_ll = opt_ll_path
 
     # A library is linked into programs that may be position independent, or loaded at any address.
     relocation = ["-relocation-model=pic"] if library else []
-    run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir, optimize=args.optimize)
-    build_cache.save(key, ll_path, opt_ll_path, obj_path, runtime_options)
-    if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
+    run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)])
+    parts = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir, optimize=args.optimize)
+    build_cache.save(key, ll_path, opt_ll_path, obj_path, parts)
+    if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, parts):
         return 1
     if "shared" in emit:
         exports = [symbol.c_function.symbol for symbol in c_exports(module_graph, module_analyses) if symbol.c_function]
-        if not shared_library(obj_path, shared_path, build_dir, link_options(args), exports, **runtime_options):
+        if not shared_library(obj_path, shared_path, build_dir, link_options(args), exports, parts):
             return 1
-    if "exe" in emit and not link_program(obj_path, exec_path, build_dir, link_options(args), **runtime_options):
+    if "exe" in emit and not link_program(obj_path, exec_path, build_dir, link_options(args), parts):
         return 1
     return 0
 

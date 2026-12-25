@@ -1,4 +1,5 @@
 #include "containers_internal.h"
+#include "unicode.h"
 
 #include <stdio.h>
 
@@ -52,37 +53,46 @@ static uint64_t count_scalars(const uint8_t *bytes, uint64_t length) {
     return count;
 }
 
-static sigil_string *string_handle(uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length, uint8_t owns_bytes) {
+static sigil_string *string_handle(uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length,
+                                   sigil_bytes_storage storage) {
     sigil_string *value = malloc(sizeof(*value));
     if (value == NULL) {
-        if (owns_bytes) free(bytes);
         sigil_abort_oom();
     }
     value->bytes = bytes;
     value->byte_length = byte_length;
     value->scalar_length = scalar_length;
     value->refcount = 1;
-    value->owns_bytes = owns_bytes;
+    value->storage = (uint8_t)storage;
+    return value;
+}
+
+/* A text whose bytes the caller writes, before anything reads it. */
+sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length) {
+    if (byte_length > SIZE_MAX - sizeof(sigil_string)) sigil_abort_oom();
+    /* The bytes follow the handle, so that a text is one allocation. */
+    sigil_string *value = malloc(sizeof(*value) + (size_t)byte_length);
+    if (value == NULL) sigil_abort_oom();
+    uint8_t *bytes = byte_length > 0 ? (uint8_t *)(value + 1) : NULL;
+    *value = (sigil_string){bytes, byte_length, scalar_length, 1, SIGIL_BYTES_INSIDE};
     return value;
 }
 
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length) {
-    uint8_t *copy = NULL;
-    if (byte_length > SIZE_MAX) sigil_abort_oom();
-    if (byte_length > 0) {
-        copy = malloc((size_t)byte_length);
-        if (copy == NULL) sigil_abort_oom();
-        memcpy(copy, bytes, (size_t)byte_length);
-    }
-    if (scalar_length == UINT64_MAX) scalar_length = count_scalars(copy, byte_length);
-    return string_handle(copy, byte_length, scalar_length, 1);
+    sigil_string *value = sigil_string_unwritten(byte_length, scalar_length);
+    if (byte_length > 0) memcpy(value->bytes, bytes, (size_t)byte_length);
+    if (scalar_length == UINT64_MAX) value->scalar_length = count_scalars(value->bytes, byte_length);
+    return value;
 }
 
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length) {
-    return string_handle((uint8_t *)bytes, byte_length, scalar_length, 0);
+    return string_handle((uint8_t *)bytes, byte_length, scalar_length, SIGIL_BYTES_STATIC);
 }
 
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length) {
+    uint64_t bad_offset;
+    sigil_string *valid = sigil_string_from_utf8(bytes, byte_length, &bad_offset);
+    if (valid != NULL) return valid;
     if (byte_length > (SIZE_MAX - 1) / 3) sigil_abort_oom();
     uint8_t *normalized = malloc((size_t)(byte_length * 3 + 1));
     uint64_t input = 0;
@@ -97,23 +107,10 @@ sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length
             input = before + 1;
             scalar = 0xFFFD;
         }
-        if (scalar <= 0x7F) normalized[output++] = (uint8_t)scalar;
-        else if (scalar <= 0x7FF) {
-            normalized[output++] = (uint8_t)(0xC0 | (scalar >> 6));
-            normalized[output++] = (uint8_t)(0x80 | (scalar & 0x3F));
-        } else if (scalar <= 0xFFFF) {
-            normalized[output++] = (uint8_t)(0xE0 | (scalar >> 12));
-            normalized[output++] = (uint8_t)(0x80 | ((scalar >> 6) & 0x3F));
-            normalized[output++] = (uint8_t)(0x80 | (scalar & 0x3F));
-        } else {
-            normalized[output++] = (uint8_t)(0xF0 | (scalar >> 18));
-            normalized[output++] = (uint8_t)(0x80 | ((scalar >> 12) & 0x3F));
-            normalized[output++] = (uint8_t)(0x80 | ((scalar >> 6) & 0x3F));
-            normalized[output++] = (uint8_t)(0x80 | (scalar & 0x3F));
-        }
+        output = (uint64_t)(sigil_utf8_write(normalized + output, scalar) - normalized);
         scalars++;
     }
-    sigil_string *result = string_handle(normalized, output, scalars, 1);
+    sigil_string *result = string_handle(normalized, output, scalars, SIGIL_BYTES_APART);
     return result;
 }
 
@@ -122,6 +119,11 @@ sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length,
     uint64_t offset = 0;
     uint64_t scalars = 0;
     while (offset < byte_length) {
+        if (bytes[offset] < 0x80) {
+            ++offset;
+            ++scalars;
+            continue;
+        }
         uint64_t before = offset;
         uint32_t scalar;
         if (decode_scalar(bytes, byte_length, &offset, &scalar) < 0) {
@@ -138,6 +140,11 @@ sigil_string *sigil_string_decode_utf8(const sigil_list *bytes) {
     return sigil_string_from_input(bytes->data, bytes->length);
 }
 
+/* text_between of std.csv, which stays inside the list. */
+sigil_string *sigil_string_decode_part(const sigil_list *bytes, int64_t start, int64_t end) {
+    return sigil_string_from_input(bytes->data + start, (uint64_t)(end - start));
+}
+
 /* utf8 of std.encoding; `ops` describes byte. */
 sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type_ops *ops) {
     sigil_list *bytes = sigil_list_new(ops, value->bytes, value->byte_length);
@@ -147,26 +154,7 @@ sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type
 
 sigil_string *sigil_string_from_scalar(uint32_t scalar) {
     uint8_t bytes[4];
-    uint64_t length;
-    if (scalar <= 0x7F) {
-        bytes[0] = (uint8_t)scalar;
-        length = 1;
-    } else if (scalar <= 0x7FF) {
-        bytes[0] = (uint8_t)(0xC0 | (scalar >> 6));
-        bytes[1] = (uint8_t)(0x80 | (scalar & 0x3F));
-        length = 2;
-    } else if (scalar <= 0xFFFF) {
-        bytes[0] = (uint8_t)(0xE0 | (scalar >> 12));
-        bytes[1] = (uint8_t)(0x80 | ((scalar >> 6) & 0x3F));
-        bytes[2] = (uint8_t)(0x80 | (scalar & 0x3F));
-        length = 3;
-    } else {
-        bytes[0] = (uint8_t)(0xF0 | (scalar >> 18));
-        bytes[1] = (uint8_t)(0x80 | ((scalar >> 12) & 0x3F));
-        bytes[2] = (uint8_t)(0x80 | ((scalar >> 6) & 0x3F));
-        bytes[3] = (uint8_t)(0x80 | (scalar & 0x3F));
-        length = 4;
-    }
+    uint64_t length = (uint64_t)(sigil_utf8_write(bytes, scalar) - bytes);
     return sigil_string_new(bytes, length, 1);
 }
 
@@ -181,7 +169,7 @@ void sigil_string_retain(sigil_string *value) {
 
 void sigil_string_release(sigil_string *value) {
     if (value == NULL || value->refcount == 0 || --value->refcount != 0) return;
-    if (value->owns_bytes) free(value->bytes);
+    if (value->storage == SIGIL_BYTES_APART) free(value->bytes);
     free(value);
 }
 
@@ -278,7 +266,7 @@ sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t co
         memcpy(joined + offset, values[index]->bytes, (size_t)values[index]->byte_length);
         offset += values[index]->byte_length;
     }
-    return string_handle(joined, bytes, scalars, 1);
+    return string_handle(joined, bytes, scalars, SIGIL_BYTES_APART);
 }
 
 /* UTF-8 text never matches inside a scalar value, so byte positions found here are scalar boundaries. */
@@ -303,6 +291,18 @@ uint8_t sigil_string_ends_with(const sigil_string *value, const sigil_string *te
     return text->byte_length == 0 ||
            (text->byte_length <= value->byte_length &&
             memcmp(value->bytes + (value->byte_length - text->byte_length), text->bytes, (size_t)text->byte_length) == 0);
+}
+
+int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *text) {
+    uint64_t size = text->byte_length;
+    if (size == 0) return (int64_t)value->scalar_length;
+    if (size > value->byte_length) return -1;
+    for (uint64_t start = value->byte_length - size + 1; start-- > 0;) {
+        if (value->bytes[start] == text->bytes[0] && memcmp(value->bytes + start, text->bytes, (size_t)size) == 0) {
+            return (int64_t)count_scalars(value->bytes, start);
+        }
+    }
+    return -1;
 }
 
 int64_t sigil_string_find(const sigil_string *value, const sigil_string *text) {
@@ -330,6 +330,37 @@ sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *se
         }
     } while (next != NULL);
     return parts;
+}
+
+/* Writes the two parts to `parts` when the separator is in the text. */
+uint8_t sigil_string_split_once(const sigil_string *value, const sigil_string *separator, sigil_string *parts[2]) {
+    if (separator->byte_length == 0) return SIGIL_MEMBER_FAILED;
+    const uint8_t *found = find_bytes(value->bytes, value->byte_length, separator);
+    if (found == NULL) return SIGIL_MEMBER_UNCHANGED;
+    const uint8_t *rest = found + separator->byte_length;
+    parts[0] = sigil_string_new(value->bytes, (uint64_t)(found - value->bytes), UINT64_MAX);
+    parts[1] = sigil_string_new(rest, (uint64_t)(value->bytes + value->byte_length - rest), UINT64_MAX);
+    return SIGIL_MEMBER_CHANGED;
+}
+
+/* The lines without their `\n` or `\r\n`. The end of the last line does not begin another one. */
+sigil_list *sigil_string_lines(const sigil_string *value, const sigil_type_ops *ops) {
+    sigil_list *lines = sigil_list_new(ops, NULL, 0);
+    if (lines == NULL) sigil_abort_oom();
+    const uint8_t *start = value->bytes;
+    uint64_t rest = value->byte_length;
+    while (rest != 0) {
+        const uint8_t *end = memchr(start, '\n', (size_t)rest);
+        uint64_t size = end == NULL ? rest : (uint64_t)(end - start);
+        uint64_t taken = end == NULL ? rest : size + 1;
+        if (end != NULL && size != 0 && start[size - 1] == '\r') --size;
+        sigil_string *line = sigil_string_new(start, size, UINT64_MAX);
+        if (!sigil_list_append(lines, &line)) sigil_abort_oom();
+        sigil_string_release(line);
+        start += taken;
+        rest -= taken;
+    }
+    return lines;
 }
 
 sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string *old, const sigil_string *replacement) {
@@ -360,32 +391,31 @@ sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string
     }
     if (length != 0) memcpy(target, bytes, (size_t)length);
     uint64_t scalars = value->scalar_length - count * old->scalar_length + count * replacement->scalar_length;
-    return string_handle(result, total, scalars, 1);
+    return string_handle(result, total, scalars, SIGIL_BYTES_APART);
 }
 
-/* The Unicode White_Space property. */
-static int is_white_space(uint32_t scalar) {
-    return (scalar >= 0x09 && scalar <= 0x0D) || scalar == 0x20 || scalar == 0x85 || scalar == 0xA0 ||
-           scalar == 0x1680 || (scalar >= 0x2000 && scalar <= 0x200A) || scalar == 0x2028 || scalar == 0x2029 ||
-           scalar == 0x202F || scalar == 0x205F || scalar == 0x3000;
-}
-
-sigil_string *sigil_string_trim(const sigil_string *value) {
+static sigil_string *trimmed(const sigil_string *value, int from_start, int from_end) {
     uint64_t start = 0;
-    uint64_t end = 0;
-    uint64_t offset = 0;
+    uint64_t end = value->byte_length;
     uint32_t scalar;
-    uint8_t found = 0;
-    while (decode_scalar(value->bytes, value->byte_length, &offset, &scalar) > 0) {
-        if (is_white_space(scalar)) {
-            if (!found) start = offset;
-        } else {
-            found = 1;
-            end = offset;
-        }
+    while (from_start && start < end) {
+        uint64_t next = sigil_string_next_scalar(value, start, &scalar);
+        if (!sigil_char_is_space(scalar)) break;
+        start = next;
     }
-    return found ? sigil_string_new(value->bytes + start, end - start, UINT64_MAX) : sigil_string_new(NULL, 0, 0);
+    while (from_end && end > start) {
+        uint64_t previous = sigil_string_previous_scalar(value, end, &scalar);
+        if (!sigil_char_is_space(scalar)) break;
+        end = previous;
+    }
+    return end > start ? sigil_string_new(value->bytes + start, end - start, UINT64_MAX) : sigil_string_new(NULL, 0, 0);
 }
+
+sigil_string *sigil_string_trim(const sigil_string *value) { return trimmed(value, 1, 1); }
+
+sigil_string *sigil_string_trim_start(const sigil_string *value) { return trimmed(value, 1, 0); }
+
+sigil_string *sigil_string_trim_end(const sigil_string *value) { return trimmed(value, 0, 1); }
 
 sigil_string *sigil_string_join(const sigil_string *separator, const sigil_list *parts) {
     uint64_t length = sigil_list_len(parts);

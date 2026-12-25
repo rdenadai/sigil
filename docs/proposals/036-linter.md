@@ -69,8 +69,8 @@ a finding to reporting a false one.
 ### Rules
 
 Rule codes use ranges: `L00xx` dead or unused code, `L01xx` style, `L02xx`
-effects, `L03xx` regions (reserved), and `L04xx`
-performance. The kebab-case name is the identifier in `sigil.toml` and in
+effects, `L03xx` regions (reserved), `L04xx`
+performance, and `L05xx` safety. The kebab-case name is the identifier in `sigil.toml` and in
 suppression comments; the `L` code is the diagnostic code.
 
 | Code | Rule | Default | Fixable |
@@ -82,6 +82,7 @@ suppression comments; the `L` code is the diagnostic code.
 | `L0005` | `duplicate-match-arm` | warning | no |
 | `L0201` | `pure-candidate` | allowed | no |
 | `L0401` | `comptime-candidate` | warning | yes |
+| `L0501` | `sql-template` | warning | no |
 
 Common to the name rules: a name that starts with `_`, including `_` itself,
 is never reported. Function, method, lambda, and effect handler parameters are
@@ -133,6 +134,9 @@ not checked, and neither are names declared with `export` or re-exported with
   ([SEP-051](051-compile-time-execution.md#automatic-evaluation)), in the
   initializer of a module `const` or in the body of a loop. The rule runs no code,
   so the evaluation that it suggests can still fail.
+- **`sql-template` (L0501).** A string template with a value in it as the `sql` argument of a
+  method of [`std.sqlite`](078-sqlite.md). A template that a variable carries to the call is not
+  reported.
 
 ### Levels and exit status
 

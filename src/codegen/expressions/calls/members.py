@@ -8,6 +8,7 @@ from src.analyzer.core_methods import ARITHMETIC
 from src.analyzer.iterables import as_list
 from src.analyzer.expressions.builtin_members import has_builtin_methods
 from src.analyzer.expressions.text import PROVIDED_METHODS
+from src.analyzer.json_methods import json_function
 from src.codegen.expressions.lifetimes import REPLACED_CALLEE, REPLACED_RECEIVER, keep_value
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
@@ -203,6 +204,7 @@ class MemberAccessCodegenMixin:
                 assert isinstance(function, ir.Function)
                 self._mark_matrix_call(function_name)  # type: ignore[attr-defined]
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
+                result = self._decided_result(member, result)  # type: ignore[attr-defined]
             self._release_call_temporaries(temporaries)
             return self._mark_owned_typeops_result(node, result)
         if node.metadata.get("module_member"):
@@ -233,7 +235,7 @@ class MemberAccessCodegenMixin:
             return self._builder.load(global_value, name=str(node.children[0].value))
         receiver_name = "self" if node.value == "super" else str(node.value)
         member = node.children[0]
-        class_symbol = self._analysis["symbols"].get(receiver_name)
+        class_symbol = node.metadata.get("static_class_symbol") or self._analysis["symbols"].get(receiver_name)
         if isinstance(class_symbol, ClassSymbol) and member.type == ASTType.CALL_EXPRESSION:
             method = class_symbol.methods.get(str(member.value))
             owner_symbol = class_symbol if method is not None else None
@@ -349,6 +351,8 @@ class MemberAccessCodegenMixin:
             self._release_call_temporaries(temporaries)
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return result
+        if "json_receiver" in member.metadata and json_function(receiver_type, "to_json") is not None:  # type: ignore[arg-type]
+            return self._emit_to_json(node, receiver, receiver_type)  # type: ignore[attr-defined]
         if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:

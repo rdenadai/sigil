@@ -7,7 +7,10 @@ dispatch in ``ParserBase.parse``) resolve through the public
 ``Parser`` class.
 """
 
+from collections.abc import Callable
+
 from src.lexer import (
+    Token,
     TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
@@ -293,6 +296,8 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                     metadata={"test_type": test_type},
                 )
             right = self._bitwise_or_expression()
+            if operator in {TokenKeyword.IN, "not in"}:
+                right = self._range_from(right, self._bitwise_or_expression)
             operands.append(right)
             operators.append(operator)
             operator_tokens.append(token)
@@ -390,13 +395,16 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
         stores `value = TokenOperator.RANGE | RANGE_INCLUSIVE` so consumers
         can tell exclusive from inclusive without inspecting the lexeme.
         """
-        node = self._logical_or_expression()
+        return self._range_from(self._logical_or_expression(), self._logical_or_expression)
+
+    def _range_from(self, node: ASTNode, bound: Callable[[], ASTNode]) -> ASTNode:
+        """Parse the rest of a range that starts with ``node``. After ``in``, a bound ends before ``and``."""
         while (token := self._current_token()) and token.type in {
             TokenOperator.RANGE,
             TokenOperator.RANGE_INCLUSIVE,
         }:
             self._advance()
-            end = self._logical_or_expression()
+            end = bound()
             node = ASTNode(
                 type=ASTType.RANGE_EXPRESSION,
                 value=token.type,
@@ -568,7 +576,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             return False
         return tok.type not in {TokenDelimiter.RPAREN, TokenDelimiter.COMMA, TokenDelimiter.COLON}
 
-    def _define_attribute_type(self) -> tuple[TokenAnnotationTypes, str | None]:
+    def _define_attribute_type(self) -> tuple[TokenAnnotationTypes, str | None, Token]:
         """Parse the type annotation that follows a ``:``.
 
         The lexer canonicalizes aliases (``int`` -> ``INT32``), so the token
@@ -579,7 +587,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
         placeholder is rejected: ``let x: _ = 1`` is not a type annotation.
 
         Returns:
-            ``(annotation, custom_name)`` — ``custom_name`` is the declared
+            ``(annotation, custom_name, token)`` — ``custom_name`` is the declared
             identifier for custom types, else ``None``.
         """
         current = self._current_token()
@@ -614,9 +622,10 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             return (
                 TokenAnnotationTypes.OBJECT,
                 "Self" if type_token.type == TokenKeyword.SELF_TYPE else self._qualified_type_name(type_token),  # type: ignore[attr-defined]
+                type_token,
             )
         if isinstance(type_token.type, TokenAnnotationTypes):
-            return type_token.type, None
+            return type_token.type, None, type_token
         if type_token.type == TokenKeyword.UNION:
             raise ParserError(
                 "'Union' needs its member types",
@@ -626,7 +635,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                 type_token.column,
                 help="Write the members in brackets: `Union[int32, string]`",
             )
-        return TokenAnnotationTypes[type_token.value.upper()], None  # `None` is a literal token.
+        return TokenAnnotationTypes[type_token.value.upper()], None, type_token  # `None` is a literal token.
 
 
 __all__ = ["CallableParserMixin", "ExpressionParserMixin"]

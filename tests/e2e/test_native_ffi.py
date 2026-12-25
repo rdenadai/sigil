@@ -16,16 +16,22 @@ import pytest
 
 from src.analyzer.c_symbols import RUNTIME_C_SYMBOLS
 from src.cli.toolchain import archive_command
-from src.main import (
+from src.main import c_compiler
+from src.runtime_sources import (
     async_runtime_inputs,
-    c_compiler,
     env_runtime_inputs,
     event_loop_inputs,
     file_runtime_inputs,
+    digest_runtime_inputs,
+    gzip_runtime_inputs,
+    password_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
+    regex_runtime_inputs,
     matrix_runtime_inputs,
     shared_memory_inputs,
+    sqlite_runtime_inputs,
+    tls_runtime_inputs,
     worker_runtime_inputs,
 )
 from tests.e2e.native_harness import ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
@@ -348,13 +354,19 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *shared_memory_inputs(),
         *matrix_runtime_inputs(),
         *property_runtime_inputs(),
+        *regex_runtime_inputs(),
         *async_runtime_inputs(),
         *event_loop_inputs(),
+        *tls_runtime_inputs(),
         *worker_runtime_inputs(),
+        *digest_runtime_inputs(),
+        *password_runtime_inputs(),
+        *gzip_runtime_inputs(),
+        *sqlite_runtime_inputs(),
     ]
     compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
     if compiled.returncode != 0:
-        pytest.skip(f"the async runtime needs libuv headers: {compiled.stderr[:200]}")
+        pytest.skip(f"the runtime needs the headers of libuv, zlib, and SQLite: {compiled.stderr[:200]}")
     objects = sorted(str(path) for path in tmp_path.glob("*.o"))
 
     def symbols(*flags: str) -> set[str]:

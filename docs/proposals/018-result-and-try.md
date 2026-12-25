@@ -34,8 +34,14 @@ record PipelineError:
     message: string
 ```
 
-The initial stable codes are `source_mutated`, `negative_take`, and
-`negative_skip`. Allocation and construction failures are not part of this
+It is an ordinary record of `std.core`, so it needs no import, and `error.code` and
+`error.message` are its fields. It has a `message`, so it satisfies the protocol
+[`Error`](058-core-protocols.md): `try`, and a `for` over an iterator, return it from a
+function whose result is `Result[_, Error]`. Only modules of `std` can build one, to end
+a generator; a program gets error `E0300`.
+
+The stable codes are `source_mutated`, `negative_take`, `negative_skip`, `closed`,
+`invalid_data`, and `io_failure`, and `csv` of [SEP-066](066-csv.md). Allocation and construction failures are not part of this
 initial code set; they remain process-level runtime failures until a separate
 error contract is accepted.
 
@@ -51,7 +57,7 @@ including the compiler-owned unit representation for `Result[None, E]`.
 | `catch` / `finally` | implemented | `Err` payloads bind in catch scope; `finally` runs on normal, handled, unhandled, and terminal exits. |
 | `Result` type | implemented | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` use contextual typing and support distinct success and error payload types, including managed values in records, generics, and containers. `None` is not a valid payload arm. |
 | `Result[None, E]` | implemented | `None` success payloads use a compiler-owned unit byte. |
-| `PipelineError` | implemented | Iterator failures carry canonical code/message data; native `main` reports them to stderr. |
+| `PipelineError` | implemented | Iterator failures carry a code and a message, satisfy `Error`, and convert to it; native `main` reports them to stderr. |
 
 ## Syntax
 

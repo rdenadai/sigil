@@ -52,6 +52,10 @@ export class File:
     pub fn read_bytes(self) -> Result[list[byte], IoError]:
         return file_read_bytes(self.source)
 
+    # All of `count` bytes, or an error when there are fewer.
+    pub fn read_exact(self, count: int64) -> Result[list[byte], IoError]:
+        return file_read_exact(self.source, count)
+
     pub fn lines(self) -> Iterator[string]:
         return file_lines(self.source)
 
@@ -111,6 +115,10 @@ export class Buffer:
 
     pub fn read_bytes(self) -> Result[list[byte], IoError]:
         return buffer_read_bytes(self.source)
+
+    # All of `count` bytes, or an error when there are fewer.
+    pub fn read_exact(self, count: int64) -> Result[list[byte], IoError]:
+        return buffer_read_exact(self.source, count)
 
     pub fn lines(self) -> Iterator[string]:
         return buffer_lines(self.source)

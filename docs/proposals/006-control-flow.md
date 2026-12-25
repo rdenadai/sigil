@@ -97,7 +97,7 @@ index and the current element, not tuple destructuring.
 
 A loop over an object calls its `iter` once and reads the iterator
 ([SEP-058](058-core-protocols.md#iteration)). An Iterator loop is fallible. Its enclosing function must return a compatible
-`Result[..., PipelineError]`; exhaustion is normal, while iterator failure is
+`Result[..., PipelineError]` or `Result[..., Error]`; exhaustion is normal, while iterator failure is
 propagated after releasing the current owned item and loop locals. A direct loop
 over a collection, a range, or a string is not fallible.
 

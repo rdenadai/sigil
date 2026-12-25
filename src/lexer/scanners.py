@@ -76,10 +76,11 @@ def decode_string_value(raw: str) -> str:
             decoded.append(chr(codepoint))
             index = end + 1
             continue
-        raise ValueError(f"unsupported escape \\{escape}")
+        hint = "; write the character as \\u{HEX}" if escape in "xuU" else ""
+        raise ValueError(f"unsupported escape \\{escape}{hint}")
     decoded_value = "".join(decoded)
     if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded_value):
-        raise ValueError("string literal contains a Unicode surrogate")
+        raise ValueError("invalid Unicode scalar")
     return decoded_value
 
 
@@ -364,6 +365,17 @@ def match_string_literal(i: int, line: str) -> tuple[str, int]:
     raise _syntax_error("Unterminated string literal", i)
 
 
+def match_raw_string_literal(i: int, line: str) -> tuple[str, int]:
+    """Match ``r'...'`` or ``r"..."``, whose ``\\`` is a plain character, and return its text and its end.
+
+    The text is that of the same literal without the ``r``, so later stages know only one kind.
+    """
+    end = line.find(line[i + 1], i + 2)
+    if end < 0:
+        raise _syntax_error("Unterminated string literal", i)
+    return line[i + 2 : end].replace("\\", "\\\\").replace("'", "\\'"), end + 1
+
+
 def match_string_interpolation(i: int, line: str) -> tuple[str, int]:
     """Match a backtick template starting at ``line[i]`` (must be `` ` ``).
 
@@ -397,6 +409,9 @@ def match_string_interpolation(i: int, line: str) -> tuple[str, int]:
             if depth > 0:
                 raise _syntax_error("Escape not allowed inside interpolation body", j)
             j += 2
+            continue
+        if ch == "\\" and depth == 0 and line[j + 1 : j + 2] == "\\":
+            j += 2  # A backslash itself, which does not escape what follows it.
             continue
 
         if ch == "`":
@@ -472,6 +487,10 @@ def match_string_interpolation_internals(lexeme: str) -> list[tuple[str, int, bo
             raw_buf.append(lexeme[i + 1])
             i += 2
             continue
+        if ch == "\\" and lexeme[i + 1 : i + 2] == "\\":
+            raw_buf += "\\\\"  # The parser reads the escape.
+            i += 2
+            continue
         if ch == "{":
             if segments and not raw_buf:
                 segments.append(("", i, True))
@@ -496,6 +515,7 @@ __all__ = [
     "match_float_literal",
     "match_integer_literal",
     "match_numeric_literal",
+    "match_raw_string_literal",
     "match_special_literal",
     "match_string_interpolation",
     "match_string_interpolation_internals",

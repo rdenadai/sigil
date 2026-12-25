@@ -402,3 +402,26 @@ def test_a_clause_reads_the_names_of_its_function(tmp_path: Path) -> None:
     unused = ["unused import `a`", "unused import `c`", "unused import `d`", "unused import `result`"]
     findings = lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig())
     assert [str(finding) for finding in findings] == unused
+
+
+def test_a_value_in_the_text_of_sql_is_reported(tmp_path: Path) -> None:
+    """The feature of docs/examples/02-intermediate/30-sqlite.sl."""
+    source = (
+        "import std.sqlite as sqlite\n"
+        "class Users:\n"
+        "    db: sqlite.Database\n"
+        "    fn new(db: sqlite.Database):\n"
+        "        self.db = db\n"
+        "    pub fn count(self, name: string) -> Result[int64, Error]:\n"
+        "        return Ok((try self.db.query(`SELECT '{name}'`)).len())\n"
+        "fn main() -> Result[None, Error]:\n"
+        "    let db = try sqlite.open(':memory:')\n"
+        "    let id = 7\n"
+        "    print(try db.query(sql=`SELECT {id}`))\n"
+        "    print(try (try db.begin()).query(`SELECT {id}`))\n"
+        "    print(try db.query(`SELECT 1`))\n"
+        "    print(try db.query('SELECT ?', [`{id}`]))\n"
+        "    print(try Users(db).count(`{id}`))\n"
+        "    return Ok(None)\n"
+    )
+    assert lint(tmp_path, source) == [("sql-template", 7), ("sql-template", 11), ("sql-template", 12)]

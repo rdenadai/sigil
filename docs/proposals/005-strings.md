@@ -76,6 +76,9 @@ needs a variable or a field as the value, not a part of another value.
 This concrete call need not satisfy the pure `Stringable` protocol, whose
 method witnesses cannot add effects (SEP-017).
 
+In a template, `\{` and `\}` are the braces themselves. `\\` is a backslash and
+does not escape what follows it, so `\\{name}` is a backslash and the value.
+
 Supported string and character escapes are:
 
 | Escape | Meaning |
@@ -93,6 +96,10 @@ Supported string and character escapes are:
 multiple scalar values, an invalid escape, or an invalid scalar value is a
 compile-time error. `\xNN` is a byte-literal escape and is not a way to insert
 arbitrary invalid UTF-8 into a string.
+
+`r'...'` and `r"..."` are strings without escapes: each `\` is a plain character, as a pattern of
+[`std.regex`](073-regular-expressions.md) needs it. Such a literal ends at the next quote of its
+kind, so a `'` can only be in the form with `"`.
 
 The lexer may preserve source spelling in the AST, but semantic analysis must
 decode and validate escapes before code generation. Source files are UTF-8;
@@ -140,6 +147,8 @@ A string has these methods. None of them changes the receiver.
 | `trim()` | `string` | removes the white space at both ends |
 | `join(parts)` | `string` | joins a `list[string]`, with the receiver between the parts |
 | `len()` | `int64` | returns the number of scalar values, the same as `len(text)` |
+
+[SEP-071](071-text-operations.md) adds methods for case, parts, lines, and padding, and the ones of `char`.
 
 The methods compare exact scalar-value sequences, so they follow the same rule
 as string equality. Occurrences are found from left to right and do not overlap.
@@ -224,7 +233,7 @@ This SEP intentionally does not define:
 
 - grapheme-cluster iteration or user-perceived character APIs;
 - Unicode normalization or locale-sensitive comparison;
-- collation, case mapping, or locale-specific formatting;
+- collation, or case and formats that depend on a locale;
 - regular-expression Unicode semantics;
 - mutable strings or in-place editing;
 - arbitrary byte strings. Use collections of `byte` for binary data.

@@ -70,11 +70,6 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "Package source URL refused: `http://` or `git://`, or credentials, a query or a fragment in the URL",
         "039-package-manager.md",
     ),
-    (
-        "E0346",
-        "stdio mode of `process.start` is not the literal `'inherit'`, `'pipe'`, or `'null'`",
-        "044-process.md#starting-a-child",
-    ),
     ("E0350", "Invalid C callback type or argument", "038-ffi.md#callbacks"),
     ("E0351", "C callback with effects, or async", "038-ffi.md#callbacks"),
     ("E0352", "Invalid `@repr(C)` record", "038-ffi.md#c-structs"),
@@ -139,6 +134,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "059-numeric-matrices.md",
     ),
     ("E0398", "Matrix operands with shapes that do not fit together", "059-numeric-matrices.md"),
+    ("E0399", "Mistake in the pattern of `regex.compile`", "073-regular-expressions.md#making-a-pattern"),
     ("E0400", "Contract clause or refinement type that is not allowed", "047-design-by-contract.md"),
     (
         "E0401",

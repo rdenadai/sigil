@@ -1,15 +1,17 @@
 ---
 sep: 071
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Text Operations
 
-> **Status:** accepted. Answers #211. Extends the methods of [SEP-005](005-strings.md).
+> **Status:** implemented. Answers #211. Extends the methods of [SEP-005](005-strings.md).
+
+**Guide:** [Strings](../lang/01-basics/04-strings.md#case-parts-and-columns). **Example:** [`05d-text-operations.sl`](../examples/01-basics/05d-text-operations.sl).
 
 ## Motivation
 
@@ -59,18 +61,24 @@ Without `decimals`, `to_string` stays as it is.
 - `slice` never fails. A position below zero counts from the end, one past the end is the end, and
   a start behind the end gives an empty text.
 - Case follows the full mapping of Unicode, never the language of the computer. The text can get
-  longer. Compare without case as `a.lower() == b.lower()`.
+  longer. A `Σ` at the end of a word becomes `ς`. Compare without case as `a.lower() == b.lower()`.
 - `is_letter` is the property `Alphabetic`, `is_digit` is `0` to `9` only, so that `int32(text)`
   can read what it accepts, and `is_space` is what `trim` removes.
 - `lines` ends a line at `\n` and at `\r\n`. A text that ends with `\n` has no empty last line.
-- A negative count or width, and an empty separator, end the program, as in `split`. `fill` is one
-  `char`.
+- A negative count or width, and an empty separator, end the program, as in `split`. So does a
+  number of decimals that is not from 0 to 100. `fill` is one `char`, and takes a text literal of
+  one character: `'.'` is read as `c'.'` there.
+- `find_last('')` is the length of the text, as `find('')` is `0`.
+- `to_string(decimals=2)` keeps the sign of what it rounds: `-0.001` gives `-0.00`. An infinity and
+  a NaN have their text without digits, `inf` and `nan`.
 - All of them are pure, and work in `comptime`.
 
 ## Implementation notes
 
-- C helpers beside those of `trim`, with a fast way for ASCII. The tables for case and letters are
-  made by a script from Python's `unicodedata`, and name their version of Unicode.
+- C helpers beside those of `trim`, with a fast way for ASCII. The tables are in
+  `src/runtime/unicode`, for any C file of the runtime (`unicode.h`). Its script `make_tables.py`
+  makes them: case from Python's `unicodedata`, and `Alphabetic`, which Python does not have, from
+  the Unicode Character Database. They name their version, now 15.1.0.
 - Tests: all characters against Python, the longer results, the Greek final sigma, and texts of 10
   MB.
 

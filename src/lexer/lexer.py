@@ -15,8 +15,7 @@ from src.lexer.rules import (
     KEYWORD_CASEFOLD,
     KEYWORD_LEXEMES,
     KEYWORD_SPECIAL_MAP,
-    OPERATORS_SORTED,
-    OP_FIRST_CHARS,
+    OPERATORS_BY_START,
     OP_MAP,
     TYPE_LEXEMES,
     TYPE_CASEFOLD,
@@ -25,6 +24,7 @@ from src.lexer.scanners import (
     match_byte_literal,
     match_char_literal,
     match_numeric_literal,
+    match_raw_string_literal,
     match_special_literal,
     match_string_interpolation,
     match_string_interpolation_internals,
@@ -43,6 +43,10 @@ from src.lexer.token import (
 )
 
 
+# After these, a reserved word is the name of a method.
+BEFORE_METHOD_NAME = frozenset({TokenDelimiter.DOT, TokenOperator.SAFE_DOT, TokenKeyword.FN})
+
+
 class Lexer:
     """Tokenizes Sigil source lines into a list of ``Token`` objects.
 
@@ -59,8 +63,8 @@ class Lexer:
         self._indentation = 0  # Leading spaces of the current line
         self._errors: list[Exception] = []
         # Operator and keyword lookup tables are module-level constants
-        # (OPERATORS_SORTED, OP_FIRST_CHARS, KEYWORD_SPECIAL_MAP,
-        # KEYWORD_LEXEMES, TYPE_LEXEMES), referenced directly; no per-instance
+        # (OPERATORS_BY_START, KEYWORD_SPECIAL_MAP, KEYWORD_LEXEMES,
+        # TYPE_LEXEMES), referenced directly; no per-instance
         # rebuild.
 
     def _add_token(self, token_type: TokenType, value: str, index: int, end: int | None = None):
@@ -90,10 +94,6 @@ class Lexer:
         """Returns True if ch can continue an identifier (alnum, underscore, non-ASCII)."""
         return ch.isalnum() or ch == "_" or ord(ch) > 127
 
-    def _is_operator_start(self, ch: str) -> bool:
-        """Returns True if ch is the first character of any known operator."""
-        return ch in OP_FIRST_CHARS
-
     def _match_regular_keyword(
         self, lexeme: str, index: int
     ) -> TokenKeyword | TokenKeywordSpecial | TokenIdentifier | TokenAnnotationTypes:
@@ -113,6 +113,9 @@ class Lexer:
         # IDENTIFIER — the only lexeme affected is the single-character one.
         if lexeme == "_":
             return TokenIdentifier.PLACEHOLDER
+        # The class of std.regex, whose name is no wrong `match`
+        if lexeme == "Match":
+            return TokenIdentifier.IDENTIFIER
         lowered = lexeme.lower()
         if lowered in KEYWORD_CASEFOLD or lowered in TYPE_CASEFOLD:
             self._record_error(f"Invalid casing for reserved word '{lexeme}'", index)
@@ -123,9 +126,7 @@ class Lexer:
 
     def _match_operator(self, line: str, i: int):
         """Finds the longest matching operator at the current position."""
-        if not self._is_operator_start(line[i]):
-            return None
-        for op in OPERATORS_SORTED:
+        for op in OPERATORS_BY_START.get(line[i], ()):
             if line.startswith(op, i):
                 if op == "?." and line[i + 2 : i + 3].isdigit():
                     continue  # ``c ?.5 : 1.5`` is a ternary with a float branch.
@@ -239,12 +240,13 @@ class Lexer:
                 i = new_i
                 continue
 
-            # String Literals. _match_string_literal returns a tuple or raises;
-            # on raise we record the error and skip the rest of the line so the
-            # caller does not fall through to the unknown-character branch.
-            if ch == "'":
+            # String Literals, also raw ones: r'...' and r"...". The matchers return a
+            # tuple or raise; on raise we record the error and skip the rest of the line
+            # so the caller does not fall through to the unknown-character branch.
+            is_raw = ch == "r" and line[i + 1 : i + 2] in {"'", '"'}
+            if ch == "'" or is_raw:
                 try:
-                    lexeme, new_i = self._match_string_literal(i, line)
+                    lexeme, new_i = (match_raw_string_literal if is_raw else self._match_string_literal)(i, line)
                 except SyntaxError as exc:
                     self._record_scanner_error(exc, column_offset)
                     i = L
@@ -317,8 +319,9 @@ class Lexer:
                 if lexeme and lexeme[0].isdigit():
                     self._record_error(f"Invalid identifier starting with a digit: '{lexeme}'", index)
                 keyword_type = self._match_regular_keyword(lexeme, index)
+                names_method = self._tokens and self._tokens[-1].type in BEFORE_METHOD_NAME
                 self._add_token(keyword_type, lexeme, index)
-                if keyword_type in BLOCK_EXPRESSIONS:
+                if keyword_type in BLOCK_EXPRESSIONS and not names_method:
                     self._layout.block_expression(self._indentation)
                 continue
 

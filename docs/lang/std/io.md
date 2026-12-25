@@ -50,6 +50,7 @@ fn read(count: int32) -> Result[Option[list[byte]], IoError]
 fn read_line() -> Result[Option[string], IoError]
 fn read_text() -> Result[string, IoError]
 fn read_bytes() -> Result[list[byte], IoError]
+fn read_exact(count: int64) -> Result[list[byte], IoError]
 fn lines() -> Iterator[string]
 fn write(text: string) -> Result[None, IoError]
 fn write_line(text: string) -> Result[None, IoError]
@@ -66,6 +67,9 @@ fn is_terminal() -> bool
 
 - `read` and `read_line` give `None` at the end of the file. `read_text` and
   `read_bytes` give everything that is left.
+- `read_exact` gives all of `count` bytes. When there are fewer, it is `InvalidData`, and the
+  file is at its end. `read(count)` gives what there is instead. [`std.binary`](binary.md)
+  takes numbers and text out of the bytes.
 - `lines` feeds a `for` loop or a [lazy pipeline](../04-expert/07-iterators.md).
   Its failures are a `PipelineError`.
 - `flush` hands the written bytes to the system, and `sync` to the disk.
@@ -81,8 +85,8 @@ All but `is_terminal` stop the thread, so `async` code cannot call them.
 
 ## `Buffer`
 
-A file in memory. It has `read`, `read_line`, `read_text`, `read_bytes`, `lines`,
-`write`, `write_line`, `write_bytes`, and `flush` with the signatures above, and:
+A file in memory. It has `read`, `read_line`, `read_text`, `read_bytes`, `read_exact`,
+`lines`, `write`, `write_line`, `write_bytes`, and `flush` with the signatures above, and:
 
 ```text
 fn text() -> Result[string, IoError]
@@ -138,4 +142,4 @@ A record with `reason: IoReason` and `message: string`. The
 
 [Standard library](README.md)
 
-Designed in: [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-056: Files, Paths, and I/O Buffers](../../proposals/056-files-and-io-buffers.md).
+Designed in: [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-056: Files, Paths, and I/O Buffers](../../proposals/056-files-and-io-buffers.md), [SEP-085: Binary Data](../../proposals/085-binary-data.md).

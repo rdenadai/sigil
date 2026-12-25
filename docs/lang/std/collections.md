@@ -1,6 +1,13 @@
-# `std.collections`: Persistent Collections
+# `std.collections`: More Collections
 
 **Status: implemented.**
+
+| Type | For |
+|---|---|
+| `PersistentVector`, `PersistentMap`, `PersistentSet` | keep every old version: undo, snapshots |
+| [`MultiMap`](#multimap) | several values for one key: headers, the parameters of a URL |
+
+## Persistent collections
 
 `PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
 as `set` or `append` returns a new version, and the old one stays as it was:
@@ -36,6 +43,7 @@ generic code that asks for `Default`.
 ```text
 fn len() -> int64
 fn get(index: int64) -> T
+fn get(index: int64, fallback: T) -> T
 fn last() -> Option[T]
 fn set(index: int64, value: T) -> PersistentVector[T]
 fn append(value: T) -> PersistentVector[T]
@@ -55,10 +63,10 @@ fn reversed() -> Iterator[T]
 - `to_list` returns a new list.
 - `iter` reads one element at a time, for a
   [loop or a pipeline](../04-expert/07-iterators.md). A loop over an iterator
-  needs a function that returns `Result[..., PipelineError]`; a loop over
+  needs a function that returns `Result[..., PipelineError]` or `Result[..., Error]`; a loop over
   `to_list()` does not.
 
-`get` and `set` stop the program when the index is out of range, as a list does:
+`get` without a fallback and `set` stop the program when the index is out of range, as a list does:
 
 ```text
 Runtime error: PersistentVector.get: index 3 out of range for length 3
@@ -72,6 +80,7 @@ of `map` keys: a list, for example, is not accepted.
 ```text
 fn len() -> int64
 fn contains(key: K) -> bool
+fn get(key: K) -> Option[V]
 fn get(key: K, fallback: V) -> V
 fn set(key: K, value: V) -> PersistentMap[K, V]
 fn remove(key: K) -> PersistentMap[K, V]
@@ -94,6 +103,7 @@ fn main() -> Result[None, PipelineError]:
 
 This prints `5` and `tea: 4`.
 
+- `get(key)` gives `None` for a missing key, as a `map` does.
 - `remove` returns the map without the key, not the value that the key had. A
   missing key gives the same map.
 - `iter` gives entries with `key` and `value`, like a `map`.
@@ -209,6 +219,57 @@ A map or a set is a tree of the same width, ordered by the hash of the keys, wit
 the same costs. Building one from a `map` or a `set` fills its nodes in place, so it is
 much faster than adding the entries one by one.
 
+## `MultiMap`
+
+`MultiMap[K, V]` keeps several values for one key. Unlike the persistent collections, it is an
+object whose content changes:
+
+```sigil
+from std.collections import MultiMap
+
+fn main() -> None:
+    let headers = MultiMap[string, string]({'accept': ['text/html', 'text/plain']})
+    headers.add('cookie', 'theme=dark')
+    headers.add('cookie', 'lang=pt')
+    print(headers.get('accept'))
+    print(headers.get('referer', 'none'))
+    print(headers.get_all('cookie'))
+```
+
+This prints `text/html`, `none`, and `[theme=dark, lang=pt]`. Run
+[`29-multi-map.sl`](../../examples/02-intermediate/29-multi-map.sl) for more.
+
+`MultiMap[K, V]()` is empty. A map of lists fills it, and the lists are copied. The keys follow
+the rules of `map` keys.
+
+```text
+fn add(key: K, value: V) -> None
+fn get(key: K) -> Option[V]
+fn get_all(key: K) -> list[V]
+fn set(key: K, value: V) -> None
+fn remove(key: K) -> list[V]
+fn len() -> int64
+fn contains(key: K) -> bool
+fn clear() -> None
+fn equals(other: MultiMap[K, V]) -> bool
+fn to_list() -> list[Entry[K, V]]
+fn iter() -> Iterator[Entry[K, V]]
+```
+
+- `get(key)` gives the first value, or `None`. `get(key, fallback)` gives a `V`: the fallback
+  when there is no value.
+- `get_all` gives a new list with all values, empty when there is none.
+- `set` puts one value in place of all others, and `remove` takes all of them out and gives them.
+- `len(m)` counts the values, not the keys. `key in m` tests a key.
+- `to_list()` and a loop give one entry for each value. The keys come in the order in which they
+  were added, each with all its values, in their order.
+- `==` compares the content: the same keys, each with the same values in the same order. The order
+  of the keys does not count, as for a `map`.
+- A loop over the object is a [loop over an iterator](../04-expert/07-iterators.md): its function
+  returns `Result[..., PipelineError]`, and a change of the `MultiMap` during the loop is an error.
+  Loop over `to_list()` to avoid both.
+- `clone()` gives an independent copy. A `MultiMap` cannot be a key or a field of a record.
+
 [Standard library](README.md)
 
-Designed in: [SEP-053: Persistent Collections](../../proposals/053-persistent-collections.md).
+Designed in: [SEP-053: Persistent Collections](../../proposals/053-persistent-collections.md), [SEP-079: One Rule for `get` and `remove`](../../proposals/079-one-rule-for-get-and-remove.md), [SEP-080: More Collections](../../proposals/080-more-collections.md).

@@ -10,8 +10,10 @@ from types import SimpleNamespace
 import pytest
 
 import src.main as main_module
+from src import runtime_sources
+from src.runtime_sources import RuntimeParts
 from src.cli import command, toolchain
-from src.cli.toolchain import LinkOptions, libuv_flags, link_command
+from src.cli.toolchain import LinkOptions, libuv_flags, link_command, openssl_flags
 from src.runtime_build import cached_runtime_inputs
 
 OPTIONS = LinkOptions(libs=("m", "ssl"), search=("/opt/lib",), args=("-Wl,--as-needed",))
@@ -106,6 +108,31 @@ def test_libuv_falls_back_to_the_plain_library(monkeypatch: pytest.MonkeyPatch) 
     assert libuv_flags("cl.exe", missing_package) == ([], LinkOptions(libs=("uv",)))
 
 
+def test_openssl_comes_from_pkg_config() -> None:
+    answers = {"--cflags": "-I/opt/ssl/include\n", "--libs": "-L/opt/ssl/lib -lssl -lcrypto\n"}
+
+    def fake_run(command: list[str], **_: object) -> SimpleNamespace:
+        assert command[2] == "openssl >= 3"
+        return SimpleNamespace(stdout=answers[command[1]])
+
+    libraries = LinkOptions(args=("-L/opt/ssl/lib", "-lssl", "-lcrypto"))
+    assert openssl_flags(fake_run) == (["-I/opt/ssl/include"], libraries)
+
+
+@pytest.mark.parametrize("problem", [subprocess.CalledProcessError(1, "pkg-config"), FileNotFoundError("pkg-config")])
+def test_a_missing_openssl_ends_the_build(problem: Exception, capsys: pytest.CaptureFixture[str]) -> None:
+    # Programs from docs/examples/04-expert/21l-tls.sl need it.
+    def fake_run(command: list[str], **_: object) -> SimpleNamespace:
+        raise problem
+
+    with pytest.raises(SystemExit) as stopped:
+        openssl_flags(fake_run)
+    assert stopped.value.code == 1
+    message = capsys.readouterr().err
+    assert message.startswith("Error: this program uses TLS or passwords, which need OpenSSL 3")
+    assert "sudo apt install libssl-dev pkg-config" in message
+
+
 def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     calls: list[list[str]] = []
 
@@ -117,11 +144,11 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
     monkeypatch.setattr(main_module, "c_compiler", lambda: "cc")
-    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
-    monkeypatch.setattr(main_module, "async_runtime_inputs", lambda: ["async.o"])
-    monkeypatch.setattr(main_module, "event_loop_inputs", lambda: ["uv_backend.o"])
-    monkeypatch.setattr(main_module, "file_runtime_inputs", lambda: ["files.o"])
-    monkeypatch.setattr(main_module, "libuv_flags", lambda compiler: (["-I/uv"], LinkOptions(args=("-luv",))))
+    monkeypatch.setattr(runtime_sources, "runtime_inputs", lambda: ["prebuilt.o"])
+    monkeypatch.setattr(runtime_sources, "async_runtime_inputs", lambda: ["async.o"])
+    monkeypatch.setattr(runtime_sources, "event_loop_inputs", lambda: ["uv_backend.o"])
+    monkeypatch.setattr(runtime_sources, "file_runtime_inputs", lambda: ["files.o"])
+    monkeypatch.setattr(runtime_sources, "libuv_flags", lambda compiler: (["-I/uv"], LinkOptions(args=("-luv",))))
     return calls
 
 
@@ -132,8 +159,8 @@ def test_async_runtime_adds_its_sources_and_the_event_loop_adds_libuv(
     user = LinkOptions(libs=("m",))
     link = main_module.link_program
 
-    assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user, async_runtime=True, event_loop=True)
-    assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user, async_runtime=True)
+    assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user, RuntimeParts(async_runtime=True, event_loop=True))
+    assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user, RuntimeParts(async_runtime=True))
     assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user)
 
     platform = ["-no-pie", "-lm"] if sys.platform.startswith("linux") else []
@@ -146,23 +173,37 @@ def test_async_runtime_adds_its_sources_and_the_event_loop_adds_libuv(
     ]
 
 
+def test_tls_adds_its_source_and_openssl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = patch_toolchain(monkeypatch)
+    monkeypatch.setattr(runtime_sources, "tls_runtime_inputs", lambda: ["tls.o"])
+    monkeypatch.setattr(runtime_sources, "openssl_flags", lambda: (["-I/ssl"], LinkOptions(args=("-lssl", "-lcrypto"))))
+    parts = RuntimeParts(async_runtime=True, event_loop=True, tls=True)
+
+    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, LinkOptions(), parts)
+
+    [command] = calls
+    assert command[1:3] == ["-I/uv", "-I/ssl"]
+    assert "tls.o" in command
+    assert command.index("-luv") < command.index("-lssl")
+
+
 def test_async_and_generator_runtimes_link_the_fibers_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Programs from docs/examples/04-expert/21b-generators.sl link the generator runtime.
     calls = patch_toolchain(monkeypatch)
-    monkeypatch.setattr(main_module, "async_runtime_inputs", lambda: ["fiber.o", "async.o"])
-    monkeypatch.setattr(main_module, "generator_runtime_inputs", lambda: ["fiber.o", "generator.o"])
+    monkeypatch.setattr(runtime_sources, "async_runtime_inputs", lambda: ["fiber.o", "async.o"])
+    monkeypatch.setattr(runtime_sources, "generator_runtime_inputs", lambda: ["fiber.o", "generator.o"])
     user = LinkOptions()
 
-    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, user, generators=True)
+    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, user, RuntimeParts(generators=True))
     assert main_module.link_program(
-        tmp_path / "p.o", tmp_path / "p", tmp_path, user, async_runtime=True, generators=True
+        tmp_path / "p.o", tmp_path / "p", tmp_path, user, RuntimeParts(async_runtime=True, generators=True)
     )
 
     objects = [call[call.index(str(tmp_path / "p.o")) + 1 : call.index("-o")] for call in calls]
     assert [name for name in objects[0] if name.endswith(".o")] == ["prebuilt.o", "fiber.o", "generator.o"]
     assert [name for name in objects[1] if name.endswith(".o")] == ["prebuilt.o", "fiber.o", "async.o", "generator.o"]
-    assert set(main_module.ASYNC_RUNTIME_SOURCES) & set(main_module.GENERATOR_RUNTIME_SOURCES) == set(
-        main_module.FIBER_RUNTIME_SOURCES
+    assert set(runtime_sources.ASYNC_RUNTIME_SOURCES) & set(runtime_sources.GENERATOR_RUNTIME_SOURCES) == set(
+        runtime_sources.FIBER_RUNTIME_SOURCES
     )
 
 
@@ -195,12 +236,18 @@ def test_check_accepts_link_flags_without_linking(tmp_path: Path, monkeypatch: p
 
 def test_async_runtime_sources_live_in_subfolders() -> None:
     runtime = Path(main_module.__file__).with_name("runtime")
-    assert main_module.async_runtime_inputs() == [str(runtime / "fiber/fiber.c"), str(runtime / "tasks/executor.c")]
-    assert main_module.event_loop_inputs() == [
+    assert runtime_sources.async_runtime_inputs() == [str(runtime / "fiber/fiber.c"), str(runtime / "tasks/executor.c")]
+    assert runtime_sources.event_loop_inputs() == [
         str(runtime / "tasks/uv_backend.c"),
         str(runtime / "std/io.c"),
         str(runtime / "std/net.c"),
-        str(runtime / "std/streams.c"),
+        str(runtime / "std/listener.c"),
+        str(runtime / "std/streams/streams.c"),
+        str(runtime / "std/streams/reads.c"),
+        str(runtime / "std/streams/writes.c"),
+        str(runtime / "std/streams/secure.c"),
         str(runtime / "std/process.c"),
+        str(runtime / "std/stop.c"),
+        str(runtime / "std/http.c"),
     ]
-    assert not set(main_module.async_runtime_inputs()) & set(main_module.runtime_inputs())
+    assert not set(runtime_sources.async_runtime_inputs()) & set(runtime_sources.runtime_inputs())

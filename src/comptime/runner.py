@@ -18,7 +18,7 @@ from typing import Any
 
 from src.build_cache import compiler_changed, compiler_states, file_state
 from src.comptime.values import FORMATS, Value
-from src.runtime_sources import MATRIX_SYMBOLS
+from src.runtime_sources import DIGEST_SYMBOLS, MATRIX_SYMBOLS, REGEX_SYMBOLS
 
 FOLDER = ".sigil-comptime"
 MEMORY = 256 * 1024 * 1024
@@ -29,6 +29,8 @@ SIZE = 1024 * 1024
 WALL_SECONDS = 600.0
 _MAX_VALUES = 512
 _SOURCE = Path(__file__).resolve().parents[1]
+# The natives outside of the runtime that every program has, and that pure code can call.
+_OPTIONAL_SYMBOLS = (MATRIX_SYMBOLS, REGEX_SYMBOLS, DIGEST_SYMBOLS)
 UNLIMITED = 2**62
 
 
@@ -59,7 +61,7 @@ class Runner:
         `seconds` is the processor time of all expressions, without the start of the child and its code generation.
         `steps` limits each expression, and `total_steps` all of them.
         """
-        runtime = self.runtime(matrices=MATRIX_SYMBOLS.search(ir_text) is not None)
+        runtime = self.runtime(full=any(symbols.search(ir_text) for symbols in _OPTIONAL_SYMBOLS))
         if runtime is None:
             return None
         job = {
@@ -99,9 +101,12 @@ class Runner:
             raise RuntimeError(f"the compile-time evaluation stopped: {problem.decode(errors='replace').strip()}")
         return json.loads(answer)
 
-    def runtime(self, *, matrices: bool = False) -> Path | None:
-        """The C runtime as a shared library, with Matrix or not. A check uses one that a build left."""
-        from src import main
+    def runtime(self, *, full: bool = False) -> Path | None:
+        """The C runtime as a shared library, with the natives of _OPTIONAL_SYMBOLS or not.
+
+        A check uses one that a build left.
+        """
+        from src import main, runtime_sources
         from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
         compiler = shutil.which(main.c_compiler())
@@ -109,14 +114,23 @@ class Runner:
             if self._check:
                 return None
             raise RuntimeError(f"command not found: {main.c_compiler()}")
-        base = [*main.runtime_inputs(), *main.generator_runtime_inputs()]
+        base = [*runtime_sources.runtime_inputs(), *runtime_sources.generator_runtime_inputs()]
         # The matrix kernels take as long to compile as all the rest, and few programs evaluate them.
-        full = [*base, *main.matrix_runtime_inputs()]
-        sources = full if matrices else base
-        flags = main.OPTIMIZED_RUNTIME if self._optimize else ()
+        everything = [
+            *base,
+            *runtime_sources.matrix_runtime_inputs(),
+            *runtime_sources.regex_runtime_inputs(),
+            *runtime_sources.digest_runtime_inputs(),
+        ]
+        sources = everything if full else base
+        flags = runtime_sources.OPTIMIZED_RUNTIME if self._optimize else ()
         library = self._library(compiler, sources, flags)
-        other_flags = () if self._optimize else main.OPTIMIZED_RUNTIME
-        others = [(full, flags), (sources, other_flags), (full, other_flags)] if self._check else [(full, flags)]
+        other_flags = () if self._optimize else runtime_sources.OPTIMIZED_RUNTIME
+        others = (
+            [(everything, flags), (sources, other_flags), (everything, other_flags)]
+            if self._check
+            else [(everything, flags)]
+        )
         for found in (library, *(self._library(compiler, *other) for other in others)):
             if found.is_file() and not found.is_symlink() and not self._folder.is_symlink():
                 return found

@@ -23,6 +23,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
 )
+from src.parser.generics import type_place
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 
@@ -235,12 +236,14 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     field_type = (
                         self._type_from_ast(declaration.declared_type)
                         if declaration.declared_type is not None
-                        else self._annotation_type(declaration.attr_type, declaration.type_name, member)
+                        else self._annotation_type(
+                            declaration.attr_type, declaration.type_name, type_place(declaration, member)
+                        )
                     )
                     self._validate_protocol_self_type(
                         protocol.name, "field", declaration.name, field_type, allow_direct_self=False, node=member
                     )
-                    self._reject_static_protocol_types((field_type,), member)  # type: ignore[attr-defined]
+                    self._reject_static_protocol_types((field_type,), type_place(declaration, member))  # type: ignore[attr-defined]
                     field = VariableSymbol(declaration.name, field_type, is_mutable=True)
                     self._check_same_requirement(protocol, declaration.name, field, member, "its own body")  # type: ignore[attr-defined]
                     protocol.attributes[declaration.name] = field
@@ -258,7 +261,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             else (
                 self._type_from_ast(parameter.declared_type)
                 if parameter.declared_type is not None
-                else self._annotation_type(parameter.value, parameter.type_name, member)
+                else self._annotation_type(parameter.value, parameter.type_name, type_place(parameter, member))
             )
             for parameter in function.params
         )
@@ -266,7 +269,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             function,
             self._type_from_ast(function.return_type_node)
             if function.return_type_node is not None
-            else self._annotation_type(function.return_type, function.return_type_name, member),
+            else self._annotation_type(function.return_type, function.return_type_name, type_place(function, member)),
         )
         signature = FunctionType(
             function.name,
@@ -278,7 +281,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._method_effects.get(id(function), (frozenset(), ()))[1],
             function.is_pure,
         )
-        self._reject_static_protocol_types((*parameters, returns), member)  # type: ignore[attr-defined]
+        for declared, kind in zip((*function.params, function), (*parameters, returns), strict=True):
+            self._reject_static_protocol_types((kind,), type_place(declared, member))  # type: ignore[attr-defined]
         if member.value.is_static and function.effects:
             self._raise_error(
                 f"Static requirement '{function.name}' cannot perform effects",
@@ -441,8 +445,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         if declaration.declared_type is not None:
             return self._type_from_ast(declaration.declared_type)
         if declaration.type_name:
-            return self._validate_named_type(declaration.type_name, node)
-        return self._annotation_type(declaration.attr_type, declaration.type_name, node)
+            return self._validate_named_type(declaration.type_name, type_place(declaration, node))
+        return self._annotation_type(declaration.attr_type, declaration.type_name, type_place(declaration, node))
 
     def _declare_attribute(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """Register a class attribute without analyzing its initializer."""
@@ -563,7 +567,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             if param.name == "self" or param.type_name == "Self"
             else self._type_from_ast(param.declared_type)
             if param.declared_type is not None
-            else self._annotation_type(param.value, param.type_name, node)
+            else self._annotation_type(param.value, param.type_name, type_place(param, node))
             for param in function.params
         )
         self._validate_async_declaration(function, node)  # type: ignore[attr-defined]
@@ -571,7 +575,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             function,
             self._type_from_ast(function.return_type_node)
             if function.return_type_node is not None
-            else self._annotation_type(function.return_type, function.return_type_name, node),
+            else self._annotation_type(function.return_type, function.return_type_name, type_place(function, node)),
         )
         if function.name == "new":
             if (
