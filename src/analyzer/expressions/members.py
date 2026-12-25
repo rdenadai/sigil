@@ -8,6 +8,7 @@ from src.analyzer.renamed_names import old_code_help, renamed_member_help
 from src.analyzer.expressions.builtin_members import BuiltinMemberAnalyzerMixin, add_absent_fallback, is_only_key
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
+    AliasSymbol,
     ClassSymbol,
     FunctionSymbol,
     ModuleSymbol,
@@ -226,6 +227,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 help=renamed_member_help(module.name, member_name),
             )
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
+        if isinstance(symbol, AliasSymbol) and (member.children or member.type == ASTType.CALL_EXPRESSION):
+            return self._visit_module_alias(node, member, symbol)  # type: ignore[attr-defined]
         if isinstance(symbol, RefinementSymbol) and member.type == ASTType.CALL_EXPRESSION:
             return self._visit_refinement_call(node, member, symbol)  # type: ignore[attr-defined]
         if isinstance(symbol, RefinementSymbol) and member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
@@ -342,7 +345,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 target.metadata["specialized_signature"] = result_type
             self._record_type(member, result_type)
         else:
-            if isinstance(symbol, (ClassSymbol, EnumSymbol, RecordSymbol, RefinementSymbol)):
+            if isinstance(symbol, (AliasSymbol, ClassSymbol, EnumSymbol, RecordSymbol, RefinementSymbol)):
                 self._reject_type_value(symbol, f"{node.value}.{member_name}", member)  # type: ignore[attr-defined]
             result_type = symbol.type
         self._record_type(node, result_type)

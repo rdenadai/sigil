@@ -192,12 +192,14 @@ class PredeclarationMixin(AnalyzerBase):
             symbol.codegen_name = qualified_codegen_name(self._module_namespace, node.value)
             symbol.type = ClassType(symbol.codegen_name, bases)
             self.current_scope.define(node.value, symbol)
+        self._bind_aliases()  # type: ignore[attr-defined]
         for node in self._ast.get("body", []):
             node = self._decorated_declaration(node)
             if node.type == ASTType.CLASS_DECLARATION:
                 class_symbol = self.current_scope.lookup(node.value)
                 assert isinstance(class_symbol, ClassSymbol)
                 self._validate_type_parameter_bound_names(class_symbol, node)
+        self._write_alias_bases()  # type: ignore[attr-defined]
         self._import_qualified_bases()
         self._resolve_class_bases()
         self._validate_class_mro()
@@ -234,6 +236,7 @@ class PredeclarationMixin(AnalyzerBase):
                 record_symbol.type = CRecordType(record_symbol.type.name, node.value, record_symbol.fields)
             record_symbol.codegen_name = record_symbol.type.name
             self.current_scope.define(node.value, record_symbol)
+        self._bind_aliases()  # type: ignore[attr-defined]
         for node in self._ast.get("body", []):
             if node.type == ASTType.RECORD_DECLARATION:
                 symbol = self.current_scope.lookup(node.value)
@@ -266,6 +269,8 @@ class PredeclarationMixin(AnalyzerBase):
             )
             protocol_symbol.codegen_name = qualified_codegen_name(self._module_namespace, name)
             self.current_scope.define(name, protocol_symbol)
+        self._bind_aliases()  # type: ignore[attr-defined]
+        self._write_renamed_bounds()  # type: ignore[attr-defined]
         for node in self._ast.get("body", []):
             if node.type == ASTType.PROTOCOL_DECLARATION:
                 symbol = self.current_scope.lookup(node.value.name)

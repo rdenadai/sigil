@@ -343,6 +343,18 @@ class RefinementSymbol(Symbol):
     declaration: Any = field(default=None, repr=False)
 
 
+@dataclass(slots=True)
+class AliasSymbol(Symbol):
+    """A name for a type that has no declaration of its own, as `type Names = list[string]`.
+
+    The alias of a declared type is the symbol of that type, as an import with `as` is.
+    """
+
+    declaration: Any = field(default=None, repr=False)
+    # Whether `type` is final. Before that, a use reads the declaration again.
+    is_known: bool = False
+
+
 class SymbolTable:
     """Lexical scope with local declaration checks and parent lookup."""
 

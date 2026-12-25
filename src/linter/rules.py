@@ -22,6 +22,7 @@ UNUSED_IMPORT = Rule("L0002", "unused-import")
 UNREACHABLE_CODE = Rule("L0003", "unreachable-code")
 SHADOWED_VARIABLE = Rule("L0004", "shadowed-variable")
 DUPLICATE_MATCH_ARM = Rule("L0005", "duplicate-match-arm")
+UNUSED_ALIAS = Rule("L0006", "unused-alias")
 PURE_CANDIDATE = Rule("L0201", "pure-candidate", default="allow")
 COMPTIME_CANDIDATE = Rule("L0401", "comptime-candidate")
 SQL_TEMPLATE = Rule("L0501", "sql-template")
@@ -34,6 +35,7 @@ RULES = {
         UNREACHABLE_CODE,
         SHADOWED_VARIABLE,
         DUPLICATE_MATCH_ARM,
+        UNUSED_ALIAS,
         PURE_CANDIDATE,
         COMPTIME_CANDIDATE,
         SQL_TEMPLATE,

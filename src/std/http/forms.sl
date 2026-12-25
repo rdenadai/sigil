@@ -4,7 +4,7 @@ import std.encoding as encoding
 import std.random as random
 from std.collections import MultiMap
 from std.http.kinds import kind_of
-from std.http.wire import Headers, HttpError, HttpReason, add_header, append_all, bytes_between, failed, head_bytes
+from std.http.wire import Fields, Headers, HttpError, HttpReason, add_header, append_all, bytes_between, failed, head_bytes
 from std.http.wire import is_blank, is_token, line_at, lower, next_line, trimmed
 
 # Forms with files: multipart/form-data
@@ -30,7 +30,7 @@ export class FormData:
     pub fields: MultiMap[string, string] = MultiMap()
     pub files: MultiMap[string, Upload] = MultiMap()
 
-    fn new(fields: Union[MultiMap[string, string], map[string, string]] = {}, files: Union[MultiMap[string, Upload], map[string, Upload]] = {}):
+    fn new(fields: Fields = {}, files: Union[MultiMap[string, Upload], map[string, Upload]] = {}):
         add_to(self.fields, fields)
         add_to(self.files, files)
 

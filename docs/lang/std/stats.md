@@ -34,7 +34,7 @@ fn deviation(values: Numbers, sample: bool = false) -> float64
 fn describe(values: Numbers) -> Summary
 ```
 
-`Numbers` stands here for a `list[float64]` or a matrix of `float64`, `float32`, `int32`, or
+`Numbers` is the name of the module for a `list[float64]` or a matrix of `float64`, `float32`, `int32`, or
 `int8`. Every element of a matrix counts, whatever its shape.
 
 - `quantile` is the value below which this part of the values lies: `0.5` is the median, and `0.95`

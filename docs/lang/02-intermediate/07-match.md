@@ -181,6 +181,34 @@ A union field can be matched inside a record pattern,
 `Shape { at: p: Point } => ...`. In `catch`, a type pattern needs parentheses:
 `catch (e: ParseError):`.
 
+## Name a Type
+
+**Status: implemented.** See
+[SEP-048](../../proposals/048-refinement-types.md#type-aliases).
+
+`type` gives a long type a short name, for every place that needs it:
+
+```sigil
+type Shape = Union[Point, Circle, list[Point]]
+
+fn describe(shape: Shape) -> string:
+    return match shape:
+        p: Point => `point {p.x}`
+        c: Circle => `circle {c.radius}`
+        path: list[Point] => `path of {len(path)}`
+
+export type Pairs = list[tuple[string, int32]]
+```
+
+`Shape` is only another name: it and the union are the same type, also in `is` and in a pattern.
+`shape: Shape =>` selects every member of a larger union that `Shape` has. An error about the
+union says `Shape`, and what it is.
+
+Declare an alias at the top level of a file. It has no type parameters and cannot name itself.
+For a type of its own, declare a [record](../03-advanced/01-records.md) or an
+[enum](../03-advanced/08-enums.md). For a type with a condition, add `where`: that is a
+[refinement type](../04-expert/15-refinement-types.md).
+
 ## Convert a Union
 
 **Status: implemented.** See
@@ -258,8 +286,8 @@ To compare with one value, `==` is enough: `value == 'on'` is true when `value` 
 a union with both `int64` and `float64`, `2` is the `int64`; write `2.0` to find the float.
 
 [`15f-union-patterns.sl`](../../examples/03-advanced/15f-union-patterns.sl)
-runs these examples.
+and [`15i-type-aliases.sl`](../../examples/03-advanced/15i-type-aliases.sl) run these examples.
 
 [Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Files](08-files.md)
 
-Designed in: [SEP-015: Match](../../proposals/015-match.md), [SEP-043: Union Type Patterns](../../proposals/043-union-type-patterns.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).
+Designed in: [SEP-015: Match](../../proposals/015-match.md), [SEP-043: Union Type Patterns](../../proposals/043-union-type-patterns.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-048: Refinement Types and Type Aliases](../../proposals/048-refinement-types.md).

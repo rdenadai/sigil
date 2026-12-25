@@ -5,13 +5,21 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from src.analyzer.open_types import is_open
-from src.analyzer.symbols import ClassSymbol, EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol, RefinementSymbol
+from src.analyzer.symbols import (
+    AliasSymbol,
+    ClassSymbol,
+    EnumSymbol,
+    HandleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    RefinementSymbol,
+)
 from src.analyzer.type_parts import subject_members
 from src.analyzer.types import BOOL, NONE, OptionType, SemanticType, UnionType, UnknownType, is_json
 from src.analyzer.unions.members import UnionMemberMixin, remaining_type
 from src.parser.schema import ASTNode, ASTType
 
-_TYPE_SYMBOLS = (ClassSymbol, EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol, RefinementSymbol)
+_TYPE_SYMBOLS = (AliasSymbol, ClassSymbol, EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol, RefinementSymbol)
 _NONE_TESTS = {"is", "is not", "==", "!="}
 
 

@@ -286,11 +286,11 @@ the program:
 2. It cuts a slice out of the program: the declarations that the operands reach by
    name, and one constant for each operand. The slice goes through the normal
    analysis, which finds effects and types, and the normal code generation.
-3. A child process loads the code through llvmlite's MCJIT execution engine
-   (already part of the `llvmlite` dependency) with the C runtime as a shared
-   library. It runs each expression in a fork, and writes the results back as
-   data. The code counts its steps and notes its calls, for the budget and for
-   the call chain.
+3. A child process, which is a fork of the compiler, loads the code through
+   llvmlite's MCJIT execution engine (already part of the `llvmlite` dependency)
+   with the C runtime as a shared library. It runs each expression in a fork of
+   its own, and writes the results back as data. The code counts its steps and
+   notes its calls, for the budget and for the call chain.
 4. The parent puts the values in the syntax tree as literals, and the analysis of
    the program starts.
 
@@ -325,8 +325,8 @@ second definition.
 
 The child process gives time, memory, and stack limits that the OS enforces,
 and isolates a crash in evaluated code from the compiler. One child serves the
-expressions of a module that can run together, so the cost is about one process
-start plus JIT time per module that uses `comptime`, not per expression.
+expressions of a module that can run together, so the cost is about one fork
+plus JIT time per module that uses `comptime`, not per expression.
 
 ### Cross-compilation
 

@@ -279,6 +279,20 @@ print(try db.query('SELECT * FROM t'))
     assert result.stdout == "Busy: database is locked\ntrue\nBusy: database is locked\n[]\n", result.stderr
 
 
+def test_the_change_to_a_log_waits_for_the_writer_of_another_program(tmp_path: Path) -> None:
+    path = tmp_path / "app.db"
+    program = build(tmp_path, f"let db = try sqlite.open('{path}', wal=true)\nprint(try db.query('SELECT n FROM t'))\n")
+    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        db.execute("CREATE TABLE t (n)")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO t VALUES (1)")
+        with subprocess.Popen([program], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as running:
+            with pytest.raises(subprocess.TimeoutExpired):
+                running.wait(1)
+            db.execute("COMMIT")
+            assert running.communicate(timeout=HANG_SECONDS) == ("[{n: 1}]\n", "")
+
+
 @pytest.mark.parametrize("wal", ["false", "true"])
 def test_a_program_that_is_killed_leaves_no_part_of_a_transaction(tmp_path: Path, wal: str) -> None:
     path = tmp_path / "app.db"

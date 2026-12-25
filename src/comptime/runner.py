@@ -7,9 +7,9 @@ import os
 import shutil
 import signal
 import struct
-import subprocess
 import sys
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -32,6 +32,14 @@ _SOURCE = Path(__file__).resolve().parents[1]
 # The natives outside of the runtime that every program has, and that pure code can call.
 _OPTIONAL_SYMBOLS = (MATRIX_SYMBOLS, REGEX_SYMBOLS, DIGEST_SYMBOLS)
 UNLIMITED = 2**62
+
+
+def _end(child: int) -> None:
+    """End a child, and with its session also the expression that it runs."""
+    for kill in (os.killpg, os.kill):  # A child that only starts has no session yet.
+        with suppress(ProcessLookupError):
+            kill(child, signal.SIGKILL)
+    os.waitpid(child, 0)
 
 
 class Runner:
@@ -75,29 +83,26 @@ class Runner:
             "sizes": {name: struct.calcsize(code) for name, code in FORMATS.items()},
             "expressions": list(expressions),
         }
-        path = os.pathsep.join([str(_SOURCE.parent), *filter(None, [os.environ.get("PYTHONPATH")])])
-        child = subprocess.Popen(
-            [sys.executable, "-m", "src.comptime.child"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env={**os.environ, "PYTHONPATH": path},
-            start_new_session=True,
-        )
+        from src.comptime.child import drained, serve
+
+        answers, problems = os.pipe(), os.pipe()
+        child = os.fork()
+        if child == 0:
+            serve(job, ir_text, answers[1], problems[1])
+        os.close(answers[1])
+        os.close(problems[1])
+        status = None
         try:
-            answer, problem = child.communicate(
-                json.dumps(job).encode() + b"\n" + ir_text.encode(), timeout=wall_seconds
-            )
-        except subprocess.TimeoutExpired:
+            answer, problem = drained([answers[0], problems[0]], [sys.maxsize, sys.maxsize], wall_seconds)
+            status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+        except TimeoutError:
             if self._check:
                 return None
             return [{"failure": "blocked", "steps": 0, "seconds": 0.0} for _ in expressions]
         finally:
-            if child.returncode is None:
-                # The child has a session of its own, so this also ends the expression that it runs.
-                os.killpg(child.pid, signal.SIGKILL)
-                child.communicate()
-        if child.returncode != 0:
+            if status is None:
+                _end(child)
+        if status != 0:
             raise RuntimeError(f"the compile-time evaluation stopped: {problem.decode(errors='replace').strip()}")
         return json.loads(answer)
 
