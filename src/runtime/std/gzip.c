@@ -5,54 +5,34 @@
 #endif
 #include "../lists_internal.h"
 #include "files.h"
+#include "gzip.h"
 
 #include <errno.h>
 #include <limits.h>
 #include <string.h>
 #include <unistd.h>
 
-#ifdef __has_include
-#if !__has_include(<zlib.h>)
-#error "std.gzip needs the zlib library: install zlib1g-dev (Debian, Ubuntu), zlib-devel (Fedora) or zlib (Homebrew, Arch)"
-#endif
-#endif
-#include <zlib.h>
-
 /* std.gzip: a stream of zlib for data in memory, and the same between a File and the system. */
 
-/* In the order of the variants of GzipReason. */
-enum { GZIP_DAMAGED, GZIP_INCOMPLETE, GZIP_TOO_LARGE, NO_PROBLEM = -1 };
-/* zlib: 15 is the largest window, and 16 more asks for the header and the checksum of gzip. */
-enum { GZIP_FORMAT = 15 + 16, MEMORY = 8, STEP = 65536 };
+typedef sigil_gzip_stream stream;
 
-typedef struct sigil_gzip_stream {
-    uint64_t refcount;
-    z_stream zlib;
-    int level; /* 0 to read, and -1 before the first data */
-    uint8_t inside; /* a part has begun and has not ended; several of them are one text */
-    uint8_t began;  /* there was a part */
-    int problem;    /* it stays: nothing after damaged data makes sense */
-    uint64_t left;  /* how many bytes may still come out */
-} stream;
-
-static void open_zlib(stream *made, int level) {
+void sigil_gzip_begin(stream *made, int level, int window) {
     made->level = level;
-    int status = level > 0 ? deflateInit2(&made->zlib, level, Z_DEFLATED, GZIP_FORMAT, MEMORY, Z_DEFAULT_STRATEGY)
-                                  : inflateInit2(&made->zlib, GZIP_FORMAT);
+    int status = level >= 0 ? deflateInit2(&made->zlib, level, Z_DEFLATED, window, 8, Z_DEFAULT_STRATEGY)
+                            : inflateInit2(&made->zlib, window);
     if (status == Z_MEM_ERROR) sigil_abort_oom();
     if (status != Z_OK) abort();
 }
 
-static void close_zlib(stream *closed) {
-    if (closed->level > 0) {
+void sigil_gzip_end(stream *closed) {
+    if (closed->level >= 0) {
         deflateEnd(&closed->zlib);
-    } else if (closed->level == 0) {
+    } else if (closed->level == LEVEL_READS) {
         inflateEnd(&closed->zlib);
     }
 }
 
-/* Unpack until the input is used up, the output is full, or the data is wrong. */
-static void unpack(stream *used) {
+void sigil_gzip_inflate(stream *used) {
     z_stream *zlib = &used->zlib;
     while (used->problem == NO_PROBLEM) {
         if (!used->inside) {
@@ -77,11 +57,10 @@ static void unpack(stream *used) {
 
 /* Data in memory */
 
-/* The state of zlib is large, so it waits for the first data. */
 stream *sigil_gzip_stream_new(void) {
     stream *made = allocate(sizeof(*made));
     made->refcount = 1;
-    made->level = -1;
+    made->level = LEVEL_NONE;
     made->problem = NO_PROBLEM;
     return made;
 }
@@ -92,7 +71,7 @@ void sigil_gzip_stream_retain(stream *kept) {
 
 void sigil_gzip_stream_release(stream *dropped) {
     if (dropped == NULL || --dropped->refcount != 0) return;
-    close_zlib(dropped);
+    sigil_gzip_end(dropped);
     free(dropped);
 }
 
@@ -109,9 +88,9 @@ static sigil_list *run(stream *used, const sigil_list *data, int flush, const si
             zlib->avail_in = waiting < UINT_MAX ? (uInt)waiting : UINT_MAX;
             waiting -= zlib->avail_in;
         }
-        if (capacity - found.length < STEP) {
-            if (capacity > SIZE_MAX / 2 - STEP) sigil_abort_oom();
-            capacity = capacity * 2 + STEP;
+        if (capacity - found.length < GZIP_STEP) {
+            if (capacity > SIZE_MAX / 2 - GZIP_STEP) sigil_abort_oom();
+            capacity = capacity * 2 + GZIP_STEP;
             uint8_t *grown = realloc(found.bytes, capacity);
             if (grown == NULL) sigil_abort_oom();
             found.bytes = grown;
@@ -120,10 +99,10 @@ static sigil_list *run(stream *used, const sigil_list *data, int flush, const si
         zlib->avail_out = room < UINT_MAX ? (uInt)room : UINT_MAX;
         zlib->next_out = found.bytes + found.length;
         uInt before = zlib->avail_out;
-        if (used->level > 0) {
+        if (used->level >= 0) {
             deflate(zlib, waiting == 0 ? flush : Z_NO_FLUSH);
         } else {
-            unpack(used);
+            sigil_gzip_inflate(used);
             if (used->problem == NO_PROBLEM && before - zlib->avail_out > used->left) used->problem = GZIP_TOO_LARGE;
             used->left -= used->problem == NO_PROBLEM ? before - zlib->avail_out : 0;
         }
@@ -137,7 +116,7 @@ static sigil_list *run(stream *used, const sigil_list *data, int flush, const si
 /* The compressed text ends when `last` is true, and more data begins another one. */
 sigil_list *sigil_gzip_pack(stream *used, const sigil_list *data, uint8_t last, int32_t level,
                             const sigil_type_ops *byte_ops) {
-    if (used->level < 0) open_zlib(used, level);
+    if (used->level == LEVEL_NONE) sigil_gzip_begin(used, level, WINDOW_GZIP);
     sigil_list *found = run(used, data, last & 1 ? Z_FINISH : Z_NO_FLUSH, byte_ops);
     if (last & 1) deflateReset(&used->zlib);
     return found;
@@ -145,9 +124,9 @@ sigil_list *sigil_gzip_pack(stream *used, const sigil_list *data, uint8_t last, 
 
 /* `limit` is for all the data of the stream. After a problem there is nothing more. */
 sigil_list *sigil_gzip_unpack(stream *used, const sigil_list *data, int64_t limit, const sigil_type_ops *byte_ops) {
-    if (used->level < 0) {
+    if (used->level == LEVEL_NONE) {
         used->left = (uint64_t)limit;
-        open_zlib(used, 0);
+        sigil_gzip_begin(used, LEVEL_READS, WINDOW_GZIP);
     }
     return run(used, data, Z_NO_FLUSH, byte_ops);
 }
@@ -161,10 +140,11 @@ int32_t sigil_gzip_problem(const stream *used, uint8_t ended) {
 /* Files */
 
 typedef struct {
+    sigil_layer functions;
     stream stream;
     FILE *system;
     int failure; /* errno value of what ended the layer */
-    uint8_t bytes[STEP];
+    uint8_t bytes[GZIP_STEP];
 } layer;
 
 static int stop_layer(layer *used, int error) {
@@ -180,13 +160,13 @@ static ssize_t read_layer(void *cookie, char *bytes, size_t count) {
     zlib->avail_out = count < INT_MAX ? (uInt)count : INT_MAX;
     uInt room = zlib->avail_out;
     for (;;) {
-        unpack(&used->stream);
+        sigil_gzip_inflate(&used->stream);
         /* What comes before the damage is still good. */
         if (zlib->avail_out < room) return (ssize_t)(room - zlib->avail_out);
-        if (used->stream.problem != NO_PROBLEM) return stop_layer(used, SIGIL_FILE_DAMAGED);
+        if (used->stream.problem != NO_PROBLEM) return stop_layer(used, SIGIL_FILE_NOT_GZIP);
         ssize_t found;
         do {
-            found = read(fileno(used->system), used->bytes, STEP);
+            found = read(fileno(used->system), used->bytes, GZIP_STEP);
         } while (found < 0 && errno == EINTR);
         if (found < 0) return -1;
         if (found == 0 && sigil_gzip_problem(&used->stream, 1) != NO_PROBLEM) return stop_layer(used, SIGIL_FILE_CUT);
@@ -201,9 +181,9 @@ static int pack(layer *used, int flush) {
     z_stream *zlib = &used->stream.zlib;
     do {
         zlib->next_out = used->bytes;
-        zlib->avail_out = STEP;
+        zlib->avail_out = GZIP_STEP;
         deflate(zlib, flush);
-        used->failure = sigil_file_write_all(fileno(used->system), NULL, used->bytes, STEP - zlib->avail_out);
+        used->failure = sigil_file_write_all(fileno(used->system), NULL, used->bytes, GZIP_STEP - zlib->avail_out);
         if (used->failure != 0) return used->failure;
     } while (zlib->avail_out == 0);
     return 0;
@@ -225,12 +205,12 @@ static ssize_t write_layer(void *cookie, const char *bytes, size_t count) {
 static int close_layer(void *cookie) {
     layer *used = cookie;
     int error = 0;
-    if (used->stream.level > 0) {
+    if (used->stream.level >= 0) {
         used->stream.zlib.avail_in = 0;
         error = used->failure != 0 ? used->failure : pack(used, Z_FINISH);
     }
     if (fclose(used->system) != 0 && error == 0) error = errno;
-    close_zlib(&used->stream);
+    sigil_gzip_end(&used->stream);
     free(used);
     errno = error;
     return error == 0 ? 0 : -1;
@@ -238,32 +218,34 @@ static int close_layer(void *cookie) {
 
 #ifdef __APPLE__
 static int read_cookie(void *cookie, char *bytes, int count) {
-    return (int)read_layer(cookie, bytes, (size_t)count);
+    return (int)((sigil_layer *)cookie)->reads(cookie, bytes, (size_t)count);
 }
 
 static int write_cookie(void *cookie, const char *bytes, int count) {
-    ssize_t written = write_layer(cookie, bytes, (size_t)count);
+    ssize_t written = ((sigil_layer *)cookie)->writes(cookie, bytes, (size_t)count);
     return written == 0 && count > 0 ? -1 : (int)written;
-}
-
-static FILE *open_layer(layer *used) {
-    return funopen(used, used->stream.level > 0 ? NULL : read_cookie, used->stream.level > 0 ? write_cookie : NULL,
-                   NULL, close_layer);
-}
-#else
-static FILE *open_layer(layer *used) {
-    cookie_io_functions_t functions = {.read = read_layer, .write = write_layer, .close = close_layer};
-    return fopencookie(used, used->stream.level > 0 ? "w" : "r", functions);
 }
 #endif
 
-/* Put gzip between an open file and the system. Level 0 reads, and the others write. */
+FILE *sigil_layer_open(sigil_layer *layer) {
+#ifdef __APPLE__
+    FILE *opened = funopen(layer, layer->reads != NULL ? read_cookie : NULL, layer->writes != NULL ? write_cookie : NULL,
+                           NULL, layer->closes);
+#else
+    cookie_io_functions_t functions = {.read = layer->reads, .write = layer->writes, .close = layer->closes};
+    FILE *opened = fopencookie(layer, layer->reads != NULL ? "r" : "w", functions);
+#endif
+    if (opened == NULL) sigil_abort_oom();
+    setvbuf(opened, NULL, _IOFBF, GZIP_STEP);
+    return opened;
+}
+
+/* Put gzip between an open file and the system. */
 void sigil_gzip_layer(sigil_file *file, int32_t level) {
     layer *used = allocate(sizeof(*used));
     used->stream.problem = NO_PROBLEM;
-    open_zlib(&used->stream, level);
-    FILE *stream = open_layer(used);
-    if (stream == NULL) sigil_abort_oom();
-    setvbuf(stream, NULL, _IOFBF, STEP);
-    used->system = sigil_file_put_layer(file, stream);
+    sigil_gzip_begin(&used->stream, level, WINDOW_GZIP);
+    used->functions = level >= 0 ? (sigil_layer){.writes = write_layer, .closes = close_layer}
+                                 : (sigil_layer){.reads = read_layer, .closes = close_layer};
+    used->system = sigil_file_put_layer(file, sigil_layer_open(&used->functions));
 }

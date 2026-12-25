@@ -1,16 +1,17 @@
 ---
 sep: 077
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # ZIP and TAR Archives
 
-> **Status:** accepted. Answers #344. Uses
-`std.gzip` (#343) for `.tar.gz`.
+> **Status:** implemented. Answers #344. Uses `std.gzip` (#343) for `.tar.gz`.
+
+**Guide:** [`std.archive`](../lang/std/archive.md). **Example:** [`33-archives.sl`](../examples/02-intermediate/33-archives.sl).
 
 ## Motivation
 
@@ -73,7 +74,8 @@ fn main() -> Result[None, Error]:
 - `open` also reads the old method of ZIP, because many files have it. `create` does not write it:
   it can be broken in minutes.
 - **The names of the entries stay readable** in a ZIP, only the content is hidden.
-- A wrong password is an error of its own, before any file is written.
+- A wrong password is an error of its own, before any file is written. The formats have only a check
+  of one byte (old) or two bytes (AES) for this; a wrong password that passes it is `Damaged`.
 
 ### Safe by default
 
@@ -82,16 +84,18 @@ fn main() -> Result[None, Error]:
 - has an absolute path, or leaves the folder with `..`,
 - is a link that points out of the folder, or goes through one,
 - is a device or another special file,
-- has the same path as another entry.
+- has the same path as another entry. Only a folder can be there twice.
 
 All paths are checked before the first file is written. The limits count what is really written,
 not what the archive says. When something fails later, what was written stays, and the error names
-the entry. Permissions are kept, without `setuid`; owners are not.
+the entry. Permissions are kept, without `setuid`; owners are not. A link that is on the disk
+already, in the way of an entry, is an error too.
 
 ### `ArchiveError`
 
 It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarge`,
-`WrongPassword`, `NotFound`, `AlreadyExists`, or `Other` for the disk.
+`WrongPassword`, `NotFound`, `AlreadyExists`, or `Other` for the disk. The reason is an enum,
+`ArchiveReason`, and so is `EntryKind`.
 
 ## Implementation notes
 
@@ -115,6 +119,13 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 |---|---|
 | Passwords now, or later? | now, with AES |
 | An existing file: error, or replace it? | an error; `overwrite=true` replaces it |
+| A hard link of a TAR | a `File` with the content of the other one; to a name that is not there, `Other` |
+| The time of a ZIP without a zone | counts as UTC, so that the answer is the same everywhere |
+| Names that are not UTF-8 | in a ZIP the alphabet of DOS (CP437); in a TAR, U+FFFD for the wrong bytes |
+| `name` of `add` when it is empty | the path, without `/` or `..` at its start |
+| An error in the middle of an entry | the writer refuses all later calls, also `close` |
+| A TAR without its last block of zeros | `Damaged`, because it can be cut |
+| How many entries `open` reads | at most 1,000,000, which `TooLarge` tells |
 
 ## Not included
 

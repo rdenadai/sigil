@@ -24,6 +24,7 @@ with their signatures, their errors, and a small program.
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
+| [`std.archive`](archive.md) | read and write ZIP and TAR archives | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -73,6 +74,7 @@ example.
 | `EncodingError` | `std.encoding` |
 | `UrlError` | `std.url` |
 | `GzipError` | `std.gzip` |
+| `ArchiveError` | `std.archive` |
 | `JsonError` | `std.json` |
 | `SettingsError` | `std.settings` |
 | `UuidError` | `std.uuid` |

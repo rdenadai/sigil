@@ -61,6 +61,11 @@ std_error sigil_file_path_error(cause why, const char *operation, const sigil_st
 }
 
 std_error sigil_file_system_error(int error, const char *operation, const sigil_string *path) {
+    if (error >= SIGIL_FILE_NOT_GZIP && error <= SIGIL_FILE_CUT) {
+        static const char *const reasons[] = {"the data is damaged, or it is not in the gzip format",
+                                              "the data is damaged", "the end of the data is missing"};
+        return sigil_file_path_error(because(IO_INVALID_DATA), operation, path, reasons[error - SIGIL_FILE_NOT_GZIP]);
+    }
     return sigil_file_path_error(error_cause(error), operation, path, strerror(error));
 }
 
@@ -228,6 +233,12 @@ FILE *sigil_file_put_layer(sigil_file *file, FILE *layer) {
     return system;
 }
 
+int sigil_file_share(const sigil_file *file) {
+    if (!file->closed) return fcntl(fileno(file->stream), F_DUPFD_CLOEXEC, 0);
+    errno = EBADF;
+    return -1;
+}
+
 sigil_file *sigil_file_standard(int32_t descriptor) {
     static const char *const names[] = {"<stdin>", "<stdout>", "<stderr>"};
     FILE *stream = descriptor == 0 ? stdin : descriptor == 1 ? stdout : stderr;
@@ -313,11 +324,6 @@ static std_error file_error(const sigil_file *file, int error, const char *opera
     if (error == WRONG_WAY) {
         const char *reason = file->access & FILE_READS ? "not open for writing" : "not open for reading";
         return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, reason);
-    }
-    if (error == SIGIL_FILE_DAMAGED || error == SIGIL_FILE_CUT) {
-        const char *reason = error == SIGIL_FILE_CUT ? "the end of the compressed data is missing"
-                                                     : "the data is damaged, or it is not in the gzip format";
-        return sigil_file_path_error(because(IO_INVALID_DATA), operation, file->name, reason);
     }
     if (error == NO_POSITION) {
         return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, "not for a compressed file");

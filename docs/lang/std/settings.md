@@ -86,9 +86,11 @@ connect(config.database_url, config.api_token.reveal())
 class Secret
 fn reveal() -> string
 fn equals(other: Secret) -> bool
+fn to_string() -> string
+fn to_json() -> Json
 ```
 
-`a == b` calls `equals`.
+`a == b` calls `equals`. The last two give `***`.
 
 Take `Secret` for each password and token, and for a URL with a password in it. `Secret('text')`
 makes one, for a test or a default.

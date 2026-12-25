@@ -135,7 +135,7 @@ for name in ['parts', 'padded', 'rubbish', 'zlib', 'text', 'empty']:
     run_with_asan(
         tmp_path,
         main(body),
-        "one two\n" * 4 + damaged * 3 + "Incomplete\nInvalidData the end of the compressed data is missing\n",
+        "one two\n" * 4 + damaged * 3 + "Incomplete\nInvalidData the end of the data is missing\n",
     )
 
 
@@ -249,7 +249,7 @@ for name in ['cut', 'sum']:
     result = run_program(tmp_path, main(body))
     assert result.returncode != 0 or result.stdout, result.stderr
     assert result.stdout == (
-        f"true\nInvalidData\nInvalidData: read '{tmp_path}/cut.gz': the end of the compressed data is missing\n"
+        f"true\nInvalidData\nInvalidData: read '{tmp_path}/cut.gz': the end of the data is missing\n"
         f"true\nInvalidData\nInvalidData: read '{tmp_path}/sum.gz': {DAMAGED}\n"
     ), result.stderr
 
