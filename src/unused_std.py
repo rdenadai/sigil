@@ -246,7 +246,8 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
                 variables = _built_in_variables(declaration_of(statement)) if known else set()
                 pending.append((seen, _words(_with_methods(statement, ()), built_in | variables)))
                 for method in _methods(statement):
-                    called = method.value.fn.name
+                    # The compiler calls `x.set_in_place(v)` where the program says `x := x.set(v)`.
+                    called = method.value.fn.name.removesuffix("_in_place")
                     called = JSON_MODULE if _DERIVED.get(called) == JSON_MODULE else called
                     waiting.setdefault(called, []).append((module, seen, method))
                     if called in named:

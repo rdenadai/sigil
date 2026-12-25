@@ -206,6 +206,17 @@ def test_a_class_of_the_program_replaces_a_method_that_only_the_module_calls(tmp
     compile_module_graph(graph, analyses)
 
 
+def test_an_update_in_place_goes_with_the_method_that_it_replaces(tmp_path: Path) -> None:
+    source = (
+        "from std.data.collections import PersistentVector\n\n"
+        "fn main() -> None:\n    let numbers = PersistentVector[int64]([])\n    numbers := numbers.append(1)\n"
+    )
+    graph, analyses = analyze(tmp_path, source)
+    methods = _methods_of(analyses, "std.data.collections", "PersistentVector")
+    assert {"append", "append_in_place"} <= methods and not {"set", "set_in_place"} & methods
+    assert "append_in_place" in compile_module_graph(graph, analyses)
+
+
 def test_the_error_for_a_wrong_method_stays(tmp_path: Path) -> None:
     source = "from std.data.collections import Deque\n\nfn main() -> None:\n    Deque[int64]().push(1)\n"
     assert "Unknown member 'push' on 'Deque'" in errors(tmp_path, source)
