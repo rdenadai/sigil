@@ -321,14 +321,16 @@ fn main() -> None:
     let result: int32 = handle choose():
         effect Choice.pick():
             LOOP:
-                decorate(label)
+                DISCARD
                 resume 1
                 break
             return 9
     print(result)
 """.replace("LOOP", loop)
         .replace("RETURN_TYPE", return_type)
-        .replace("EXPRESSION", expression),
+        .replace("EXPRESSION", expression)
+        # A statement cannot drop a Result.
+        .replace("DISCARD", f"{'let _ = ' if return_type.startswith('Result') else ''}decorate(label)"),
         "9\n",
         input_data="owned\n",
     )

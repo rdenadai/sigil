@@ -163,7 +163,7 @@ def test_a_receiver_that_was_sent_keeps_working(tmp_path: Path) -> None:
 async fn main() -> Result[None, WorkerError]:
     let (tx, rx) = try worker.channel[string](4)
     let waiting = spawn(worker.recv(rx))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     let consumer = try worker.spawn(consume, rx)
     for i in 0..20:
         try await worker.send(tx, `{i}`)
@@ -213,14 +213,14 @@ def test_a_cancelled_wait_loses_no_message(tmp_path: Path) -> None:
     source = """async fn main() -> Result[None, WorkerError]:
     let (tx, rx) = try worker.channel[string](1)
     let gone = spawn(worker.recv(rx))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     let handed = spawn(worker.send(tx, 'first'))
     cancel(gone)
     print(try await worker.recv(rx))
     try await worker.send(tx, 'second')
     let unsent = spawn(worker.send(tx, 'never'))
     let sent = spawn(worker.send(tx, 'third'))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     cancel(unsent)
     print(try await worker.recv(rx))
     try await sent
@@ -245,7 +245,7 @@ async fn broken(job: tuple[Sender[string], Receiver[string]]) -> None:
     let waiting = spawn(worker.recv(rx))
     let _ = await worker.send(tx, 'before')
     let full = spawn(worker.send(tx, 'not sent'))
-    await io.sleep(20)
+    let _ = await io.sleep(20)
     print([1].get(5))
 
 async fn main() -> Result[None, WorkerError]:
@@ -275,7 +275,7 @@ def test_a_trap_with_a_waiting_message_that_holds_its_own_channel(tmp_path: Path
 async fn broken(out: Sender[Command]) -> None:
     let first = spawn(worker.send(out, Command.Reply { out: out }))
     let second = spawn(worker.send(out, Command.Reply { out: out }))
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     print([1].get(5))
 
 async fn main() -> Result[None, WorkerError]:

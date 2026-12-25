@@ -208,7 +208,7 @@ def test_many_files_at_once(tmp_path: Path) -> None:
     out = run(
         tmp_path,
         "let tasks: list[Task[Result[list[byte], IoError]]] = []\n"
-        "for number in 0..60:\n    let task = io.read_bytes(`file{number}`)\n    spawn(task)\n    tasks.append(task)\n"
+        "for number in 0..60:\n    let task = io.read_bytes(`file{number}`)\n    let _ = spawn(task)\n    tasks.append(task)\n"
         "let total = 0\nfor task in tasks:\n    total += int32(len(try await task))\nprint(total)\n"
         # Two tasks wait for one result.
         "let shared = io.read_bytes('file9')\nprint(int32(len(try await shared)) + int32(len(try await shared)))",
@@ -227,7 +227,7 @@ def test_cancelled_and_dropped_transfers(tmp_path: Path) -> None:
         "let large = spawn(io.read_bytes('large'))\ntry await io.sleep(1)\ncancel(large)\n"
         "let _ = io.write_bytes('never', [byte(1)])\n"
         "let small = encoding.utf8('text')\nlet tasks: list[Task[Result[None, IoError]]] = []\n"
-        "for number in 0..20:\n    let task = io.write_bytes(`file{number}`, small)\n    spawn(task)\n"
+        "for number in 0..20:\n    let task = io.write_bytes(`file{number}`, small)\n    let _ = spawn(task)\n"
         "    tasks.append(task)\nfor task in tasks:\n    cancel(task)\nprint('done')",
         setup=setup,
         check=lambda box: None if not (box / "never").exists() else pytest.fail("a cold task ran"),

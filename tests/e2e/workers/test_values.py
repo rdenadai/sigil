@@ -279,11 +279,11 @@ fn identity[T](value: T) -> T:
     return value
 
 async fn later(name: string) -> string:
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     return `{name} later`
 
 async fn silent(value: None) -> None:
-    await io.sleep(1)
+    let _ = await io.sleep(1)
     print('silent')
 
 fn half(value: int64) -> float64:

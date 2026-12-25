@@ -274,7 +274,7 @@ def test_the_program_ends_with_a_listener(tmp_path: Path, ending: str) -> None:
     main = {
         "exit": f"{wait}    process.exit(3)\n",
         # main waits for a cancelled Task, and is cancelled with it. The Tasks that it started go too.
-        "cancel": f"{wait}    let cancelled = spawn(io.sleep(100000))\n    cancel(cancelled)\n    await cancelled\n",
+        "cancel": f"{wait}    let cancelled = spawn(io.sleep(100000))\n    cancel(cancelled)\n    let _ = await cancelled\n",
         "global": """    keeper.server := try await net.listen('127.0.0.1', 0)
     keeper.itself := keeper
     keeper.client := try await net.connect('127.0.0.1', net.port(keeper.server ?? try await net.listen('::', 0)))

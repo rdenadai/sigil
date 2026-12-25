@@ -374,7 +374,7 @@ def test_the_last_task_of_a_stream_without_a_name(tmp_path: Path, authority: Aut
     source = (
         "async fn start() -> Result[list[Task[Result[Option[list[byte]], NetError]]], NetError]:\n"
         f"    let s = try await net.connect('localhost', PORT, trust='{authority.trust}', tls=true)\n"
-        "    spawn(net.write(s, encoding.utf8('ab')))\n"
+        "    let _ = spawn(net.write(s, encoding.utf8('ab')))\n"
         "    return Ok([spawn(net.read(s, 2)), spawn(net.read(s, 2))])\n\n"
         "async fn main() -> Result[None, NetError]:\n"
         "    for task in try await start():\n        print(shown(await task))\n    return Ok(None)\n"
