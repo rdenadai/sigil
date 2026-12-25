@@ -92,8 +92,8 @@ async fn main() -> Result[None, Error]:
     return Ok(None)
 ```
 
-`serve` takes any function from a `Request` to a `Result[Response, Error]`. For a method, write
-`lambda request => app.answer(request)`.
+`serve` takes any function from a `Request` to a `Result[Response, Error]`, also a method of an object:
+`http.serve(app.answer)`.
 
 An `Err` becomes the answer 500 without a detail, and its message goes to stderr. The errors of a
 body are not yours to handle: give them back with `try`, and the answer is 400 for a text that is not
