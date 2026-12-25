@@ -125,12 +125,14 @@ Designs without a guide page are in the
 | [Dates and time zones](std/date.md) | [067](../proposals/067-dates.md) | [`29-dates.sl`](../examples/02-intermediate/29-dates.sl) | implemented |
 | [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
+| [Statistics and distances](std/stats.md) | [087](../proposals/087-statistics.md) | [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl) | implemented |
 | [Regular expressions](std/regex.md) | [073](../proposals/073-regular-expressions.md) | [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
 | [Binary data](std/binary.md) | [085](../proposals/085-binary-data.md) | [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl) | implemented |
 | [Digests and passwords](std/digest.md) | [084](../proposals/084-digests-and-passwords.md) | [`36-digests.sl`](../examples/02-intermediate/36-digests.sl) | implemented |
 | [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
 | [UUIDs](std/uuid.md) | [074](../proposals/074-uuids.md) | [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl) | implemented |
+| [Logging](std/log.md) | [083](../proposals/083-logging.md) | [`37-logging.sl`](../examples/02-intermediate/37-logging.sl) | implemented |
 | [Settings](std/settings.md) | [075](../proposals/075-settings.md) | [`33-settings.sl`](../examples/02-intermediate/33-settings.sl) | implemented |
 | [Archives](std/archive.md) | [077](../proposals/077-archives.md) | [`33-archives.sl`](../examples/02-intermediate/33-archives.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |

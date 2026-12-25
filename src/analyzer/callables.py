@@ -11,7 +11,7 @@ from src.analyzer.open_literals import without_call_parameters
 from src.analyzer.open_types import is_open
 from src.analyzer.regex_patterns import PatternError, check_pattern
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.standard import called_form
+from src.analyzer.standard import FLOAT_MODULES, called_form
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -272,6 +272,8 @@ class CallableAnalyzerMixin:
             codegen_name = getattr(symbol, "codegen_name", None) or ""
             if codegen_name == _COMPILE_PATTERN:
                 self._check_pattern(node, signature)
+            if codegen_name.startswith(FLOAT_MODULES):
+                self._check_float_values(node, signature)
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node, code="E0306")
         is_adapter_builtin = node.value in {"take", "skip"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
@@ -576,6 +578,19 @@ class CallableAnalyzerMixin:
     @staticmethod
     def _iterator_element_type(source_type: SemanticType) -> SemanticType | None:
         return iterated_element(source_type)
+
+    def _check_float_values(self, node: ASTNode, signature: FunctionType) -> None:
+        """Reject a list[int64] for a function that computes in float64."""
+        for value in self._call_argument_nodes(node, signature.parameters, signature.parameter_names):  # type: ignore[attr-defined]
+            kind = self._node_type(value) if value is not None else None  # type: ignore[attr-defined]
+            if isinstance(kind, CollectionType) and kind.element == INT64:
+                self._raise_error(  # type: ignore[attr-defined]
+                    f"{node.value} computes in float64, which does not hold every int64",
+                    value,
+                    TypeMismatchError,
+                    code="E0307",
+                    help="Convert the list where the numbers are small enough: `let numbers: list[float64] = values`",
+                )
 
     def _check_pattern(self, node: ASTNode, signature: FunctionType) -> None:
         """Report a mistake in the pattern of `regex.compile` when it is a literal."""

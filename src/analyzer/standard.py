@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
+from src.analyzer.symbols import FunctionSymbol, HandleSymbol, module_codegen_prefix, qualified_codegen_name
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     ArchivePackerType,
@@ -80,6 +80,9 @@ PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
 SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
 DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", "Connection"))
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
+# The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
+# of large values, so they refuse it.
+FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats",))
 _BYTES = CollectionType("list", BYTE)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))
@@ -522,6 +525,13 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
         "vars": ({}, MapType(STRING, STRING), "sigil_env_vars"),
     },
+    "std.log": {
+        "start": ({"level": INT32, "format": INT32, "file": STRING}, NONE, "sigil_log_setup"),
+        "lowest_level": ({}, INT32, "sigil_log_lowest"),
+        "format_number": ({}, INT32, "sigil_log_form"),
+        "now": ({}, STRING, "sigil_log_now"),
+        "write": ({"line": STRING}, NONE, "sigil_log_write"),
+    },
     "std.math": {
         name: (dict.fromkeys(parameters, FLOAT64), FLOAT64, lowering)
         for name, (parameters, lowering) in {
@@ -579,6 +589,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.http.blocking", name) for name in ("run", "call")}
     | {("std.http.server", name) for name in ("log_line", "is_open")}
     | {("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]}
+    | {("std.log", name) for name in _NATIVE_FUNCTIONS["std.log"]}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}

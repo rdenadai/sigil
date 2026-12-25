@@ -58,7 +58,7 @@ def test_the_end_of_async_main_kills_children_that_still_run(tmp_path: Path) -> 
 def test_kill_on_drop_kills_when_nothing_names_the_child(tmp_path: Path) -> None:
     source = program(
         "let (output, waiting) = started(try await process.start('sh', ['-c', 'echo a; read x; echo b; exec sleep 600'],"
-        " stdin='pipe', stdout='pipe', kill_on_drop=true))",
+        " stdin=Stdio.Pipe, stdout=Stdio.Pipe, kill_on_drop=true))",
         # The Task that waits names the child: it lives, and gets the end of its input.
         "print(text((try await process.read(output, 2)) ?? []))",
         "print(text((try await process.read(output, 2)) ?? []))",
@@ -77,8 +77,8 @@ def test_a_task_keeps_a_child_or_a_pipe_without_a_name(tmp_path: Path) -> None:
     source = program(
         "print(shown(try await process.wait(try await process.start('sh', ['-c', 'exit 3'], kill_on_drop=true))))",
         # The child gets the end of its input, although a Task waits for it.
-        "print(shown(try await process.wait(try await process.start('cat', stdin='pipe', kill_on_drop=true))))",
-        "print(text((try await output(try await process.start('echo', ['hi'], stdout='pipe'))) ?? []))",
+        "print(shown(try await process.wait(try await process.start('cat', stdin=Stdio.Pipe, kill_on_drop=true))))",
+        "print(text((try await output(try await process.start('echo', ['hi'], stdout=Stdio.Pipe))) ?? []))",
         prelude="fn output(child: Child) -> Task[Result[Option[list[byte]], ProcessError]]:\n"
         "    let pipe = process.stdout(child)\n"
         "    assert pipe is Pipe\n"

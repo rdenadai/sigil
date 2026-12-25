@@ -76,10 +76,11 @@ def decode_string_value(raw: str) -> str:
             decoded.append(chr(codepoint))
             index = end + 1
             continue
-        raise ValueError(f"unsupported escape \\{escape}")
+        hint = "; write the character as \\u{HEX}" if escape in "xuU" else ""
+        raise ValueError(f"unsupported escape \\{escape}{hint}")
     decoded_value = "".join(decoded)
     if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded_value):
-        raise ValueError("string literal contains a Unicode surrogate")
+        raise ValueError("invalid Unicode scalar")
     return decoded_value
 
 
