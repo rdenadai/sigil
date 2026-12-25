@@ -10,7 +10,8 @@ superseded-by:
 
 > **Status:** implemented on Linux. Depends on SEP-023 Tasks and the SEP-040
 > executor; anonymous shared memory comes from SEP-044. Other systems are
-> future work, as in SEP-040.
+> future work, as in SEP-040. Since #604 an entry takes any number of arguments, and
+> its `Error` is an error of the `join`.
 
 **Guide:** [Workers](../lang/04-expert/16-workers.md), [`std.worker`](../lang/std/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
 
@@ -77,6 +78,7 @@ module std.worker
 export enum WorkerReason:
     Trapped
     Cancelled
+    Failed
     Closed
     InvalidArgument
     Other { errno: int32 }
@@ -84,16 +86,18 @@ export enum WorkerReason:
 export record WorkerError:
     reason: WorkerReason
     message: string
+
+export fn sendable[T](result: Result[T, Error]) -> Result[T, WorkerError]
 ```
 
-The module's Sigil code is only the error record and its reasons; every operation needs the
-runtime. Calls are written qualified (`worker.spawn`, `worker.cancel`), which
+The module's Sigil code is the error record with its reasons, and `sendable` (see
+"Errors that cross"). Every other operation needs the runtime. Calls are written qualified (`worker.spawn`, `worker.cancel`), which
 avoids any question about the SEP-023 builtins `spawn` and `cancel`.
 Native table entries:
 
 | Native | Signature |
 |---|---|
-| `spawn[A, R]` | `(entry: Callable[A, R], argument: A) -> Result[Worker[R], WorkerError]` |
+| `spawn[A, R]` | `(entry: Callable[A, R], ...) -> Result[Worker[R], WorkerError]`; the arguments of the entry follow it (see "Entry function") |
 | `join[R]` | `(worker: Worker[R]) -> Task[Result[R, WorkerError]]` |
 | `cancel[R]` | `(worker: Worker[R]) -> None` |
 | `channel[T]` | `(capacity: int32) -> Result[tuple[Sender[T], Receiver[T]], WorkerError]` |
@@ -109,7 +113,7 @@ type (see "Transfer"). Calls are specialized per type, like any generic
 function (SEP-021).
 
 Two natives take a type from one argument alone, so literals adapt to it: the
-parameter of the entry decides the type of the argument of `spawn`, and the
+entry decides the types of the arguments of `spawn`, and the
 `Sender` decides the type of the value of `send`. `worker.send(out, 5)` works
 for a `Sender[int64]`.
 
@@ -123,22 +127,22 @@ as SEP-040 does for its compiler-owned types.
 import std.worker as worker
 from std.worker import Worker, Sender, WorkerError
 
-fn sum_squares(bounds: tuple[int32, int32]) -> int64:
-    let (low, high) = bounds
+fn sum_squares(low: int32, high: int32) -> int64:
     let total: int64 = 0
     for i in low..high:
         total += int64(i) * int64(i)
     return total
 
-async fn produce(out: Sender[int64]) -> None:
+async fn produce(out: Sender[int64]) -> Result[None, Error]:
     for i in 0..1000:
-        let _ = await worker.send(out, int64(i))
+        try await worker.send(out, int64(i))
     worker.close(out)
+    return Ok(None)
 
 async fn main() -> Result[None, WorkerError]:
     let parts: list[Worker[int64]] = []
     for k in 0..4:
-        parts.append(try worker.spawn(sum_squares, (k * 1000, (k + 1) * 1000)))
+        parts.append(try worker.spawn(sum_squares, k * 1000, (k + 1) * 1000))
     let total: int64 = 0
     for part in parts:
         total += try await worker.join(part)
@@ -178,8 +182,28 @@ the same initializer, and start one more, without end. There, `spawn` returns
 
 ### Entry function
 
-`worker.spawn(entry, argument)` starts a thread that calls `entry(argument)`
-and returns the handle at once. `entry` must be written as the name of a
+`worker.spawn(entry, ...)` starts a thread that calls the entry with the arguments
+after it, and returns the handle at once. The arguments follow the rules of a call
+of the entry itself: by position, by name, with a spread, and without those that
+have a default ([SEP-007](007-functions.md)).
+
+```sigil
+fn resize(path: string, width: int32, quality: int32 = 80) -> Result[string, Error]
+
+let one = try worker.spawn(resize, 'a.png', 640)
+let two = try worker.spawn(resize, 'b.png', width=320, quality=95)
+```
+
+- The entry comes first and has no name, so every name belongs to a parameter of the
+  entry, also a parameter called `entry`.
+- The caller evaluates the defaults, as in every call, and they cross like written
+  arguments. A default that reads a module variable reads the one of the caller.
+- All arguments cross as one message. A list in two arguments arrives as one list.
+- An entry without parameters needs nothing after its name: `worker.spawn(work)`.
+- A pool needs nothing more: it starts its workers with the same `spawn`
+  ([SEP-070](070-worker-pools.md)).
+
+`entry` must be written as the name of a
 top-level function of a module (local or imported, including a generic
 function with all type arguments fixed, and `std` natives). Rejected with
 E0330:
@@ -187,9 +211,7 @@ E0330:
 - lambdas, local functions, methods and bound methods;
 - a `Callable` value held in a variable, parameter, field, or collection;
 - a decorated function, because its value is whatever the decorator
-  returned, possibly a closure;
-- a function with other than exactly one parameter (pass a tuple or a record
-  for several values, `None` for none).
+  returned, possibly a closure.
 
 The rule means a Sigil wrapper cannot forward its own `Callable` parameter to
 `worker.spawn`; that is intended, since a parameter can hold a closure.
@@ -203,14 +225,14 @@ spawning code do not exist in the worker. Inferred `Blocking` is allowed: it
 blocks only the worker's thread, which makes workers the place for blocking
 calls. Inside the worker, code may use `handle` and its own effects freely.
 
-An entry declared `async fn f(a: A) -> T` runs as the worker's async main: the
+An entry declared `async fn f(...) -> T` runs as the worker's async main: the
 worker's executor starts, runs it and every Task it spawns, and joins them as
 SEP-023 joins `async main`. Its `Worker` is `Worker[T]`. A synchronous entry
 runs directly on the thread's stack.
 
 ### Sendable types
 
-A value crosses between runtimes in four places: the spawn argument, the
+A value crosses between runtimes in four places: the arguments of `spawn`, the
 entry's result, `send`, and `recv`. Its type must be sendable; otherwise the
 call is rejected with E0329 at the instantiation of `spawn`, `channel`, or the
 entry, after generic specialization. In a generic class, that is where a
@@ -234,7 +256,7 @@ may hold a class), functions and `Callable` values, iterators, Tasks,
 the result of `to_list()`, `to_map()`, or `to_set()`. A class can be sent by converting it to a
 record first. The error names the part that cannot be sent, such as the field of
 a record. A kind of type that the compiler gets later is not sendable until
-somebody describes how it crosses. The parameter and the result of an entry follow
+somebody describes how it crosses. The parameters and the result of an entry follow
 the same rule, and an entry with a junction in one of them gives this error at the
 name of the entry. A type argument that is written counts too, as in
 `worker.spawn(work[any[int32]], value)`.
@@ -318,11 +340,45 @@ worker (SEP-023).
 
 | Worker outcome | `join` result |
 |---|---|
-| entry returned `value` | `Ok(value)` (a `Result` returned by the entry stays nested) |
+| entry returned `value` | `Ok(value)` |
+| entry that returns `Result[T, Error]` or `Result[T, WorkerError]` gave `Ok(value)` | `Ok(value)` |
+| the same entry gave `Err(error)` | `Err` (see "Errors that cross") |
 | trapped | `Err` with the reason `Trapped`, message the trap text |
 | async entry cancelled by `worker.cancel` | `Err` with the reason `Cancelled` |
 | thread could not start, no memory for its stack, or no event loop for the caller | `spawn` itself returns `Err` with the reason `Other { errno }` |
 | no file descriptors for the event loop of the worker | `Err` with the reason `Trapped` |
+
+#### Errors that cross
+
+An entry can fail in the ordinary way. Its error is then an error of the `join`, next
+to those of the worker itself, so there is one `Result` and one `try`:
+
+| The entry returns | Its handle | `Err(error)` of the entry gives |
+|---|---|---|
+| `Result[T, Error]` | `Worker[T]` | `Err` with the reason `Failed` and the message of the error |
+| `Result[T, WorkerError]` | `Worker[T]` | that `WorkerError`, with its reason |
+| `Result[T, E]` for any other `E` | `Worker[Result[T, E]]` | `Ok(Err(error))` |
+
+An `Error` can be an object of any class, and objects do not cross. This is what
+arrives of it:
+
+- **The message**, as a copy.
+- **Not its type, its code, or its reason.** An `Error` has only a `message`
+  ([SEP-058](058-core-protocols.md)). The rest is known to the class or the record
+  behind it.
+- **Not its cause.** An error that keeps its cause does so in a field of its class.
+  Put what the caller needs into the message.
+
+A caller that decides by the reason needs an entry with the type of the error, such as
+`Result[string, IoError]`. The record crosses whole, and the nested `Result` keeps it
+apart from the errors of the worker.
+
+This rule belongs to the declared type of the entry. A generic entry `fn f[T](x: T) -> T`
+that gives a `Result` gives it as a value.
+
+A message of a channel has no such rule: its type is the one of the channel. For a
+channel of `Result[T, WorkerError]`, `worker.sendable(result)` makes the same change
+to a `Result[T, Error]`.
 
 `worker.cancel(w)` asks the worker to stop. An async entry receives a SEP-023
 cancellation of its main Task, delivered at its next suspension point, also
@@ -400,7 +456,7 @@ New compile-time codes, registered in SEP-034:
 | Code | Meaning |
 |---|---|
 | `E0329` | Type is not sendable between workers |
-| `E0330` | Worker entry is not a top-level function with one parameter |
+| `E0330` | Worker entry is not the name of a top-level function |
 | `E0331` | Worker entry has a user effect |
 
 ```text
@@ -570,6 +626,16 @@ The speedup test calibrates its loop size so the 1-worker run takes at least
 - **STM or locks over Sigil values.** Deferred: they need a shared heap.
 - **A worker pool behind `spawn`.** Deferred: thread start is a small part of
   the measured spawn cost; a pool can come later without changing the API.
+- **`join` gives a `Result[T, Error]`.** Rejected: the error of the entry would keep
+  its message and lose its type anyway, and the reasons `Trapped` and `Cancelled`
+  would need a type test.
+- **The name of the type of the error as a field of `Failed`.** Rejected: a program
+  would compare it with a string. An entry with the type of its error gives an enum
+  to compare with.
+- **An entry with any error type gives one `Result`.** Rejected: only a message
+  would be left of an `IoError`, which can cross whole.
+- **One argument, as a tuple or a record.** This was the first form. Each function
+  with two parameters needed a record and a second function around it.
 - **Blocking `join` for synchronous code.** Rejected: one way to wait, and a
   blocking join in async code would stall its loop.
 

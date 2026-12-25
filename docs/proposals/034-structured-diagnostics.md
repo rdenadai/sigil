@@ -107,7 +107,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0327` | A generator returns a value ([SEP-041](041-generators-and-yield.md)) |
 | `E0328` | A generator declares effects, calls a blocking function, or yields inside a `handle` ([SEP-041](041-generators-and-yield.md)) |
 | `E0329` | Type is not sendable between workers ([SEP-045](045-workers-and-isolates.md)) |
-| `E0330` | Worker entry is not a top-level function with one parameter ([SEP-045](045-workers-and-isolates.md)) |
+| `E0330` | Worker entry is not the name of a top-level function ([SEP-045](045-workers-and-isolates.md)) |
 | `E0331` | Worker entry has a user effect ([SEP-045](045-workers-and-isolates.md)) |
 | `E0332` | Invalid `extern 'C'` declaration form ([SEP-038](038-ffi.md)) |
 | `E0333` | Type cannot cross the C boundary ([SEP-038](038-ffi.md)) |

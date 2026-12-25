@@ -11,8 +11,7 @@ processors:
 import std.worker as worker
 from std.worker import Worker, WorkerError
 
-fn sum_squares(limits: tuple[int32, int32]) -> int64:
-    let (low, high) = limits
+fn sum_squares(low: int32, high: int32) -> int64:
     let total: int64 = 0
     for number in low..high:
         total += int64(number) * int64(number)
@@ -21,7 +20,7 @@ fn sum_squares(limits: tuple[int32, int32]) -> int64:
 async fn main() -> Result[None, WorkerError]:
     let started: list[Worker[int64]] = []
     for part in 0..4:
-        started.append(try worker.spawn(sum_squares, (part * 1000, (part + 1) * 1000)))
+        started.append(try worker.spawn(sum_squares, part * 1000, (part + 1) * 1000))
     let total: int64 = 0
     for one in started:
         total += try await worker.join(one)
@@ -36,9 +35,16 @@ results, channels, shared memory, and a failure. The signatures are in
 
 ## Start a worker
 
-`worker.spawn(function, argument)` starts the thread and returns at once. The
-function is the name of a function at the top level of a module, with one
-parameter. Use a tuple or a record for several values, and `None` for no value.
+`worker.spawn(function, ...)` starts the thread and returns at once. The function
+is the name of a function at the top level of a module. Its arguments follow, as in
+a call: by position, by name, and without those that have a default.
+
+```sigil
+fn repeat(text: string, times: int32, end: string = '.') -> string
+
+let one = try worker.spawn(repeat, 'ha', 3)
+let two = try worker.spawn(repeat, 'ha', times=2, end='!')
+```
 
 A lambda, a local function, a method, or a decorated function is error `E0330`:
 it can hold objects of the code that starts the worker. A function with an
@@ -85,7 +91,7 @@ These types can be sent:
 Anything else is error `E0329`, which names the part that cannot be sent. An object
 of a class has an identity and fields that change, so a copy would be another
 object. A [junction](../03-advanced/04-junctions.md) cannot be sent either, so it cannot
-be the parameter or the result of the function that starts a worker: send a list, and
+be a parameter or the result of the function that starts a worker: send a list, and
 build the junction there. For an object, send a record with the fields that the worker
 needs:
 
@@ -175,6 +181,36 @@ ends when all of them have ended. `worker.cancel(started)` stops all of them at 
 next `await`, and `finally` blocks run. A function that is not `async` has no such
 point and runs to its end.
 
+## When the work can fail
+
+The function of a worker can return `Result[T, Error]`. Its error is then an error of
+the `join`, so one `try` is enough:
+
+```sigil
+fn count_words(path: string) -> Result[int64, Error]:
+    let text = try fs.read_text(path)
+    return Ok(text.split(' ').len())
+
+async fn count() -> Result[int64, Error]:
+    return Ok(try await worker.join(try worker.spawn(count_words, 'notes.txt')))
+```
+
+An `Error` can be any object, and objects cannot be sent. So the caller gets a
+`WorkerError` with the reason `Failed` and the message of the error, without its type.
+When the caller has to decide by the reason, name the type of the error:
+`Result[int64, IoError]` arrives whole. `join` then gives a `Result` inside a
+`Result`, because the worker itself can fail too.
+
+In an answer of a pool, `worker.sendable(result)` does the same:
+
+```sigil
+record Job:
+    path: string
+    answer: Sender[Result[int64, WorkerError]]
+
+try await worker.send(job.answer, worker.sendable(count_words(job.path)))
+```
+
 ## When a worker fails
 
 A mistake that would end the program ends only the worker. It prints
@@ -190,6 +226,7 @@ match await worker.join(started):
 |---|---|
 | `Trapped` | the worker ended with a mistake, such as an index outside a list |
 | `Cancelled` | the worker was cancelled |
+| `Failed` | the function of the worker returned an `Error` |
 | `Closed` | the channel is closed, or nobody has its `Receiver` any more |
 | `InvalidArgument` | the capacity of the channel is not from 1 to 1048576, or a module variable of a worker calls `spawn` |
 | `Other { errno }` | the system has no thread, memory or file descriptors for a worker |
