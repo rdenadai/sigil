@@ -180,9 +180,11 @@ test 'a part holds its date'(day: Date from any_date(), part: date.TimeUnit from
     assert_eq(end.add(1, 'millisecond').is_same(day, part), false)
 
 test 'diff counts what add adds'(day: Date from any_date(), other: Date from any_date(), part: date.TimeUnit from any_part()):
+    # Two dates of one zone: `diff` counts days on the clock of its own.
     let first = day.to_utc()
-    let count = other.diff(first, part)
-    assert_eq(first.diff(other.to_utc(), part), -count)
-    if other >= first:
-        assert first.add(count, part) <= other
-        assert other < first.add(count + 1, part)
+    let last = other.to_utc()
+    let count = last.diff(first, part)
+    assert_eq(first.diff(last, part), -count)
+    if last >= first:
+        assert first.add(count, part) <= last
+        assert last < first.add(count + 1, part)

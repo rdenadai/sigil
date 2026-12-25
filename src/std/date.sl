@@ -2,6 +2,7 @@ module std.date
 
 import std.encoding as encoding
 import std.time as time
+from std.time import Timestamp
 from std.date.patterns import Pattern, Piece, pieces
 from std.date.zones import Civil, civil, clock_seconds, days_to, floor_of, in_calendar, month_length, months_later
 from std.date.zones import DAY, HOUR, MINUTE, seconds_of, weekday_of, Zone, fixed_zone, local_zone, named_zone
@@ -17,10 +18,8 @@ export record DateError:
     reason: DateReason
     message: string
 
-export type TimeUnit = string where value in [
-    'year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days', 'hour', 'hours', 'minute', 'minutes',
-    'second', 'seconds', 'millisecond', 'milliseconds'
-]
+export type TimeUnit = string where value in ['year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days',
+    'hour', 'hours', 'minute', 'minutes', 'second', 'seconds', 'millisecond', 'milliseconds']
 export type Locale = string where value in ['en', 'pt']
 
 const SECOND: int64 = 1000000000  # in nanoseconds
@@ -165,7 +164,7 @@ export class Date:
             return Ok(Date(self.moment, self.nanoseconds, zone))
         return Err(DateError { reason: DateReason.UnknownZone, message: `this computer has no time zone '{name}'` })
 
-    pub fn timestamp(self) -> time.Timestamp:
+    pub fn timestamp(self) -> Timestamp:
         requires -9223372036 <= self.moment < 9223372036, 'the years of a Timestamp go from 1677 to 2262'
         return time.at(time.nanoseconds(self.moment * SECOND + self.nanoseconds))
 
@@ -282,7 +281,7 @@ export fn of(year: int64, month: int64, day: int64) -> Date:
     let zone = local_zone()
     return Date(zone.moment_of(days_to(year, month, day) * DAY), 0, zone)
 
-export fn from_timestamp(timestamp: time.Timestamp) -> Date:
+export fn from_timestamp(timestamp: Timestamp) -> Date:
     let count = timestamp.since_epoch().nanoseconds()
     return Date(count // SECOND, count % SECOND, local_zone())
 

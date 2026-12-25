@@ -127,7 +127,7 @@ The locales are `'en'` and `'pt'`. They change the names of months and days, and
   the first or the second one.
 - **A week** starts on Monday, as in ISO 8601.
 - `diff` counts whole parts and drops the rest, so 36 hours are 1 day. It is negative when `other`
-  is later.
+  is later. `diff` and `is_same` read both dates in the zone of the first one.
 - `from_now` rounds to the nearest number of the largest part that fits. Under 10 seconds it says
   `just now`.
 - There are no leap seconds, as in the clock of the system.

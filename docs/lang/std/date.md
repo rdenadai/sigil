@@ -66,7 +66,7 @@ also with an `s` at the end. `'dayz'` does not compile.
 
 - `end_of('month')` is the last moment of the month, and `.day()` of it the number of its days.
 - `later.diff(earlier, 'days')` counts whole parts and drops the rest: 36 hours are 1 day. It is negative
-  when the other date is later.
+  when the other date is later. `diff` and `is_same` read both dates in the zone of the first one.
 - `<`, `==`, and the others compare the moments, whatever the zones are. A `Date` can be the key of a map.
 - January 31 and one month is February 28, or 29: the last day that exists.
 - A week starts on Monday.
@@ -77,13 +77,27 @@ A list of parts needs its type, because a `string` can be any text:
 let parts: list[date.TimeUnit] = ['day', 'month']
 ```
 
+These methods are behind `<`, `==`, map keys, `clone(date)`, and `print`. A program seldom calls them:
+
+```text
+fn compare(other: Date) -> int32
+fn equals(other: Date) -> bool
+fn hash() -> int64
+fn clone() -> Date
+fn to_string() -> string
+```
+
 ## Reading the numbers
 
 ```text
-fn year() -> int64          fn hour() -> int64
-fn month() -> int64         fn minute() -> int64
-fn day() -> int64           fn second() -> int64
-fn weekday() -> int64       fn millisecond() -> int64
+fn year() -> int64
+fn month() -> int64
+fn day() -> int64
+fn weekday() -> int64
+fn hour() -> int64
+fn minute() -> int64
+fn second() -> int64
+fn millisecond() -> int64
 fn timestamp() -> Timestamp
 ```
 
