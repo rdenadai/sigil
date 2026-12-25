@@ -4,16 +4,12 @@ Say { text: go1 }
 Say { text: go1 }
 Move { by: 1, tags: [go1, quit] }
 cleanup
-cleanup
 Move { by: 1, tags: [go1, alt2] }
-cleanup
 cleanup
 Say { text: alt2 }
 Move { by: 1, tags: [alt2, quit] }
 cleanup
-cleanup
 Move { by: 1, tags: [alt2, alt2] }
-cleanup
 cleanup
 [Move { by: 1, tags: [go1, quit] }, Move { by: 1, tags: [go1, alt2] }, Move { by: 1, tags: [alt2, quit] }, Move { by: 1, tags: [alt2, alt2] }]
 Move { by: 2, tags: [m1] } [Say { text: def1 }, Move { by: 2, tags: [m1] }]
