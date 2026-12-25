@@ -100,6 +100,14 @@ class GzipStreamType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class ArchivePackerType(HandleType):
+    """The compression and the encryption of an entry that std.archive writes into a ZIP."""
+
+    kind: ClassVar[str] = "Packer"
+    runtime: ClassVar[str] = "sigil_archive_packer"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class SqliteConnectionType(HandleType):
     """The database behind the classes of std.sqlite."""
 

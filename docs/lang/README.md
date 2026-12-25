@@ -100,6 +100,7 @@ Control over when and how a program runs.
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.gzip`](std/gzip.md): compressed data and files
 - [`std.uuid`](std/uuid.md): names for rows and requests
+- [`std.archive`](std/archive.md): ZIP and TAR archives
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
 - [`std.worker`](std/worker.md): threads, and channels between them

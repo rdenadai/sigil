@@ -127,6 +127,7 @@ Designs without a guide page are in the
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
 | [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
 | [UUIDs](std/uuid.md) | [074](../proposals/074-uuids.md) | [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl) | implemented |
+| [Archives](std/archive.md) | [077](../proposals/077-archives.md) | [`33-archives.sl`](../examples/02-intermediate/33-archives.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |
 | [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
 | [URLs](std/url.md) | [081](../proposals/081-urls.md) | [`30-urls.sl`](../examples/02-intermediate/30-urls.sl) | implemented |

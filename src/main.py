@@ -221,7 +221,7 @@ def _runtime_sources(
     if event_loop:
         cflags, libraries = libuv_flags(compiler)
         inputs += event_loop_inputs()
-    # The async natives of std.io and the natives of std.shared and std.gzip use the errors and the byte lists of files.
+    # The async natives of std.io and the natives of std.shared, std.gzip and std.archive use the errors and the byte lists of files.
     if files or event_loop or shared_memory or gzip:
         inputs += file_runtime_inputs()
     if environment:
@@ -233,7 +233,8 @@ def _runtime_sources(
             libraries = libraries.extended(LinkOptions(("rt",)))
     if gzip:
         inputs += gzip_runtime_inputs()
-        libraries = libraries.extended(LinkOptions(("z",)))
+        # glibc before 2.34 has dlopen in a library of its own.
+        libraries = libraries.extended(LinkOptions(("z", "dl") if sys.platform.startswith("linux") else ("z",)))
     if sqlite:
         sqlite_cflags, sqlite_libraries = sqlite_flags(compiler)
         cflags, libraries = [*cflags, *sqlite_cflags], libraries.extended(sqlite_libraries)

@@ -72,14 +72,14 @@ fn failed(reason: GzipReason, message: string) -> Result[None, GzipError]:
 
 # A file whose reads give what the compressed file has inside
 export fn open(path: string) -> Result[File, IoError]:
-    return layered(path, 0, 0)
+    return layered(path, 0, -1)
 
 # A file that compresses what is written. It is complete only after `close`.
 export fn create(path: string, level: int32 = 6) -> Result[File, IoError]:
     requires 1 <= level <= 9
     return layered(path, 1, level)
 
-# `how` is one of the ways that std.fs opens a file.
+# `how` is one of the ways that std.fs opens a file, and level -1 reads.
 fn layered(path: string, how: int32, level: int32) -> Result[File, IoError]:
     let source = try open_file(path, how)
     layer(source, level)
