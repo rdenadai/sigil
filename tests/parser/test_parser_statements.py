@@ -617,7 +617,6 @@ FUTURE_RESERVED_NAMES = [
     "case",
     "any",
     "all",
-    "unit",
     "Self",
 ]
 

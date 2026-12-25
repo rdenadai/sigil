@@ -35,7 +35,6 @@ from conftest import token_types
         ("match", TokenKeyword.MATCH),
         ("any", TokenKeyword.ANY),
         ("all", TokenKeyword.ALL),
-        ("unit", TokenKeyword.UNIT),
         ("self", TokenKeyword.SELF),
         ("true", TokenLiteral.BOOLEAN),
         ("false", TokenLiteral.BOOLEAN),
