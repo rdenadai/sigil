@@ -16,8 +16,9 @@
 
 /* The loop of this thread, or NULL. A worker that traps leaves it as it is, so it cannot be a part of the thread. */
 static _Thread_local uv_loop_t *loop;
-/* One for the streams, one for the listeners, one for the child processes, one for the workers. */
-enum { CLOSERS = 4 };
+/* One for the streams, one for the listeners, one for the child processes, one for the workers, one for the
+ * end of a service. */
+enum { CLOSERS = 5 };
 static _Thread_local void (*close_open_handles[CLOSERS])(void);
 
 static void poll_loop(uint8_t block) {

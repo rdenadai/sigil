@@ -1,7 +1,14 @@
 # Compute with dates, write them for people, and read them back.
 
 import std.date as date
+import std.json as json
 from std.date import Date
+from std.json import FromJson, ToJson
+
+@derive(FromJson, ToJson)
+record Order:
+    id: int64
+    created: Date
 
 # A person has a birthday each year. The one of February 29 is on the 28th in most years.
 fn next_birthday(born: Date, today: Date) -> Date:
@@ -37,6 +44,11 @@ fn main() -> Result[None, Error]:
 
     show('24/12/2026', 'DD/MM/YYYY')
     show('31/02/2026', 'DD/MM/YYYY')
+
+    # In a document, a date is its text.
+    let order = try json.parse_as[Order]('{"id": 7, "created": "2026-12-24T21:30:00-03:00"}')
+    print(order.created == now)
+    print(try json.dump(Order { id: 8, created: order.created.add(1, 'week') }))
 
     # How far a date is from the present
     print(date.now().add(3, 'days').from_now())

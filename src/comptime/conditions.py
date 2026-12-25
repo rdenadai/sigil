@@ -14,7 +14,7 @@ from typing import Any
 from src.analyzer.refinements.types import UncheckedLiteral
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.comptime.evaluate import Evaluator
-from src.comptime.names import Site, declaration_of, read_expression
+from src.comptime.names import Site, declaration_of, read_expression, read_module
 from src.comptime.runner import Runner
 from src.comptime.slices import clone, slice_of
 from src.comptime.values import VALUE, VALUE_TYPE, set_value
@@ -36,7 +36,13 @@ class Conditions:
 
     def check(self, analyzers: Iterable[tuple[str, Any, Any]]) -> None:
         """Evaluate the conditions for the literals of the program, and report those that are not valid."""
-        entries = [(analyzer, unit, item) for _, analyzer, unit in analyzers for item in analyzer.unchecked_literals]
+        entries = []
+        for name, analyzer, unit in analyzers:
+            for item in analyzer.unchecked_literals:
+                if name.startswith("std."):
+                    _trust(item)  # The tests check the literals of the standard library.
+                else:
+                    entries.append((analyzer, unit, item))
         if not entries:
             return
         self._evaluator.read_modules()
@@ -61,30 +67,37 @@ class Conditions:
                     attach_filename(error, unit.filename)
                     errors.append(error)
             elif all(_answer(site) for _, site in sites[item.key]):
-                node, literal = item.node, item.literal
-                node.type, node.value, node.children, node.metadata = (
-                    literal.type,
-                    literal.value,
-                    literal.children,
-                    literal.metadata,
-                )
-
+                _trust(item)
         if errors:
             raise SemanticExceptionGroup("Semantic analysis errors occurred", errors)
 
     def _site(self, clause: ASTNode, item: UncheckedLiteral) -> Site | None:
         """The condition of a clause as an expression, with its `value` as a local constant."""
         module = clause.metadata["module"] or self._graph.root_name
-        declaration = declaration_of(self._evaluator.modules[module].items[clause.metadata["owner"]].node)
+        names = self._evaluator.modules[module]
+        if not names.items:  # The evaluator does not read the names of a standard module.
+            names = read_module(names.unit)
+        declaration = declaration_of(names.items[clause.metadata["owner"]].node)
         base = declaration.metadata["base"]
         kind = ASTDeclaration("value", TokenAnnotationTypes.OBJECT, declared_type=base)
         constant = ASTNode(ASTType.CONSTANT_DECLARATION, kind, [_written(item)], clause.token)
         condition = _as_bool(declaration.metadata["where"].children[0])
-        site = read_expression(self._evaluator.modules[module], condition, constant)
+        site = read_expression(names, condition, constant)
         # The literal can be a `comptime` value of another module.
         self._graph.modules[module].ast["uses_comptime"] = True
         inner = [*site.inner, *(part.node for part in slice_of(self._evaluator.modules, [site]).sites())]
         return site if all(VALUE_TYPE in node.metadata for node in inner) else None
+
+
+def _trust(item: UncheckedLiteral) -> None:
+    """Drop the check of a literal that satisfies its condition."""
+    node, literal = item.node, item.literal
+    node.type, node.value, node.children, node.metadata = (
+        literal.type,
+        literal.value,
+        literal.children,
+        literal.metadata,
+    )
 
 
 def _as_bool(condition: ASTNode) -> ASTNode:

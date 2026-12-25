@@ -734,6 +734,23 @@ def test_native_compiler_uses_an_exported_protocol(tmp_path: Path) -> None:
 
 
 # Coverage: docs/examples/03-advanced/16-protocols.sl
+def test_native_compiler_imports_a_class_whose_fields_come_from_another_module(tmp_path: Path) -> None:
+    """The program does not use the class, but makes its witness, which copies what the class holds."""
+    (tmp_path / "parts.sl").write_text(
+        "export class Inner:\n    x: int32 = 1\n"
+        "export class Middle:\n    inner: Option[Inner]\n"
+        "    pub fn new(inner: Option[Inner]):\n        self.inner = inner\n"
+    )
+    (tmp_path / "shapes.sl").write_text(
+        "from parts import Middle\nexport protocol Named:\n    fn name(self) -> string:\n        ...\n"
+        "export class Outer:\n    middle: Middle\n    pub fn new(middle: Middle):\n        self.middle = middle\n"
+        "    pub fn name(self) -> string:\n        return 'outer'\n"
+    )
+    result = run_program(tmp_path, "import shapes\nfn main() -> None:\n    print('x')\n", capture_native_output=True)
+    assert result.stdout == "x\n", result.stderr
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
 def test_native_compiler_boxes_one_record_for_protocols_in_two_modules(tmp_path: Path) -> None:
     (tmp_path / "people.sl").write_text(
         "export protocol Named:\n    name: string\n\n"
@@ -799,3 +816,20 @@ fn main() -> None:
 
     assert result.stderr == ""
     assert result.stdout.splitlines() == ["plain <plain>", "box <box>", "box <box>"]
+
+
+def test_an_imported_class_that_nothing_uses(tmp_path: Path) -> None:
+    """Its protocol witnesses copy its objects, with the classes of their fields."""
+    (tmp_path / "parts.sl").write_text(
+        "class Rule:\n    pub hours: int32 = 1\n\n"
+        "export class Zone:\n    pub rule: Option[Rule] = None\n    pub names: list[Rule] = []\n"
+    )
+    (tmp_path / "days.sl").write_text(
+        "from parts import Zone\n\nexport class Day:\n    pub zone: Zone = Zone()\n"
+        "    pub fn equals(self, other: Day) -> bool:\n        return true\n"
+        "    pub fn hash(self) -> int64:\n        return 1\n"
+        "    pub fn to_string(self) -> string:\n        return 'day'\n"
+    )
+    result = run_program(tmp_path, "import days\n\nfn main() -> None:\n    print(1)\n")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"

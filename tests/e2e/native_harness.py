@@ -19,7 +19,7 @@ from textwrap import dedent
 import pytest
 
 from conftest import SESSION_RUNTIME_ENV
-from src.cli.toolchain import libuv_flags
+from src.cli.toolchain import libuv_flags, sqlite_flags
 from src.comptime.runner import Runner
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
@@ -27,21 +27,25 @@ from src.main import (
     EVENT_LOOP_SOURCES,
     FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES,
+    GZIP_SOURCES,
     OPTIMIZED_RUNTIME,
     MATRIX_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
+    SQLITE_SOURCES,
     WORKER_RUNTIME_SOURCES,
     async_runtime_inputs,
     env_runtime_inputs,
     event_loop_inputs,
     file_runtime_inputs,
     generator_runtime_inputs,
+    gzip_runtime_inputs,
     matrix_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
     shared_memory_inputs,
+    sqlite_runtime_inputs,
     worker_runtime_inputs,
 )
 from tests.e2e.prebuilt_compiler import COMPTIME_RUNTIME
@@ -180,15 +184,33 @@ def _worker_objects(*flags: str) -> list[str]:
     return ["-pthread", *(str((directory / Path(source).name).with_suffix(".o")) for source in WORKER_RUNTIME_SOURCES)]
 
 
+@lru_cache
+def _gzip_objects(*flags: str) -> list[str]:
+    """Compile std.gzip next to the runtime objects, only for a program that uses it."""
+    directory = _runtime_objects(*flags)
+    _compile_once(directory, "gzip", ["cc", *flags], list(gzip_runtime_inputs()))
+    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz"]
+
+
+def _sqlite_objects(*flags: str) -> list[str]:
+    """Compile the natives of std.sqlite next to the runtime objects, only for a program that has them."""
+    directory = _runtime_objects(*flags)
+    cflags, sqlite = sqlite_flags("cc")
+    _compile_once(directory, "sqlite", ["cc", *flags, *cflags, *libuv_flags("cc")[0]], list(sqlite_runtime_inputs()))
+    objects = [str((directory / Path(source).name).with_suffix(".o")) for source in SQLITE_SOURCES]
+    return [*objects, *sqlite.args, *(f"-l{library}" for library in sqlite.libs)]
+
+
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
-    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io
-    or std.net.
+    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io,
+    std.net or std.sqlite.
 
     A root Task comes from `async main` or an async test. These are the programs `sigilc` links with libuv.
     """
     ir_text = program.read_text()
     uses_workers = "@sigil_worker_" in ir_text
-    uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in ("io", "net", "listener", "stream", "process"))
+    natives = ("io", "net", "listener", "stream", "process", "sqlite")
+    uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in natives)
     if "@sigil_task_" not in ir_text and not uses_io:
         return []
     runtime = _runtime_objects(*flags)
@@ -200,6 +222,7 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
         *objects,
         *_event_loop_objects(*flags),
         *(_worker_objects(*flags) if uses_workers else ()),
+        *(_sqlite_objects(*flags) if "@sigil_sqlite_" in ir_text else ()),
         *libuv.args,
         *(f"-L{folder}" for folder in libuv.search),
         *(f"-l{library}" for library in libuv.libs),
@@ -259,6 +282,10 @@ def compile_program(
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.
     if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
         require_libuv()
+    if status != 0 and "std.gzip needs" in result.stderr:
+        pytest.skip("the zlib library is not installed")
+    if status != 0 and "std.sqlite needs" in result.stderr:
+        pytest.skip("the SQLite library is not installed")
     return result
 
 
@@ -401,6 +428,7 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
+            *(_gzip_objects(*flags) if "@sigil_gzip_" in program_ll.read_text() else ()),
             "-no-pie",
             "-lm",
             "-o",

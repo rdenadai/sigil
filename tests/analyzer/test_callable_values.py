@@ -3,6 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError
 from src.analyzer.types import INT32, FunctionType
 from src.lexer import Lexer
 from src.parser import Parser
@@ -46,7 +47,7 @@ def test_bare_callable_annotation_is_rejected() -> None:
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(Parser(Lexer("callable.sl", source.splitlines()).tokenize()).parse()).analyze()
 
-    assert any("Bare Callable" in str(item) for item in error.value.exceptions)
+    assert any("'Callable' needs type arguments" in str(item) for item in error.value.exceptions)
 
 
 def test_bare_callable_parameter_cannot_be_invoked() -> None:
@@ -57,10 +58,10 @@ def test_bare_callable_parameter_cannot_be_invoked() -> None:
         """
     )
 
-    with pytest.raises(ExceptionGroup) as error:
+    with pytest.raises(SemanticError) as error:
         SemanticAnalyzer(Parser(Lexer("bare_callable.sl", source.splitlines()).tokenize()).parse()).analyze()
 
-    assert any("Bare Callable" in str(item) for item in error.value.exceptions)
+    assert "'Callable' needs type arguments" in str(error.value)
 
 
 def test_bare_callable_parameter_is_rejected_before_argument_check() -> None:
@@ -74,10 +75,10 @@ def test_bare_callable_parameter_is_rejected_before_argument_check() -> None:
         """
     )
 
-    with pytest.raises(ExceptionGroup) as error:
+    with pytest.raises(SemanticError) as error:
         SemanticAnalyzer(Parser(Lexer("callable_argument.sl", source.splitlines()).tokenize()).parse()).analyze()
 
-    assert any("Bare Callable" in str(item) for item in error.value.exceptions)
+    assert "'Callable' needs type arguments" in str(error.value)
 
 
 def test_explicitly_specialized_generic_function_can_be_a_value() -> None:

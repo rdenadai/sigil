@@ -43,7 +43,9 @@ from src.analyzer.types import (
 from src.module_graph import ModuleGraph, ModuleUnit, attach_filename
 from src.parser import ASTType
 from src.specialization.base_fields import displaced_fields
+from src.specialization.discovery import iter_class_symbols
 from src.specialization.graph import propagate_module_specializations, share_inherited_types
+from src.unused_std import without_unused_std
 
 if TYPE_CHECKING:
     from src.comptime.runner import Runner
@@ -58,6 +60,7 @@ def analyze_module_graph(
     program is still analyzed, but it cannot be compiled. `optimize` also evaluates the calls that could be `comptime`,
     and lists them in "evaluated_calls" of the root module.
     """
+    graph = without_unused_std(graph)
     evaluator = None
     if any(unit.ast.get("uses_comptime") for unit in graph.modules.values()):
         from src.comptime.evaluate import Evaluator, reject_changed, report_doubts
@@ -160,6 +163,12 @@ def analyze_module_graph(
             class_name
             for semantic_type in analysis["node_types"].values()
             for class_name in _class_type_names(semantic_type)
+        }
+        # Each module makes the witnesses of the classes that it can see, also of those that it does not use.
+        referenced_class_names |= {
+            symbol.codegen_name or symbol.name
+            for _, symbol in iter_class_symbols(analysis)
+            if symbol.protocol_implementations
         }
         referenced_class_names = _with_related_classes(referenced_class_names, class_symbols)
         analysis["displaced_fields"] = displaced

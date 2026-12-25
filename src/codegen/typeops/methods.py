@@ -10,6 +10,7 @@ from src.analyzer.core_methods import RETURNS, core_method_root, core_methods, e
 from src.analyzer.expressions.text import base_type, text_parts
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
+    ArrayType,
     ClassType,
     CollectionType,
     JunctionType,
@@ -298,8 +299,15 @@ class MethodTypeOpsCodegenMixin:
             return self._calls_method(kind.key, "equals")
         if isinstance(kind, CollectionType):
             return kind.name.startswith("set[") and self._calls_method(kind.element, "equals")
-        return (isinstance(kind, (JunctionType, UnionType)) or self._protocol_value_type(kind)) and self._calls_method(
+        return (isinstance(kind, JunctionType) or self._protocol_value_type(kind)) and self._calls_method(
             kind, "equals"
+        )
+
+    def _union_has_own_content(self: Any, kind: SemanticType) -> bool:
+        """Whether `==` is not the test for a change: for the same collection, it reads all the elements."""
+        return isinstance(kind, UnionType) and (
+            any(isinstance(member, (ArrayType, CollectionType, MapType)) for member in kind.members)
+            or self._calls_method(kind, "equals")
         )
 
     def _emit_same_handle(self: Any, kind: SemanticType) -> ir.Function:

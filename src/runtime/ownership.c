@@ -245,9 +245,17 @@ void sigil_closure_release(void *environment) {
     }
 }
 
-void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int indexed, const char *file,
+void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int problem, const char *file,
                          sigil_place place) {
-    if (indexed) {
+    if (problem == SIGIL_BAD_NUMBER) {
+        /* `length` is the largest number that the operation takes. */
+        if (length < INT64_MAX) {
+            sigil_report_at(file, place, "Runtime error: %s: %lld is not from 0 to %llu", operation, (long long)index,
+                            (unsigned long long)length);
+        } else {
+            sigil_report_at(file, place, "Runtime error: %s: %lld must not be negative", operation, (long long)index);
+        }
+    } else if (problem == SIGIL_BAD_INDEX) {
         sigil_report_at(file, place, "Runtime error: %s: index %lld out of range for length %llu", operation,
                         (long long)index, (unsigned long long)length);
     } else {
@@ -258,5 +266,5 @@ void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, 
 
 /* The same stop for the collections written in Sigil, in std.collections. Its position would be in std. */
 void sigil_index_error(const sigil_string *operation, int64_t index, int64_t length) {
-    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, 1, NULL, 0);
+    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, SIGIL_BAD_INDEX, NULL, 0);
 }

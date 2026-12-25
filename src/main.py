@@ -42,6 +42,7 @@ from src.cli.toolchain import (
     export_list,
     is_msvc,
     libuv_flags,
+    sqlite_flags,
     link_command,
     link_options,
     shared_library_command,
@@ -65,21 +66,26 @@ from src.runtime_sources import (
     FIBER_RUNTIME_SOURCES as FIBER_RUNTIME_SOURCES,
     FILE_RUNTIME_SOURCES as FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES as GENERATOR_RUNTIME_SOURCES,
+    GZIP_SOURCES as GZIP_SOURCES,
     MATRIX_RUNTIME_SOURCES as MATRIX_RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES as PROPERTY_RUNTIME_SOURCES,
     RUNTIME_SOURCES as RUNTIME_SOURCES,
+    SERVICE_SYMBOLS,
     SHARED_MEMORY_SOURCES as SHARED_MEMORY_SOURCES,
+    SQLITE_SOURCES as SQLITE_SOURCES,
     WORKER_RUNTIME_SOURCES as WORKER_RUNTIME_SOURCES,
     async_runtime_inputs as async_runtime_inputs,
     env_runtime_inputs as env_runtime_inputs,
     event_loop_inputs as event_loop_inputs,
     file_runtime_inputs as file_runtime_inputs,
     generator_runtime_inputs as generator_runtime_inputs,
+    gzip_runtime_inputs as gzip_runtime_inputs,
     matrix_runtime_inputs as matrix_runtime_inputs,
     property_runtime_inputs as property_runtime_inputs,
     runtime_inputs as runtime_inputs,
     runtime_link_options as runtime_link_options,
     shared_memory_inputs as shared_memory_inputs,
+    sqlite_runtime_inputs as sqlite_runtime_inputs,
     worker_runtime_inputs as worker_runtime_inputs,
 )
 
@@ -144,6 +150,8 @@ def link_program(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    gzip: bool = False,
+    sqlite: bool = False,
     workers: bool = False,
     matrices: bool = False,
     properties: bool = False,
@@ -154,9 +162,10 @@ def link_program(
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
     libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
-    std.time and std.random; `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties`
-    adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
-    Other programs link as before.
+    std.time and std.random; `shared_memory` adds those of std.shared; `gzip` adds those of std.gzip and zlib;
+    `sqlite` adds those of std.sqlite and the SQLite of the system; `matrices` adds those of Matrix; `properties`
+    adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with
+    optimizations. Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
@@ -168,6 +177,8 @@ def link_program(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        gzip=gzip,
+        sqlite=sqlite,
         workers=workers,
         matrices=matrices,
         properties=properties,
@@ -193,6 +204,8 @@ def _runtime_sources(
     files: bool,
     environment: bool,
     shared_memory: bool,
+    gzip: bool,
+    sqlite: bool,
     workers: bool,
     matrices: bool,
     properties: bool,
@@ -208,8 +221,8 @@ def _runtime_sources(
     if event_loop:
         cflags, libraries = libuv_flags(compiler)
         inputs += event_loop_inputs()
-    # The async natives of std.io and the natives of std.shared use the errors and the byte lists of files.
-    if files or event_loop or shared_memory:
+    # The async natives of std.io and the natives of std.shared and std.gzip use the errors and the byte lists of files.
+    if files or event_loop or shared_memory or gzip:
         inputs += file_runtime_inputs()
     if environment:
         inputs += env_runtime_inputs()
@@ -218,6 +231,13 @@ def _runtime_sources(
         if sys.platform.startswith("linux"):
             # glibc before 2.34 has shm_open in a library of its own.
             libraries = libraries.extended(LinkOptions(("rt",)))
+    if gzip:
+        inputs += gzip_runtime_inputs()
+        libraries = libraries.extended(LinkOptions(("z",)))
+    if sqlite:
+        sqlite_cflags, sqlite_libraries = sqlite_flags(compiler)
+        cflags, libraries = [*cflags, *sqlite_cflags], libraries.extended(sqlite_libraries)
+        inputs += sqlite_runtime_inputs()
     if workers:
         cflags = [*cflags, "-pthread"]
         inputs += worker_runtime_inputs()
@@ -243,6 +263,8 @@ def archive_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    gzip: bool = False,
+    sqlite: bool = False,
     workers: bool = False,
     matrices: bool = False,
     properties: bool = False,
@@ -252,7 +274,7 @@ def archive_library(
     """Pack the program object and the C runtime into a static library that a C program links.
 
     The runtime flags match `link_program`. A library with the event loop holds the libuv wait backend but not
-    libuv itself: the C program links libuv.
+    libuv itself: the C program links libuv, and zlib and SQLite in the same way.
     """
     from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
@@ -264,6 +286,8 @@ def archive_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        gzip=gzip,
+        sqlite=sqlite,
         workers=workers,
         matrices=matrices,
         properties=properties,
@@ -298,6 +322,8 @@ def shared_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    gzip: bool = False,
+    sqlite: bool = False,
     workers: bool = False,
     matrices: bool = False,
     properties: bool = False,
@@ -321,6 +347,8 @@ def shared_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        gzip=gzip,
+        sqlite=sqlite,
         workers=workers,
         matrices=matrices,
         properties=properties,
@@ -745,6 +773,10 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
 
     if not llvm_ir:
         print("Error: LLVM IR generation failed.", file=sys.stderr)
+        return 1
+    if library and (called := SERVICE_SYMBOLS.search(llvm_ir)):
+        problem = f"a library for C cannot call process.{called[1]}: the signals and the end belong to the C program"
+        print(f"Error: {problem}.", file=sys.stderr)
         return 1
 
     ll_path.write_text(llvm_ir)

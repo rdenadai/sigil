@@ -11,11 +11,14 @@ from typing import Any
 from src.analyzer.core_methods import ARITHMETIC, DERIVED
 from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.iterables import as_list
+from src.analyzer.json_methods import JSON_STATIC
 from src.analyzer.schema import FollowOnError, TypeMismatchError
 from src.analyzer.static_values import STATIC_METHODS
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
+    FLOAT32,
+    FLOAT64,
     INT64,
     NONE,
     STRING,
@@ -302,6 +305,8 @@ class TextAnalyzerMixin:
         else:
             if isinstance(kind, (TypeParameterType, UnknownType)) or not isinstance(kind, SemanticType):
                 return None
+            if member.children and kind in {FLOAT32, FLOAT64}:
+                return self._visit_builtin_member(node, receiver, kind)
             if self._text_method(kind) is not None or self._declares_member(kind, "to_string"):
                 return None
             if self._depends_on_type_parameter(kind):
@@ -334,7 +339,7 @@ class TextAnalyzerMixin:
         """Report whether the compiler gives a type the method that a protocol requires."""
         signature = self._substitute_type(method.type, bindings) if bindings else method.type
         if method.is_static:
-            if name == "from_json":
+            if name in JSON_STATIC:
                 return self._provides_json(kind, name, method)
             return name in STATIC_METHODS and self._provides_static(kind, name, method)
         if not isinstance(signature, FunctionType):

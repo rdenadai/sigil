@@ -1,6 +1,6 @@
 # `std.date`: Dates and Time Zones
 
-**Status: partial.** A date cannot be the field of a JSON document yet. Send its text.
+**Status: implemented.**
 
 `std.date` has one type, `Date`: a moment, and the time zone in which people read it.
 
@@ -168,6 +168,38 @@ In some zones the clock changes twice a year:
 
 A program reads the zone of the computer once, when it first needs it.
 
+## Dates in documents
+
+```text
+fn to_json() -> Json
+static fn from_json(value: Json) -> Result[Date, JsonError]
+```
+
+In JSON and TOML, a date is a text for Sigil. A `Date` has `FromJson` and `ToJson`
+([`std.json`](json.md#records)), so a field of a record can be one. It goes to the document as the text
+that `print` writes, and `parse` without a pattern reads it:
+
+```sigil
+import std.date as date
+import std.json as json
+from std.date import Date
+from std.json import FromJson, ToJson
+
+@derive(FromJson, ToJson)
+record Order:
+    id: int64
+    created: Date
+
+fn main() -> Result[None, Error]:
+    let order = try json.parse_as[Order]('{"id": 7, "created": "2026-12-24T21:30:00-03:00"}')
+    print(order.created.year())    # 2026
+    print(try json.dump(order))    # {"id":7,"created":"2026-12-24T21:30:00-03:00"}
+    return Ok(None)
+```
+
+A wrong text is an error that says where: `created: cannot read '24/12' as ISO 8601: expected 4 digits
+but got '24/12'`. For another form, make the field a `string`, and use `parse` with a pattern.
+
 ## `DateError`
 
 A record with a `reason: DateReason` and a `message: string`. The reasons are `InvalidText` and
@@ -181,7 +213,7 @@ cannot read '31/02/2026' as DD/MM/YYYY: February 2026 has 28 days
 
 - The years go from 1 to 9999. A result outside of them stops the program.
 - There are no leap seconds.
-- `now`, `today`, `of`, `parse`, `from_timestamp`, `from_now`, `to_local`, and `to_zone` read the clock or
+- `now`, `today`, `of`, `parse`, `from_json`, `from_timestamp`, `from_now`, `to_local`, and `to_zone` read the clock or
   a zone, so they are not [`pure`](../04-expert/12-pure-functions.md). The other methods are.
 - A `Date` does not go to a [worker](worker.md). Send its text or its timestamp.
 

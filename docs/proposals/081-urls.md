@@ -1,15 +1,17 @@
 ---
 sep: 081
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # URLs
 
-> **Status:** accepted. Answers #341. HTTP uses it (#207).
+> **Status:** implemented. Answers #341. HTTP uses it (#207).
+
+**Guide:** [`std.url`](../lang/std/url.md). **Example:** [`30-urls.sl`](../examples/02-intermediate/30-urls.sl).
 
 ## Motivation
 
@@ -52,7 +54,7 @@ An object whose fields can change:
 | `scheme` | `string` | `https` |
 | `user`, `password` | `string` | empty |
 | `host` | `string` | `example.com` |
-| `port` | `int32` | 443: that of the scheme when the text has none |
+| `port` | `int32` | 443: that of the scheme when the text has none, and 0 when it is not `http`, `https`, `ws`, `wss`, or `ftp` |
 | `path` | `string` | `/search`, encoded as in the text |
 | `query` | `MultiMap[string, string]` ([SEP-080](080-more-collections.md)) | decoded |
 | `fragment` | `string` | `top`, decoded |
@@ -60,7 +62,7 @@ An object whose fields can change:
 | Method | Result |
 |---|---|
 | `to_string()` | the text; `print` and templates use it |
-| `parts()` | `list[string]`: the parts of the path, decoded |
+| `parts()` | `list[string]`: the parts of the path, decoded, without the empty ones |
 | `join(reference)` | `Result[Url, UrlError]`: what a link on this page means |
 
 ### Rules
@@ -75,6 +77,12 @@ An object whose fields can change:
   sends the real one.
 - A host with other letters than ASCII is an error for now. Its `xn--` form works. An IPv6 address
   has its brackets in the text, and none in `host`.
+- The query is a `MultiMap`, so `a=1&b=2&a=3` is written as `a=1&a=3&b=2`, and `?q` as `?q=`.
+- Escaped bytes that are no UTF-8 are an error, but not in the path, which stays encoded. `parts`
+  shows them as `U+FFFD`.
+- `to_string` escapes what a field has and its place does not take, also a new line, so that no
+  field can change another part of the URL. A `%41` that is in a `path` stays.
+- An error is a `UrlError` with a `message` and a `position`, which counts characters from 0.
 
 ## Implementation notes
 

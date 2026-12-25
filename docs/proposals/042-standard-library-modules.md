@@ -67,6 +67,7 @@ Empty modules are not added to reserve a name.
 | `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.json` | [SEP-063](063-json.md) |
+| `std.uuid` | [SEP-074](074-uuids.md) |
 
 ## Using a module
 
@@ -152,6 +153,7 @@ src/std/
   random.sl      std.random (SEP-060)
   encoding.sl    std.encoding (SEP-062)
   json.sl        std.json (SEP-063)
+  uuid.sl        std.uuid (SEP-074)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   collections.sl std.collections  (SEP-053, SEP-080)
@@ -228,7 +230,8 @@ what is open, such as a pattern, a delimiter, or the name of a time zone.
 1. **Loading.** The module graph has two roots: the entry directory and
    `src/std/`. Each file is validated against its own root, with the checks
    that exist today for symlinks, regular files, and changes while reading.
-2. **Analysis.** A `std` module is analyzed like a local one. Its native
+2. **Analysis.** A `std` module is analyzed like a local one, but only with the functions and classes
+   whose names the program reaches: a program does not pay for the others. Its native
    functions are added to its scope and its exports first.
 3. **Code generation.** Each module produces its own LLVM module, and the
    linker step joins them, as today. Only modules that the program imports are

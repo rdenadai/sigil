@@ -119,6 +119,7 @@ class CallableParserMixin:
         # None when the lambda has no return type: an unwritten one is inferred, a written `None` is not.
         return_type_token: TokenAnnotationTypes | None = None
         return_type_name = None
+        written_type = None
         return_type_node = None
         cur = self._current_token()
         if cur is not None and cur.type in {TokenOperator.DOUBLE_ARROW, TokenOperator.ARROW, TokenOperator.AMPERSAND}:
@@ -134,7 +135,7 @@ class CallableParserMixin:
             elif self._looks_like_generic_type():
                 return_type_node = self._parse_type(allow_effects=False)
             else:
-                return_type_token, return_type_name = self._define_attribute_type()
+                return_type_token, return_type_name, written_type = self._define_attribute_type()
         effects = self._effect_clause()
         self._match({TokenOperator.DOUBLE_ARROW})
         body = [] if self._skip_lambda_block() else [self._expression()]  # type: ignore[attr-defined]
@@ -146,6 +147,7 @@ class CallableParserMixin:
                 return_type=return_type_token,
                 return_type_name=return_type_name,
                 return_type_node=return_type_node,
+                return_type_token=written_type,
                 effects=effects or (),
                 is_pure=effects == (),
             ),

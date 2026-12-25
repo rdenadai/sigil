@@ -14,6 +14,11 @@ enum { FILE_READS = 1, FILE_WRITES = 2 };
 /* Takes the stream; `name` is copied and appears in error messages. */
 sigil_file *sigil_file_new(FILE *stream, const sigil_string *name, uint8_t access);
 
+/* Put another stream between the file and the system: it takes over the stream that this returns, and has no position.
+ * It reports wrong content with one of these errno values, which no file of the system gives. */
+FILE *sigil_file_put_layer(sigil_file *file, FILE *layer);
+enum { SIGIL_FILE_DAMAGED = 1 << 20, SIGIL_FILE_CUT };
+
 /* The errors of std.io and std.fs. The message is `operation 'path': reason`. */
 std_error sigil_file_path_error(cause why, const char *operation, const sigil_string *path, const char *reason);
 std_error sigil_file_system_error(int error, const char *operation, const sigil_string *path);

@@ -14,7 +14,7 @@ from typing import Any
 from src.analyzer.contracts.names import REFINEMENT_ERROR
 from src.linter.scopes import Binding, NameRules
 from src.lexer.token import Token
-from src.module_graph import ModuleUnit
+from src.module_graph import ModuleUnit, declaration_of
 from src.parser.decorators.statements import DERIVE
 from src.parser.schema import ASTNode, ASTType
 
@@ -76,13 +76,6 @@ class Item:
     names: set[str] = field(default_factory=set)
     members: set[str] = field(default_factory=set)
     sites: list[Site] = field(default_factory=list)
-
-
-def declaration_of(node: ASTNode) -> ASTNode:
-    """The declaration under `export` and decorators."""
-    while node.type == ASTType.DECORATOR or node.type == ASTType.EXPORT_DECLARATION and node.value == "declaration":
-        node = node.children[0]
-    return node
 
 
 def _pattern_names(node: Any) -> list[str]:
