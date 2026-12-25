@@ -82,6 +82,14 @@ For a setting with a few fixed values, take a type with a condition, such as
 connect(config.database_url, config.api_token.reveal())
 ```
 
+```text
+class Secret
+fn reveal() -> string
+fn equals(other: Secret) -> bool
+```
+
+`a == b` calls `equals`.
+
 Take `Secret` for each password and token, and for a URL with a password in it. `Secret('text')`
 makes one, for a test or a default.
 
