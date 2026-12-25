@@ -506,6 +506,12 @@ class BodyScanner(
             return value
         if not self.can_change(kind):
             return None
+        if (
+            value is None
+            and node.type == ASTType.CAST_EXPRESSION
+            and not any(self.can_change(self.type_of(part)) for part in node.children)
+        ):
+            return self.new()  # A number as one of the types of a union, which only this code has.
         # A rule that gives no value for a type that can change did not follow it.
         return value if value is not None else self.unknown()
 
