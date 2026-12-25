@@ -132,6 +132,7 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
         using(
+            "cancel(process.run('ls'))",
             "cancel(process.start('ls', stdout='pipe'))",
             "cancel(process.wait(child))",
             "let killed = process.kill(child, 9)",
