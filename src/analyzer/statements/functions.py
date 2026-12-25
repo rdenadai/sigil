@@ -12,16 +12,14 @@ from src.analyzer.type_system.resolution import spelled
 from src.analyzer.types import (
     INT32,
     NONE,
-    ClassType,
     FunctionType,
     GenericType,
     OptionType,
-    PrimitiveType,
-    ResultType,
     SemanticType,
     TypeParameterType,
 )
 from src.lexer.token import TokenAnnotationTypes
+from src.parser.generics import type_place
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -67,13 +65,15 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             parameters = tuple(
                 self._type_from_ast(param.declared_type)
                 if param.declared_type is not None
-                else self._annotation_type(param.value, param.type_name, node)
+                else self._annotation_type(param.value, param.type_name, type_place(param, node))
                 for param in node.value.params
             )
             returns = (
                 self._type_from_ast(node.value.return_type_node)
                 if node.value.return_type_node is not None
-                else self._annotation_type(node.value.return_type, node.value.return_type_name, node)
+                else self._annotation_type(
+                    node.value.return_type, node.value.return_type_name, type_place(node.value, node)
+                )
             )
         finally:
             self._pop_type_parameters()
@@ -212,21 +212,18 @@ class FunctionAnalyzerMixin(AnalyzerBase):
         return_type = (
             self._type_from_ast(node.value.return_type_node)
             if node.value.return_type_node is not None
-            else self._annotation_type(node.value.return_type, node.value.return_type_name, node)
+            else self._annotation_type(
+                node.value.return_type, node.value.return_type_name, type_place(node.value, node)
+            )
         )
         if node.type == ASTType.MAIN_DECLARATION:
-            is_pipeline_result = (
-                isinstance(return_type, ResultType)
-                and return_type.success == NONE
-                and isinstance(return_type.error, ClassType)
-                and return_type.error.name == "PipelineError"
-            ) or self._is_std_main_result(node, return_type)  # type: ignore[attr-defined]
-            if not is_pipeline_result and return_type not in {NONE, INT32}:
+            returns_result = self._is_std_main_result(node, return_type)  # type: ignore[attr-defined]
+            if not returns_result and return_type not in {NONE, INT32}:
                 self._raise_error(self._main_return_error(node), node, code="E0369")  # type: ignore[attr-defined]
-            self._main_returns_status = return_type == INT32 or is_pipeline_result
+            self._main_returns_status = return_type == INT32 or returns_result
             # Code generation runs the body of `async main` as a Task that returns this type.
             node.metadata["declared_return_type"] = return_type
-            if not is_pipeline_result:
+            if not returns_result:
                 return_type = INT32
         elif self._class_stack and node.value.name == "new":
             class_type = self._class_stack[-1].type
@@ -244,7 +241,7 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             elif return_type != class_type:
                 self._raise_error("Constructor 'new' must return its class type", node, code="E0378")
         if node.value.return_type_name and node.value.return_type_node is None:
-            return_type = self._validate_named_type(node.value.return_type_name, node)
+            return_type = self._validate_named_type(node.value.return_type_name, type_place(node.value, node))
         return_type = self._enter_generator_body(node, return_type)  # type: ignore[attr-defined]
         self._function_return_types.append(return_type)
         if self._class_stack and node.value.name == "new":
@@ -262,16 +259,10 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             parameter_type = (
                 self._type_from_ast(param.declared_type)
                 if param.declared_type is not None
-                else self._annotation_type(param.value, param.type_name, node)
+                else self._annotation_type(param.value, param.type_name, type_place(param, node))
             )
-            if isinstance(parameter_type, PrimitiveType) and parameter_type == "Callable":
-                self._raise_error(
-                    "Bare Callable is not supported for parameters; use Callable[...]",
-                    node,
-                    code="E0381",
-                )
             if param.type_name and param.declared_type is None:
-                parameter_type = self._validate_named_type(param.type_name, node)
+                parameter_type = self._validate_named_type(param.type_name, type_place(param, node))
             if param.name == "self" and self._class_stack:
                 parameter_type = self._class_stack[-1].type
                 if class_parameters:
@@ -400,7 +391,8 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             value = self._visit_expecting(node.children[0], expected)
             self._contextualize_literal(value, expected)  # type: ignore[attr-defined]
             actual = self._placed_type(value, expected)  # type: ignore[attr-defined]
-        if self._current_function_name == "main" and not self._main_returns_status:
+        is_main = self._current_function_name == "main" and not self._class_stack
+        if is_main and not self._main_returns_status:
             valid_return = actual == NONE
         else:
             valid_return = (

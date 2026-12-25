@@ -14,7 +14,14 @@ class Box[T]:
     fn get(self) -> T:
         return self.value
 
+fn both[T](first: T, second: T) -> list[T]:
+    return [first, second]
+
 fn main() -> int32:
+    let rate: float64 = 0.25
+    # A number literal takes the type of the value beside it, in any order.
+    let rates: list[float64] = both(0.1, rate)
+    print(rates)
     let number: int32 = identity(40)
     let box: Box[int32] = Box[int32](number)
     return box.get() + Box[int32].of(2).get()

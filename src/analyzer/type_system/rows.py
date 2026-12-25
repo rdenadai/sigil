@@ -105,7 +105,7 @@ class RowTypeMixin:
         return symbol.type
 
     def _row_symbol(self: Any, row: ProtocolType) -> ProtocolSymbol:
-        symbol = self.current_scope.lookup(row.name) or self._lookup_symbol_by_codegen_name(row.name)
+        symbol = self._type_symbol(row)
         assert isinstance(symbol, ProtocolSymbol)
         return symbol
 
@@ -131,14 +131,8 @@ class RowTypeMixin:
                 note="Only records satisfy row types",
                 help="Pass a record value, or use a row tail '...R' to keep the caller's type",
             )
-        record = self.current_scope.lookup(actual.name) or self._lookup_symbol_by_codegen_name(actual.name)
-        if not isinstance(record, RecordSymbol):
-            self._raise_error(
-                f"Another '{actual.name}' hides the record '{actual.name}' here",
-                node,
-                code="E0360",
-                help="Give the variable or the parameter another name",
-            )
+        record = self._type_symbol(actual)
+        assert isinstance(record, RecordSymbol)
         bindings = (
             dict(zip(record.type_parameters, value_type.arguments, strict=True))
             if isinstance(value_type, GenericType)

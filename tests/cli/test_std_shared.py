@@ -12,9 +12,8 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src import main as main_module
 from src.cli.toolchain import LinkOptions
-from src.main import runtime_link_options
+from src.runtime_sources import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
@@ -106,29 +105,18 @@ def test_views_are_direct_calls_and_link_no_event_loop(tmp_path: Path) -> None:
     assert re.search(r'call void @"?sigil_shared_set_f64"?\(ptr \S+, i64 0, double \S+\)', ir_text)
     assert re.search(r'call i32 @"?sigil_shared_compare_exchange_i32"?\(ptr \S+, i64 0, i32 0, i32 1\)', ir_text)
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text)
-    assert options["shared_memory"]
-    assert not options["event_loop"] and not options["async_runtime"]
+    assert options.shared_memory
+    assert not options.event_loop and not options.async_runtime
 
 
 def test_only_programs_that_import_std_shared_link_it(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, "import std.process as process\n\n" + SYNC)
-    assert not runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))["shared_memory"]
+    assert not runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses)).shared_memory
 
 
 def test_linux_programs_also_link_librt(monkeypatch: pytest.MonkeyPatch) -> None:
-    flags = {
-        "async_runtime": False,
-        "event_loop": False,
-        "files": False,
-        "environment": False,
-        "matrices": False,
-        "properties": False,
-        "generators": False,
-        "workers": False,
-        "optimize": False,
-    }
     for platform, libraries in (("linux", ("rt",)), ("darwin", ())):
         monkeypatch.setattr(sys, "platform", platform)
-        inputs, _, options = main_module._runtime_sources("cc", **flags, shared_memory=True)
+        inputs, _, options = RuntimeParts(shared_memory=True).sources("cc")
         assert options == LinkOptions(libraries)
         assert {"shared.c", "files.c"} <= {Path(source).name for source in inputs}

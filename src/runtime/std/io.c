@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 #include "../lists_internal.h"
 #include "../tasks/tasks.h"
+#include "duration.h"
 #include "files.h"
 
 #include <errno.h>
@@ -48,20 +49,36 @@ sigil_task *sigil_io_sleep(int64_t milliseconds) {
     return sigil_task_sleep((uint64_t)milliseconds, &slept);
 }
 
-/* std.time.Duration: the header of an object, then its only field. */
-typedef struct {
-    uint64_t refcount;
-    const void *vtable;
-    uint64_t reserved;
-    int64_t nanoseconds;
-} duration;
-
 /* The timer counts milliseconds, so the rest rounds up: a sleep never ends early. */
-sigil_task *sigil_io_sleep_for(const duration *length) {
+static uint64_t whole_milliseconds(const duration *length) {
     enum { MILLISECOND = 1000000 };
-    static uint8_t none;
     int64_t left = length->nanoseconds > 0 ? length->nanoseconds : 0;
-    return sigil_task_sleep((uint64_t)(left / MILLISECOND + (left % MILLISECOND != 0)), &none);
+    return (uint64_t)(left / MILLISECOND + (left % MILLISECOND != 0));
+}
+
+sigil_task *sigil_io_sleep_for(const duration *length) {
+    static uint8_t none;
+    return sigil_task_sleep(whole_milliseconds(length), &none);
+}
+
+/* Wait until the work has ended, and cancel it when it takes longer than the limit. Returns 0 only for work that the
+ * limit stopped; an await of the work tells the rest. */
+uint8_t sigil_io_ended_within(sigil_task *work, const duration *limit) {
+    sigil_task *alarm = NULL;
+    if (limit->nanoseconds > 0) {
+        alarm = sigil_task_alarm(whole_milliseconds(limit), work);
+        sigil_task_spawn(alarm);
+    } else {
+        sigil_task_cancel(work);
+    }
+    uint8_t stopped = sigil_task_settle(work);
+    if (stopped) sigil_task_cancel(work);
+    uint8_t late = alarm == NULL || sigil_task_status(alarm) == SIGIL_TASK_DONE;
+    if (alarm != NULL) {
+        sigil_task_cancel(alarm);
+        sigil_task_release(alarm);
+    }
+    return stopped || !late || sigil_task_status(work) == SIGIL_TASK_DONE;
 }
 
 /* read_line
@@ -203,13 +220,20 @@ static void input_arrived(uv_async_t *handle) {
     serve_readers();
 }
 
+static void require_input(int error) {
+    if (error == 0) return;
+    sigil_report("cannot start reading the standard input: %s", uv_strerror(error));
+    sigil_stop(SIGIL_ABORT);
+}
+
 /* Ask the thread for a chunk while a reader waits; otherwise let the loop go. */
 static void update_request(void) {
     uv_async_t *closing = NULL;
     if (lines.first != NULL && !lines.thread_started) {
         uv_thread_t thread;
-        if (uv_mutex_init(&input.lock) != 0 || uv_cond_init(&input.requested) != 0) abort();
-        if (uv_thread_create(&thread, read_input, NULL) != 0) abort();
+        require_input(uv_mutex_init(&input.lock));
+        require_input(uv_cond_init(&input.requested));
+        require_input(uv_thread_create(&thread, read_input, NULL));
         lines.thread_started = 1;
     }
     if (!lines.thread_started) return;
@@ -220,7 +244,7 @@ static void update_request(void) {
     } else {
         if (input.wake == NULL) {
             input.wake = allocate(sizeof(*input.wake));
-            if (uv_async_init(sigil_uv_loop(), input.wake, input_arrived) != 0) abort();
+            require_input(uv_async_init(sigil_uv_loop(), input.wake, input_arrived));
             /* A read that a cancelled reader left behind may have returned with nobody to wake. */
             if (input.state == ARRIVED) uv_async_send(input.wake);
         }

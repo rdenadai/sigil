@@ -61,6 +61,9 @@ When `to_string` performs an [effect](../04-expert/01-effects.md) or waits for
 input, the value must be a variable or a field, as in `{today}`, and not part of
 another value.
 
+Put an `r` before a string to take each `\` as it is: `r'\d+'` has three characters. A text with a
+`'` goes in `r"..."`. This form is for patterns of [`std.regex`](../std/regex.md).
+
 There is no `+` for strings: `'a' + 'b'` is a compile-time error. Use a template,
 or `join` for many parts.
 
@@ -104,6 +107,47 @@ to `split` and `replace` with an empty separator or an empty `old` print a
 runtime error to stderr and exit with status 1. See
 [`05b-string-methods.sl`](../../examples/01-basics/05b-string-methods.sl).
 
+## Case, Parts, and Columns
+
+**Status: implemented.** See [SEP-071](../../proposals/071-text-operations.md).
+
+| To | Use |
+|---|---|
+| Change the case | `lower()`, `upper()` |
+| Take a part | `slice(start, end)`, `split_once(separator)`, `lines()` |
+| Remove white space at one side | `trim_start()`, `trim_end()` |
+| Line up columns | `pad_start(width, fill)`, `pad_end(width, fill)`, `repeat(count)` |
+| Search from the end | `find_last(text)` |
+
+```sigil
+fn main() -> None:
+    let (name, value) = 'Host: example.com'.split_once(':') ?? ('', '')
+    print(name.lower())
+    print(value.trim())
+    print('Olá, Mundo'.slice(0, 3))
+    print('Olá, Mundo'.slice(-5))
+    print(`{'tea'.pad_end(8, '.')}{(3.5).to_string(decimals=2).pad_start(6)}`)
+```
+
+This prints `host`, `example.com`, `Olá`, `Mundo`, and `tea.....  3.50`.
+
+- `slice` counts characters, as `len` and `find` do. It never fails: a position below zero
+  counts from the end, one past the end is the end, and without an `end` it takes the rest.
+- `split_once` gives `None` when the separator is not there.
+- `lines` ends a line at `\n` or `\r\n`, and leaves these out. A `\n` at the end of the text
+  starts no other line.
+- To compare without case, write `a.lower() == b.lower()`. The mapping is the one of Unicode, the
+  same on every computer, and can make a text longer: `'Straße'.upper()` is `STRASSE`.
+- `fill` is one character, a space when you leave it out. A negative width or count ends the
+  program with a runtime error.
+
+A float has `to_string(decimals=2)`, with exactly so many digits after the point, up to 100. It
+rounds to the closest decimal; `2.5` is as close to `2` as to `3`, and gives the even `2`.
+
+A `char` has `is_letter()`, `is_digit()` (`0` to `9` only), `is_space()`, `lower()`, and `upper()`.
+The last two give a `string`, because `c'ß'.upper()` is `SS`. See
+[`05d-text-operations.sl`](../../examples/01-basics/05d-text-operations.sl).
+
 ## Order
 
 `<`, `<=`, `>`, and `>=` compare two strings, or two characters, by their Unicode
@@ -124,4 +168,4 @@ and a character do not compare with each other; write `string(c)`. See
 
 [Previous: Values](03-values.md) | [Basics](README.md) | Next: [Operators](05-operators.md)
 
-Designed in: [SEP-005: Strings and Bytes](../../proposals/005-strings.md).
+Designed in: [SEP-005: Strings and Bytes](../../proposals/005-strings.md) and [SEP-071: Text Operations](../../proposals/071-text-operations.md).

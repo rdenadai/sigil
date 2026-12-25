@@ -228,6 +228,20 @@ def test_record_cycle_check_substitutes_generic_fields() -> None:
     )
 
 
+def test_a_record_that_grows_in_its_field_is_rejected_where_it_is_used() -> None:
+    rejects(
+        """
+        record Node[T]:
+            value: T
+            next: Node[Node[T]]
+
+        fn count(items: list[Node[int32]]) -> int64:
+            return len(items)
+        """,
+        "Recursive record field",
+    )
+
+
 def test_record_rejects_generic_recursive_fields_that_are_used() -> None:
     rejects(
         """

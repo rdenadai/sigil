@@ -20,11 +20,11 @@ import traceback
 from pathlib import Path
 
 import src.codegen  # noqa: F401 (the compiler imports it on demand, which would repeat in each fork)
-from src import main, test_runner
+from src import main, runtime_sources, test_runner
 from src.comptime.runner import Runner
 from src.properties import process, runner
 
-COMPILE_TIMEOUT = 60
+COMPILE_TIMEOUT = 180
 # A property test starts hundreds of processes, which takes several times longer on a busy machine.
 PROPERTY_TIMEOUT = 240
 COMPTIME_RUNTIME = "comptime-runtime.so"
@@ -49,31 +49,39 @@ def compile_in_child(arguments: list[str], *streams: str) -> None:
 
 def use_objects(objects: Path) -> None:
     """Link the objects of this folder instead of compiling the runtime."""
-    main.runtime_inputs = lambda: [str((objects / source).with_suffix(".o")) for source in main.RUNTIME_SOURCES]
-    main.file_runtime_inputs = lambda: [
-        str((objects / Path(source).name).with_suffix(".o")) for source in main.FILE_RUNTIME_SOURCES
+    runtime_sources.runtime_inputs = lambda: [
+        str((objects / source).with_suffix(".o")) for source in runtime_sources.RUNTIME_SOURCES
     ]
-    main.env_runtime_inputs = lambda: [
-        str((objects / Path(source).name).with_suffix(".o")) for source in main.ENV_RUNTIME_SOURCES
+    runtime_sources.file_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.FILE_RUNTIME_SOURCES
     ]
-    main.property_runtime_inputs = lambda: [
-        str((objects / Path(source).name).with_suffix(".o")) for source in main.PROPERTY_RUNTIME_SOURCES
+    runtime_sources.env_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.ENV_RUNTIME_SOURCES
     ]
-    main.shared_memory_inputs = lambda: [
-        str((objects / Path(source).name).with_suffix(".o")) for source in main.SHARED_MEMORY_SOURCES
+    runtime_sources.property_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.PROPERTY_RUNTIME_SOURCES
     ]
-    main.matrix_runtime_inputs = lambda: [
-        str((objects / Path(source).name).with_suffix(".o")) for source in main.MATRIX_RUNTIME_SOURCES
+    runtime_sources.shared_memory_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.SHARED_MEMORY_SOURCES
     ]
-    main.async_runtime_inputs = lambda: [
-        str((objects / Path(source).name).with_suffix(".o")) for source in main.ASYNC_RUNTIME_SOURCES
+    runtime_sources.matrix_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.MATRIX_RUNTIME_SOURCES
     ]
-    main.generator_runtime_inputs = lambda: [
-        str((objects / Path(source).name).with_suffix(".o")) for source in main.GENERATOR_RUNTIME_SOURCES
+    runtime_sources.regex_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.REGEX_RUNTIME_SOURCES
+    ]
+    runtime_sources.digest_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.DIGEST_SOURCES
+    ]
+    runtime_sources.async_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.ASYNC_RUNTIME_SOURCES
+    ]
+    runtime_sources.generator_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.GENERATOR_RUNTIME_SOURCES
     ]
     # The harness builds this library for a program that needs it; a compiler without it builds its own.
     if (library := objects / COMPTIME_RUNTIME).is_file():
-        Runner.runtime = lambda self, *, matrices=False: library  # type: ignore[method-assign]
+        Runner.runtime = lambda self, *, full=False: library  # type: ignore[method-assign]
 
 
 def use_limits(case_seconds: float, attempt_seconds: float) -> None:

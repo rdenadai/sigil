@@ -52,6 +52,14 @@ class TcpStreamType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class TcpListenerType(HandleType):
+    """A port at which std.net accepts clients."""
+
+    kind: ClassVar[str] = "TcpListener"
+    runtime: ClassVar[str] = "sigil_listener"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class ChildType(HandleType):
     """A child process that std.process started."""
 
@@ -81,6 +89,46 @@ class FileHandleType(HandleType):
 
     kind: ClassVar[str] = "FileHandle"
     runtime: ClassVar[str] = "sigil_file"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class GzipStreamType(HandleType):
+    """The state of zlib behind the Compressor and the Decompressor of std.gzip."""
+
+    kind: ClassVar[str] = "Stream"
+    runtime: ClassVar[str] = "sigil_gzip_stream"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ArchivePackerType(HandleType):
+    """The compression and the encryption of an entry that std.archive writes into a ZIP."""
+
+    kind: ClassVar[str] = "Packer"
+    runtime: ClassVar[str] = "sigil_archive_packer"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class DigestStateType(HandleType):
+    """What a digest of std.digest knows of the data so far."""
+
+    kind: ClassVar[str] = "State"
+    runtime: ClassVar[str] = "sigil_digest_state"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SqliteConnectionType(HandleType):
+    """The database behind the classes of std.sqlite."""
+
+    kind: ClassVar[str] = "Connection"
+    runtime: ClassVar[str] = "sigil_sqlite_connection"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SqliteRequestType(HandleType):
+    """What a program asks of a database, with the answer. That of `begin` is the transaction."""
+
+    kind: ClassVar[str] = "Request"
+    runtime: ClassVar[str] = "sigil_sqlite_request"
 
 
 # What qualified_codegen_name puts before the names of std.worker.

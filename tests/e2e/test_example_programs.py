@@ -35,6 +35,7 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/08g-map-methods.sl": 0,
     "02-intermediate/08h-empty-literals.sl": 0,
     "02-intermediate/08i-shared-objects.sl": 0,
+    "02-intermediate/08j-get-and-remove.sl": 0,
     "02-intermediate/09-ranges.sl": 0,
     "02-intermediate/10-pipe-operator.sl": 0,
     "02-intermediate/11-classes.sl": 0,
@@ -58,11 +59,12 @@ EXPECTED_EXIT_CODES = {
 }
 
 EXPECTED_OUTPUTS = {
+    "03-advanced/20-generics.sl": "[0.1, 0.25]\n",
     "01-basics/01-comments-and-layout.sl": "hello\n6\n",
     "01-basics/03-primitive-types.sl": (
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
     ),
-    "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\n",
+    "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\ntrue\ntrue\n",
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\nnow: 21 C\n",
     "01-basics/05b-string-methods.sl": (
         "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n25\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
@@ -81,6 +83,10 @@ EXPECTED_OUTPUTS = {
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n3\n2\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
         "0.3333333333333333\n0.1\n0.3333333333333333 0.1\n"
     ),
+    "01-basics/05d-text-operations.sl": (
+        "olá, mundo\nOLÁ, MUNDO\nSTRASSE\nOlá\nMundo\ntext/html\ntea.....  3.50\ncoffee.. 12.25\n--------------\n"
+        "2\ntrue true É\n3\n"
+    ),
     "01-basics/05c-string-order.sl": "true\ntrue\ntrue\ntrue\nAna\n[Ana, Bia, Caio]\nfalse\ntrue\n",
     "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",
@@ -93,11 +99,12 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08i-shared-objects.sl": "true\ntrue\n1\n0\n",
+    "02-intermediate/08j-get-and-remove.sl": "3\nNone\n0\nNone\n20\n0\n0\n20\n10\ntrue\nfalse\n7\nNone\nNone\n0\n",
     "02-intermediate/08g-map-methods.sl": "true\n3\ntrue\ntrue\ntrue\n20\n0\n[ana, caio]\n[10, 30]\n{}\n{3: [ant, bee], 4: [wasp]}\n",
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
-    "a\nb\ntrue\nfalse\n",
+    "a\nb\ntrue\nfalse\ntrue\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\nopen\nclosed\n3\n",
@@ -106,7 +113,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/20-tests.sl": "5\n32\n",
     "02-intermediate/20b-property-tests.sl": "200 pad\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
-    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
+    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
         "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\ntrue\n"
@@ -204,7 +211,8 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n0.25\n",
     "02-intermediate/21-packages/main.sl": "[** sigil **]\n",
     "02-intermediate/21b-workspace/app/main.sl": "== workspace ==\n",
-    "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n",
+    "02-intermediate/36-fuzzy/main.sl": "0.5\n[0, 0.25, 1]\n83.3\n66.4\n16.7\nNone\n",
+    "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n-1.5\ntrue\n",
     "02-intermediate/22c-paths-and-names.sl": (
         "report.tar.gz\nreport.tar\nnotes/today.md\na/c\n../in/a.csv\ntrue\ncurrent\nnotes\nnotes/old.md\n"
         "notes/today.md\nold.md\ntoday.md\nnotes/today.md\nmilk\n9\n"
@@ -216,6 +224,13 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/26-random.sl": (
         "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
         "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\nInvalidArgument\n"
+    ),
+    "02-intermediate/29-dates.sl": (
+        "2026-12-24T21:30:00-03:00\n24/12/2026 21:30\n24 de dezembro de 2026\n2026-12-25T00:30:00Z\n"
+        "2026-12-25T09:30:00-03:00\nMon 21 Dec\n31\n2027-02-24\n2028-02-29\n34\n2027-02-28\ntrue\n"
+        "Thursday, 24 December 2026\ncannot read '31/02/2026' as DD/MM/YYYY: February 2026 has 28 days\n"
+        'true\n{"id":8,"created":"2026-12-31T21:30:00-03:00"}\n'
+        "in 3 days\nhá 2 horas\n"
     ),
     "02-intermediate/28b-json-documents.sl": (
         "Hello, Ana!\n"
@@ -235,9 +250,138 @@ EXPECTED_OUTPUTS = {
         "NaN has no JSON form\n"
         "[80, 443]\n"
     ),
+    "02-intermediate/28c-json-records.sl": (
+        "Server { name: web, address: Address { host: ::1, port: 80 }, note: None, zone: Europe, tags: [] }\n"
+        '{"name":"web","address":{"host":"::1","port":80},"note":null,"zone":"Europe","tags":[]}\n'
+        "[\n"
+        "  {\n"
+        '    "host": "::1",\n'
+        '    "port": 80\n'
+        "  }\n"
+        "]\n"
+        "address: the field is missing\n"
+        "address.host: expected a text but got null\n"
+        "address.port: Port requires 1 <= value <= 65535\n"
+        "tags[1]: expected a text but got 2\n"
+        '{"name":"web","address":{"host":"a","port":80},"note":null,"zone":"America","tags":[]}\n'
+        "zone: expected one of 'Europe', 'America' but got a text\n"
+        "Range breaks its invariant low <= high\n"
+        "high: an int32 cannot hold 3000000000\n"
+        '{"warm":["red","orange"]}\n'
+        "[1]: a color is a text\n"
+    ),
+    "02-intermediate/28d-toml-documents.sl": (
+        "Shop\n"
+        "2026-12-24\n"
+        "8080\n"
+        "[User { name: Ana, admin: false }, User { name: Caio, admin: true }]\n"
+        'title = "Shop"\n'
+        "\n"
+        "[server]\n"
+        "port = 8080\n"
+        'hosts = ["a.example", "b.example"]\n'
+        "\n"
+        "[[user]]\n"
+        'name = "Ana"\n'
+        "admin = false\n"
+        "\n"
+        "[[user]]\n"
+        'name = "Caio"\n'
+        "admin = true\n"
+        "\n"
+        "limits = [1, 0.5]\n"
+        "\n"
+        "[log]\n"
+        'level = "info"\n'
+        "\n"
+        "80\n"
+        "line 1, column 16: expected the end of the line but got a text\n"
+        'line 2, column 1: the key "title" has a value already\n'
+        "server.hosts[1]: expected a text but got 2\n"
+    ),
+    "02-intermediate/30-regular-expressions.sl": (
+        "true\n2026-12-25 at 4 to 14\n2026\n12\n[2026, 12, 25]\ndue 25/12/2026\n[a, b, c]\n"
+        "name: sigil\nsize: 10\nÁgua 0\nárea 6\n42\nno user\n7\n"
+        "position 0: expected a ')' for this '('\nfalse\n"
+    ),
+    "02-intermediate/29-csv.sl": (
+        "Souza, Bia\nnobody\nline 2, column 1: expected 2 fields but got 1\n"
+        "line 2, column 1: this quote is never closed\n[a, b;c]\n[two\nlines]\n"
+        'name,age,tall\n"Ana ""Lu""",41,true\n"Bia, the 2nd",,\n\n1,2.5\n,\n\n'
+        "name,age\nAna,41\nBia,18\n\nline 3, column 1: expected 2 fields but got 1\n"
+    ),
+    "02-intermediate/30-sqlite.sl": (
+        "2\nAccount { id: 1, owner: Ana, cents: 700, note: None }\n"
+        "Account { id: 2, owner: Bia, cents: 300, note: '); DROP TABLE accounts; -- }\n"
+        "Constraint: CHECK constraint failed: cents >= 0\n"
+        "Account { id: 1, owner: Ana, cents: 700, note: None }\n"
+        "Account { id: 2, owner: Bia, cents: 300, note: '); DROP TABLE accounts; -- }\n"
+        "{owner: Ana, total: 7}\n{owner: Bia, total: 3}\nClosed: the database is closed\n"
+    ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
-        "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\n"
+        "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
+    ),
+    "02-intermediate/32-uuids.sl": (
+        "true\n7\nfalse\nBia\n4fd35a71-71ef-5a55-a9d9-aa75c889a6d0\ntrue\n"
+        + "550e8400-e29b-41d4-a716-446655440000\n" * 3
+        + "parse: expected 32 digits, or 36 characters with `-`\nparse: expected a digit at position 35\n16\ntrue\n"
+    ),
+    "02-intermediate/33-settings.sl": (
+        "127.0.0.1:9000\n[a.com, b.com]\nshop #1.db\n***\ntrue\n"
+        "AppConfig { host: 127.0.0.1, port: 9000, level: Info, hosts: [a.com, b.com], timeout: None, "
+        "database_url: shop #1.db, api_token: *** }\n5 settings are wrong\n"
+        "  SHOP_PORT: requires value in 1..65536\n  SHOP_LEVEL: expected one of 'Info', 'Debug'\n"
+        "  SHOP_TIMEOUT: expected a float64\n  SHOP_DATABASE_URL is missing\n"
+        "  SHOP_DATABSE_URL in build/example-settings/shop.env: did you mean SHOP_DATABASE_URL?\n"
+        "  SHOP_API_TOKEN is missing\nbuild/example-settings/shop.env, line 1: expected NAME=value\n"
+        "read_text 'build/example-settings/shop.env': No such file or directory\n"
+    ),
+    "02-intermediate/31-gzip.sl": (
+        "true\ntrue\nTooLarge: the data has more than 1000 bytes inside\n"
+        "Damaged: the data is damaged, or it is not in the gzip format\nGET /\nGET /about\nNone\n\n\n\n"
+        "Incomplete\none two three\ncomplete\n"
+    ),
+    "02-intermediate/33-archives.sl": (
+        "Folder data 0\nFile data/sales.csv 15\nFile README.txt 17\nSales of December\n"
+        "TooLarge\nunpacked\nAlreadyExists\nunpacked\nday,total\n1,10\n\n"
+    )
+    * 2
+    + "day,total\n",
+    "02-intermediate/35-methods-as-values.sl": (
+        "Ana, Bia\nUsers: Ana, Bia\nhammer\n2\n4\na,b\nc\nOk(41)\n[q, w]\n(5, true)\nadd 1\n6\nlater: 4\n"
+    ),
+    "02-intermediate/34-binary-data.sl": (
+        "38\nDRAW\n1\nPoint { name: café, x: -3, y: 0.5 }\nPoint { name: b, x: 300, y: -2.25 }\n"
+        "TooShort at 0: uint: expected 4 bytes at position 0 but the data ends after 3\n5\n"
+        "NotText at 2: text: the byte at position 2 is not UTF-8\n1\n"
+        "DoesNotFit: uint: with bytes=2 the value is from 0 to 65535, not 70000\n"
+    ),
+    "02-intermediate/36-digests.sl": (
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\ntrue\ntrue\n"
+        "true\nfalse\ntrue\nfalse\n907060870\n"
+    ),
+    "02-intermediate/36-statistics.sl": (
+        "mean 32, median 13.5\nthree of four took less than 33.75 ms\n4 values from 11 to 90\n"
+        "1.25\n1.6666666666666667\n1\ntrue\n5\n7\n[[0.3999999999999999],\n [1.5999999999999996]]\nvirginica\n"
+        "[[4],\n [2]]\n[[4.5, 6, 3]]\n"
+    ),
+    "02-intermediate/39-clusters.sl": (
+        "row 0, distance 0.54\nrow 3, distance 2.60\n3\n[0, 0, 1, 0, 1]\n[[4, 47],\n [32, 105]]\n77.8\ntrue\n1\n"
+        "[0, 0, 1, 0, 2]\n"
+    ),
+    "02-intermediate/37-logging.sl": (
+        'false\n"info","message":"listening","port":8080}\n"warn","message":"disk almost full","free_mb":120}\n'
+        '"debug","message":"started","request":"a81f","password":"***"}\n'
+        '"error","message":"payment failed","request":"a81f","reason":"time\\nout"}\n'
+    ),
+    "02-intermediate/40-series.sl": (
+        "200\n[300, 350]\n200\n3300 watt hours\n390\n[3, 8, 1]\n"
+        "[5, 5.5, 5, 5.5]\n[2.75, 5.25, 5.25, 5.25, 3.5]\n2\n"
+    ),
+    "02-intermediate/38-linear-algebra.sl": (
+        "[4, 3]\n[11, 13]\n[2, 2]\ny = 0.85 + 2.10 x\n8\n[[0.5, 0],\n [0, 0.25]]\n"
+        "5\n1\nlinalg.solve: the matrix is singular, so there is no single answer\n"
     ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
@@ -251,6 +395,20 @@ EXPECTED_OUTPUTS = {
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
         "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
+    ),
+    "02-intermediate/30-urls.sl": (
+        "example.com\nsigil\n[sigil, new]\n"
+        "https://example.com/search?tag=sigil&tag=new&name=Ana%20%26%20Bia\n"
+        "https://example.com/help\nhttps://example.com/search?page=2\nhttps://docs.example.com/a/b\n"
+        "a%2Fb%20%C3%A9\na/b é\nfrom=S%C3%A3o%20Paulo&to=Rio\ncolor: red\ncolor: blue\nsize: 10 cm\n"
+        "[files, 2026/12, report]\nhttps://ana:***@example.com:8443/\n::1 on port 8080\n"
+        "expected a scheme, as 'https:' at position 0\nexpected %20 in the place of a space at position 22\n"
+        "expected a port from 1 to 65535 at position 19\n"
+    ),
+    "02-intermediate/29-multi-map.sl": (
+        "sent: 5 values\n  accept: text/html\n  accept: text/plain\n  host: example.com\n  cookie: theme=dark\n"
+        "  cookie: lang=pt\ntext/html\nNone\nnone\n[theme=dark, lang=pt]\ntrue\n[theme=dark, lang=pt]\n[]\n"
+        "changed: 2 values\n  accept: image/png\n  host: example.com\nfalse\n[ant, bee, cat]\n[horse, tiger]\n"
     ),
     "02-intermediate/24b-matrix-arithmetic.sl": (
         "[[10, 25, 40],\n [55, 70, 85]]\n[[11, 22, 33],\n [41, 52, 63]]\n[[10, 20, 30],\n [400, 500, 600]]\n"
@@ -370,9 +528,23 @@ EXPECTED_OUTPUTS = {
     "04-expert/21c-async-files.sl": "4\nolá\nIsDirectory\n",
     "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nNotFound\n",
     "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nNotFound\n",
+    "04-expert/21g-tcp-server.sl": "second: 42\nfirst: 6\nAddressInUse\nClosed\nConnectionRefused\n",
+    "04-expert/21h-time-limits.sl": "no result after 50ms\nanswered\nhello Ana\nsoup: the kitchen is clean\n"
+    "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
+    "fish: the kitchen is clean\nno result after 100ms\n",
+    "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
+    "04-expert/21m-http.sl": (
+        '[{"name":"Bia","age":30}]\n210\n201 {"name":"Ana","age":41}\nBia is 30\nAna is 41\n400 false\n404\n'
+        "/users\nBadUrl\nstopped\n"
+    ),
+    "04-expert/21l-tls.sl": "hello Ana\nTlsFailed: the certificate of '127.0.0.1' is for another name\n"
+    "TlsFailed: the certificate of 'localhost' comes from nobody that this program trusts\ndone\n",
+    "04-expert/21i-worker-pools.sl": "1479\na new worker starts\nno result after 200ms\n(12, 9)\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
     "Trapped: Runtime error: list.get: index 2 out of range for length 2\n",
+    "04-expert/21k-async-sqlite.sl": "1\n2\n[Note { id: 2, text: read a book }]\n{text: water the plants}\n"
+    "{text: read a book}\n[{notes: 2}]\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",

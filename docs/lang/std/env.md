@@ -38,6 +38,9 @@ fn vars() -> map[string, string]
 - `get` gives the value of a variable, or `None` when it is not set.
 - `vars` gives a copy of every variable.
 
+To fill a record with the settings of a program, with types and defaults, use
+[`std.settings`](settings.md).
+
 No function fails or blocks, so `async` code can call them. Bytes that are not
 UTF-8 become U+FFFD. Module initializers already see the arguments; tests run
 with none.

@@ -61,6 +61,11 @@ std_error sigil_file_path_error(cause why, const char *operation, const sigil_st
 }
 
 std_error sigil_file_system_error(int error, const char *operation, const sigil_string *path) {
+    if (error >= SIGIL_FILE_NOT_GZIP && error <= SIGIL_FILE_CUT) {
+        static const char *const reasons[] = {"the data is damaged, or it is not in the gzip format",
+                                              "the data is damaged", "the end of the data is missing"};
+        return sigil_file_path_error(because(IO_INVALID_DATA), operation, path, reasons[error - SIGIL_FILE_NOT_GZIP]);
+    }
     return sigil_file_path_error(error_cause(error), operation, path, strerror(error));
 }
 
@@ -166,6 +171,7 @@ struct sigil_file {
     uint8_t access;
     uint8_t standard; /* closing it leaves the stream open for the rest of the program */
     uint8_t closed;
+    uint8_t layered; /* the stream is one of sigil_file_put_layer */
     uint8_t last; /* FILE_READS or FILE_WRITES: C streams need a call between the two */
     int failure;  /* errno value of the first failed write, which close reports */
     uint8_t *bytes;
@@ -220,6 +226,19 @@ sigil_file *sigil_file_new(FILE *stream, const sigil_string *name, uint8_t acces
     return file;
 }
 
+FILE *sigil_file_put_layer(sigil_file *file, FILE *layer) {
+    FILE *system = file->stream;
+    file->stream = file->output = layer;
+    file->layered = 1;
+    return system;
+}
+
+int sigil_file_share(const sigil_file *file) {
+    if (!file->closed) return fcntl(fileno(file->stream), F_DUPFD_CLOEXEC, 0);
+    errno = EBADF;
+    return -1;
+}
+
 sigil_file *sigil_file_standard(int32_t descriptor) {
     static const char *const names[] = {"<stdin>", "<stdout>", "<stderr>"};
     FILE *stream = descriptor == 0 ? stdin : descriptor == 1 ? stdout : stderr;
@@ -262,7 +281,12 @@ void sigil_file_release(sigil_file *file) {
 
 /* Errors of an open file */
 
-enum { WRONG_WAY = -1, CLOSED = -2 };
+enum { WRONG_WAY = -1, CLOSED = -2, NO_POSITION = -4 };
+
+/* Whether a file has no place in the system that a program can ask about. Returns one of the numbers above or 0. */
+static int without_position(const sigil_file *file) {
+    return file->closed ? CLOSED : file->layered ? NO_POSITION : 0;
+}
 
 /* Remember the first failed write for close. Returns its errno value. */
 static int write_failed(sigil_file *file) {
@@ -300,6 +324,9 @@ static std_error file_error(const sigil_file *file, int error, const char *opera
     if (error == WRONG_WAY) {
         const char *reason = file->access & FILE_READS ? "not open for writing" : "not open for reading";
         return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, reason);
+    }
+    if (error == NO_POSITION) {
+        return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, "not for a compressed file");
     }
     /* A pipe or a terminal has no position. */
     if (error == ESPIPE) {
@@ -401,6 +428,32 @@ void sigil_file_read_bytes(sigil_file *file, const sigil_type_ops *byte_ops, val
     free(found.bytes);
 }
 
+/* `count` can come from the data, so read_block takes memory only for what is there. */
+void sigil_file_read_exact(sigil_file *file, int64_t count, const sigil_type_ops *byte_ops, value_result *result) {
+    *result = (value_result){0};
+    if (count < 0) {
+        result->error = sigil_file_path_error(because(IO_INVALID_ARGUMENT), "read_exact", file->name,
+                                              "the count must not be negative");
+        return;
+    }
+    block found = {0};
+    int error = prepare(file, FILE_READS);
+    if (error == 0) error = read_block(file, (size_t)count, &found);
+    if (error != 0) {
+        result->error = file_error(file, error, "read_exact");
+    } else if (found.length < (size_t)count) {
+        char reason[96];
+        snprintf(reason, sizeof(reason), "expected %lld byte%s but the data ends after %zu", (long long)count,
+                 count == 1 ? "" : "s", found.length);
+        result->error = sigil_file_path_error(because(IO_INVALID_DATA), "read_exact", file->name, reason);
+    } else {
+        result->ok = 1;
+        result->value = sigil_list_new(byte_ops, found.bytes, found.length);
+        if (result->value == NULL) sigil_abort_oom();
+    }
+    free(found.bytes);
+}
+
 void sigil_file_read_text(sigil_file *file, value_result *result) {
     *result = (value_result){0};
     block found = {0};
@@ -476,14 +529,14 @@ void sigil_file_read_line(sigil_file *file, option_result *result) {
     }
 }
 
-static uint8_t pull_line(void *source, void *output, uint8_t *error_code) {
+static uint8_t pull_line(void *source, void *output, sigil_pipeline_error_value *failure) {
     sigil_string *line;
     uint64_t bad_offset;
     int error = next_line(source, &line, &bad_offset);
     if (error != 0) {
-        *error_code = error == CLOSED ? SIGIL_ERROR_CLOSED
-            : error == LINE_BAD_TEXT  ? SIGIL_ERROR_INVALID_DATA
-                                      : SIGIL_ERROR_IO_FAILURE;
+        *failure = error == CLOSED   ? sigil_pipeline_error_new("closed", "the file is closed")
+            : error == LINE_BAD_TEXT ? sigil_pipeline_error_new("invalid_data", "a line is not valid UTF-8")
+                                     : sigil_pipeline_error_new("io_failure", "the file could not be read");
         return SIGIL_PULL_ERROR;
     }
     if (line == NULL) return SIGIL_PULL_DONE;
@@ -547,7 +600,8 @@ void sigil_file_flush(sigil_file *file, none_result *result) {
 }
 
 void sigil_file_sync(sigil_file *file, none_result *result) {
-    int error = flush_writes(file);
+    int error = without_position(file);
+    if (error == 0) error = flush_writes(file);
     if (error == 0 && fsync(fileno(file->stream)) != 0) {
         error = errno;
         /* EINVAL says that a pipe or a terminal has nothing to sync. */
@@ -565,12 +619,14 @@ static void finish_number(number_result *result, const sigil_file *file, int err
 }
 
 void sigil_file_position(sigil_file *file, number_result *result) {
-    off_t position = file->closed ? 0 : ftello(file->stream);
-    finish_number(result, file, file->closed ? CLOSED : position < 0 ? errno : 0, (int64_t)position, "position");
+    int error = without_position(file);
+    off_t position = error == 0 ? ftello(file->stream) : 0;
+    finish_number(result, file, position < 0 ? errno : error, (int64_t)position, "position");
 }
 
 void sigil_file_seek(sigil_file *file, int64_t position, none_result *result) {
-    int error = flush_writes(file);
+    int error = without_position(file);
+    if (error == 0) error = flush_writes(file);
     if (error == 0 && position < 0) error = EINVAL;
     if (error == 0 && fseeko(file->stream, (off_t)position, SEEK_SET) != 0) error = errno;
     if (error == 0) file->last = 0;
@@ -579,7 +635,8 @@ void sigil_file_seek(sigil_file *file, int64_t position, none_result *result) {
 
 /* Only a regular file has a size to ask for or to change. */
 static int examine(sigil_file *file, struct stat *details) {
-    int error = flush_writes(file);
+    int error = without_position(file);
+    if (error == 0) error = flush_writes(file);
     if (error != 0) return error;
     if (fstat(fileno(file->stream), details) != 0) return errno;
     return S_ISREG(details->st_mode) ? 0 : ESPIPE;

@@ -21,6 +21,7 @@ from src.lexer import (
 )
 from src.lexer.layout import CLOSING_BRACKETS, OPENING_BRACKETS
 from src.parser import schema
+from src.parser.constants import METHOD_NAMES
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
@@ -85,16 +86,12 @@ def _reject_deep_tree(body: list[ASTNode]) -> None:
 
 def _describe_expected(expected: set[Any]) -> str:
     """Name the expected tokens as they are written in a program, in a stable order."""
+    if expected >= METHOD_NAMES:
+        return "a name"
     if TokenAnnotationTypes.INT32 in expected:
         return "a type"
     if TokenIdentifier.IDENTIFIER in expected:
-        # The names of METHOD_NAMES that are types are names, too.
-        expected = expected - {
-            TokenIdentifier.PLACEHOLDER,
-            TokenAnnotationTypes.SET,
-            TokenAnnotationTypes.BOOL,
-            TokenAnnotationTypes.FLOAT32,
-        }
+        expected = expected - {TokenIdentifier.PLACEHOLDER}
     names = sorted(
         _TOKEN_NAMES.get(kind)
         or (f"'{kind.lower()}'" if isinstance(kind, TokenKeyword) else f"'{kind}'" if len(kind) < 4 else str(kind))
@@ -290,6 +287,22 @@ class ParserBase:
             token.line if token else None,
             token.column if token else None,
         )
+
+    def _method_name(self) -> Token:
+        """Consume the name of a method after `fn`, which can be a reserved word."""
+        token = self._current_token()
+        # Some literals compare equal to the type of the same name; see LITERALS_EQUAL_TO_TYPES.
+        return self._match({TokenIdentifier.IDENTIFIER} if token and type(token.type) is TokenLiteral else METHOD_NAMES)
+
+    def _starts_named_field(self) -> bool:
+        """Report whether a colon follows the current word, which then names a field, also when it is reserved."""
+        return getattr(self._next_token(), "type", None) == TokenDelimiter.COLON
+
+    def _field_name(self, others: set[Any] | None = None) -> Token:
+        """Consume the name of a field. It can be a reserved word where a colon follows, as in `type: string`."""
+        if self._starts_named_field():
+            return self._method_name()
+        return self._match({TokenIdentifier.IDENTIFIER} | (others or set()))
 
     def _indentation_error(self, token: Token | None) -> ParserError:
         return ParserError(

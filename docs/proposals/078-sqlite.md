@@ -1,15 +1,17 @@
 ---
 sep: 078
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # SQLite
 
-> **Status:** accepted. Answers #345.
+> **Status:** implemented. Answers #345.
+
+**Guide:** [`std.sqlite`](../lang/std/sqlite.md). **Example:** [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl).
 
 ## Motivation
 
@@ -49,7 +51,7 @@ fn main() -> Result[None, Error]:
 | `execute(sql, values=[])` | `int64`: how many rows it changed |
 | `query(sql, values=[])` | `list[Row]`, where a `Row` is a `map[string, Value]` |
 | `query_as[T](sql, values=[])` | `list[T]`, for a record with `@derive(FromRow)` |
-| `rows(sql, values=[])` | an `Iterator[Row]`, which reads one row at a time |
+| `rows(sql, values=[])` | an `Iterator[Row]`, which reads one row at a time. An error after the first row ends it with a `PipelineError` |
 | `last_id()` | the `id` of the last row that was inserted |
 | `begin()` | a `Transaction` |
 | `migrate(steps)` | brings the tables up to date |
@@ -69,12 +71,17 @@ All of them give a `Result` with a `SqliteError`, except `last_id`.
 
 `Value` is the union of them. A `bool` is stored as 0 or 1, and `query_as` reads it back into a
 field of that type. A value that does not fit its field, or a column that is missing, is an error
-with the name of the column. A column without a field is ignored.
+with the name of the column. A missing column gives a field its default, when its declaration has
+one, as in `FromJson`. A column without a field is ignored. Two columns with one name are an error,
+because a `Row` could hold only one of them.
+
+A field has one of the types above, a smaller number type, a refinement type of one of them, an enum
+whose variants have no fields, or an `Option` of these. An enum is a `TEXT` with the name of the variant. The record has no type parameters.
 
 **Values never go into the text of the SQL.** Each `?` takes the next item of the list, or `:name`
 takes the item of a map: `db.query('... WHERE id = :id', {'id': 7})`. So a name like `'; DROP
 TABLE users` is only a strange name. When `sql` is a template with a value in it, such as `` `...
-WHERE id = {id}` ``, the compiler gives a warning. The name of a table or a column cannot be a
+WHERE id = {id}` ``, `sigil lint` gives the warning `sql-template`. The name of a table or a column cannot be a
 `?`: choose it from a list of your own.
 
 ### Transactions
@@ -88,7 +95,8 @@ try work.commit()
 
 A `Transaction` has the methods of the database that read and write, `commit`, and `rollback`.
 When it goes away without a `commit`, as after an error in the middle, everything is undone. While
-it is open, the methods of `db` itself give an error, so that no change is outside by mistake.
+it is open, the methods of `db` itself give the error `Busy`, so that no change is outside by
+mistake. `BEGIN`, `COMMIT`, and `SAVEPOINT` in the SQL are errors: the module would not know of them.
 
 ### Changing the tables later
 
@@ -100,14 +108,14 @@ try db.migrate([
 ```
 
 Each step runs once for each database, in its order, and the database remembers how many it has
-had. If a step fails, nothing of it stays. Add new steps at the end, and never change old ones. A
+had, in its `user_version`. A database with more steps than the list is an error. If a step fails, nothing of it stays. Add new steps at the end, and never change old ones. A
 step can have several statements; everywhere else, a second statement is an error.
 
 ### Opening
 
-`open(path, mode='create', timeout=time.seconds(5), wal=false)`
+`open(path, mode=OpenMode.Create, timeout=time.seconds(5), wal=false)`
 
-- `mode` is `'create'`, `'write'` for a file that has to be there, or `'read'`. The path
+- The enum `OpenMode` has `Create`, `Write` for a file that has to be there, and `Read`. The path
   `':memory:'` is a database without a file.
 - `timeout` is how long a call waits while another program writes.
 - `wal=true` lets others read while one writes. It adds two files next to the database, and is
@@ -127,18 +135,22 @@ let db = try await sqlite.connect('app.db')
 let users = try await db.query_as[User]('SELECT * FROM users')
 ```
 
+`rows` is the exception: an `Iterator` cannot wait, so it gives an `AsyncRows` with an async
+`next()`, which is `None` after the last row.
+
 The work runs in the threads that async files use, one call after the other for each connection. A
-cancelled call is interrupted. Give each worker a connection of its own.
+cancelled call is interrupted, also while it waits for a lock. Give each worker a connection of its own.
 
 ### `SqliteError`
 
 It has a `message` and a `reason`: `Busy` after the timeout, `Constraint` for a rule of a table,
 such as two rows with one key, `NotADatabase`, `ReadOnly`, `Sql` for a mistake in the SQL, `Value`
-for one that does not fit, `Closed`, or `Other`. The message never shows the values.
+for one that does not fit, `Closed`, or `Other` with the code of SQLite. The message never shows the values.
 
 ## Implementation notes
 
-- The SQLite of the system, 3.37 or later, linked only when a program imports the module. The
+- The SQLite of the system, 3.37 or later, linked with libuv only when a program imports the
+  module. The
   installation guide and the CI name it next to libuv, and a build without it says what to
   install.
 - Prepared statements are kept for each connection, 32 of them.

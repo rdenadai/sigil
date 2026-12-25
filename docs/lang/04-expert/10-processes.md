@@ -57,12 +57,13 @@ empty.
 ## Start a program and talk to it
 
 `process.start` returns a `Child` once the program runs. Each of its standard
-streams is `'inherit'` (shared with your program, the default), `'pipe'`, or
-`'null'`. The mode must be written as one of these literals; anything else is
-error E0346.
+streams is `Stdio.Inherit` (shared with your program, the default),
+`Stdio.Pipe`, or `Stdio.Null`, which reads nothing and drops what is written.
 
 ```sigil
-let child = try await process.start('cat', stdin='pipe', stdout='pipe')
+from std.process import Pipe, Stdio
+
+let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe)
 let input = process.stdin(child)
 if input is Pipe:
     try await process.write(input, encoding.utf8('ping'))
@@ -91,8 +92,8 @@ the bytes already written.
 - A child that nobody waits for is still reaped: it never becomes a zombie.
 - When `async main` ends, the children that still run are killed.
 - `process.start(..., kill_on_drop=true)` kills the child as soon as your
-  program no longer refers to it. `run` always does this, so cancelling a
-  `run` Task stops its program.
+  program no longer refers to it. A Task of `wait` does, until it ends. `run`
+  always asks for this, so cancelling a `run` Task stops its program.
 - When your program no longer refers to a `Child`, its pipes close.
 
 ## Exit status of your program
@@ -103,6 +104,38 @@ program at once, from anywhere. It writes out what `print` and open files
 hold, kills the running children, and skips `finally` blocks and pending
 Tasks.
 
+## Stop a service
+
+`systemd`, Docker, and Ctrl+C ask a program to stop with a signal, which ends it at
+once. A program that wants to finish its work first waits for that signal:
+
+```sigil
+async fn main() -> Result[None, Error]:
+    let server = try await net.listen('0.0.0.0', 8080)
+    let _ = spawn(serve(server))
+
+    await process.wait_for_stop()                # SIGTERM or Ctrl+C
+    net.stop(server)                             # no new clients
+    process.finish_within(time.seconds(30))      # the present ones have 30 seconds
+    return Ok(None)
+```
+
+`main` waits for the Tasks that it spawned, and for its workers, so the clients that
+are there get their answers. `finish_within` limits that wait. At the limit, what is
+left is cancelled, its `finally` blocks run, and the program ends with status 1. One
+second later it ends in any case.
+
+- A second signal ends the program at once: press Ctrl+C twice.
+- Call `wait_for_stop` early. Before the first call, a signal ends the program.
+- A loop that never ends holds the program until the limit. Cancel its Task when the
+  service stops.
+- Ctrl+C in a terminal reaches the child processes as well, and ends those that do not
+  wait for it.
+- Every worker can call both. One signal wakes them all, so each stops its own listener.
+
+Run [`21j-stopping-a-service.sl`](../../examples/04-expert/21j-stopping-a-service.sl)
+for a complete program.
+
 ## Is it a terminal?
 
 `io.stdout().is_terminal()` from `std.io` is true when the output goes to a
@@ -111,4 +144,4 @@ colors or progress bars.
 
 [Previous: C functions](09-c-ffi.md) | [Expert](README.md) | Next: [Shared memory](11-shared-memory.md)
 
-Designed in: [SEP-044: Child Processes and Shared Buffers](../../proposals/044-process.md).
+Designed in: [SEP-044: Child Processes and Shared Buffers](../../proposals/044-process.md), [SEP-069: Stopping a Service](../../proposals/069-stopping-a-service.md).

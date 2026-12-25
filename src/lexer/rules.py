@@ -113,8 +113,9 @@ KEYWORD_SPECIAL_MAP: dict[str, TokenKeyword | TokenKeywordSpecial] = {
 
 # Derived lookup tables, built once at import and reused by every Lexer
 # instance. Longest-match sort keeps the previous per-instance behavior.
-OPERATORS_SORTED: list[str] = sorted(OP_MAP.keys(), key=len, reverse=True)
-OP_FIRST_CHARS: frozenset[str] = frozenset(op[0] for op in OPERATORS_SORTED)
+OPERATORS_BY_START: dict[str, list[str]] = {}
+for _operator in sorted(OP_MAP, key=len, reverse=True):
+    OPERATORS_BY_START.setdefault(_operator[0], []).append(_operator)
 KEYWORDS_SPECIAL_SORTED: list[str] = sorted(KEYWORD_SPECIAL_MAP.keys(), key=len, reverse=True)
 
 
@@ -123,9 +124,8 @@ __all__ = [
     "KEYWORD_CASEFOLD",
     "KEYWORD_SPECIAL_MAP",
     "KEYWORDS_SPECIAL_SORTED",
-    "OP_FIRST_CHARS",
     "OP_MAP",
-    "OPERATORS_SORTED",
+    "OPERATORS_BY_START",
     "TYPE_LEXEMES",
     "TYPE_CASEFOLD",
 ]

@@ -16,6 +16,7 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TaskType,
+    TypeParameterType,
 )
 
 
@@ -46,7 +47,7 @@ def emit_native_intrinsic(
     one that returns a map takes those of its keys and of its values.
     One that returns a Result or an Option directly writes it through a pointer, after the other arguments: C has no
     type for the `i1` tag of an Option.
-    A native with a type parameter takes only values of that type. Its C function takes the type-ops descriptor of
+    A native with a parameter of a type parameter takes only values of that type. Its C function takes the type-ops descriptor of
     the type argument, and then the address of each value.
     """
     name, returns = symbol.native_intrinsic, symbol.signature.returns
@@ -55,7 +56,9 @@ def emit_native_intrinsic(
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
     if name == "sigil_value_clone":
         return codegen._emit_provided_clone(arguments[0], type_argument, provided=True)
-    if type_argument is not None:
+    if name == "sigil_enum_variant_at":
+        return codegen._emit_variant_at(builder, type_argument, arguments[0])
+    if type_argument is not None and any(isinstance(kind, TypeParameterType) for kind in symbol.signature.parameters):
         values = [codegen._store_member_operand(argument, type_argument, "native_value") for argument in arguments]
         arguments = [codegen._void_pointer(value) for value in (codegen._type_ops_descriptor(type_argument), *values)]
     for element in _returned_elements(returns):

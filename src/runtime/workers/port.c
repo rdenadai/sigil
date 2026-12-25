@@ -83,7 +83,8 @@ sigil_port *sigil_port_here(void) {
     if (here != NULL) return here;
     uv_loop_t *loop = sigil_uv_loop();
     sigil_port *port = calloc(1, sizeof(*port));
-    if (port == NULL || pthread_mutex_init(&port->lock, NULL) != 0) abort();
+    if (port == NULL) sigil_abort_oom();
+    if (pthread_mutex_init(&port->lock, NULL) != 0) abort();
     atomic_init(&port->references, 1);
     port->open = 1;
     int error = uv_async_init(loop, &port->async, woken);

@@ -5,6 +5,7 @@ Coverage program: docs/examples/04-expert/21-async-await.sl.
 
 import os
 import resource
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -16,6 +17,8 @@ from tests.e2e.native_harness import (
     binaries,
     compile_program,
     run_asan_binary,
+    run_limited,
+    run_program,
     run_with_asan,
 )
 
@@ -274,6 +277,14 @@ def test_reading_after_input_failed(tmp_path: Path) -> None:
             command = ["sh", "-c", f'exec "$0" {redirection}', str(binary)]
             result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
             assert (result.returncode, result.stdout, result.stderr) == (status, stdout, stderr)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the limit does not hold for root")
+def test_read_line_says_that_its_thread_cannot_start(tmp_path: Path) -> None:
+    run_program(tmp_path, BLOCKED_READER, capture_native_output=True)
+    result = run_limited(tmp_path / "build" / "program", resource.RLIMIT_NPROC, 1)
+    message = "cannot start reading the standard input: resource temporarily unavailable\n"
+    assert (result.returncode, result.stderr) == (-signal.SIGABRT, message)
 
 
 def test_async_main_prints_the_io_error_and_exits_with_one(tmp_path: Path) -> None:

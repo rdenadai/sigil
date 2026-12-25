@@ -39,6 +39,7 @@ from src.analyzer.purity.static_values import StaticValueScannerMixin
 from src.analyzer.purity.texts import COMPARE, EQUALS, TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
+    NONE,
     STRING,
     ArrayType,
     CollectionType,
@@ -506,6 +507,12 @@ class BodyScanner(
             return value
         if not self.can_change(kind):
             return None
+        if (
+            value is None
+            and node.type == ASTType.CAST_EXPRESSION
+            and not any(self.can_change(self.type_of(part)) for part in node.children)
+        ):
+            return self.new()  # A number as one of the types of a union, which only this code has.
         # A rule that gives no value for a type that can change did not follow it.
         return value if value is not None else self.unknown()
 
@@ -586,6 +593,8 @@ class BodyScanner(
             return
         run: Callable[..., None] = self.order if operator in ORDER_OPERATORS else self.compare
         kinds = [self.type_of(operand) for operand in operands]
+        if NONE in kinds:
+            return  # Only the presence of a value is read.
         if kinds[0] == kinds[1]:
             run(*values, kinds[0], node)
             return

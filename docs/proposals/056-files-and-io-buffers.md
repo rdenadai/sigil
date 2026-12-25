@@ -121,6 +121,7 @@ strings: a typo is a check error, and the call says what it does.
 | `read_line()` | `Result[Option[string], IoError]`, `None` at the end |
 | `read_text()` | `Result[string, IoError]`, everything that is left |
 | `read_bytes()` | `Result[list[byte], IoError]`, everything that is left |
+| `read_exact(count: int64)` | `Result[list[byte], IoError]`, all of `count` bytes, or `InvalidData` when there are fewer ([SEP-085](085-binary-data.md)) |
 | `lines()` | `Iterator[string]`, one line at a time |
 | `write(text: string)` | `Result[None, IoError]` |
 | `write_line(text: string)` | `Result[None, IoError]`, the text and `\n` |
@@ -191,8 +192,8 @@ fn count(path: string) -> Result[int64, IoError]:
 failure reaches the program as a `PipelineError`
 ([SEP-028](028-iterator-values-and-consumption.md)) with the code `closed`,
 `invalid_data` or `io_failure`. Its message does not name the file. A `for`
-loop over it needs a function that returns `Result[_, PipelineError]`. Use
-`read_line` where the function returns `IoError`.
+loop over it needs a function that returns `Result[_, PipelineError]` or
+`Result[_, Error]`. Use `read_line` where the function returns `IoError`.
 
 ## `std.fs`: directories and names
 

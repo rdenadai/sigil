@@ -34,7 +34,7 @@ def type_symbol(home: Any, kind: SemanticType | None) -> object:
     name = getattr(kind.base if isinstance(kind, GenericType) else kind, "name", None)
     if not name:
         return None
-    return home.current_scope.lookup(name) or home._lookup_symbol_by_codegen_name(name)
+    return home._type_named(name)
 
 
 def finishing_methods(home: Any, kind: SemanticType) -> list[str]:

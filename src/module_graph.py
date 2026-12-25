@@ -103,6 +103,13 @@ class ModuleGraph:
     is_part: bool = False
 
 
+def declaration_of(node: ASTNode) -> ASTNode:
+    """The declaration under `export` and decorators."""
+    while node.type == ASTType.DECORATOR or node.type == ASTType.EXPORT_DECLARATION and node.value == "declaration":
+        node = node.children[0]
+    return node
+
+
 def _import_draw(ast: dict[str, Any]) -> None:
     """Import the effect of the explicit generators of a file's tests, which the file itself need not name."""
     body = ast.get("body", [])
@@ -483,6 +490,8 @@ def load_module_graph(
                     raise ModuleGraphError("module paths cannot contain symlinks", filename, node)
             if candidate.is_symlink() or getattr(candidate, "is_junction", lambda: False)():
                 raise ModuleGraphError("module files cannot be symlinks", filename, node)
+            if standard and len(parts) > 1 and not importer.name.startswith("std."):
+                raise FileNotFoundError  # `std.date.zones` is a part of `std.date`, and nothing for a program.
             resolved = candidate.resolve(strict=True)
         except FileNotFoundError:
             if standard:
@@ -492,8 +501,8 @@ def load_module_graph(
                 else:
                     available = sorted(
                         "std." + ".".join(path.relative_to(module_root).with_suffix("").parts)
-                        for path in module_root.rglob("*.sl")
-                        if _is_hint_file(path, follow_symlinks=False) and path.stem != "core"
+                        for path in module_root.glob("*.sl")
+                        if _is_hint_file(path, follow_symlinks=False) and path.stem not in ("core", "document")
                     )
                     detail = f"; available: {', '.join(available)}" if available else ""
                 message = f"unknown standard module '{module_name}'{detail}"
@@ -582,9 +591,9 @@ def load_module_graph(
                     statement,
                     help="Put it in a function; the program starts at `fn main()`",
                 )
+        _import_refinement_error(ast)
         if not name.startswith("std."):
             _import_matrix_error(ast)
-            _import_refinement_error(ast)
         dependencies = imports_in(ast, filename)
         unit = ModuleUnit(name, path, ast, dependencies, filename, digest)
         modules[name] = unit

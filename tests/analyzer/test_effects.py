@@ -91,6 +91,31 @@ fn main() -> None:
     assert any("cannot assign" in str(item).lower() for item in error.value.exceptions)
 
 
+def test_a_function_that_never_blocks_fits_where_one_may() -> None:
+    """As a handler of std.http_sync.serve; a promise not to block and the effects of a handler still count."""
+    source = """effect IO:
+    fn read() -> string:
+        ...
+
+fn run(work: Callable[string] & {EXPECTED}) -> None:
+    None
+
+fn plain() -> string:
+    return ''
+
+fn waits() -> string:
+    return input()
+
+fn main() -> None:
+    run(GIVEN)
+"""
+    for expected, given in (("Blocking", "plain"), ("Blocking", "waits"), ("Blocking", "lambda => 'a'")):
+        analyze(source.replace("EXPECTED", expected).replace("GIVEN", given))
+    for expected, given in (("IO", "plain"), ("IO, Blocking", "plain"), ("IO", "waits")):
+        with pytest.raises(ExceptionGroup):
+            analyze(source.replace("EXPECTED", expected).replace("GIVEN", given))
+
+
 def test_effect_declaration_requires_known_effect() -> None:
     with pytest.raises(SemanticError, match="Unknown effect 'Missing'"):
         analyze("""fn read() -> string & {Missing}:

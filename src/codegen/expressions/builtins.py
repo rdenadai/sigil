@@ -23,7 +23,6 @@ from src.analyzer.types import (
     TupleType,
     OptionType,
     ResultType,
-    ClassType,
     EntryType,
     FunctionType,
     RangeType,
@@ -31,6 +30,7 @@ from src.analyzer.types import (
     builtin_print_suffix,
     is_printable,
 )
+from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.iterables import iterated_element
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.element_access import length_function
@@ -202,7 +202,7 @@ class BuiltinsCodegenMixin(
         status = self._builder.call(
             runtime, (iterator, self._builder.bitcast(output, ir.IntType(8).as_pointer())), name="iterator_status"
         )
-        result_type = ResultType(OptionType(element_type), ClassType("PipelineError"))
+        result_type = ResultType(OptionType(element_type), PIPELINE_ERROR)
         result_llvm = self._llvm_type(result_type)
         option_llvm = self._llvm_type(result_type.success)
         value_block = self._builder.function.append_basic_block("iterator_value")
@@ -227,13 +227,7 @@ class BuiltinsCodegenMixin(
         empty_end = self._builder.block
         self._builder.branch(merge_block)
         self._builder.position_at_end(error_block)
-        error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
-            self.module,
-            ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
-            name="sigil_pipeline_error",
-        )
-        error_payload = self._builder.call(error_runtime, (iterator,), name="iterator_error")
-        error_payload = self._builder.bitcast(error_payload, self._llvm_type(result_type.error))
+        error_payload = self._emit_pipeline_error(iterator)  # type: ignore[attr-defined]
         error_result = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
         error_result = self._builder.insert_value(error_result, error_payload, 2)
         error_end = self._builder.block

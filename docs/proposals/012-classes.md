@@ -45,7 +45,7 @@ class Math:
 `new` is the instance constructor; `Door.new(1)` is the same call as `Door(1)`. Its return type is implicitly `Self` when
 omitted. `-> Self` and the current class name are valid explicit return types;
 other return types are rejected. A missing or bare `return` in `new` returns
-`self`.
+`self`. In a parent constructor it ends only that constructor: the other parents and the body of the class still run.
 
 In the body of a class, `Self` also stands before a static member: `Self.empty()` and
 `Self.LIMIT` are those of the class that contains the code, with its own type arguments in a
@@ -56,6 +56,9 @@ A class declares each of its fields once (`E0360`). A derived class may declare 
 of a base again, with the same type. A field and a method never share a name: in one class
 it is `E0360`, and it is `E0377` when a member would hide one of the other kind in a base,
 or when two bases bring one each.
+
+A method can have the name of a reserved word, such as `match` or `handle`, but not `self` or
+`super` ([SEP-073](073-regular-expressions.md#two-additions-to-the-language)). A field cannot.
 
 Every non-`Option` field declared directly by a class must have a parameter with
 the same name and type in `new`, unless it has a field initializer. Derived
@@ -343,6 +346,11 @@ allocate another parent object. An explicit `super(...)` must be the first
 effective statement in a derived `new`. Positional arguments are valid for
 single inheritance; multiple inheritance requires named arguments so each
 constructor in the MRO can consume its own values.
+
+The arguments are evaluated as in every other call: once, from left to right as they are
+written, and all of them before a parent runs. So `super(o=first(), m=second())` calls `first`,
+then `second`, then the parents in their order, also when `m` belongs to the first parent. The
+default of an omitted argument is evaluated when the constructor that declares it starts.
 
 ```sigil
 class Root:

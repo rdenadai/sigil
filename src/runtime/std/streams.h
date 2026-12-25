@@ -2,6 +2,7 @@
 #define SIGIL_STD_STREAMS_H
 
 #include "results.h"
+#include "tls.h"
 
 #include <stdio.h>
 #include <uv.h>
@@ -11,6 +12,13 @@
  * Everything here runs on the loop thread. */
 
 typedef struct sigil_stream sigil_stream;
+
+/* Result[TcpStream, NetError] */
+typedef struct {
+    uint8_t ok;
+    sigil_stream *stream;
+    std_error error;
+} stream_result;
 
 enum { STREAM_READS = 1, STREAM_WRITES = 2 };
 
@@ -41,6 +49,13 @@ cause sigil_net_cause(int status);
 
 /* A TCP stream with no Sigil alias yet. Its native handle holds it until the close callback. */
 sigil_stream *sigil_stream_new_tcp(void);
+/* Remember who is at the other end. The system forgets it when the connection ends. */
+void sigil_stream_set_peer(sigil_stream *stream, const struct sockaddr *address);
+/* Speak TLS from the first byte on. The stream frees the session. */
+void sigil_stream_secure(sigil_stream *stream, tls_session *session);
+/* Greet the other side now, and tell how it ended: with a zeroed failure, or with why and a reason without the
+ * operation. An abandoned stream tells nothing. */
+void sigil_stream_greet(sigil_stream *stream, void (*greeted)(void *owner, const failure *error), void *owner);
 /* A pipe that uv_spawn connects to a child. Its errors have the reasons of ProcessError. */
 sigil_stream *sigil_stream_new_pipe(uint8_t access);
 uv_stream_t *sigil_stream_handle(sigil_stream *stream);
@@ -48,5 +63,7 @@ uv_stream_t *sigil_stream_handle(sigil_stream *stream);
 void sigil_stream_abandon(sigil_stream *stream);
 void sigil_stream_retain(sigil_stream *stream);
 void sigil_stream_release(sigil_stream *stream);
+/* Free a stream_result of a Task. */
+void sigil_stream_release_result(void *value);
 
 #endif

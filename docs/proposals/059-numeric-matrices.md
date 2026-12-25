@@ -413,6 +413,8 @@ Mask-based indexing is not part of v1; `where` constructs a new result.
   required, also for a vector.
 - `m.var(axis, ddof)` and `m.std(axis, ddof)` provide variance and standard
   deviation. Both arguments are optional.
+- `m.median(axis)` and `m.quantile(part, axis)` give the value in the middle, or at a part
+  from 0 to 1 of the sorted values ([SEP-087](087-statistics.md)). The axis is optional.
 
 Shape and axis rules are defined below, and the rules for NaN, empty input, and
 accumulation under [Element types and results](#element-types-and-results). The variance

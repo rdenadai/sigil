@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, matrix_methods
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
     BOOL,
+    CHAR,
+    FLOAT32,
+    FLOAT64,
     INT64,
     NONE,
     STRING,
@@ -19,9 +23,11 @@ from src.analyzer.types import (
     OptionType,
     PointerType,
     SemanticType,
+    TupleType,
     TypeParameterType,
     is_c_pointer,
 )
+from src.lexer.scanners import decode_string_value
 from src.parser.schema import ASTNode, ASTType
 
 # Element types that `list.sort` orders, at the positions that src/runtime/lists.c gives them.
@@ -44,15 +50,52 @@ _STRING_METHODS = _methods(
     split=({"separator": STRING}, CollectionType("list", STRING)),
     replace=({"old": STRING, "new": STRING}, STRING),
     trim=({}, STRING),
+    trim_start=({}, STRING),
+    trim_end=({}, STRING),
+    lower=({}, STRING),
+    upper=({}, STRING),
+    slice=({"start": INT64, "end": INT64}, STRING),
+    split_once=({"separator": STRING}, OptionType(TupleType((STRING, STRING)))),
+    lines=({}, CollectionType("list", STRING)),
+    pad_start=({"width": INT64, "fill": CHAR}, STRING),
+    pad_end=({"width": INT64, "fill": CHAR}, STRING),
+    repeat=({"count": INT64}, STRING),
+    find_last=({"text": STRING}, OptionType(INT64)),
     join=({"parts": CollectionType("list", STRING)}, STRING),
     len=({}, INT64),
 )
 
 
+_CHAR_METHODS = _methods(
+    "char",
+    is_letter=({}, BOOL),
+    is_digit=({}, BOOL),
+    is_space=({}, BOOL),
+    lower=({}, STRING),
+    upper=({}, STRING),
+)
+# `to_string()` without the digits is the one that every type has.
+_FLOAT_METHODS = _methods("float", to_string=({"decimals": INT64}, STRING))
+_PRIMITIVE_METHODS: dict[object, dict[str, FunctionType]] = {
+    STRING: _STRING_METHODS,
+    CHAR: _CHAR_METHODS,
+    FLOAT32: _FLOAT_METHODS,
+    FLOAT64: _FLOAT_METHODS,
+}
+# None of them changes anything or keeps an argument.
+VALUE_METHODS = frozenset(name for methods in _PRIMITIVE_METHODS.values() for name in methods)
+# The arguments that a call can leave out. A `slice` without an end takes the rest: a position past the end is the end.
+_DEFAULTS: dict[str, dict[str, tuple[ASTType, object]]] = {
+    "string.slice": {"end": (ASTType.INTEGER_LITERAL, 2**63 - 1)},
+    "string.pad_start": {"fill": (ASTType.CHAR_LITERAL, " ")},
+    "string.pad_end": {"fill": (ASTType.CHAR_LITERAL, " ")},
+}
+
+
 def has_builtin_methods(receiver: object) -> bool:
     """Report whether the compiler provides the methods of a type."""
     return (
-        receiver == STRING
+        receiver in _PRIMITIVE_METHODS
         or isinstance(receiver, (ArrayType, CollectionType, MapType, MatrixType))
         or is_c_pointer(receiver)
     )
@@ -60,8 +103,8 @@ def has_builtin_methods(receiver: object) -> bool:
 
 def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType]] | None:
     """Return what to call a builtin receiver in errors and the signatures of its methods."""
-    if receiver == STRING:
-        return "string", _STRING_METHODS
+    if receiver in _PRIMITIVE_METHODS:
+        return str(receiver), _PRIMITIVE_METHODS[receiver]
     if isinstance(receiver, PointerType):
         target = receiver.target
         return str(receiver), _methods(
@@ -77,7 +120,7 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
         key, value = receiver.key, receiver.value
         return "map", _methods(
             "map",
-            get=({"key": key, "default": value}, value),
+            get=({"key": key, "fallback": value}, value),
             set=({"key": key, "value": value}, NONE),
             contains=({"key": key}, BOOL),
             remove=({"key": key}, OptionType(value)),
@@ -124,6 +167,31 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
     return None
 
 
+def is_only_key(call: ASTNode) -> bool:
+    """Report whether a call of `get` gives a key and no fallback."""
+    if len(call.children) != 1 or call.children[0].type == ASTType.SPREAD_EXPRESSION:
+        return False
+    return call.children[0].type != ASTType.NAMED_ARGUMENT or call.children[0].value == "key"
+
+
+def add_absent_fallback(call: ASTNode) -> None:
+    """Write the fallback `None` of `get(key)` where the values are an Option, which says that nothing is there."""
+    absent = ASTNode(ASTType.NONE_LITERAL, None, token=call.token)
+    if call.children[0].type == ASTType.NAMED_ARGUMENT:
+        absent = ASTNode(ASTType.NAMED_ARGUMENT, "fallback", [absent], call.token)
+    call.children.append(absent)
+
+
+def _become_char(literal: ASTNode) -> None:
+    """Read `'.'` as `c'.'` where a method takes a `char`."""
+    try:
+        text = decode_string_value(str(literal.value))
+    except ValueError:
+        return
+    if len(text) == 1:
+        literal.type, literal.value = ASTType.CHAR_LITERAL, f"\\u{{{ord(text):x}}}"
+
+
 def changes_receiver(receiver: SemanticType, method: object) -> bool:
     """Tell whether a method of a builtin type changes its value. `sort` of a matrix returns a copy."""
     return method in MUTATING_METHODS and not (method == "sort" and isinstance(receiver, MatrixType))
@@ -143,6 +211,8 @@ class BuiltinMemberAnalyzerMixin:
         member = node.children[0]
         signature = methods.get(str(member.value)) if member.type == ASTType.CALL_EXPRESSION else None
         if signature is None:
+            if member.type != ASTType.CALL_EXPRESSION:
+                self._read_builtin_method(member, receiver_type)
             return self._raise_error(
                 f"Unknown {owner} member '{member.value}'",
                 member,
@@ -151,13 +221,14 @@ class BuiltinMemberAnalyzerMixin:
             )
         if signature.name == "map.contains":
             signature = self._map_contains_signature(member, receiver_type)
-        if isinstance(receiver_type, MapType) and isinstance(receiver_type.value, OptionType):
-            if signature.name == "map.get":
-                self._add_absent_fallback(member)
+        if signature.name in {"array.get", "list.get", "map.get"}:
+            signature = self._get_signature(member, receiver_type, signature)
         if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
             self._check_pointer_access(member, receiver_type)
         if isinstance(receiver_type, MatrixType):
             signature = self._matrix_signature(member, receiver_type, signature)
+        if signature.name in _DEFAULTS:
+            signature = self._signature_with_defaults(member, signature)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
         if isinstance(receiver_type, MatrixType):
             self._check_matrix_arguments(node, member, receiver_type)
@@ -186,6 +257,18 @@ class BuiltinMemberAnalyzerMixin:
         self._record_type(node, signature.returns)
         return node
 
+    def _signature_with_defaults(self: Any, member: ASTNode, signature: FunctionType) -> FunctionType:
+        """Give a call its own nodes for the arguments that it can leave out."""
+        known = _DEFAULTS[signature.name]
+        defaults = tuple(
+            ASTNode(known[name][0], known[name][1], token=member.token) if name in known else None
+            for name in signature.parameter_names
+        )
+        for default, kind in zip(defaults, signature.parameters, strict=True):
+            if default is not None:
+                self._visit_expecting(default, kind)
+        return replace(signature, defaults=defaults)
+
     def _check_sorted_element(self: Any, element: SemanticType, node: ASTNode) -> None:
         self._require_order(element, node, f"list.sort does not support element type {element}")
 
@@ -194,22 +277,28 @@ class BuiltinMemberAnalyzerMixin:
         ordered = tuple(kinds.values())
         for index, child in enumerate(member.children):
             if child.type == ASTType.NAMED_ARGUMENT:
-                self._visit_expecting(child, kinds.get(str(child.value)))
+                kind, value = kinds.get(str(child.value)), child.children[0]
             else:
-                self._visit_expecting(child, ordered[index] if index < len(ordered) else None)
+                kind, value = ordered[index] if index < len(ordered) else None, child
+            if kind == CHAR and value.type == ASTType.STRING_LITERAL:
+                _become_char(value)
+            self._visit_expecting(child, kind)
 
     @staticmethod
-    def _add_absent_fallback(member: ASTNode) -> None:
-        """Write the fallback `None` of `map.get(key)`: the values are an Option, which says that nothing is there."""
-        if len(member.children) != 1:
-            return
-        key = member.children[0]
-        absent = ASTNode(ASTType.NONE_LITERAL, None, token=member.token)
-        if key.type == ASTType.NAMED_ARGUMENT and key.value == "key":
-            absent = ASTNode(ASTType.NAMED_ARGUMENT, "default", [absent], member.token)
-        elif key.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
-            return
-        member.children.append(absent)
+    def _get_signature(member: ASTNode, receiver_type: Any, signature: FunctionType) -> FunctionType:
+        """Choose between `get` with a fallback and without one."""
+        if not isinstance(receiver_type, MapType):
+            if len(member.children) < 2:
+                return signature
+            element = receiver_type.element
+            return FunctionType(signature.name, (INT64, element), element, parameter_names=("index", "fallback"))
+        if not is_only_key(member):
+            return signature
+        if isinstance(receiver_type.value, OptionType):
+            add_absent_fallback(member)
+            return signature
+        found = OptionType(receiver_type.value)
+        return FunctionType(signature.name, (receiver_type.key,), found, parameter_names=("key",))
 
     def _map_contains_signature(self: Any, member: ASTNode, receiver_type: MapType) -> FunctionType:
         """Read what `map.contains` searches from its `by` argument: the literal 'key' (default) or 'value'.

@@ -127,6 +127,23 @@ let stopped: int32 = handle guarded():
 print(stopped)
 ```
 
+One `resume` is enough for a second run: below, the copy prints `closed`, and so does
+the function that waited. A `return` or `break` in a `catch` does not change this.
+
+```sigil
+fn asks() -> int32 & {Ask}:
+    try:
+        return perform Ask.ask()
+    finally:
+        print('closed')
+
+let answer: int32 = handle asks():
+    effect Ask.ask() => resume 5
+```
+
+So do not close a file or give back a lock in a `finally` that a `perform` can reach:
+do it in the function that holds the `handle`, whose `finally` runs once.
+
 The same count holds when a clause performs an operation of an outer handler,
 as `answer` does above: the outer `resume` runs a copy of all that is suspended,
 the clause included, and the original runs its `finally` when it is dropped.

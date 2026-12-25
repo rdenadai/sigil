@@ -11,6 +11,7 @@ from src.analyzer.types import FunctionType, SemanticType
 from src.cli.command import COMMANDS
 from src.cli.command import _parser as sigil_parser
 from src.main import build_parser as sigilc_parser
+from src.parser.schema import ASTNode, ASTType
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "lang"
@@ -134,6 +135,7 @@ def test_proposal_index_matches_the_frontmatter():
 def as_documented(signature: str) -> str:
     """Write a function that returns a Task as an `async fn`, a type by its own name, and leave out `self`."""
     signature = re.sub(r"\bsigil_module_\w+___", "", signature).replace("[none", "[None").replace("-> none", "-> None")
+    signature = signature.replace("Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]", "Matrix")
     signature = signature.replace("(self, ", "(").replace("(self)", "()")
     return re.sub(r"^fn (.*) -> Task\[(.*)\]$", r"async fn \1 -> \2", signature)
 
@@ -144,6 +146,10 @@ def type_text(type_: SemanticType) -> str:
     return str(type_)
 
 
+def written(default: ASTNode) -> str:
+    return f"'{default.value}'" if default.type == ASTType.STRING_LITERAL else str(default.value)
+
+
 def standard_signatures(module: str) -> list[str]:
     """Every function, method, and constant that a standard module exports, from its natives and its Sigil file."""
     signatures = []
@@ -152,7 +158,7 @@ def standard_signatures(module: str) -> list[str]:
             defaults = signature.defaults or (None,) * len(signature.parameters)
             rows = zip(signature.parameter_names, signature.parameters, defaults, strict=True)
             parameters = ", ".join(
-                f"{name}: {type_text(type_)}" + (f" = {default.value}" if default else "")
+                f"{name}: {type_text(type_)}" + (f" = {written(default)}" if default else "")
                 for name, type_, default in rows
             )
             generics = f"[{', '.join(function.type_parameters)}]" if function.type_parameters else ""
@@ -165,7 +171,7 @@ def standard_signatures(module: str) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl") if path.stem != "core")
+    "module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl") if path.stem not in ("core", "document"))
 )
 def test_standard_library_reference_is_complete(module: str):
     index = GUIDE / "std" / "README.md"
@@ -182,6 +188,15 @@ def test_standard_library_reference_is_complete(module: str):
     source = (ROOT / "src" / "std" / f"{module}.sl").read_text()
     for name in re.findall(r"^export (?:record|class|protocol) (\w+)", source, re.MULTILINE):
         assert f"`{name}`" in text, f"{page}: {name}"
+
+
+def test_the_page_of_http_names_all_of_it():
+    """Its files are in a folder, and std.http and std.http_sync only pass on their names."""
+    text = (GUIDE / "std" / "http.md").read_text()
+    for module in ("http", "http_sync"):
+        source = (ROOT / "src" / "std" / f"{module}.sl").read_text()
+        for name in re.findall(r"\w+", " ".join(re.findall(r"^export (.+)$", source, re.MULTILINE))):
+            assert name == "Message" or f"`{name}" in text, name
 
 
 def test_chapter_pages_link_in_the_order_of_their_index():

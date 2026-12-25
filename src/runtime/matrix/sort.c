@@ -1,6 +1,8 @@
 /* Sorting along one axis, and searching. */
 #include "kernels.h"
 
+#include <math.h>
+
 /* Copies elements that are `to_step` and `from_step` elements apart. */
 static void copy_line(uint8_t *to, int64_t to_step, const uint8_t *from, int64_t from_step, int64_t length,
                       size_t bytes) {
@@ -83,6 +85,85 @@ sigil_matrix *sigil_matrix_sort(const sigil_matrix *source, int64_t axis) {
 
 sigil_matrix *sigil_matrix_argsort(const sigil_matrix *source, int64_t axis) {
     return arrange("matrix.argsort", source, axis, 1);
+}
+
+/* quantiles */
+
+static double number_at(const char *operation, const sigil_matrix *sorted, int64_t position) {
+    if (sorted->dtype == SIGIL_MATRIX_FLOAT32) return ((const float *)(const void *)sorted->data)[position];
+    if (sorted->dtype == SIGIL_MATRIX_FLOAT64) return ((const double *)(const void *)sorted->data)[position];
+    int64_t value = sigil_matrix_read_integer(sorted->data, position, sorted->dtype);
+    if (!sigil_matrix_is_exact(value, 53)) {
+        sigil_matrix_note note = {0};
+        sigil_matrix_write(&note, "the value %" PRId64 " has no exact float64", value);
+        sigil_matrix_stop(operation, &note);
+    }
+    return (double)value;
+}
+
+/* The value at `part` of the way through a sorted line of `length` elements that are `step` apart. Between two of them
+ * it is on the line from one to the other. */
+static double value_at(const char *operation, const sigil_matrix *sorted, int64_t start, int64_t step, int64_t length,
+                       double part) {
+    double last = number_at(operation, sorted, start + (length - 1) * step);
+    if (last != last) return last;
+    double place = part * (double)(length - 1);
+    int64_t below = (int64_t)place;
+    double low = number_at(operation, sorted, start + below * step), rest = place - (double)below;
+    if (rest == 0) return low;
+    double high = number_at(operation, sorted, start + (below + 1) * step), gap = high - low;
+    if (low == high) return low;
+    /* The gap between two very large numbers can be too large itself. */
+    if (isinf(gap)) return low * (1 - rest) + high * rest;
+    /* From the nearer end, so that both ends are exact. */
+    return rest < 0.5 ? low + gap * rest : high - gap * (1 - rest);
+}
+
+/* `source.quantile(part, axis)`, or `median`. The result goes to `out` when there is no axis. */
+sigil_matrix *sigil_matrix_quantile(const sigil_matrix *source, uint8_t whole, int64_t axis, uint8_t median,
+                                    double part, uint8_t *out) {
+    const char *operation = median ? "matrix.median" : "matrix.quantile";
+    sigil_matrix_note note = {0};
+    if (!(part >= 0 && part <= 1)) {
+        sigil_matrix_write(&note, "the part is %g, and it must be from 0 to 1", part);
+        sigil_matrix_stop(operation, &note);
+    }
+    int narrow = source->dtype == SIGIL_MATRIX_FLOAT32;
+    int64_t shape[SIGIL_MATRIX_MAX_RANK] = {1}, step = 1, length = source->size;
+    sigil_matrix *flat = NULL, *result = NULL;
+    if (whole) {
+        flat = sigil_matrix_allocate(operation, (sigil_matrix_dtype)source->dtype, 1, &source->size);
+        if (source->size != 0) {
+            memcpy(flat->data, source->data, (size_t)source->size * sigil_matrix_element_sizes[source->dtype]);
+        }
+        axis = 0;
+    } else {
+        sigil_matrix_check_axis(operation, source, axis);
+        memcpy(shape, source->shape, (size_t)source->rank * sizeof(int64_t));
+        length = shape[axis];
+        shape[axis] = 1;
+        for (int64_t after = axis + 1; after < source->rank; ++after) step *= shape[after];
+        result = sigil_matrix_allocate(operation, narrow ? SIGIL_MATRIX_FLOAT32 : SIGIL_MATRIX_FLOAT64, source->rank,
+                                       shape);
+        if (result->size == 0) return result;
+        out = result->data;
+    }
+    if (length == 0) {
+        sigil_matrix_write(&note, "no elements to reduce in the shape ");
+        sigil_matrix_write_shape(&note, source->rank, source->shape);
+        sigil_matrix_stop(operation, &note);
+    }
+    sigil_matrix *sorted = arrange(operation, whole ? flat : source, axis, 0);
+    int64_t count = whole ? 1 : result->size;
+    for (int64_t index = 0; index < count; ++index) {
+        int64_t start = index / step * step * length + index % step;
+        double value = value_at(operation, sorted, start, step, length, part);
+        if (narrow) ((float *)(void *)out)[index] = (float)value;
+        else ((double *)(void *)out)[index] = value;
+    }
+    sigil_matrix_release(sorted);
+    sigil_matrix_release(flat);
+    return result;
 }
 
 /* search */

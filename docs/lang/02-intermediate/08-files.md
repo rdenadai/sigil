@@ -77,19 +77,23 @@ fn count(path: string) -> Result[int32, IoError]:
     return Ok(total)
 ```
 
-`file.lines()` feeds lazy pipelines. A failure inside one is a `PipelineError`,
-so a `for` loop over it belongs in a function that returns
-`Result[_, PipelineError]`. Open the file outside it:
+`file.lines()` gives the lines to a `for` loop or a lazy pipeline. A failure inside
+one is a `PipelineError` and not an `IoError`, so the function returns `Error`, which
+stands for both:
 
 ```sigil
-from std.fs import File
+import std.fs as fs
 
-fn longest(file: File) -> Result[int64, PipelineError]:
+fn longest(path: string) -> Result[int64, Error]:
+    let file = try fs.open(path)
     let size: int64 = 0
     for line in file.lines():
-        size := len(line) > size ? len(line) : size
+        size := max(size, len(line))
     return Ok(size)
 ```
+
+For a file that is not text, `read_exact(count)` gives the next `count` bytes, or an error when there
+are fewer. [`std.binary`](../std/binary.md) takes numbers and text out of them.
 
 ## Buffers and standard streams
 

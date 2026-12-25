@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import runtime_link_options
+from src.runtime_sources import RuntimeParts, runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze
@@ -54,7 +54,7 @@ def test_other_programs_keep_a_main_without_arguments(tmp_path: Path) -> None:
     ir_text = compile_module_graph(graph, analyses)
     assert "define i32 @main()" in ir_text
     assert "sigil_env" not in ir_text
-    assert not runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text)["environment"]
+    assert not runtime_link_options(analyses, ENTRY_MODULE_KEY, ir_text).environment
 
 
 @pytest.mark.parametrize(
@@ -64,15 +64,4 @@ def test_std_env_links_only_its_own_natives(tmp_path: Path, body: str) -> None:
     # A program that only imports std.env still keeps its arguments, so it links std.env too.
     graph, analyses = analyze(tmp_path, f"import std.env as env\n\n{body}")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert options == {
-        "async_runtime": False,
-        "event_loop": False,
-        "files": False,
-        "environment": True,
-        "shared_memory": False,
-        "workers": False,
-        "matrices": False,
-        "properties": False,
-        "generators": False,
-        "optimize": False,
-    }
+    assert options == RuntimeParts(environment=True)

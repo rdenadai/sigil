@@ -9,11 +9,12 @@ import pytest
 
 from src import build_cache
 from src.build_cache import CACHE_FOLDER, BuildCache, CachedBuild, cache_key
+from src.runtime_sources import RuntimeParts
 from src.lexer import Lexer
 from src.module_graph import ModuleGraph, load_module_graph
 from src.parser import Parser
 
-BUILD = CachedBuild(b"; ir\n", b"; optimized\n", b"\x7fELF\n\0object", {"files": True, "generators": False})
+BUILD = CachedBuild(b"; ir\n", b"; optimized\n", b"\x7fELF\n\0object", RuntimeParts(files=True))
 KEY = "a" * 64
 
 

@@ -185,6 +185,12 @@ fn main() -> None:
         ("m.var(0, -1)", "matrix.var: ddof is -1, and it must be 0 or more"),
         ("matrix.zeros([0]).var()", "matrix.var: ddof 0 needs more than 0 elements, not 0"),
         ("wide.var()", "matrix.var: the value 9007199254740993 at [1] has no exact float64"),
+        ("wide.quantile(1)", "matrix.quantile: the value 9007199254740993 has no exact float64"),
+        ("m.quantile(1.5)", "matrix.quantile: the part is 1.5, and it must be from 0 to 1"),
+        ("m.quantile(nan, 0)", "matrix.quantile: the part is nan, and it must be from 0 to 1"),
+        ("m.median(2)", "matrix.median: axis 2 out of range for the shape [2, 2]"),
+        ("matrix.zeros([0]).median()", "matrix.median: no elements to reduce in the shape [0]"),
+        ("matrix.zeros([0, 2]).median(0)", "matrix.median: no elements to reduce in the shape [0, 2]"),
     ],
 )
 def test_an_operation_without_a_result_stops_the_program(tmp_path: Path, line: str, message: str) -> None:
@@ -204,6 +210,33 @@ fn main() -> None:
     result = run_program(tmp_path, source, capture_native_output=True)
     assert (result.returncode, result.stdout) == (1, "start\n"), result.stderr
     assert result.stderr.startswith(f"Runtime error: {message}")
+
+
+def test_medians_and_quantiles(tmp_path: Path) -> None:
+    check(
+        tmp_path,
+        """
+let m = m![[3, 1, 2], [9, 7, 8]]
+print(`{m.median()} {m.quantile(0.25)} {m.quantile(1)}`)
+print(m.median(0))
+print(m.quantile(axis=1, part=0.25))
+print(m.transpose().reshape([3, 1, 2]).median(0))
+let whole: Matrix[int32] = m![1, 2]
+let narrow: Matrix[float32] = m![0.1, 0.2, 0.3]
+print(`{whole.median()} {narrow.quantile(1)}`)
+print(narrow.median(0))
+print(matrix.zeros([0, 3]).median(1).shape())
+print(matrix.zeros([2, 0]).median(0).shape())
+print(matrix.scalar(4.0).median())
+print(m![1.7e308, -1.7e308].median())
+let zero = 0.0
+print(m![1.0 / zero, 1.0 / zero].median())
+print(m![[1.0, zero / zero], [3.0, 4.0]].median(1))
+print(m)
+""",
+        "5 2.25 9\n[[6, 4, 5]]\n[[1.5],\n [7.5]]\n[[[2, 8]]]\n1.5 0.3\n[0.2]\n[0, 1]\n[1, 0]\n4\n0\ninf\n"
+        "[[nan],\n [3.5]]\n[[3, 1, 2],\n [9, 7, 8]]\n",
+    )
 
 
 def test_optimized_elements(tmp_path: Path) -> None:

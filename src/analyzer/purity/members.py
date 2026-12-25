@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from src.analyzer.expressions.builtin_members import MUTATING_METHODS
+from src.analyzer.expressions.builtin_members import MUTATING_METHODS, VALUE_METHODS
 from src.analyzer.ownership.marks import finished_parameter
 from src.analyzer.purity.calls import Arguments
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, Cell, join
@@ -33,9 +33,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 
-_READING_METHODS = frozenset(
-    {"contains", "len", "starts_with", "ends_with", "find", "split", "replace", "trim", "join"}
-)
+_READING_METHODS = VALUE_METHODS | {"contains", "len"}
 
 
 class MemberScannerMixin:
@@ -141,6 +139,8 @@ class MemberScannerMixin:
             elif name in {HASH, TO_STRING}:
                 self.operate(name, (receiver,), kind, member)
             return None
+        if "json_receiver" in data and self.program.json_function(data["json_receiver"], name) is not None:
+            return self.call_json(member, data["json_receiver"], {"value": receiver}, node)
         method = self.home._called_methods.get(id(member))
         if method is None:
             return self.call_requirement(member, receiver, arguments)
@@ -215,7 +215,7 @@ class MemberScannerMixin:
         kind = data.get("default_type_substitutions", {}).get("Self")
         text = self.calls(f"{kind}.{member.value}" if kind is not None else str(member.value))
         given = {**arguments, "self": receiver}
-        protocol = self.home.current_scope.lookup(str(data.get("resolved_method_owner")))
+        protocol = self.home._type_named(str(data.get("resolved_method_owner")))
         if not isinstance(protocol, ProtocolSymbol) and kind is not None:
             bound = self.home._lookup_symbol_by_codegen_name(str(data.get("resolved_method_owner")))
             protocol = bound or self.program.type_symbol(kind, self.home)
@@ -278,7 +278,7 @@ class MemberScannerMixin:
             join(result.field(ELEMENT), element)
             return result
         elif name == "get":
-            join(element, arguments.get("default"))
+            join(element, arguments.get("fallback"))
         elif full_name.startswith("matrix."):
             return Cell()  # A copy, a new collection, or a number.
         elif name not in _READING_METHODS:

@@ -367,7 +367,7 @@ def test_contextual_result_argument_updates_destructured_length_once() -> None:
 fn main() -> None:
     let table: map[int32, Result[Result[int32, Sized], Sized]] = {}
     let (size,) = (2,)
-    table.get(key=1, default=Ok(Ok(size++)))
+    table.get(key=1, fallback=Ok(Ok(size++)))
     let values: array[int32, size] = ![1, 2, 3]
 """)
 

@@ -3,12 +3,64 @@
 from dataclasses import replace
 
 from src.analyzer.types import NONE, ClassType, FunctionType
-from src.codegen.contracts import split_contract
+from src.codegen.contracts import called_from, split_contract
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType, ASTTypeValue
 
 
 class ConstructorEntryCPSCodegenMixin:
     """Lowers a constructor that can suspend as one sequence of steps."""
+
+    def _cps_parent_constructors(self, class_symbol, layout_name, pooled):
+        """The parent constructors by their place in the order, those that suspend, and those that continue to one.
+
+        A constructor whose `super(...)` leads to one that suspends has to be in the same sequence of steps, also when
+        it performs nothing itself.
+        """
+        base_bindings = self._mro_substitutions(layout_name, self._class_type_substitutions.get(layout_name, {}))
+        constructors, suspending, continued = {}, set(), set()
+        for owner_index, owner in reversed(list(enumerate(class_symbol.mro[1:], start=1))):
+            base = self._class_mro_symbol(class_symbol, owner)
+            constructor = base.methods.get("new") if base is not None else None
+            if constructor is None:
+                continue
+            if bindings := base_bindings.get(owner):
+                constructor = self._cps_specialize_constructor(constructor, bindings)
+            constructors[owner_index] = constructor
+            source = split_contract(constructor.declaration)[1]
+            if (
+                constructor.type.effects - {"Blocking"}
+                and (
+                    self._function_has_perform(ASTNode(ASTType.FUNCTION_DECLARATION, source.value.fn, source.children))
+                    or self._function_has_indirect_effect(source)
+                )
+                or any(
+                    default is not None
+                    and parameter not in pooled
+                    and not self._cps_cleanup_expression_is_synchronous(default)
+                    for parameter, default in zip(
+                        constructor.type.parameter_names, constructor.type.defaults, strict=True
+                    )
+                )
+            ):
+                suspending.add(owner_index)
+            elif suspending and any(
+                child.type == ASTType.CALL_EXPRESSION and child.value == "super" for child in source.children
+            ):
+                continued.add(owner_index)
+        return constructors, suspending, continued
+
+    @staticmethod
+    def _cps_omitted_arguments(super_call):
+        names = super_call.metadata.get("bound_argument_names", ())
+        omitted = super_call.metadata.get("bound_argument_defaults", [False] * len(names))
+        return {name for name, defaulted in zip(names, omitted, strict=False) if defaulted}
+
+    def _cps_left_values(self, pooled, constructors, parent_super):
+        """The values of the class that its first parent leaves for the next constructors."""
+        used = set(constructors[1].type.parameter_names) if 1 in constructors else set()
+        if parent_super is not None:
+            used |= self._cps_omitted_arguments(parent_super)
+        return {name: value for name, value in (pooled or {}).items() if name not in used}
 
     def _emit_cps_constructor_entry(self, node, function, signature, class_name, layout_name):
         declaration = node.value.fn
@@ -57,12 +109,15 @@ class ConstructorEntryCPSCodegenMixin:
         staged_parent_arguments = {}
         inlined_owners = set()
         renamed = {}
-        base_bindings = self._mro_substitutions(layout_name, self._class_type_substitutions.get(layout_name, {}))
+        # The `super(...)` that the next check of a contract blames, and the one that starts the constructors which
+        # are not a part of this entry.
+        caller = explicit_super if explicit_super is not None and "contract_call" in explicit_super.metadata else None
+        chain_caller = None
+        # Without a `super(...)` and a contract of its own, the first check of a parent takes the call of the class.
+        is_open = explicit_super is None and not contract
+        constructors, suspending, continued = self._cps_parent_constructors(class_symbol, layout_name, pooled or {})
         for owner_index, owner in enumerate(class_symbol.mro[1:], start=1):
-            base = self._class_mro_symbol(class_symbol, owner)
-            constructor = base.methods.get("new") if base is not None else None
-            if constructor is not None and (bindings := base_bindings.get(owner)):
-                constructor = self._cps_specialize_constructor(constructor, bindings)
+            constructor = constructors.get(owner_index)
             if parent_constructor is None:
                 parent_constructor = constructor
             if constructor is None:
@@ -71,23 +126,16 @@ class ConstructorEntryCPSCodegenMixin:
             taken_before = set(taken)
             if owner_index > 1:
                 taken.update(constructor.type.parameter_names)
-            constructor_source = ASTNode(
-                ASTType.FUNCTION_DECLARATION, constructor.declaration.value.fn, constructor.declaration.children
-            )
-            if constructor.declaration.metadata.get("requires") and constructor.type.effects - {"Blocking"}:
-                return False
-            performs = self._function_has_perform(constructor_source) or self._function_has_indirect_effect(
-                constructor.declaration
-            )
-            effectful_default = any(
-                default is not None
-                and parameter not in (pooled or {})
-                and not self._cps_cleanup_expression_is_synchronous(default)
-                for parameter, default in zip(constructor.type.parameter_names, constructor.type.defaults, strict=True)
-            )
-            if owner_index > 1 and (
-                inlined_owners or constructor.type.effects - {"Blocking"} and performs or effectful_default
-            ):
+            checks, unchecked = split_contract(constructor.declaration)
+            constructor = replace(constructor, declaration=unchecked)
+            called_by = caller
+            if checks:
+                checks = checks if is_open and called_by is None else called_from(called_by, checks)
+                caller, is_open = None, False
+            first = unchecked.children[0] if unchecked.children else None
+            if first is not None and first.value == "super" and "contract_call" in first.metadata:
+                caller = first
+            if owner_index > 1 and (inlined_owners or owner_index in suspending | continued):
                 has_receiver = bool(constructor.type.parameter_names and constructor.type.parameter_names[0] == "self")
                 parent_super = (
                     parent_statements[0]
@@ -97,6 +145,7 @@ class ConstructorEntryCPSCodegenMixin:
                     else None
                 )
                 parent_arguments = {}
+                left_values = self._cps_left_values(pooled, constructors, parent_super)
                 if parent_super is not None:
                     names = parent_super.metadata.get("bound_argument_names", ())
                     values = parent_super.metadata.get("bound_arguments", ())
@@ -142,25 +191,7 @@ class ConstructorEntryCPSCodegenMixin:
                     else constructor.declaration.children
                 )
                 if any(
-                    statement.type
-                    not in {
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                        ASTType.CONDITIONAL_STATEMENT,
-                        ASTType.FOR_STATEMENT,
-                        ASTType.LOOP_STATEMENT,
-                        ASTType.MATCH_STATEMENT,
-                        ASTType.TRY_STATEMENT,
-                        ASTType.PERFORM_EXPRESSION,
-                        ASTType.ASSERT_STATEMENT,
-                        ASTType.VARIABLE_DECLARATION,
-                        ASTType.CONSTANT_DECLARATION,
-                        ASTType.CALL_EXPRESSION,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.SAFE_MEMBER_EXPRESSION,
-                    }
-                    or statement.type == ASTType.CALL_EXPRESSION
-                    and statement.value == "super"
-                    for statement in owner_body
+                    statement.type == ASTType.CALL_EXPRESSION and statement.value == "super" for statement in owner_body
                 ):
                     return False
                 if any(
@@ -181,7 +212,7 @@ class ConstructorEntryCPSCodegenMixin:
                     constructor.type.defaults[int(has_receiver) :],
                     strict=True,
                 ):
-                    supplied_values = {} if parameter in taken_before else {**parent_arguments, **(pooled or {})}
+                    supplied_values = {} if parameter in taken_before else {**left_values, **parent_arguments}
                     argument = later_super_arguments.pop(parameter, supplied_values.get(parameter, default))
                     if argument is None or (
                         not self._cps_cleanup_expression_is_synchronous(argument)
@@ -189,8 +220,7 @@ class ConstructorEntryCPSCodegenMixin:
                             argument.type != ASTType.PERFORM_EXPRESSION
                             and self._cps_effectful_call(argument) is None
                             and self._cps_normalized_operands(argument) is None
-                            or parameter in (pooled or {})
-                            or parameter in parent_arguments
+                            or argument is not default
                         )
                     ):
                         return False
@@ -203,16 +233,14 @@ class ConstructorEntryCPSCodegenMixin:
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     later_bindings.append(binding)
                     later_renamed[parameter] = local_name
-                if any(
-                    child.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}
-                    or child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    and child.value.name in later_renamed
-                    or child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    and child.value.name in {parameter.name for parameter in declaration.params}
-                    for child in self._nodes(owner_body)
-                ):
-                    return False
+                owner_body = self._cps_without_returns(owner_body, owner_index)
+                later_bindings.extend(self._rename_parent_parameter(check, later_renamed) for check in checks)
                 if owner_super is not None:
+                    # An argument that this call omits is the default of the next constructor.
+                    left_out = self._cps_omitted_arguments(owner_super)
+                    taken.update(left_out)
+                    for name in left_out:
+                        later_super_arguments.pop(name, None)
                     names = owner_super.metadata.get("bound_argument_names", ())
                     indices = owner_super.metadata.get("bound_argument_source_indices", ())
                     if len(indices) != len(owner_super.children):
@@ -244,8 +272,8 @@ class ConstructorEntryCPSCodegenMixin:
                 )
                 inlined_owners.add(owner_index)
                 continue
-            if constructor.type.effects - {"Blocking"} and (owner == class_symbol.mro[1] or performs):
-                if owner != class_symbol.mro[1] or any(
+            if owner_index == 1 and (constructor.type.effects - {"Blocking"} or owner_index in continued):
+                if any(
                     child.type == ASTType.CALL_EXPRESSION and child.value == "super"
                     for child in constructor.declaration.children[1:]
                 ):
@@ -305,8 +333,11 @@ class ConstructorEntryCPSCodegenMixin:
                     self._synthetic_node_types[self._keep_synthetic_node(binding)] = parameter_type
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     parent_bindings.append(binding)
+                parent_bindings.extend(self._rename_parent_parameter(check, renamed) for check in checks)
                 parent_statements.extend(constructor.declaration.children)
-            elif explicit_super is None and any(
+                continue
+            chain_caller = chain_caller or called_by
+            if explicit_super is None and any(
                 default is None
                 for name, default in zip(constructor.type.parameter_names, constructor.type.defaults, strict=True)
                 if name != "self"
@@ -332,6 +363,7 @@ class ConstructorEntryCPSCodegenMixin:
         statements = contract
         inlined_parent = bool(parent_statements)
         body = node.children[1:] if explicit_super is not None else node.children
+        body = self._cps_without_returns(body, 0)
         parent_super = None
         if (
             inlined_parent
@@ -360,6 +392,7 @@ class ConstructorEntryCPSCodegenMixin:
                     self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 parent_super_bindings.append(binding)
                 staged_parent_arguments[names[position]] = identifier
+        parent_statements = self._cps_without_returns(parent_statements, 1)
         if renamed:
             parent_statements = [self._rename_parent_parameter(statement, renamed) for statement in parent_statements]
         later_statements = []
@@ -479,51 +512,19 @@ class ConstructorEntryCPSCodegenMixin:
             staged_defaults = set()
             rewrite_defaults = set()
             if inlined_parent:
-                inherited_defaults = []
-                for owner_index, owner in enumerate(class_symbol.mro[2:], start=2):
-                    if owner_index in inlined_owners:
-                        continue
-                    base = self._class_mro_symbol(class_symbol, owner)
-                    constructor = base.methods.get("new") if base is not None else None
-                    if constructor is None:
-                        continue
-                    parent_base = self._class_mro_symbol(class_symbol, class_symbol.mro[1])
-                    target = parent_base.mro[1] if parent_base is not None and len(parent_base.mro) > 1 else None
-                    supplied = (
-                        dict(
-                            zip(
-                                parent_super.metadata.get("bound_argument_names", ()),
-                                parent_super.metadata.get("bound_arguments", ()),
-                                strict=True,
-                            )
-                        )
-                        if parent_super is not None and owner == target
-                        else {}
+                # A constructor takes these by name, as without effects, so that a `super(...)` between them can replace
+                # one.
+                supplied = self._cps_left_values(pooled, constructors, parent_super) | staged_parent_arguments
+                if any(
+                    default is None and parameter != "self" and parameter not in supplied
+                    for owner_index, constructor in constructors.items()
+                    if owner_index > 1 and owner_index not in inlined_owners
+                    for parameter, default in zip(
+                        constructor.type.parameter_names, constructor.type.defaults, strict=True
                     )
-                    has_receiver = bool(
-                        constructor.type.parameter_names and constructor.type.parameter_names[0] == "self"
-                    )
-                    for index, (parameter, default) in enumerate(
-                        zip(
-                            constructor.type.parameter_names[int(has_receiver) :],
-                            constructor.type.defaults[int(has_receiver) :],
-                            strict=True,
-                        )
-                    ):
-                        argument = (
-                            staged_parent_arguments[parameter]
-                            if owner == target and parameter in staged_parent_arguments
-                            else pooled[parameter]
-                            if pooled is not None and parameter in pooled
-                            else supplied.get(parameter, default)
-                        )
-                        if argument is not None and renamed:
-                            argument = self._rename_parent_parameter(argument, renamed)
-                        inherited_defaults.append(((owner, parameter), argument))
-                if any(default is None for _, default in inherited_defaults):
+                ):
                     return False
-                names = [key for key, _ in inherited_defaults]
-                bound = [default for _, default in inherited_defaults]
+                names, bound = list(supplied), list(supplied.values())
             else:
                 bound = (
                     list(explicit_super.metadata.get("bound_arguments", ()))
@@ -621,12 +622,15 @@ class ConstructorEntryCPSCodegenMixin:
                 ASTType.CALL_EXPRESSION,
                 "super",
                 children=bound,
+                token=chain_caller.token if chain_caller is not None else None,
                 metadata={
                     **(explicit_super.metadata if explicit_super is not None else {}),
+                    **(chain_caller.metadata if chain_caller is not None else {}),
                     "specialized_signature": FunctionType("fn", (), NONE),
                     "bound_arguments": bound,
                     "bound_argument_names": names,
                     "bound_argument_defaults": [False] * len(names),
+                    "evaluated_arguments": True,
                 },
             )
             self._synthetic_node_types[self._keep_synthetic_node(inherited)] = NONE

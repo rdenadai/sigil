@@ -25,6 +25,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.parser.generics import type_place, type_text
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.base_fields import class_owners, has_several_bases
 from src.specialization.nodes import walk_nodes
@@ -392,8 +393,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         )
 
     def _validate_effect_names(self, node: ASTNode, names: tuple[str, ...] | None = None) -> None:
-        if node.metadata.get("implicit_constructor"):
-            # Copied from the bases, whose module can use an effect that this one does not import.
+        if node.metadata.get("implicit_constructor") or "method_value" in node.metadata:
+            # Copied from the bases, or from the method that a value calls. Their module can use an effect that this one does not import.
             return
         for effect in node.value.effects if names is None else names:
             if effect not in self._effect_operations and effect != "Blocking":
@@ -439,19 +440,23 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 parameters = tuple(
                     self._type_from_ast(param.declared_type)
                     if param.declared_type is not None
-                    else self._validate_named_type(param.type_name, operation)
+                    else self._validate_named_type(param.type_name, type_place(param, operation))
                     if param.type_name is not None
-                    else self._annotation_type(param.value, param.type_name, operation)
+                    else self._annotation_type(param.value, param.type_name, type_place(param, operation))
                     for param in declaration.params
                 )
                 for param, parameter_type in zip(declaration.params, parameters, strict=True):
                     if self._contains_unknown(parameter_type):
                         self._raise_error(
-                            f"Unknown type '{param.type_name or param.declared_type.value}'", operation, code="E0361"
+                            f"Unknown type '{param.type_name or type_text(param.declared_type)}'",
+                            operation,
+                            code="E0361",
                         )
                 result = self._type_from_ast(declaration.return_type_node)
                 if self._contains_unknown(result):
-                    self._raise_error(f"Unknown type '{declaration.return_type_node.value}'", operation, code="E0361")
+                    self._raise_error(
+                        f"Unknown type '{type_text(declaration.return_type_node)}'", operation, code="E0361"
+                    )
                 operations[declaration.name] = (parameters, result)
 
     def _infer_blocking_effects(self) -> None:

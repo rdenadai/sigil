@@ -9,9 +9,17 @@ from src.analyzer.core_methods import NEW_FROM_FIELDS
 from src.analyzer.iterables import iterated_element
 from src.analyzer.open_literals import without_call_parameters
 from src.analyzer.open_types import is_open
+from src.analyzer.regex_patterns import PatternError, check_pattern
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.standard import LITERAL_CHOICES
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RefinementSymbol, VariableSymbol
+from src.analyzer.standard import FLOAT_MODULES, called_form, result_member
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ProtocolSymbol,
+    RefinementSymbol,
+    VariableSymbol,
+    qualified_codegen_name,
+)
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -35,11 +43,13 @@ from src.analyzer.types import (
     UnknownType,
     can_assign,
 )
+from src.lexer.scanners import decode_string_value
 from src.parser.schema import ASTNode, ASTType
 
 
 # The builtins that read their first argument as an iterator.
 _STAGES = frozenset({"take", "skip", "transform", "filter", "to_list", "reduce", "each"})
+_COMPILE_PATTERN = qualified_codegen_name("std.regex", "compile")
 
 
 class CallableAnalyzerMixin:
@@ -259,9 +269,11 @@ class CallableAnalyzerMixin:
                 self._end_matrix_call(node, constructor)  # type: ignore[attr-defined]
             if callbacks:
                 self._check_c_callbacks(node, signature)  # type: ignore[attr-defined]
-            choices = LITERAL_CHOICES.get(getattr(symbol, "codegen_name", None) or "")
-            if choices is not None:
-                self._check_literal_choices(node, signature, choices)
+            codegen_name = getattr(symbol, "codegen_name", None) or ""
+            if codegen_name == _COMPILE_PATTERN:
+                self._check_pattern(node, signature)
+            if codegen_name.startswith(FLOAT_MODULES):
+                self._check_float_values(node, signature)
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node, code="E0306")
         is_adapter_builtin = node.value in {"take", "skip"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
@@ -439,6 +451,8 @@ class CallableAnalyzerMixin:
             signature = self._specialize_call(node, signature, symbol, own)
             self._bind_call_arguments(node, signature)
             self._check_contract_call(node, symbol)  # type: ignore[attr-defined]
+            if isinstance(symbol, FunctionSymbol) and symbol.native_intrinsic is not None:
+                node.metadata["resolved_symbol"] = called_form(symbol, node.metadata.get("bound_argument_defaults", ()))
         self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
             # The call around this one infers its type parameters from the payload.
@@ -476,7 +490,7 @@ class CallableAnalyzerMixin:
             wide = any(self._node_type(argument) == INT64 for argument in arguments)
             result_type = RangeType(INT64 if wide else INT32)
         elif is_builtin_call and node.value == "next" and arguments:
-            result_type = ResultType(OptionType(self._node_type(arguments[0]).element), ClassType("PipelineError"))
+            result_type = ResultType(OptionType(self._node_type(arguments[0]).element), self._pipeline_error())  # type: ignore[attr-defined]
         elif is_builtin_call and (node.value == "iter" or is_adapter_builtin) and arguments:
             result_type = IteratorType(self._iterator_element_type(self._node_type(arguments[0])))
         elif is_callback_builtin and arguments:
@@ -487,14 +501,14 @@ class CallableAnalyzerMixin:
         elif is_terminal_builtin and arguments:
             result_type = ResultType(
                 CollectionType("list", self._iterator_element_type(self._node_type(arguments[0]))),
-                ClassType("PipelineError"),
+                self._pipeline_error(),  # type: ignore[attr-defined]
             )
         elif is_reduce_builtin and arguments:
-            result_type = ResultType(self._node_type(arguments[1]), ClassType("PipelineError"))
+            result_type = ResultType(self._node_type(arguments[1]), self._pipeline_error())  # type: ignore[attr-defined]
         elif is_each_builtin and arguments:
-            result_type = ResultType(NONE, ClassType("PipelineError"))
+            result_type = ResultType(NONE, self._pipeline_error())  # type: ignore[attr-defined]
         else:
-            result_type = signature.returns
+            result_type = self._decided_result(node, signature)
         self._record_type(node, result_type)
         node.metadata["is_builtin_call"] = is_builtin_call
         return node
@@ -506,7 +520,7 @@ class CallableAnalyzerMixin:
         base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
         if not isinstance(base, (ClassType, ProtocolType)):
             return False
-        symbol = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+        symbol = self._type_symbol(base)
         if isinstance(symbol, ClassSymbol):
             method = self._find_method(symbol, "len")
         elif isinstance(symbol, ProtocolSymbol):
@@ -565,24 +579,44 @@ class CallableAnalyzerMixin:
     def _iterator_element_type(source_type: SemanticType) -> SemanticType | None:
         return iterated_element(source_type)
 
-    def _check_literal_choices(
-        self, node: ASTNode, signature: FunctionType, choices: dict[str, frozenset[str]]
-    ) -> None:
-        """Reject an argument that is not one of the string literals its parameter allows."""
-        names = signature.parameter_names
-        values = self._call_argument_nodes(node, signature.parameters, names)  # type: ignore[attr-defined]
-        for name, value in zip(names, values):
-            allowed = choices.get(name)
-            if allowed is None or value is None:
-                continue
-            if value.type != ASTType.STRING_LITERAL or value.value not in allowed:
-                listed = ", ".join(f"'{choice}'" for choice in sorted(allowed))
+    def _check_float_values(self, node: ASTNode, signature: FunctionType) -> None:
+        """Reject a list[int64] for a function that computes in float64."""
+        parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
+        values = self._call_argument_nodes(node, parameters, signature.parameter_names)  # type: ignore[attr-defined]
+        for value, parameter in zip(values, parameters, strict=True):
+            kind = self._node_type(value) if value is not None else None  # type: ignore[attr-defined]
+            if isinstance(kind, CollectionType) and kind.element == INT64 and kind != parameter:
                 self._raise_error(  # type: ignore[attr-defined]
-                    f"Argument '{name}' of {node.value} must be one of the literals {listed}",
+                    f"{node.value} computes in float64, which does not hold every int64",
                     value,
-                    code="E0346",
-                    help="Write the mode as a string literal, so the compiler can check it",
+                    TypeMismatchError,
+                    code="E0307",
+                    help="Convert the list where the numbers are small enough: `let numbers: list[float64] = values`",
                 )
+
+    def _decided_result(self, node: ASTNode, signature: FunctionType) -> SemanticType:
+        """The type of a call to a function that is not a builtin."""
+        codegen_name = str(node.metadata.get("codegen_name"))
+        if not codegen_name.startswith(FLOAT_MODULES):
+            return signature.returns
+        values = self._call_argument_nodes(node, signature.parameters, signature.parameter_names)  # type: ignore[attr-defined]
+        kinds = [self._node_type(value) if value is not None else None for value in values]  # type: ignore[attr-defined]
+        found = result_member(codegen_name, signature, kinds)
+        if found != signature.returns:
+            node.metadata["result_member"] = signature.returns, found
+        return found
+
+    def _check_pattern(self, node: ASTNode, signature: FunctionType) -> None:
+        """Report a mistake in the pattern of `regex.compile` when it is a literal."""
+        (pattern,) = self._call_argument_nodes(node, signature.parameters, signature.parameter_names)  # type: ignore[attr-defined]
+        if pattern is None or pattern.type != ASTType.STRING_LITERAL:
+            return
+        try:
+            check_pattern(decode_string_value(str(pattern.value)))
+        except PatternError as error:
+            self._raise_error(  # type: ignore[attr-defined]
+                f"Wrong pattern at position {error.position}: {error.message}", pattern, code="E0399"
+            )
 
     def validate_callable_defaults(self) -> None:
         """Reject omitted defaults on callable bindings that are written to.

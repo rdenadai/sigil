@@ -11,20 +11,20 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.main import runtime_link_options
+from src.runtime_sources import runtime_link_options
 from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.net as net\nfrom std.net import NetError, TcpStream\n\n"
+IMPORTS = "import std.net as net\nfrom std.net import NetError, TcpListener, TcpStream\n\n"
 SYNC = "fn main() -> None:\n    print(1)\n"
 OPAQUE = "TcpStream is an opaque type: it cannot be constructed or used as a value"
 
 
 def using(*lines: str) -> str:
-    """Return a program with the lines in a function that has two streams."""
+    """Return a program with the lines in a function that has two streams and a listener."""
     body = "".join(f"    {line}\n" for line in lines)
-    return f"{IMPORTS}fn use(stream: TcpStream, other: TcpStream) -> None:\n{body}\n{SYNC}"
+    return f"{IMPORTS}fn use(stream: TcpStream, other: TcpStream, listener: TcpListener) -> None:\n{body}\n{SYNC}"
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
@@ -34,9 +34,21 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
             "let addresses: Task[Result[list[string], NetError]] = net.resolve(host='h')",
             "let connected: Task[Result[TcpStream, NetError]] = net.connect(host='h', port=80)",
             "let data: Task[Result[Option[list[byte]], NetError]] = net.read(stream=stream, count=10)",
+            "let part: Task[Result[list[byte], NetError]] = net.read_exact(stream=stream, count=10)",
             "let written: Task[Result[None, NetError]] = net.write(stream=stream, data=[byte(1)])",
             "let closed: Task[Result[None, NetError]] = net.close(stream=stream)",
             "let closing: Callable[TcpStream, Task[Result[None, NetError]]] = net.close",
+            "let listening: Task[Result[TcpListener, NetError]] = net.listen(host='h', port=80)",
+            "let shared: Task[Result[TcpListener, NetError]] = net.listen('h', 80, shared=true)",
+            "let secure: Task[Result[TcpStream, NetError]] = net.connect('h', 443, tls=true, trust='ca.pem')",
+            "let serving = net.listen('h', 443, shared=true, certificate='cert.pem', key='key.pem')",
+            "let accepted: Task[Result[TcpStream, NetError]] = net.accept(listener=listener)",
+            "let port: int32 = net.port(listener=listener)",
+            "let address: net.Address = net.peer(stream=stream)",
+            "let client: tuple[string, int32] = (address.host, address.port)",
+            "let stopped: None = net.stop(listener=listener)",
+            "let stopping: Callable[TcpListener, None] = net.stop",
+            "let busy = [net.NetReason.AddressInUse, net.NetReason.PermissionDenied, net.NetReason.TlsFailed]",
             "let error = NetError { reason: net.NetReason.Closed, message: 'done' }",
             "print(error.reason)",
         ),
@@ -62,7 +74,9 @@ def test_a_stream_is_held_and_passed_like_any_value(tmp_path: Path) -> None:
     analyze(tmp_path, source + SYNC)
 
 
-@pytest.mark.parametrize("name", ["listen", "accept", "set_timeout", "sigil_net_connect", "TCP_STREAM"])
+@pytest.mark.parametrize(
+    "name", ["accept_all", "peer_host", "append_bytes", "set_timeout", "sigil_net_connect", "TCP_STREAM"]
+)
 def test_names_that_std_net_does_not_have_are_reported_like_any_other(tmp_path: Path, name: str) -> None:
     imported = errors(tmp_path, f"from std.net import {name}\n\n{SYNC}")
     assert f"Unknown symbol '{name}' in module 'std.net'" in imported
@@ -129,9 +143,21 @@ def test_an_alias_of_the_type_stays_opaque(tmp_path: Path) -> None:
         ("print(len(stream))", "len does not support argument type TcpStream"),
         ("let typed: TcpStream[int32] = stream", "'TcpStream' is not a generic type"),
         ("net.close(stream)", "Task is discarded without running"),
+        ("net.accept(listener)", "Task is discarded without running"),
+        ("let made = TcpListener()", "TcpListener is an opaque type: it cannot be constructed or used as a value"),
+        ("print(listener.port)", "Type 'TcpListener' has no members"),
+        ("print(listener == listener)", "TcpListener values have no =="),
+        ("print(listener)", "print does not support argument type 'TcpListener'"),
+        ("let names = {listener: 1}", "Map key type 'TcpListener' is not hashable"),
+        ("cancel(net.close(listener))", "Argument 1 expects TcpStream"),
+        ("net.stop(stream)", "Argument 1 expects TcpListener"),
+        ("cancel(net.listen('h', 80, 1))", "Argument 3 expects bool"),
+        ("cancel(net.connect('h', 80, 'ca.pem'))", "Argument 3 expects bool"),
+        ("cancel(net.connect('h', 80, tls=true, trust=true))", "Argument 4 expects string"),
+        ("cancel(net.connect('h', 80, tls=true, verify=false))", "Unknown argument 'verify'"),
     ],
 )
-def test_operations_that_a_stream_does_not_have_are_rejected(tmp_path: Path, statement: str, message: str) -> None:
+def test_operations_that_a_handle_does_not_have_are_rejected(tmp_path: Path, statement: str, message: str) -> None:
     same = "fn same[T](a: T, b: T) -> bool:\n    return a == b\n\n"
     assert message in errors(tmp_path, using(statement) + "\n" + same)
 
@@ -200,14 +226,22 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
             "cancel(net.read(alias, 10))",
             "cancel(net.write(alias, [byte(1)]))",
             "cancel(net.close(alias))",
+            "cancel(net.listen('h', 80))",
+            "cancel(net.accept(listener))",
+            "let port = net.port(listener)",
+            "net.stop(listener)",
         ),
     )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     ir_text = str(llvm_module)
-    assert re.search(r"call ptr @sigil_net_connect\(ptr \S+, i32 80\)", ir_text)
+    assert re.search(r"call ptr @sigil_net_connect\(ptr \S+, i32 80, i1 false, ptr \S+\)", ir_text)
     assert re.search(r"call ptr @sigil_stream_write\(ptr \S+, ptr \S+\)", ir_text)
     assert re.search(r"call ptr @sigil_stream_close\(ptr \S+\)", ir_text)
+    assert re.search(r"call ptr @sigil_net_listen\(ptr \S+, i32 80, i1 false, ptr \S+, ptr \S+\)", ir_text)
+    assert re.search(r"call ptr @sigil_listener_accept\(ptr \S+\)", ir_text)
+    assert re.search(r"call i32 @sigil_listener_port\(ptr \S+\)", ir_text)
+    assert re.search(r"call void @sigil_listener_stop\(ptr \S+\)", ir_text)
     # A native whose result holds a list also gets the descriptor of its elements.
     for call, element in ((r"net_resolve\(ptr \S+", "string"), (r"stream_read\(ptr \S+, i32 10", "byte")):
         found = re.search(rf"@sigil_{call}, ptr (\S+)\)", ir_text)
@@ -231,4 +265,47 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
 def test_std_net_links_libuv_without_an_async_entry(tmp_path: Path, source: str, linked: bool) -> None:
     graph, analyses = analyze(tmp_path, source, net="export fn read(count: int32) -> int32:\n    return count\n")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    assert (options["async_runtime"], options["event_loop"]) == (linked, linked)
+    assert (options.async_runtime, options.event_loop) == (linked, linked)
+
+
+CONNECT = "Callable[string, int32, bool, string, Task[Result[TcpStream, NetError]]]"
+
+
+@pytest.mark.parametrize(
+    ("lines", "linked"),
+    [
+        (["cancel(net.connect('h', 80))", "cancel(net.listen('h', 80, shared=true))"], False),
+        (["cancel('h' |> net.connect(80))"], False),
+        (["let open = lambda port: int32 => net.connect('h', port)"], False),
+        (["cancel(net.connect('h', 443, tls=true))"], True),
+        (["cancel(net.connect('h', 443, true))"], True),
+        (["let wanted = false", "cancel(net.connect('h', 443, tls=wanted))"], True),
+        (["cancel(net.connect('h', 443, trust='ca.pem'))"], True),
+        (["cancel(net.listen('h', 443, certificate='c.pem', key='k.pem'))"], True),
+        (["cancel(net.listen('h', 443, false, 'c.pem'))"], True),
+        ([f"let connect: {CONNECT} = net.connect"], True),
+    ],
+)
+def test_only_a_program_that_can_ask_for_tls_links_openssl(tmp_path: Path, lines: list[str], linked: bool) -> None:
+    graph, analyses = analyze(tmp_path, using(*lines))
+    options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
+    assert (options.tls, options.event_loop) == (linked, True)
+
+
+def test_the_form_of_a_call_does_not_depend_on_the_code_around_it(tmp_path: Path) -> None:
+    source = (
+        "from std.net import connect, NetError, TcpStream\n\neffect Ask:\n    fn port() -> int32:\n        ...\n\n"
+        "fn asked() -> Task[Result[TcpStream, NetError]] & {Ask}:\n"
+        "    let port = perform Ask.port()\n    return connect('h', port)\n\n"
+        "fn made[T](value: T, port: int32 = 80) -> Task[Result[TcpStream, NetError]]:\n"
+        "    return connect('h', port)\n\n"
+        "class Client:\n    port: int32\n\n    fn new(port: int32) -> None:\n        self.port = port\n\n"
+        "    async fn open(self) -> Result[TcpStream, NetError]:\n        let port = self.port\n        return await connect('h', port)\n\n"
+        "fn use() -> None:\n    cancel(made(1))\n    cancel(Client(80).open())\n"
+        "    handle cancel(asked()):\n        effect Ask.port():\n            return resume 80\n\n"
+    )
+    for call, linked in (("connect('h'", False), ("connect(tls=true, host='h', port=1 +", True)):
+        text = source.replace("connect('h', port)", f"{call}, port)" if not linked else f"{call} port)")
+        graph, analyses = analyze(tmp_path, text + SYNC)
+        options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
+        assert options.tls is linked, text

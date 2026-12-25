@@ -20,7 +20,8 @@ async fn main() -> Result[None, WorkerError]:
 
 This prints `42`. Run
 [`21f-workers.sl`](../../examples/04-expert/21f-workers.sl) for a complete
-program.
+program, and [`21i-worker-pools.sl`](../../examples/04-expert/21i-worker-pools.sl)
+for workers that share a queue.
 
 ## Workers
 
@@ -33,8 +34,8 @@ fn cpu_count() -> int32
 
 `spawn` calls a top-level function in a new thread. For an `async fn`, `R` is the
 type that it returns. `join` waits for the worker and for the workers that it
-started, and can be called again. `cancel` stops an async function at its next
-`await`. In the initializer of a module variable, `spawn` works only in the main
+started, and can be called again. `cancel` stops an async function, and the Tasks
+that it spawned, at the next `await`. In the initializer of a module variable, `spawn` works only in the main
 thread. `cpu_count` is the number of processors that this program may use.
 
 Only the worker that called `spawn` can use the `Worker`: it cannot be sent.
@@ -54,10 +55,14 @@ waits while the channel is full. `recv` gives the oldest value, or `None` when
 the channel is closed and empty. `close` closes the channel for every worker;
 values already in it can still be read.
 
+Both ends can be sent to any number of workers. Each value goes to one receiver,
+the one that waits longest. `send` returns an error with the reason `Closed` when
+the channel is closed, or when no worker has the `Receiver` any more.
+
 `spawn` and `channel` can only be called: they are not values.
 
 A cancelled `send` that was still waiting does not happen, and a cancelled `recv`
-loses no value.
+loses no value: another `recv` gets it.
 
 ## `WorkerError`
 
@@ -71,4 +76,4 @@ When `main` returns a `WorkerError`, the program prints
 
 [Standard library](README.md)
 
-Designed in: [SEP-045: Workers and Isolates](../../proposals/045-workers-and-isolates.md).
+Designed in: [SEP-045: Workers and Isolates](../../proposals/045-workers-and-isolates.md), [SEP-070: Worker Pools](../../proposals/070-worker-pools.md).

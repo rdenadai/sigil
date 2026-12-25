@@ -3,6 +3,7 @@
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
 
+import random
 import resource
 import socket
 import threading
@@ -35,6 +36,54 @@ def test_binary_data_comes_back_in_small_reads(tmp_path: Path) -> None:
     )
     with serve(echo) as server:
         check(tmp_path, server, source, "true true\n")
+
+
+def test_read_exact_waits_for_every_byte(tmp_path: Path) -> None:
+    def handler(connection: socket.socket) -> None:
+        for part in (b"ab", b"cd", b"e" * 200_000, b"xyz"):
+            connection.sendall(part)
+            time.sleep(0.02)
+        connection.shutdown(socket.SHUT_WR)
+        receive_all(connection)
+
+    source = (
+        "fn exact(result: Result[list[byte], NetError]) -> string:\n"
+        "    return match result:\n        Err(e) => `{e.reason}: {e.message}`\n"
+        "        Ok(data) => data.len() < 10 ? encoding.from_utf8_lossy(data) : string(data.len())\n\n"
+        + MAIN
+        + "    print(exact(await net.read_exact(s, 3)))\n"
+        "    print(exact(await net.read_exact(s, 0)))\n"
+        "    print(exact(await net.read_exact(s, -1)))\n"
+        "    print(exact(await net.read_exact(s, 200001)))\n"
+        # The count reserves nothing.
+        "    print(exact(await net.read_exact(s, 9223372036854775807)))\n"
+        "    print(exact(await net.read_exact(s, 1)))\n"
+        "    try await net.close(s)\n"
+        "    print(exact(await net.read_exact(s, 1)))\n"
+        "    return Ok(None)\n"
+    )
+    expected = (
+        "abc\n\nInvalidArgument: read_exact: the count must not be negative\n200001\n"
+        "Closed: read_exact: expected 9223372036854775807 bytes but the peer finished after 3\n"
+        "Closed: read_exact: expected 1 byte but the peer finished after 0\n"
+        "Closed: read: the stream is closed\n"
+    )
+    with serve(handler) as server:
+        check(tmp_path, server, source, expected)
+
+
+def test_read_exact_keeps_the_order_of_many_pieces(tmp_path: Path) -> None:
+    data = random.Random(5).randbytes(300_000)
+
+    def handler(connection: socket.socket) -> bytes:
+        connection.sendall(data)
+        return receive_all(connection)
+
+    source = MAIN + (
+        "    try await net.write(s, try await net.read_exact(s, 300000))\n    try await net.close(s)\n    return Ok(None)\n"
+    )
+    with serve(handler) as server:
+        check(tmp_path, server, source, "", results=[data])
 
 
 def test_zero_reads_and_a_sticky_end(tmp_path: Path) -> None:

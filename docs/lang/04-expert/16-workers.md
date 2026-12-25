@@ -120,22 +120,59 @@ The channel keeps at most 64 numbers here. A `send` to a full channel waits, so 
 fast worker cannot fill the memory.
 
 `recv` gives `None` when the channel is closed and empty. A channel closes with
-`worker.close(out)`, or when no worker has its `Sender` any more. If the
-`Receiver` is gone, `send` returns an error with the reason `Closed`.
+`worker.close(out)`, or when no worker has its `Sender` any more. When no worker
+has the `Receiver` any more, `send` returns an error with the reason `Closed`.
 
 Any number of workers can have the `Sender`. The messages of each arrive in order,
-and those of different workers mix. Only one worker has the `Receiver`: sending
-it to another worker takes it from the one that had it.
+and those of different workers mix.
 
 For large tables of numbers that several workers change, send a
 [`SharedBuffer`](11-shared-memory.md) from `shared.allocate(size)`. All of them
 see the same bytes.
 
+## Several workers for one queue
+
+Any number of workers can have the `Receiver` too. Each message goes to one of
+them, the first that is free. So a pool of workers is a loop:
+
+```sigil
+record Job:
+    number: int64
+    answer: Sender[int64]
+
+async fn work(jobs: Receiver[Job]) -> Result[None, WorkerError]:
+    loop:
+        let job = try await worker.recv(jobs)
+        if job is Job:
+            try await worker.send(job.answer, job.number * job.number)
+        else:
+            return Ok(None)
+
+fn start_pool(size: int32) -> Result[Sender[Job], WorkerError]:
+    let (jobs, inbox) = try worker.channel[Job](16)
+    for _ in 0..size:
+        let _ = try worker.spawn(work, inbox)
+    return Ok(jobs)
+```
+
+The answers come back through the `Sender` in the job, in the order in which the
+workers finish. `worker.close(jobs)` ends the pool after the jobs in the queue.
+
+A job that fails ends its worker, and the job is lost. The other workers go on,
+and jobs that the worker had not seen yet go to them. So limit the wait for an
+answer with [`time.timeout`](../std/time.md#time-limits-timeout), and start a new
+worker when `join` returns an error.
+[`21i-worker-pools.sl`](../../examples/04-expert/21i-worker-pools.sl) does both.
+
+`start_pool` returns only the `Sender`. A function that keeps `inbox` is a receiver
+too: when all workers have failed, `send` would wait for it, and not return
+`Closed`.
+
 ## Async functions in a worker
 
 The function of a worker can be `async`. The worker then runs its own Tasks, and
-ends when all of them have ended. `worker.cancel(started)` stops it at the next
-`await`, and `finally` blocks run. A function that is not `async` has no such
+ends when all of them have ended. `worker.cancel(started)` stops all of them at the
+next `await`, and `finally` blocks run. A function that is not `async` has no such
 point and runs to its end.
 
 ## When a worker fails
@@ -153,7 +190,7 @@ match await worker.join(started):
 |---|---|
 | `Trapped` | the worker ended with a mistake, such as an index outside a list |
 | `Cancelled` | the worker was cancelled |
-| `Closed` | the other side of the channel is gone |
+| `Closed` | the channel is closed, or nobody has its `Receiver` any more |
 | `InvalidArgument` | the capacity of the channel is not from 1 to 1048576, or a module variable of a worker calls `spawn` |
 | `Other { errno }` | the system has no thread, memory or file descriptors for a worker |
 
@@ -166,4 +203,4 @@ detect it.
 
 [Previous: Refinement types](15-refinement-types.md) | [Expert](README.md) | Next: [Static verification](17-static-verification.md)
 
-Designed in: [SEP-045: Workers and Isolates](../../proposals/045-workers-and-isolates.md).
+Designed in: [SEP-045: Workers and Isolates](../../proposals/045-workers-and-isolates.md), [SEP-070: Worker Pools](../../proposals/070-worker-pools.md).

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import src.main as main_module
+from src import runtime_sources
 from src.cli import command
 from src.cli.toolchain import archive_command, export_list, shared_library_command
 
@@ -41,7 +42,7 @@ def toolchain_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
-    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
+    monkeypatch.setattr(runtime_sources, "runtime_inputs", lambda: ["prebuilt.o"])
     monkeypatch.setattr(main_module, "c_compiler", lambda: "cc")
     return calls
 
@@ -87,7 +88,7 @@ def test_staticlib_archives_a_pic_object_with_the_runtime(tmp_path: Path, monkey
 
 def test_staticlib_with_async_code_archives_the_task_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = toolchain_calls(monkeypatch)
-    monkeypatch.setattr(main_module, "async_runtime_inputs", lambda: ["async.o"])
+    monkeypatch.setattr(runtime_sources, "async_runtime_inputs", lambda: ["async.o"])
     source = tmp_path / "mathlib.sl"
     source.write_text("async fn tick() -> None:\n    return\n\n" + LIBRARY)
     build = tmp_path / "build"
@@ -138,6 +139,22 @@ def test_library_rejects_main(
     source.write_text("fn main() -> None:\n    print(1)\n")
     assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), f"--emit={kind}") == 1
     assert f"--emit={kind} builds a library for C; remove main" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("call", ["wait_for_stop()", "finish_within(time.seconds(1))"])
+def test_library_rejects_what_ends_the_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], call: str
+) -> None:
+    """docs/examples/04-expert/21j-stopping-a-service.sl"""
+    toolchain_calls(monkeypatch)
+    source = tmp_path / "lib.sl"
+    source.write_text(
+        "import std.process as process\nimport std.time as time\n\n"
+        f"extern 'C' fn begin() -> None:\n    let _ = process.{call}\n"
+    )
+    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=staticlib") == 1
+    message = f"a library for C cannot call process.{call.split('(')[0]}: the signals"
+    assert message in capsys.readouterr().err
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the shared library suffix and export file are per platform")

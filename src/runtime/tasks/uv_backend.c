@@ -16,8 +16,9 @@
 
 /* The loop of this thread, or NULL. A worker that traps leaves it as it is, so it cannot be a part of the thread. */
 static _Thread_local uv_loop_t *loop;
-/* One for the streams, one for the child processes, one for the workers. */
-enum { CLOSERS = 3 };
+/* One for the streams, one for the listeners, one for the child processes, one for the workers, one for the
+ * end of a service. */
+enum { CLOSERS = 5 };
 static _Thread_local void (*close_open_handles[CLOSERS])(void);
 
 static void poll_loop(uint8_t block) {
@@ -102,11 +103,13 @@ typedef struct {
     uv_timer_t handle;
     sigil_task *task;
     void *result;
+    sigil_task *work;
 } sleep_timer;
 
 typedef struct {
     uint64_t milliseconds;
     void *result;
+    sigil_task *work; /* cancelled when the time is over, or NULL */
     sleep_timer *timer;
 } sleep_request;
 
@@ -118,6 +121,7 @@ static void timer_fired(uv_timer_t *handle) {
     sleep_timer *timer = handle->data;
     uv_close((uv_handle_t *)handle, timer_closed);
     sigil_task_complete(timer->task, timer->result);
+    if (timer->work != NULL) sigil_task_cancel(timer->work);
 }
 
 static void sleep_start(sigil_task *task, void *env) {
@@ -126,6 +130,7 @@ static void sleep_start(sigil_task *task, void *env) {
     if (timer == NULL) sigil_abort_oom();
     timer->task = task;
     timer->result = request->result;
+    timer->work = request->work;
     if (uv_timer_init(sigil_uv_loop(), &timer->handle) != 0) abort();
     timer->handle.data = timer;
     request->timer = timer;
@@ -141,9 +146,17 @@ static void sleep_cancel(void *env) {
     uv_close((uv_handle_t *)&request->timer->handle, timer_closed);
 }
 
-sigil_task *sigil_task_sleep(uint64_t milliseconds, void *result) {
+static sigil_task *new_sleep(uint64_t milliseconds, void *result, sigil_task *work) {
     sleep_request *request = malloc(sizeof(*request));
     if (request == NULL) sigil_abort_oom();
-    *request = (sleep_request){milliseconds, result, NULL};
+    *request = (sleep_request){milliseconds, result, work, NULL};
     return sigil_task_new_native(sleep_start, sleep_cancel, request, free, NULL);
+}
+
+sigil_task *sigil_task_sleep(uint64_t milliseconds, void *result) {
+    return new_sleep(milliseconds, result, NULL);
+}
+
+sigil_task *sigil_task_alarm(uint64_t milliseconds, sigil_task *work) {
+    return new_sleep(milliseconds, NULL, work);
 }

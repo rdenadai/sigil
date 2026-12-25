@@ -18,7 +18,7 @@ import platform
 import re
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import cache
 from hashlib import sha256
 from importlib.util import find_spec
@@ -27,6 +27,7 @@ from shutil import which
 from tempfile import NamedTemporaryFile
 
 from src.module_graph import ModuleGraph
+from src.runtime_sources import RuntimeParts
 
 CACHE_FOLDER = ".sigil-cache"
 MAX_CACHE_BYTES = 64 * 1024 * 1024
@@ -38,12 +39,12 @@ _SETTLED_NS = 2_000_000_000
 
 @dataclass(frozen=True, slots=True)
 class CachedBuild:
-    """What a build produced before the link: its LLVM IR, the optimized IR, the object, and the link options."""
+    """What a build produced before the link: its LLVM IR, the optimized IR, the object, and the runtime that it links."""
 
     llvm_ir: bytes
     optimized_ir: bytes
     object_file: bytes
-    runtime_options: dict[str, bool]
+    runtime_parts: RuntimeParts
 
     def write(self, ir: Path, optimized_ir: Path, object_file: Path) -> None:
         """Put back the files that a full build would leave in the build folder."""
@@ -127,17 +128,17 @@ class BuildCache:
             fields = json.loads(header)
             first, second = fields["ir"], fields["ir"] + fields["optimized"]
             os.utime(path)
-            return CachedBuild(data[:first], data[first:second], data[second:], fields["runtime"])
+            return CachedBuild(data[:first], data[first:second], data[second:], RuntimeParts(**fields["runtime"]))
         except (OSError, ValueError, KeyError):
             return None
 
     def save(
-        self, key: str | None, ir: Path, optimized_ir: Path, object_file: Path, runtime_options: dict[str, bool]
+        self, key: str | None, ir: Path, optimized_ir: Path, object_file: Path, runtime_parts: RuntimeParts
     ) -> None:
         """Save the files of a build that just ran; `optimized_ir` exists only when it optimized."""
         try:
             optimized = optimized_ir.read_bytes() if optimized_ir.exists() else b""
-            self.store(key, CachedBuild(ir.read_bytes(), optimized, object_file.read_bytes(), runtime_options))
+            self.store(key, CachedBuild(ir.read_bytes(), optimized, object_file.read_bytes(), runtime_parts))
         except OSError:
             pass  # The link reports a missing object.
 
@@ -147,7 +148,11 @@ class BuildCache:
             return
         if compiler_changed():
             return
-        fields = {"ir": len(build.llvm_ir), "optimized": len(build.optimized_ir), "runtime": build.runtime_options}
+        fields = {
+            "ir": len(build.llvm_ir),
+            "optimized": len(build.optimized_ir),
+            "runtime": asdict(build.runtime_parts),
+        }
         body = json.dumps(fields).encode() + b"\n" + build.llvm_ir + build.optimized_ir + build.object_file
         if len(body) > MAX_CACHE_BYTES:
             return  # It would push out every other entry, and then itself.

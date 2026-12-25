@@ -36,6 +36,10 @@ true
 The [temperature monitor](../temperature-monitor.md#3-validate-each-sensor-reading)
 uses a record to keep each reading's sensor name and temperature together.
 
+A field can have the name of a reserved word, as many documents need: `type: string`, and
+`Event { type: 'push' }`. No variable can have that name, so taking the record apart needs another
+one: `let Event { type: kind } = event`.
+
 ## Spread and Destructure Records
 
 Named record literals support spread from the same specialized nominal type:

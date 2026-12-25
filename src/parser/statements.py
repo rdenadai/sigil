@@ -22,7 +22,6 @@ from src.lexer import (
 from src.lexer.scanners import decode_integer_literal, is_custom_numeric_suffix
 from src.parser.constants import (
     COLLECTION_ANNOTATIONS,
-    METHOD_NAMES,
     TYPE_DEFAULT_FACTORIES,
     TYPE_PARSE,
 )
@@ -56,6 +55,7 @@ class StatementParserMixin(
 
         attr_type = None
         type_name = None
+        type_token = None
         declared_type: ASTNode | None = None
         if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
             self._match({TokenDelimiter.COLON})
@@ -76,7 +76,7 @@ class StatementParserMixin(
                 declared_type = self._parse_type()  # type: ignore[attr-defined]
                 attr_type = TokenAnnotationTypes.NONE
             else:
-                attr_type, type_name = self._define_attribute_type()
+                attr_type, type_name, type_token = self._define_attribute_type()
 
         token_assign = self._accept({TokenOperator.EQUAL})
         if token_assign:
@@ -103,6 +103,7 @@ class StatementParserMixin(
                 var_type=TokenAnnotationTypes.NONE if attr_type is None else attr_type,
                 type_name=type_name,
                 declared_type=declared_type,
+                type_token=type_token,
             ),
             children=[value],
             token=identifier_token,
@@ -212,6 +213,7 @@ class StatementParserMixin(
             param_name = self._match(accepted_names)
             attr_type = TokenAnnotationTypes.NONE
             type_name = None
+            type_token = None
             declared_type = None
             has_annotation = bool((token_m := self._current_token()) and token_m.type == TokenDelimiter.COLON)
             if has_annotation:
@@ -224,7 +226,7 @@ class StatementParserMixin(
                         attr_type = TokenAnnotationTypes.OBJECT
                         type_name = str(declared_type.value)
                 else:
-                    attr_type, type_name = self._define_attribute_type()
+                    attr_type, type_name, type_token = self._define_attribute_type()
             default = None
             if generators is None:
                 default = self._expression() if self._accept({TokenOperator.EQUAL}) else None
@@ -247,6 +249,7 @@ class StatementParserMixin(
                     declared_type=declared_type,
                     default=default,
                     has_annotation=has_annotation,
+                    type_token=type_token,
                 )
             )
 
@@ -376,13 +379,15 @@ class StatementParserMixin(
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
         # Bypass main function here to avoid conflict
-        is_main = getattr(self._current_token(), "type", None) == TokenKeyword.MAIN
+        is_main = not method and getattr(self._current_token(), "type", None) == TokenKeyword.MAIN
         if is_main:
             self._match({TokenKeyword.MAIN})
         else:
             # Regular function parsing
-            func_name_token = self._match(
-                METHOD_NAMES if method else {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
+            func_name_token = (
+                self._method_name()
+                if method
+                else self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
             )
 
         type_parameters = ()
@@ -401,6 +406,7 @@ class StatementParserMixin(
 
         attr_type = TokenAnnotationTypes.NONE
         return_type_name = None
+        return_type_token = None
         return_type_node = None
         if (token_an := self._current_token()) and token_an.type == TokenOperator.ARROW:
             self._match({TokenOperator.ARROW})
@@ -425,7 +431,7 @@ class StatementParserMixin(
                         attr_type = TokenAnnotationTypes.OBJECT
                         return_type_name = str(return_type_node.value)
                 elif not grouped_return:
-                    attr_type, return_type_name = self._define_attribute_type()
+                    attr_type, return_type_name, return_type_token = self._define_attribute_type()
 
         effects = self._effect_clause()
         has_body = not extern or getattr(self._current_token(), "type", None) == TokenDelimiter.COLON
@@ -451,6 +457,7 @@ class StatementParserMixin(
                 return_type=attr_type,
                 return_type_name=return_type_name,
                 return_type_node=return_type_node,
+                return_type_token=return_type_token,
                 type_parameters=type_parameters,
                 type_parameter_bounds=type_parameter_bounds,
                 effects=effects or (),

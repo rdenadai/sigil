@@ -3,13 +3,16 @@
 
 #include "lists_internal.h"
 
+/* Where the bytes of a text are: a constant of the program, behind the handle, or an allocation of their own. */
+typedef enum { SIGIL_BYTES_STATIC, SIGIL_BYTES_INSIDE, SIGIL_BYTES_APART } sigil_bytes_storage;
+
 /* The storage of each container, for its own file and for workers/transfer.c, which copies it. */
 struct sigil_string {
     uint8_t *bytes;
     uint64_t byte_length;
     uint64_t scalar_length;
     uint64_t refcount;
-    uint8_t owns_bytes;
+    uint8_t storage;
 };
 
 /* A removal leaves a hole in the entries, so that it does not move the ones after it. `count` holes are among the

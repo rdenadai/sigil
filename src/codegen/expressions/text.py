@@ -107,7 +107,7 @@ class TextCodegenMixin:
         if (declared := node.metadata.get("provided_method")) is not None:
             # `self` in an inherited method has the type of its class here, not of the subclass.
             kind = self._substitute_type(declared, self._type_substitutions)
-        if node.value == "to_string" and self._provides_text(kind):
+        if node.value == "to_string" and self._provides_text(kind) and not node.children:
             return self._emit_text(value, kind)
         if node.value in {"equals", "hash", "compare"}:
             return self._emit_provided_equality(node, value, kind, provided=declared is not None)

@@ -592,6 +592,81 @@ def test_native_compiler_calls_super_in_module_constructor(tmp_path: Path) -> No
     assert result.stdout == "41\n"
 
 
+def test_an_inherited_constructor_calls_the_static_methods_of_its_own_module(tmp_path: Path) -> None:
+    # The constructor also runs in the module of the subclass, where `Base` is another class or no class at all.
+    # Coverage program: docs/examples/04-expert/30-contracts.sl.
+    (tmp_path / "shapes.sl").write_text(
+        """export class Base:
+    static const LIMIT: int64 = 50
+    pub size: int64
+    fn new(size: int64):
+        requires size <= Base.LIMIT
+        requires Base.fits(size)
+        self.size = Base.larger(size)
+    static fn fits(size: int64) -> bool:
+        return size > 0
+    static fn larger(size: int64) -> int64:
+        return size + 1
+
+export class Many[T]:
+    pub items: list[T] = []
+    fn new(item: T):
+        requires Many[T].fits(item)
+        self.items := Many[T].twice(item)
+    static fn fits(item: T) -> bool:
+        return true
+    static fn twice(item: T) -> list[T]:
+        return [item, item]
+""",
+        encoding="utf-8",
+    )
+    source = """import shapes
+
+effect Ask:
+    fn ask() -> int64:
+        ...
+
+{others}
+class Box(shapes.Base):
+    fn new(size: int64):
+        super(size)
+
+class Small(Box):
+    fn new():
+        super(1)
+
+class Texts(shapes.Many[string]):
+    fn new(item: string):
+        super(item)
+
+class Answer(shapes.Base):
+    fn new(size: int64) -> None & {{Ask}}:
+        super(size)
+        self.size := self.size + perform Ask.ask()
+
+fn answer() -> int64 & {{Ask}}:
+    return Answer(3).size
+
+fn main() -> None:
+    print(Box(3).size)
+    print(Small().size)
+    print(Texts('a').items)
+    let size: int64 = handle answer():
+        effect Ask.ask() => resume 5
+    print(size)
+    print(Box(size - 9).size)
+"""
+    others = "".join(
+        f"class {name}:\n    static fn fits(size: int64) -> bool:\n        return false\n"
+        "    static fn larger(size: int64) -> int64:\n        return 100\n\n"
+        for name in ("Base", "Many")
+    )
+    for classes in ("", others):
+        result = run_program(tmp_path, source.format(others=classes), capture_native_output=True)
+        assert result.stdout == "4\n2\n[a, a]\n9\n", result.stderr
+        assert "contract violated: requires Base.fits(size)\n  --> shapes.sl:6:9\n" in result.stderr
+
+
 def test_native_compiler_resolves_super_through_aliased_imported_base(tmp_path: Path) -> None:
     (tmp_path / "base.sl").write_text(
         "export class Base:\n    pub fn value() -> int32:\n        return 1\n",
@@ -1730,6 +1805,28 @@ def test_native_compiler_keeps_map_iterator_when_imported_subclass_value_is_unch
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
+
+
+def test_native_compiler_keeps_map_iterator_when_a_union_gets_the_same_list(tmp_path: Path) -> None:
+    """The list is the same, though `==` says no because of NaN: docs/examples/02-intermediate/28-json-values.sl."""
+    result = run_program(
+        tmp_path,
+        "fn main() -> None:\n"
+        "    let zero = 0.0\n"
+        "    let items: list[float64] = [zero / zero]\n"
+        "    let values: map[int32, Union[int32, list[float64]]] = {1: items}\n"
+        "    let cursor = iter(values)\n"
+        "    let first = next(cursor)\n"
+        "    values.set(1, items)\n"
+        "    print(next(cursor) == Ok(None))\n"
+        "    let again = iter(values)\n"
+        "    values.set(1, 2)\n"
+        "    print(next(again) == Ok(None))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\nfalse\n"
 
 
 def test_native_compiler_distributes_shared_imported_method_default(tmp_path: Path) -> None:

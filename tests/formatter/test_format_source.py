@@ -50,6 +50,7 @@ def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
             "fn main() -> None:\n    if true:\n        print(1)\n",
             id="four-space-indentation",
         ),
+        pytest.param("a.match (r\"it's \\d\")\n", "a.match(r\"it's \\d\")\n", id="raw-strings"),
         pytest.param("let x:int32=a+b*c\n", "let x: int32 = a + b * c\n", id="binary-operators-and-annotations"),
         pytest.param("let y = f(1 ,2,3)\n", "let y = f(1, 2, 3)\n", id="commas"),
         pytest.param("let a=m![ [1,2],[3 , -4] ]\n", "let a = m![[1, 2], [3, -4]]\n", id="matrix-literal"),

@@ -112,7 +112,7 @@ binding_tuple = lparen, [ declaration_pattern, comma,
 binding_rest = ellipsis, ( identifier | placeholder );
 binding_record = identifier, lbrace, [ binding_field, { comma, binding_field },
                   [ comma, record_rest ], [ comma ] | record_rest, [ comma ] ], rbrace;
-binding_field = identifier, [ colon, declaration_pattern ];
+binding_field = identifier | field_name, colon, declaration_pattern;
 record_rest = ellipsis, ( placeholder | identifier, colon, type );
 literal_declaration = "literal", identifier, colon, type, equal, expression;
 ownership_qualifier = "linear" | "affine";
@@ -169,12 +169,14 @@ finishes_method = "@", "finishes", newline;
    attributes and methods are private by default. `pub` explicitly opts a
    member into the public interface; there is no `private` modifier. *)
 member_modifier = "override" | "static" | "pub" | "const";
-class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
-(* These are type names, and also names of methods, as in `values.set(0, 1)` and `rng.float()`. *)
-method_name = identifier | "set" | "bool" | "float" | "float32";
-(* `from` follows a dot in `Port.from(x)`, a conversion of a refinement type. *)
-(* After a dot no junction or declaration can start, so `mask.all()` and `m.var()` are calls of methods. *)
-member_name = method_name | "from" | "all" | "any" | "var";
+class_attribute = ( identifier | field_name, colon, type ), [ equal, expression ], statement_end;
+(* Where a colon follows, a reserved word is the name of a field, as in `type: string` and `Event { type: kind }`. *)
+field_name = method_name;
+(* After `fn` in a class or a protocol, and after a dot, nothing but a name can start. So a reserved word is a name
+   there, as in `pattern.match(text)`, `values.set(0, 1)`, and `mask.all()`. *)
+method_name = identifier | reserved_word;
+reserved_word = ? a word that this grammar has in quotes, in lower case, but not self or super ?;
+member_name = method_name | "None" | "Ellipsis" | "Object" | "Callable";
 method_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,
                       method_name, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
@@ -207,13 +209,13 @@ protocol_method_signature = [ "static" ], [ "pure" ], [ "async" ], function_keyw
                      [ arrow, function_return_type ], [ effect_clause ], ( newline | colon, signature_stub );
 signature_stub = newline, indent, ( ellipsis | "pass" ), newline, dedent;
 associated_type = "type", identifier, newline;
-protocol_field = identifier, colon, type, newline;
+protocol_field = field_name, colon, type, newline;
 enum_declaration = "enum", identifier, [ type_parameters ], colon, enum_block;
 enum_block = indent, enum_variant, { enum_variant }, dedent;
 enum_variant = identifier, [ lbrace, record_field_inline,
                { comma, record_field_inline }, [ comma ], rbrace ],
                [ arrow, type ], newline;
-record_field_inline = identifier, [ colon, type ], [ equal, expression ];
+record_field_inline = ( identifier | field_name, colon, type ), [ equal, expression ];
 struct_declaration = "struct", identifier, [ type_parameters ], colon,
                     record_block;
 
@@ -311,7 +313,7 @@ list_pattern = lbracket, [ pattern, { comma, pattern }, [ comma, binding_rest ],
 struct_pattern = identifier, { dot, identifier }, lbrace, [ field_pattern, { comma, field_pattern },
                  [ comma, record_rest ], [ comma ] | record_rest, [ comma ] ], rbrace
                | identifier, dot, identifier, { dot, identifier };
-field_pattern = identifier, [ colon, pattern ];
+field_pattern = identifier | field_name, colon, pattern;
 literal_pattern = literal;
 identifier_pattern = identifier;
 parenthesized_pattern = lparen, pattern, rparen;
@@ -361,9 +363,11 @@ comparison_expression = bitwise_or_expression,
                         [ ordered_comparison_operator, bitwise_or_expression,
                           { ordered_comparison_operator, bitwise_or_expression }
                         | non_chained_comparison_operator, bitwise_or_expression
+                        | membership_operator, bitwise_or_expression, { range_operator, bitwise_or_expression }
                         | identity_operator, ( type | bitwise_or_expression ) ];
 ordered_comparison_operator = "<" | "<=" | ">" | ">=";
-non_chained_comparison_operator = "==" | "!=" | "in" | "∈" | "not" "in";
+non_chained_comparison_operator = "==" | "!=" | membership_operator;
+membership_operator = "in" | "∈" | "not" "in";
 identity_operator = "is" | "is" "not";
 (* The right operand of `is` is a type when it starts with a type keyword
    other than `None` (`int32`, `string`, `list`, `tuple`, `Callable`,
@@ -447,7 +451,7 @@ call_expression = ( explicit_generic_application | identifier | "super" | member
                    [ lbracket, type_argument, { comma, type_argument }, rbracket, { dot, identifier } ],
                    lbrace, [ record_contribution, { comma, record_contribution }, [ comma ] ], rbrace;
   record_contribution = field_initializer | ellipsis, expression;
-  field_initializer = identifier, colon, expression;
+  field_initializer = field_name, colon, expression;
 call_argument = expression | ellipsis, expression | identifier, equal, expression;
 (* `assert_matches` reads its second argument as a match pattern, so a call
    to it always means the builtin. A pattern has no guard here, and its
@@ -559,7 +563,10 @@ complex_literal = ( integer_literal | float_literal ), "i";
 boolean_literal = "true" | "false";
 none_literal = "None";
 ellipsis_literal = "...";
-string_literal = single_quote, { character | escape }, single_quote;
+string_literal = single_quote, { character | escape }, single_quote | raw_string_literal;
+(* A text in which `\` is a plain character: r'\d+'. It ends at the next quote of the kind that starts it. *)
+raw_string_literal = "r", single_quote, ? characters except a single quote ?, single_quote
+                   | "r", double_quote, ? characters except a double quote ?, double_quote;
 char_literal = "c", single_quote, { character | escape }, single_quote;
 byte_literal = "b", single_quote, { character | escape }, single_quote;
 string_template = backtick, { character | interpolation }, backtick;
@@ -668,6 +675,7 @@ character = ? any source character except quote, backtick, or newline ?;
 escape = "\\", ? escaped character ?;
 
 single_quote = "'";
+double_quote = ? the character U+0022 ?;
 backtick = "`";
 comma = ",";
 colon = ":";
