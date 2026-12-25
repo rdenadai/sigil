@@ -83,6 +83,10 @@ HIERARCHIES = {
     "line-quiet-parents": quiet(LINE, "R", "M"),
     "first-omits": DEFAULT.replace("super(`{m}m`)", "super()").replace("super(`{o}o`)", "super()"),
     "second-omits": quiet(DEFAULT.replace("super(`{o}o`)", "super()"), "M", "O"),
+    # `O` gives `r` and not `d`, so the default runs although `M` gives a `d`.
+    "default-performs": DIAMOND.replace("(r: string)", "(r: string, d: int64 = @('d'))")
+    .replace("`r{r}{@(r)}`", "`r{r}{d}{@(r)}`")
+    .replace("super(`{m}m`)", "super(`{m}m`, 9)"),
     "contract": quiet(DIAMOND, "M", "O").replace(
         "        super(`{o}o`)", "        requires o == 'xx'\n        super(`{o}o`)"
     ),
