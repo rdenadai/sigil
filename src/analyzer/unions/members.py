@@ -24,6 +24,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     can_assign,
+    is_json,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_parts import subject_members
@@ -313,6 +314,8 @@ def _protocol_member(union: UnionType) -> tuple[SemanticType] | None:
 
 
 def _child_types(semantic_type: SemanticType) -> tuple[SemanticType, ...]:
+    if is_json(semantic_type):
+        return ()
     children: list[SemanticType] = []
     for name in ("inner", "success", "error", "element", "key", "value", "returns"):
         child = getattr(semantic_type, name, None)

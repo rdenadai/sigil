@@ -28,6 +28,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
     UnknownType,
+    is_json,
 )
 from src.lexer import TokenOperator
 from src.parser.properties import generator_name
@@ -43,7 +44,7 @@ def without_generator(kind: SemanticType) -> SemanticType | None:
     if kind.wide is not None:
         missing = without_generator(kind.wide)
         return kind if missing == kind.wide else missing
-    if kind in GENERATED_SCALARS:
+    if kind in GENERATED_SCALARS or is_json(kind):
         return None
     parts: tuple[SemanticType, ...]
     if isinstance(kind, (ArrayType, CollectionType)):

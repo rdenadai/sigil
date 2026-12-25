@@ -171,7 +171,7 @@ class CallCPSCodegenMixin:
                 self._locals[statement.value.name] = slot
                 semantic_type = result_type
                 self._local_semantic_types[statement.value.name] = semantic_type
-                self._track_managed_local(slot, semantic_type)
+                self._own_local(statement.value.name, slot, semantic_type)
             self._emit_cps_sequence(
                 statements,
                 function,

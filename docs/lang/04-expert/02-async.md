@@ -3,9 +3,9 @@
 **Status: implemented.** [SEP-023](../../proposals/023-async-await.md)
 defines the language design. Async programs compile and run on a
 single-threaded Task executor; Linux is the supported platform. `std.io` offers
-timers, line input and whole-file reads and writes, `std.net` offers DNS lookups
-and TCP clients, and `std.process` runs child processes. TCP servers, macOS CI
-and Windows come later; see
+timers, line input and whole-file reads and writes, `std.net` offers DNS lookups,
+TCP clients and servers, and `std.process` runs child processes. macOS CI and
+Windows come later; see
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 Calling an `async fn` runs nothing. It returns a `Task[T]`, whose body starts when
@@ -43,6 +43,9 @@ When every Task waits and none can wake, the program aborts with
 cancelled with it, and the `finally` blocks of the Task run before those of the
 call. A spawned Task, or one that something else still holds, keeps running, so
 spawn work that must finish.
+
+[`time.timeout(task, limit)`](../std/time.md#time-limits-timeout) cancels a Task that
+takes too long, and gives an `Err` to the one that waits.
 
 ## Tasks and errors
 
@@ -100,19 +103,19 @@ program, not both: each keeps bytes the other cannot see. See
 
 [`21c-async-files.sl`](../../examples/04-expert/21c-async-files.sl) reads and
 writes files. [`std.io`](../std/io.md#async-functions) has the details of each
-call, and `io.encode_utf8` and `io.decode_utf8` to turn text into bytes and back.
+call, and [`std.encoding`](../std/encoding.md) turns text into bytes and back.
 
 ## Talking to a server with `std.net`
 
 ```sigil
-import std.io as io
+import std.encoding as encoding
 import std.net as net
 from std.net import NetError
 
 async fn fetch(host: string, port: int32) -> Result[string, NetError]:
     let stream = try await net.connect(host, port)
     let request = `GET / HTTP/1.0\r\nHost: {host}\r\n\r\n`
-    try await net.write(stream, io.encode_utf8(request))
+    try await net.write(stream, encoding.utf8(request))
     let answer: list[byte] = []
     loop true:
         let data = try await net.read(stream, 4096)
@@ -122,7 +125,7 @@ async fn fetch(host: string, port: int32) -> Result[string, NetError]:
         else:
             break
     try await net.close(stream)
-    return Ok(io.decode_utf8(answer))
+    return Ok(encoding.from_utf8_lossy(answer))
 
 async fn main() -> Result[None, NetError]:
     print(try await fetch('example.com', 80))
@@ -143,11 +146,10 @@ between writes, so read until `None` or until you have what you need. An `Ok` fr
 them.
 
 A `TcpStream` closes by itself when nothing refers to it any more, but its
-unfinished writes are lost then. Call `net.close` when they have to be sent. There
-are no timeouts yet.
+unfinished writes are lost then. Call `net.close` when they have to be sent.
 
 [`std.net`](../std/net.md) lists the reasons of its errors and the rules for streams that
-several Tasks share.
+several Tasks share. It also has [servers](../std/net.md#servers).
 
 ## Names and blocking calls
 
@@ -164,4 +166,4 @@ I/O with `std.io`,
 
 [Previous: Effects](01-effects.md) | [Expert](README.md) | Next: [Iterators](07-iterators.md)
 
-Designed in: [SEP-023: Async and Await](../../proposals/023-async-await.md), [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md).
+Designed in: [SEP-023: Async and Await](../../proposals/023-async-await.md), [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md).

@@ -21,7 +21,7 @@ from tests.e2e.native_harness import (
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = "import std.io as io\nfrom std.io import IoError\n\n"
+IMPORTS = "import std.encoding as encoding\nimport std.io as io\nfrom std.io import IoError\n\n"
 # Prints one line of input, or EOF.
 READER = (
     "async fn reader(name: string) -> Result[None, IoError]:\n"
@@ -97,13 +97,13 @@ def test_cold_tasks_and_utf8_helpers_work_in_a_synchronous_main(tmp_path: Path) 
         "    let nap = io.sleep(60000)\n"
         "    let line = io.read_line()\n"
         "    cancel(line)\n"
-        "    let data = io.encode_utf8('é€')\n"
+        "    let data = encoding.utf8('é€')\n"
         "    print(data)\n"
         "    data.append(byte(255))\n"
         "    data.append(byte(65))\n"
-        "    print(io.decode_utf8(data))\n"
-        "    print(data |> io.decode_utf8 |> io.encode_utf8)\n"
-        "    print(io.encode_utf8('') == io.encode_utf8(io.decode_utf8([])))\n"
+        "    print(encoding.from_utf8_lossy(data))\n"
+        "    print(data |> encoding.from_utf8_lossy |> encoding.utf8)\n"
+        "    print(encoding.utf8('') == encoding.utf8(encoding.from_utf8_lossy([])))\n"
     )
     expected = "[195, 169, 226, 130, 172]\né€\ufffdA\n[195, 169, 226, 130, 172, 239, 191, 189, 65]\ntrue\n"
     run_with_asan(tmp_path, source, expected)
@@ -329,14 +329,14 @@ def test_managed_values_survive_waits_on_the_loop(tmp_path: Path) -> None:
 def test_async_tests_can_wait_on_std_io(tmp_path: Path) -> None:
     program = tmp_path / "io_test.sl"
     program.write_text(
-        "import std.io as io\n\n"
+        "import std.encoding as encoding\nimport std.io as io\n\n"
         "test 'sleeps':\n"
         "    let slept = match await io.sleep(1):\n"
         "        Err(e) => `{e.reason}`\n"
         "        _ => 'slept'\n"
         "    assert slept == 'slept'\n\n"
         "test 'encodes without waiting':\n"
-        "    assert len(io.encode_utf8('é')) == 2\n"
+        "    assert len(encoding.utf8('é')) == 2\n"
     )
     result = compile_program(program, tmp_path / "build", "--test")
     assert result.returncode == 0, result.stdout + result.stderr

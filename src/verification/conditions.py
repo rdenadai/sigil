@@ -631,11 +631,14 @@ class _Follower(
         if operator in {"and", "or"}:
             left = self._boolean(left_node)
             return self._lazily(left, lambda: self._boolean(right_node), stops_with=operator == "or")
-        if operator in {"is", "is not"} and right_node.type == ASTType.NONE_LITERAL:
+        if operator in {"is", "is not", "==", "!="} and right_node.type == ASTType.NONE_LITERAL:
             value = self._any(left_node)
             # Any other value is there, as the one of an `Option` that an earlier test found.
             has_value = self._present(value, node)[0] if isinstance(value.kind, OptionType) else "true"
-            return Value(BOOL, has_value if operator == "is not" else self.script.negated(has_value))
+            return Value(BOOL, has_value if operator in {"is not", "!="} else self.script.negated(has_value))
+        if operator in {"in", "not in"} and right_node.type == ASTType.RANGE_EXPRESSION:
+            within = self._within_range(self._value(left_node), right_node, node)
+            return Value(BOOL, within if operator == "in" else self.script.negated(within))
         left_value, right_value = self._any(left_node), self._any(right_node)
         if operator in {"in", "not in"}:
             items = self._contents(right_value)

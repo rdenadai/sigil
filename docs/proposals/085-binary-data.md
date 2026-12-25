@@ -1,15 +1,15 @@
 ---
 sep: 085
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Binary Data
 
-> **Status:** proposed. Answers #342.
+> **Status:** accepted. Answers #342.
 
 ## Motivation
 
@@ -82,9 +82,9 @@ give all the bytes, or an error when there are fewer.
   are unknown.
 - **`Reader` over a file.** Every step could wait, so async code would need a second version.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | `'big'` when nothing is said? | yes: formats that others made mostly use it |
 
