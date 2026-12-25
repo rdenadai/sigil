@@ -248,5 +248,6 @@ def test_async_runtime_sources_live_in_subfolders() -> None:
         str(runtime / "std/streams/secure.c"),
         str(runtime / "std/process.c"),
         str(runtime / "std/stop.c"),
+        str(runtime / "std/http.c"),
     ]
     assert not set(runtime_sources.async_runtime_inputs()) & set(runtime_sources.runtime_inputs())

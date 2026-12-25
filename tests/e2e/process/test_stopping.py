@@ -269,3 +269,24 @@ async fn main() -> Result[None, NetError]:
     status, output, errors = run([str(build(tmp_path, source))])
     assert (status, output) == (1, "")
     assert errors.startswith(OVER.format("1 Task") + "net error [InvalidArgument]:")
+
+
+def test_a_worker_that_waits_for_the_end_can_trap(tmp_path: Path) -> None:
+    """Its listeners close with it, and what waits for the signal is none of them."""
+    source = """async fn work(number: int64) -> Result[None, NetError]:
+    let server = try await net.listen('127.0.0.1', 0)
+    let _ = spawn(process.wait_for_stop())
+    let accepting = spawn(net.accept(server))
+    await time.sleep(time.milliseconds(20))
+    print([1].get(number))
+    let _ = try await accepting
+    return Ok(None)
+
+async fn main() -> Result[None, WorkerError]:
+    match await worker.join(try worker.spawn(work, 1)):
+        Ok(_) => print('no trap')
+        Err(error) => print(error.reason)
+    return Ok(None)
+"""
+    status, output, errors = run([str(build(tmp_path, source))])
+    assert (status, output) == (0, "Trapped\n"), errors

@@ -63,8 +63,11 @@ EVENT_LOOP_SOURCES = (
     "std/streams/secure.c",
     "std/process.c",
     "std/stop.c",
+    "std/http.c",
 )
-EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|sqlite|tls)_", re.MULTILINE)
+EVENT_LOOP_SYMBOLS = re.compile(
+    r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|http|sqlite|tls)_", re.MULTILINE
+)
 
 # TLS over OpenSSL, linked only into programs that can ask for it.
 TLS_RUNTIME_SOURCES = ("std/tls.c",)

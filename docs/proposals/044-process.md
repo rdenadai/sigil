@@ -231,8 +231,8 @@ file that the user may execute; one that exists but may not be executed gives
   `inherit_env = false` uses exactly `env` (replace).
 - `stdin`, `stdout`, `stderr`: each is `Stdio.Inherit`, `Stdio.Pipe`, or `Stdio.Null`
   (`/dev/null`).
-- `kill_on_drop`: when the last user alias of the `Child` is released while
-  the child still runs, the runtime sends `SIGKILL`. Default `false`.
+- `kill_on_drop`: when no value and no Task of `wait` names the `Child` any
+  more and the child still runs, the runtime sends `SIGKILL`. Default `false`.
 
 Strings with an embedded NUL in `program`, `args`, `cwd`, or `env`, an empty
 `program` or `cwd`, and an `env` name that is empty or contains `=` are
@@ -277,15 +277,17 @@ or `??`.
 contract word for word, with `ProcessError` in place of `NetError`: FIFO
 reads and writes, sticky EOF as `Ok(None)`, partial reads, write snapshots
 taken at admission, bounded native queues with `Backpressure`, close that
-drains accepted writes, implicit close when the last user alias drops, and
-the two-count model (user aliases and internal holds). Writing to a pipe
+drains accepted writes, and implicit close when the last alias drops, a Task
+that uses the pipe included. Writing to a pipe
 whose reader is gone is `Err(Closed)`. A read on the stdin pipe, or a write on
 the stdout or stderr pipe, is `Err(InvalidArgument)`.
 
 The `Child` holds an alias of each of its pipes until its own last alias is
 released. Dropping the `Child` therefore closes the pipes that the program no
 longer names: the child sees the end of its input, and a write to an output
-pipe nobody reads fails in the child instead of blocking it forever.
+pipe nobody reads fails in the child instead of blocking it forever. A Task of
+`wait` does not keep the pipes open: it has no use for them, and a child that
+waits for the end of its input would never exit.
 
 ### `run`
 
@@ -310,7 +312,7 @@ too, as in other languages.
 ### Lifetime and program exit
 
 No child is ever left a zombie. The runtime holds every child internally
-until libuv reports its exit, even after the last user alias is gone, and
+until libuv reports its exit, even after the last alias is gone, and
 then reaps it.
 
 When `async main` finishes (normally, with an error, or cancelled), the

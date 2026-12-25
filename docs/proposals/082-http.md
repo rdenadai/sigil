@@ -1,6 +1,6 @@
 ---
 sep: 082
-status: accepted
+status: partial
 proposed: 2026-12-25
 approved: 2026-12-25
 implemented:
@@ -9,9 +9,12 @@ superseded-by:
 
 # HTTP
 
-> **Status:** accepted. Answers #207. Uses [SEP-064](064-tcp-servers.md) (TCP),
-[SEP-072](072-tls.md) (TLS), [SEP-068](068-time-limits.md) (time limits), and SEP-081 (URLs,
-#341).
+> **Status:** partial: all but `https`, with `trust`, `certificate`, and `key`, which need
+> [SEP-072](072-tls.md). Until then a URL with `https` is an error, and nothing is sent. Answers #207. Uses
+> [SEP-064](064-tcp-servers.md) (TCP), [SEP-068](068-time-limits.md) (time limits),
+> [SEP-081](081-urls.md) (URLs), and [SEP-076](076-gzip.md) (gzip).
+
+**Guide:** [`std.http`](../lang/std/http.md). **Example:** [`21m-http.sl`](../examples/04-expert/21m-http.sl).
 
 ## Motivation
 
@@ -42,19 +45,23 @@ async fn main() -> Result[None, Error]:
 | `get(url)`, `post(url)`, `put(url)`, `patch(url)`, `delete(url)`, `head(url)` | one request |
 | `request(method, url)` | the same, with any method |
 
-They give a `Result[Response, HttpError]`, take a text or a `Url`, and have these options:
+They give a `Result[Response, HttpError]`, take a text or a `Url`, and have the options below. `get`,
+`head`, and `delete` have none for a body, because servers may ignore it there. `request` takes a
+body with every method.
 
 | Option | Meaning |
 |---|---|
 | `query`, `headers` | a `map[string, string]`, or a `MultiMap` for repeated names |
 | `json`, `form`, `text`, `body` | what to send: a `Json`, a map as a form sends it, a text, or bytes. At most one of them |
 | `timeout=time.seconds(30)` | for the whole answer, its body included |
-| `redirects=10` | how many to follow |
+| `redirects=10` | how many to follow. One more is an error, and with 0 the redirect is the answer |
 | `trust` | as in `net.connect`, for a server with a certificate of your own |
 
 **A status such as 404 is an answer, not an error.** `answer.ok()` is true from 200 to 299. An
 `HttpError` means that there was no answer: its `reason` is `BadUrl`, `Connection`, `Timeout`,
-`TooLarge`, `TooManyRedirects`, or `Protocol` for an answer that is not HTTP.
+`TooLarge`, `TooManyRedirects`, or `BadMessage` for an answer that is not HTTP (`protocol` is a
+reserved word). Two more are for what the program does: `InvalidArgument`, and `InvalidBody` for a
+body that is not the JSON or the UTF-8 that was asked for.
 
 For many requests to one place, make a `Client`. It keeps connections open, and holds what all
 requests share:
@@ -63,6 +70,9 @@ requests share:
 let api = http.Client(base='https://api.example.com/v1/', headers={'authorization': token})
 let users = try await api.get('users')
 ```
+
+Its `authorization` and cookies are for the server of `base` only. A page of results can have a
+link to another server, and that one must not get them.
 
 ## The server
 
@@ -165,6 +175,9 @@ A server makes a `Response` with one of these. All take `status=` and `headers=`
 If `source` fails, the status is already out. So the connection is cut, and the client sees that
 something is missing.
 
+A handler can also return the answer of a client. The headers that belong to one connection, such as
+`transfer-encoding`, stay behind.
+
 ## Without async
 
 `std.http_sync` has the same names and options for programs without `async`. Nothing has an
@@ -179,7 +192,9 @@ fn main() -> Result[None, Error]:
     return Ok(None)
 ```
 
-Its `serve` takes an ordinary function, and answers one request after the other. It is for a
+A call returns when the whole answer is in memory, so that no connection stays open between two calls.
+Its `serve` takes an ordinary function, and answers one request after the other. The bodies arrive
+before the turn of their request, so a slow client keeps nobody waiting. It is for a
 script, a tool, or a test. The compiler rejects these calls in async code, as every call that
 blocks.
 
@@ -193,16 +208,27 @@ blocks.
 - A header with a line end in its name or value is `Err` when it is sent, so that nobody can add
   headers through a value.
 - The first line and the headers have limits of 8 KB and 64 KB.
-- The client removes `authorization` and cookies when it follows a redirect to another host, and
-  does not go from `https` to `http`. After 303 it uses GET.
+- The client removes `authorization` and cookies when it follows a redirect to another host or port,
+  and does not go from `https` to `http`. After 303 it uses GET, and for a POST also after 301 and
+  302, as browsers do.
+- A connection that waited can end just when the next request goes out. A request that may come
+  twice (GET, HEAD, PUT, DELETE, OPTIONS) then goes out again.
+- A body that a server does not read, and that is not short, ends the connection. The server reads on
+  for up to two seconds first, because the system can drop an answer when unread bytes are left.
+- A first line or headers that are too long give 431, and a request that is too slow 408.
 - The client asks for gzip and unpacks it (#343), within the limit. The server does not pack by
   itself.
 
 ## Implementation notes
 
 - In Sigil, over `std.net`, except for the search for the end of a line, which is C. One reader of
-  messages for both sides. It works on bytes, and knows no sockets, so tests can give it any
-  bytes.
+  messages for both sides. One class, `Connection`, knows the socket, and one function, `open`, makes
+  connections, so TLS changes nothing else. Tests give it any bytes over a socket.
+- `std.http` and `std.http_sync` only pass on the names of the files in `src/std/http/`, and a
+  program gets those that it uses.
+- A file is read in the event loop, 64 KB at a time, as nginx does. A slow disk can hold the other
+  clients for that long.
+- `Response(status)` makes an answer without a body.
 - In stages: messages and the server; the client and `Client`; `std.http_sync`; streams and files;
   gzip.
 - `Request` can be made by hand, so that a framework can test its handlers without a network:

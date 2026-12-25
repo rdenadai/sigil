@@ -4,6 +4,7 @@ Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
 
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -15,42 +16,75 @@ from tests.e2e.net.servers import DOUBLED, MAIN, check, echo, receive_all, serve
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
-def test_dropping_the_last_alias_ends_pending_operations(tmp_path: Path) -> None:
+def test_a_task_keeps_a_stream_without_a_name(tmp_path: Path) -> None:
     source = (
-        "async fn read_for(task: Task[Result[Option[list[byte]], NetError]]) -> None:\n"
-        "    print(shown(await task))\n\n"
-        "async fn write_for(task: Task[Result[None, NetError]]) -> None:\n"
-        "    try:\n"
-        "        print(word(await task))\n"
-        "    finally:\n"
-        "        print('write ended')\n\n" + DOUBLED + "async fn start() -> Result[list[Task[None]], NetError]:\n"
-        "    let zeros = doubled('0', 24)\n"
-        "    let s = try await net.connect('127.0.0.1', PORT)\n"
-        "    let alias = s\n"
-        "    let tasks = [read_for(spawn(net.read(s, 5))), write_for(spawn(net.write(s, zeros)))]\n"
-        "    tasks.append(write_for(spawn(net.write(alias, encoding.utf8('queued')))))\n"
-        # Both are still cold when the stream goes away.
-        "    tasks.append(read_for(net.read(s, 5)))\n"
-        "    tasks.append(write_for(net.close(s)))\n"
-        "    for i in 0..3:\n        spawn(tasks.get(i))\n"
-        "    await pause(20)\n"
-        "    print('dropping')\n"
-        "    return Ok(tasks)\n\n"
+        "async fn dial() -> Result[TcpStream, NetError]:\n"
+        "    return await net.connect('127.0.0.1', PORT)\n\n"
+        "async fn start() -> Result[list[Task[Result[Option[list[byte]], NetError]]], NetError]:\n"
+        "    let s = try await dial()\n"
+        "    try await net.write(s, encoding.utf8('abcd'))\n"
+        # Two reads that wait, a cold one, and one that nobody ever starts.
+        "    return Ok([spawn(net.read(s, 2)), spawn(net.read(s, 2)), net.read(s, 2), net.read(s, 2)])\n\n"
         "async fn main() -> Result[None, NetError]:\n"
+        "    print(word(await net.close(try await dial())))\n"
+        "    print(word(await net.write(try await dial(), encoding.utf8('text'))))\n"
         "    let tasks = try await start()\n"
-        "    await tasks.get(0)\n"
-        "    await tasks.get(3)\n"
-        "    await tasks.get(4)\n"
+        "    print(shown(await tasks.get(0)))\n"
+        "    print(shown(await tasks.get(1)))\n"
+        "    print(shown(await tasks.get(2)))\n"
+        "    let server = try await net.listen('127.0.0.1', 0)\n"
+        "    let client = try await net.connect('127.0.0.1', net.port(server))\n"
+        "    print(word(await net.close(try await net.accept(server))))\n"
+        "    print(shown(await net.read(client, 1)))\n"
         "    return Ok(None)\n"
     )
 
-    def handler(connection: socket.socket) -> bool:
-        time.sleep(0.5)
-        return len(receive_all(connection)) < 2**24
+    def handler(connection: socket.socket) -> bytes:
+        data = connection.recv(10)
+        if data == b"abcd":
+            connection.sendall(b"abcdef")
+            receive_all(connection)
+        return data
 
-    expected = "dropping\nClosed\nwrite ended\nwrite ended\nClosed\nClosed\nwrite ended\n"
+    with serve(handler) as server:
+        check(tmp_path, server, source, "ok\nok\n'ab'\n'cd'\n'ef'\nok\nEOF\n", results=[b"", b"text", b"abcd"])
+
+
+def test_a_stream_closes_when_the_last_task_that_names_it_is_cancelled(tmp_path: Path) -> None:
+    source = (
+        DOUBLED + "async fn start() -> Result[list[Task[None]], NetError]:\n"
+        "    let zeros = doubled('0', 24)\n"
+        "    let s = try await net.connect('127.0.0.1', PORT)\n"
+        "    let reading = spawn(net.read(s, 5))\n"
+        "    let writing = spawn(net.write(s, zeros))\n"
+        "    return Ok([ends(reading), ends_too(writing)])\n\n"
+        "async fn ends(task: Task[Result[Option[list[byte]], NetError]]) -> None:\n"
+        "    await pause(20)\n    cancel(task)\n\n"
+        "async fn ends_too(task: Task[Result[None, NetError]]) -> None:\n"
+        "    await pause(40)\n    cancel(task)\n\n"
+        "async fn main() -> Result[None, NetError]:\n"
+        "    for task in try await start():\n        await task\n"
+        "    print('cancelled')\n"
+        # Without the end of the first connection, its handler waits, and so does the program.
+        "    let s = try await net.connect('127.0.0.1', PORT)\n"
+        "    print(shown(await net.read(s, 10)))\n"
+        "    return Ok(None)\n"
+    )
+    ended = threading.Event()
+    connections = iter(["first", "second"] * 2)  # The program runs twice.
+
+    def handler(connection: socket.socket) -> bool:
+        if next(connections) == "first":
+            time.sleep(0.5)
+            size = len(receive_all(connection))
+            ended.set()
+            return size < 2**24
+        connection.sendall(b"ended" if ended.wait(10) else b"open")
+        ended.clear()
+        return True
+
     with serve(handler, receive_buffer=4096) as server:
-        check(tmp_path, server, source, expected, results=[True])
+        check(tmp_path, server, source, "cancelled\n'ended'\n", results=[True, True])
 
 
 def test_a_scheduled_close_outlives_the_last_alias(tmp_path: Path) -> None:

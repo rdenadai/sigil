@@ -57,8 +57,10 @@ typedef struct {
 } security;
 
 struct sigil_stream {
-    uint64_t aliases; /* Sigil values that name the stream */
-    uint64_t holds;   /* I/O Tasks, plus the native handle until its close callback */
+    uint64_t aliases; /* Sigil values and I/O Tasks that name the stream */
+    uint8_t has_handle; /* until the close callback */
+    uint8_t busy;       /* `sigil_stream_enter` calls that have not left */
+    uint8_t dropped;    /* the last alias went meanwhile */
     struct sockaddr_in6 peer; /* or a sockaddr_in, which is smaller; not for a pipe */
     uint8_t pipe;     /* a pipe to a child process, whose errors are a ProcessError */
     uint8_t access;   /* STREAM_READS and STREAM_WRITES */
@@ -116,7 +118,10 @@ static inline void complete_none(sigil_task *task, const failure *error) {
 
 /* streams.c */
 
-void sigil_stream_drop_hold(sigil_stream *stream);
+/* What goes on after it completes a Task runs between these two. The Task can have the last alias, and the stream then
+ * closes when all is done, not in the middle. */
+void sigil_stream_enter(sigil_stream *stream);
+void sigil_stream_leave(sigil_stream *stream);
 /* Release the native handle. Pending Tasks settle in its callback: this runs inside releases and stop
  * callbacks, where another Task must not finish. */
 void sigil_stream_close_handle(sigil_stream *stream);
