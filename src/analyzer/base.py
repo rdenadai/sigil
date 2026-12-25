@@ -445,9 +445,7 @@ class AnalyzerBase(
         if isinstance(record_type, RecordType):
             if semantic_type in seen_records or too_deep_to_specialize(semantic_type):
                 return False
-            record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
-                record_type.name
-            )
+            record = self._type_symbol(record_type)
             if not isinstance(record, RecordSymbol):
                 return False
             seen_records.add(semantic_type)  # The first complex value ends the search.
@@ -569,6 +567,17 @@ class AnalyzerBase(
                     pending.extend(symbol.codegen_symbols.values())
             scope = scope.enclosing_scope
         return None
+
+    def _type_symbol(self, base: Any) -> Any:
+        """Return the declaration of a type, or None for a type without one."""
+        return self._type_named(base.name)
+
+    def _type_named(self, name: str) -> Any:
+        """Return the declaration of the type with this name, also where a variable or a function hides the name."""
+        symbol = self.current_scope.lookup(name)
+        if isinstance(symbol, VariableSymbol) or isinstance(symbol, FunctionSymbol) and not symbol.is_builtin:
+            symbol = self.current_scope.lookup_type(name)
+        return symbol or self._lookup_symbol_by_codegen_name(name)
 
     def _selects_generic_class(self, kind: object) -> bool:
         """Report whether a declared type names a generic class specialization, or an enum with type arguments."""
