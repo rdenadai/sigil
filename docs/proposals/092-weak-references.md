@@ -127,7 +127,7 @@ the test fails:
 help: objects that refer to each other are never freed; use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing
 ```
 
-The count includes what only such objects refer to. A test that wants them calls `allow_cycles()` of
+The count includes what only such objects refer to, but no `Weak`, which keeps nothing alive. A test that wants them calls `allow_cycles()` of
 `std.testing`. In a test with parameters each case is checked on its own, so the runner looks for the
 smallest case that leaves objects. A test that fails for another reason shows only that. A normal
 program does not count, and pays nothing.

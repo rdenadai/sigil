@@ -6,7 +6,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.symbols import module_initializer_name
+from src.analyzer.symbols import WEAK, module_initializer_name
 from src.analyzer.types import BOOL, ClassType
 from src.codegen.expressions.comparisons import emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
@@ -31,7 +31,8 @@ class TestingCodegenMixin:
 
     def _emit_object_begins(self: Any, builder: ir.IRBuilder, instance: ir.Value, class_name: str) -> None:
         """Tell the runtime of a test program about a new object, by the name of its class in the source."""
-        if not self._tracks_objects:
+        # A Weak is only noise in a report: it keeps nothing alive.
+        if not self._tracks_objects or class_name.partition(".")[0] == WEAK:
             return
         pointer = ir.IntType(8).as_pointer()
         begins = self._test_runtime("sigil_test_object_begins", (pointer, pointer))

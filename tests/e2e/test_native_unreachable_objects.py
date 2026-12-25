@@ -27,7 +27,7 @@ class Node:
         self.name = name
 
 class Tail:
-    pub above: Option[Node] = None
+    pub above: Weak[Node] = Weak[Node]()
 
     pub fn text(self) -> string:
         return 'tail'
@@ -127,7 +127,7 @@ HELP = (
     "help: objects that refer to each other are never freed; "
     "use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing\n"
 )
-# The objects that each test leaves, or None when it passes. The property runs apart.
+# The objects that each test leaves, or None when it passes. The Weak of a Tail keeps nothing alive, so it is not here.
 LEFT = {
     0: None,
     1: "4 objects are left that nothing can reach: 2 Node, 1 Owner, 1 Tail\n",

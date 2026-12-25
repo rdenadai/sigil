@@ -255,7 +255,7 @@ test 'friends':
 help: objects that refer to each other are never freed; use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing
 ```
 
-The count includes what only these objects refer to. What a module variable reaches is in use, not left.
+The count includes what only these objects refer to, but no `Weak`. What a module variable reaches is in use, not left.
 Use a [`Weak`](../std/weak.md) for one direction. A test that wants the cycle calls
 `allow_cycles()` of [`std.testing`](../std/testing.md#objects-left-behind) anywhere in its body.
 
