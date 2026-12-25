@@ -131,7 +131,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [068](068-time-limits.md) | Time Limits for Tasks | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [069](069-stopping-a-service.md) | Stopping a Service | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [070](070-worker-pools.md) | Worker Pools | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [071](071-text-operations.md) | Text Operations | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [071](071-text-operations.md) | Text Operations | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [073](073-regular-expressions.md) | Regular Expressions | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [074](074-uuids.md) | UUIDs | accepted | 2026-12-25 | 2026-12-25 |  | |

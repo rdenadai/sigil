@@ -161,7 +161,7 @@ def test_map_contains_mode_has_a_code() -> None:
         ("name.join('abc')", "expects list[string]"),
         ("let x: int64 = name.find('a')", "Option"),
         ("let x: string = name.split('a')", "list[string]"),
-        ("name.upper()", "Unknown string member 'upper'"),
+        ("name.title()", "Unknown string member 'title'"),
         ("name.size", "Unknown string member 'size'"),
     ],
 )

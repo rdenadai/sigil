@@ -81,6 +81,10 @@ EXPECTED_OUTPUTS = {
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n3\n2\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
         "0.3333333333333333\n0.1\n0.3333333333333333 0.1\n"
     ),
+    "01-basics/05d-text-operations.sl": (
+        "olá, mundo\nOLÁ, MUNDO\nSTRASSE\nOlá\nMundo\ntext/html\ntea.....  3.50\ncoffee.. 12.25\n--------------\n"
+        "2\ntrue true É\n3\n"
+    ),
     "01-basics/05c-string-order.sl": "true\ntrue\ntrue\ntrue\nAna\n[Ana, Bia, Caio]\nfalse\ntrue\n",
     "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",

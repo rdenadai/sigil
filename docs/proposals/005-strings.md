@@ -141,6 +141,8 @@ A string has these methods. None of them changes the receiver.
 | `join(parts)` | `string` | joins a `list[string]`, with the receiver between the parts |
 | `len()` | `int64` | returns the number of scalar values, the same as `len(text)` |
 
+[SEP-071](071-text-operations.md) adds methods for case, parts, lines, and padding, and the ones of `char`.
+
 The methods compare exact scalar-value sequences, so they follow the same rule
 as string equality. Occurrences are found from left to right and do not overlap.
 Embedded NUL values are data.
@@ -224,7 +226,7 @@ This SEP intentionally does not define:
 
 - grapheme-cluster iteration or user-perceived character APIs;
 - Unicode normalization or locale-sensitive comparison;
-- collation, case mapping, or locale-specific formatting;
+- collation, or case and formats that depend on a locale;
 - regular-expression Unicode semantics;
 - mutable strings or in-place editing;
 - arbitrary byte strings. Use collections of `byte` for binary data.
