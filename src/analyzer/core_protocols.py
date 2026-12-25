@@ -31,7 +31,7 @@ PIPELINE_ERROR = RecordType(qualified_codegen_name(CORE_MODULE, "PipelineError")
 
 
 @lru_cache(maxsize=1)
-def _core_declarations() -> tuple[ASTNode, ...]:
+def core_declarations() -> tuple[ASTNode, ...]:
     path = Path(__file__).resolve().parents[1] / "std" / "core.sl"
     lines = path.read_text(encoding="utf-8").splitlines()
     body = Parser(Lexer(str(path), lines).tokenize(), lines).parse()["body"]
@@ -120,7 +120,7 @@ class CoreProtocolMixin:
         self.current_scope.fallback = {}
         declared: dict[str, ProtocolSymbol] = {}
         hidden = named_by_module(self._ast.get("body", []))
-        for node in _core_declarations():
+        for node in core_declarations():
             if node.type == ASTType.RECORD_DECLARATION:
                 self._declare_core_record(node, hidden)
                 continue

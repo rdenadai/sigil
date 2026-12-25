@@ -143,3 +143,50 @@ def test_a_class_has_its_methods_of_json_in_a_program_with_documents(tmp_path: P
 )
 def test_the_errors_of_a_wrong_name_stay(tmp_path: Path, line: str, message: str) -> None:
     assert message in errors(tmp_path, f"import std.path as path\n\nfn main() -> None:\n    print({line})\n")
+
+
+def _methods_of(analyses: dict, module: str, name: str) -> set[str]:
+    nodes = map(declaration_of, analyses[module]["body"])
+    (found,) = (node for node in nodes if node.type == ASTType.CLASS_DECLARATION and node.value == name)
+    return {member.value.fn.name for member in found.children if member.type == ASTType.CLASS_METHOD}
+
+
+def test_a_class_has_the_methods_that_the_program_names(tmp_path: Path) -> None:
+    """As in docs/examples/02-intermediate/38-more-collections.sl. A vtable keeps every method of a specialization."""
+    source = (
+        "from std.collections import SortedMap\n\n"
+        "fn main() -> None:\n    let ages = SortedMap[string, int64]()\n    ages.set('Ana', 30)\n    print(ages.len()){}\n"
+    )
+    module = "std.collections.sorted"
+    graph, analyses = analyze(tmp_path, source.format(""))
+    # The operators and the built-in functions call the methods of the core protocols without their names.
+    assert {"new", "set", "len", "contains", "equals", "iter", "get"} <= _methods_of(analyses, module, "SortedMap")
+    assert _methods_of(analyses, module, "SortedMap").isdisjoint({"remove", "pop_first", "between", "to_map"})
+    # `remove` of a list, in the code of a method that stays, is not the one of the class.
+    assert _methods_of(analyses, module, "Branch").isdisjoint({"take", "fill", "join"})
+    compile_module_graph(graph, analyses)
+    # A method brings what its own code calls, also when only a text of the program names it.
+    for line in ("\n    print(ages.pop_first())", "\n    print(`{ages.pop_first()}`)"):
+        graph, analyses = analyze(tmp_path, source.format(line))
+        assert {"pop_first", "take"} <= _methods_of(analyses, module, "SortedMap")
+        assert {"take", "fill", "join"} <= _methods_of(analyses, module, "Branch")
+        compile_module_graph(graph, analyses)
+
+
+def test_a_class_of_the_program_replaces_a_method_that_only_the_module_calls(tmp_path: Path) -> None:
+    source = (
+        "from std.collections import SortedMap\n\n"
+        "class Loud(SortedMap[string, int64]):\n"
+        "    override pub fn remove(self, key: string) -> Option[int64]:\n"
+        "        print(key)\n        return super.remove(key)\n\n"
+        "    override pub fn clone(self) -> Self:\n        return self\n\n"
+        "fn main() -> None:\n    let ages = Loud()\n    print(ages.pop())\n"
+    )
+    graph, analyses = analyze(tmp_path, source)
+    assert "remove" in _methods_of(analyses, "std.collections.sorted", "SortedMap")
+    compile_module_graph(graph, analyses)
+
+
+def test_the_error_for_a_wrong_method_stays(tmp_path: Path) -> None:
+    source = "from std.collections import Deque\n\nfn main() -> None:\n    Deque[int64]().push(1)\n"
+    assert "Unknown member 'push' on 'Deque'" in errors(tmp_path, source)
