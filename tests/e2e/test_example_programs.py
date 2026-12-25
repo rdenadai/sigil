@@ -253,6 +253,34 @@ EXPECTED_OUTPUTS = {
         '{"warm":["red","orange"]}\n'
         "[1]: a color is a text\n"
     ),
+    "02-intermediate/28d-toml-documents.sl": (
+        "Shop\n"
+        "2026-12-24\n"
+        "8080\n"
+        "[User { name: Ana, admin: false }, User { name: Caio, admin: true }]\n"
+        'title = "Shop"\n'
+        "\n"
+        "[server]\n"
+        "port = 8080\n"
+        'hosts = ["a.example", "b.example"]\n'
+        "\n"
+        "[[user]]\n"
+        'name = "Ana"\n'
+        "admin = false\n"
+        "\n"
+        "[[user]]\n"
+        'name = "Caio"\n'
+        "admin = true\n"
+        "\n"
+        "limits = [1, 0.5]\n"
+        "\n"
+        "[log]\n"
+        'level = "info"\n'
+        "\n"
+        "line 1, column 16: expected the end of the line but got a text\n"
+        'line 2, column 1: the key "title" has a value already\n'
+        "server.hosts[1]: expected a text but got 2\n"
+    ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\n"
