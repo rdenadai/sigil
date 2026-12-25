@@ -409,8 +409,12 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
         try:
             self._builder = ir.IRBuilder(function.append_basic_block("entry"))
             self._locals = {
-                "__junction_left": self._builder.bitcast(function.args[0], self._llvm_type(left_type).as_pointer()),
-                "__junction_right": self._builder.bitcast(function.args[1], self._llvm_type(right_type).as_pointer()),
+                # None has no storage of its own; its member is one unused byte.
+                name: self._builder.bitcast(slot, pointer if kind == NONE else self._llvm_type(kind).as_pointer())
+                for name, slot, kind in (
+                    ("__junction_left", function.args[0], left_type),
+                    ("__junction_right", function.args[1], right_type),
+                )
             }
             self._local_semantic_types = {"__junction_left": left_type, "__junction_right": right_type}
             if container_call is None:  # The nodes of the call have the types of a generic body.
