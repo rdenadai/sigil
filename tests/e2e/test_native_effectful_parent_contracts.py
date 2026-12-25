@@ -143,7 +143,9 @@ def test_a_form_that_is_not_supported_says_where(tmp_path: Path) -> None:
         PROGRAM.format(
             classes=ROOT
             + OTHER.replace(
-                "        self.o = o + @\n", "        self.o = o + @\n        if o > 1:\n            return\n"
+                "        self.o = o + @\n",
+                "        self.o = o\n        match o:\n            n if n > 3 => self.o := n + @\n"
+                "            _ => self.o := 2\n",
             )
             + last("A, O", "super(n=n, o=n)")
         ).replace("@", "perform Ask.ask()")

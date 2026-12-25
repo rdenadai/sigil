@@ -18,6 +18,7 @@ from src.analyzer.symbols import (
     VariableSymbol,
     qualified_codegen_name,
 )
+from src.analyzer.standard import FLOAT_MODULES
 from src.analyzer.types import (
     EntryType,
     EnumType,
@@ -621,6 +622,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 self._visit_call_arguments(member, self._explicit_signature(member, signature, own), method, own)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
+            if str(class_name).startswith(FLOAT_MODULES):
+                self._visit_call_arguments(member, signature, method, own)  # type: ignore[attr-defined]
+                self._check_float_values(member, signature)  # type: ignore[attr-defined]
             self._check_call(member, signature, bound=not method.is_static)
             self._check_contract_call(member, method)  # type: ignore[attr-defined]
             self._check_effects(signature.effects, member)

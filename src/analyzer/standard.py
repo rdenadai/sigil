@@ -11,6 +11,7 @@ from src.analyzer.types import (
     ArchivePackerType,
     BOOL,
     BYTE,
+    FLOAT32,
     FLOAT64,
     INT32,
     INT64,
@@ -25,6 +26,7 @@ from src.analyzer.types import (
     DigestStateType,
     GzipStreamType,
     IteratorType,
+    JunctionType,
     MapType,
     MatrixType,
     OptionType,
@@ -44,6 +46,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     WorkerType,
+    UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -82,7 +85,23 @@ DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", 
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
 # The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
 # of large values, so they refuse it.
-FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats",))
+FLOAT_MODULES = tuple(
+    module_codegen_prefix(module) for module in ("std.stats", "std.series", "std.linalg", "std.cluster")
+)
+# These functions return a Union, and each names the parameters that decide which member a call gets.
+_DECIDED_BY = {
+    qualified_codegen_name(module, name): parameters
+    for module, name, *parameters in (
+        ("std.series", "interpolate", "at"),
+        ("std.series", "differences", "values"),
+        ("std.series", "moving_average", "values"),
+        ("std.series", "convolve", "values"),
+        ("std.series", "correlate", "values"),
+        ("std.linalg", "solve", "a", "b"),
+        ("std.linalg", "least_squares", "a", "b"),
+        ("std.linalg", "inverse", "a"),
+    )
+}
 _BYTES = CollectionType("list", BYTE)
 _APPEND_BYTES = (
     {"target": _BYTES, "source": _BYTES, "start": INT64, "end": INT64},
@@ -506,6 +525,23 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.document": {"variant_at": ({"place": INT64}, OptionType(_T), "sigil_enum_variant_at")},
     # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
     "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
+    # Each takes the matrices as float64. `epsilon` is the distance between two numbers of the type that they had.
+    "std.linalg": {
+        "solved": (
+            {"a": MatrixType(FLOAT64), "b": MatrixType(FLOAT64), "epsilon": FLOAT64},
+            OptionType(MatrixType(FLOAT64)),
+            "sigil_linalg_solve",
+        ),
+        "closest": (
+            {"a": MatrixType(FLOAT64), "b": MatrixType(FLOAT64), "epsilon": FLOAT64},
+            OptionType(MatrixType(FLOAT64)),
+            "sigil_linalg_least_squares",
+        ),
+        "product_of": ({"a": MatrixType(FLOAT64)}, FLOAT64, "sigil_linalg_determinant"),
+        "rows_of": ({"a": MatrixType(FLOAT64), "epsilon": FLOAT64}, INT64, "sigil_linalg_rank"),
+        "length_of": ({"a": MatrixType(FLOAT64)}, FLOAT64, "sigil_linalg_norm"),
+        "narrowed": ({"a": MatrixType(FLOAT64)}, MatrixType(FLOAT32), "sigil_linalg_narrow"),
+    },
     # A compiled pattern is a list of numbers, and so are the places of its matches: see src/runtime/regex/.
     "std.regex": {
         "parse_program": ({"pattern": STRING}, ResultType(_PROGRAM, REGEX_ERROR), "sigil_regex_parse"),
@@ -597,6 +633,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
+    | {("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]}
     | {("std.digest", name) for name in _NATIVE_FUNCTIONS["std.digest"]}
     | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
     | {("std.archive.shared", name) for name in _NATIVE_FUNCTIONS["std.archive.shared"]}
@@ -623,6 +660,7 @@ PURE_NATIVES = frozenset(
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
+        *(("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]),
     )
 )
 _READS_BUFFER = frozenset(
@@ -663,6 +701,26 @@ def called_form(native: FunctionSymbol, omitted: Sequence[bool]) -> FunctionSymb
     """
     plain, first = _WITHOUT_TLS.get(str(native.native_intrinsic), ("", 0))
     return replace(native, native_intrinsic=plain) if plain and all(omitted[first:]) else native
+
+
+def result_member(codegen_name: str, signature: FunctionType, given: Sequence[SemanticType | None]) -> SemanticType:
+    """The result of a call: a function that takes a list or a matrix can give the same kind of value back.
+
+    The result stays a Union when the types of the arguments do not say which member it is.
+    """
+    kinds = [given[signature.parameter_names.index(parameter)] for parameter in _DECIDED_BY.get(codegen_name, ())]
+    if not kinds or any(kind is None or isinstance(kind, (UnionType, JunctionType, UnknownType)) for kind in kinds):
+        return signature.returns
+    returns = signature.returns
+    union = returns.success if isinstance(returns, ResultType) else returns
+    member: SemanticType = FLOAT64
+    if isinstance(kinds[0], CollectionType):
+        member = CollectionType("list", FLOAT64)
+    elif isinstance(kinds[0], MatrixType):
+        narrow = MatrixType(FLOAT32)
+        keeps = narrow in component_types(union) and all(kind == narrow for kind in kinds)
+        member = narrow if keeps else MatrixType(FLOAT64)
+    return ResultType(member, returns.error) if isinstance(returns, ResultType) else member
 
 
 # The last parameters of some natives have a default.
