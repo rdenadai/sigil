@@ -126,7 +126,7 @@ jobs:
           COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" -n auto --maxprocesses=8 \
             --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
-      # One run shows the failures of both, so a failed fast test does not hide the native ones.
+      # One run shows all failures, so a failed test does not hide the native and the performance ones.
       - name: Run native tests
         if: ${{ !cancelled() && env.NATIVE == 'true' && steps.fast.outcome != 'skipped' }}
         run: |
@@ -209,9 +209,11 @@ jobs:
 
       # Time limits fail when other tests compete for the CPU, so these run alone without coverage.
       - name: Run compiler performance tests
+        if: ${{ !cancelled() && steps.fast.outcome != 'skipped' }}
         run: |
           uv run pytest tests -m "performance and not e2e"
 
       - name: Run native execution performance tests
+        if: ${{ !cancelled() && steps.fast.outcome != 'skipped' }}
         run: |
           uv run pytest tests -m "performance and e2e"
