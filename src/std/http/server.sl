@@ -318,13 +318,12 @@ async fn send(connection: Connection, response: Response, head: list[byte], inco
         let piece = try await response.read()
         if piece is None:
             break
-        let data = piece ?? []
-        sent += data.len()
+        sent += piece.len()
         if length >= 0 and sent > length:
             return Err(failed(HttpReason.InvalidBody, 'the body is longer than its length'))
         # An empty chunk would end the body.
-        if data.len() > 0:
-            append_all(waiting, length < 0 and incoming.takes_chunks ? chunk_of(data) : data)
+        if piece.len() > 0:
+            append_all(waiting, length < 0 and incoming.takes_chunks ? chunk_of(piece) : piece)
             try await connection.write(waiting)
             waiting := []
     if sent < length:

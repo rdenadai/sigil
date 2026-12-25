@@ -138,8 +138,7 @@ export class Connection:
             return Ok(false)
         let rest: list[byte] = []
         append_bytes(rest, self.data, self.at, self.data.len())
-        let piece = found ?? []
-        append_bytes(rest, piece, 0, piece.len())
+        append_bytes(rest, found, 0, found.len())
         self.data := rest
         self.at := 0
         return Ok(true)
@@ -299,7 +298,7 @@ export class BodyReader:
                     if found is None:
                         let _ = try unpack(None)
                         return Ok(None)
-                    self.packed := found ?? []
+                    self.packed := found
                     self.packed_at := 0
                 let part: list[byte] = []
                 let end = min(self.packed_at + PACKED_PIECE, self.packed.len())
@@ -340,7 +339,7 @@ export class BodyReader:
                 return Ok(None)
             return Err(failed(HttpReason.Connection, 'the connection ended in the middle of a body'))
         if self.kind != BodyEnd.Closed:
-            self.left -= (found ?? []).len()
+            self.left -= found.len()
             self.ended := self.kind == BodyEnd.Length and self.left == 0
         return Ok(found)
 

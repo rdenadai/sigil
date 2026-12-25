@@ -81,7 +81,7 @@ export async fn run(program: string, args: list[string] = [], cwd: Option[string
     let output = spawn(read_all(try child_pipe(child, 1)))
     let errors = spawn(read_all(try child_pipe(child, 2)))
     if input is not None:
-        let _ = await feed(child, input ?? [])
+        let _ = await feed(child, input)
     let status = try await wait(child)
     return Ok(ProcessResult { status: status, stdout: try await output, stderr: try await errors })
 
