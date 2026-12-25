@@ -10,6 +10,7 @@ from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.type_parts import component_types, holds_refinement
 from src.analyzer.types import (
+    JSON,
     NONE,
     AssociatedType,
     ArrayType,
@@ -66,7 +67,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                 )
                 if protocol is not None:
                     return protocol
-        return self.current_scope.lookup(name)
+        return self._type_named(name)  # type: ignore[attr-defined]
 
     def _bound_protocol(self, bound: object, node: ASTNode, owner: object = None) -> SemanticType:
         """Return the protocol type of a bound, or raise at a bound that is not one."""
@@ -280,6 +281,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
             self._infer_from_present_values(values, own.values(), inferred, node)  # type: ignore[attr-defined]
             self._infer_from_bounds(symbol, own, inferred, node)
             bindings = {name: inferred[unique] for name, unique in own.items() if unique in inferred}
+            self._widen_to_json(symbol, bindings, zip(parameters, argument_nodes, strict=True))  # type: ignore[attr-defined]
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType) or self._is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
@@ -429,7 +431,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
         """Return the type arguments a class needs to build the expected class or one of its subclasses."""
         if expected.base == symbol.type:
             return dict(zip(symbol.type_parameters, expected.arguments, strict=True))
-        base = self.current_scope.lookup(expected.base.name) or self._lookup_symbol_by_codegen_name(expected.base.name)
+        base = self._type_symbol(expected.base)  # type: ignore[attr-defined]
         base_name = symbol.name_of_base(base) if isinstance(base, ClassSymbol) else None
         if base_name is None:
             return {}
@@ -540,6 +542,8 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                 kind = self._sent_parameters((parameters[0], kind), [seen[0][1]])[1]  # type: ignore[attr-defined]
             elif generic is not None and value.type in _HOLDS_A_MATCH:
                 kind = self._known_parameter(node, generic, signature.returns, hints)
+            if self._is_json_argument(value, kind, symbol):  # type: ignore[attr-defined]
+                kind = JSON
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
                 seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]

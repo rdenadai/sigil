@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.analyzer.contracts.names import is_made
+from src.analyzer.json_methods import json_function
 from src.analyzer.ownership.marks import finishes_object
 from src.analyzer.purity.bodies import BodyScanner
 from src.analyzer.purity.cells import MODULE, Cell
@@ -108,6 +109,7 @@ class PurityAnalysis:
         # The code that contains each call, and what the calls of local names call in the code that was asked about.
         self._around: dict[int, Any] = {}
         self._callees: dict[int, Cell] = {}
+        self._json_functions: dict[str, FunctionSymbol] = {}
         self._indexed = False
         # The change of each module variable that something changes, once the whole program is read.
         self._writers: dict[int, Cause] | None = None
@@ -428,8 +430,20 @@ class PurityAnalysis:
             return None
         if name in self._types:
             return self._types[name]
-        symbol = home.current_scope.lookup(name) or home._lookup_symbol_by_codegen_name(name)
+        symbol = home._type_named(name)
         return symbol if isinstance(symbol, (ClassSymbol, ProtocolSymbol, RecordSymbol)) else None
+
+    def json_function(self, kind: SemanticType, method: str) -> tuple[FunctionSymbol, dict[str, SemanticType]] | None:
+        """The function behind `from_json` or `to_json` of a type that is no class, with what its type parameters are."""
+        if (target := json_function(kind, method)) is None:
+            return None
+        name, arguments = target
+        for home in self.homes if name not in self._json_functions else ():
+            if isinstance(symbol := home._lookup_symbol_by_codegen_name(name), FunctionSymbol):
+                self._json_functions[name] = symbol
+                break
+        symbol = self._json_functions.get(name)
+        return None if symbol is None else (symbol, dict(zip(symbol.type_parameters, arguments, strict=True)))
 
     def owner_of(self, method: FunctionSymbol) -> ClassSymbol | None:
         return self.owner_of_function(self.unit(method))

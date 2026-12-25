@@ -59,7 +59,7 @@ class ProtocolTestMixin:
         return selected
 
     def _require_type_arguments(self: Any, selected: SemanticType, node: ASTNode) -> None:
-        symbol = self.current_scope.lookup(selected.name) or self._lookup_symbol_by_codegen_name(selected.name)
+        symbol = self._type_symbol(selected)
         parameters = getattr(symbol, "type_parameters", ())
         if parameters and not isinstance(selected, GenericType):
             self._raise_error(

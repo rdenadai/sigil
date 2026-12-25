@@ -90,6 +90,37 @@ def test_a_key_without_a_hash_has_one_error(tmp_path: Path, call: str) -> None:
     assert errors(tmp_path, source).count("Map key type 'list[int32]' is not hashable") == 1
 
 
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("let m = MultiMap[list[int32], int32]()", "Map key type 'list[int32]' is not hashable"),
+        ("print(MultiMap[string, int32]().get(1, 2))", "Argument 1 expects string, got int32"),
+        ("print(MultiMap[string, int32]().get_or('a', 2))", "Cannot access private method 'get_or'"),
+        ("print(MultiMap[string, int32]().get('a', 2, 3))", "'get' expects 1 arguments, got 3"),
+        ("let keys = {MultiMap[string, int32](): 1}", "is not hashable"),
+    ],
+)
+def test_the_errors_of_a_multimap_are_at_the_call(tmp_path: Path, body: str, message: str) -> None:
+    # docs/examples/02-intermediate/29-multi-map.sl
+    found = errors(tmp_path, f"from std.collections import MultiMap\n\nfn main() -> None:\n    {body}\n    print(1)\n")
+    assert message in found
+    assert "at line 4," in found and "\n" not in found
+
+
+def test_a_multimap_is_an_object_with_content_that_changes(tmp_path: Path) -> None:
+    source = f"from std.collections import MultiMap\n\nrecord State:\n    held: MultiMap[string, int32]\n\n{MAIN}"
+    assert "Record field cannot store 'MultiMap[string, int32]'" in errors(tmp_path, source)
+
+
+def test_a_fallback_of_get_needs_a_collection_of_the_library(tmp_path: Path) -> None:
+    own = (
+        "class Own:\n    pub fn get(self, a: int32) -> int32:\n        return a\n\n"
+        "    pub fn get_or(self, a: int32, b: int32) -> int32:\n        return b\n\n"
+    )
+    found = errors(tmp_path, f"{own}fn main() -> None:\n    print(Own().get(1, 2))\n")
+    assert "'get' expects 1 arguments, got 2" in found
+
+
 def test_every_call_with_a_key_without_a_hash_has_its_error(tmp_path: Path) -> None:
     call = "PersistentMap[list[int32], int32]({})"
     source = f"{IMPORT}fn main() -> None:\n    let a = {call}\n    let b = {call}\n    print(1)\n"

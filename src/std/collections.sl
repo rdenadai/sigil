@@ -632,3 +632,70 @@ export class PersistentSet[T]:
     pub fn iter(self) -> Iterator[T]:
         for entry in self.entries.iter():
             yield entry.key
+
+# Several values for one key. The keys keep the order in which they came, and the values of a key too. A key without
+# values is not in `entries`. Every change calls a method of `entries`, so a loop over the map notices it.
+@derive(Cloneable)
+export class MultiMap[K, V]:
+    size: int64 = 0
+    entries: map[K, list[V]] = {}
+
+    fn new(items: map[K, list[V]] = {}):
+        for key in items.keys():
+            for value in items.get(key, []):
+                self.add(key, value)
+
+    pub static fn default() -> MultiMap[K, V]:
+        return MultiMap[K, V]()
+
+    pub fn len(self) -> int64:
+        return self.size
+
+    pub fn contains(self, key: K) -> bool:
+        return key in self.entries
+
+    pub fn add(self, key: K, value: V) -> None:
+        let values: list[V] = self.entries.get(key, [])
+        values.append(value)
+        self.entries.set(key, values)
+        self.size := self.size + 1
+
+    pub fn get(self, key: K) -> Option[V]:
+        let values: list[V] = self.entries.get(key, [])
+        return values.len() == 0 ? None : values.get(0)
+
+    # The compiler calls it for `get(key, fallback)`.
+    fn get_or(self, key: K, fallback: V) -> V:
+        let values: list[V] = self.entries.get(key, [])
+        return values.len() == 0 ? fallback : values.get(0)
+
+    pub fn get_all(self, key: K) -> list[V]:
+        return [...self.entries.get(key, [])]
+
+    pub fn set(self, key: K, value: V) -> None:
+        self.size := self.size - len(self.entries.get(key, [])) + 1
+        self.entries.set(key, [value])
+
+    pub fn remove(self, key: K) -> list[V]:
+        let values: list[V] = self.entries.remove(key) ?? []
+        self.size := self.size - values.len()
+        return values
+
+    pub fn clear(self) -> None:
+        self.entries.clear()
+        self.size := 0
+
+    pub fn equals(self, other: MultiMap[K, V]) -> bool:
+        return self.entries == other.entries
+
+    pub fn to_list(self) -> list[Entry[K, V]]:
+        let items: list[Entry[K, V]] = []
+        for key in self.entries.keys():
+            for value in self.entries.get(key, []):
+                items.append((key, value))
+        return items
+
+    pub fn iter(self) -> Iterator[Entry[K, V]]:
+        for entry in iter(self.entries):
+            for value in iter(self.entries.get(entry.key, [])):
+                yield (entry.key, value)

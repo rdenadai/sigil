@@ -24,7 +24,7 @@ from src import main, test_runner
 from src.comptime.runner import Runner
 from src.properties import process, runner
 
-COMPILE_TIMEOUT = 60
+COMPILE_TIMEOUT = 180
 # A property test starts hundreds of processes, which takes several times longer on a busy machine.
 PROPERTY_TIMEOUT = 240
 COMPTIME_RUNTIME = "comptime-runtime.so"

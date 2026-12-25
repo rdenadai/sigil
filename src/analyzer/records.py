@@ -11,6 +11,7 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
 from src.analyzer.open_types import is_open
 from src.analyzer.place_help import place_help
+from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -144,10 +145,11 @@ class RecordAnalyzerMixin:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
-            if semantic_type in checked:  # `_validate_record_cycles` reports a cycle.
+            # `_validate_record_cycles` reports a cycle, and a record that grows without an end.
+            if semantic_type in checked or too_deep_to_specialize(semantic_type):
                 return
             checked.add(semantic_type)
-            symbol = self.current_scope.lookup(semantic_type.base.name)
+            symbol = self._type_symbol(semantic_type.base)  # type: ignore[attr-defined]
             if isinstance(symbol, RecordSymbol):
                 substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 for field in symbol.fields.values():
@@ -285,6 +287,7 @@ class RecordAnalyzerMixin:
                 self._validate_record_storage(field_type, member, record.noun)
         finally:
             self._pop_type_parameters()
+        self._close_json_fields(record)  # type: ignore[attr-defined]
         self._record_type(node, record.type)
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode, noun: str = "Record") -> None:
@@ -292,14 +295,9 @@ class RecordAnalyzerMixin:
             return
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error(f"{noun} field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
-        if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
-            self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         held = persistent_arguments(semantic_type)
-        if (
-            held is None
-            and isinstance(semantic_type, GenericType)
-            and isinstance(semantic_type.base, (ClassType, ProtocolType))
-        ):
+        base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+        if held is None and (isinstance(base, (ClassType, ProtocolType, FunctionType)) or base == CALLABLE):
             self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         nested = held or ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):

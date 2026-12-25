@@ -23,6 +23,7 @@
 #define WORKER_STACK_SIZE ((size_t)8 << 20)
 /* The thread itself only waits and cleans up. A sanitizer puts large thread-local data on its stack, too. */
 #define THREAD_STACK_SIZE ((size_t)1 << 20)
+#define TRAP_MESSAGE_SIZE 512
 
 /* What the compiler knows of an entry function (src/codegen/workers.py). */
 typedef struct {
@@ -72,7 +73,8 @@ struct worker_state {
     atomic_uchar cancel_requested;
     worker_outcome outcome;
     void *result;
-    char *message;
+    /* Why it trapped. The end of a worker allocates nothing: a worker often traps when no memory is left. */
+    char message[TRAP_MESSAGE_SIZE];
     join_wait *waits;
     /* An async entry: its Task, and where to ask for the cancellation. */
     sigil_task *root;
@@ -109,7 +111,7 @@ typedef struct {
 
 static worker_runtime main_runtime = {.lock = PTHREAD_MUTEX_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER};
 static _Thread_local worker_runtime *own_runtime;
-static _Thread_local char trap_message[512];
+static _Thread_local char trap_message[TRAP_MESSAGE_SIZE];
 /* The initializers of the modules run in every worker, so a worker that they start would start the next one. */
 static _Thread_local uint8_t initializing;
 /* The process ends without its workers. */
@@ -176,6 +178,7 @@ static void leave(void) {
 
 static void end_program(void) {
     if (atomic_load(&leaving)) return;
+    sigil_channels_stop();
     sigil_channels_leave();
     wait_for_workers(&main_runtime);
 }
@@ -199,7 +202,6 @@ static void free_state(worker_state *state) {
     if (state->port != NULL) sigil_port_release(state->port);
     pthread_mutex_destroy(&state->lock);
     free(state->result);
-    free(state->message);
     free(state);
 }
 
@@ -254,7 +256,7 @@ static void free_wait(join_wait *wait) {
 }
 
 /* Give the outcome to those who wait for it, and the state to its last owner. */
-static void end_worker(worker_state *state, worker_outcome outcome, char *message) {
+static void end_worker(worker_state *state, worker_outcome outcome) {
     worker_runtime *parent = state->parent;
     pthread_mutex_lock(&parent->lock);
     if (state->next != NULL) state->next->previous = state->previous;
@@ -263,7 +265,6 @@ static void end_worker(worker_state *state, worker_outcome outcome, char *messag
 
     pthread_mutex_lock(&state->lock);
     state->outcome = outcome;
-    state->message = message;
     join_wait *wait = state->waits;
     state->waits = NULL;
     uint8_t dropped = state->handle_dropped;
@@ -291,17 +292,16 @@ static void *worker_thread(void *argument) {
     sigil_fiber_thread_start();
     sigil_fiber_resume(body);
     worker_outcome outcome;
-    char *message = NULL;
     if (sigil_fiber_is_finished(body)) {
         outcome = state->body_outcome;
     } else {
         outcome = TRAPPED;
-        message = strdup(trap_message[0] != '\0' ? trap_message : "invalid operation");
-        if (message == NULL) sigil_abort_oom();
+        /* Nobody reads it before the outcome of the worker. */
+        strcpy(state->message, trap_message[0] != '\0' ? trap_message : "invalid operation");
         sigil_assert_return_stdout();
         fflush(stdout);
-        fprintf(stderr, "worker trapped: %s\n", message);
-        sigil_channels_leave();
+        fprintf(stderr, "worker trapped: %s\n", state->message);
+        sigil_channels_stop();
         sigil_port_abandon();
         sigil_uv_abandon();
     }
@@ -312,7 +312,7 @@ static void *worker_thread(void *argument) {
     wait_for_workers(&runtime);
     pthread_cond_destroy(&runtime.ended);
     pthread_mutex_destroy(&runtime.lock);
-    end_worker(state, outcome, message);
+    end_worker(state, outcome);
     return NULL;
 }
 

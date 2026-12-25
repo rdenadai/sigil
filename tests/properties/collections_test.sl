@@ -1,4 +1,5 @@
 # Facts about the builtin collections that hold for every value. `tests/e2e/properties` runs this file.
+from std.collections import MultiMap
 
 fn copied[T](items: list[T]) -> list[T]:
     let out: list[T] = []
@@ -157,3 +158,47 @@ test 'results keep what they hold'(items: list[Result[string, int32]]):
             Ok(text) => good += 1
             Err(code) => bad += 1
     assert_eq(good + bad, items.len())
+
+# A `MultiMap` must agree with a list of its pairs. The keys come in the order of their first value.
+test 'a multimap and a list of pairs agree'(steps: list[tuple[int8, int8, string]]):
+    let real = MultiMap[int8, string]()
+    let pairs: list[tuple[int8, string]] = []
+    for step in steps:
+        let (action, wide, value) = step
+        let key = wide % 4
+        let held: list[string] = []
+        let others: list[tuple[int8, string]] = []
+        for pair in pairs:
+            let (name, text) = pair
+            if name == key:
+                held.append(text)
+            else:
+                others.append(pair)
+        if action % 4 == 0:
+            assert_eq(real.remove(key), held)
+            pairs := others
+        else if action % 4 == 1:
+            real.set(key, value)
+            others.append((key, value))
+            pairs := others
+        else:
+            real.add(key, value)
+            pairs.append((key, value))
+        assert_eq(real.len(), pairs.len())
+        let found = real.get_all(key)
+        let same: list[string] = []
+        for pair in pairs:
+            let (name, text) = pair
+            if name == key:
+                same.append(text)
+        assert_eq(found, same)
+        assert_eq(key in real, same.len() > 0)
+        assert_eq(real.get(key), same.len() > 0 ? same.get(0) : None)
+        assert_eq(real.get(key, '?'), same.len() > 0 ? same.get(0) : '?')
+        assert_eq(real.to_list().len(), pairs.len())
+        for entry in real.to_list():
+            assert (entry.key, entry.value) in pairs
+        let copy = real.clone()
+        assert_eq(copy, real)
+        copy.add(key, value)
+        assert copy != real

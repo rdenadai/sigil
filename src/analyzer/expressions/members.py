@@ -380,9 +380,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             and node.children
         ):
             protocol_type = receiver_type if isinstance(receiver_type, ProtocolType) else receiver_type.base
-            protocol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
-                protocol_type.name
-            )
+            protocol = self._type_symbol(protocol_type)  # type: ignore[attr-defined]
             if not isinstance(protocol, ProtocolSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
@@ -501,9 +499,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return node
         record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
         if isinstance(record_type, RecordType):
-            record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
-                record_type.name
-            )
+            record = self._type_symbol(record_type)  # type: ignore[attr-defined]
             if not isinstance(record, RecordSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
@@ -537,11 +533,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._record_type(node, attribute_type)
             return node
         class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
-        class_symbol = (
-            self.current_scope.lookup(class_name) or self._lookup_symbol_by_codegen_name(class_name)
-            if hasattr(receiver_type, "name")
-            else None
-        )
+        class_symbol = self._type_named(class_name) if hasattr(receiver_type, "name") else None  # type: ignore[attr-defined]
         if not isinstance(class_symbol, ClassSymbol):
             self._require_known(receiver_type)  # type: ignore[attr-defined]
             self._raise_error(
@@ -560,6 +552,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
                 self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")
+            if member_name == "get" and self._takes_fallback(class_symbol, member):
+                member_name = member.value = "get_or"
+                member.metadata["with_fallback"] = True
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 type_arguments = member.metadata.get("type_arguments", ())
@@ -576,7 +571,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0362",
                     help=_field_call_advice(member_name, attribute),
                 )
-            self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
+            if "with_fallback" not in member.metadata:
+                self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member, code="E0368")
             if on_class and not method.is_static and member_name != "new":  # type: ignore[union-attr]
@@ -638,6 +634,15 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         self._record_type(member, attribute_type)
         self._record_type(node, attribute_type)
         return node
+
+    def _takes_fallback(self, class_symbol: ClassSymbol, call: ASTNode) -> bool:
+        """Report `get(key, fallback)` of a collection written in Sigil, which its class declares as `get_or`.
+
+        `get(key)` gives an Option and `get(key, fallback)` a plain value, so one method cannot be both.
+        """
+        owner = class_symbol.owner(self._method_owner(class_symbol, "get_or") or "")
+        prefix = qualified_codegen_name("std.collections", "")
+        return owner is not None and owner.unique_name.startswith(prefix) and len(call.children) == 2
 
     def _validate_class_member_visibility(
         self,

@@ -27,7 +27,7 @@ from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 # Statements that only drop a value; the lowering handles the other ones, which run a call, itself.
-_DISCARDED = DISCARDED_EXPRESSIONS - {
+DROPPED_VALUES = DISCARDED_EXPRESSIONS - {
     ASTType.AWAIT_EXPRESSION,
     ASTType.CLASS_MEMBER_ACCESS,
     ASTType.HANDLE_EXPRESSION,
@@ -249,7 +249,7 @@ class SurfaceCPSCodegenMixin:
     def _cps_surface_statement(self, statement):
         """Bind what a statement evaluates first when the lowering needs it in a local."""
         optional = statement.type == ASTType.SAFE_MEMBER_EXPRESSION and not self._handle_computation_is_pure(statement)
-        if optional or statement.type in _DISCARDED:
+        if optional or statement.type in DROPPED_VALUES:
             prefix = []
             self._cps_surface_bind(statement, prefix)
             return prefix

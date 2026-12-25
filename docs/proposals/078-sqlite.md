@@ -105,9 +105,9 @@ step can have several statements; everywhere else, a second statement is an erro
 
 ### Opening
 
-`open(path, mode='create', timeout=time.seconds(5), wal=false)`
+`open(path, mode=OpenMode.Create, timeout=time.seconds(5), wal=false)`
 
-- `mode` is `'create'`, `'write'` for a file that has to be there, or `'read'`. The path
+- The enum `OpenMode` has `Create`, `Write` for a file that has to be there, and `Read`. The path
   `':memory:'` is a database without a file.
 - `timeout` is how long a call waits while another program writes.
 - `wal=true` lets others read while one writes. It adds two files next to the database, and is

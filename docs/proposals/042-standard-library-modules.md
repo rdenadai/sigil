@@ -58,12 +58,13 @@ Empty modules are not added to reserve a name.
 | `std.io`, `std.net` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
 | `std.fs`, `std.path` | [SEP-056](056-files-and-io-buffers.md) |
 | `std.process`, `std.shared` | [SEP-044](044-process.md) |
-| `std.collections` | [SEP-053](053-persistent-collections.md) |
+| `std.collections` | [SEP-053](053-persistent-collections.md), [SEP-080](080-more-collections.md) |
 | `std.testing` | [SEP-054](054-property-based-testing.md) |
 | `std.refinement` | [SEP-048](048-refinement-types.md) |
 | `std.matrix` | [SEP-059](059-numeric-matrices.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 | `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
+| `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.json` | [SEP-063](063-json.md) |
 
@@ -113,7 +114,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.encoding, std.env, std.fs, std.io, std.json, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
+error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.date, std.encoding, std.env, std.fs, std.io, std.json, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -147,17 +148,21 @@ src/std/
   net.sl         std.net    (SEP-040)
   env.sl         std.env    (SEP-057)
   time.sl        std.time   (SEP-060)
+  date.sl        std.date   (SEP-067)
   random.sl      std.random (SEP-060)
   encoding.sl    std.encoding (SEP-062)
   json.sl        std.json (SEP-063)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
-  collections.sl std.collections  (SEP-053)
+  collections.sl std.collections  (SEP-053, SEP-080)
   matrix.sl      std.matrix (SEP-059)
   testing.sl     std.testing  (SEP-054)
   refinement.sl  std.refinement  (SEP-048)
   worker.sl      std.worker   (SEP-045)
 ```
+
+A module that is too large for one file has a folder of its name with the rest: `date/zones.sl` is
+`std.date.zones`. Only `std` modules can import these parts. For a program they do not exist.
 
 Every module has a `.sl` file, even when most of its functions are native.
 The file declares its identity with `module std.math` and exports names with
@@ -210,6 +215,13 @@ hold a system resource, such as `TcpStream`, need a compiler-owned type;
 SEP-040 defines those. The table lists them next to the native functions, so
 they are imported, renamed, and re-exported like any other name, but the type
 name has no value and no constructor.
+
+**A parameter with a few fixed values takes an `enum`, not a text:**
+`stats.distance(a, b, kind=Distance.Manhattan)`. The compiler finds a wrong name,
+an editor can list the right ones, and a `match` on the value has to handle each.
+The parameter has a default where one value is the usual one. A text stays for
+what is open, such as a pattern, a delimiter, or the name of a time zone.
+`std.date` and `std.process` are older than this rule, and change with #561.
 
 ## Compiling and linking
 
@@ -420,7 +432,8 @@ SEP-040 owns these modules. This SEP gives them:
   effect set: awaiting one needs no handler (SEP-040).
 
 `std.io` ships with `sleep`, `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
-`NetReason`, `NetError`, and `TcpStream`. A native that waits returns a Task made in C, and
+`NetReason`, `NetError`, and `TcpStream`, and the servers of
+[SEP-064](064-tcp-servers.md). A native that waits returns a Task made in C, and
 a program that uses one links libuv (SEP-040).
 [SEP-056](056-files-and-io-buffers.md) adds files and buffers.
 
