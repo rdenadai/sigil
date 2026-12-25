@@ -371,6 +371,14 @@ EXPECTED_OUTPUTS = {
         '"debug","message":"started","request":"a81f","password":"***"}\n'
         '"error","message":"payment failed","request":"a81f","reason":"time\\nout"}\n'
     ),
+    "02-intermediate/37-series.sl": (
+        "200\n[300, 350]\n200\n3300 watt hours\n390\n[3, 8, 1]\n"
+        "[5, 5.5, 5, 5.5]\n[2.75, 5.25, 5.25, 5.25, 3.5]\n2\n"
+    ),
+    "02-intermediate/38-linear-algebra.sl": (
+        "[4, 3]\n[11, 13]\n[2, 2]\ny = 0.85 + 2.10 x\n8\n[[0.5, 0],\n [0, 0.25]]\n"
+        "5\n1\nlinalg.solve: the matrix is singular, so there is no single answer\n"
+    ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"

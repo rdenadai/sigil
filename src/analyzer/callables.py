@@ -11,7 +11,7 @@ from src.analyzer.open_literals import without_call_parameters
 from src.analyzer.open_types import is_open
 from src.analyzer.regex_patterns import PatternError, check_pattern
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.standard import FLOAT_MODULES, called_form
+from src.analyzer.standard import FLOAT_MODULES, called_form, result_member
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -508,7 +508,7 @@ class CallableAnalyzerMixin:
         elif is_each_builtin and arguments:
             result_type = ResultType(NONE, self._pipeline_error())  # type: ignore[attr-defined]
         else:
-            result_type = signature.returns
+            result_type = self._decided_result(node, signature)
         self._record_type(node, result_type)
         node.metadata["is_builtin_call"] = is_builtin_call
         return node
@@ -591,6 +591,18 @@ class CallableAnalyzerMixin:
                     code="E0307",
                     help="Convert the list where the numbers are small enough: `let numbers: list[float64] = values`",
                 )
+
+    def _decided_result(self, node: ASTNode, signature: FunctionType) -> SemanticType:
+        """The type of a call to a function that is not a builtin."""
+        codegen_name = str(node.metadata.get("codegen_name"))
+        if not codegen_name.startswith(FLOAT_MODULES):
+            return signature.returns
+        values = self._call_argument_nodes(node, signature.parameters, signature.parameter_names)  # type: ignore[attr-defined]
+        kinds = [self._node_type(value) if value is not None else None for value in values]  # type: ignore[attr-defined]
+        found = result_member(codegen_name, signature, kinds)
+        if found != signature.returns:
+            node.metadata["result_member"] = signature.returns, found
+        return found
 
     def _check_pattern(self, node: ASTNode, signature: FunctionType) -> None:
         """Report a mistake in the pattern of `regex.compile` when it is a literal."""

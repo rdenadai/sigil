@@ -1,15 +1,17 @@
 ---
 sep: 088
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Series of Measurements
 
-> **Status:** accepted. Answers #374, #375, and #376.
+> **Status:** implemented. Answers #374, #375, and #376.
+
+**Guide:** [`std.series`](../lang/std/series.md). **Example:** [`37-series.sl`](../examples/02-intermediate/37-series.sl).
 
 ## Motivation
 
@@ -48,14 +50,19 @@ fn main() -> None:
   before the start, and each next one a place later.
 - `x` has to grow. Two lengths that differ, a window larger than the values, and points that do
   not grow end the program.
-- A list gives a list, and a matrix with one dimension a matrix. For the rows of a matrix, use a
-  loop.
+- A list gives a list, and a matrix with one dimension a `Matrix[float64]`. For `interpolate`, `at`
+  decides. For the rows of a matrix, use a loop.
 - Integers become a `float64`, as in `std.stats` (#372). A NaN stays one in each result that uses
   it.
 
 ## Implementation notes
 
-- In Sigil. Values from NumPy and SciPy are the other side.
+- In Sigil, in `src/std/series.sl`. The tests compare every result with exact fractions.
+- The functions return a `Union` of the list and the matrix. The compiler knows from the argument
+  which member a call gets, and gives the call that type (`result_member` in
+  `src/analyzer/standard.py`).
+- `moving_average` adds the end of one block and the start of the next one. The time does not grow
+  with the window, and nothing is taken away again, so a NaN stays in its own windows.
 
 ## Alternatives considered
 
@@ -69,6 +76,11 @@ fn main() -> None:
 | Question | Decision |
 |---|---|
 | Beside the points: end the program, or take the nearest value, when nothing is said? | end it: the other one hides wrong data |
+| Where does `Same` start? | at `(len(kernel) - 1) // 2` of `Full`, with as many results as values. NumPy swaps the two when the kernel is longer |
+| `Valid` with a kernel longer than the values? | ends the program: the kernel fits nowhere |
+| `x` and `step` together? | ends the program: only one of them can be right |
+| No points? | `integrate` gives 0 and `differences` nothing, also for one point. The others have no answer, and end the program |
+| The result of a function that is used as a value? | the `Union`: its type is written before a call |
 
 ## Not included
 
