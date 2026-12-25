@@ -16,7 +16,7 @@ superseded-by:
 > ([SEP-055](055-static-verification.md)) run first. Extends the test runner of
 > [SEP-037](037-test-runner.md).
 
-**Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.language.testing`](../lang/std/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
+**Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.language.testing`](../lang/std/language/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
 
 ## Motivation
 

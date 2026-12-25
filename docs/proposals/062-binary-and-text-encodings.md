@@ -12,7 +12,7 @@ superseded-by:
 > **Status:** implemented. Answers #203, without percent encoding, which goes with URLs
 > (#341).
 
-**Guide:** [`std.formats.encoding`](../lang/std/encoding.md). **Example:** [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl).
+**Guide:** [`std.formats.encoding`](../lang/std/formats/encoding.md). **Example:** [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl).
 
 ## Motivation
 

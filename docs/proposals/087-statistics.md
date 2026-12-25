@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #372 and #371.
 
-**Guide:** [`std.numbers.stats`](../lang/std/stats.md). **Example:** [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl).
+**Guide:** [`std.numbers.stats`](../lang/std/numbers/stats.md). **Example:** [`36-statistics.sl`](../examples/02-intermediate/36-statistics.sl).
 
 ## Motivation
 

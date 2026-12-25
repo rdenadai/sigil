@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #212.
 
-**Guide:** [`std.formats.uuid`](../lang/std/uuid.md). **Example:** [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl).
+**Guide:** [`std.formats.uuid`](../lang/std/formats/uuid.md). **Example:** [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl).
 
 ## Motivation
 

@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #504. Uses nothing of a web framework, and one can use it.
 
-**Guide:** [Child Processes](../lang/04-expert/10-processes.md#stop-a-service), [`std.system.process`](../lang/std/process.md#stop-this-program). **Example:** [`21j-stopping-a-service.sl`](../examples/04-expert/21j-stopping-a-service.sl).
+**Guide:** [Child Processes](../lang/04-expert/10-processes.md#stop-a-service), [`std.system.process`](../lang/std/system/process.md#stop-this-program). **Example:** [`21j-stopping-a-service.sl`](../examples/04-expert/21j-stopping-a-service.sl).
 
 ## Motivation
 

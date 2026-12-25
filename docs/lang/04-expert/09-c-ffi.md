@@ -273,7 +273,7 @@ first call into the library sets the module's globals, such as `offset`. A
 library cannot define `main`. A C program can link several Sigil libraries
 built by the same compiler version; only their exports are visible to it. If a
 library waits with `std.files.io` or `std.network.net`, the C program must link libuv itself:
-add `-luv`. For [TLS](../std/net.md#tls), add `-lssl -lcrypto` too. If it uses `std.system.shared`, a C program on Linux with glibc before 2.34
+add `-luv`. For [TLS](../std/network/net.md#tls), add `-lssl -lcrypto` too. If it uses `std.system.shared`, a C program on Linux with glibc before 2.34
 must also add `-lrt`.
 
 To use a C name that differs from the Sigil name, write it after `as`. This

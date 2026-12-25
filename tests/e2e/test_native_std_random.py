@@ -44,7 +44,7 @@ def xoshiro(state: list[int]) -> Iterator[int]:
 
 
 class Model:
-    """The values of a seed as docs/lang/std/random.md promises them, written without the module."""
+    """The values of a seed as docs/lang/std/numbers/random.md promises them, written without the module."""
 
     def __init__(self, seed: int) -> None:
         words = split_mix(seed & WORD)

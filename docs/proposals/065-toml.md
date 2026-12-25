@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #210 with the API of [SEP-063](063-json.md), which comes first.
 
-**Guide:** [`std.formats.toml`](../lang/std/toml.md). **Example:** [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl).
+**Guide:** [`std.formats.toml`](../lang/std/formats/toml.md). **Example:** [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl).
 
 ## Motivation
 

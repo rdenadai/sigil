@@ -72,7 +72,7 @@ record. A field can also hold a union whose members are records, tuples, or
 options; construction freezes the active member, as
 [`15e-union-members.sl`](../../examples/03-advanced/15e-union-members.sl) shows.
 For a list or map that changes often, use a
-[persistent collection](../std/collections.md#in-a-record-or-a-tuple): each new
+[persistent collection](../std/data/collections.md#in-a-record-or-a-tuple): each new
 record then shares what did not change instead of copying it.
 A union field or class field also accepts a narrower union. A nested union such
 as `Union[int32, Union[string, bool]]` is the same type as

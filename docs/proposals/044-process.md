@@ -11,7 +11,7 @@ superseded-by:
 > **Status:** implemented on Linux: `std.system.process`, `std.system.shared`, and
 > `File.is_terminal`. macOS is best effort and Windows is future work.
 
-**Guide:** [Child Processes](../lang/04-expert/10-processes.md), [`std.system.process`](../lang/std/process.md), [Shared Memory](../lang/04-expert/11-shared-memory.md). **Example:** [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl), [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl).
+**Guide:** [Child Processes](../lang/04-expert/10-processes.md), [`std.system.process`](../lang/std/system/process.md), [Shared Memory](../lang/04-expert/11-shared-memory.md). **Example:** [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl), [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl).
 
 ## Motivation
 

@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #506. Needed by a web server (#207).
 
-**Guide:** [`std.chrono.time`](../lang/std/time.md#time-limits-timeout). **Example:** [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl).
+**Guide:** [`std.chrono.time`](../lang/std/chrono/time.md#time-limits-timeout). **Example:** [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl).
 
 ## Motivation
 

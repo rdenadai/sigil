@@ -11,7 +11,7 @@ superseded-by:
 > **Status:** implemented on Linux. macOS is best effort, and Windows waits for
 > SEP-040.
 
-**Guide:** [Files](../lang/02-intermediate/08-files.md), [`std.files.fs`](../lang/std/fs.md), [`std.files.path`](../lang/std/path.md), [`std.files.io`](../lang/std/io.md). **Example:** [`22-files.sl`](../examples/02-intermediate/22-files.sl), [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl), [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl).
+**Guide:** [Files](../lang/02-intermediate/08-files.md), [`std.files.fs`](../lang/std/files/fs.md), [`std.files.path`](../lang/std/files/path.md), [`std.files.io`](../lang/std/files/io.md). **Example:** [`22-files.sl`](../examples/02-intermediate/22-files.sl), [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl), [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl).
 
 ## Motivation
 

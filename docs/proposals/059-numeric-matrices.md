@@ -12,7 +12,7 @@ superseded-by:
 > **Status:** implemented. [Left out](#left-out) names the functions that this proposal
 > does not add, and what to write instead. Solvers and decompositions are not part of it.
 
-**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.numbers.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl).
+**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.numbers.matrix`](../lang/std/numbers/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl).
 
 ## Motivation
 
@@ -360,7 +360,7 @@ operations follow documented scalar behavior.
 
 The mathematical functions take a matrix of `float32` or `float64`; an integer matrix is
 an error (`E0300`) that names `convert`. Each element is the result of the function with
-the same name in [`std.numbers.math`](../lang/std/math.md): NaN gives NaN, `sqrt(-1)` and `log(-1)`
+the same name in [`std.numbers.math`](../lang/std/numbers/math.md): NaN gives NaN, `sqrt(-1)` and `log(-1)`
 are NaN, and `log(0)` is negative infinity. A `float32` goes through `float64` and is
 rounded once. `clip` keeps NaN, and stops the program when `lower` is above `upper` or
 one of them is NaN.

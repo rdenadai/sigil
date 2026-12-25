@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #341. HTTP uses it (#207).
 
-**Guide:** [`std.formats.url`](../lang/std/url.md). **Example:** [`30-urls.sl`](../examples/02-intermediate/30-urls.sl).
+**Guide:** [`std.formats.url`](../lang/std/formats/url.md). **Example:** [`30-urls.sl`](../examples/02-intermediate/30-urls.sl).
 
 ## Motivation
 

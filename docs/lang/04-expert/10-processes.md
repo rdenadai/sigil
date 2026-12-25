@@ -37,7 +37,7 @@ the pipes of `start` instead.
 `process.run(program, args=[], cwd=None, env={}, inherit_env=true, input=None)`
 starts the program, reads its output, waits for it, and returns a
 `ProcessResult` with `status`, `stdout`, and `stderr`. The output is bytes;
-[`encoding.from_utf8_lossy`](../std/encoding.md#text-and-bytes) turns it into text.
+[`encoding.from_utf8_lossy`](../std/formats/encoding.md#text-and-bytes) turns it into text.
 
 A program that exits with a code other than 0 is still `Ok`. Look at the
 status:

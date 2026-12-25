@@ -11,7 +11,7 @@ superseded-by:
 > **Status:** implemented on Linux. macOS is best effort, and Windows waits for
 > SEP-040.
 
-**Guide:** [`std.system.env`](../lang/std/env.md). **Example:** [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl).
+**Guide:** [`std.system.env`](../lang/std/system/env.md). **Example:** [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl).
 
 ## Motivation
 

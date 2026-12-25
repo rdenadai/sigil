@@ -13,7 +13,7 @@ superseded-by:
 > with `==`, hashing, use in records, and updates in place of a version that nothing
 > else holds. Extends [SEP-042](042-standard-library-modules.md) with a new module, `std.data.collections`.
 
-**Guide:** [`std.data.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
+**Guide:** [`std.data.collections`](../lang/std/data/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
 
 ## Motivation
 

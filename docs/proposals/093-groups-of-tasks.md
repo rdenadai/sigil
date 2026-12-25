@@ -10,7 +10,7 @@ superseded-by:
 
 > **Status:** implemented
 
-**Guide:** [`std.concurrent.tasks`](../lang/std/tasks.md). **Example:** [`21n-task-groups.sl`](../examples/04-expert/21n-task-groups.sl).
+**Guide:** [`std.concurrent.tasks`](../lang/std/concurrent/tasks.md). **Example:** [`21n-task-groups.sl`](../examples/04-expert/21n-task-groups.sl).
 
 ## Motivation
 

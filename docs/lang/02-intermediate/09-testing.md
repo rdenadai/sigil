@@ -178,7 +178,7 @@ fail, and runs them first. This works for the code that
 | a [refinement type](../04-expert/15-refinement-types.md) of one of these | only values that satisfy the condition |
 
 Any other type needs a generator after `from`. That is an expression, usually a call
-of a function that performs `Draw` from [`std.language.testing`](../std/testing.md):
+of a function that performs `Draw` from [`std.language.testing`](../std/language/testing.md):
 
 ```sigil
 from std.language.testing import Draw

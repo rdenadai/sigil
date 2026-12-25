@@ -10,7 +10,7 @@ superseded-by:
 
 > **Status:** implemented.
 
-**Guide:** [`std.chrono.time`](../lang/std/time.md), [`std.numbers.random`](../lang/std/random.md). **Example:** [`25-time.sl`](../examples/02-intermediate/25-time.sl), [`26-random.sl`](../examples/02-intermediate/26-random.sl).
+**Guide:** [`std.chrono.time`](../lang/std/chrono/time.md), [`std.numbers.random`](../lang/std/numbers/random.md). **Example:** [`25-time.sl`](../examples/02-intermediate/25-time.sl), [`26-random.sl`](../examples/02-intermediate/26-random.sl).
 
 ## Motivation
 

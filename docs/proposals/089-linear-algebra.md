@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #373. Extends [SEP-059](059-numeric-matrices.md).
 
-**Guide:** [`std.numbers.linalg`](../lang/std/linalg.md). **Example:** [`38-linear-algebra.sl`](../examples/02-intermediate/38-linear-algebra.sl).
+**Guide:** [`std.numbers.linalg`](../lang/std/numbers/linalg.md). **Example:** [`38-linear-algebra.sl`](../examples/02-intermediate/38-linear-algebra.sl).
 
 ## Motivation
 

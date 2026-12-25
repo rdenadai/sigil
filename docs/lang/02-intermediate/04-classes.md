@@ -163,7 +163,7 @@ class Folder:
         self.children.append(child)
 ```
 
-`folder.parent.get()` is the parent, or `None` when it is gone. See [`std.language.weak`](../std/weak.md)
+`folder.parent.get()` is the parent, or `None` when it is gone. See [`std.language.weak`](../std/language/weak.md)
 and [`11e-weak-references.sl`](../../examples/02-intermediate/11e-weak-references.sl).
 
 ## Modifiers

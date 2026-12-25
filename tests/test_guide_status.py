@@ -184,7 +184,7 @@ def test_standard_library_reference_is_complete(path: Path):
     match = re.search(rf"^\| \[`std\.{re.escape(module)}`\]\((.+?)\) \|", index.read_text(), re.MULTILINE)
     assert match, f"std.{module} is not in {index}"
     page = index.parent / match[1]
-    if page.parent != index.parent:
+    if match[1].startswith("../"):
         return  # A module may have its reference in its guide page.
     text = page.read_text()
     blocks = " ".join(re.findall(r"^```text\n(.*?)^```", text, re.MULTILINE | re.DOTALL)).replace("\n    ", " ")
@@ -198,7 +198,7 @@ def test_standard_library_reference_is_complete(path: Path):
 
 def test_the_page_of_http_names_all_of_it():
     """Its files are in a folder, and std.network.http and std.network.http_sync only pass on their names."""
-    text = (GUIDE / "std" / "http.md").read_text()
+    text = (GUIDE / "std/network/http.md").read_text()
     for module in ("http", "http_sync"):
         source = (ROOT / "src/std/network" / f"{module}.sl").read_text()
         for name in re.findall(r"\w+", " ".join(re.findall(r"^export (.+)$", source, re.MULTILINE))):

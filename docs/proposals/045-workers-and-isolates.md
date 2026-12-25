@@ -13,7 +13,7 @@ superseded-by:
 > future work, as in SEP-040. Since #604 an entry takes any number of arguments, and
 > its `Error` is an error of the `join`.
 
-**Guide:** [Workers](../lang/04-expert/16-workers.md), [`std.concurrent.worker`](../lang/std/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
+**Guide:** [Workers](../lang/04-expert/16-workers.md), [`std.concurrent.worker`](../lang/std/concurrent/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
 
 ## Motivation
 

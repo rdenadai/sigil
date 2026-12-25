@@ -12,7 +12,7 @@ superseded-by:
 > constant, helper, and native function of `std.numbers.math` below. Other SEPs define
 > the other modules; see [Shipped modules](#shipped-modules).
 
-**Guide:** [Standard Library](../lang/std/README.md), [`std.numbers.math`](../lang/std/math.md). **Example:** [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl).
+**Guide:** [Standard Library](../lang/std/README.md), [`std.numbers.math`](../lang/std/numbers/math.md). **Example:** [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl).
 
 ## Motivation
 
@@ -50,32 +50,73 @@ users can read it.
 A new module needs an accepted SEP, code, and tests, and lands with all three.
 Empty modules are not added to reserve a name.
 
+### Domains
+
+Every module is in a domain, and its import names it: `import std.formats.json as json`.
+
+| Domain | What belongs there |
+|---|---|
+| `std.language` | what the language itself works with |
+| `std.numbers` | computing with numbers |
+| `std.data` | structures that hold data, in memory or in a file |
+| `std.formats` | text and bytes as other programs write them |
+| `std.files` | files, and what is done to their content |
+| `std.system` | the program, other programs, and their machine |
+| `std.chrono` | time and dates |
+| `std.concurrent` | work that runs at the same time |
+| `std.network` | connections, and the protocols over them |
+
+A domain is not a module. It has no names of its own, and its import is an error that lists its
+modules. `chrono` and `concurrent` have these names so that no module repeats its domain, as in
+`std.time.time`.
+
+The SEP of a new module says its domain: the one that says what the module is for, not how it
+works. `sqlite` is in `data` and not in `files`. A new domain needs two modules that fit nowhere
+else. The code in C and the guide pages are in folders with the same names.
+
 ### Shipped modules
 
 | Module | Contract |
 |---|---|
-| `std.numbers.math` | this SEP |
-| `std.files.io`, `std.network.net` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
-| `std.files.fs`, `std.files.path` | [SEP-056](056-files-and-io-buffers.md) |
-| `std.system.process`, `std.system.shared` | [SEP-044](044-process.md) |
-| `std.data.collections` | [SEP-053](053-persistent-collections.md), [SEP-080](080-more-collections.md) |
 | `std.language.testing` | [SEP-054](054-property-based-testing.md) |
 | `std.language.refinement` | [SEP-048](048-refinement-types.md) |
+| `std.language.weak` | [SEP-092](092-weak-references.md) |
+| `std.numbers.math` | this SEP |
+| `std.numbers.random` | [SEP-060](060-time-and-random.md) |
 | `std.numbers.matrix` | [SEP-059](059-numeric-matrices.md) |
-| `std.system.env` | [SEP-057](057-program-arguments-and-environment.md) |
-| `std.chrono.time`, `std.numbers.random` | [SEP-060](060-time-and-random.md) |
+| `std.numbers.linalg` | [SEP-089](089-linear-algebra.md) |
 | `std.numbers.stats` | [SEP-087](087-statistics.md) |
 | `std.numbers.series` | [SEP-088](088-series-of-measurements.md) |
-| `std.numbers.linalg` | [SEP-089](089-linear-algebra.md) |
 | `std.numbers.cluster` | [SEP-090](090-neighbors-and-clusters.md) |
 | `std.numbers.fuzzy` | [SEP-091](091-fuzzy-logic.md) |
-| `std.chrono.date` | [SEP-067](067-dates.md) |
+| `std.data.collections` | [SEP-053](053-persistent-collections.md), [SEP-080](080-more-collections.md) |
+| `std.data.sqlite` | [SEP-078](078-sqlite.md) |
+| `std.formats.json` | [SEP-063](063-json.md) |
+| `std.formats.toml` | [SEP-065](065-toml.md) |
+| `std.formats.csv` | [SEP-066](066-csv.md) |
+| `std.formats.url` | [SEP-081](081-urls.md) |
+| `std.formats.regex` | [SEP-073](073-regular-expressions.md) |
 | `std.formats.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.formats.binary` | [SEP-085](085-binary-data.md) |
-| `std.formats.json` | [SEP-063](063-json.md) |
 | `std.formats.uuid` | [SEP-074](074-uuids.md) |
-| `std.language.weak` | [SEP-092](092-weak-references.md) |
+| `std.files.fs` | [SEP-056](056-files-and-io-buffers.md) |
+| `std.files.path` | [SEP-056](056-files-and-io-buffers.md) |
+| `std.files.io` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
+| `std.files.gzip` | [SEP-076](076-gzip.md) |
+| `std.files.archive` | [SEP-077](077-archives.md) |
+| `std.files.digest` | [SEP-084](084-digests-and-passwords.md) |
+| `std.system.env` | [SEP-057](057-program-arguments-and-environment.md) |
 | `std.system.settings` | [SEP-075](075-settings.md) |
+| `std.system.log` | [SEP-083](083-logging.md) |
+| `std.system.process` | [SEP-044](044-process.md) |
+| `std.system.shared` | [SEP-044](044-process.md) |
+| `std.chrono.time` | [SEP-060](060-time-and-random.md) |
+| `std.chrono.date` | [SEP-067](067-dates.md) |
+| `std.concurrent.tasks` | [SEP-093](093-groups-of-tasks.md) |
+| `std.concurrent.worker` | [SEP-045](045-workers-and-isolates.md) |
+| `std.network.net` | [SEP-040](040-concurrent-executor-and-async-io.md), [SEP-064](064-tcp-servers.md), [SEP-072](072-tls.md) |
+| `std.network.http` | [SEP-082](082-http.md) |
+| `std.network.http_sync` | [SEP-082](082-http.md) |
 
 ## Using a module
 
@@ -98,6 +139,7 @@ fn main() -> None:
 | `import std.numbers.math as math` | binds `math` |
 | `from std.numbers.math import sqrt as root` | binds `root` |
 | `import std` | error: `std` is not a module |
+| `import std.numbers` | error: `std.numbers` is a domain, not a module |
 | `from std import math` | error: `std` is not a module; `from` imports names, not modules |
 | `import math` | loads the local `math.sl`, as today |
 
@@ -120,10 +162,12 @@ error[E0387]: unknown standard module 'std.tools'; local 'std/tools.sl'
 is not searched because 'std' is reserved
 ```
 
-For any other unknown name, the error lists the modules that exist:
+For any other unknown name, the error lists the modules that exist: those of the domain, or all
+of them when the domain is unknown too.
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.data.collections, std.chrono.date, std.formats.encoding, std.system.env, std.files.fs, std.files.io, std.formats.json, std.numbers.math, std.numbers.matrix, std.network.net, std.files.path, std.system.process, std.numbers.random, std.language.refinement, std.system.settings, std.system.shared, std.language.testing, std.chrono.time
+error[E0387]: unknown standard module 'std.numbers.maths'; available: std.numbers.cluster, std.numbers.fuzzy, std.numbers.linalg, std.numbers.math, std.numbers.matrix, std.numbers.random, std.numbers.series, std.numbers.stats
+error[E0387]: 'std.chrono' is a domain, not a module; available: std.chrono.date, std.chrono.time
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -146,40 +190,64 @@ gets the conflict error that exists today.
 
 ### Source files
 
-Each module is one file under `src/std/`, shipped with the compiler:
+Each module is one file in the folder of its domain under `src/std/`, shipped with the compiler:
 
 ```text
 src/std/
-  math.sl        std.numbers.math
-  io.sl          std.files.io     (SEP-040, SEP-056)
-  fs.sl          std.files.fs     (SEP-056)
-  path.sl        std.files.path   (SEP-056)
-  net.sl         std.network.net    (SEP-040)
-  env.sl         std.system.env    (SEP-057)
-  time.sl        std.chrono.time   (SEP-060)
-  date.sl        std.chrono.date   (SEP-067)
-  random.sl      std.numbers.random (SEP-060)
-  stats.sl       std.numbers.stats (SEP-087)
-  series.sl      std.numbers.series (SEP-088)
-  linalg.sl      std.numbers.linalg (SEP-089)
-  cluster.sl     std.numbers.cluster (SEP-090)
-  encoding.sl    std.formats.encoding (SEP-062)
-  binary.sl      std.formats.binary (SEP-085)
-  json.sl        std.formats.json (SEP-063)
-  uuid.sl        std.formats.uuid (SEP-074)
-  weak.sl        std.language.weak (SEP-092)
-  settings.sl    std.system.settings (SEP-075)
-  process.sl     std.system.process  (SEP-044)
-  shared.sl      std.system.shared   (SEP-044)
-  collections.sl std.data.collections  (SEP-053, SEP-080)
-  matrix.sl      std.numbers.matrix (SEP-059)
-  testing.sl     std.language.testing  (SEP-054)
-  refinement.sl  std.language.refinement  (SEP-048)
-  worker.sl      std.concurrent.worker   (SEP-045)
+  language/
+    testing.sl      std.language.testing
+    refinement.sl   std.language.refinement
+    weak.sl         std.language.weak
+  numbers/
+    math.sl         std.numbers.math
+    random.sl       std.numbers.random
+    matrix.sl       std.numbers.matrix
+    linalg.sl       std.numbers.linalg
+    stats.sl        std.numbers.stats
+    series.sl       std.numbers.series
+    cluster.sl      std.numbers.cluster
+    fuzzy.sl        std.numbers.fuzzy
+  data/
+    collections.sl  std.data.collections
+    sqlite.sl       std.data.sqlite
+  formats/
+    json.sl         std.formats.json
+    toml.sl         std.formats.toml
+    csv.sl          std.formats.csv
+    url.sl          std.formats.url
+    regex.sl        std.formats.regex
+    encoding.sl     std.formats.encoding
+    binary.sl       std.formats.binary
+    uuid.sl         std.formats.uuid
+  files/
+    fs.sl           std.files.fs
+    path.sl         std.files.path
+    io.sl           std.files.io
+    gzip.sl         std.files.gzip
+    archive.sl      std.files.archive
+    digest.sl       std.files.digest
+  system/
+    env.sl          std.system.env
+    settings.sl     std.system.settings
+    log.sl          std.system.log
+    process.sl      std.system.process
+    shared.sl       std.system.shared
+  chrono/
+    time.sl         std.chrono.time
+    date.sl         std.chrono.date
+  concurrent/
+    tasks.sl        std.concurrent.tasks
+    worker.sl       std.concurrent.worker
+  network/
+    net.sl          std.network.net
+    http.sl         std.network.http
+    http_sync.sl    std.network.http_sync
 ```
 
-A module that is too large for one file has a folder of its name with the rest: `date/zones.sl` is
-`std.chrono.date.zones`. Only `std` modules can import these parts. For a program they do not exist.
+A module that is too large for one file has a folder of its name with the rest: `chrono/date/zones.sl` is
+`std.chrono.date.zones`. Only `std` modules can import these parts, and `std.formats.document`, which
+several formats share. For a program they do not exist. `std.language.core` has the names that every
+module sees without an import ([SEP-058](058-core-protocols.md)).
 
 Every module has a `.sl` file, even when most of its functions are native.
 The file declares its identity with `module std.numbers.math` and exports names with

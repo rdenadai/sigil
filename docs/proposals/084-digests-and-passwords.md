@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #213.
 
-**Guide:** [`std.files.digest`](../lang/std/digest.md). **Example:** [`36-digests.sl`](../examples/02-intermediate/36-digests.sl).
+**Guide:** [`std.files.digest`](../lang/std/files/digest.md). **Example:** [`36-digests.sl`](../examples/02-intermediate/36-digests.sl).
 
 ## Motivation
 

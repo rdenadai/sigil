@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #342.
 
-**Guide:** [`std.formats.binary`](../lang/std/binary.md). **Example:** [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl).
+**Guide:** [`std.formats.binary`](../lang/std/formats/binary.md). **Example:** [`34-binary-data.sl`](../examples/02-intermediate/34-binary-data.sl).
 
 ## Motivation
 

@@ -12,7 +12,7 @@ superseded-by:
 > **Status:** partial. Answers #615. `Weak[T]` is implemented; the lint rule and the report
 > of `sigil test` are not.
 
-**Guide:** [`std.language.weak`](../lang/std/weak.md). **Example:** [`11e-weak-references.sl`](../examples/02-intermediate/11e-weak-references.sl).
+**Guide:** [`std.language.weak`](../lang/std/language/weak.md). **Example:** [`11e-weak-references.sl`](../examples/02-intermediate/11e-weak-references.sl).
 
 ## Motivation
 

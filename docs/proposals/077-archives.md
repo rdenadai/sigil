@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #344. Uses `std.files.gzip` (#343) for `.tar.gz`.
 
-**Guide:** [`std.files.archive`](../lang/std/archive.md). **Example:** [`33-archives.sl`](../examples/02-intermediate/33-archives.sl).
+**Guide:** [`std.files.archive`](../lang/std/files/archive.md). **Example:** [`33-archives.sl`](../examples/02-intermediate/33-archives.sl).
 
 ## Motivation
 

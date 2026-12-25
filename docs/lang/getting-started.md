@@ -14,10 +14,10 @@ You need:
   `PATH`; `llc --version` shows what you have;
 - **a C compiler**: `cc` on Linux, `clang` on macOS;
 - **libuv** and `pkg-config`, only for programs with `async` code;
-- **zlib**, only for programs with [`std.files.gzip`](std/gzip.md) or [`std.files.archive`](std/archive.md).
+- **zlib**, only for programs with [`std.files.gzip`](std/files/gzip.md) or [`std.files.archive`](std/files/archive.md).
   Archives with a password also need **OpenSSL 1.1 or later**, which most systems have.
-- **SQLite** 3.37 or later, and libuv, only for programs with [`std.data.sqlite`](std/sqlite.md).
-- **OpenSSL 3** and `pkg-config`, only for programs with [TLS](std/net.md#tls) or [passwords](std/digest.md#passwords).
+- **SQLite** 3.37 or later, and libuv, only for programs with [`std.data.sqlite`](std/data/sqlite.md).
+- **OpenSSL 3** and `pkg-config`, only for programs with [TLS](std/network/net.md#tls) or [passwords](std/files/digest.md#passwords).
 
 On Ubuntu 24.04:
 

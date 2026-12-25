@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #377. Uses `std.numbers.stats` (#371) for distances.
 
-**Guide:** [`std.numbers.cluster`](../lang/std/cluster.md). **Example:** [`39-clusters.sl`](../examples/02-intermediate/39-clusters.sl).
+**Guide:** [`std.numbers.cluster`](../lang/std/numbers/cluster.md). **Example:** [`39-clusters.sl`](../examples/02-intermediate/39-clusters.sl).
 
 ## Motivation
 

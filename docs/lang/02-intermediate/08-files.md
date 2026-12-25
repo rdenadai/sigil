@@ -31,7 +31,7 @@ for complete programs.
 Writing creates a missing file, but not a missing directory. Text is UTF-8 and
 newlines are kept as they are. Reading text that is not UTF-8 is an error. To
 read it anyway, use `encoding.from_utf8_lossy(try fs.read_bytes(path))` of
-[`std.formats.encoding`](../std/encoding.md), which replaces the bad bytes.
+[`std.formats.encoding`](../std/formats/encoding.md), which replaces the bad bytes.
 
 Pass `atomic=true` to `write_text` or `write_bytes` for a file that other
 programs read, or that must survive a crash. The new content is written beside
@@ -42,7 +42,7 @@ the file and then takes its name in one step, so nobody sees half of it.
 Open a file to read or write it in pieces. Each purpose has its own call:
 `fs.open` reads, `fs.create` writes a new file or empties an existing one,
 `fs.create_new` refuses an existing one, `fs.append` writes at the end, and
-`fs.edit` reads and writes. All return a [`File`](../std/io.md#file).
+`fs.edit` reads and writes. All return a [`File`](../std/files/io.md#file).
 
 ```sigil
 import std.files.fs as fs
@@ -93,7 +93,7 @@ fn longest(path: string) -> Result[int64, Error]:
 ```
 
 For a file that is not text, `read_exact(count)` gives the next `count` bytes, or an error when there
-are fewer. [`std.formats.binary`](../std/binary.md) takes numbers and text out of them.
+are fewer. [`std.formats.binary`](../std/formats/binary.md) takes numbers and text out of them.
 
 ## Buffers and standard streams
 
@@ -191,8 +191,8 @@ fn main() -> Result[None, IoError]:
 
 This prints `file of 5 bytes` and `false`. `fs.list_dir` gives the names in one
 directory, and `fs.walk` the path of everything below it. `fs.copy`, `fs.rename`,
-and `fs.remove` work on files. [`std.files.fs`](../std/fs.md) has the full list, and the
-[patterns](../std/fs.md#patterns-of-glob) that `glob` takes.
+and `fs.remove` work on files. [`std.files.fs`](../std/files/fs.md) has the full list, and the
+[patterns](../std/files/fs.md#patterns-of-glob) that `glob` takes.
 
 ## Paths
 
@@ -210,7 +210,7 @@ fn main() -> None:
 
 This prints `report.tar.gz`, `data/report.tar.zip`, and `../in/a.csv`.
 
-[`std.files.path`](../std/path.md) lists the other functions, with an example of each.
+[`std.files.path`](../std/files/path.md) lists the other functions, with an example of each.
 
 ## Errors
 
@@ -243,7 +243,7 @@ io error [IsDirectory]: read_text '/': Is a directory
 
 When `main` returns the error, the program exits with status 1. `NotFound`,
 `AlreadyExists`, and `PermissionDenied` are the reasons you will meet most;
-[`std.files.fs`](../std/fs.md#errors) lists them all.
+[`std.files.fs`](../std/files/fs.md#errors) lists them all.
 
 A `match` on the reason can tell the user what to do:
 

@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #336.
 
-**Guide:** [`std.system.log`](../lang/std/log.md). **Example:** [`37-logging.sl`](../examples/02-intermediate/37-logging.sl).
+**Guide:** [`std.system.log`](../lang/std/system/log.md). **Example:** [`37-logging.sl`](../examples/02-intermediate/37-logging.sl).
 
 ## Motivation
 

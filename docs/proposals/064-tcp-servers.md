@@ -12,7 +12,7 @@ superseded-by:
 > **Status:** implemented on Linux. Answers #202. It adds to `std.network.net` of
 > [SEP-040](040-concurrent-executor-and-async-io.md), which leaves servers out.
 
-**Guide:** [`std.network.net`](../lang/std/net.md#servers). **Example:** [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl).
+**Guide:** [`std.network.net`](../lang/std/network/net.md#servers). **Example:** [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl).
 
 ## Motivation
 

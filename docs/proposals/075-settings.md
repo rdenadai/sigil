@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #215. Uses the way in which [SEP-063](063-json.md) fills a record.
 
-**Guide:** [`std.system.settings`](../lang/std/settings.md). **Example:** [`33-settings.sl`](../examples/02-intermediate/33-settings.sl).
+**Guide:** [`std.system.settings`](../lang/std/system/settings.md). **Example:** [`33-settings.sl`](../examples/02-intermediate/33-settings.sl).
 
 ## Motivation
 

@@ -44,13 +44,13 @@ cancelled with it, and the `finally` blocks of the Task run before those of the
 call. A spawned Task, or one that something else still holds, keeps running, so
 spawn work that must finish.
 
-[`time.timeout(task, limit)`](../std/time.md#time-limits-timeout) cancels a Task that
+[`time.timeout(task, limit)`](../std/chrono/time.md#time-limits-timeout) cancels a Task that
 takes too long, and gives an `Err` to the one that waits.
 
 ## Groups of Tasks
 
 A Task that is cancelled, or that has ended, leaves the Tasks that it spawned behind: they run
-until they end. [`tasks.group(work)`](../std/tasks.md) keeps them together:
+until they end. [`tasks.group(work)`](../std/concurrent/tasks.md) keeps them together:
 
 ```sigil
 import std.concurrent.tasks as tasks
@@ -112,7 +112,7 @@ async fn main() -> Result[None, IoError]:
 ```
 
 Both countdowns wait at once, so the program takes 300 ms, not 500.
-[`time.sleep`](../std/time.md#waiting) cannot fail, so it needs no `try`.
+[`time.sleep`](../std/chrono/time.md#waiting) cannot fail, so it needs no `try`.
 
 | Call | Result when awaited |
 |---|---|
@@ -126,8 +126,8 @@ program, not both: each keeps bytes the other cannot see. See
 [Reading standard input](../02-intermediate/08-files.md#reading-standard-input).
 
 [`21c-async-files.sl`](../../examples/04-expert/21c-async-files.sl) reads and
-writes files. [`std.files.io`](../std/io.md#async-functions) has the details of each
-call, and [`std.formats.encoding`](../std/encoding.md) turns text into bytes and back.
+writes files. [`std.files.io`](../std/files/io.md#async-functions) has the details of each
+call, and [`std.formats.encoding`](../std/formats/encoding.md) turns text into bytes and back.
 
 ## Talking to a server with `std.network.net`
 
@@ -172,8 +172,8 @@ them.
 A `TcpStream` closes by itself when nothing refers to it any more, but its
 unfinished writes are lost then. Call `net.close` when they have to be sent.
 
-[`std.network.net`](../std/net.md) lists the reasons of its errors and the rules for streams that
-several Tasks share. It also has [servers](../std/net.md#servers).
+[`std.network.net`](../std/network/net.md) lists the reasons of its errors and the rules for streams that
+several Tasks share. It also has [servers](../std/network/net.md#servers).
 
 ## Names and blocking calls
 

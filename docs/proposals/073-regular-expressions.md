@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #205.
 
-**Guide:** [`std.formats.regex`](../lang/std/regex.md). **Example:** [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl).
+**Guide:** [`std.formats.regex`](../lang/std/formats/regex.md). **Example:** [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl).
 
 ## Motivation
 

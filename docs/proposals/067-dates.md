@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #208.
 
-**Guide:** [`std.chrono.date`](../lang/std/date.md). **Example:** [`29-dates.sl`](../examples/02-intermediate/29-dates.sl).
+**Guide:** [`std.chrono.date`](../lang/std/chrono/date.md). **Example:** [`29-dates.sl`](../examples/02-intermediate/29-dates.sl).
 
 ## Motivation
 

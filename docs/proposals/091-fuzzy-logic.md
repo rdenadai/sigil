@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #370.
 
-**Guide:** [Fuzzy logic](../lang/std/fuzzy.md). **Example:** [`36-fuzzy.sl`](../examples/02-intermediate/36-fuzzy.sl).
+**Guide:** [Fuzzy logic](../lang/std/numbers/fuzzy.md). **Example:** [`36-fuzzy.sl`](../examples/02-intermediate/36-fuzzy.sl).
 
 ## Motivation
 

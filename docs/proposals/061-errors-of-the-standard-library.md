@@ -152,7 +152,7 @@ A pipeline over `file.lines()` still fails with a `PipelineError`, whose `code` 
 
 - The C runtime has an enum per module in the order of the variants, and one function that
   makes the value (`new_error` in `src/runtime/std/results.h`). A test compares the names in
-  `src/std/*.sl` with those in C.
+  `src/std/*/*.sl` with those in C.
 - A reason without fields is a constant. Only `Other` allocates.
 
 ## Alternatives considered

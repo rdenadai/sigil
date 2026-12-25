@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #345.
 
-**Guide:** [`std.data.sqlite`](../lang/std/sqlite.md). **Example:** [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl).
+**Guide:** [`std.data.sqlite`](../lang/std/data/sqlite.md). **Example:** [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl).
 
 ## Motivation
 

@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
 
-**Guide:** [`std.data.collections`](../lang/std/collections.md), [list methods](../lang/02-intermediate/01-collections.md#list-methods). **Example:** [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl), [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl), [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl).
+**Guide:** [`std.data.collections`](../lang/std/data/collections.md), [list methods](../lang/02-intermediate/01-collections.md#list-methods). **Example:** [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl), [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl), [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl).
 
 ## Motivation
 

@@ -119,7 +119,7 @@ Runtime error: matrix +: the shapes [2, 3] and [2] do not fit together: axis 1 o
 - `*` is never the matrix product; that is [`matmul`](#matrix-product).
 
 When the shapes or the values come from outside, `matrix.add`, `subtract`, `multiply`
-and `divide` of [`std.numbers.matrix`](../std/matrix.md#arithmetic) return a `Result` instead of
+and `divide` of [`std.numbers.matrix`](../std/numbers/matrix.md#arithmetic) return a `Result` instead of
 stopping the program.
 
 ## Matrix product
@@ -192,13 +192,13 @@ This prints:
 The variance and the standard deviation are `var()` and `std()`, with the same optional
 axis. They divide by the number of elements; `std(ddof=1)` divides by one less, as for a
 sample. `median()` is the value in the middle, and `quantile(part)` the value below which a part
-from 0 to 1 of the elements lies, also with an optional axis. [`std.numbers.stats`](../std/stats.md) has
+from 0 to 1 of the elements lies, also with an optional axis. [`std.numbers.stats`](../std/numbers/stats.md) has
 more for lists and matrices. `cumsum(axis)` and `cumprod(axis)` keep every step, so the shape stays.
 
 ## Comparisons and masks
 
 `==` compares two matrices as a whole and gives one `bool`. To compare each element, use
-a function of [`std.numbers.matrix`](../std/matrix.md#comparisons-and-choices). It gives a *mask*,
+a function of [`std.numbers.matrix`](../std/numbers/matrix.md#comparisons-and-choices). It gives a *mask*,
 a `Matrix[bool]`:
 
 ```sigil
@@ -233,7 +233,7 @@ calculation rounded, `matrix.isclose(a, b).all()` is the comparison to use, not 
 
 `sqrt`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`,
 `acos`, `atan`, `floor`, `ceil`, `trunc`, `round` and `pow(exponent)` are methods of a
-matrix of floats, and work as in [`std.numbers.math`](../std/math.md). `m.clip(lower, upper)`
+matrix of floats, and work as in [`std.numbers.math`](../std/numbers/math.md). `m.clip(lower, upper)`
 keeps the elements between two numbers.
 
 `convert` changes the element type. It returns a `Result`, because a value may not fit:
@@ -326,7 +326,7 @@ is not zero, one row for each. On a mask it finds the true elements.
 
 ## Create a matrix with a shape
 
-[`std.numbers.matrix`](../std/matrix.md#constructors) has the functions that take a shape or a range:
+[`std.numbers.matrix`](../std/numbers/matrix.md#constructors) has the functions that take a shape or a range:
 
 ```sigil
 import std.numbers.matrix as matrix
@@ -370,7 +370,7 @@ fn main() -> Result[None, MatrixError]:
 
 The last line prints an `Err`, because the second row is shorter. `to_array` and
 `to_nested` need a declared type, which gives the lengths or the depth.
-[`std.numbers.matrix`](../std/matrix.md#conversions) lists all conversions.
+[`std.numbers.matrix`](../std/numbers/matrix.md#conversions) lists all conversions.
 
 The programs are
 [`24-matrices.sl`](../../examples/02-intermediate/24-matrices.sl),
