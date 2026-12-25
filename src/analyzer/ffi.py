@@ -44,6 +44,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     is_c_pointer,
+    JSON_NAME,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import walk_nodes
@@ -100,6 +101,8 @@ def _members(semantic_type: SemanticType) -> tuple[SemanticType, ...]:
     if isinstance(semantic_type, MapType):
         return (semantic_type.key, semantic_type.value)
     if isinstance(semantic_type, (OptionType, IteratorType)):
+        if semantic_type.name == JSON_NAME:
+            return ()
         return (semantic_type.inner if isinstance(semantic_type, OptionType) else semantic_type.element,)
     if isinstance(semantic_type, ResultType):
         return (semantic_type.success, semantic_type.error)
@@ -509,8 +512,8 @@ class ForeignFunctionAnalyzerMixin:
 
     def _c_pointer_constructor(self: Any, node: ASTNode) -> bool:
         """Recognize `ptr[T](...)`, which the parser reads as an index call when T is a type name."""
-        if node.value == "__junction_index_call":
-            receiver = node.metadata["junction_callable_receiver_expression"]
+        receiver = node.metadata.get("junction_callable_receiver_expression")
+        if node.value == "__junction_index_call" and receiver is not None:
             base, target = receiver.children
             if base.type != ASTType.IDENTIFIER or base.value != "ptr" or self.current_scope.lookup("ptr") is not None:
                 return False

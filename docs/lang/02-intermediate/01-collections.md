@@ -76,6 +76,19 @@ These calls print `7`, `35`, and `20` on separate lines. `append` adds `35` at
 position 1, because the first list position is 0. The map call uses `2` as a
 key; the second argument, `0`, is the value to return if the key is missing.
 
+When the values of a map are an `Option`, you can leave the second argument out. It is
+then `None`:
+
+```sigil
+fn main() -> None:
+    let nicknames: map[string, Option[string]] = {'Caio': 'Cacá', 'Bia': None}
+    print(nicknames.get('Caio'))    # Cacá
+    print(nicknames.get('Ana'))     # None
+```
+
+A missing key and a key with the value `None` then look the same. `'Bia' in nicknames`
+tells them apart. For a map with other values, `get(key)` alone is error `E0306`.
+
 See [`08a-collection-operations.sl`](../../examples/02-intermediate/08a-collection-operations.sl)
 for both operations, or the
 [temperature series](../temperature-monitor.md#2-filter-a-series) to build a

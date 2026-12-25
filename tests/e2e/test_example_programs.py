@@ -217,6 +217,34 @@ EXPECTED_OUTPUTS = {
         "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
         "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\nInvalidArgument\n"
     ),
+    "02-intermediate/28b-json-documents.sl": (
+        "Hello, Ana!\n"
+        "Hello, nobody!\n"
+        "line 2, column 8: expected ':' but got a number\n"
+        "line 1, column 1: expected '{' but got '['\n"
+        '{"name":"Ana","age":42,"tags":["new","gift"],"note":null}\n'
+        "{\n"
+        '  "id": 7,\n'
+        '  "price": 2.0,\n'
+        '  "address": {\n'
+        '    "city": "São Paulo",\n'
+        '    "lines": []\n'
+        "  }\n"
+        "}\n"
+        "true\n"
+        "NaN has no JSON form\n"
+        "[80, 443]\n"
+    ),
+    "02-intermediate/28-json-values.sl": (
+        "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
+        "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\n"
+    ),
+    "02-intermediate/27-encodings.sl": (
+        "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
+        "from_hex: expected a digit at position 3 but got the end\n"
+        "from_base64: expected a digit at position 4 but got ' '\n4 bytes\no\ufffdk\n"
+        "from_utf8: expected a character at position 1 but got the byte 0xff (position 1)\n"
+    ),
     "02-intermediate/22b-open-files.sl": "- milk\n- bread\n- coffee\ntrue\n- milk\n4\n- MILK\n- bread\n- coffee\n- tea\n\n",
     "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nno such file\n",
     "02-intermediate/23-persistent-collections.sl": (

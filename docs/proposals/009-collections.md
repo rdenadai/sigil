@@ -383,6 +383,7 @@ print(values.len())          # 2
 | Method | Return | Notes |
 |---|---|---|
 | `get(key, fallback)` | `V` | returns the value of `key`, or `fallback` when the key is absent |
+| `get(key)` | `V` | the same with the fallback `None`, only when `V` is an `Option` ([SEP-063](063-json.md)) |
 | `set(key, value)` | `None` | stores `value` under `key`; a present key keeps its position |
 | `contains(key)` | `bool` | reports whether the map has `key`; same as `key in map` |
 | `contains(value, by='value')` | `bool` | reports whether some entry has a value equal to `value` |
@@ -420,6 +421,10 @@ let counts: map[string, int32] = {'ana': 1, 'bia': 2}
 counts.set('caio', 3)
 print(counts.get('caio', 0))       # 3
 print(counts.get('zzz', 0))        # 0 (fallback)
+
+let nicknames: map[string, Option[string]] = {'caio': 'Cacá', 'bia': None}
+print(nicknames.get('caio'))       # Cacá
+print(nicknames.get('zzz'))        # None
 print(counts.remove('ana') ?? 0)   # 1
 print(counts.keys())               # [bia, caio]
 ```

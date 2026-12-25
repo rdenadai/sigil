@@ -252,7 +252,7 @@ def emit_perform(
                 self._builder.store(value, slot)
                 self._locals[statement.value.name] = slot
                 self._local_semantic_types[statement.value.name] = destination_type
-                self._track_managed_local(slot, destination_type)
+                self._own_local(statement.value.name, slot, destination_type)
             self._drain_expression_temporaries()
             self._emit_cps_sequence(
                 suffix,

@@ -231,3 +231,18 @@ fn main() -> None:
 """
     [found] = errors(tmp_path, source)
     assert (found[0], found[1]) == ("E0393", source.count(chr(10)))
+
+
+@pytest.mark.parametrize(
+    ("fields", "code"),
+    [("    a: bool = 'x'\n    b: int32\n", "E0303"), ("    a: int32\n    a: int32\n    b: int32\n", "E0360")],
+)
+def test_a_wrong_field_is_the_only_error_of_a_derived_default(tmp_path: Path, fields: str, code: str) -> None:
+    source = f"@derive(Default)\nrecord Wrong:\n{fields}fn main() -> None:\n    print(Wrong.default())\n"
+    assert [found[0] for found in errors(tmp_path, source)] == [code]
+
+
+@pytest.mark.parametrize("part", ["Endless", "tuple[Endless, int32]"])
+def test_an_endless_record_has_no_default(tmp_path: Path, part: str) -> None:
+    source = f"@derive(Default)\nrecord Endless:\n    part: {part}\nfn main() -> None:\n    print(Endless.default())\n"
+    assert [(found[0], found[1]) for found in errors(tmp_path, source)] == [("E0410", 3), ("E0362", 5)]

@@ -275,3 +275,11 @@ def test_a_pure_function_changes_its_clone_only(tmp_path: Path) -> None:
 def test_the_order_of_a_generic_record_names_the_field_without_one(declaration: str, value: str, note: str) -> None:
     error = failure(f"@derive(Comparable)\n{declaration}\n" + in_main("", f"let a = {value}", "print(a < a)"))
     assert (error.code, error.note) == ("E0300", note)
+
+
+def test_a_wrong_field_of_a_base_is_the_only_error_of_a_derive(tmp_path: Path) -> None:
+    source = in_main(
+        "class Base:\n    x: int32 = 'a'\n@derive(Comparable, Cloneable)\nclass Point(Base):\n    y: int32 = 1\n",
+        "print(Point().compare(Point().clone()))",
+    )
+    assert errors(tmp_path, source) == [("E0300", 2, "Cannot assign string to int32")]

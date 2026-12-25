@@ -23,6 +23,7 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnionType,
+    is_json,
 )
 from src.codegen.record_cells import RecordCellType
 from src.codegen.statements.ownership.shared import memoized_by_type
@@ -167,6 +168,8 @@ class RecordCodegenMixin:
             record_node = self._record_declaration_node(semantic_type.name)
             layouts[semantic_type.name] = (record_node, ())
             pending.append((record_node, ()))
+        if is_json(semantic_type):
+            return
         for attribute in ("inner", "success", "error", "element", "key", "value", "returns"):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, SemanticType):
@@ -640,6 +643,8 @@ def _component_types(semantic_type: object):
     if semantic_type is None:
         return
     yield semantic_type
+    if is_json(semantic_type):
+        return
     if isinstance(semantic_type, GenericType):
         children: tuple[object, ...] = tuple(semantic_type.arguments)
     elif isinstance(semantic_type, (UnionType, TupleType)):

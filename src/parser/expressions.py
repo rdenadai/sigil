@@ -583,7 +583,10 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             identifier for custom types, else ``None``.
         """
         current = self._current_token()
-        if current and type(current.type) is TokenLiteral and current.type in LITERALS_EQUAL_TO_TYPES:
+        # `...` equals a token type of annotations too, but only `tuple[T, ...]` can have it.
+        if current and (
+            type(current.type) is TokenLiteral and current.type in LITERALS_EQUAL_TO_TYPES | {TokenLiteral.ELLIPSIS}
+        ):
             type_token = None
         else:
             type_token = self._accept(

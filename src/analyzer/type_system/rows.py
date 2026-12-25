@@ -132,7 +132,13 @@ class RowTypeMixin:
                 help="Pass a record value, or use a row tail '...R' to keep the caller's type",
             )
         record = self.current_scope.lookup(actual.name) or self._lookup_symbol_by_codegen_name(actual.name)
-        assert isinstance(record, RecordSymbol)
+        if not isinstance(record, RecordSymbol):
+            self._raise_error(
+                f"Another '{actual.name}' hides the record '{actual.name}' here",
+                node,
+                code="E0360",
+                help="Give the variable or the parameter another name",
+            )
         bindings = (
             dict(zip(record.type_parameters, value_type.arguments, strict=True))
             if isinstance(value_type, GenericType)

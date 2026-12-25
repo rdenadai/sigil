@@ -18,7 +18,8 @@ from tests.e2e.native_harness import E2E_SKIP, binaries, run_asan_binary
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = """import std.io as io
+HEADER = """import std.encoding as encoding
+import std.io as io
 from std.io import IoError
 
 async fn read(path: string) -> None:
@@ -79,7 +80,7 @@ def test_bytes_round_trip(tmp_path: Path) -> None:
     out = run(
         tmp_path,
         "let data = try await io.read_bytes('in')\nawait write('new', data)\nawait write('old', data)\n"
-        "await read('empty')\nawait write('nothing', [])\nawait write('link', io.encode_utf8('olá'))\nawait read('in')",
+        "await read('empty')\nawait write('nothing', [])\nawait write('link', encoding.utf8('olá'))\nawait read('in')",
         setup=setup,
         check=check,
     )
@@ -145,7 +146,7 @@ def test_text_and_atomic_writes(tmp_path: Path) -> None:
         "print(await io.write_text('plain', 'olá\\n'))\nprint(await io.read_text('plain'))\n"
         "print(await io.read_text('empty'))\nprint(await io.read_text('bad'))\nprint(await io.read_text('none'))\n"
         "print(await io.write_text(atomic=true, text='new', path='link'))\n"
-        "let data = io.encode_utf8('aé')\nlet writing = spawn(io.write_bytes('bytes', data, atomic=true))\n"
+        "let data = encoding.utf8('aé')\nlet writing = spawn(io.write_bytes('bytes', data, atomic=true))\n"
         "data.append(byte(1))\nprint(await writing)\n"
         "for name in ['dir', 'pipe', '', 'none/x']:\n    print(await io.write_text(name, 'x', atomic=true))\n"
         "for number in 0..20:\n    cancel(spawn(io.write_text('cancelled', 'xxxxx', atomic=true)))\n"
@@ -225,7 +226,7 @@ def test_cancelled_and_dropped_transfers(tmp_path: Path) -> None:
         tmp_path,
         "let large = spawn(io.read_bytes('large'))\ntry await io.sleep(1)\ncancel(large)\n"
         "let _ = io.write_bytes('never', [byte(1)])\n"
-        "let small = io.encode_utf8('text')\nlet tasks: list[Task[Result[None, IoError]]] = []\n"
+        "let small = encoding.utf8('text')\nlet tasks: list[Task[Result[None, IoError]]] = []\n"
         "for number in 0..20:\n    let task = io.write_bytes(`file{number}`, small)\n    spawn(task)\n"
         "    tasks.append(task)\nfor task in tasks:\n    cancel(task)\nprint('done')",
         setup=setup,

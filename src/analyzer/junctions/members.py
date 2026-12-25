@@ -20,6 +20,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
     takes_junction,
+    UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -288,6 +289,11 @@ class JunctionMemberAnalyzerMixin:
         first_omitted = self._bind_nested_junction_calls(node, calls)
         first_call = calls[0]
         member_call = node.children[0]
+        if any(argument.metadata.get("invalid_spread") for argument in first_call.children):
+            # The number of arguments is unknown, and the spread is already reported.
+            self._error_nodes.add(id(node))
+            self._record_type(node, UnknownType())
+            return node
         member_call.metadata.update(first_call.metadata)
         if first_omitted or any(arg.type == ASTType.NAMED_ARGUMENT for arg in member_call.children):
             member_call.metadata["junction_named_binding"] = True

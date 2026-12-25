@@ -40,6 +40,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     UnknownType,
+    is_json,
 )
 from src.analyzer.tasks import _mentions_type_parameter
 from src.lexer.token import TokenAnnotationTypes
@@ -286,6 +287,8 @@ class RecordAnalyzerMixin:
         self._record_type(node, record.type)
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode, noun: str = "Record") -> None:
+        if is_json(semantic_type):
+            return
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error(f"{noun} field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
@@ -351,7 +354,7 @@ class RecordAnalyzerMixin:
             return self._type_from_ast(declaration.declared_type)
         if declaration.type_name:
             return self._validate_named_type(declaration.type_name, member)
-        return self._annotation_type(declaration.attr_type, declaration.type_name)
+        return self._annotation_type(declaration.attr_type, declaration.type_name, member)
 
     def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
         record = self.current_scope.lookup(str(node.value))
