@@ -476,6 +476,8 @@ def load_module_graph(
             parts = parts[1:]
         candidate = module_root.joinpath(*parts).with_suffix(".sl")
         try:
+            if standard and len(parts) > 1 and not importer.name.startswith("std."):
+                raise FileNotFoundError  # `std.date.zones` is a part of `std.date`, and nothing for a program.
             current = module_root
             for part in parts[:-1]:
                 current /= part
@@ -492,7 +494,7 @@ def load_module_graph(
                 else:
                     available = sorted(
                         "std." + ".".join(path.relative_to(module_root).with_suffix("").parts)
-                        for path in module_root.rglob("*.sl")
+                        for path in module_root.glob("*.sl")
                         if _is_hint_file(path, follow_symlinks=False) and path.stem != "core"
                     )
                     detail = f"; available: {', '.join(available)}" if available else ""
@@ -582,9 +584,9 @@ def load_module_graph(
                     statement,
                     help="Put it in a function; the program starts at `fn main()`",
                 )
+        _import_refinement_error(ast)
         if not name.startswith("std."):
             _import_matrix_error(ast)
-            _import_refinement_error(ast)
         dependencies = imports_in(ast, filename)
         unit = ModuleUnit(name, path, ast, dependencies, filename, digest)
         modules[name] = unit
