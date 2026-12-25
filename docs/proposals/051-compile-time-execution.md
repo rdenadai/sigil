@@ -349,6 +349,13 @@ three rules:
 - All evaluations of one check have 2 seconds together, by the clock. More is no
   error: the values are unknown.
 
+A changed literal of a type such as `Uuid`, whose condition calls a function, costs a check about
+140 ms on a machine where the whole check takes 530 ms: 85 ms to analyze and compile the condition,
+40 ms to run it, and the rest to find the library and the known values. The machine code of these
+conditions is made without optimization. That code needs more stack, but a condition that cannot be
+evaluated is no error, so a check never reports more than a build. A cache outside of the project
+would save the 85 ms, and is not worth its key and its limit of size.
+
 A value that a check cannot get is unknown, and an unknown value is no error: the check
 accepts it wherever some value of its type is valid. An unknown array length equals every
 other length. An unknown integer fits an `int8`, an unknown value satisfies the condition of

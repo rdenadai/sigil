@@ -206,7 +206,11 @@ class Evaluator:
             if left <= 0:
                 return None
             started = time.monotonic()
-            outcomes = self.runner.run(code, expressions, SECONDS, wall_seconds=left, steps=self.steps)
+            # With a limit of steps, these are the conditions of types, which keep their check when they fail.
+            quick = self.steps != UNLIMITED
+            outcomes = self.runner.run(
+                code, expressions, SECONDS, wall_seconds=left, steps=self.steps, quick_code=quick
+            )
             self.left[""] = left - (time.monotonic() - started)
             return outcomes
         left = self.left.get(module, SECONDS)

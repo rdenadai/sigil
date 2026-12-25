@@ -272,7 +272,7 @@ def _outcomes(job: dict[str, Any], code: str) -> list[Any]:
     missing = sorted(name for name in known if not name.startswith("llvm.") and not binding.address_of_symbol(name))
     if missing:
         return [{"failure": "missing", "text": missing[0], "steps": 0, "seconds": 0.0} for _ in job["expressions"]]
-    machine = binding.Target.from_default_triple().create_target_machine()
+    machine = binding.Target.from_default_triple().create_target_machine(opt=0 if job["quick_code"] else 2)
     engine = binding.create_mcjit_compiler(module, machine)
     engine.finalize_object()
     trace = mmap.mmap(-1, _TRACE_BYTES)  # Shared, so it survives a fork that a trap ends.

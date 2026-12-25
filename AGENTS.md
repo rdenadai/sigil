@@ -283,6 +283,9 @@ include both the index and the collection length. Keep internal invariant traps
 separate from user-facing errors. Cover the message, exit status, and normal
 behavior with native tests.
 
+An index out of range ends with `exit(1)`, which writes the text in the buffers of
+open files. A broken contract or a failed `assert` aborts and drops that text.
+
 Generated code stops through `_trap_if` or `_trap_target` (`src/codegen/traps.py`),
 which print the message and the position and share one cold block per function
 and reason. The runtime uses `sigil_report` or `sigil_report_at`, then

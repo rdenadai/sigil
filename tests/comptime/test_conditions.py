@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -138,6 +139,38 @@ def test_a_check_evaluates_only_with_the_library_of_a_build(
     assert not empty.exists()
     found = errors(tmp_path, Runner(comptime_folder, check=True), source, check=True)
     assert [error.code for error in found] == ["E0401"]
+
+
+def test_only_the_conditions_of_a_check_run_as_quick_code(
+    tmp_path: Path, comptime_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Quick code needs more stack, so its failure must not be an error that a build does not have."""
+    monkeypatch.setattr(evaluate, "CHECK_SECONDS", 60.0)
+    asked = []
+    run = Runner.run
+
+    def recorded(self: Runner, *arguments: Any, **options: Any) -> Any:
+        asked.append(options.get("quick_code", False))
+        return run(self, *arguments, **options)
+
+    monkeypatch.setattr(Runner, "run", recorded)
+    source = """
+pure fn deep(n: int64) -> int64:
+    return n == 0 ? 0 : 1 + deep(n + 1)
+
+type Deep = int64 where deep(value) > 0
+
+const KNOWN = comptime deep(0)
+
+fn main() -> None:
+    let a: Deep = 1
+    print(a + KNOWN)
+"""
+    assert errors(tmp_path, Runner(comptime_folder, check=True), source, check=True) == []
+    assert asked == [False, True]
+    asked.clear()
+    assert errors(tmp_path, Runner(comptime_folder, check=False), source) == []
+    assert asked == [False, False]
 
 
 @pytest.mark.parametrize(
