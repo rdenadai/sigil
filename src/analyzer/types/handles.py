@@ -108,6 +108,14 @@ class ArchivePackerType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class DigestStateType(HandleType):
+    """What a digest of std.digest knows of the data so far."""
+
+    kind: ClassVar[str] = "State"
+    runtime: ClassVar[str] = "sigil_digest_state"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class SqliteConnectionType(HandleType):
     """The database behind the classes of std.sqlite."""
 

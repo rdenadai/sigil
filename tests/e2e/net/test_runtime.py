@@ -29,9 +29,9 @@ int32_t sigil_listener_port(const sigil_listener *listener);
 #include <sys/un.h>
 #include <unistd.h>
 
-/* Each answer is a list of IPv4 addresses; `-` stands for an address of an unusable family, and a first `!` for
+/* Each answer is a list of addresses; `-` stands for an address of an unusable family, and a first `!` for
  * a name that does not exist. */
-static const char *answers[8];
+static const char *answers[16];
 static uint64_t lookup_ms;
 static int lookups_started, lookups_freed, listening_port;
 
@@ -48,10 +48,13 @@ int getaddrinfo(const char *host, const char *service, const struct addrinfo *hi
         struct addrinfo *item = calloc(1, sizeof(*item) + sizeof(struct sockaddr_un));
         item->ai_addr = (struct sockaddr *)(item + 1);
         item->ai_socktype = SOCK_STREAM;
-        item->ai_family = item->ai_addr->sa_family = answers[index][0] == '-' ? AF_UNIX : AF_INET;
-        item->ai_addrlen = item->ai_family == AF_UNIX ? sizeof(struct sockaddr_un) : sizeof(struct sockaddr_in);
+        item->ai_family = answers[index][0] == '-' ? AF_UNIX : strchr(answers[index], ':') ? AF_INET6 : AF_INET;
+        item->ai_addr->sa_family = item->ai_family;
+        item->ai_addrlen = sizeof(struct sockaddr_un);
         if (item->ai_family == AF_INET) {
             assert(inet_pton(AF_INET, answers[index], &((struct sockaddr_in *)item->ai_addr)->sin_addr) == 1);
+        } else if (item->ai_family == AF_INET6) {
+            assert(inet_pton(AF_INET6, answers[index], &((struct sockaddr_in6 *)item->ai_addr)->sin6_addr) == 1);
         }
         *end = item;
         end = &item->ai_next;
@@ -70,8 +73,16 @@ void freeaddrinfo(struct addrinfo *found) {
 
 static struct sockaddr_in full_queue;
 
-/* 127.0.0.9 stands for an address without a route, and 127.0.0.8 for a server that never answers. */
+static char tried[16][INET6_ADDRSTRLEN];
+static int tries;
+
+/* 127.0.0.9 and every IPv6 address stand for one without a route, and 127.0.0.8 for a server that never answers. */
 int connect(int socket, const struct sockaddr *address, socklen_t length) {
+    uv_ip_name(address, tried[tries++ % 16], INET6_ADDRSTRLEN);
+    if (address->sa_family == AF_INET6) {
+        errno = ENETUNREACH;
+        return -1;
+    }
     if (((const struct sockaddr_in *)address)->sin_addr.s_addr == inet_addr("127.0.0.9")) {
         errno = ENETUNREACH;
         return -1;
@@ -213,12 +224,36 @@ static void *cancel_connect_main(void *env) {
     fill_queue();
     sigil_task *connecting = connect_to_name();
     sigil_task_spawn(connecting);
-    while (count_open_sockets() == 0) pause_ms(1);
+    int attempts = 0;
+    while (answers[attempts] != NULL) ++attempts;
+    while (count_open_sockets() < attempts) pause_ms(1);
     assert(sigil_task_status(connecting) == SIGIL_TASK_WAITING);
     sigil_task_cancel(connecting);
     assert(sigil_task_status(connecting) == SIGIL_TASK_CANCELLED);
     note(count_open_sockets() == 0 ? "closed" : "open");
     sigil_task_release(connecting);
+    return NULL;
+}
+
+/* The first address never answers. The one that does must not wait for it, and it must not stay open. */
+static void *silent_main(void *env) {
+    fill_queue();
+    connect_main(env);
+    note(count_open_sockets() == 0 ? "closed" : "open");
+    return NULL;
+}
+
+static void *order_main(void *env) {
+    connect_main(env);
+    for (int index = 0; index < tries; ++index) note(tried[index]);
+    return NULL;
+}
+
+/* Each address refuses, so no attempt waits for the pause of the one before. */
+static void *refused_main(void *env) {
+    uint64_t start = uv_hrtime();
+    connect_main(env);
+    note(uv_hrtime() - start < 2000000000 ? "at once" : "slowly");
     return NULL;
 }
 
@@ -263,6 +298,9 @@ int main(int argc, char **argv) {
     listen_here();
     for (int index = 2; index < argc; ++index) answers[index - 2] = argv[index];
     if (strcmp(argv[1], "connect") == 0) return run_main(connect_main);
+    if (strcmp(argv[1], "silent") == 0) return run_main(silent_main);
+    if (strcmp(argv[1], "order") == 0) return run_main(order_main);
+    if (strcmp(argv[1], "refused") == 0) return run_main(refused_main);
     if (strcmp(argv[1], "listen") == 0) return run_main(listen_main);
     if (strcmp(argv[1], "resolve") == 0) return run_main(resolve_main);
     if (strcmp(argv[1], "writes") == 0) return run_main(cancel_writes_main);
@@ -317,8 +355,26 @@ def test_a_cancelled_lookup_ends_at_once_and_its_worker_is_discarded(binary: Pat
     assert (result.returncode, result.stdout) == (0, "cancelled-at-once | done -1 env=0 results=0\n"), result.stderr
 
 
-def test_a_cancelled_connection_closes_its_socket_at_once(binary: Path) -> None:
-    result = run_binary(binary, "cancel-connect", "127.0.0.8")
+def test_an_address_that_never_answers_does_not_hold_the_next_one(binary: Path) -> None:
+    result = run_binary(binary, "silent", "127.0.0.8", "127.0.0.8", "127.0.0.1")
+    assert (result.returncode, result.stdout) == (0, "connected closed | done -1 env=0 results=0\n"), result.stderr
+
+
+def test_ipv6_and_ipv4_take_turns_from_the_first_address_on(binary: Path) -> None:
+    result = run_binary(binary, "order", "-", "::a", "::b", "::c", "127.0.0.9", "127.0.0.1", "127.0.0.2")
+    assert "connected ::a 127.0.0.9 ::b 127.0.0.1 |" in result.stdout, result.stderr
+    result = run_binary(binary, "order", "127.0.0.9", "127.0.0.9", "::a", "127.0.0.1")
+    assert "connected 127.0.0.9 ::a 127.0.0.9 127.0.0.1 |" in result.stdout, result.stderr
+
+
+def test_an_address_that_refuses_starts_the_next_attempt_at_once(binary: Path) -> None:
+    result = run_binary(binary, "refused", *["127.0.0.2"] * 13, "127.0.0.1")
+    assert "connected at once |" in result.stdout, result.stderr
+
+
+@pytest.mark.parametrize("attempts", [1, 2])
+def test_a_cancelled_connection_closes_its_sockets_at_once(binary: Path, attempts: int) -> None:
+    result = run_binary(binary, "cancel-connect", *["127.0.0.8"] * attempts)
     assert (result.returncode, result.stdout) == (0, "closed | done -1 env=0 results=0\n"), result.stderr
 
 

@@ -22,7 +22,9 @@ from src.runtime_sources import (
     env_runtime_inputs,
     event_loop_inputs,
     file_runtime_inputs,
+    digest_runtime_inputs,
     gzip_runtime_inputs,
+    password_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
     regex_runtime_inputs,
@@ -357,6 +359,8 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *event_loop_inputs(),
         *tls_runtime_inputs(),
         *worker_runtime_inputs(),
+        *digest_runtime_inputs(),
+        *password_runtime_inputs(),
         *gzip_runtime_inputs(),
         *sqlite_runtime_inputs(),
     ]
