@@ -136,6 +136,7 @@ fn main() -> None:
 
 def test_abandoned_frame_is_cleaned_before_code_after_the_handle(tmp_path: Path) -> None:
     # docs/examples/04-expert/20-effects.sl: an outer suspension does not delay cleanup.
+    # Neither `resume` is the only one of its path as its last step, so each makes a copy.
     run_with_asan(
         tmp_path,
         """effect Choice:
@@ -153,14 +154,19 @@ fn choose(log: list[int32]) -> int32 & {Choice}:
 
 fn route(log: list[int32]) -> int32 & {Choice}:
     let result: int32 = handle choose(log):
-        effect Choice.pick() => resume 1
+        effect Choice.pick():
+            if len(log) > 9:
+                let _ = resume 0
+            return resume 1
     print(len(log))
     return result
 
 fn main() -> None:
     let log: list[int32] = []
     let result: int32 = handle route(log):
-        effect Choice.other() => resume 5
+        effect Choice.other():
+            let last = resume 5
+            return last
         effect Choice.pick() => resume 2
     print(result)
     print(len(log))

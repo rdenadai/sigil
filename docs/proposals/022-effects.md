@@ -84,8 +84,9 @@ returns, stores, or passes it, or resumes with it, exactly as any other function
 ## Semantics
 
 Continuations are delimited by the `handle` and multi-shot: each `resume`
-clones the suspended stack and locals as they were at `perform`. The prefix
-before `perform` runs once; the suffix runs once per resume. Managed references
+clones the suspended stack and locals as they were at `perform`, except a
+[last resume](#the-last-resume), which continues the suspended computation
+itself. The prefix before `perform` runs once; the suffix runs once per resume. Managed references
 in each clone are retained and released independently. Heap objects reachable
 through those references remain shared, so mutations and external side effects
 from an earlier branch can be observed by later branches. A resumed branch
@@ -94,7 +95,8 @@ propagates to the nearest outer compatible handler. Suspended frames cannot be
 used after their handler's lifetime ends.
 
 Inside an async Task, each `resume` clones the delimited continuation into
-its own async branch. An `await` suspends and wakes that branch once; it does
+its own async branch, except a last resume, which goes on in the branch that
+suspended. An `await` suspends and wakes that branch once; it does
 not clone the branch on wake-up. The clause receives each completed branch's
 result from its `resume`, and the original Task completes once when the
 `handle` finishes. Branches retain their own frames and handler context until
@@ -105,11 +107,57 @@ The body of a handler clause runs outside that handler: a `perform` in the
 clause searches the next compatible outer handler, even for the operation the
 clause handles. Only a resumed branch reinstalls the inner handler.
 
-The handler retains the original suspended frame while it can still call
-`resume`. Each resumed clone owns its own locals and runs its due `finally`
-and cleanup once when that branch completes or is abandoned. On a normal
-handler return, the original frame is discarded: its due `finally` and cleanup
-also run once, even if other clones have already completed. For two completed
+### The last resume
+
+When the only `resume` on a path through a clause is the last step of that path,
+nothing can use the suspended computation again. This `resume` continues the
+computation itself and makes no copy, so each `finally` in it runs once, as in a
+function without effects. The place of the `resume` in the source decides, not
+what happens when the program runs:
+
+| `resume` | Runs |
+|---|---|
+| `=> resume x` | the original |
+| `return resume x` | the original |
+| the value of a branch of a returned `match` or ternary | the original |
+| any of these in a branch of an `if`, or in a `try` that has no `finally` or its `catch` | the original |
+| any of these when another `resume` may run before it, also in its own argument | a copy |
+| in a loop, also as `return resume x` | a copy |
+| in a `try` with a `finally`: the clause still has to run it | a copy |
+| with its value used, as in `let r = resume x` or `return resume x + 1` | a copy |
+
+Each path counts by itself: in a clause that returns `resume 1` from an `if`, and
+after it resumes twice, the first path continues the original and the second one
+makes two copies. A path without a `resume`, or with an `abort`, drops the original,
+which also runs each `finally` once. A `resume` in a clause of a nested `handle`
+belongs to that clause.
+
+The rule does not change what a clause returns, or the handler that is active: the
+computation runs under the same handler, and may perform again. A clause that performs an operation of
+an outer handler before its last resume is part of what that handler suspends.
+If the outer clause makes copies, each copy of the clause then continues its own copy
+of the computation; if it does not, the original goes on through both.
+
+A computation that performs in a loop and is always continued by a last resume runs in
+constant memory, whatever the number of iterations.
+
+The alternatives were:
+
+- Count the resumes when the program runs, and copy only for a second one. The
+  copy has to be made before the first `resume` runs, because that one changes the
+  locals, so nothing is saved.
+- Move also in a loop, when the `resume` is in a `return`. The reader then has to
+  follow the loop to know how often a `finally` runs. This can be added later.
+- Make a handler with one `resume` a separate kind, with a new keyword. Two kinds of
+  handler are more to learn than one rule about the last step.
+
+### Copies and cleanup
+
+This section describes the resumes that copy, and dropped computations. The handler
+retains the original suspended frame while it can still call `resume`. Each resumed
+clone owns its own locals and runs its due `finally` and cleanup once when that
+branch completes or is abandoned. On a normal handler return without a last resume,
+the original frame is discarded: its due `finally` and cleanup also run once, even if other clones have already completed. For two completed
 resumes through a `finally`, that `finally` therefore runs three times: once
 per clone and once for the abandoned original. It sees shared heap state as
 left by earlier branches. `abort` is terminal and discards the original plus
@@ -125,9 +173,11 @@ handler that it passes: the clauses that still have code to run, the original
 frames that they retain, and the variables around the `handle` that the clauses
 use. Each outer `resume` copies all of these, and only the heap objects stay
 shared. The original is dropped after the copy is done, the newest frame first,
-and runs its due `finally` blocks like any abandoned frame. A clause that forwards its
-operation once therefore leaves one more run of the `finally` of the handled
-computation, and of each frame that an enclosing clause retains.
+and runs its due `finally` blocks like any abandoned frame. An outer clause that
+copies therefore leaves one more run of the `finally` of the handled
+computation, and of each frame that an enclosing clause retains. An outer last resume
+copies nothing, so a clause that forwards its operation, as in
+`=> resume perform Outer.op()`, still runs each `finally` once.
 
 Synchronous `finally` cleanup cannot suspend. A direct `perform` or a call
 whose effective effects include a user-declared effect is rejected in a
@@ -393,14 +443,14 @@ A clause that runs code after its `resume` stays suspended until the rest of the
 computation ends. When such a clause also performs an operation of an outer
 handler, each outer `resume` copies all the clauses that are waiting. A loop that
 does this at each iteration therefore costs time and memory that grow with the
-square of its length: 2,000 iterations use about 820 MB. A clause that returns
+square of its length when the outer clause copies: 2,000 iterations use about 820 MB. A clause that returns
 its `resume`, or that does not forward, does not have this cost.
 Operation arguments and results may be unions of any members with a native
 union layout: scalars, `complex`, `string`, collections, records, generic
 records, tuples, options, and classes. These unions pass through `perform`,
 `resume`, `return`, and `abort`, clause locals and branches, effectful loops
 over lists of them, clause loops, and multi-shot clones. A request that the clause has finished with, because it
-returned a `resume`, runs its `finally` when its resume completes or when the
+returned a copy, runs its `finally` when its resume completes or when the
 handler suspends to an outer handler, whichever comes first. A clause with code
 left to run keeps its request until that code completes.
 Calls through callable bindings that may be reassigned require explicit

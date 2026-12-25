@@ -262,28 +262,28 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        pytest.param(LOOPS, "o1\no1\nxq\nyq\no1\no1\no1\no1\no1\n", id="loops"),
+        pytest.param(LOOPS, "o1\no1\nxq\nyq\no1\no1\n", id="loops"),
         pytest.param(
             FINALLY,
-            "f1 ina\nf2 o1 o1\nf2 o1 o1\nf2 o1 o1\nf1 ina\nf2 o1 o1\nf2 o1 o1\no1\nf1 ina\nf2 o1 o1\nf2 o1 o1\nina\n",
+            "f1 ina\nf2 o1 o1\no1\nf1 ina\nf2 o1 o1\nina\n",
             id="finally",
         ),
         pytest.param(
             BRANCHES,
-            "a!\no1e\na!\nf o1\na!\nf o1\nf o1\no1++e\nbad\no1e\nbad\nf o1\nbad\nf o1\nf o1\no1e\n",
+            "a!\no1e\na!\nf o1\na!\no1++e\nbad\no1e\nbad\nf o1\nbad\no1e\n",
             id="branches",
         ),
         pytest.param(
             TRY,
-            "2a!\nloops\ntry\nf outer\nouter\na!\naround\nf outer\nouteraround\n"
+            "2a!\nloops\ntry\nf outer\nouter\na!\naround\nouteraround\n"
             "i!a!\na!a!\nouter\na!\nouter\n"
-            "bad z\nloops\ntry\nf outer\nouter\nbad z around\naround\nf outer\nouteraround\n"
+            "bad z\nloops\ntry\nf outer\nouter\nbad z around\naround\nouteraround\n"
             "bad i!z outer\nbad z\n",
             id="try",
         ),
         pytest.param(
             LAST_VALUES,
-            "0range\nnone\nrange\nxlist\nnone\nlist\nloop1\nnone\nloop\nzchar\nnone\nbad zchar\nzchar\nnone\nend\n",
+            "0range\nrange\nxlist\nlist\nloop1\nloop\nzchar\nbad zchar\nzchar\nend\n",
             id="finally-last-values",
         ),
         pytest.param(

@@ -62,7 +62,6 @@ fn main() -> None:
         "item <item?> <item?>\n"
         "finally plain plain<item?>0<item?>1last?plain\n"
         "equal\n"
-        "finally plain plain<item?>0<item?>1\n"
         "plain<item?>0<item?>1last?plain\n"
         "aborted item\n",
         input_data="?\n",

@@ -8,6 +8,8 @@ from src.codegen.ffi import compiler_c_function
 COMPLETED, SUSPENDED, ABORTED, RESUMING = (ir.Constant(ir.IntType(8), tag) for tag in range(4))
 # Reported by a join function to the loop function that called it; see flow/loops/quiet.py.
 REPEATING = ir.Constant(ir.IntType(8), 4)
+# The computation suspended again after the last step of a clause: its operation is for the handler, not the clause.
+CONTINUING = ir.Constant(ir.IntType(8), 5)
 
 # Fields of a pending resume. The resumed outcome is read once, when it is pushed.
 NEXT, COPIED, REQUEST, ENVIRONMENT, CONTINUATION, RESUMED = range(6)
@@ -89,6 +91,12 @@ class DispatchFrameCPSCodegenMixin:
             self._builder = saved_builder
         requests[outcome_type] = request
         return request
+
+    def _cps_continue(self, resumed):
+        """Return the outcome of a clause that has nothing left to do: the one of the computation that it resumed."""
+        tag = self._builder.extract_value(resumed, 0)
+        suspended = self._builder.icmp_unsigned("==", tag, SUSPENDED)
+        return self._builder.insert_value(resumed, self._builder.select(suspended, CONTINUING, tag), 0)
 
     def _cps_request_resume(self, resumed, copied, *, request=None, environment=None, continuation=None):
         pointer = ir.IntType(8).as_pointer()

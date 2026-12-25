@@ -10,7 +10,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
-@pytest.mark.parametrize(("handler", "expected"), [("resume 3", "first\nfirst\n3\n"), ("abort 7", "first\n7\n")])
+@pytest.mark.parametrize(("handler", "expected"), [("resume 3", "first\n3\n"), ("abort 7", "first\n7\n")])
 def test_finally_captures_destructuring_before_effect(tmp_path: Path, handler: str, expected: str) -> None:
     # docs/examples/02-intermediate/18-destructuring.sl: earlier bindings survive cleanup.
     run_with_asan(
@@ -312,7 +312,9 @@ fn choose() -> Result[int32, string] & {{Choice}}:
 
 fn main() -> None:
     let result: Result[int32, string] = handle choose():
-        effect Choice.pick() => resume {answer}
+        effect Choice.pick():
+            let last = resume {answer}
+            return last
     match result:
         Ok(value) => print(value)
         _ => print('unexpected')
@@ -509,7 +511,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "owned\nowned\n2\n",
+        "owned\n2\n",
     )
 
 
@@ -608,7 +610,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize(("flag", "expected"), [("true", "cleanup\ncleanup\n5\n"), ("false", "0\n")])
+@pytest.mark.parametrize(("flag", "expected"), [("true", "cleanup\n5\n"), ("false", "0\n")])
 def test_effectful_function_catch_finally_in_selected_branch(tmp_path: Path, flag: str, expected: str) -> None:
     run_with_asan(
         tmp_path,
@@ -660,7 +662,9 @@ fn choose() -> Result[int32, string] & {Choice}:
 
 fn main() -> None:
     let result: Result[int32, string] = handle choose():
-        effect Choice.pick() => resume Ok(2)
+        effect Choice.pick():
+            let last = resume Ok(2)
+            return last
     match result:
         Ok(value) => print(value)
         _ => print('unexpected')
@@ -726,13 +730,11 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "inner\nouter\ninner\nouter\nchosen\n",
+        "inner\nouter\nchosen\n",
     )
 
 
-@pytest.mark.parametrize(
-    ("answer", "expected"), [("Ok(2)", "cleanup\ncleanup\n2\n"), ("Err('bad')", "cleanup\ncleanup\n9\n")]
-)
+@pytest.mark.parametrize(("answer", "expected"), [("Ok(2)", "cleanup\n2\n"), ("Err('bad')", "cleanup\n9\n")])
 def test_effectful_function_catch_finally_continues_after_try(tmp_path: Path, answer: str, expected: str) -> None:
     run_with_asan(
         tmp_path,
@@ -791,7 +793,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "cleanup\ncleanup\n5\n",
+        "cleanup\n5\n",
     )
 
 
@@ -820,11 +822,11 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "2\nowned\nowned\nowned\n",
+        "2\nowned\nowned\n",
     )
 
 
-@pytest.mark.parametrize(("initial", "expected"), [("Err('early')", "early\n"), ("Ok(1)", "cleanup\ncleanup\n3\n")])
+@pytest.mark.parametrize(("initial", "expected"), [("Err('early')", "early\n"), ("Ok(1)", "cleanup\n3\n")])
 def test_effectful_function_prefix_try_enters_finally_only_on_success(
     tmp_path: Path, initial: str, expected: str
 ) -> None:
@@ -856,7 +858,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize(("flag", "expected"), [("true", "cleanup\ncleanup\n2\n"), ("false", "0\n")])
+@pytest.mark.parametrize(("flag", "expected"), [("true", "cleanup\n2\n"), ("false", "0\n")])
 def test_effectful_function_nonterminal_finally_in_conditional(tmp_path: Path, flag: str, expected: str) -> None:
     run_with_asan(
         tmp_path,
@@ -913,7 +915,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "cleanup\ncleanup\ncleanup\ncleanup\n4\n",
+        "cleanup\ncleanup\n4\n",
     )
 
 
@@ -979,7 +981,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "cleanup\nafter\ncleanup\n7\n",
+        "cleanup\nafter\n7\n",
     )
 
 
@@ -1010,7 +1012,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "cleanup\ncleanup\nafter\ncleanup\ncleanup\n7\n",
+        "cleanup\ncleanup\nafter\n7\n",
     )
 
 
@@ -1043,7 +1045,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "inner\nmiddle\nouter\ninner\nouter\n2\n",
+        "inner\nmiddle\nouter\n2\n",
     )
 
 
@@ -1080,7 +1082,7 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print('unexpected')
 """,
-        "inner\n3\nouter\nouter\ninner\nouter\n2\n",
+        "inner\n3\nouter\n2\n",
     )
 
 

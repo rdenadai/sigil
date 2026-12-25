@@ -15,26 +15,9 @@ from src.codegen.expressions.effects.frame_types import ENVIRONMENT, REQUEST
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 from .frames import ClauseFrameCPSCodegenMixin
+from .last import last_resumes, resumes
 
 _REQUEST = ".sigil.effect.request"
-# A clause cannot resume from these: they are functions of their own.
-_OWN_RESUMES = {ASTType.LAMBDA_EXPRESSION, ASTType.FUNCTION_DECLARATION}
-
-
-def _resumes(node):
-    """Report a `resume` of the clause that holds `node`."""
-    pending = [node]
-    while pending:
-        current = pending.pop()
-        if current.type == ASTType.RESUME_EXPRESSION:
-            return True
-        if current.type == ASTType.HANDLE_EXPRESSION:
-            pending.append(current.children[0])
-        elif current.type not in _OWN_RESUMES:
-            nested = current.value if isinstance(current.value, (list, tuple)) else (current.value,)
-            receiver = current.metadata.get("junction_receiver_expression")
-            pending.extend(child for child in (*nested, *current.children, receiver) if isinstance(child, ASTNode))
-    return False
 
 
 class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
@@ -104,41 +87,46 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
             statements = list(clause.children)
             if statements[-1].type != ASTType.RETURN_STATEMENT and clause.metadata.get("short_form"):
                 statements[-1] = ASTNode(ASTType.RETURN_STATEMENT, None, [statements[-1]], statements[-1].token)
+            last = last_resumes(statements)
             bodies[key] = [
-                self._rewrite_omitted_default_calls(self._cps_resume_operation(statement, resumed))
+                self._rewrite_omitted_default_calls(self._cps_resume_operation(statement, resumed, last))
                 for statement in statements
             ]
         return bodies[key]
 
-    def _cps_resume_operation(self, node, operation_type):
-        """Copy the path to each `resume` of this clause, which becomes a `perform`."""
-        if not _resumes(node):
+    def _cps_resume_operation(self, node, operation_type, last):
+        """Copy the path to each `resume` of this clause, which becomes a `perform`. `last` has the ids of some."""
+        if not resumes(node):
             return node
         if node.type == ASTType.HANDLE_EXPRESSION:
-            computation = self._cps_resume_operation(node.children[0], operation_type)
+            computation = self._cps_resume_operation(node.children[0], operation_type, last)
             return self._cps_rebuild(node, children=[computation, *node.children[1:]])
         value = node.value
         if isinstance(value, ASTNode):
-            value = self._cps_resume_operation(value, operation_type)
+            value = self._cps_resume_operation(value, operation_type, last)
         elif isinstance(value, list) and any(isinstance(item, ASTNode) for item in value):
             items = [
-                self._cps_resume_operation(item, operation_type) if isinstance(item, ASTNode) else item
+                self._cps_resume_operation(item, operation_type, last) if isinstance(item, ASTNode) else item
                 for item in value
             ]
             value = items if any(new is not old for new, old in zip(items, value, strict=True)) else value
         children = [
-            self._cps_resume_operation(child, operation_type) if isinstance(child, ASTNode) else child
+            self._cps_resume_operation(child, operation_type, last) if isinstance(child, ASTNode) else child
             for child in node.children
         ]
         if node.type == ASTType.RESUME_EXPRESSION:
             performed = ASTNode(
-                ASTType.PERFORM_EXPRESSION, ("", "resume"), children, node.token, {"cps_resume": operation_type}
+                ASTType.PERFORM_EXPRESSION,
+                ("", "resume"),
+                children,
+                node.token,
+                {"cps_resume": operation_type, "cps_last_resume": id(node) in last},
             )
             self._cps_surface_type(performed, self._node_semantic_type(node))
             return performed
         receiver = node.metadata.get("junction_receiver_expression")
         if isinstance(receiver, ASTNode):
-            receiver = self._cps_resume_operation(receiver, operation_type)
+            receiver = self._cps_resume_operation(receiver, operation_type, last)
         return self._cps_rebuild(node, value=value, children=children, receiver=receiver)
 
     def _cps_rebuild(self, node, *, value=None, children=None, receiver=None):
@@ -225,7 +213,9 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
         self._cps_retain_resumed_argument(value, operation_type, argument)
         # The resumed computation owns the value: release what the argument owned besides it.
         self._drain_expression_temporaries()
-        copied = self._cps_clone_request(self._builder.load(self._locals[request_name]))
+        request = self._builder.load(self._locals[request_name])
+        # Nothing uses the computation after its last `resume`: it goes on itself, and no copy needs its cleanups.
+        copied = request if performed.metadata["cps_last_resume"] else self._cps_clone_request(request)
         prefix = self._builder.bitcast(copied, ir.LiteralStructType((pointer, pointer)).as_pointer())
         callback = self._builder.load(self._cps_dispatch_field(prefix, 1))
         callback_type = ir.FunctionType(self._builder.function.function_type.return_type, (pointer, value.type))

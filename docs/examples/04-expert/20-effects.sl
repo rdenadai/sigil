@@ -51,6 +51,12 @@ fn main() -> None:
         effect IO.write(text) => resume None
     print(fallback)
 
+    # The only resume, as the last step of its clause, makes no copy: the
+    # computation goes on, and choice cleanup runs once.
+    let once: int32 = handle choose():
+        effect Choice.pick() => resume 5
+    print(once)
+
     # Multi-shot resume copies locals after the perform, then joins the two
     # completed branches in the handler; no OS threads are needed. Each
     # resumed branch and the discarded original frame run choice cleanup.
