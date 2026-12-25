@@ -134,7 +134,15 @@ program does not count, and pays nothing.
 
 What a module variable or a Task reaches is in use, and the objects of other workers are
 not counted. The report is about objects of classes: a function that holds a list with itself is not
-found, and what a paused generator holds counts as in use.
+found, and what a paused generator, a Task, or the state of an effect holds counts as in use.
+
+The search may take five seconds. When it takes longer or fails, the test passes, and `sigil test` says
+so under its name, because silence would look like a test without cycles:
+
+```text
+test friends ... ok
+note: the search for objects that nothing can reach gave up: it took more than 5 seconds
+```
 
 ### Functions that hold their owner
 
@@ -167,7 +175,9 @@ self.on_change = lambda text => rename(me, text)     # does not keep self alive
   fields of an object, and so which objects it refers to. The search releases the fields of every
   living object and counts what each gets back. One that gets back less than its count has an owner
   outside, and it and all it leads to are in use. This destroys the objects, so a forked process
-  does it, for at most five seconds, and runs no code of the program. On Windows there is no report.
+  does it. That process cannot act outside of its own memory: it has `/dev/null` in the place of every
+  open file, it never releases a file, a child process, a socket, a database, shared memory, a
+  worker or a Task, and it runs no code of the program. On Windows there is no report.
 
 ### Tests
 

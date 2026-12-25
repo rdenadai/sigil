@@ -261,7 +261,8 @@ Use a [`Weak`](../std/weak.md) for one direction. A test that wants the cycle ca
 
 A test that fails for another reason shows only that. Objects of other
 [workers](../04-expert/16-workers.md) are not counted, and neither are those that a paused generator
-holds. An ordinary program does not count anything, and does not get slower.
+holds. When the search takes more than 5 seconds, the test passes with a `note:` under its name that
+says so. An ordinary program does not count anything, and does not get slower.
 
 ## Running tests
 

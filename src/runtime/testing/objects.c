@@ -80,12 +80,14 @@ void sigil_test_finish(void) {
 
 #else
 
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { FOUND = 3, MOST_SECONDS = 5 };
+enum { NONE_FOUND = 0, FAILED = 1, FOUND = 3, MOST_SECONDS = 5 };
 
 typedef struct {
     size_t from;
@@ -183,7 +185,7 @@ static int by_class(const void *left, const void *right) {
 }
 
 /* Name the classes of the unreachable objects, or return 0 when there are none. */
-static int report_unreachable(FILE *output) {
+static int report_unreachable(int output) {
     const char **names = malloc(living_count * sizeof(*names));
     if (names == NULL) sigil_abort_oom();
     size_t count = 0;
@@ -192,29 +194,37 @@ static int report_unreachable(FILE *output) {
     }
     if (count == 0) return 0;
     qsort(names, count, sizeof(*names), by_class);
-    fprintf(output, "%zu %s left that nothing can reach:", count, count == 1 ? "object is" : "objects are");
+    dprintf(output, "%zu %s left that nothing can reach:", count, count == 1 ? "object is" : "objects are");
     for (size_t index = 0, end; index < count; index = end) {
         for (end = index + 1; end < count && strcmp(names[end], names[index]) == 0;) ++end;
-        fprintf(output, "%s %zu %s", index == 0 ? "" : ",", end - index, names[index]);
+        dprintf(output, "%s %zu %s", index == 0 ? "" : ",", end - index, names[index]);
     }
-    fprintf(output, "\nhelp: objects that refer to each other are never freed; "
+    dprintf(output, "\nhelp: objects that refer to each other are never freed; "
                     "use `Weak` of std.weak for one direction, or call `allow_cycles()` of std.testing\n");
-    fflush(output);
     return 1;
 }
 
+/* Put /dev/null in the place of every open file, and return the only way out: a new number for stderr. */
+static int close_files(void) {
+    int output = dup(STDERR_FILENO), nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
+    DIR *open_files = opendir("/dev/fd");
+    if (output < 0 || nothing < 0 || open_files == NULL) _exit(FAILED);
+    for (struct dirent *entry; (entry = readdir(open_files)) != NULL;) {
+        int file = atoi(entry->d_name);
+        if (entry->d_name[0] == '.' || file == output || file == nothing || file == dirfd(open_files)) continue;
+        if (dup2(nothing, file) < 0) _exit(FAILED);
+    }
+    return output;
+}
+
 static _Noreturn void search(void) {
-    /* Closing what the objects hold can wait for something that only the first process has. */
     signal(SIGALRM, SIG_DFL);
     sigset_t alarms;
     sigemptyset(&alarms);
     sigaddset(&alarms, SIGALRM);
     sigprocmask(SIG_UNBLOCK, &alarms, NULL);
     alarm(MOST_SECONDS);
-    FILE *output = fdopen(dup(STDERR_FILENO), "w");
-    if (output == NULL || freopen("/dev/null", "w", stdout) == NULL || freopen("/dev/null", "w", stderr) == NULL) {
-        _exit(0);
-    }
+    int output = close_files();
     sigil_release_tracer = trace_release;
     for (size_t slot = 0; slot < living_capacity; ++slot) {
         if (living[slot].object == NULL) continue;
@@ -226,23 +236,35 @@ static _Noreturn void search(void) {
         if (living[slot].object != NULL) trace_fields(slot);
     }
     mark_used();
-    _exit(report_unreachable(output) ? FOUND : 0);
+    _exit(report_unreachable(output) ? FOUND : NONE_FOUND);
+}
+
+/* Silence would look like a test without cycles. The runner shows this line also for a test that passes. */
+static void give_up(int status) {
+    char reason[64] = "it failed";
+    if (WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM) {
+        snprintf(reason, sizeof(reason), "it took more than %d seconds", MOST_SECONDS);
+    } else if (WIFSIGNALED(status)) {
+        snprintf(reason, sizeof(reason), "signal %d ended it", WTERMSIG(status));
+    }
+    fprintf(stderr, "note: the search for objects that nothing can reach gave up: %s\n", reason);
 }
 
 /* The test, or a case of it, passed. End the program with a report when it left unreachable objects behind. */
 void sigil_test_finish(void) {
+    static uint8_t gave_up;
     uint8_t allowed = cycles_allowed;
     cycles_allowed = 0;
-    if (allowed || living_count == 0) return;
-    fflush(NULL);
+    /* What stopped the search in one case would do so in the next, and take the time of the test. */
+    if (allowed || gave_up || living_count == 0) return;
     pid_t child = fork();
     if (child == 0) search();
-    if (child < 0) return;
-    int status = 0;
-    while (waitpid(child, &status, 0) < 0) {
-        if (errno != EINTR) return;
-    }
+    int status = FAILED << 8;
+    while (child > 0 && waitpid(child, &status, 0) < 0 && errno == EINTR) continue;
     if (WIFEXITED(status) && WEXITSTATUS(status) == FOUND) exit(1);
+    if (WIFEXITED(status) && WEXITSTATUS(status) == NONE_FOUND) return;
+    gave_up = 1;
+    give_up(status);
 }
 
 #endif

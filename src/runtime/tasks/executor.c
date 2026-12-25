@@ -123,6 +123,7 @@ void sigil_task_retain(sigil_task *task) {
 }
 
 void sigil_task_release(sigil_task *task) {
+    if (sigil_release_tracer != NULL) return;
     if (task == NULL) return;
     if (--task->refcount != 0) {
         /* Only the executor still holds a Task that a cancelled await started. Nobody can see it finish,
