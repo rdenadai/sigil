@@ -221,8 +221,8 @@ def _runtime_sources(
     if event_loop:
         cflags, libraries = libuv_flags(compiler)
         inputs += event_loop_inputs()
-    # The async natives of std.io and the natives of std.shared use the errors and the byte lists of files.
-    if files or event_loop or shared_memory:
+    # The async natives of std.io and the natives of std.shared and std.gzip use the errors and the byte lists of files.
+    if files or event_loop or shared_memory or gzip:
         inputs += file_runtime_inputs()
     if environment:
         inputs += env_runtime_inputs()

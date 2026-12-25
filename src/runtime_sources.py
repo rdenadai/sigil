@@ -64,8 +64,7 @@ SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|fini
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
-# The natives of std.gzip, linked with the zlib of the system only into programs that import it. It imports std.fs, so
-# those of files are there too.
+# The natives of std.gzip, linked with the zlib of the system only into programs that use it.
 GZIP_SOURCES = ("std/gzip.c",)
 GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_gzip_", re.MULTILINE)
 
