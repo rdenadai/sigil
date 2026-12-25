@@ -104,7 +104,9 @@ def test_a_server_has_tls_when_it_names_a_certificate(tmp_path: Path, arguments:
     )
     for module, start, wait in (("http", "async ", "await "), ("http_sync", "", "")):
         graph, analyses = analyze(tmp_path, source.format(module, start, wait, arguments))
-        assert ("@sigil_tls_" in str(compile_module_graph(graph, analyses))) == asks_for_tls
+        assert _kept(analyses, "std.http.client") == set()
+        has_tls = "@sigil_tls_" in str(compile_module_graph(graph, analyses))
+        assert has_tls == asks_for_tls
 
 
 def test_reading_json_needs_no_writer(tmp_path: Path) -> None:

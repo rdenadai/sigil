@@ -1,9 +1,10 @@
 """Leave out the functions and classes of the standard modules that a program cannot reach.
 
 A program with one call of a module would otherwise pay for the analysis and the compilation of all of it. The syntax
-decides: a declaration stays when a statement that stays has its name in any place, or behind the name of its module when
-that is how it is imported, so a name that means another thing only keeps too much. Every other statement stays, and so does the code of the program itself. A class stays whole, but
-for its methods of std.json, which a program that writes and reads no documents does not have.
+decides: a declaration stays when a statement that stays has its name in any place but as a member of a value, or behind
+the name of its module when that is how it is imported, so a name that means another thing only keeps too much. Every
+other statement stays, and so does the code of the program itself. A class stays whole, but for its methods of
+std.json, which a program that writes and reads no documents does not have.
 """
 
 from __future__ import annotations
@@ -35,15 +36,20 @@ type _Import = tuple[str, _Names]
 
 
 def _words(node: ASTNode) -> set[str]:
-    """Every word in a syntax tree: names, and also the words of its texts. `a.b` is there, too, for a member b of a."""
+    """Every word in a syntax tree: names, and also the words of its texts. A member b of a is there as `.b` and `a.b`,
+    because no function of a module has its name behind another one, but for that of the module."""
     found: set[str] = set()
     pending: list[Any] = [node]
     while pending:
         value = pending.pop()
         if isinstance(value, ASTNode):
-            pending += (value.value, value.children, value.metadata)
-            if value.type == ASTType.CLASS_MEMBER_ACCESS and value.children:
-                found.add(f"{value.value}.{value.children[0].value}")
+            pending += (value.value, value.metadata)
+            while value.type == ASTType.CLASS_MEMBER_ACCESS and value.children:
+                member = value.children[0]
+                found.update((f".{member.value}", f"{value.value}.{member.value}"))
+                pending += (value.children[1:], member.metadata)
+                value = member
+            pending += value.children
         elif type(value) is str:
             if value.isidentifier():
                 found.add(value)
@@ -190,7 +196,9 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
             pending.append(([(name, {}), *module.imports], words))
     while pending:
         imports, words = pending.pop()
-        for source in {_DERIVED[word] for word in words & _DERIVED.keys()} & modules.keys():
+        for source in {
+            _DERIVED[word] for word in {word.removeprefix(".") for word in words} & _DERIVED.keys()
+        } & modules.keys():
             keep(source, modules[source].private)  # What `@derive` and the methods of a type call.
             if source == JSON_MODULE:
                 has_documents = True

@@ -102,15 +102,15 @@ export fn stream(source: Callable[Result[Option[list[byte]], Error]], status: in
 # Answers one request after the other, until SIGTERM or Ctrl+C.
 export fn serve(handler: Callable[Request, Result[Response, Error]] & {Blocking}, host: string = '127.0.0.1', port: int32 = 8080, shared: bool = false, certificate: string = '', key: string = '', max_body: int64 = 10000000, max_clients: int64 = 10000, read_timeout: Duration = time.seconds(30), write_timeout: Duration = time.seconds(30), idle_timeout: Duration = time.seconds(60), finish_within: Duration = time.seconds(30)) -> Result[None, HttpError]:
     let turn = [false]
-    async fn answer(request: http.Request) -> Result[http.Response, Error]:
+    async fn answer(asked: http.Request) -> Result[http.Response, Error]:
         # A slow client keeps nobody waiting, because its body is there before its turn comes.
-        try await request.load()
+        try await asked.load()
         loop turn.get(0):
             await time.sleep(time.milliseconds(1))
         turn.set(0, true)
         try:
             let answers: list[Result[Response, Error]] = []
-            call(lambda => answers.append(handler(Request(request.method, request.url, client=request.client, whole=request))))
+            call(lambda => answers.append(handler(Request(asked.method, asked.url, client=asked.client, whole=asked))))
             let answer = try answers.get(0)
             async fn next() -> Result[Option[list[byte]], Error]:
                 return Ok(try await answer.whole.read())
