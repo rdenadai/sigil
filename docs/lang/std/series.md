@@ -17,7 +17,7 @@ fn main() -> None:
     print(series.convolve([1.0, 2.0, 3.0], [1.0, 1.0]))         # [1, 3, 5, 3]
 ```
 
-Run [`37-series.sl`](../../examples/02-intermediate/37-series.sl) for a complete program.
+Run [`40-series.sl`](../../examples/02-intermediate/40-series.sl) for a complete program.
 
 ## Points on a line
 

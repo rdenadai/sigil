@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #374, #375, and #376.
 
-**Guide:** [`std.series`](../lang/std/series.md). **Example:** [`37-series.sl`](../examples/02-intermediate/37-series.sl).
+**Guide:** [`std.series`](../lang/std/series.md). **Example:** [`40-series.sl`](../examples/02-intermediate/40-series.sl).
 
 ## Motivation
 

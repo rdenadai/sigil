@@ -1,6 +1,6 @@
 """Types of `std.series`: a call gives back the kind of value that it was given.
 
-Coverage program: docs/examples/02-intermediate/37-series.sl.
+Coverage program: docs/examples/02-intermediate/40-series.sl.
 """
 
 from __future__ import annotations

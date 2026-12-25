@@ -1,15 +1,17 @@
 ---
 sep: 090
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Neighbors and Clusters
 
-> **Status:** accepted. Answers #377. Uses `std.stats` (#371) for distances.
+> **Status:** implemented. Answers #377. Uses `std.stats` (#371) for distances.
+
+**Guide:** [`std.cluster`](../lang/std/cluster.md). **Example:** [`39-clusters.sl`](../examples/02-intermediate/39-clusters.sl).
 
 ## Motivation
 
@@ -44,7 +46,7 @@ A row is one thing, and a column one property of it.
 | `Clusters` | |
 |---|---|
 | `labels` | `list[int64]`: the group of each row, from 0 |
-| `centers` | a matrix with a row for each group |
+| `centers` | a matrix with a row for each group: the mean of its rows |
 | `spread` | the sum of the squared distances to the centers: smaller is tighter |
 | `finished` | whether the groups stopped changing before `rounds` was over |
 | `label(point)` | the group of a new point |
@@ -58,13 +60,19 @@ A row is one thing, and a column one property of it.
 - A group that loses all its points gets the point that is farthest from its center. So there are
   always `count` groups.
 - More groups or neighbors than there are rows, no rows, and points of another length end the
-  program. So does a NaN: no distance to it means anything.
+  program. So does a NaN: no distance to it means anything. The cosine of a row of zeros is one.
+- `kmeans` also ends the program for an infinity, which has no mean.
+- When `rounds` is over first, `centers` are still the means of `labels`, and a row can be nearer to
+  another center.
+- A `list[int64]` is an error of the compiler, as in [`std.stats`](087-statistics.md).
 - `nearest` looks at each row. That is fast for 100,000 rows, and not for 100 million.
 
 ## Implementation notes
 
 - In Sigil, on matrices, with k-means++ for the start and `random.seeded`. scikit-learn is the
   other side for `spread`, not for the numbers of the groups.
+- `nearest` uses `stats.distances`. `kmeans` divides all points by a power of two and adds the
+  squares itself, which is faster and gives the same order.
 
 ## Alternatives considered
 

@@ -1,7 +1,7 @@
 """Native behaviour of `std.series`, compared with exact fractions in Python, in a plain build and under
 AddressSanitizer.
 
-Coverage program: docs/examples/02-intermediate/37-series.sl.
+Coverage program: docs/examples/02-intermediate/40-series.sl.
 """
 
 from __future__ import annotations

@@ -67,6 +67,7 @@ Empty modules are not added to reserve a name.
 | `std.stats` | [SEP-087](087-statistics.md) |
 | `std.series` | [SEP-088](088-series-of-measurements.md) |
 | `std.linalg` | [SEP-089](089-linear-algebra.md) |
+| `std.cluster` | [SEP-090](090-neighbors-and-clusters.md) |
 | `std.date` | [SEP-067](067-dates.md) |
 | `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
 | `std.binary` | [SEP-085](085-binary-data.md) |
@@ -159,6 +160,7 @@ src/std/
   stats.sl       std.stats (SEP-087)
   series.sl      std.series (SEP-088)
   linalg.sl      std.linalg (SEP-089)
+  cluster.sl     std.cluster (SEP-090)
   encoding.sl    std.encoding (SEP-062)
   binary.sl      std.binary (SEP-085)
   json.sl        std.json (SEP-063)
