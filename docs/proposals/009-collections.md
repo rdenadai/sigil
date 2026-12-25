@@ -322,8 +322,10 @@ The key and value types are independent, and every storable value type is
 supported. Key types must be hashable. Each key occurs once; when a literal
 repeats a key, the last value is kept. A map keeps the order in which its keys
 were first added. The methods are documented under
-[Map operations](#map-operations). Lazy map iteration yields immutable
-`Entry[K, V]` values in insertion order under SEP 028.
+[Map operations](#map-operations). `for key in m` visits the keys and
+`for key, value in m` the entries, in insertion order
+([SEP-006](006-control-flow.md#for)). Lazy map iteration, with `iter(m)` or in a
+pipeline, yields immutable `Entry[K, V]` values in the same order under SEP 028.
 
 ### Hash index
 
@@ -409,7 +411,7 @@ print(values.len())          # 2
 | `get(key)` | `Option[V]` | the value of `key`, or `None` ([SEP-079](079-one-rule-for-get-and-remove.md)). When `V` is an `Option`, the result is a `V`: one `None` for both |
 | `set(key, value)` | `None` | stores `value` under `key`; a present key keeps its position |
 | `contains(key)` | `bool` | reports whether the map has `key`; same as `key in map` |
-| `contains(value, by='value')` | `bool` | reports whether some entry has a value equal to `value` |
+| `contains(value, by=MapPart.Value)` | `bool` | reports whether some entry has a value equal to `value` |
 | `remove(key)` | `Option[V]` | removes `key` and returns its value; `None` when the key is absent |
 | `keys()` | `list[K]` | returns a new list with the keys, in insertion order |
 | `values()` | `list[V]` | returns a new list with the values, in insertion order |
@@ -424,11 +426,12 @@ and the holes close together, when they are more than half of the storage or whe
 an operation reads every entry, such as `keys`. A loop steps over them, and closes
 them when it passed so many positions that closing costs no more. A set does the same.
 
-`contains` takes a second parameter, `by`, of type `string`. Its argument must
-be the literal `'key'` (the default) or `'value'`, given by name or by
-position, because it chooses the needle type and the search at compile time;
-any other argument, including a variable or a constant, is error `E0344`. The
-needle has type `K`, or `V` with `by='value'`, and is converted as an argument
+`contains` takes a second parameter, `by`, of type `MapPart`, an enum that every
+module sees without an import. Its argument must be written as `MapPart.Key` (the
+default) or `MapPart.Value`, by name or by position, because it chooses the needle
+type and the search at compile time; any other argument, including a variable or a
+constant, is error `E0344`. A type of the module with the name `MapPart` hides the
+enum, and that module can search only the keys. The needle has type `K`, or `V` with `by=MapPart.Value`, and is converted as an argument
 of that type. The first parameter is named `key` or `value` to match. `in` and
 `not in` on a map test keys only, as `contains(key)` does. A search by key uses
 the hash index; a search by value compares every value in insertion order.

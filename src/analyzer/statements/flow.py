@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.comptime import merged_integer
-from src.analyzer.contracts.loops import EARLY_CHECKS
+from src.analyzer.contracts.loops import CHECKS, EARLY_CHECKS
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -15,6 +15,7 @@ from src.analyzer.types import (
     STRING,
     ArrayType,
     CollectionType,
+    EntryType,
     IteratorType,
     JunctionType,
     MapType,
@@ -251,10 +252,22 @@ class FlowAnalyzerMixin(AnalyzerBase):
         iterable_index = len(iterators)
         self._track_loop_receiver_aliases(node.children[iterable_index + 1 :])
         iterable = node.children[iterable_index]
-        iterable_node = self._safe_visit(iterable)
-        iterable_node = self._iterated(iterable_node, "Value is not iterable", "E0300")  # type: ignore[attr-defined]
+        source = self._safe_visit(iterable)
+        iterable_node, gives_entries = self._loop_entries(source, len(iterators))  # type: ignore[attr-defined]
         node.children[iterable_index] = iterable = iterable_node
         iterable_type = self._node_type(iterable_node)
+        if len(iterators) == 2 and iterators[0].value == iterators[1].value != "_":
+            self._raise_error(f"Loop name '{iterators[1].value}' is bound more than once", iterators[1], code="E0360")
+        if isinstance(iterable_type, MapType):
+            if len(iterators) == 2 and iterators[1].value == "_":  # nothing reads the value
+                node.children[1:2] = []
+                iterators = node.value = iterators[:1]
+            if self._consumer_runs_in_loop(node):  # type: ignore[attr-defined]
+                node.metadata["generator_cursor"] = True
+                iterators = self._take_entry_apart(node)
+        elif gives_entries:
+            iterators = self._take_entry_apart(node)
+        iterable_index = len(iterators)
         bindings: tuple[SemanticType, ...]
         if isinstance(iterable_type, IteratorType):
             if self._in_finally:
@@ -271,13 +284,8 @@ class FlowAnalyzerMixin(AnalyzerBase):
                 self._raise_error("Junction iteration requires one binding", node, TypeMismatchError, code="E0376")
             bindings = (self._value_type(iterable_node),)
         elif isinstance(iterable_type, MapType):
-            self._raise_error(
-                "map iteration is not supported",
-                iterable,
-                TypeMismatchError,
-                code="E0381",
-                help="Use `iter(...)`: each entry has a `key` and a `value`",
-            )
+            key, value = iterable_type.key, iterable_type.value
+            bindings = (EntryType(key, value),) if "generator_cursor" in node.metadata else (key, value)
         elif isinstance(iterable_type, TupleType) and not iterable_type.variadic:
             self._raise_error(
                 f"A loop needs a tuple[T, ...], got {iterable_type}",
@@ -331,6 +339,27 @@ class FlowAnalyzerMixin(AnalyzerBase):
         self._leave_scope(previous_scope)
         for symbol in symbols:
             self._set_compile_time_integer(symbol, None)
+
+    def _take_entry_apart(self, node: ASTNode) -> list[ASTNode]:
+        """Loop over the entries, and make the names of the loop the first statement of its body."""
+        names = node.value
+        token = node.token
+        name = f".for.{token.line}.{token.column}"
+        entry = ASTNode(ASTType.IDENTIFIER, name, token=token)
+        value = ASTNode(ASTType.IDENTIFIER, name, token=token)
+        parts = [
+            ASTNode(ASTType.WILDCARD_PATTERN, token=name.token)
+            if name.value == "_"
+            else ASTNode(ASTType.IDENTIFIER_PATTERN, name.value, token=name.token)
+            for name in names
+        ]
+        if len(parts) == 1:
+            parts.append(ASTNode(ASTType.WILDCARD_PATTERN, token=token))
+        pattern = ASTNode(ASTType.TUPLE_PATTERN, children=parts, token=token)
+        start = len(names) + 1 + node.metadata.get(CHECKS, 0)
+        node.children.insert(start, ASTNode(ASTType.DESTRUCTURING_DECLARATION, children=[value, pattern], token=token))
+        node.children[: len(names)] = node.value = [entry]
+        return node.value
 
     def _visit_BreakStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:

@@ -39,8 +39,8 @@ fn main() -> None:
         'address': {'city': 'Rio', 'number': 10},
     }
     order.set('id', 8)
-    for name in order.keys():
-        print(`{name}: {describe(order.get(name))}`)
+    for name, value in order:
+        print(`{name}: {describe(value)}`)
     print(order)
     print(depth(order))
 

@@ -8,6 +8,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    MapType,
     GenericType,
     RangeType,
 )
@@ -165,7 +166,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 not self._cps_cleanup_operand_supported(iterable, available_types)
                 or not _cleanup_names_available(self, iterable, available_types)
                 or kind != STRING
-                and not isinstance(kind, (RangeType, ArrayType, CollectionType))
+                and not isinstance(kind, (RangeType, ArrayType, CollectionType, MapType))
                 or not self._cps_cleanup_statements_supported(
                     statement.children[len(iterators) + 1 :],
                     self._cps_loop_binding_types(available_types, iterators),

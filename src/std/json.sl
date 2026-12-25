@@ -416,7 +416,7 @@ fn list_from_json[T: FromJson](value: Json) -> Result[list[T], JsonError]:
 fn map_from_json[T: FromJson](value: Json) -> Result[map[string, T], JsonError]:
     let entries = try fields_of(value)
     let found: map[string, T] = {}
-    for name in entries.keys():
+    for name in entries:
         found.set(name, try field[T](entries, name))
     return Ok(found)
 
@@ -433,11 +433,8 @@ fn list_to_json[T: ToJson](value: list[T]) -> Json:
 
 fn map_to_json[T: ToJson](value: map[string, T]) -> Json:
     let found: map[string, Json] = {}
-    let items = value.values()
-    let index: int64 = 0
-    for name in value.keys():
-        found.set(name, items.get(index).to_json())
-        index += 1
+    for name, item in value:
+        found.set(name, item.to_json())
     return found
 
 # The functions with `read` serve a type with a refinement inside too, which a type parameter would lose.
@@ -456,7 +453,7 @@ fn read_items[T](value: Json, read: Callable[Json, Result[T, JsonError]] & {}) -
 fn read_entries[T](value: Json, read: Callable[Json, Result[T, JsonError]] & {}) -> Result[map[string, T], JsonError]:
     let entries = try fields_of(value)
     let found: map[string, T] = {}
-    for name in entries.keys():
+    for name in entries:
         found.set(name, try read_field(entries, name, read))
     return Ok(found)
 

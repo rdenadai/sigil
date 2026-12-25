@@ -121,7 +121,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0341` | Import of a package that is not a declared dependency ([SEP-039](039-package-manager.md)) |
 | `E0342` | Imported package is not available: not fetched, or a registry version with no index ([SEP-039](039-package-manager.md)) |
 | `E0343` | Invalid dependency declaration, lock file, or script block ([SEP-039](039-package-manager.md)) |
-| `E0344` | `by` argument of `map.contains` is not the literal `'key'` or `'value'` ([SEP-009](009-collections.md#map-operations)) |
+| `E0344` | `by` argument of `map.contains` is not written as `MapPart.Key` or `MapPart.Value` ([SEP-009](009-collections.md#map-operations)) |
 | `E0345` | Package source URL refused: `http://` or `git://`, or credentials, a query or a fragment in the URL ([SEP-039](039-package-manager.md)) |
 | `E0350` | Invalid C callback type or argument ([SEP-038](038-ffi.md#callbacks)) |
 | `E0351` | C callback with effects, or async ([SEP-038](038-ffi.md#callbacks)) |

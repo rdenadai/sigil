@@ -150,18 +150,6 @@ def test_complex_rejects_unsupported_casts(expression: str) -> None:
     assert any("cast" in str(item).lower() for item in error.value.exceptions)
 
 
-def test_map_iteration_is_rejected_until_codegen_supports_it() -> None:
-    with pytest.raises(ExceptionGroup) as error:
-        analyze(
-            """
-            fn main() -> None:
-                for key, value in {'a': 1}:
-                    print(value)
-            """
-        )
-    assert any("map" in str(item).lower() for item in error.value.exceptions)
-
-
 def test_string_iteration_binds_single_value_as_char() -> None:
     analyze(
         """
