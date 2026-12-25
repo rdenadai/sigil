@@ -493,7 +493,7 @@ def load_module_graph(
                     available = sorted(
                         "std." + ".".join(path.relative_to(module_root).with_suffix("").parts)
                         for path in module_root.rglob("*.sl")
-                        if _is_hint_file(path, follow_symlinks=False) and path.stem != "core"
+                        if _is_hint_file(path, follow_symlinks=False) and path.stem not in ("core", "document")
                     )
                     detail = f"; available: {', '.join(available)}" if available else ""
                 message = f"unknown standard module '{module_name}'{detail}"
