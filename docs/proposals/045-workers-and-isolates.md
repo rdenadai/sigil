@@ -222,8 +222,8 @@ program names its type arguments, also as the base of another class. Sendable:
   component types are all sendable;
 - `Matrix[T]` (SEP-059), which is one block of numbers;
 - records and enums (SEP-049) whose fields are all sendable;
-- `SharedBuffer` (shared, see below), `Sender[T]` (aliased), and
-  `Receiver[T]` (transferred).
+- `SharedBuffer` (shared, see below), `Sender[T]`, and `Receiver[T]` (both
+  aliased).
 
 Every other type is not sendable, notably classes (their identity and
 mutable fields would silently split into two objects), protocol values (they
@@ -287,14 +287,14 @@ only mutable memory two workers see. STM and locks are deferred.
 
 ### Channels
 
-`worker.channel[T](capacity)` creates a bounded multi-producer,
-single-consumer channel; `capacity` from 1 to 2^20, otherwise
+`worker.channel[T](capacity)` creates a bounded channel for many
+senders and many receivers ([SEP-070](070-worker-pools.md)); `capacity` from 1 to 2^20, otherwise
 an `Err` with the reason `InvalidArgument`.
 
 - `send(sender, value)` enqueues a copy or move of `value`. Its Task suspends
   while the channel holds `capacity` undelivered messages, which gives
   backpressure without polling. It returns `Err(Closed)` once the channel is
-  closed or its receiver is gone; the value is then dropped.
+  closed or its last receiver is gone; the value is then dropped.
 - `recv(receiver)` returns the oldest message, suspending while none is
   queued. It returns `Ok(None)` once the channel is closed and drained, which
   happens after `close` or when every `Sender` handle in every runtime is
@@ -303,15 +303,12 @@ an `Err` with the reason `InvalidArgument`.
   It is idempotent. Messages already queued are still delivered.
 - Messages from one sender runtime arrive in send order. Messages from
   different runtimes interleave in an unspecified order.
-- Sending a `Sender` creates an alias in the receiving runtime. Sending a
-  `Receiver` transfers it: at the call, every alias in the old runtime becomes
-  closed (`recv` returns `Err(Closed)`, also one that waits), and the new
-  runtime owns the receiving end. At most one runtime can receive. If the
-  message is never delivered, the receiving end is gone with it. A `Receiver`
-  that is sent into its own channel, which an enum type permits, can never be
-  received: that channel is leaked.
+- Sending a `Sender` or a `Receiver` creates an alias in the receiving runtime.
+  Each message goes to one receiver. A `Receiver` that is sent into its own
+  channel, which an enum type permits, keeps the channel alive until somebody
+  receives it: if nobody does, that channel is leaked.
 - A cancelled `send` that still waits does not happen. A cancelled `recv` puts
-  back a message that it has not yet returned, as the next one.
+  back a message that it has not yet returned, before the younger ones.
 
 ### Join, cancel, and failure
 

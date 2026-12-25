@@ -49,6 +49,14 @@ const TABLE = comptime ![ratio(0.0, 0.0), ratio(1.0, 3.0), ratio(-1.0, 0.0)]
     assert struct.unpack("3d", found["TABLE"])[1:] == (1 / 3, float("-inf"))
 
 
+def test_a_std_module_with_async_functions_computes(tmp_path: Path, runner: Runner) -> None:
+    source = f"import std.time as time\nconst MINUTES = comptime time.hours(1.5).minutes()\n{MAIN}"
+    assert constants(tmp_path, runner, source)["MINUTES"] == "90.0"
+    waits = "import std.time as time\nasync fn f() -> int32:\n    return 1\nfn g() -> int32:\n    cancel(f())\n    return 1\n"
+    [(code, _, message)] = reported(tmp_path, runner, f"{waits}const N = comptime g()\n{MAIN}")
+    assert (code, message) == ("E0406", "async code cannot run at compile time")
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [
