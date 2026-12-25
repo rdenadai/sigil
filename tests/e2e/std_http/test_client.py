@@ -76,7 +76,7 @@ async fn send(base: string) -> Result[None, Error]:
     return Ok(None)
 
 async fn follow(base: string, other: string) -> Result[None, Error]:
-    let secrets = {'Authorization': 'token', 'Cookie': 'a=b', 'X-A': 'c'}
+    let secrets = {'Authorization': 'token', 'Cookie': 'a=b', 'Host': 'mine', 'X-A': 'c'}
     for path in ['/same', '/other', '/301', '/303', '/307', '/loop', '/long', '/ftp', '/bad', '/nowhere']:
         let answer = await http.post(`{base}{path}`, text='hello', headers=secrets, redirects=3)
         print(`{path} {shown(answer)}`)
@@ -324,10 +324,11 @@ def test_redirects(binary: Path) -> None:
         f"/nowhere 302 {base}/nowhere",
     ]
     assert lines[10:12] == [f"302 {base}/same", f"200 {base}/end"]
-    # A redirect to another server keeps the body, but no secret.
+    # A redirect to another server keeps the body, but no secret, and not the name of the first one.
     away = other.requests[0]
     assert away.startswith("POST /end ") and away.endswith("hello") and "x-a: c" in away
     assert "token" not in away and "cookie" not in away
+    assert f"host: {other.base.removeprefix('http://')}\r\n" in away and "host: mine" in peer.requests[0]
     ends = [request for request in peer.requests if " /end " in request]
     assert [request.split(" ")[0] for request in ends[:4]] == ["GET", "GET", "GET", "POST"]
     assert all("authorization: token" in request and "cookie: a=b" in request for request in ends[:4])

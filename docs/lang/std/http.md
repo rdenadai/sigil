@@ -60,7 +60,7 @@ stays in `/v1/`, and `/users` does not.
 
 ### What leaves the program
 
-- `authorization`, `cookie`, and `proxy-authorization` stay with their server. A redirect to another
+- `authorization`, `cookie`, `proxy-authorization`, and a `host` of your own stay with their server. A redirect to another
   host or port loses them, and so do the shared headers of a `Client` for a URL of another server.
 - A redirect from `https` to `http` is an error.
 - After status 303, and for a POST also after 301 and 302, the next request is a GET without a body.

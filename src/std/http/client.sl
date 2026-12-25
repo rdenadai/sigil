@@ -255,8 +255,9 @@ class Outgoing:
     pub fn can_repeat(self) -> bool:
         return ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS'].contains(self.method)
 
+    # And the host, which is the name of that server
     pub fn forget_secrets(self) -> None:
-        for name in ['authorization', 'cookie', 'proxy-authorization']:
+        for name in ['authorization', 'cookie', 'proxy-authorization', 'host']:
             let _ = self.headers.remove(name)
 
     # Goes to the place that an answer names.
