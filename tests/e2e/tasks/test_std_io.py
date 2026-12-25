@@ -24,7 +24,9 @@ from tests.e2e.native_harness import (
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = "import std.encoding as encoding\nimport std.io as io\nfrom std.io import IoError\n\n"
+IMPORTS = (
+    "import std.encoding as encoding\nimport std.io as io\nimport std.time as time\nfrom std.io import IoError\n\n"
+)
 # Prints one line of input, or EOF.
 READER = (
     "async fn reader(name: string) -> Result[None, IoError]:\n"
@@ -36,8 +38,8 @@ READER = (
 BLOCKED_READER = (
     IMPORTS + READER + "async fn main() -> Result[None, IoError]:\n"
     "    let blocked = spawn(reader('blocked'))\n"
-    "    let sleeper = spawn(io.sleep(60000))\n"
-    "    try await io.sleep(50)\n"
+    "    let sleeper = spawn(time.sleep(time.milliseconds(60000)))\n"
+    "    await time.sleep(time.milliseconds(50))\n"
     "    cancel(blocked)\n"
     "    cancel(sleeper)\n"
     "    print('done')\n"
@@ -49,7 +51,7 @@ def test_overlapping_sleeps_take_as_long_as_one(tmp_path: Path) -> None:
     source = IMPORTS + (
         "async fn nap(name: string, ms: int64) -> Result[string, IoError]:\n"
         "    let held = `{name} woke`\n"
-        "    try await io.sleep(ms)\n"
+        "    await time.sleep(time.milliseconds(ms))\n"
         "    return Ok(held)\n\n"
         "async fn main() -> Result[None, IoError]:\n"
         "    let naps: list[Task[Result[string, IoError]]] = []\n"
@@ -66,38 +68,33 @@ def test_overlapping_sleeps_take_as_long_as_one(tmp_path: Path) -> None:
         assert 0.5 <= elapsed < 4
 
 
-def test_sleep_order_invalid_durations_and_zero(tmp_path: Path) -> None:
+def test_sleep_order_and_zero(tmp_path: Path) -> None:
     source = IMPORTS + (
         "async fn nap(name: string, ms: int64) -> None:\n"
-        "    match await io.sleep(milliseconds=ms):\n"
-        "        Err(e) => print(`{name} [{e.reason}] {e.message}`)\n"
-        "        _ => print(name)\n\n"
+        "    await time.sleep(time.milliseconds(ms))\n"
+        "    print(name)\n\n"
         "async fn ready(name: string) -> None:\n"
         "    print(name)\n\n"
         "async fn main() -> None:\n"
         "    let naps = [nap('late', 200), nap('zero', 0), nap('early', 20), nap('negative', -1), ready('ready')]\n"
         "    for task in naps:\n"
-        "        spawn(task)\n"
+        "        let _ = spawn(task)\n"
         "    for task in naps:\n"
         "        await task\n"
-        "    let pause = io.sleep\n"
-        "    let shared = spawn(pause(-5))\n"
+        "    let pause = time.sleep\n"
+        "    let shared = spawn(pause(time.milliseconds(-5)))\n"
         "    for i in 0..2:\n"
-        "        match await shared:\n"
-        "            Err(e) => print(e.reason)\n"
-        "            _ => print('slept')\n"
+        "        await shared\n"
+        "        print('slept')\n"
     )
-    expected = (
-        "ready\nnegative [InvalidArgument] sleep: milliseconds must not be negative\n"
-        "zero\nearly\nlate\nInvalidArgument\nInvalidArgument\n"
-    )
+    expected = "ready\nzero\nnegative\nearly\nlate\nslept\nslept\n"
     run_with_asan(tmp_path, source, expected)
 
 
 def test_cold_tasks_and_utf8_helpers_work_in_a_synchronous_main(tmp_path: Path) -> None:
     source = IMPORTS + (
         "fn main() -> None:\n"
-        "    let nap = io.sleep(60000)\n"
+        "    let nap = time.sleep(time.milliseconds(60000))\n"
         "    let line = io.read_line()\n"
         "    cancel(line)\n"
         "    let data = encoding.utf8('é€')\n"
@@ -117,7 +114,7 @@ def test_readers_get_lines_in_fifo_order_until_the_end(tmp_path: Path) -> None:
         READER + "async fn main() -> Result[None, IoError]:\n"
         "    let readers = [reader('a'), reader('b'), reader('c'), reader('d'), reader('e'), reader('f')]\n"
         "    for task in readers:\n"
-        "        spawn(task)\n"
+        "        let _ = spawn(task)\n"
         "    for task in readers:\n"
         "        try await task\n"
         "    return Ok(None)\n"
@@ -161,7 +158,7 @@ def test_a_cancelled_reader_leaves_its_bytes_for_the_next_one(tmp_path: Path) ->
         "    let first = spawn(reader('first'))\n"
         "    let direct = spawn(io.read_line())\n"
         "    let second = spawn(reader('second'))\n"
-        "    try await io.sleep(200)\n"
+        "    await time.sleep(time.milliseconds(200))\n"
         "    cancel(first)\n"
         "    cancel(direct)\n"
         "    try await second\n"
@@ -195,20 +192,20 @@ def test_the_exit_does_not_wait_for_a_blocked_reader_or_a_cancelled_sleep(tmp_pa
 
 def test_a_wait_outlives_a_cancelled_awaiter_while_something_still_wants_it(tmp_path: Path) -> None:
     source = IMPORTS + (
-        "async fn wait(task: Task[Result[None, IoError]], name: string) -> None:\n"
-        "    let result = await task\n"
+        "async fn wait(task: Task[None], name: string) -> None:\n"
+        "    await task\n"
         "    print(name)\n\n"
         "async fn main() -> Result[None, IoError]:\n"
-        "    let held = io.sleep(60)\n"
+        "    let held = time.sleep(time.milliseconds(60))\n"
         "    let gone = spawn(wait(held, 'gone'))\n"
         "    let other = spawn(wait(held, 'other'))\n"
-        "    try await io.sleep(1)\n"
+        "    await time.sleep(time.milliseconds(1))\n"
         "    cancel(gone)\n"
-        "    try await io.sleep(1)\n"
+        "    await time.sleep(time.milliseconds(1))\n"
         "    cancel(other)\n"
-        "    try await held\n"
+        "    await held\n"
         "    print('held')\n"
-        "    let _ = spawn(io.sleep(300))\n"
+        "    spawn(time.sleep(time.milliseconds(300)))\n"
         "    return Ok(None)\n"
     )
     for binary in binaries(tmp_path, source):
@@ -291,13 +288,10 @@ def test_async_main_prints_the_io_error_and_exits_with_one(tmp_path: Path) -> No
     source = IMPORTS + (
         "async fn check(ms: int64) -> Result[None, IoError]:\n"
         "    let held = `held {ms}`\n"
-        "    try await io.sleep(ms)\n"
+        "    await time.sleep(time.milliseconds(ms))\n"
         "    print(held)\n"
         "    return Err(IoError { reason: io.IoReason.NotFound, message: `é {held}` })\n\n"
         "async fn main() -> Result[None, IoError]:\n"
-        "    match await check(-1):\n"
-        "        Err(e) => print(e.reason)\n"
-        "        _ => print('ok')\n"
         "    try await check(1)\n"
         "    print('never')\n"
         "    return Ok(None)\n"
@@ -305,7 +299,7 @@ def test_async_main_prints_the_io_error_and_exits_with_one(tmp_path: Path) -> No
     for binary in binaries(tmp_path, source):
         result = run_asan_binary(binary)
         assert result.returncode == 1
-        assert result.stdout == "InvalidArgument\nheld 1\n"
+        assert result.stdout == "held 1\n"
         assert result.stderr == "io error [NotFound]: é held 1\n"
 
 
@@ -316,7 +310,7 @@ def test_managed_values_survive_waits_on_the_loop(tmp_path: Path) -> None:
         "    async fn collect(self, ms: int64) -> Result[int64, IoError]:\n"
         "        let table = {'ms': `{ms}`}\n"
         "        try:\n"
-        "            try await io.sleep(ms)\n"
+        "            await time.sleep(time.milliseconds(ms))\n"
         "            let line = (try await io.read_line()) ?? 'none'\n"
         "            let ms_text = table.get('ms', '')\n"
         "            self.lines.append(`{line}{ms_text}`)\n"
@@ -340,12 +334,11 @@ def test_managed_values_survive_waits_on_the_loop(tmp_path: Path) -> None:
 def test_async_tests_can_wait_on_std_io(tmp_path: Path) -> None:
     program = tmp_path / "io_test.sl"
     program.write_text(
-        "import std.encoding as encoding\nimport std.io as io\n\n"
+        "import std.encoding as encoding\nimport std.io as io\nimport std.time as time\n\n"
         "test 'sleeps':\n"
-        "    let slept = match await io.sleep(1):\n"
-        "        Err(e) => `{e.reason}`\n"
-        "        _ => 'slept'\n"
-        "    assert slept == 'slept'\n\n"
+        "    let start = time.monotonic()\n"
+        "    await time.sleep(time.milliseconds(1))\n"
+        "    assert start.elapsed() >= time.milliseconds(1)\n\n"
         "test 'encodes without waiting':\n"
         "    assert len(encoding.utf8('é')) == 2\n"
     )

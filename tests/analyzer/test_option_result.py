@@ -157,7 +157,7 @@ def test_result_pattern_on_an_option_without_result_is_rejected() -> None:
         "effect Ask:\n    fn next(held: Result[list[string], string]) -> int32:\n        ...\n"
         "fn use() -> int32 & {Ask}:\n    return perform Ask.next(VALUE)",
         "effect Ask:\n    fn next() -> int32:\n        ...\nfn ask() -> Result[list[string], string] & {Ask}:\n"
-        "    perform Ask.next()\n    return Ok([])\nfn use() -> None:\n    handle ask():\n"
+        "    perform Ask.next()\n    return Ok([])\nfn use() -> None:\n    let _ = handle ask():\n"
         "        effect Ask.next() => abort VALUE",
     ],
 )
@@ -172,7 +172,7 @@ def test_result_constructors_take_their_declared_type(declaration: str, value: s
     assert kinds == {"Result[list[string], string]"}
 
 
-@pytest.mark.parametrize("statement", ["Ok(1)", "print(Err('k') == Err('k'))", "match Ok(1):\n        _ => print(1)"])
+@pytest.mark.parametrize("statement", ["let _ = Ok(1)", "print(Err('k') == Err('k'))", "match Ok(1):\n        _ => print(1)"])
 def test_result_constructor_without_a_declared_type_is_rejected(statement: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(f"fn main() -> None:\n    {statement}\n")

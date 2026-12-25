@@ -522,6 +522,9 @@ typedef struct {
 
 /* Program code that runs inside a destructor releases its own objects at once. */
 void sigil_class_retain(void *object);
+/* A flag in the count of an object: a Weak refers to it (weak.c). */
+#define SIGIL_CLASS_WATCHED (UINT64_C(1) << 62)
+void sigil_weak_clear(void *object);
 void sigil_class_release(void *object);
 sigil_release_state sigil_class_release_suspend(void);
 void sigil_class_release_restore(sigil_release_state state);

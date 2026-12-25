@@ -9,7 +9,7 @@ superseded-by:
 # Concurrent Executor and Async I/O
 
 > **Status:** implemented on Linux. Sigil programs run on the Task executor
-> through SEP-023 code generation. `std.io` provides `sleep`, `read_line`, the
+> through SEP-023 code generation. `std.io` provides `read_line`, the
 > file functions, and the UTF-8 helpers, and `std.net` provides the TCP client
 > and `resolve`. There is no macOS CI runner, and Windows is future work.
 
@@ -37,7 +37,7 @@ SEP-023. The existing keywords `async` and `await` also belong there. No
 public `Scheduler`, `Executor`, `Reactor`, `Future`, `Promise`, or `Fiber` type
 is introduced. `IO` in SEP-022 remains an ordinary user-declared effect and
 does not name this runtime's private I/O operations. The `std.io` and `std.net`
-natives carry no effect set: `await io.sleep(10)` needs no handler, and no
+natives carry no effect set: `await io.read_line()` needs no handler, and no
 user-declared `effect IO` handler is involved.
 
 The following signatures are conceptual contracts; module member access uses
@@ -49,7 +49,6 @@ spawned. The two synchronous helpers for UTF-8 that `std.io` first had are now
 
 | Module call | Result of calling |
 |---|---|
-| `io.sleep(milliseconds: int64)` | `Task[Result[None, IoError]]` |
 | `io.read_line()` | `Task[Result[Option[string], IoError]]` |
 | `io.read_bytes(path: string)` | `Task[Result[list[byte], IoError]]` |
 | `io.read_text(path: string)` | `Task[Result[string, IoError]]` |
@@ -215,10 +214,10 @@ as `input()` does today. File and TCP operations preserve arbitrary bytes as
 `list[byte]`. The native runtime may store that list compactly without adding
 a new public byte type.
 
-Milliseconds are nonnegative; invalid durations, counts, ports, and paths
+Invalid counts, ports, and paths
 produce `Err` with the reason `InvalidArgument` at run time. This holds for
-constant arguments too: the compiler never rejects them. `io.sleep(0)` schedules a next-turn wake-up instead
-of busy-spinning. `net.read` counts must be nonnegative; `net.connect` ports
+constant arguments too: the compiler never rejects them. Waiting is `time.sleep(duration)` of
+[SEP-060](060-time-and-random.md); the `io.sleep(milliseconds)` that `std.io` first had is gone. `net.read` counts must be nonnegative; `net.connect` ports
 must be between 1 and 65535. Empty file paths or DNS hostnames are invalid.
 DNS results are textual addresses; their OS-provided order is not a stability
 guarantee. A lookup with no usable addresses returns `Err` with the reason
@@ -263,7 +262,7 @@ Task, cancels its awaiters, and releases owned resources when safe. Cancelling
 one of several awaiters does not cancel their shared target. A native
 operation that was awaited but never spawned stops when its last awaiter is
 cancelled and no handle to it is left: cancelling a Task that waits in
-`await io.sleep(60000)` stops the timer, and cancelling one that waits in
+`await time.sleep(time.minutes(1))` stops the timer, and cancelling one that waits in
 `await io.read_line()` removes its reader, so it cannot take a later line.
 SEP-023 applies the same rule to async functions, so a native wait reached
 through `await work()` stops too. Some queued file
@@ -292,8 +291,9 @@ suspended Task retains its frame, handler context, and managed values.
 `spawn` requires an active async executor and cannot silently enqueue work
 from a synchronous `main`. A `handle` inside a Task joins children spawned
 under its effect scope before it returns, suspending only the current Task.
-Only async `main` and `handle` scopes join children: cancelling a Task does
-not cancel children it spawned outside a `handle`.
+Only async `main`, `handle` scopes, and `tasks.group`
+([SEP-093](093-groups-of-tasks.md)) join children: cancelling a Task does
+not cancel children it spawned outside of a `handle` and a group.
 The executor may release an unobserved `Err` result from a spawned child, but
 does not implicitly turn it into a failure of `async main` (SEP-023).
 
@@ -350,7 +350,7 @@ resuming cancelled Task code or releasing frames or buffers before its callback.
 CI must verify a clean program using `async fn main`, not merely that libuv
 links. The Forgejo CI configuration currently runs only Ubuntu.
 
-Delivery is phased. Phase 1: `sleep`, `read_line`, the TCP client, and
+Delivery is phased. Phase 1: `io.sleep`, `read_line`, the TCP client, and
 `resolve`. Phase 2: whole files, after a per-platform
 safe-open proof. On Linux and macOS that proof is `open` with
 `O_NONBLOCK | O_CLOEXEC`, then `fstat` and `S_ISREG`, then clearing
@@ -404,12 +404,10 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   linked with libuv only into programs that link libuv (see Toolchain and
   delivery gates). It registers itself with the executor on
   first use. `sigil_task_sleep(milliseconds, result)` returns a cold native Task that
-  completes on a libuv timer; cancelling it stops the timer. The std layer
-  validates the duration and returns `Err(InvalidArgument)` for negative
-  values; the runtime takes any `uint64` and sleeps almost forever on huge
-  ones.
-- `src/runtime/std/io.c`: the natives of `std.io` that wait,
-  `sigil_io_sleep(milliseconds)` and `sigil_io_read_line()`, linked with the
+  completes on a libuv timer; cancelling it stops the timer. The runtime takes any
+  `uint64` and sleeps almost forever on huge ones.
+- `src/runtime/std/io.c`: the natives that wait, `sigil_io_sleep_for(duration)` of
+  `std.time` and `sigil_io_read_line()` of `std.io`, linked with the
   backend. Each returns a cold native Task whose result is a box with the
   layout the compiler gives to the Sigil type, so no Sigil wrapper or extra
   fiber is needed. The UTF-8 helpers are in `src/runtime/strings.c`.
@@ -469,7 +467,7 @@ libuv only for `async main` and async tests. Native Sigil programs in
 `tests/e2e/tasks/test_async_programs.py` cover scheduling, cancellation,
 join scopes, deadlock, and async main under ASan.
 
-`std.io` exports `sleep`, `read_line`, `read_bytes`, `read_text`, `write_bytes`,
+`std.io` exports `read_line`, `read_bytes`, `read_text`, `write_bytes`,
 `write_text`, `IoReason`, and `IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
 `tests/e2e/tasks/test_std_io.py` cover overlapping sleeps, cancellation, stdin,
 and errors under ASan, and `tests/performance/` has a sleep fan-out.

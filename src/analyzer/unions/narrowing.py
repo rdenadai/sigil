@@ -1,4 +1,4 @@
-"""Flow narrowing of local names after ``is`` type tests.
+"""Flow narrowing of local names after ``is`` type tests and tests for None.
 
 A narrowed name is a ``NarrowedSymbol`` defined in a scope that covers the
 narrowed region, so every lookup by name sees the narrowed type. The analyzer
@@ -127,7 +127,7 @@ class NarrowingAnalyzerMixin(TypeTestAnalyzerMixin):
         """Return the facts that hold when a condition is true, and when it is false."""
         if node is None:
             return {}, {}
-        if node.type == ASTType.TYPE_TEST and (test := node.metadata.get("narrow_test")) is not None:
+        if (test := node.metadata.get("narrow_test")) is not None:
             name, root, positive, negative = test
             return (
                 {name: (root, positive)} if positive is not None else {},

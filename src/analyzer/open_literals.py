@@ -6,11 +6,12 @@ only after all of them were visited, so it is written into the literal then; not
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from src.analyzer.base import COLLECTION_LITERALS, INSTANCE_MARK, JOINED_VALUES, AnalyzerBase
+from src.analyzer.conversions import arms_of
 from src.analyzer.expressions.comparisons import is_protocol_value
-from src.analyzer.schema import SemanticError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.open_types import close_type, common_types, is_open, open_parameters
 from src.analyzer.types import (
     ArrayType,
@@ -27,12 +28,28 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnionType,
+    UnknownType,
     can_assign,
     takes_junction,
 )
 from src.analyzer.type_parts import component_types
 from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTNode, ASTType
+
+
+def _is_partial(kind: ResultType) -> bool:
+    """Report whether only one half of a Result is known, as in `Ok(1)`."""
+    return isinstance(kind.success, UnknownType) or isinstance(kind.error, UnknownType)
+
+
+def _whole_result(kinds: Sequence[ResultType]) -> ResultType:
+    """Return the type of the arms that say both halves, else the common type of what each arm says."""
+    whole = [kind for kind in kinds if not _is_partial(kind)]
+    if whole:
+        return whole[0]
+    sides = zip(*((kind.success, kind.error) for kind in kinds), strict=True)
+    known = [([part for part in side if not isinstance(part, UnknownType)], side[0]) for side in sides]
+    return ResultType(*(common_types(parts) if parts else unknown for parts, unknown in known))
 
 
 class OpenLiteralAnalyzerMixin(AnalyzerBase):
@@ -44,6 +61,14 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         An arm that is `None` makes the result an `Option` of the others. A call that returns None is not such an
         arm: it has no value to hold.
         """
+        results = [kind for kind in kinds if isinstance(kind, ResultType)]
+        if len(results) == len(kinds) and any(map(_is_partial, results)):
+            target = _whole_result(results)
+            if _is_partial(target):
+                return target  # Each arm is `Ok(...)`, or each is `Err(...)`: what is around them can complete it.
+            for arm in arms:
+                self._complete_result(arm, target)
+            kinds = [self._node_type(arm) for arm in arms]
         entered = self._enter_place(arms, kinds, self._expected_expression_type)
         if entered is not None:
             return entered
@@ -55,6 +80,42 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         members = result.members if isinstance(result, UnionType) else (result,)
         holds_none = any(member == NONE or isinstance(member, OptionType) for member in members)
         return result if holds_none else OptionType(result)
+
+    def _complete_result(self, node: ASTNode, target: ResultType) -> None:
+        """Give an arm such as `Ok(1)` the error type of the other arms, and one such as `Err('a')` their success type."""
+        kind = self._node_type(node)
+        if not isinstance(kind, ResultType) or not _is_partial(kind):
+            return
+        if choices := arms_of(node):
+            for choice in choices:
+                self._complete_result(choice, target)
+            if all(self._node_type(choice) == target for choice in choices):
+                self._record_type(node, target)
+        elif node.type == ASTType.CALL_EXPRESSION and node.value in {"Ok", "Err"}:
+            payload, place = node.children[0], target.success if node.value == "Ok" else target.error
+            self._contextualize_literal(payload, place)  # type: ignore[attr-defined]
+            actual = self._placed_type(payload, place)  # type: ignore[attr-defined]
+            if not self._is_assignable(place, actual, payload):
+                self._raise_error(
+                    f"{node.value} payload {actual} is not assignable to {place}",
+                    payload,
+                    TypeMismatchError,
+                    code="E0307",
+                    note=f"The other arms have the type {target}",
+                )
+            self._convert_storage(payload, place)
+            self._record_type(node, target)
+
+    def _reject_open_result(self, node: ASTNode) -> None:
+        """Report an `Ok(...)` whose error type nothing gave, or an `Err(...)` with no success type."""
+        if self._contains_unknown(self._node_type(node)):
+            missing = "error" if node.value == "Ok" else "success"
+            self._raise_error(
+                f"Cannot infer the {missing} type of '{node.value}'",
+                node,
+                code="E0373",
+                help=f"Give the value a Result type, such as `let value: Result[int32, string] = {node.value}(...)`",
+            )
 
     def _enter_place(
         self, arms: list[ASTNode], kinds: list[SemanticType], declared: SemanticType | None

@@ -1,6 +1,6 @@
-# The package fuzzy: sets with soft edges, and rules that give one number
+# std.fuzzy: sets with soft edges, and rules that give one number
 
-import fuzzy.logic as fuzzy
+import std.fuzzy as fuzzy
 
 # What the rules look at
 record Room:

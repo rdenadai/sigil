@@ -736,7 +736,7 @@ fn run() -> Result[int32, int32]:
         print(values)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """, "[hello 42, next 7]\n")
 
 

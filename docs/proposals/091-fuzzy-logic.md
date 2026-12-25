@@ -11,22 +11,20 @@ superseded-by:
 
 > **Status:** implemented. Answers #370.
 
-**Guide:** [Fuzzy logic](../lang/packages/fuzzy.md). **Example:** [`36-fuzzy/`](../examples/02-intermediate/36-fuzzy/main.sl).
+**Guide:** [Fuzzy logic](../lang/std/fuzzy.md). **Example:** [`36-fuzzy.sl`](../examples/02-intermediate/36-fuzzy.sl).
 
 ## Motivation
 
 "If it is warm, run the fan fast" has no exact number for warm. Fuzzy logic gives each value a
-degree from 0 to 1, combines rules, and gets one number back. Small controllers use it, and it is
-a good example of what a library in Sigil can look like.
+degree from 0 to 1, combines rules, and gets one number back. Small controllers use it.
 
-Few programs need it, and it needs nothing special from the compiler. So it is a package
-([SEP-039](039-package-manager.md)) in the folder `packages/fuzzy` of this repository, the first
-official one, and not a part of the standard library.
+It is the module `std.fuzzy`, next to the other modules that compute with numbers. First it was a
+package in this repository, which each project had to add by a path.
 
 ## Proposal
 
 ```sigil
-import fuzzy.logic as fuzzy
+import std.fuzzy as fuzzy
 
 record Room:
     heat: float64
@@ -78,8 +76,7 @@ each place, and the center of the area is the answer.
 ## Implementation notes
 
 - In Sigil, without anything new in the runtime, with its own tests. scikit-fuzzy is the other side.
-- A program names the package by its path. `sigil publish` and git dependencies need a package at
-  the top of its repository ([SEP-039](039-package-manager.md#workspaces)), so this one is not in an index.
+- A program that does not import it pays nothing.
 
 ## Alternatives considered
 
@@ -97,7 +94,7 @@ each place, and the center of the area is the answer.
 | Question | Decision |
 |---|---|
 | What is the type of a set called? | `Curve`: `Set` is close to the builtin `set`, and the compiler refuses it |
-| In the standard library, or a package? | a package, the first official one: few programs need it, and it needs nothing special |
+| In the standard library, or a package? | the standard library: a program imports it without a path or a dependency |
 
 ## Not included
 

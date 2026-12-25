@@ -46,7 +46,7 @@ fn main() -> None:
     a.append(said('k'))
     print(`{[a, [said('l')]]} {[(said('m'), 1)]}`)
     print(a.contains(said('n')))
-    ['o', 'p'] |> each(said)
+    let _ = ['o', 'p'] |> each(said)
     print(stopped())
 """,
         "a\nb\n[None, None, None]\nc\nd\n{None}\ne\n{k: None, l: None}\nf\n{None: 1}\ng\nh\n[None, None]\n"

@@ -101,11 +101,12 @@ def test_deep_documents_in_tasks_and_workers(tmp_path: Path) -> None:
     deep = '{"a":' * 128 + "[]" + "}" * 128
     good = '{"a":' * 127 + "[1]" + "}" * 127
     source = f"""import std.io as io
+import std.time as time
 import std.worker as worker
 {HEADER}
 async fn read(text: string) -> Result[int64, JsonError]:
     let fields = try json.parse(text)
-    let _ = await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     return Ok((try json.dump(fields)).len())
 
 fn measure(text: string) -> Result[int64, JsonError]:

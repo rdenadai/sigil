@@ -7,7 +7,7 @@ from functools import partial
 from typing import Any, overload
 
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
+from src.analyzer.symbols import WEAK, ClassSymbol, ProtocolSymbol
 from src.analyzer.type_parts import component_types, holds_refinement
 from src.analyzer.types import (
     JSON,
@@ -109,6 +109,8 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
 
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
         self._reject_c_pointer_type_arguments(symbol, bindings, node)  # type: ignore[attr-defined]
+        if getattr(symbol, "codegen_name", None) == WEAK:
+            self._check_weak_target(bindings["T"], node)
         self._validate_type_parameter_bound_names(symbol, node)
         for name, bound in zip(
             getattr(symbol, "type_parameters", ()), getattr(symbol, "type_parameter_bounds", ()), strict=False
@@ -144,6 +146,19 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                     error_code="E0304",
                 )
                 self._check_when_declared(check)  # type: ignore[attr-defined]
+
+    def _check_weak_target(self, target: SemanticType, node: ASTNode) -> None:
+        """Accept a class: its objects have an identity, and a count that tells when they are gone."""
+        base = target.base if isinstance(target, GenericType) else target
+        inside = isinstance(target, TypeParameterType) and self.module_name == "std.weak"  # type: ignore[attr-defined]
+        if inside or isinstance(base, (ClassType, UnknownType)):
+            return
+        self._raise_error(  # type: ignore[attr-defined]
+            f"A Weak refers to an object of a class, not to {target}",
+            node,
+            code="E0372",
+            help="Put the value in a field of a class, and refer to its object",
+        )
 
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None

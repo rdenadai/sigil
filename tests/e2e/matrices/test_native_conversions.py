@@ -202,7 +202,7 @@ print(Point { at: try m.to_array() })
 print(Holder(try m.to_array()).values)
 let maybe: Option[list[float32]] = try m.to_nested()
 print(maybe)
-m.to_list()
+let _ = m.to_list()
 let ok = match matrix.from_list[int32]([4, 5]):
     Ok(value) => value
     Err(_) => m![0]

@@ -121,7 +121,7 @@ def test_every_use_of_an_iterable(tmp_path: Path) -> None:
         print(try (Shelf(['a', 'b']) |> skip(1) |> take(1) |> to_list()))
         print(try (shelf |> filter(lambda book => book.title == 'b') |> to_list))
         print(try (shelf |> reduce('', lambda text: string, book: Book -> string => `{text}{book}`)))
-        Shelf(['q']) |> each(lambda book => print(book))
+        let _ = Shelf(['q']) |> each(lambda book => print(book))
         print([Book('0'), ...shelf, ...reversed(shelf), ...Shelf([])])
         print(try listed(shelf))
         print(try listed(Double(`{1}x`)))

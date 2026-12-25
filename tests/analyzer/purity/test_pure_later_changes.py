@@ -190,7 +190,7 @@ pure async fn bad(xs: list[int32]) -> int32:
     return Ok(None)
 pure fn bad(xs: list[int32]) -> int32:
     let t = Two()
-    hold(t)
+    let _ = hold(t)
     t.a.v := xs
     return 1
 """,

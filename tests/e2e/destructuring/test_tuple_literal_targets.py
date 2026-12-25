@@ -226,7 +226,7 @@ fn closures() -> None:
 fn main() -> None:
     effects()
     print(tries(true) is None)
-    tries(false)
+    let _ = tries(false)
     wide()
     closures()
 """,

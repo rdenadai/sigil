@@ -211,14 +211,14 @@ class GitFetcher:
         )
         return output.decode().strip()
 
-    def materialize(self, url: str, commit: str) -> tuple[str, Path]:
-        """Put the files of `commit` in the cache; return their checksum and folder."""
+    def materialize(self, url: str, commit: str, folder: str | None = None) -> tuple[str, Path]:
+        """Put the files of `commit`, or only those of its `folder`, in the cache; return their checksum and folder."""
         with self._locked(url) as mirror:
             try:
                 self._rev_parse(mirror, commit)
             except GitError:
                 self._update(url, mirror)
-            files = self._files(mirror, commit)
+            files = self._files(mirror, commit if folder is None else self._subtree(mirror, commit, folder))
         staging_root = self.cache / "tmp"
         staging_root.mkdir(parents=True, exist_ok=True)
         staging = Path(mkdtemp(dir=staging_root))
@@ -236,9 +236,21 @@ class GitFetcher:
             shutil.rmtree(staging, ignore_errors=True)
         return checksum, target.resolve()
 
-    def _files(self, mirror: Path, commit: str) -> list[tuple[str, str, bytes]]:
-        """Return the mode, path, and stored bytes of every file of `commit`; submodules are left out."""
-        listing = self._git("--git-dir", str(mirror), "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit)
+    def _subtree(self, mirror: Path, commit: str, folder: str) -> str:
+        """Name the tree of `folder` in `commit`. Git follows no symbolic link in such a name."""
+        tree = f"{commit}:{folder}"
+        try:
+            kind = self._git("--git-dir", str(mirror), "cat-file", "-t", tree).decode().strip()
+        except GitError:
+            raise GitError(f"the repository has no folder '{folder}' at commit {commit[:12]}") from None
+        if kind != "tree":
+            raise GitError(f"'{folder}' is a file or a symbolic link in the repository, not a folder")
+        return tree
+
+    def _files(self, mirror: Path, tree: str) -> list[tuple[str, str, bytes]]:
+        """Return the mode, path, and stored bytes of every file of `tree`, which may name a commit; submodules are
+        left out."""
+        listing = self._git("--git-dir", str(mirror), "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", tree)
         entries: list[tuple[str, str, str]] = []
         for record in filter(None, listing.split(b"\0")):
             header, _, raw_path = record.partition(b"\t")

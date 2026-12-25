@@ -118,7 +118,7 @@ async fn consume() -> Result[int64, WorkerError]:
         let next = try await worker.recv(numbers)
         if next is None:
             break
-        total += next ?? 0
+        total += next
     return Ok(total)
 ```
 

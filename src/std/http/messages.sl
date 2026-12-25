@@ -77,7 +77,7 @@ export class Message:
             let piece = try await self.read()
             if piece is None:
                 break
-            append_all(found, piece ?? [])
+            append_all(found, piece)
             too_large := found.len() > most
         self.used := true
         if too_large:
@@ -256,6 +256,6 @@ export fn file(path: string, status: int32 = 200, headers: Fields = {}) -> Resul
         let piece = try read_part(opened, wanted < int64(PIECE) ? int32(wanted) : PIECE)
         if piece is None:
             return Err(failed(HttpReason.InvalidBody, `'{path}' became shorter`))
-        left.set(0, wanted - (piece ?? []).len())
+        left.set(0, wanted - piece.len())
         return Ok(piece)
     return Ok(Response(status, typed(kind_of(path), headers), source=next, length=size))

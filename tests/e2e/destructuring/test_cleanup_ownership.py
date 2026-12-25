@@ -63,8 +63,8 @@ fn run(flag: bool) -> Result[None, string]:
         print(1)
     return Ok(None)
 fn main() -> None:
-    run(true)
-    run(false)
+    let _ = run(true)
+    let _ = run(false)
 """,
         "1\n1\n",
     )
@@ -83,8 +83,8 @@ fn run(flag: bool) -> Result[int32, string]:
             print(error)
     return Ok(0)
 fn main() -> None:
-    run(true)
-    run(false)
+    let _ = run(true)
+    let _ = run(false)
 """,
         "failed 9\n",
     )
@@ -109,7 +109,7 @@ fn run() -> Result[int32, string]:
     return Ok(answer)
 fn main() -> None:
     for index in 0..10:
-        run()
+        let _ = run()
 """,
         "",
     )
@@ -152,7 +152,7 @@ fn run() -> Result[int32, string]:
     let answer = consume(Outer { inner: Inner { text: `hello {42}` }, value: 2i, number: try fail() })
     return Ok(answer)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "",
     )
@@ -171,7 +171,7 @@ fn run() -> Result[int32, string]:
     let (item, number) = (Outer { inner: Inner { text: `hello {42}` } }, try fail())
     return Ok(number)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "",
     )
@@ -195,7 +195,7 @@ fn run() -> Result[int32, string]:
     return Ok(0)
 fn main() -> None:
     for index in 0..10:
-        run()
+        let _ = run()
 """
     run_asan(tmp_path, source.replace("RESULT_TYPE", result_type).replace("CONSTRUCTOR", constructor), "")
 
@@ -250,7 +250,7 @@ fn run() -> Result[int32, string]:
     print(cell.text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "hello 42\n",
     )
@@ -303,7 +303,7 @@ fn main() -> None:
         _ => print('ok')
     return Ok(None)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "failed 42\nfailed 42\n",
         ),
@@ -394,7 +394,7 @@ fn main() -> None:
     print(message)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "failed 42\nfailed 42\n",
         ),
@@ -405,7 +405,7 @@ fn main() -> None:
     print(text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 42\n",
         ),
@@ -437,7 +437,7 @@ fn run() -> Result[int32, string]:
         _ => 0
     return Ok(chosen)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -512,7 +512,7 @@ fn main() -> None:
     return Err(`failed {42}`)
 fn main() -> None:
     let f = lambda value: complex -> Result[int32, string] => Ok((try Ok(1)) + (try fail()))
-    f(2i)
+    let _ = f(2i)
 """,
             "",
         ),
@@ -530,7 +530,7 @@ fn run() -> Result[int32, string]:
             print(error)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "hello 0\nfailed 1\n",
         ),
@@ -542,7 +542,7 @@ fn run() -> Result[int32, string]:
     let pair = (text, try fail())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -585,7 +585,7 @@ fn run() -> Result[int32, complex]:
     let step = next(try make())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -597,7 +597,7 @@ fn run() -> Result[int32, complex]:
         print(item)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "1\n2\n3\n",
         ),
@@ -659,7 +659,7 @@ fn run() -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "failed 42\n",
         ),
@@ -675,7 +675,7 @@ fn run() -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "failed 42\n",
         ),
@@ -729,7 +729,7 @@ fn run() -> Result[int32, complex]:
         print(item)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "0\n1\n",
         ),
@@ -766,7 +766,7 @@ fn run() -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "failed 42\n",
         ),
@@ -781,7 +781,7 @@ fn run() -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "failed 42\n",
         ),

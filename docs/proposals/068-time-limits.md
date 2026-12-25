@@ -68,7 +68,9 @@ async fn answer(client: TcpStream) -> Result[None, Error]:
 ### Several steps with one limit
 
 Give `timeout` the Task of an `async fn` that does all of them. A limit for a whole connection is
-`time.timeout(answer(client), time.minutes(1))` in the function that accepts.
+`time.timeout(answer(client), time.minutes(1))` in the function that accepts. The limit does not
+reach the Tasks that this work spawned; with `time.timeout(tasks.group(answer(client)), limit)` it
+does ([SEP-093](093-groups-of-tasks.md)).
 
 ## Implementation notes
 
@@ -105,3 +107,4 @@ Give `timeout` the Task of an `async fn` that does all of them. A limit for a wh
 
 - [SEP-023: Async and Await](023-async-await.md)
 - [SEP-060: Time and Random Numbers](060-time-and-random.md)
+- [SEP-093: Groups of Tasks](093-groups-of-tasks.md)

@@ -230,6 +230,7 @@ def test_a_wrong_setting_ends_the_program_with_the_message(tmp_path: Path) -> No
 
 def test_an_async_program_loads_before_main(tmp_path: Path) -> None:
     source = f"""import std.io as io
+import std.time as time
 {HEAD}
 @derive(Settings)
 record App:
@@ -239,7 +240,7 @@ let loaded = settings.load[App]()
 
 async fn main() -> Result[None, Error]:
     let app = try loaded
-    await io.sleep(0)
+    await time.sleep(time.milliseconds(0))
     print(app)
     return Ok(None)
 """

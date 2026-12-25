@@ -46,6 +46,8 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     reference.add_argument("--rev", help="With --git, use this revision")
     reference.add_argument("--version", help="A version range; with --git, matched against vX.Y.Z tags")
 
+    add.add_argument("--folder", help="With --git, the folder of the package in the repository")
+
     remove = commands.add_parser("remove", help="Remove a dependency from sigil.toml")
     remove.add_argument("name", help="Dependency key")
 
@@ -171,20 +173,20 @@ def _new(folder: Path) -> int:
 
 def _inline_table(args: Namespace, root: Path) -> str:
     if args.path is not None:
-        if args.tag or args.rev or args.version:
-            raise SystemExit("Error: --tag, --rev, and --version do not apply to --path")
+        if args.tag or args.rev or args.version or args.folder:
+            raise SystemExit("Error: --tag, --rev, --version, and --folder do not apply to --path")
         # The command line path starts from the working folder, the manifest's from the project folder.
         path = Path(os.path.relpath(Path.cwd() / args.path, root)).as_posix()
         return f"{{ path = {toml_string(path)} }}"
     if args.git is None:
-        if args.tag or args.rev:
-            raise SystemExit("Error: --tag and --rev need --git")
+        if args.tag or args.rev or args.folder:
+            raise SystemExit("Error: --tag, --rev, and --folder need --git")
         version = toml_string(args.version or "*")
         return (
             version if args.registry is None else f"{{ version = {version}, registry = {toml_string(args.registry)} }}"
         )
     fields = [f"git = {toml_string(args.git)}"]
-    for key in ("tag", "rev", "version"):
+    for key in ("folder", "tag", "rev", "version"):
         if getattr(args, key) is not None:
             fields.append(f"{key} = {toml_string(getattr(args, key))}")
     return "{ " + ", ".join(fields) + " }"

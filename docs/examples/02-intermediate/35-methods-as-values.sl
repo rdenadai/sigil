@@ -77,7 +77,7 @@ async fn main() -> Result[None, Error]:
     let parse = int32.parse
     print(parse('41'))
     let letters: list[string] = []
-    ['q', 'w'] |> each(letters.append)
+    try ['q', 'w'] |> each(letters.append)
     print(letters)
 
     # Type parameters, effects, and async stay with the method.

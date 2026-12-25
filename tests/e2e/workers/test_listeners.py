@@ -14,6 +14,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 IMPORTS = """import std.encoding as encoding
 import std.io as io
+import std.time as time
 import std.net as net
 from std.io import IoError
 from std.net import NetError, TcpListener, TcpStream
@@ -43,10 +44,10 @@ async fn entry(job: tuple[int32, string]) -> Result[None, NetError]:
     if ending == 'returns':
         return Ok(None)
     let _ = spawn(take_all(server))
-    let _ = await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     if ending == 'traps':
         print([port].get(5))
-    let _ = await io.sleep(100000)
+    await time.sleep(time.milliseconds(100000))
     return Ok(None)
 
 async fn free_port() -> Result[int32, NetError]:

@@ -1,14 +1,16 @@
 ---
 sep: 093
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 # Groups of Tasks
 
-> **Status:** accepted, not implemented yet
+> **Status:** implemented
+
+**Guide:** [`std.tasks`](../lang/std/tasks.md). **Example:** [`21n-task-groups.sl`](../examples/04-expert/21n-task-groups.sl).
 
 ## Motivation
 
@@ -73,7 +75,8 @@ it, nothing that the work started still runs.
 - Groups nest, and a `handle` inside a group is a scope of its own, as today. A Task belongs to the
   innermost of them.
 - The handle of a Task of the group can leave it. The Task has ended by then, so it only gives its
-  result.
+  result. If the group cancelled it, who awaits it is cancelled too, as everywhere.
+- Cleanup that starts a Task when the group is cancelled already gets one that never runs.
 - As with `cancel`, code that computes without an `await` cannot be stopped.
 
 Outside a group nothing changes: `spawn` in an ordinary function still starts work that goes on
@@ -92,18 +95,26 @@ match await time.timeout(tasks.group(page(user)), time.seconds(5)):
 The limit is for the whole work and does not start again with each step. With a limit inside
 another one, the shorter one wins ([SEP-068](068-time-limits.md)).
 
+Give `timeout` the group itself. For a function that awaits a group somewhere inside, the group is
+cancelled at the limit too, but `timeout` can return before the cleanup of the group has ended,
+because a cancelled Task does not wait for the one that it awaited
+([SEP-023](023-async-await.md#cancellation)).
+
 ### Work already started
 
 Give `group` a call, as for `timeout`. A Task that runs already is awaited, and cancelled with the
-group, but the Tasks that it starts belong to the scope where it began.
+group, but the Tasks that it starts belong to the scope where it began. A group that is cancelled
+before it runs has not seen its work yet, and leaves such a Task alone.
 
 ## Implementation notes
 
 - The runtime has these scopes for `handle` and `async main`: `sigil_task_scope_open` and
-  `sigil_task_scope_close(scope, cancel_children)`. `group` opens one in its own Task and awaits the
-  work there, so a program without groups pays nothing.
-- For a `T` that is a `Result`, the compiled function looks at the variant to choose
-  `cancel_children`.
+  `sigil_task_scope_close(scope, cancel_children)`. `group` is Sigil code around one native, as
+  `timeout` is: `sigil_task_run_group` opens a scope in the Task of the group, waits for the work
+  there, and closes the scope. An `await` of the work then gives the result. A program without
+  groups pays nothing.
+- The compiler tells the native if `T` is a `Result`. The native then looks at the tag of the
+  result to choose `cancel_children`.
 - Tests: children of children; an error, a cancel, and a limit while children wait for sockets,
   timers, and child processes; a Task shared with the outside; cleanup that starts Tasks; groups in a
   `handle` and the other way round; 10,000 groups; all under ASan.

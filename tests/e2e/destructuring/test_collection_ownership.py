@@ -66,7 +66,7 @@ fn run() -> Result[int32, complex]:
     print(values)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         output,
     )
@@ -84,7 +84,7 @@ fn run() -> Result[int32, complex]:
     print(text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "stored 7\n" if key == 1 else "hello 42\n",
     )
@@ -109,7 +109,7 @@ fn run() -> Result[int32, complex]:
     print(values)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         output,
     )
@@ -168,7 +168,7 @@ fn run() -> Result[int32, complex]:
         print(item)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "1\n2\n",
         ),
@@ -213,7 +213,7 @@ fn run() -> Result[int32, complex]:
         print(item)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         output,
     )
@@ -298,7 +298,7 @@ fn run() -> Result[int32, string]:
     let result = reduce(source, {seed}, try choose())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "",
     )
@@ -355,7 +355,7 @@ fn run() -> Result[int32, string]:
     let result = reduce(source, original, try choose())
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -370,7 +370,7 @@ fn run(values: list[int32]) -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run([1])
+    let _ = run([1])
 """,
             "failed 9\n",
         ),
@@ -395,7 +395,7 @@ fn run() -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "failed 42\n",
     )
@@ -440,7 +440,7 @@ fn run() -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "1\nfailed 42\n",
     )
@@ -463,7 +463,7 @@ fn run(values: list[int32]) -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run([1])
+    let _ = run([1])
 """,
             "failed 42\n",
         ),
@@ -481,7 +481,7 @@ fn run(values: list[int32]) -> Result[int32, string]:
         print(error)
     return Ok(0)
 fn main() -> None:
-    run([1])
+    let _ = run([1])
 """,
             "failed 42\n",
         ),
@@ -495,7 +495,7 @@ fn main() -> None:
         print(7)
     return Ok(0)
 fn main() -> None:
-    run([1])
+    let _ = run([1])
 """,
             "7\n",
         ),
@@ -508,7 +508,7 @@ fn main() -> None:
         print(9)
     return Ok(0)
 fn main() -> None:
-    run([1])
+    let _ = run([1])
 """,
             "9\n",
         ),
@@ -526,7 +526,7 @@ fn run() -> Result[int32, string]:
     let outer = Outer { item: 2boxed, number: try fail() }
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "",
         ),
@@ -539,7 +539,7 @@ fn run() -> Result[complex, string]:
     finally:
         print(9)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
             "9\n",
         ),
@@ -564,7 +564,7 @@ def test_nested_finally_return_releases_loop_source(tmp_path):
         print(9)
     return Ok(0)
 fn main() -> None:
-    run([1])
+    let _ = run([1])
 """,
         "8\n9\n",
     )
@@ -585,7 +585,7 @@ fn run(values: list[int32]) -> Result[int32, string]:
     print(values.len())
     return Ok(0)
 fn main() -> None:
-    run([1, 2])
+    let _ = run([1, 2])
 """,
         "failed 9\n1\nfailed 9\n2\n2\n",
     )
@@ -654,7 +654,7 @@ fn run() -> Result[int32, string]:
     print(outer.item.text)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "2\n",
     )
@@ -680,7 +680,7 @@ fn run() -> Result[int32, string]:
     print(cell.value)
     return Ok(0)
 fn main() -> None:
-    run()
+    let _ = run()
 """,
         "42\n42\n42\n",
     )

@@ -275,6 +275,7 @@ def test_max_shrinks_limits_the_search(tmp_path: Path) -> None:
 
 
 EVERYTHING = """import std.io as io
+import std.time as time
 from std.testing import Draw, list_of, one_of, frequency
 
 class Counter:
@@ -323,7 +324,7 @@ test 'async'(items: list[int32]):
     assert doubled < 1000000
 
 async fn twice(number: int32) -> int64:
-    let slept = await io.sleep(0)
+    await time.sleep(time.milliseconds(0))
     return int64(number) * 2
 
 effect Clock:
