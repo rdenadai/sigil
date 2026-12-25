@@ -19,6 +19,7 @@ from src.analyzer.decorators import DecoratorAnalyzerMixin
 from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
+from src.analyzer.expressions.method_values import MethodValueAnalyzerMixin
 from src.analyzer.effects import EffectsAnalyzerMixin
 from src.analyzer.ffi import ForeignFunctionAnalyzerMixin
 from src.analyzer.generators import GeneratorAnalyzerMixin
@@ -97,6 +98,7 @@ class SemanticAnalyzer(
     OwnershipAnalyzerMixin,
     PresentValueAnalyzerMixin,
     DestructuringAnalyzerMixin,
+    MethodValueAnalyzerMixin,
     JunctionAnalyzerMixin,
     EffectsAnalyzerMixin,
     ForeignFunctionAnalyzerMixin,

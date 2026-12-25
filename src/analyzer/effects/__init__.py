@@ -393,8 +393,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         )
 
     def _validate_effect_names(self, node: ASTNode, names: tuple[str, ...] | None = None) -> None:
-        if node.metadata.get("implicit_constructor"):
-            # Copied from the bases, whose module can use an effect that this one does not import.
+        if node.metadata.get("implicit_constructor") or "method_value" in node.metadata:
+            # Copied from the bases, or from the method that a value calls. Their module can use an effect that this one does not import.
             return
         for effect in node.value.effects if names is None else names:
             if effect not in self._effect_operations and effect != "Blocking":

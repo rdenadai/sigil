@@ -113,6 +113,51 @@ fn main() -> None:
 
 This prints `6`: `advance()` adds the `5` of `main`, not the `1` of `twice`.
 
+### Methods as values
+
+**Status: implemented.** See [SEP-086](../../proposals/086-methods-as-values.md).
+
+A method without parentheses is a function that remembers its object:
+
+```sigil
+class Users:
+    names: list[string]
+
+    fn new(names: list[string]):
+        self.names = names
+
+    pub fn show(self, before: string) -> string:
+        return `{before}{', '.join(self.names)}`
+
+    pub static fn double(value: int32) -> int32:
+        return 2 * value
+
+fn run(answer: Callable[string, string]) -> string:
+    return answer('Users: ')
+
+fn main() -> Result[None, Error]:
+    let users = Users(['Ana', 'Bia'])
+    print(run(users.show))
+    for value in [1, 2] |> transform(Users.double):
+        print(value)
+    return Ok(None)
+```
+
+This prints `Users: Ana, Bia`, `2`, and `4`. A static method is read on its class, and the methods
+of the types of the language work too: `','.join`, `names.append`, `int32.parse`.
+
+- The object is the one that the variable has at that moment. A later `users := ...` changes
+  nothing.
+- The function has the parameters of the method without `self`, and without the default values.
+- A method with type parameters needs them written, `box.pair[bool]`, or a declared type for the
+  variable.
+- Inside of the class, `self.show` is an error, as a lambda with `self` is. The object would keep
+  itself alive.
+
+When you forget the `()`, the types find it: `print(user.name)` says ``Did you mean
+`user.name()`?``. See
+[`34-methods-as-values.sl`](../../examples/02-intermediate/34-methods-as-values.sl).
+
 The [temperature monitor](../temperature-monitor.md#1-check-one-reading)
 uses a named function to keep a comparison separate from the message it
 triggers.
@@ -162,4 +207,4 @@ ownership across each `resume` and abort.
 
 [Previous: Control flow](06-control-flow.md) | [Basics](README.md) | Next: [Built-ins](08-builtins.md)
 
-Designed in: [SEP-007: Functions and Lambdas](../../proposals/007-functions.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).
+Designed in: [SEP-007: Functions and Lambdas](../../proposals/007-functions.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-086: Methods as Values](../../proposals/086-methods-as-values.md).

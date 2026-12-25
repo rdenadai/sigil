@@ -1,15 +1,17 @@
 ---
 sep: 086
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Methods as Values
 
-> **Status:** accepted. Answers #507.
+> **Status:** implemented. Answers #507.
+
+**Guide:** [Methods as values](../lang/01-basics/07-functions.md#methods-as-values). **Example:** [`34-methods-as-values.sl`](../examples/02-intermediate/34-methods-as-values.sl).
 
 ## Motivation
 
@@ -41,22 +43,25 @@ router.add('/users', users.show)      # Callable[Request, Task[Result[Response, 
 
 - The object is looked up once, where the value is made. It stays alive as long as the value does.
 - A static method is a value too, `User.parse`, and so is a method of a type of the language:
-  `words.transform(','.join)`.
+  `words |> transform(','.join)`.
 - For an object in a protocol type or a parent class, the method of its real class runs, as in a
   call.
 - It has the type of the method without `self`. Default values are not part of a function type, as
   for functions today.
-- A method with its own type parameters needs a place that decides them, as a generic function
-  does.
+- A method with its own type parameters needs them written, `box.pair[bool]`, as a generic function
+  does, or a place with a declared type.
 - A private method is a value only where it could be called.
 - Effects, `requires`, and `pure` stay with it.
-- Two of them cannot be compared, as two functions cannot.
+- Each use makes a new function, so `users.show == users.show` is `false`.
 - A method that consumes its object ([SEP-025](025-linear-types.md)) is no value: it could be
   called twice.
+- `self.show` is an error inside of the class, as a lambda with `self` is: an object that keeps the
+  function would keep itself, and never be freed. `self.names.append` is fine, because the list
+  cannot hold the object.
 
 A forgotten `()` stays an error in nearly all places: `if user.is_ready:` needs a `bool`, and gets
 a function. The message then says `did you mean user.is_ready()?`. `print(user.name)` for a method
-`name` gets the same message.
+`name` gets the same message. A line with only `user.save` is an error too.
 
 ### Two names
 
@@ -67,8 +72,9 @@ a function. The message then says `did you mean user.is_ready()?`. `print(user.n
 
 ## Implementation notes
 
-- The analyzer turns `users.show` into the lambda above, with the object in a hidden variable.
-  Closures, ownership, and effects need nothing new.
+- The analyzer turns `users.show` into `match users: object => lambda request => object.show(request)`,
+  where the program cannot write the name `object`. Closures, ownership, and effects need nothing
+  new.
 - Tests: each kind of method, a changed variable after the value was made, cycles, ASan, and the
   messages for a forgotten `()`.
 

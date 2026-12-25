@@ -307,6 +307,16 @@ class AnalyzerBase(
         help: str | None = None,
     ) -> NoReturn:
         token = node.token if node else None
+        if node is not None and code in {"E0300", "E0307", "E0362"} and "callable" not in message:
+            # A method without `()` where the place wants its result
+            parts = [
+                part
+                for part in (node, node.value, *node.children, node.metadata.get("junction_receiver_expression"))
+                if isinstance(part, ASTNode)
+            ]
+            read = next((part for part in parts if "method_value" in part.metadata), None)
+            if read is not None:
+                help = f"Did you mean `{read.metadata['method_value']}`?"
         if self._union_misfit is not None:
             target, union, member = self._union_misfit
             if str(union) in message and str(target) in message:

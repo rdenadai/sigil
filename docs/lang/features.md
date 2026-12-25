@@ -29,6 +29,7 @@ Designs without a guide page are in the
 | [Scripts without `main`](01-basics/07-functions.md#a-script-without-main) | [007](../proposals/007-functions.md) | [`11-script-without-main.sl`](../examples/01-basics/11-script-without-main.sl) | implemented |
 | [Default and named arguments](01-basics/07-functions.md#defaults-and-named-arguments) | [007](../proposals/007-functions.md) | [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl) | implemented |
 | [Local functions and captures](01-basics/07-functions.md#pass-a-function-as-a-value) | [007](../proposals/007-functions.md) | [`07c-local-functions-captures-and-generics.sl`](../examples/01-basics/07c-local-functions-captures-and-generics.sl) | implemented |
+| [Methods as values](01-basics/07-functions.md#methods-as-values) | [086](../proposals/086-methods-as-values.md) | [`34-methods-as-values.sl`](../examples/02-intermediate/34-methods-as-values.sl) | implemented |
 | [Spread arguments, `f(...pair)`](01-basics/07-functions.md#fixed-tuple-spread) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [`print`, `len`, `range`, and other built-ins](01-basics/08-builtins.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |
 | [Casts, `int32(x)`](01-basics/09-casts.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |

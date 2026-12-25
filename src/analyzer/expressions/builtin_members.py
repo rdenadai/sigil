@@ -196,6 +196,8 @@ class BuiltinMemberAnalyzerMixin:
         member = node.children[0]
         signature = methods.get(str(member.value)) if member.type == ASTType.CALL_EXPRESSION else None
         if signature is None:
+            if member.type != ASTType.CALL_EXPRESSION:
+                self._read_builtin_method(member, receiver_type)
             return self._raise_error(
                 f"Unknown {owner} member '{member.value}'",
                 member,

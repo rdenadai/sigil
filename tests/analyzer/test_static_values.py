@@ -110,7 +110,6 @@ def test_types_that_have_the_method(tmp_path: Path, statement: str) -> None:
         ("string.highest()", "The type 'string' has no 'highest'", None),
         ("complex.parse('1')", "The type 'complex' has no 'parse'", None),
         ("int32.max()", "The type 'int32' has no static method 'max'", None),
-        ("int32.parse", "The method 'parse' of a type has to be called", None),
         ("list[Missing].default()", "Unknown type 'Missing'", None),
     ],
 )

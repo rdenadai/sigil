@@ -56,10 +56,15 @@ class DestructuringCodegenMixin:
         temporary_start = len(getattr(self, "_expression_temporaries", ()))
         access = node.metadata["safe_member_access"]
         payload = self._builder.extract_value(option, 1)
-        if access.metadata.get("junction_scalar_receiver_distributed") or access.metadata.get("junction_member_plan"):
+        by_name = "method_value" in access.metadata  # A match reads the receiver, `user?.show` without a call.
+        if (
+            by_name
+            or access.metadata.get("junction_scalar_receiver_distributed")
+            or access.metadata.get("junction_member_plan")
+        ):
             slot = self._entry_alloca(payload.type, "safe_receiver")
             self._builder.store(payload, slot)
-            name = str(access.value)
+            name = "$safe_receiver" if by_name else str(access.value)
             previous_local = self._locals.get(name)
             previous_type = self._local_semantic_types.get(name)
             self._locals[name] = slot
