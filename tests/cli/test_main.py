@@ -572,7 +572,7 @@ _SUPER_CALL = (
         ("fn main() -> None:\n    let values = range('a')\n", "E0307"),
         ("fn main() -> None:\n    print(abs('bad'))\n", "E0307"),
         ("fn main() -> None:\n    print(min(true, false))\n", "E0307"),
-        ("fn main() -> None:\n    let wide: int64 = 1\n    print(max(1, wide))\n", "E0307"),
+        ("fn main() -> None:\n    let wide: int64 = 1\n    let small: int32 = 1\n    print(max(small, wide))\n", "E0307"),
         ("record Point:\n    x: int32\nfn main() -> None:\n    let Point { z } = Point { x: 1 }\n", "E0308"),
         (
             "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n"
@@ -742,18 +742,18 @@ def test_check_renders_every_analyzer_error_with_its_code(
     )
 
 
-def test_map_get_without_default_names_the_method_and_the_missing_argument(
+def test_map_set_without_value_names_the_method_and_the_missing_argument(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "bad.sl"
-    source.write_text("fn main() -> int32:\n    let m = {'a': 1}\n    let x = m.get('a')\n    return 0\n")
+    source.write_text("fn main() -> int32:\n    let m = {'a': 1}\n    m.set('a')\n    return 0\n")
 
     rc = run_main(monkeypatch, str(source), "--check")
 
     assert rc == 1
     rendered = capsys.readouterr().err
-    assert "error[E0306]: 'get' expects 2 arguments, got 1: missing 'default'" in rendered
-    assert "= help: Provide 'default'" in rendered
+    assert "error[E0306]: 'set' expects 2 arguments, got 1: missing 'value'" in rendered
+    assert "= help: Provide 'value'" in rendered
 
 
 def test_format_json_without_check_is_rejected(
