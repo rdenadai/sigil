@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from src.analyzer.standard import _NATIVE_FUNCTIONS, standard_functions
-from src.cli.toolchain import libuv_flags, sqlite_flags
+from src.cli.toolchain import libuv_flags, openssl_flags, sqlite_flags
 from src.runtime_sources import runtime_link_options
 
 
@@ -24,7 +24,7 @@ COMPILED = {"sigil_value_clone", "sigil_enum_variant_at"}
 def _symbols(source: str, folder: Path) -> tuple[frozenset[str], frozenset[str]]:
     """What a C file defines, and what it needs from another one."""
     compiled = folder / f"{source.replace('/', '_')}.o"
-    flags = [*libuv_flags("cc")[0], *sqlite_flags("cc")[0], "-pthread"]
+    flags = [*libuv_flags("cc")[0], *sqlite_flags("cc")[0], *openssl_flags()[0], "-pthread"]
     subprocess.run(["cc", *flags, "-c", source, "-o", str(compiled)], check=True, timeout=300)
     listing = subprocess.run(["nm", str(compiled)], capture_output=True, text=True, check=True, timeout=60).stdout
     rows = [line.split()[-2:] for line in listing.splitlines()]

@@ -125,7 +125,7 @@ def archive_command(compiler: str, objects: Sequence[str], output: str, *, platf
 
 
 _NO_OPENSSL = """\
-Error: this program uses TLS, which needs OpenSSL 3 with its headers, and pkg-config does not find them.
+Error: this program uses TLS or passwords, which need OpenSSL 3 with its headers, and pkg-config does not find them.
 Debian, Ubuntu: sudo apt install libssl-dev pkg-config
 Fedora: sudo dnf install openssl-devel pkgconf
 macOS: brew install openssl@3 pkgconf"""
