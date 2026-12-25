@@ -30,3 +30,19 @@ def test_named_generic_record_literal_preserves_type_arguments_and_fields(
     assert literal.metadata["type_arguments"][0].value == "INT32"
     assert [field.value for field in literal.children] == ["first", "second"]
     assert [field.children[0].value for field in literal.children] == ["1", "2"]
+
+
+def test_a_written_none_is_the_type_of_a_field(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse(
+        "record Pair:\n    empty: None\n    given = None\n"
+        "enum Event:\n    Sent { empty: None }\n"
+        "class Keeper:\n    static empty: None = None\n    given = None\n"
+    )
+
+    def written(declaration: Any) -> list[bool]:
+        return [field.value.declared_type is not None for field in declaration.children]
+
+    record, event, keeper = ast["body"]
+    assert written(record) == [True, False]
+    assert written(event.children[0]) == [True]
+    assert written(keeper) == [True, False]

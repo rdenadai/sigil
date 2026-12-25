@@ -339,7 +339,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             bindings.update(dict(zip(protocol.type_parameters, implementation_type.arguments, strict=True)))
             bindings.update(dict(implementation_type.associated_bindings))
         field_type = self._substitute_type(field_type, bindings)
-        llvm_field_type = self._llvm_type(field_type)
+        llvm_field_type = self._result_payload_llvm_type(field_type)
         parameters = [ir.IntType(8).as_pointer()]
         return_type = ir.VoidType() if write else llvm_field_type
         if write:
@@ -625,7 +625,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
         if isinstance(implementation_type, GenericType):
             bindings.update(dict(implementation_type.associated_bindings))
         field_type = self._substitute_type(field_type, bindings)
-        llvm_field_type = self._llvm_type(field_type)
+        llvm_field_type = self._result_payload_llvm_type(field_type)
         parameters = [ir.IntType(8).as_pointer()]
         return_type = ir.VoidType() if write else llvm_field_type
         if write:

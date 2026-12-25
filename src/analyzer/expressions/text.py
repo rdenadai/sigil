@@ -195,9 +195,12 @@ class TextAnalyzerMixin:
         else:
             self._text_problem(kind)
 
-    def _require_text(self: Any, kind: SemanticType, node: ASTNode, message: str, code: str = "E0307") -> None:
-        """Reject a value without a text. A top-level value has no text when it is `None`, which is no value."""
-        problem = "A call that returns None gives no value" if kind == NONE else self._text_problem(kind)
+    def _require_text(
+        self: Any, kind: SemanticType, node: ASTNode, message: str, code: str = "E0307", value: ASTNode | None = None
+    ) -> None:
+        """Reject a value without a text. The text of what a call that returns None gives is a mistake, too."""
+        nothing = kind == NONE and value is not None and not _names_place(value)
+        problem = "A call that returns None gives no value" if nothing else self._text_problem(kind)
         if problem is None:
             return
         self._raise_error(
@@ -248,7 +251,7 @@ class TextAnalyzerMixin:
         elif self._render_effectful_text(operand, kind):
             pass
         else:
-            self._require_text(kind, node, f"Cannot cast {kind} to string", "E0300")
+            self._require_text(kind, node, f"Cannot cast {kind} to string", "E0300", operand)
         self._record_type(node, STRING)
         return True
 
@@ -271,7 +274,7 @@ class TextAnalyzerMixin:
         elif body_node.value == "to_string":
             if not self._depends_on_type_parameter(kind):
                 self._require_text(kind, call_node, f"Type '{kind}' has no text")
-        else:
+        elif kind != NONE:
             self._validate_print_argument_type(kind, call_node)
 
     def _visit_provided_method(self: Any, node: ASTNode, receiver: object, kind: Any) -> ASTNode | None:
@@ -395,6 +398,13 @@ class TextAnalyzerMixin:
             note=f"{kind} conforms to '{target}' as a bound only: a protocol value holds an object or a record",
             help=f"Take the value with a type parameter: [T: {target}]",
         )
+
+
+def _names_place(value: ASTNode) -> bool:
+    """Tell whether a value of type None is a variable, a field or `None` itself, and not what a call gives."""
+    while value.type == ASTType.CLASS_MEMBER_ACCESS and value.children:
+        value = value.children[0]
+    return value.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.NONE_LITERAL}
 
 
 def _move(node: ASTNode, kind: ASTType, value: object) -> ASTNode:

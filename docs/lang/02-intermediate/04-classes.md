@@ -76,7 +76,9 @@ field have a value from the start. A subclass sets its fields after
 unless they have an initializer.
 
 `Self` is a type name for the class that declares the method. A constructor
-returns `Self` when no return type is written. `Self.kind()` calls a static method of the
+returns `Self` when no return type is written. It returns the new object, so
+`return` in `new` has no value or is `return self`; any other value is `E0378`. To
+choose or reuse an object, write a static method that returns it. `Self.kind()` calls a static method of the
 same class, and `Self.price` reads a static field.
 
 An object can be used as any of its bases, direct or not: as an argument, a

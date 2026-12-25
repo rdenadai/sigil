@@ -722,7 +722,7 @@ class ClassMethodMixin:
             for field_name, field_type in self._class_field_types[class_name].items():
                 index = self._class_fields[class_name][field_name] + 3
                 slot = self._builder.gep(instance, (ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)))
-                self._builder.store(ir.Constant(self._llvm_type(field_type), None), slot)
+                self._builder.store(ir.Constant(self._result_payload_llvm_type(field_type), None), slot)  # type: ignore[attr-defined]
         arguments = [instance, *list(factory.args)]
         result = self._builder.call(initializer, arguments, name="construct")
         if return_type != class_type.as_pointer():

@@ -9,27 +9,20 @@ _BRANCHES = {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT, ASTType.ELSE_STATE
 _BLOCKS = _BRANCHES | _LOOPS | {ASTType.CATCH_CLAUSE, ASTType.CONDITIONAL_STATEMENT, ASTType.UNSAFE_BLOCK}
 
 
-def _returns(node: ASTNode, *, another: bool = False) -> bool:
-    """Report a `return` of the constructor, and not of a function in its body, or only one of `another` object."""
+def _returns(node: ASTNode) -> bool:
+    """Report a `return` of the constructor, and not of a function in its body."""
     if node.type == ASTType.RETURN_STATEMENT:
-        value = node.children[0] if node.children else None
-        return not another or value is not None and (value.type, value.value) != (ASTType.IDENTIFIER, "self")
+        return True
     if node.type == ASTType.TRY_STATEMENT:
-        return any(_returns(child, another=another) for child in (*node.value, *node.children))
-    return node.type in _BLOCKS and any(_returns(child, another=another) for child in node.children)
+        return any(map(_returns, (*node.value, *node.children)))
+    return node.type in _BLOCKS and any(map(_returns, node.children))
 
 
 class ConstructorReturnsCPSCodegenMixin:
     """Ends the body of one constructor, after which the bodies of the other constructors still run."""
 
     def _cps_without_returns(self, statements, number):
-        """Return the statements of a body where a local tells that it returned, and the rest is under a test of it.
-
-        The body with ``number`` 0 is the one of the class, whose `return` of another object ends all the steps. A
-        parent has no such `return`: what it returns is not used.
-        """
-        if number == 0 and any(_returns(statement, another=True) for statement in statements):
-            return statements
+        """Return the statements of a body where a local tells that it returned, and the rest is under a test of it."""
         if statements and statements[-1].type == ASTType.RETURN_STATEMENT:
             statements = statements[:-1]
         if not any(map(_returns, statements)):

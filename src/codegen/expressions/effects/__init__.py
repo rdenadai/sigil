@@ -244,7 +244,7 @@ class EffectsCodegenMixin(
             start = len(self._expression_temporaries)  # type: ignore[attr-defined]
             emitted = value = self._emit_expression(argument, parameter_type)
             argument_type = self._node_semantic_type(argument)  # type: ignore[attr-defined]
-            if value.type != self._llvm_type(parameter_type):
+            if value.type != self._result_payload_llvm_type(parameter_type):  # type: ignore[attr-defined]
                 value = self._coerce_option_payload(value, parameter_type, source_type=argument_type)
             borrowed = self._effect_value_is_borrowed_as(argument, parameter_type)
             if REPLACED_READ in argument.metadata:

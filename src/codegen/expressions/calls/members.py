@@ -391,7 +391,10 @@ class MemberAccessCodegenMixin:
                     witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]
                 )
                 pointer = self._builder.load(slot_pointer, name="protocol_field_read")
-                function_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+                function_type = ir.FunctionType(
+                    self._result_payload_llvm_type(field_type),  # type: ignore[attr-defined]
+                    (ir.IntType(8).as_pointer(),),
+                )
                 callee = self._builder.bitcast(pointer, function_type.as_pointer(), name="protocol_field_reader")
                 field_value = self._builder.call(callee, (data,), name="protocol_field_read")
                 if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
