@@ -148,6 +148,7 @@ unused names and code that never runs.
 | `x = 1`, then `x = 2` | `let x = 1`, then `x := 2` | [Bindings](01-basics/02-bindings.md) |
 | `f'{name}'`, `'a' + 'b'` | `` `{name}` ``; `+` does not join strings | [Strings](01-basics/04-strings.md) |
 | `while x > 0:`, `elif` | `loop x > 0:`, `else if` | [Control flow](01-basics/06-control-flow.md) |
+| `for name, age in ages.items():` | `for name, age in ages:` | [Control flow](01-basics/06-control-flow.md) |
 | `if items:` | `if len(items) > 0:`; a condition is a `bool` | [Control flow](01-basics/06-control-flow.md) |
 | `a if test else b` | `test ? a : b` | [Operators](01-basics/05-operators.md) |
 | `lambda x: x + 1` | `lambda x => x + 1` | [Functions](01-basics/07-functions.md) |

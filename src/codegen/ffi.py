@@ -153,7 +153,7 @@ class ForeignFunctionCodegenMixin:
         return ir.Function(self.module, ir.FunctionType(returns, parameters), name=name)
 
     def _emit_c_import_wrappers(self: Any) -> None:
-        """Define the wrapper of each fixed-arity import that this module's code calls or uses as a value.
+        """Define the wrapper of each fixed-arity import that this module's code calls or passes to C.
 
         Modules that share an import each define its wrapper, so it is ``linkonce_odr``.
         """

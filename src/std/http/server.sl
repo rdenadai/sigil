@@ -165,7 +165,7 @@ class Server:
         let answer = await handler(incoming.request)
         let response = match answer:
             Ok(response) => response
-            Err(error) => excuse(incoming, error.message)
+            Err(error) => excuse(incoming, error)
         let keep = incoming.keep and not self.stopping and incoming.reader.is_short()
         let head = head_of(response, incoming, keep)
         if head.len() == 0:
@@ -270,13 +270,12 @@ fn short(status: int32) -> Response:
     return text(SHORT_TEXTS.get(status, 'error'), status)
 
 # The answer when the handler has none
-fn excuse(incoming: Incoming, message: string) -> Response:
-    let reader = incoming.reader
-    if reader.refused != 0 and reader.why == message:
-        # Only the client can correct a wrong body, so it hears what is wrong.
-        return reader.refused == 400 ? text(message, 400) : short(reader.refused)
-    log_line(`{incoming.name()}: {message}`)
-    return short(500)
+fn excuse(incoming: Incoming, error: Error) -> Response:
+    let status = incoming.request.status_of(error)
+    if status == 500:
+        log_line(`{incoming.name()}: {error.message}`)
+    # Only the client can correct a wrong body, so it hears what is wrong.
+    return status == 400 ? text(error.message, 400) : short(status)
 
 fn has_no_body(status: int32) -> bool:
     return status == 204 or status == 304

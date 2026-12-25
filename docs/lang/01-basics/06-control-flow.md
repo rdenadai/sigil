@@ -88,14 +88,12 @@ these examples in one program.
 
 `for` consumes ranges, arrays, lists, sets, `tuple[T, ...]` values, iterators,
 [objects with `iter`](../03-advanced/02-protocols.md#iteration),
-and Unicode strings whose loop value is `char`. Use `iter(map)` to loop over map
-entries. A tuple with a fixed number of elements, such as `(1, 'a')`, is not a
+maps, and Unicode strings whose loop value is `char`. A tuple with a fixed number of elements, such as `(1, 'a')`, is not a
 sequence: take it apart with `let (number, letter) = ...`. Iterator errors
 require a `Result[..., PipelineError]` or `Result[..., Error]` return type and propagate through the enclosing
 function or `try` handler.
 
-A second name gives the position, counted from 0. It is an `int64` for a string
-or an iterator, and an `int32` for the other collections:
+A second name gives the position, counted from 0:
 
 ```sigil
 fn main() -> None:
@@ -105,6 +103,30 @@ fn main() -> None:
 
 This prints `0: Ana` and `1: Bia`. The index is an `int64`. Ranges take one name only. A loop keeps the
 collection it started with, even if its body gives the variable a new one.
+
+A map gives its keys, or with two names each key with its value. When the elements are
+tuples, a pattern in parentheses takes each of them apart, and `_` leaves a part out:
+
+```sigil
+fn main() -> None:
+    let ages = {'Ana': 31, 'Bia': 27}
+    for name in ages:
+        print(name)
+    for name, age in ages:
+        print(`{name} is {age}`)
+
+    let cities = [('Ana', 'Recife'), ('Bia', 'Natal')]
+    for (name, city) in cities:
+        print(`{name} lives in {city}`)
+    for index, (name, _) in cities:
+        print(`{index}: {name}`)
+```
+
+The entries come in the order in which their keys were added. The loop reads them from the
+map and does not copy the keys first. To add or remove entries in the loop, go over a copy
+of the keys, `for name in ages.keys():`, because a loop over the map itself can skip an
+entry or visit a new one. See
+[`06b-loops-over-pairs.sl`](../../examples/01-basics/06b-loops-over-pairs.sl).
 
 [Previous: Operators](05-operators.md) | [Basics](README.md) | Next: [Functions](07-functions.md)
 

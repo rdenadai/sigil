@@ -39,7 +39,7 @@ def error_in_main(classes: str, statement: str):
         ("print(key != key)", "Key"),
         ("print(key in [key])", "Key"),
         ("print([key].contains(key))", "Key"),
-        ("print({1: key}.contains(key, by='value'))", "Key"),
+        ("print({1: key}.contains(key, by=MapPart.Value))", "Key"),
         ("print((key, 1) == (key, 1))", "tuple[Key, int32]"),
         ("print([[key]] == [[key]])", "list[list[Key]]"),
         ("print(same(key, key))", "Key"),

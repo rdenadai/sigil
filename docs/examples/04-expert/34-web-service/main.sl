@@ -1,13 +1,14 @@
 # A small web service: notes behind a password. Without a PORT, the program asks its own
 # service. With `PORT=8080 PASSWORD=... ./main` it serves until SIGTERM or Ctrl+C.
 import std.digest as digest
+import std.encoding as encoding
 import std.http as http
 import std.log as log
 import std.net as net
 import std.settings as settings
 import std.worker as worker
 from pages import routes
-from std.http import Client
+from std.http import Client, FormData, Upload
 from std.settings import Secret, Settings
 from std.worker import Worker
 from store import Note, open
@@ -40,12 +41,14 @@ async fn talk(base: string) -> Result[None, Error]:
     print((try await guest.get('notes')).status)
     print((try await guest.post('login', form={'password': 'horse'})).status)
     let welcome = try await guest.post('login', form={'password': 'horse battery'}, redirects=0)
-    let session = welcome.headers.get('set-cookie', '').split(';').get(0)
+    let session = welcome.cookies().get('session', '')
 
-    let owner = Client(base=base, headers={'cookie': session})
+    let owner = Client(base=base, headers={'cookie': `session={session}`})
     for text in ['milk', 'bread']:
         let made = try await (try await owner.post('notes', json={'text': text})).json_as[Note]()
         print(`{made.id} {made.text}`)
+    let upload = FormData(files={'notes': Upload('list.txt', encoding.utf8('eggs\nflour\n'))})
+    print(try await (try await owner.post('load', form=upload)).text())
     for path in ['notes?limit=1', 'notes?limit=x', 'notes/2', 'notes/9', 'nowhere', 'save', 'about']:
         let answer = try await owner.get(path)
         print(`{path}: {answer.status} {(try await answer.text()).trim()}`)

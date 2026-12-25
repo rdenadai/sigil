@@ -2,6 +2,7 @@
 
 # An import names the C function and its signature. A `string` argument
 # reaches C as a temporary NUL-terminated copy that lives for the call.
+# Each call of an import needs `unsafe:`, because the compiler cannot see what C does.
 extern 'C' fn strlen(text: string) -> int64
 extern 'C' fn abs(value: int32) -> int32
 
@@ -29,22 +30,31 @@ extern 'C' fn scaled_sum(left: int32, right: int32) -> int64:
 
 # Copy a name into a buffer that C owns, look it up, then free the buffer.
 fn env(name: string) -> cstring:
-    let buffer = malloc(64)
-    snprintf(buffer, 64, '%s', name)
-    let value = getenv(buffer)
-    free(buffer)
+    unsafe:
+        let buffer = malloc(64)
+        snprintf(buffer, 64, '%s', name)
+        let value = getenv(buffer)
+        free(buffer)
     return value
 
-fn main() -> int32:
-    print(strlen('Sigil'))
-    print(abs(-42))
+# A function around the call answers for it, so its callers need no block.
+fn magnitude(value: int32) -> int32:
+    requires value > -2147483648      # C does not define abs of the smallest int32
+    unsafe:
+        return abs(value)
 
-    let buffer = malloc(64)
-    if buffer.is_null():
-        return 1
-    let written = snprintf(buffer, 64, '%s has %d letters; pi is %.2f', 'Sigil', 5, 3.14159)
-    puts(buffer)
-    free(buffer)
+fn main() -> int32:
+    unsafe:
+        print(strlen('Sigil'))
+    print(magnitude(-42))
+
+    unsafe:
+        let buffer = malloc(64)
+        if buffer.is_null():
+            return 1
+        let written = snprintf(buffer, 64, '%s has %d letters; pi is %.2f', 'Sigil', 5, 3.14159)
+        puts(buffer)
+        free(buffer)
     print(written)
 
     print(env('SIGIL_EXAMPLE_UNSET').is_null())
@@ -54,5 +64,6 @@ fn main() -> int32:
         print(len(string(path)) > 0)
 
     print(scaled_sum(3, 4))
-    print(upper_code(int32(c'a')))
+    unsafe:
+        print(upper_code(int32(c'a')))
     return 0

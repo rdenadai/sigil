@@ -38,7 +38,7 @@ def assert_error(source: str, code: str, text: str) -> None:
 
 
 def test_extern_declares_a_function_with_its_c_symbol() -> None:
-    _, result = analyze(LIBC + "fn main() -> int32:\n    return int32(strlen('abc'))\n")
+    _, result = analyze(LIBC + "fn main() -> int32:\n    unsafe:\n        return int32(strlen('abc'))\n")
     strlen = result["symbols"]["strlen"]
     assert strlen.c_function == CFunction("strlen")
     assert strlen.codegen_name == "sigil__strlen"
@@ -59,8 +59,8 @@ def test_variadic_call_types_the_extra_arguments() -> None:
     ast, result = analyze(
         LIBC
         + "fn main() -> int32:\n"
-        + "    let home = getenv(env_name())\n"
-        + "    return printf('%d %ld %f %s %p\\n', 1, int64(2), 1.5, 'x', home)\n"
+        + "    unsafe:\n        let home = getenv(env_name())\n"
+        + "        return printf('%d %ld %f %s %p\\n', 1, int64(2), 1.5, 'x', home)\n"
     )
     call = next(node for node in find_all(ast, ASTType.CALL_EXPRESSION) if node.value == "printf")
     assert [str(kind) for kind in call.metadata["bound_argument_types"]] == [
@@ -77,9 +77,9 @@ def test_pointers_compare_null_check_and_convert() -> None:
     ast, result = analyze(
         LIBC
         + "fn main() -> int32:\n"
-        + "    let first = getenv(env_name())\n"
-        + "    let same: bool = first == getenv(env_name())\n"
-        + "    let text = secure_getenv(env_name())\n"
+        + "    unsafe:\n        let first = getenv(env_name())\n"
+        + "        let same: bool = first == getenv(env_name())\n"
+        + "        let text = secure_getenv(env_name())\n"
         + "    if not text.is_null():\n"
         + "        print(string(text))\n"
         + "    if first.is_null() or same:\n"
@@ -103,8 +103,75 @@ def test_user_types_named_ptr_and_cstring_win(name: str) -> None:
     )
 
 
-def test_extern_is_importable_as_a_function_value() -> None:
-    analyze(LIBC + "fn main() -> int32:\n    let measure = strlen\n    return int32(measure('ab'))\n")
+IMPORT = "extern 'C' fn abs(value: int32) -> int32 & {}\nextern 'C' fn rand() -> int32\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fn main():\n    print(abs(1))\n",
+        "fn main():\n    rand()\n",
+        "fn main():\n    print(1 |> abs)\n",
+        "fn main():\n    let f = lambda n: int32 => abs(n)\n",
+        "fn main():\n    unsafe:\n        let first = abs(1)\n    print(abs(first))\n",
+        "fn unmarked() -> int32:\n    return abs(1)\n\nfn main():\n    unsafe:\n        print(unmarked())\n",
+        "fn from_c(value: int32) -> int32:\n    requires abs(value) > 0\n    return value\n",
+        "fn preset(value: int32 = abs(1)) -> int32:\n    return value\n",
+        "let start = abs(1)\n",
+        "extern 'C' fn exported(value: int32) -> int32:\n    return abs(value)\n",
+    ],
+)
+def test_call_of_an_import_needs_an_unsafe_block(source: str) -> None:
+    assert_error(IMPORT + source, "E0353", "needs an unsafe: block")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fn main():\n    unsafe:\n        print(1 |> abs)\n",
+        "fn main():\n    unsafe:\n        let f = lambda n: int32 => abs(n)\n    print(f(1))\n",
+        "fn main():\n    unsafe:\n        fn inner() -> int32:\n            return abs(1)\n    print(inner())\n",
+        "extern 'C' fn twice(value: int32) -> int32:\n    return value * 2\n\n"
+        "fn main():\n    let f = twice\n    print(twice(1) + f(2))\n",
+        "pure fn size(value: int32) -> int32:\n    unsafe:\n        return abs(value)\n\n"
+        "fn checked(value: int32) -> int32:\n    requires size(value) > 0\n    return value\n",
+    ],
+)
+def test_unsafe_block_covers_the_calls_written_inside_it(source: str) -> None:
+    analyze(IMPORT + source)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let f = abs",
+        "let f: Callable[int32, int32] = abs",
+        "print(to_list([1] |> transform(abs)))",
+        "let items = [abs]",
+        "let f = lambda => abs",
+    ],
+)
+def test_import_is_not_a_value(statement: str) -> None:
+    assert_error(IMPORT + f"fn main():\n    unsafe:\n        {statement}\n", "E0337", "can only be called directly")
+
+
+def test_import_can_be_a_c_callback() -> None:
+    analyze(
+        QSORT.replace(
+            "count: int64) -> int32",
+            "count: int64) -> int32\nextern 'C' fn order(a: ptr[byte], b: ptr[byte]) -> int32",
+            1,
+        )
+        + "fn run(items: ptr[byte]):\n    unsafe:\n        qsort(items, 3, 1, order)\n        qsort(items, 3, 1, compare=order)\n"
+    )
+
+
+def test_import_of_another_module_follows_the_same_rules(tmp_path) -> None:
+    library = "export extern 'C' fn rand() -> int32\n"
+    for body, code in (("print(clib.rand())", "E0353"), ("let f = clib.rand", "E0337"), ("let f = rand", "E0337")):
+        with pytest.raises(ExceptionGroup) as error:
+            analyze_modules(tmp_path, library, f"import clib\nfrom clib import rand\n\nfn main():\n    {body}\n")
+        assert error.value.exceptions[0].code == code
 
 
 @pytest.mark.parametrize(
@@ -155,12 +222,17 @@ def test_managed_values_cannot_cross_the_boundary(source: str, text: str) -> Non
     ],
 )
 def test_variadic_arguments_are_limited(argument: str, text: str) -> None:
-    source = f"fn main() -> int32:\n    let small: float32 = 1.5\n    return printf('%d', {argument})\n"
+    source = (
+        f"fn main() -> int32:\n    let small: float32 = 1.5\n    unsafe:\n        return printf('%d', {argument})\n"
+    )
     assert_error(LIBC + source, "E0334", text)
 
 
 def test_variadic_float64_expression_is_accepted() -> None:
-    analyze(LIBC + "fn main() -> int32:\n    let wide: float64 = 2.0\n    return printf('%f', wide * 2.0)\n")
+    analyze(
+        LIBC
+        + "fn main() -> int32:\n    let wide: float64 = 2.0\n    unsafe:\n        return printf('%f', wide * 2.0)\n"
+    )
 
 
 def test_variadic_extern_cannot_be_a_module_member_value(tmp_path) -> None:
@@ -221,7 +293,7 @@ def test_exports_must_be_effect_pure() -> None:
     assert_error("extern 'C' fn f() -> int32 & {Blocking}:\n    return 1\n", "E0336", "must be effect-pure")
     assert_error(
         "extern 'C' fn sleep(seconds: int32) -> int32 & {Blocking}\n\n"
-        "extern 'C' fn nap() -> int32:\n    return sleep(1)\n",
+        "extern 'C' fn nap() -> int32:\n    unsafe:\n        return sleep(1)\n",
         "E0336",
         "has Blocking",
     )
@@ -232,10 +304,10 @@ def test_generators_may_call_only_pure_externs() -> None:
     source = (
         "extern 'C' fn abs(x: int32) -> int32\n"
         "extern 'C' fn usleep(us: int32) -> int32 & {Blocking}\n\n"
-        "fn gen() -> Iterator[int32]:\n    yield abs(-3)\n"
+        "fn gen() -> Iterator[int32]:\n    unsafe:\n        yield abs(-3)\n"
     )
     analyze(source)
-    assert_error(source + "    usleep(1)\n    yield 4\n", "E0328", "effects {Blocking}")
+    assert_error(source + "    unsafe:\n        usleep(1)\n    yield 4\n", "E0328", "effects {Blocking}")
 
 
 def test_variadic_extern_cannot_be_a_value() -> None:
@@ -254,7 +326,9 @@ def test_variadic_extern_cannot_be_a_value() -> None:
     ],
 )
 def test_pointers_cannot_be_stored_in_containers(statement: str) -> None:
-    assert_error(LIBC + f"fn main() -> int32:\n    {statement}\n    return 0\n", "E0338", "stores a C pointer")
+    assert_error(
+        LIBC + f"fn main() -> int32:\n    unsafe:\n        {statement}\n    return 0\n", "E0338", "stores a C pointer"
+    )
 
 
 @pytest.mark.parametrize("kind", ["record", "class"])
@@ -264,7 +338,7 @@ def test_pointers_cannot_be_fields(kind: str) -> None:
 
 def test_cstring_cannot_be_printed_without_conversion() -> None:
     with pytest.raises(ExceptionGroup):
-        analyze(LIBC + "fn main() -> int32:\n    print(secure_getenv(env_name()))\n    return 0\n")
+        analyze(LIBC + "fn main() -> int32:\n    unsafe:\n        print(secure_getenv(env_name()))\n    return 0\n")
 
 
 def analyze_modules(tmp_path, library: str, entry_source: str):
@@ -282,7 +356,7 @@ def test_module_exports_an_extern(tmp_path) -> None:
     analyses = analyze_modules(
         tmp_path,
         "export extern 'C' fn strlen(text: string) -> int64\n",
-        "from clib import strlen\nimport clib\n\nfn main() -> int32:\n    return int32(strlen('a') + clib.strlen('b'))\n",
+        "from clib import strlen\nimport clib\n\nfn main() -> int32:\n    unsafe:\n        return int32(strlen('a') + clib.strlen('b'))\n",
     )
     assert analyses["clib"]["symbols"]["strlen"].c_function == CFunction("strlen")
 
@@ -334,14 +408,16 @@ def test_import_cannot_return_a_pointer_into_its_string_argument(source: str) ->
 def test_variadic_call_returning_a_pointer_takes_no_string() -> None:
     source = (
         "extern 'C' fn pick(count: int32, ...) -> cstring\n"
-        "fn main() -> int32:\n    let found = pick(1, 'text')\n    return 0\n"
+        "fn main() -> int32:\n    unsafe:\n        let found = pick(1, 'text')\n    return 0\n"
     )
     assert_error(source, "E0334", "returns cstring")
 
 
 def test_import_that_keeps_its_string_argument_is_accepted() -> None:
     # The compiler cannot see that putenv keeps the pointer; the pitfall is documented instead.
-    analyze("extern 'C' fn putenv(text: string) -> int32\nfn main() -> int32:\n    return putenv('A=1')\n")
+    analyze(
+        "extern 'C' fn putenv(text: string) -> int32\nfn main() -> int32:\n    unsafe:\n        return putenv('A=1')\n"
+    )
 
 
 GENERICS = """extern 'C' fn home() -> cstring
@@ -363,9 +439,9 @@ fn keep[T](value: T) -> int32:
 @pytest.mark.parametrize(
     ("body", "owner"),
     [
-        ("    return keep(home())", "keep"),
-        ("    return keep[cstring](home())", "keep"),
-        ("    let box = Box { value: home() }\n    return 0", "Box"),
+        ("    unsafe:\n        return keep(home())", "keep"),
+        ("    unsafe:\n        return keep[cstring](home())", "keep"),
+        ("    unsafe:\n        let box = Box { value: home() }\n    return 0", "Box"),
         ("    let holder = Holder[cstring]()\n    return 0", "Holder"),
     ],
 )
@@ -387,7 +463,10 @@ def test_export_name_must_be_declarable_in_c(name: str) -> None:
 
 def test_stored_c_pointer_is_reported_once() -> None:
     codes = [
-        item.code for item in errors(LIBC + "fn main() -> int32:\n    let items = [getenv(env_name())]\n    return 0\n")
+        item.code
+        for item in errors(
+            LIBC + "fn main() -> int32:\n    unsafe:\n        let items = [getenv(env_name())]\n    return 0\n"
+        )
     ]
     assert codes == ["E0338"]
 
@@ -397,13 +476,14 @@ extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr
 extern 'C' fn sleep(seconds: int32) -> int32 & {Blocking}
 
 fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
-    return memcmp(left, right, 1)
+    unsafe:
+        return memcmp(left, right, 1)
 
 """
 
 
 def sort_with(argument: str, prelude: str = "") -> str:
-    return QSORT + prelude + f"fn run(items: ptr[byte]) -> None:\n    qsort(items, 3, 1, {argument})\n"
+    return QSORT + prelude + f"fn run(items: ptr[byte]) -> None:\n    unsafe:\n        qsort(items, 3, 1, {argument})\n"
 
 
 @pytest.mark.parametrize(
@@ -457,7 +537,7 @@ def test_local_function_cannot_be_a_c_callback() -> None:
     source = QSORT + (
         "fn run(items: ptr[byte]) -> None:\n"
         "    fn inner(left: ptr[byte], right: ptr[byte]) -> int32:\n        return 0\n"
-        "    qsort(items, 3, 1, inner)\n"
+        "    unsafe:\n        qsort(items, 3, 1, inner)\n"
     )
     assert_error(source, "E0350", "captures nothing")
 
@@ -484,13 +564,10 @@ def test_c_callback_has_exactly_the_cfn_types(prelude: str, argument: str) -> No
 def test_c_callback_is_effect_pure_and_synchronous(prelude: str, argument: str, text: str) -> None:
     # `slow` is declared after the call, so its effects are inferred after the call is checked.
     source = (
-        sort_with(argument, prelude) + "\nfn slow(left: ptr[byte], right: ptr[byte]) -> int32:\n    return sleep(1)\n"
+        sort_with(argument, prelude)
+        + "\nfn slow(left: ptr[byte], right: ptr[byte]) -> int32:\n    unsafe:\n        return sleep(1)\n"
     )
     assert_error(source, "E0351", text)
-
-
-def test_import_with_a_callback_is_called_directly() -> None:
-    assert_error(QSORT + "fn main() -> int32:\n    let sort = qsort\n    return 0\n", "E0337", "C callback")
 
 
 C_RECORDS = """@repr(C)
@@ -552,7 +629,7 @@ def test_repr_c_record_crosses_by_pointer_only(signature: str) -> None:
 def test_explicit_c_name_is_the_symbol() -> None:
     _, result = analyze(
         "extern 'C' as 'abs' fn absolute(value: int32) -> int32\n\n"
-        "extern 'C' as 'mylib_add' fn add(left: int32, right: int32) -> int32:\n    return absolute(left) + right\n\n"
+        "extern 'C' as 'mylib_add' fn add(left: int32, right: int32) -> int32:\n    unsafe:\n        return absolute(left) + right\n\n"
         "extern 'C' as 'malloc' fn allocate(size: int64) -> ptr[byte]\n\n"
         "extern 'C' as 'add' fn sigil_helper() -> int32:\n    return 1\n"
     )
@@ -621,7 +698,7 @@ POINTERS = (
 def test_unsafe_block_reads_writes_and_moves_pointers() -> None:
     ast, result = analyze(
         POINTERS + "fn main() -> int32:\n"
-        "    let numbers = ptr[int32](malloc(16))\n"
+        "    unsafe:\n        let numbers = ptr[int32](malloc(16))\n"
         "    let nodes = ptr[Node]()\n"
         "    unsafe:\n"
         "        numbers.write(3)\n"
@@ -641,7 +718,10 @@ def test_unsafe_block_reads_writes_and_moves_pointers() -> None:
     ["print(numbers.read())", "numbers.write(1)", "let moved = numbers.offset(2)", "let f = lambda => numbers.read()"],
 )
 def test_pointer_access_needs_unsafe(statement: str) -> None:
-    source = POINTERS + f"fn main() -> int32:\n    let numbers = ptr[int32](malloc(8))\n    {statement}\n    return 0\n"
+    source = (
+        POINTERS
+        + f"fn main() -> int32:\n    unsafe:\n        let numbers = ptr[int32](malloc(8))\n    {statement}\n    return 0\n"
+    )
     assert_error(source, "E0353", "needs an unsafe: block")
 
 
@@ -664,7 +744,9 @@ def test_unsafe_does_not_reach_a_function_called_from_it() -> None:
     ],
 )
 def test_pointer_access_needs_a_c_type(statement: str, text: str) -> None:
-    source = POINTERS + f"fn main() -> int32:\n    let raw = malloc(8)\n    {statement}\n    return 0\n"
+    source = (
+        POINTERS + f"fn main() -> int32:\n    unsafe:\n        let raw = malloc(8)\n    {statement}\n    return 0\n"
+    )
     assert_error(source, "E0354", text)
 
 
@@ -677,7 +759,7 @@ def test_cstring_is_not_dereferenced() -> None:
     "callback",
     [
         # The capture is only the match subject, which is the node's value, not a child.
-        "lambda left, right => match flag:\n        0 => 0\n        _ => 1\n    )\n",
+        "lambda left, right => match flag:\n            0 => 0\n            _ => 1\n        )\n",
         # A nested lambda's parameter has the captured name; the outer lambda still reads the local.
         "lambda left, right => apply(lambda flag => flag, flag))\n",
     ],
@@ -685,7 +767,7 @@ def test_cstring_is_not_dereferenced() -> None:
 def test_lambda_capturing_through_a_match_or_a_shadowing_lambda_is_rejected(callback: str) -> None:
     source = QSORT + (
         "fn apply(f: Callable[int32, int32], value: int32) -> int32:\n    return f(value)\n\n"
-        f"fn run(items: ptr[byte], flag: int32) -> None:\n    qsort(items, 2, 1, {callback}"
+        f"fn run(items: ptr[byte], flag: int32) -> None:\n    unsafe:\n        qsort(items, 2, 1, {callback}"
     )
     assert_error(source, "E0350", "captures nothing")
 

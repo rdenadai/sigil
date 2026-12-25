@@ -67,10 +67,12 @@ fn spent(seconds: list[int64]) -> int64:
     let least: int64 = 1000000000
     for _ in 0..3:
         let pairs: set[tuple[int64, int64]] = {}
-        let started = clock()
+        unsafe:
+            let started = clock()
         for at in 0..seconds.len():
             pairs.add((at, seconds.get(at)))
-        least := min(least, clock() - started)
+        unsafe:
+            least := min(least, clock() - started)
         assert pairs.len() == seconds.len()
     return least
 

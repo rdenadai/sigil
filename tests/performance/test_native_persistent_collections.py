@@ -41,10 +41,12 @@ def test_updates_of_a_large_collection_share_its_tree(tmp_path: Path, start: str
     check_updates(
         tmp_path,
         f"""fn main() -> None:{start}
-    let started = clock()
+    unsafe:
+        let started = clock()
     for i in range(int64(20000)):
         value := {update}
-    print(clock() - started)
+    unsafe:
+        print(clock() - started)
     print(value.len() >= 80000)
 """,
     )
@@ -58,11 +60,13 @@ def test_a_new_state_in_a_record_shares_the_tree(tmp_path: Path) -> None:
     count: int64 = 0
 
 fn main() -> None:{VECTOR}
-    let started = clock()
+    unsafe:
+        let started = clock()
     let state = State {{ values: value }}
     for i in range(int64(20000)):
         state := State {{ values: state.values.set(i, -i), count: state.count + 1 }}
-    print(clock() - started)
+    unsafe:
+        print(clock() - started)
     let (last, _) = (state, 1)
     print(last.values.len() == 100000 and state.count == 20000)
 """,
@@ -78,10 +82,12 @@ def test_a_large_map_and_set_are_built_in_place(tmp_path: Path) -> None:
     for i in range(int64(100000)):
         items.set(i, i)
         members.add(i)
-    let started = clock()
+    unsafe:
+        let started = clock()
     let built = PersistentMap[int64, int64](items)
     let unique = PersistentSet[int64](members)
-    print(clock() - started)
+    unsafe:
+        print(clock() - started)
     print(built.len() == 100000 and unique.len() == 100000)
 """,
     )
@@ -130,15 +136,18 @@ def test_an_update_of_the_only_version_changes_it_in_place(tmp_path: Path, start
 extern 'C' fn clock() -> int64
 
 fn main() -> None:{start}
-    let started = clock()
+    unsafe:
+        let started = clock()
     for i in range(int64(50000)):
         let before = value
         value := before.{update}
-    let copied = clock() - started
-    started := clock()
+    unsafe:
+        let copied = clock() - started
+        started := clock()
     for i in range(int64(50000), 100000):
         value := value.{update}
-    print(`{{copied}} {{clock() - started}} {{value.len()}}`)
+    unsafe:
+        print(`{{copied}} {{clock() - started}} {{value.len()}}`)
 """
     )
     compilation = compile_program(program, tmp_path / "build", "--optimize")

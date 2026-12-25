@@ -73,11 +73,13 @@ def test_keys_keep_their_order_and_a_loop_gives_each_value(tmp_path: Path) -> No
     held.add('b', 3)
     held.set('b', 4)
     held.add('b', 5)
-    for entry in held:
+    for entry in held.iter():
         print(`{entry.key} {entry.value}`)
-    for index, entry in held:
-        print(`{index} {entry.key}`)
+    for key, value in held:
+        print(`{key} {value}`)
         break
+    for key in held:
+        print(key)
     print([...held].len())
     held.remove('b')
     held.add('b', 6)
@@ -85,14 +87,15 @@ def test_keys_keep_their_order_and_a_loop_gives_each_value(tmp_path: Path) -> No
     print(held == MultiMap[string, int32]({'b': [6], 'a': [2]}))
     return Ok(None)
 """
-    run_with_asan(tmp_path, IMPORT + source, "b 4\nb 5\na 2\n0 b\n3\n[(a, 2), (b, 6)]\ntrue\n")
+    run_with_asan(tmp_path, IMPORT + source, "b 4\nb 5\na 2\nb 4\nb\na\n3\n[(a, 2), (b, 6)]\ntrue\n")
 
 
 @pytest.mark.parametrize("change", ["add('x', 9)", "add('new', 9)", "set('a', 9)", "remove('a')", "clear()"])
-def test_a_change_during_a_loop_is_an_error(tmp_path: Path, change: str) -> None:
+@pytest.mark.parametrize("names", ["key", "key, value"])
+def test_a_change_during_a_loop_is_an_error(tmp_path: Path, change: str, names: str) -> None:
     source = f"""fn main() -> Result[None, PipelineError]:
     let held = MultiMap[string, int32]({{'x': [1], 'a': [2, 3]}})
-    for entry in held:
+    for {names} in held:
         held.{change}
     return Ok(None)
 """

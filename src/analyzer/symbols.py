@@ -402,6 +402,9 @@ class SymbolTable:
         if name in self.fallback:
             symbol = self.fallback.pop(name)
             self.define(name, symbol)
+            if isinstance(symbol, EnumSymbol):  # each variant is a record of its own for the later stages
+                for variant, record in symbol.variants.items():
+                    self.define(f"{name}.{variant}", record)
             return symbol
         if name is None or "." not in name:  # a header outside a function has no current name to look up
             return None
