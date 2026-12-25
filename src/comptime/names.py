@@ -39,8 +39,9 @@ _MEMBERS = {ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}
 _TYPES = frozenset(
     "type_name declared_type return_type_name return_type_node type_parameter_bounds effects parents "
     "bases base_type_arguments base type_arguments pattern_type result_type".split()
+    + [DERIVE]
 )
-_TEXTS = frozenset({"type_parameters", "source_text", DERIVE})
+_TEXTS = frozenset({"type_parameters", "source_text"})
 
 
 @dataclass(eq=False, slots=True)
