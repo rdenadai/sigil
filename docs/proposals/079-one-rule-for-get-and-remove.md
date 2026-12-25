@@ -78,7 +78,7 @@ documentation, so a call that wrote `default=` changes. Nothing else changes for
 - `map.get(key)` reads into an empty slot, and the status of the runtime says whether it is a value. With
   a fallback, the slot holds that first. `list.get(index, fallback)` does the same, and is a check of the
   position and a read, without a call, for numbers.
-- The classes of `std.collections` declare the form with a fallback as a private `get_or`, as in
+- The classes of `std.data.collections` declare the form with a fallback as a private `get_or`, as in
   [SEP-080](080-more-collections.md#implementation-notes).
 - A method read as a value, `stock.get` without parentheses, keeps its form of before: with the fallback for a
   map, and without it for a list. A lambda gives the other one.

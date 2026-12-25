@@ -114,9 +114,9 @@ fn main() -> None:
 def test_a_generator_and_an_async_function_loop_over_a_tuple(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
-        """import std.io as io
-import std.time as time
-from std.io import IoError
+        """import std.files.io as io
+import std.chrono.time as time
+from std.files.io import IoError
 fn gen(t: tuple[string, ...]) -> Iterator[string]:
     for i, s in t:
         yield `{i}{s}`

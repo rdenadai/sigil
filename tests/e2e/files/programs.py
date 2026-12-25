@@ -1,4 +1,4 @@
-"""Programs that use std.fs and std.io files, run in a plain build and under AddressSanitizer."""
+"""Programs that use std.files.fs and std.files.io files, run in a plain build and under AddressSanitizer."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from pathlib import Path
 
 from tests.e2e.native_harness import binaries, run_asan_binary
 
-HEADER = """import std.fs as fs
-import std.io as io
-import std.path as path
-from std.io import Buffer, File, IoError, Reader, Writer
+HEADER = """import std.files.fs as fs
+import std.files.io as io
+import std.files.path as path
+from std.files.io import Buffer, File, IoError, Reader, Writer
 
 fn show(result: Result[None, IoError]) -> None:
     match result:

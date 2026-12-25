@@ -1,4 +1,4 @@
-# `std.csv`: CSV
+# `std.formats.csv`: CSV
 
 **Status: implemented.**
 
@@ -6,7 +6,7 @@ CSV is the text format of tables: spreadsheets, banks, and databases write it. A
 when the first row of the text has the names of the fields:
 
 ```sigil
-import std.csv as csv
+import std.formats.csv as csv
 
 fn main() -> Result[None, Error]:
     let people = try csv.parse('name,age\nAna,41\n"Souza, Bia",7\n')
@@ -50,8 +50,8 @@ fn dump_rows(rows: list[list[Json]], delimiter: string = ',') -> Result[string, 
 memory:
 
 ```sigil
-import std.csv as csv
-import std.fs as fs
+import std.formats.csv as csv
+import std.files.fs as fs
 
 fn adult(person: map[string, string]) -> bool:
     return int32(person.get('age', '0')) >= 18

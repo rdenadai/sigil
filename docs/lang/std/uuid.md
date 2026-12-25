@@ -1,13 +1,13 @@
-# `std.uuid`: UUIDs
+# `std.formats.uuid`: UUIDs
 
 **Status: implemented.**
 
-`std.uuid` makes names that no other program gives, for the rows of a database, for
+`std.formats.uuid` makes names that no other program gives, for the rows of a database, for
 requests, and for files. Nobody has to count, or to ask a server for the next number.
 
 ```sigil
-import std.uuid as uuid
-from std.uuid import Uuid
+import std.formats.uuid as uuid
+from std.formats.uuid import Uuid
 
 record User:
     id: Uuid

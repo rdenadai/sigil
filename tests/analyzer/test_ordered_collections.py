@@ -1,4 +1,4 @@
-"""Wrong uses of the mutable collections of `std.collections`, for docs/examples/02-intermediate/38-more-collections.sl."""
+"""Wrong uses of the mutable collections of `std.data.collections`, for docs/examples/02-intermediate/38-more-collections.sl."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import pytest
 
 from tests.analyzer.purity import programs
 
-HEADER = """import std.collections as collections
-from std.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet
-from std.collections import PriorityQueue as Heap
+HEADER = """import std.data.collections as collections
+from std.data.collections import Deque, LruCache, PriorityQueue, SortedMap, SortedSet
+from std.data.collections import PriorityQueue as Heap
 
 type Name = string where value != ''
 

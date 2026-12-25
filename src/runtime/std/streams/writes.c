@@ -1,6 +1,6 @@
 #include "internal.h"
 
-/* Writing the byte streams of std.net and std.process (SEP-040, SEP-044). */
+/* Writing the byte streams of std.network.net and std.system.process (SEP-040, SEP-044). */
 
 typedef struct {
     sigil_stream *stream;

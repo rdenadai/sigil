@@ -92,7 +92,7 @@ CHANGE = """fn main() -> None:
         print(`{k} {v}`)
 """
 
-CLASSES = """from std.collections import SortedMap, MultiMap, LruCache, PersistentMap
+CLASSES = """from std.data.collections import SortedMap, MultiMap, LruCache, PersistentMap
 
 class Shelf:
     items: map[string, int32]

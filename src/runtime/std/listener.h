@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <sys/socket.h>
 
-/* The TCP servers of std.net (SEP-064). Everything here runs on the loop thread. */
+/* The TCP servers of std.network.net (SEP-064). Everything here runs on the loop thread. */
 
 typedef struct sigil_listener sigil_listener;
 

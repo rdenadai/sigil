@@ -1,4 +1,4 @@
-"""Patterns of std.regex that the compiler checks.
+"""Patterns of std.formats.regex that the compiler checks.
 
 Coverage program: docs/examples/02-intermediate/30-regular-expressions.sl.
 tests/e2e/std_regex/test_native_patterns.py compares the messages with those of the runtime.
@@ -17,10 +17,10 @@ from tests.cli.std_modules import analyze
 @pytest.mark.parametrize(
     "source",
     [
-        "import std.regex as regex\n\nlet found = regex.compile('a(b')\n",
-        "import std.regex as regex\n\nlet found = regex.compile(pattern=r'a(b')\n",
-        "from std.regex import compile\n\nfn main() -> None:\n    print(compile('a(b').match('a'))\n",
-        "from std.regex import compile as made\n\nfn main() -> None:\n    print(made('a(b').match('a'))\n",
+        "import std.formats.regex as regex\n\nlet found = regex.compile('a(b')\n",
+        "import std.formats.regex as regex\n\nlet found = regex.compile(pattern=r'a(b')\n",
+        "from std.formats.regex import compile\n\nfn main() -> None:\n    print(compile('a(b').match('a'))\n",
+        "from std.formats.regex import compile as made\n\nfn main() -> None:\n    print(made('a(b').match('a'))\n",
     ],
 )
 def test_a_wrong_literal_is_an_error_of_the_compiler(tmp_path: Path, source: str) -> None:
@@ -43,13 +43,16 @@ def test_a_wrong_literal_is_an_error_of_the_compiler(tmp_path: Path, source: str
     ],
 )
 def test_other_calls_have_no_error(tmp_path: Path, line: str) -> None:
-    analyze(tmp_path, f"import std.regex as regex\n\nfn main() -> None:\n    let text = '('\n    let found = {line}\n")
+    analyze(
+        tmp_path,
+        f"import std.formats.regex as regex\n\nfn main() -> None:\n    let text = '('\n    let found = {line}\n",
+    )
 
 
 def test_a_program_can_write_the_type_of_a_match(tmp_path: Path) -> None:
     analyze(
         tmp_path,
-        "from std.regex import Match, Regex\n\n"
+        "from std.formats.regex import Match, Regex\n\n"
         "fn first(pattern: Regex, text: string) -> string:\n"
         "    let found: Option[Match] = pattern.find(text)\n"
         "    return found is Match ? found.text() : ''\n",

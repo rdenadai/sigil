@@ -1,5 +1,5 @@
 # An undo history: every edit makes a new version of the text, and no version is ever copied or changed.
-from std.collections import PersistentMap, PersistentSet, PersistentVector
+from std.data.collections import PersistentMap, PersistentSet, PersistentVector
 
 class Editor:
     lines: PersistentVector[string]

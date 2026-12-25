@@ -1,12 +1,12 @@
-# `std.series`: Series of Measurements
+# `std.numbers.series`: Series of Measurements
 
 **Status: implemented.**
 
-`std.series` works on values that were measured one after the other: it finds the value between
+`std.numbers.series` works on values that were measured one after the other: it finds the value between
 two of them, the area below them, and a smoother line.
 
 ```sigil
-import std.series as series
+import std.numbers.series as series
 
 fn main() -> None:
     let hours = [0.0, 10.0, 20.0]
@@ -74,7 +74,7 @@ starts.
   `Union[list[float64], Matrix[float64]]`, or the function is used as a value, the result is a
   `Union` too.
 - Integers become `float64`, and a `list[int64]` is an error of the compiler, as in
-  [`std.stats`](stats.md#which-numbers).
+  [`std.numbers.stats`](stats.md#which-numbers).
 - Two lengths that differ, points that do not grow, a window larger than the values, and a matrix
   with more than one dimension are mistakes in the program, and end it. For the rows of a matrix,
   use a loop.

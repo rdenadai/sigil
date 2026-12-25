@@ -1,6 +1,6 @@
 # Flat storage: the distance of every node from the first one, in a random graph with four edges for each node.
 
-import std.env as env
+import std.system.env as env
 
 fn main() -> None:
     let size = int32(env.args().get(0))

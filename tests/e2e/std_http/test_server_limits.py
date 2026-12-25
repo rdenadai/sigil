@@ -1,4 +1,4 @@
-"""How the server of std.http treats slow and lost clients, how many it takes, and how it stops.
+"""How the server of std.network.http treats slow and lost clients, how many it takes, and how it stops.
 
 Coverage program: docs/examples/04-expert/21m-http.sl.
 """
@@ -20,10 +20,10 @@ from tests.e2e.std_http.server_process import build, connect, read_all, running,
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-PROGRAM = """import std.env as env
-import std.http as http
-import std.time as time
-from std.http import HttpError, HttpReason, Request, Response
+PROGRAM = """import std.system.env as env
+import std.network.http as http
+import std.chrono.time as time
+from std.network.http import HttpError, HttpReason, Request, Response
 
 class Count:
     left: int64

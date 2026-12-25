@@ -13,12 +13,12 @@ from tests.e2e.native_harness import E2E_SKIP, require_libuv, run_program, run_w
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = """import std.csv as csv
-import std.fs as fs
-import std.io as io
-import std.time as time
-from std.csv import CsvError
-from std.json import Json
+HEADER = """import std.formats.csv as csv
+import std.files.fs as fs
+import std.files.io as io
+import std.chrono.time as time
+from std.formats.csv import CsvError
+from std.formats.json import Json
 
 fn show(found: Result[string, CsvError]) -> None:
     match found:
@@ -178,7 +178,7 @@ def test_a_file_that_is_closed_while_it_is_read(tmp_path: Path) -> None:
 
 def test_other_kinds_of_functions(tmp_path: Path) -> None:
     require_libuv()
-    source = f"""{HEADER}import std.worker as worker
+    source = f"""{HEADER}import std.concurrent.worker as worker
 
 effect Seen:
     fn row(fields: int64) -> int64:

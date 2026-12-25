@@ -3,7 +3,8 @@
 
 #include <math.h>
 
-/* The order of MATRIX_OPERATIONS in src/analyzer/matrix/operators.py, which src/std/matrix.sl writes as numbers. */
+/* The order of MATRIX_OPERATIONS in src/analyzer/matrix/operators.py, which src/std/numbers/matrix.sl writes as
+   numbers. */
 typedef enum {
     ADD,
     SUBTRACT,

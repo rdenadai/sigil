@@ -1,4 +1,4 @@
-"""A server of std.http in several workers, where a handler that traps ends only its own worker.
+"""A server of std.network.http in several workers, where a handler that traps ends only its own worker.
 
 Coverage program: docs/examples/04-expert/21m-http.sl.
 """
@@ -15,11 +15,11 @@ from tests.e2e.std_http.server_process import build, running, talk
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-PROGRAM = """import std.env as env
-import std.http as http
-import std.worker as worker
-from std.http import HttpError, Request, Response
-from std.worker import WorkerError
+PROGRAM = """import std.system.env as env
+import std.network.http as http
+import std.concurrent.worker as worker
+from std.network.http import HttpError, Request, Response
+from std.concurrent.worker import WorkerError
 
 async fn answer(request: Request) -> Result[Response, Error]:
     let numbers = [1, 2]

@@ -17,7 +17,8 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 
-# In the order of `operation` in src/runtime/matrix/elementwise.c. src/std/matrix.sl writes the others as numbers.
+# In the order of `operation` in src/runtime/matrix/elementwise.c. src/std/numbers/matrix.sl writes the others as
+# numbers.
 MATRIX_OPERATIONS = ("+", "-", "*", "/")
 _NUMBERS = {element for element in MATRIX_ELEMENTS if element != BOOL}
 _SHAPE = "matrix_shape"
@@ -51,7 +52,7 @@ class MatrixOperatorAnalyzerMixin:
                 operator, left, right, node, "Compute each value before the junction holds it"
             )
         if operator in _COMPARISONS:
-            help_text = f"`{_COMPARISONS[operator]}` of `std.matrix` compares the elements and returns a mask"
+            help_text = f"`{_COMPARISONS[operator]}` of `std.numbers.matrix` compares the elements and returns a mask"
             self._reject_matrix_operation(operator, left, right, node, help_text)
         if operator not in MATRIX_OPERATIONS:
             self._reject_matrix_operation(

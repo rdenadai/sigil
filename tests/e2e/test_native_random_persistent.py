@@ -18,7 +18,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 SEEDS = int(os.environ.get("SIGIL_PERSISTENT_SEEDS", "4"))
 
-HEADER = """from std.collections import PersistentMap, PersistentSet, PersistentVector
+HEADER = """from std.data.collections import PersistentMap, PersistentSet, PersistentVector
 
 class Cell:
     pub n: int32

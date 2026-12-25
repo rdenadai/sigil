@@ -14,7 +14,7 @@ from tests.comptime.programs import NEEDS_POSIX, errors, graph_of
 pytestmark = pytest.mark.skipif(NEEDS_POSIX, reason="the evaluation needs a POSIX system")
 
 TYPES = """
-import std.math as math
+import std.numbers.math as math
 
 const LIMIT: int64 = 100
 let value = 'a name of the module'

@@ -7,7 +7,7 @@
 #include "../lists_internal.h"
 #include "../tasks/tasks.h"
 
-/* Natives of std.net: DNS lookups, and what starts with one: a connection (SEP-040) or a listener
+/* Natives of std.network.net: DNS lookups, and what starts with one: a connection (SEP-040) or a listener
  * (SEP-064). streams.c reads, writes and closes the connections, and listener.c accepts them. With TLS (SEP-072), its
  * files come first, and a connection is only given out after its check.
  *

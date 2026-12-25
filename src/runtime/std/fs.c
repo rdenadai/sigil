@@ -11,7 +11,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Natives of std.fs that act on whole files and on directories. They block the
+/* Natives of std.files.fs that act on whole files and on directories. They block the
  * calling thread. Each one fills `result`; the caller owns what it holds. */
 
 /* Result[string, IoError] */

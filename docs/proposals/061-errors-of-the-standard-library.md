@@ -17,8 +17,8 @@ Every error of `std` is a record with a `reason`, which is an enum, and a `messa
 compiler checks the reasons that a program names, and a `match` can cover them all.
 
 ```sigil
-import std.fs as fs
-from std.io import IoError, IoReason
+import std.files.fs as fs
+from std.files.io import IoError, IoReason
 
 fn settings(path: string) -> Result[string, IoError]:
     let found = fs.read_text(path)
@@ -114,10 +114,10 @@ io error [NotFound]: read_text 'a.txt': No such file or directory
 
 ## Files, with and without `await`
 
-The functions have the same names in both modules. Those of `std.fs` stop the thread, and
-those of `std.io` are awaited.
+The functions have the same names in both modules. Those of `std.files.fs` stop the thread, and
+those of `std.files.io` are awaited.
 
-| `std.fs` | `std.io` |
+| `std.files.fs` | `std.files.io` |
 |---|---|
 | `read_bytes(path)` | `read_bytes(path)` |
 | `write_bytes(path, data, atomic=false)` | `write_bytes(path, data, atomic=false)` |

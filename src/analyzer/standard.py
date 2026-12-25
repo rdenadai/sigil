@@ -52,17 +52,17 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 # The records that the std modules declare and natives return. Their C layout is in src/runtime/std/.
-IO_ERROR = RecordType(qualified_codegen_name("std.io", "IoError"))
-NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
-FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
-PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
-SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
-RANDOM_ERROR = RecordType(qualified_codegen_name("std.random", "RandomError"))
-_DURATION = ClassType(qualified_codegen_name("std.time", "Duration"))
-WORKER_ERROR = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
-REGEX_ERROR = RecordType(qualified_codegen_name("std.regex", "RegexError"))
-MATRIX_ERROR = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
-EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
+IO_ERROR = RecordType(qualified_codegen_name("std.files.io", "IoError"))
+NET_ERROR = RecordType(qualified_codegen_name("std.network.net", "NetError"))
+FILE_INFO = RecordType(qualified_codegen_name("std.files.fs", "FileInfo"))
+PROCESS_ERROR = RecordType(qualified_codegen_name("std.system.process", "ProcessError"))
+SHARED_ERROR = RecordType(qualified_codegen_name("std.system.shared", "SharedError"))
+RANDOM_ERROR = RecordType(qualified_codegen_name("std.numbers.random", "RandomError"))
+_DURATION = ClassType(qualified_codegen_name("std.chrono.time", "Duration"))
+WORKER_ERROR = RecordType(qualified_codegen_name("std.concurrent.worker", "WorkerError"))
+REGEX_ERROR = RecordType(qualified_codegen_name("std.formats.regex", "RegexError"))
+MATRIX_ERROR = RecordType(qualified_codegen_name("std.numbers.matrix", "MatrixError"))
+EXIT_STATUS = RecordType(qualified_codegen_name("std.system.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
 STD_ERRORS: dict[SemanticType, str] = {
     IO_ERROR: "io",
@@ -73,35 +73,36 @@ STD_ERRORS: dict[SemanticType, str] = {
     MATRIX_ERROR: "matrix",
     RANDOM_ERROR: "random",
 }
-TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
-FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
-ARCHIVE_PACKER = ArchivePackerType(qualified_codegen_name("std.archive.shared", "Packer"))
-DIGEST_STATE = DigestStateType(qualified_codegen_name("std.digest", "State"))
-WEAK_CELL = WeakCellType(qualified_codegen_name("std.weak", "Cell"))
-GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.gzip", "Stream"))
-TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
-CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
-PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
-SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
-DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", "Connection"))
-DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
+TCP_STREAM = TcpStreamType(qualified_codegen_name("std.network.net", "TcpStream"))
+FILE_HANDLE = FileHandleType(qualified_codegen_name("std.files.io", "FileHandle"))
+ARCHIVE_PACKER = ArchivePackerType(qualified_codegen_name("std.files.archive.shared", "Packer"))
+DIGEST_STATE = DigestStateType(qualified_codegen_name("std.files.digest", "State"))
+WEAK_CELL = WeakCellType(qualified_codegen_name("std.language.weak", "Cell"))
+GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.files.gzip", "Stream"))
+TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.network.net", "TcpListener"))
+CHILD = ChildType(qualified_codegen_name("std.system.process", "Child"))
+PIPE = PipeType(qualified_codegen_name("std.system.process", "Pipe"))
+SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.system.shared", "SharedBuffer"))
+DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.data.sqlite", "Connection"))
+DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.data.sqlite", "Request"))
 # The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
 # of large values, so they refuse it.
 FLOAT_MODULES = tuple(
-    module_codegen_prefix(module) for module in ("std.stats", "std.series", "std.linalg", "std.cluster")
+    module_codegen_prefix(module)
+    for module in ("std.numbers.stats", "std.numbers.series", "std.numbers.linalg", "std.numbers.cluster")
 )
 # These functions return a Union, and each names the parameters that decide which member a call gets.
 _DECIDED_BY = {
     qualified_codegen_name(module, name): parameters
     for module, name, *parameters in (
-        ("std.series", "interpolate", "at"),
-        ("std.series", "differences", "values"),
-        ("std.series", "moving_average", "values"),
-        ("std.series", "convolve", "values"),
-        ("std.series", "correlate", "values"),
-        ("std.linalg", "solve", "a", "b"),
-        ("std.linalg", "least_squares", "a", "b"),
-        ("std.linalg", "inverse", "a"),
+        ("std.numbers.series", "interpolate", "at"),
+        ("std.numbers.series", "differences", "values"),
+        ("std.numbers.series", "moving_average", "values"),
+        ("std.numbers.series", "convolve", "values"),
+        ("std.numbers.series", "correlate", "values"),
+        ("std.numbers.linalg", "solve", "a", "b"),
+        ("std.numbers.linalg", "least_squares", "a", "b"),
+        ("std.numbers.linalg", "inverse", "a"),
     )
 }
 _BYTES = CollectionType("list", BYTE)
@@ -160,7 +161,7 @@ _AT: dict[str, SemanticType] = {"buffer": SHARED_BUFFER, "offset": INT64}
 
 
 def _shared_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
-    """The natives of std.shared: each view and atomic exists once per number type."""
+    """The natives of std.system.shared: each view and atomic exists once per number type."""
     created = ResultType(SHARED_BUFFER, SHARED_ERROR)
     functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
         "create": ({"name": STRING, "size": INT64}, created),
@@ -183,7 +184,7 @@ def _shared_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
 
 
 def _worker_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
-    """The natives of std.worker. src/analyzer/workers.py adds the parameters of the entry, and what can cross."""
+    """The natives of std.concurrent.worker. src/analyzer/workers.py adds the parameters of the entry, and what can cross."""
     argument, returned = TypeParameterType("A"), TypeParameterType("R")
     functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
         "spawn": (
@@ -202,7 +203,7 @@ def _worker_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
 
 
 def _sqlite_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
-    """The natives of std.sqlite: a request takes the SQL and the values, and has the answer when it is done."""
+    """The natives of std.data.sqlite: a request takes the SQL and the values, and has the answer when it is done."""
     asked: dict[str, SemanticType] = {"request": DATABASE_REQUEST}
     named: dict[str, SemanticType] = {**asked, "name": STRING}
     place: dict[str, SemanticType] = {**asked, "row": INT64, "column": INT64}
@@ -241,9 +242,9 @@ _INDEX_ERROR: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] = {
     "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error")
 }
 # Each entry maps a name to its parameters, its return type, and its lowering: an LLVM intrinsic, or a C symbol.
-# Every std.math function takes and returns float64, so its entry only names the parameters.
+# Every std.numbers.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
-    "std.io": {
+    "std.files.io": {
         "read_line": ({}, _io_task(OptionType(STRING)), "sigil_io_read_line"),
         "read_bytes": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_bytes"),
         "read_text": ({"path": STRING}, _io_task(STRING), "sigil_io_read_text"),
@@ -266,7 +267,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "buffer_size": (_FILE, INT64, "sigil_file_memory_size"),
         "buffer_clear": (_FILE, NONE, "sigil_file_memory_clear"),
     },
-    "std.net": {
+    "std.network.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
         "connect": (
             {"host": STRING, "port": INT32, "tls": BOOL, "trust": STRING},
@@ -288,7 +289,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_stream_write"),
         "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_stream_close"),
     },
-    "std.process": {
+    "std.system.process": {
         "start_child": (
             {
                 "program": STRING,
@@ -319,10 +320,10 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "wait_for_stop": ({}, TaskType(INT32), "sigil_process_wait_for_stop"),
         "finish_within": ({"limit": _DURATION}, NONE, "sigil_process_finish_within"),
     },
-    "std.shared": _shared_functions(),
-    "std.sqlite": _sqlite_functions(),
-    "std.worker": _worker_functions(),
-    "std.archive.shared": {
+    "std.system.shared": _shared_functions(),
+    "std.data.sqlite": _sqlite_functions(),
+    "std.concurrent.worker": _worker_functions(),
+    "std.files.archive.shared": {
         "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
         "layer": ({"file": FILE_HANDLE, "level": INT32}, NONE, "sigil_gzip_layer"),
         "open_part": (
@@ -351,7 +352,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "packer_crc": ({"packer": ARCHIVE_PACKER}, INT64, "sigil_archive_packer_crc"),
         "pack": ({"packer": ARCHIVE_PACKER, "data": _BYTES, "last": BOOL}, _BYTES, "sigil_archive_pack"),
     },
-    "std.digest": {
+    "std.files.digest": {
         "digest_of": ({"kind": INT32, "data": _BYTES}, _BYTES, "sigil_digest_of"),
         "signed": ({"key": _BYTES, "data": _BYTES}, _BYTES, "sigil_digest_hmac_sha256"),
         "equal_bytes": ({"first": _BYTES, "second": _BYTES}, BOOL, "sigil_digest_same"),
@@ -366,7 +367,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
             "sigil_password_scrypt",
         ),
     },
-    "std.gzip": {
+    "std.files.gzip": {
         "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
         "stream_new": ({}, GZIP_STREAM, "sigil_gzip_stream_new"),
         "pack": ({"stream": GZIP_STREAM, "data": _BYTES, "last": BOOL, "level": INT32}, _BYTES, "sigil_gzip_pack"),
@@ -375,7 +376,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "layer": ({"file": FILE_HANDLE, "level": INT32}, NONE, "sigil_gzip_layer"),
     },
     # The matrix kernels take the numbers of their types; see src/codegen/matrix/natives.py.
-    "std.matrix": {
+    "std.numbers.matrix": {
         "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
         "fill": ({"operation": STRING, "shape": _INDICES, "value": _T}, MatrixType(_T), "sigil_matrix_fill"),
         "sequence": ({"start": _T, "stop": _T, "step": _T}, MatrixType(_T), "sigil_matrix_arange"),
@@ -420,8 +421,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         ),
         "test": ({"operation": STRING, "finite": BOOL, "m": MatrixType(_T)}, MatrixType(BOOL), "sigil_matrix_test"),
     },
-    "std.collections.queues": _INDEX_ERROR,
-    "std.collections": {
+    "std.data.collections.queues": _INDEX_ERROR,
+    "std.data.collections": {
         **_INDEX_ERROR,
         "popcount": ({"bits": INT64}, INT64, "llvm.ctpop"),
         "hash_of": ({"value": _T}, INT64, "sigil_value_hash"),
@@ -438,7 +439,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
             "sigil_item_held_once",
         ),
     },
-    "std.fs": {
+    "std.files.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
         "read_bytes": ({"path": STRING}, _io_result(_BYTES), "sigil_fs_read_bytes"),
         "read_lines": ({"path": STRING}, _io_result(CollectionType("list", STRING)), "sigil_fs_read_lines"),
@@ -465,9 +466,9 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "remove_empty_dir": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove_empty_dir"),
         "remove_tree": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove_tree"),
     },
-    # The answers to the operations of the effect std.testing.Draw. Only the handler that the compiler puts around an
-    # explicit generator of a test calls them.
-    "std.testing": {
+    # The answers to the operations of the effect std.language.testing.Draw. Only the handler that the compiler puts
+    # around an explicit generator of a test calls them.
+    "std.language.testing": {
         "draw_int32": ({"low": INT32, "high": INT32}, INT32, "sigil_draw_int32"),
         "draw_int64": ({"low": INT64, "high": INT64}, INT64, "sigil_draw_int64"),
         "draw_float64": ({"low": FLOAT64, "high": FLOAT64}, FLOAT64, "sigil_draw_float64"),
@@ -475,28 +476,28 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "draw_size": ({}, INT32, "sigil_draw_size"),
         "draw_choice": ({"count": INT32}, INT32, "sigil_draw_choice"),
     },
-    # std.fs imports std.path, so std.path has an entry of its own for what both need.
-    "std.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
-    "std.time": {
+    # std.files.fs imports std.files.path, so std.files.path has an entry of its own for what both need.
+    "std.files.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
+    "std.chrono.time": {
         "clock_monotonic": ({}, INT64, "sigil_clock_monotonic"),
         "clock_system": ({}, INT64, "sigil_clock_system"),
         "sleep": ({"duration": _DURATION}, TaskType(NONE), "sigil_io_sleep_for"),
         "ended_within": ({"work": TaskType(_T), "limit": _DURATION}, BOOL, "sigil_io_ended_within"),
     },
-    "std.tasks": {"run_group": ({"work": TaskType(_T)}, NONE, "sigil_task_run_group")},
-    "std.date.zones": {"zone_file": ({"path": STRING}, _BYTES, "sigil_clock_zone_file")},
-    "std.random": {
+    "std.concurrent.tasks": {"run_group": ({"work": TaskType(_T)}, NONE, "sigil_task_run_group")},
+    "std.chrono.date.zones": {"zone_file": ({"path": STRING}, _BYTES, "sigil_clock_zone_file")},
+    "std.numbers.random": {
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
         "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
     },
-    "std.weak": {
+    "std.language.weak": {
         "cell_of": ({"object": _T}, WEAK_CELL, "sigil_weak_cell_of"),
         "object_of": ({"cell": WEAK_CELL}, OptionType(_T), "sigil_weak_object"),
         "identity_of": ({"cell": WEAK_CELL}, INT64, "sigil_weak_identity"),
     },
-    "std.uuid": {"random_bits": ({}, INT64, "sigil_entropy_uuid")},
+    "std.formats.uuid": {"random_bits": ({}, INT64, "sigil_entropy_uuid")},
     # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
-    "std.encoding": {
+    "std.formats.encoding": {
         "utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
         "from_utf8_lossy": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
         "hex": ({"data": _BYTES}, STRING, "sigil_encoding_hex"),
@@ -505,25 +506,25 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
         "utf8_text": ({"data": _BYTES}, ResultType(STRING, INT64), "sigil_encoding_from_utf8"),
     },
-    "std.http.wire": {
+    "std.network.http.wire": {
         "line_end": ({"data": _BYTES, "start": INT64}, INT64, "sigil_http_line_end"),
         "append_bytes": _APPEND_BYTES,
         "text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part"),
         "is_silent": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_silent"),
         "is_secure": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_secure"),
     },
-    # As in std.io and std.fs, but async code can call them.
-    "std.http.messages": {
+    # As in std.files.io and std.files.fs, but async code can call them.
+    "std.network.http.messages": {
         "file_details": ({"path": STRING}, _io_result(FILE_INFO), "sigil_fs_stat_path"),
         "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
         "size_of": (_FILE, _io_result(INT64), "sigil_file_size"),
         "read_part": ({**_FILE, "count": INT32}, _io_result(OptionType(_BYTES)), "sigil_file_read"),
     },
-    "std.http.server": {
+    "std.network.http.server": {
         "log_line": ({"line": STRING}, NONE, "sigil_http_log"),
         "is_open": ({"listener": TCP_LISTENER}, BOOL, "sigil_listener_is_open"),
     },
-    "std.http.blocking": {
+    "std.network.http.blocking": {
         "run": ({"work": TaskType(NONE)}, NONE, "sigil_http_run"),
         # Its server calls functions that can wait, one after the other. No other async code may do that.
         "call": (
@@ -533,11 +534,13 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         ),
     },
     # The variant of an enum without fields in this place, or None after the last one.
-    "std.document": {"variant_at": ({"place": INT64}, OptionType(_T), "sigil_enum_variant_at")},
+    "std.formats.document": {"variant_at": ({"place": INT64}, OptionType(_T), "sigil_enum_variant_at")},
     # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
-    "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
+    "std.formats.csv": {
+        "text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")
+    },
     # Each takes the matrices as float64. `epsilon` is the distance between two numbers of the type that they had.
-    "std.linalg": {
+    "std.numbers.linalg": {
         "solved": (
             {"a": MatrixType(FLOAT64), "b": MatrixType(FLOAT64), "epsilon": FLOAT64},
             OptionType(MatrixType(FLOAT64)),
@@ -554,7 +557,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "narrowed": ({"a": MatrixType(FLOAT64)}, MatrixType(FLOAT32), "sigil_linalg_narrow"),
     },
     # A compiled pattern is a list of numbers, and so are the places of its matches: see src/runtime/regex/.
-    "std.regex": {
+    "std.formats.regex": {
         "parse_program": ({"pattern": STRING}, ResultType(_PROGRAM, REGEX_ERROR), "sigil_regex_parse"),
         "compile_program": ({"pattern": STRING}, _PROGRAM, "sigil_regex_compile"),
         "matches": ({"program": _PROGRAM, "text": STRING}, BOOL, "sigil_regex_match"),
@@ -565,25 +568,25 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "group_numbered": ({"program": _PROGRAM, "number": INT64}, INT64, "sigil_regex_group_numbered"),
     },
     # `bits` has the number in its lowest `bytes`, 4 or 8. `part_of` stays inside the list.
-    "std.binary": {
+    "std.formats.binary": {
         "float_bits": ({"value": FLOAT64, "bytes": INT64}, INT64, "sigil_encoding_float_bits"),
         "float_of": ({"bits": INT64, "bytes": INT64}, FLOAT64, "sigil_encoding_float_of"),
         "part_of": ({"data": _BYTES, "start": INT64, "count": INT64}, _BYTES, "sigil_encoding_part"),
         "append_bytes": _APPEND_BYTES,
     },
-    "std.env": {
+    "std.system.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
         "vars": ({}, MapType(STRING, STRING), "sigil_env_vars"),
     },
-    "std.log": {
+    "std.system.log": {
         "start": ({"level": INT32, "format": INT32, "file": STRING}, NONE, "sigil_log_setup"),
         "lowest_level": ({}, INT32, "sigil_log_lowest"),
         "format_number": ({}, INT32, "sigil_log_form"),
         "now": ({}, STRING, "sigil_log_now"),
         "write": ({"line": STRING}, NONE, "sigil_log_write"),
     },
-    "std.math": {
+    "std.numbers.math": {
         name: (dict.fromkeys(parameters, FLOAT64), FLOAT64, lowering)
         for name, (parameters, lowering) in {
             "sqrt": (("x",), "llvm.sqrt"),
@@ -609,13 +612,13 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
 }
 _PRIVATE_MODULES = (
-    "std.archive.shared std.binary std.collections std.digest std.gzip std.http.messages std.http.wire "
-    "std.linalg std.log std.matrix std.regex std.sqlite std.testing std.weak"
+    "std.files.archive.shared std.formats.binary std.data.collections std.files.digest std.files.gzip std.network.http.messages std.network.http.wire "
+    "std.numbers.linalg std.system.log std.numbers.matrix std.formats.regex std.data.sqlite std.language.testing std.language.weak"
 ).split()
 # Natives that only the Sigil file of their module calls, because they need default values or back a method.
 _PRIVATE_NATIVES = frozenset(
     {
-        ("std.fs", name)
+        ("std.files.fs", name)
         for name in (
             "overwrite_text",
             "overwrite_bytes",
@@ -631,19 +634,23 @@ _PRIVATE_NATIVES = frozenset(
             "remove_tree",
         )
     }
-    | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
-    | {("std.path", "working_dir")}
-    | {("std.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
-    | {("std.tasks", "run_group")}
-    | {("std.net", name) for name in ("peer_host", "peer_port", "append_bytes")}
-    | {("std.date.zones", "zone_file")}
-    | {("std.random", "system_seed"), ("std.uuid", "random_bits")}
-    | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
-    | {("std.csv", "text_between"), ("std.document", "variant_at")}
-    | {("std.http.blocking", name) for name in ("run", "call")}
-    | {("std.http.server", name) for name in ("log_line", "is_open")}
-    | {("std.collections.queues", "index_error")}
-    | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
+    | {
+        ("std.files.io", name)
+        for name in _NATIVE_FUNCTIONS["std.files.io"]
+        if name.startswith(("file_", "buffer_", "standard_"))
+    }
+    | {("std.files.path", "working_dir")}
+    | {("std.chrono.time", name) for name in ("clock_monotonic", "clock_system", "ended_within")}
+    | {("std.concurrent.tasks", "run_group")}
+    | {("std.network.net", name) for name in ("peer_host", "peer_port", "append_bytes")}
+    | {("std.chrono.date.zones", "zone_file")}
+    | {("std.numbers.random", "system_seed"), ("std.formats.uuid", "random_bits")}
+    | {("std.formats.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
+    | {("std.formats.csv", "text_between"), ("std.formats.document", "variant_at")}
+    | {("std.network.http.blocking", name) for name in ("run", "call")}
+    | {("std.network.http.server", name) for name in ("log_line", "is_open")}
+    | {("std.data.collections.queues", "index_error")}
+    | {("std.system.process", name) for name in ("start_child", "child_pipe", "read_all")}
     | {(module, name) for module in _PRIVATE_MODULES for name in _NATIVE_FUNCTIONS[module]}
 )
 
@@ -651,48 +658,48 @@ _PRIVATE_NATIVES = frozenset(
 # Natives that end the value of a `linear` or `affine` variable, which is their first argument.
 FINISHING_NATIVES = frozenset({"sigil_stream_close", "sigil_listener_stop"})
 
-# Natives whose result depends only on their arguments. A buffer of std.io is memory, so it counts as a value.
+# Natives whose result depends only on their arguments. A buffer of std.files.io is memory, so it counts as a value.
 PURE_NATIVES = frozenset(
     qualified_codegen_name(module_name, name)
     for module_name, name in (
-        *(("std.math", name) for name in _NATIVE_FUNCTIONS["std.math"]),
-        *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
-        *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
-        *(("std.binary", name) for name in _NATIVE_FUNCTIONS["std.binary"]),
-        *(("std.digest", name) for name in ("digest_of", "signed", "equal_bytes", "checksum")),
-        *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
-        *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
-        *(("std.collections.queues", "index_error"), ("std.csv", "text_between")),
-        *(("std.document", "variant_at"), ("std.weak", "identity_of")),
-        *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
-        *(("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]),
+        *(("std.numbers.math", name) for name in _NATIVE_FUNCTIONS["std.numbers.math"]),
+        *(("std.files.io", name) for name in _NATIVE_FUNCTIONS["std.files.io"] if name.startswith("buffer_")),
+        *(("std.formats.encoding", name) for name in _NATIVE_FUNCTIONS["std.formats.encoding"]),
+        *(("std.formats.binary", name) for name in _NATIVE_FUNCTIONS["std.formats.binary"]),
+        *(("std.files.digest", name) for name in ("digest_of", "signed", "equal_bytes", "checksum")),
+        *(("std.formats.regex", name) for name in _NATIVE_FUNCTIONS["std.formats.regex"]),
+        *(("std.data.collections", name) for name in _NATIVE_FUNCTIONS["std.data.collections"]),
+        *(("std.data.collections.queues", "index_error"), ("std.formats.csv", "text_between")),
+        *(("std.formats.document", "variant_at"), ("std.language.weak", "identity_of")),
+        *(("std.numbers.matrix", name) for name in _NATIVE_FUNCTIONS["std.numbers.matrix"]),
+        *(("std.numbers.linalg", name) for name in _NATIVE_FUNCTIONS["std.numbers.linalg"]),
     )
 )
 _READS_BUFFER = frozenset(
-    qualified_codegen_name("std.io", name) for name in ("buffer_text", "buffer_content", "buffer_size")
+    qualified_codegen_name("std.files.io", name) for name in ("buffer_text", "buffer_content", "buffer_size")
 )
 
 
 def changes_its_argument(native: str) -> bool:
     """Whether a native of PURE_NATIVES moves or changes its first argument."""
-    if native == qualified_codegen_name("std.binary", "append_bytes"):
+    if native == qualified_codegen_name("std.formats.binary", "append_bytes"):
         return True
-    return native.startswith(qualified_codegen_name("std.io", "buffer_")) and native not in _READS_BUFFER
+    return native.startswith(qualified_codegen_name("std.files.io", "buffer_")) and native not in _READS_BUFFER
 
 
 def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
-    if module_name == "std.fs":
+    if module_name == "std.files.fs":
         return name != "current_dir"  # The system answers it from memory.
-    if module_name == "std.http.blocking":
+    if module_name == "std.network.http.blocking":
         return name == "run"
-    if module_name in {"std.gzip", "std.archive.shared"}:
+    if module_name in {"std.files.gzip", "std.files.archive.shared"}:
         return name in {"open_file", "open_part"}
-    if module_name == "std.sqlite":
+    if module_name == "std.data.sqlite":
         return name == "now"
-    if module_name == "std.digest":
+    if module_name == "std.files.digest":
         return name == "scrypt"  # It works for a tenth of a second.
-    return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
+    return module_name == "std.files.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
 # The natives that need OpenSSL, each with the form for a call without TLS and its first parameter of TLS.
@@ -732,17 +739,17 @@ def result_member(codegen_name: str, signature: FunctionType, given: Sequence[Se
 _NO = ASTNode(ASTType.BOOLEAN_LITERAL, "false")
 _NOT_GIVEN = ASTNode(ASTType.STRING_LITERAL, "")
 _DEFAULTS = {
-    ("std.io", "write_bytes"): (_NO,),
-    ("std.io", "write_text"): (_NO,),
-    ("std.net", "connect"): (_NO, _NOT_GIVEN),
-    ("std.net", "listen"): (_NO, _NOT_GIVEN, _NOT_GIVEN),
+    ("std.files.io", "write_bytes"): (_NO,),
+    ("std.files.io", "write_text"): (_NO,),
+    ("std.network.net", "connect"): (_NO, _NOT_GIVEN),
+    ("std.network.net", "listen"): (_NO, _NOT_GIVEN, _NOT_GIVEN),
 }
 
 
 def _defaults(module_name: str, name: str, count: int) -> tuple[ASTNode | None, ...]:
     """The defaults of a native.
 
-    A function in the .sl file could have it too, but every program that imports std.io would then link libuv.
+    A function in the .sl file could have it too, but every program that imports std.files.io would then link libuv.
     """
     last = _DEFAULTS.get((module_name, name), ())
     return (*(None,) * (count - len(last)), *last) if last else ()
@@ -776,11 +783,11 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
 
 
 _PRIVATE_HANDLES = {
-    "std.io": (FILE_HANDLE,),
-    "std.gzip": (GZIP_STREAM,),
-    "std.digest": (DIGEST_STATE,),
-    "std.weak": (WEAK_CELL,),
-    "std.archive.shared": (FILE_HANDLE, ARCHIVE_PACKER),
+    "std.files.io": (FILE_HANDLE,),
+    "std.files.gzip": (GZIP_STREAM,),
+    "std.files.digest": (DIGEST_STATE,),
+    "std.language.weak": (WEAK_CELL,),
+    "std.files.archive.shared": (FILE_HANDLE, ARCHIVE_PACKER),
 }
 
 
@@ -790,15 +797,15 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
             HandleSymbol(handle.kind, handle, codegen_name=handle.name, is_private_native=True)
             for handle in _PRIVATE_HANDLES[module_name]
         )
-    if module_name == "std.json":
+    if module_name == "std.formats.json":
         return (HandleSymbol("Json", JSON, codegen_name=JSON.name),)
-    if module_name == "std.net":
+    if module_name == "std.network.net":
         return tuple(
             HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (TCP_STREAM, TCP_LISTENER)
         )
-    if module_name == "std.process":
+    if module_name == "std.system.process":
         return tuple(HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (CHILD, PIPE))
-    if module_name == "std.worker":
+    if module_name == "std.concurrent.worker":
         handles = (WorkerType(TypeParameterType("R")), SenderType(_T), ReceiverType(_T))
         return tuple(
             HandleSymbol(
@@ -809,7 +816,7 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
             )
             for handle in handles
         )
-    if module_name == "std.sqlite":
+    if module_name == "std.data.sqlite":
         return (
             HandleSymbol("Value", DATABASE_VALUE, codegen_name=qualified_codegen_name(module_name, "Value")),
             HandleSymbol("Row", DATABASE_ROW, codegen_name=qualified_codegen_name(module_name, "Row")),
@@ -823,6 +830,6 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
                 )
             ),
         )
-    if module_name == "std.shared":
+    if module_name == "std.system.shared":
         return (HandleSymbol(SHARED_BUFFER.kind, SHARED_BUFFER, codegen_name=SHARED_BUFFER.name),)
     return ()

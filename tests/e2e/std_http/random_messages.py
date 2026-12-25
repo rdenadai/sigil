@@ -1,6 +1,6 @@
 """Random messages of HTTP/1.1, nearly right ones among them, and a small strict reader that says what each one means.
 
-The reader follows RFC 9112 and what docs/lang/std/http.md refuses. It shares nothing with std.http, so a difference
+The reader follows RFC 9112 and what docs/lang/std/http.md refuses. It shares nothing with std.network.http, so a difference
 between the two is an error of one of them.
 """
 

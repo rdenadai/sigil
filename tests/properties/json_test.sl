@@ -1,8 +1,8 @@
-# Facts about std.json that hold for every value. `tests/e2e/properties` runs this file.
+# Facts about std.formats.json that hold for every value. `tests/e2e/properties` runs this file.
 
-import std.json as json
-from std.json import Json, JsonError
-from std.testing import Draw
+import std.formats.json as json
+from std.formats.json import Json, JsonError
+from std.language.testing import Draw
 
 fn float_value() -> float64 & {Draw}:
     let parts: list[float64] = [0.0, -0.0, 0.1, 1.5, 2.0, 1e22, 1e23, 5e-324, 1.7976931348623157e308, 9007199254740993.0]

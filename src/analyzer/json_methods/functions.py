@@ -1,9 +1,10 @@
-"""`from_json` and `to_json` of std.json, `from_row` of std.sqlite, and `from_settings` of std.settings: which types have
-them, and the functions that `@derive` writes for a record.
+"""`from_json` and `to_json` of std.formats.json, `from_row` of std.data.sqlite, and `from_settings` of std.system.settings:
+which types have them, and the functions that `@derive` writes for a record.
 
-A class declares both methods itself. For any other type, a call of one is a call of a function: that of std.json for a
-type of the language, such as `list_from_json[T]`, or that of the record, which is written as source here. So generics,
-imports, purity and ownership need no rule of their own beside `json_function`, which finds the function of a type.
+A class declares both methods itself. For any other type, a call of one is a call of a function: that of std.formats.json for
+a type of the language, such as `list_from_json[T]`, or that of the record, which is written as source here. So
+generics, imports, purity and ownership need no rule of their own beside `json_function`, which finds the function of a
+type.
 """
 
 from __future__ import annotations
@@ -35,9 +36,9 @@ from src.analyzer.types import (
     is_json,
 )
 
-MODULE = "std.json"
-SQLITE = "std.sqlite"
-SETTINGS = "std.settings"
+MODULE = "std.formats.json"
+SQLITE = "std.data.sqlite"
+SETTINGS = "std.system.settings"
 # The method of each protocol, how to declare it, and the module that has the protocol.
 JSON_PROTOCOLS = {"FromJson": "from_json", "ToJson": "to_json", "FromRow": "from_row", "Settings": "from_settings"}
 JSON_METHODS = {
@@ -65,7 +66,7 @@ JSON_ERRORS = {MODULE: JSON_ERROR, SQLITE: SQLITE_ERROR, SETTINGS: SETTINGS_ERRO
 
 
 def part_of(kind: SemanticType) -> tuple[str, SemanticType] | None:
-    """Return what holds the values of a type, as the functions of std.json name it, and the type of those values."""
+    """Return what holds the values of a type, as std.formats.json names it, and the type of those values."""
     if isinstance(kind, OptionType):
         return "option", kind.inner
     if isinstance(kind, CollectionType) and kind.name.startswith("list["):

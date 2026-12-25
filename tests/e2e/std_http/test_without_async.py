@@ -1,4 +1,4 @@
-"""std.http_sync: the same client and server for programs without async.
+"""std.network.http_sync: the same client and server for programs without async.
 
 Coverage program: docs/examples/04-expert/21m-http.sl.
 """
@@ -19,11 +19,11 @@ from tests.e2e.std_http.server_process import build, connect, free_port, running
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-PROGRAM = """import std.env as env
-import std.http_sync as http
-import std.time as time
-from std.http_sync import Request, Response
-from std.json import FromJson, ToJson
+PROGRAM = """import std.system.env as env
+import std.network.http_sync as http
+import std.chrono.time as time
+from std.network.http_sync import Request, Response
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record User:
@@ -137,7 +137,7 @@ def test_both_sides(binary: Path, tmp_path: Path) -> None:
 
 
 def test_a_call_in_async_code_is_an_error(tmp_path: Path) -> None:
-    source = "import std.http_sync as http\n\nasync fn main() -> None:\n    print(http.get('http://h/'))\n"
+    source = "import std.network.http_sync as http\n\nasync fn main() -> None:\n    print(http.get('http://h/'))\n"
     assert "Blocking call in async fn would stop every Task" in errors(tmp_path, source)
 
 

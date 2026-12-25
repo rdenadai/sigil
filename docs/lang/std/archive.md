@@ -1,12 +1,12 @@
-# `std.archive`: ZIP and TAR Files
+# `std.files.archive`: ZIP and TAR Files
 
 **Status: implemented.**
 
-`std.archive` packs files and folders into one file, and unpacks them: `.zip`, `.tar`, `.tar.gz`,
+`std.files.archive` packs files and folders into one file, and unpacks them: `.zip`, `.tar`, `.tar.gz`,
 and `.tgz`.
 
 ```sigil
-import std.archive as archive
+import std.files.archive as archive
 
 fn main() -> Result[None, Error]:
     let out = try archive.create('report.zip')

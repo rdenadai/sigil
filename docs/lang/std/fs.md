@@ -1,14 +1,14 @@
-# `std.fs`: Files and Directories
+# `std.files.fs`: Files and Directories
 
 **Status: implemented.** Linux is tested, macOS is best effort, and Windows is
 not supported yet.
 
-`std.fs` reads, writes, lists, copies, and removes files. Learn it in
+`std.files.fs` reads, writes, lists, copies, and removes files. Learn it in
 [Files](../02-intermediate/08-files.md).
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 fn main() -> Result[None, IoError]:
     let folder = try fs.temp_dir()
@@ -29,7 +29,7 @@ This prints `[milk, bread, eggs]`, `16`, and `false`. The programs
 show more.
 
 Every call except `current_dir` stops the thread, so `async` code cannot use it.
-Await [the functions of `std.io`](io.md#async-functions) with the same names there.
+Await [the functions of `std.files.io`](io.md#async-functions) with the same names there.
 
 ## Whole files
 
@@ -69,8 +69,8 @@ fn temp_file() -> Result[File, IoError]
 | `edit` | read and write an existing file |
 | `temp_file` | read and write a file that disappears when closed |
 
-`std.fs` exports the type `File` too. Its methods are in
-[`std.io`](io.md#file).
+`std.files.fs` exports the type `File` too. Its methods are in
+[`std.files.io`](io.md#file).
 
 ## Information
 

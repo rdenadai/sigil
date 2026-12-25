@@ -1,6 +1,6 @@
 # Objects in a list: method calls that write to fields, and an object that is made and dropped in each step.
 
-import std.env as env
+import std.system.env as env
 
 class Account:
     pub balance: int64

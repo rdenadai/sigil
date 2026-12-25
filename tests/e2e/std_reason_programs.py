@@ -6,8 +6,8 @@ _BROKEN = """fn broken() -> Result[string, IoError]:
 """
 
 # A value that C made equals, hashes, prints and copies like one that Sigil made.
-VALUES = f"""import std.fs as fs
-from std.io import IoError, IoReason
+VALUES = f"""import std.files.fs as fs
+from std.files.io import IoError, IoReason
 {_BROKEN}
 record Kept:
     reason: IoReason
@@ -63,8 +63,8 @@ Kept { reason: NotFound, count: 1 }
 """
 
 # try, catch, finally, a conversion to Error, and an error that a file gives after close.
-FLOW = f"""import std.fs as fs
-from std.io import IoError, IoReason
+FLOW = f"""import std.files.fs as fs
+from std.files.io import IoError, IoReason
 {_BROKEN}
 fn closed() -> Result[None, IoError]:
     let file = try fs.temp_file()
@@ -107,8 +107,8 @@ end
 """
 
 # An error that ends an effectful function, one that an operation carries, and one that a clause returns.
-EFFECTS = f"""import std.fs as fs
-from std.io import IoError, IoReason
+EFFECTS = f"""import std.files.fs as fs
+from std.files.io import IoError, IoReason
 {_BROKEN}
 effect Ask:
     fn fallback(error: IoError) -> Result[string, IoError]:
@@ -141,11 +141,11 @@ Err(IoError { reason: Closed, message: Other { errno: 5 } })
 """
 
 # Tasks, some cancelled or never awaited, and errors that cross from a worker by its result and by a channel.
-TASKS = f"""import std.fs as fs
-import std.io as io
-import std.worker as worker
-from std.io import IoError, IoReason
-from std.worker import Sender, WorkerError
+TASKS = f"""import std.files.fs as fs
+import std.files.io as io
+import std.concurrent.worker as worker
+from std.files.io import IoError, IoReason
+from std.concurrent.worker import Sender, WorkerError
 {_BROKEN}
 fn job(which: int32) -> Result[string, IoError]:
     if which == 0:

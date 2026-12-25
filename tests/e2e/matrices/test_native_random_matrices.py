@@ -124,7 +124,7 @@ class Program:
             self.show(f"`{{{name}.shape()}} {{{name}.size()}}`", f"{model.shape} {size}")
 
     def source(self) -> str:
-        helpers = ["import std.matrix as matrix", "from std.matrix import MatrixError", ""]
+        helpers = ["import std.numbers.matrix as matrix", "from std.numbers.matrix import MatrixError", ""]
         helpers += ["fn at(index: list[int64]) -> list[int64]:", "    return index", ""]
         for kind in VALUES:
             for depth in (1, 2, 3):

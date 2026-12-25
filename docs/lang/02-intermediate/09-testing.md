@@ -178,10 +178,10 @@ fail, and runs them first. This works for the code that
 | a [refinement type](../04-expert/15-refinement-types.md) of one of these | only values that satisfy the condition |
 
 Any other type needs a generator after `from`. That is an expression, usually a call
-of a function that performs `Draw` from [`std.testing`](../std/testing.md):
+of a function that performs `Draw` from [`std.language.testing`](../std/testing.md):
 
 ```sigil
-from std.testing import Draw
+from std.language.testing import Draw
 
 fn dice() -> int32 & {Draw}:
     return perform Draw.int32(1, 6)

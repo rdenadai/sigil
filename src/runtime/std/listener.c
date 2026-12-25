@@ -8,7 +8,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-/* The listeners of std.net (SEP-064).
+/* The listeners of std.network.net (SEP-064).
  *
  * The loop only tells that a client waits; the client is taken from the system when a Task asks for it.
  * uv_listen would take one before that, and would close the clients in the queue without a word when no

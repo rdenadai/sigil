@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #212.
 
-**Guide:** [`std.uuid`](../lang/std/uuid.md). **Example:** [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl).
+**Guide:** [`std.formats.uuid`](../lang/std/uuid.md). **Example:** [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl).
 
 ## Motivation
 
@@ -21,8 +21,8 @@ text that may be anything, and cannot make one.
 ## Proposal
 
 ```sigil
-import std.uuid as uuid
-from std.uuid import Uuid
+import std.formats.uuid as uuid
+from std.formats.uuid import Uuid
 
 record User:
     id: Uuid
@@ -75,7 +75,7 @@ The constants are `DNS`, `URL`, `OID`, and `X500` for `v5` and `v3`, and `NIL` a
 
 ## Implementation notes
 
-- In Sigil, with the clock of `std.time`, and a private native that asks the system for 64 random
+- In Sigil, with the clock of `std.chrono.time`, and a private native that asks the system for 64 random
   bits, as `random.secure_bytes` does, and ends the program without them. SHA-1 and MD5 stay
   private to the module: they are not for new uses.
 - `v7` fills the 74 bits after the time at random. In the same millisecond, or when the clock goes

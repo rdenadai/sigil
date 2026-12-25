@@ -4,7 +4,7 @@
 
 #include "../../lists_internal.h"
 
-/* Connections and requests of std.sqlite, and how a program fills and reads one. perform.c talks to SQLite. */
+/* Connections and requests of std.data.sqlite, and how a program fills and reads one. perform.c talks to SQLite. */
 
 static uint8_t *copied(const uint8_t *bytes, uint64_t length) {
     uint8_t *copy = allocate((size_t)length + 1); /* a text ends with a 0 for C */

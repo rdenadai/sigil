@@ -12,7 +12,7 @@ superseded-by:
 > **Status:** implemented. Answers #203, without percent encoding, which goes with URLs
 > (#341).
 
-**Guide:** [`std.encoding`](../lang/std/encoding.md). **Example:** [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl).
+**Guide:** [`std.formats.encoding`](../lang/std/encoding.md). **Example:** [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl).
 
 ## Motivation
 
@@ -23,11 +23,11 @@ is damaged.
 
 ## Proposal
 
-One module, `std.encoding`, with a pair of functions for each encoding: `x` writes, and
+One module, `std.formats.encoding`, with a pair of functions for each encoding: `x` writes, and
 `from_x` reads.
 
 ```sigil
-import std.encoding as encoding
+import std.formats.encoding as encoding
 
 fn main() -> Result[None, Error]:
     print(encoding.hex(encoding.utf8('olá')))        # 6f6cc3a1
@@ -92,7 +92,7 @@ from_base64: expected a digit or '=' at position 3 but got the end
 from_utf8: expected a character at position 1 but got the byte 0xc3
 ```
 
-### UTF-8 and `std.io`
+### UTF-8 and `std.files.io`
 
 `io.encode_utf8` and `io.decode_utf8` move here, as `utf8` and `from_utf8_lossy`. Two
 names for one thing would stay for ever, and the name `decode_utf8` does not say that it
@@ -110,7 +110,7 @@ replaces bytes. The old names are gone.
 
 ## Implementation notes
 
-- `src/std/encoding.sl` has the functions and the messages. UTF-8 keeps the C code that
+- `src/std/formats/encoding.sl` has the functions and the messages. UTF-8 keeps the C code that
   `string` uses, with one more native that gives the position of the first wrong byte.
 - The loops of hex and base64 are in C, in `src/runtime/encoding.c`. In Sigil, with
   `--optimize` and 5 MB, they took 290 ms and 200 ms to write and about 140 ms to read, so
@@ -137,7 +137,7 @@ replaces bytes. The old names are gone.
 
 | Question | Decision |
 |---|---|
-| Do the two functions of `std.io` move, or only get a strict neighbor? | move: UTF-8 is an encoding like the others, and `std.io` already changes with SEP-061 |
+| Do the two functions of `std.files.io` move, or only get a strict neighbor? | move: UTF-8 is an encoding like the others, and `std.files.io` already changes with SEP-061 |
 | Does the URL form accept `=`? | yes: tokens in the wild have both, and neither is ambiguous |
 
 ## Not included

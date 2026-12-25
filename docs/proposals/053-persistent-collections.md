@@ -11,9 +11,9 @@ superseded-by:
 
 > **Status:** implemented: `PersistentVector`, `PersistentMap`, and `PersistentSet`,
 > with `==`, hashing, use in records, and updates in place of a version that nothing
-> else holds. Extends [SEP-042](042-standard-library-modules.md) with a new module, `std.collections`.
+> else holds. Extends [SEP-042](042-standard-library-modules.md) with a new module, `std.data.collections`.
 
-**Guide:** [`std.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
+**Guide:** [`std.data.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
 
 ## Motivation
 
@@ -28,7 +28,7 @@ old version intact. They share almost all structure between versions, so an
 update costs O(log n) instead of O(n):
 
 ```sigil
-from std.collections import PersistentVector
+from std.data.collections import PersistentVector
 
 let original = PersistentVector[int64]([10, 20, 30])
 let updated = original.set(1, 99)
@@ -45,7 +45,7 @@ values sent between workers ([SEP-045](045-workers-and-isolates.md)).
 
 ## Syntax
 
-No new syntax. `std.collections` is an ordinary `std` module, imported with
+No new syntax. `std.data.collections` is an ordinary `std` module, imported with
 the forms of [SEP-013](013-modules.md) and SEP-042.
 
 ## Semantics
@@ -122,7 +122,7 @@ the same. Only the time of the program and the number of calls of the `hash` and
 of a key can differ, so no program should depend on that number:
 
 ```sigil
-from std.collections import PersistentVector
+from std.data.collections import PersistentVector
 
 fn squares(count: int64) -> PersistentVector[int64]:
     let found = PersistentVector[int64]([])
@@ -195,7 +195,7 @@ record or class that contains itself through a persistent collection is E0379. T
 error names that record or class. An enum can contain itself, so a tree is an enum
 with a field such as `kids: PersistentVector[Tree]`.
 
-The compiler knows that the classes of `std.collections` are persistent, because no
+The compiler knows that the classes of `std.data.collections` are persistent, because no
 code of the module changes an object that two holders can reach. There is no syntax for it,
 and a class of the program with the same shape gets the usual rules. So does a
 subclass: a copy of one of its objects is always a new object, because the fields that
@@ -220,7 +220,7 @@ an element whose own `to_string` has an effect has no text there.
 ### What is Sigil and what is native
 
 Following SEP-042's rule "prefer Sigil code", the algorithms are written in
-`src/std/collections.sl` as generic classes ([SEP-021](021-generics.md)):
+`src/std/data/collections.sl` as generic classes ([SEP-021](021-generics.md)):
 trie descent, path copying, and HAMT bitmap indexing. Each
 node holds its children in a list that no code changes after the node is built.
 
@@ -238,7 +238,7 @@ Updates in place need three more, which read a reference count: `object_held_onc
 `list_held_once`, and `item_held_once`.
 
 `hash_of` and `values_equal` take type parameters. SEP-042 forbids that for
-natives; SEP-045 made an exception for `std.worker`, whose lowering receives
+natives; SEP-045 made an exception for `std.concurrent.worker`, whose lowering receives
 the type-ops descriptor of each type argument. This SEP asks for the same
 exception for these two natives. All natives of the module are private to it.
 
@@ -363,7 +363,7 @@ Settled when the SEP was accepted (2026-12-23):
   fixed `array` would reserve all of them. The lists are not frozen at run time:
   freezing copies the value into a snapshot ([SEP-009](009-collections.md)), which
   would copy the subtrees and freeze the elements. The node class is private, so
-  only `std.collections` can reach them.
+  only `std.data.collections` can reach them.
 - **No `PersistentList`.** `PersistentVector` covers its uses, and a cons list
   can be added later without a change to the others.
 - **`set` and `get(k, fallback)` on maps**, not `put`: the
@@ -376,7 +376,7 @@ Settled when the SEP was accepted (2026-12-23):
 
 ## Status
 
-All phases are complete, in `src/std/collections.sl` and
+All phases are complete, in `src/std/data/collections.sl` and
 `src/codegen/typeops/persistent.py`.
 Sharing of nodes relies on lists that hold objects themselves, not copies
 (SEP-009).

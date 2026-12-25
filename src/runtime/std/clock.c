@@ -6,7 +6,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/* The clocks of std.time, in nanoseconds. An int64 holds them until the year 2262. */
+/* The clocks of std.chrono.time, in nanoseconds. An int64 holds them until the year 2262. */
 
 static int64_t read_clock(clockid_t clock) {
     struct timespec now;

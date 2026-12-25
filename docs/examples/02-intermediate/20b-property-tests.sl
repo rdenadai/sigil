@@ -1,7 +1,7 @@
 # Property tests: a test with parameters runs with many generated values.
 # Run the tests with `sigil test <this file>`. A normal build runs main, which uses the same generators.
 
-from std.testing import Draw, frequency, list_of
+from std.language.testing import Draw, frequency, list_of
 
 record Order:
     item: string

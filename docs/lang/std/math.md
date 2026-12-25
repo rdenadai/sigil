@@ -1,13 +1,13 @@
-# `std.math`: Mathematics
+# `std.numbers.math`: Mathematics
 
 **Status: implemented.**
 
-`std.math` holds constants, roots, powers, rounding, logarithms, and
+`std.numbers.math` holds constants, roots, powers, rounding, logarithms, and
 trigonometry:
 
 ```sigil
-import std.math as math
-from std.math import PI, sqrt
+import std.numbers.math as math
+from std.numbers.math import PI, sqrt
 
 fn main() -> None:
     print(math.clamp(x=7, low=0, high=5))
@@ -93,7 +93,7 @@ others come from the platform's C library, and their last digits can differ,
 so compare them with a tolerance.
 
 The names of the C library stay hidden. A program can define its own `atan2`
-or `sin` next to `import std.math`.
+or `sin` next to `import std.numbers.math`.
 
 [Standard library](README.md)
 

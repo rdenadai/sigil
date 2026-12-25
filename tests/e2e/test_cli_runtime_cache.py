@@ -211,7 +211,7 @@ def test_programs_with_different_runtime_sources_share_the_objects(
     generator = "fn one() -> Iterator[int32]:\n    yield 1\n\n"
     main = "fn main() -> Result[None, PipelineError]:\n    for i in one():\n        print(i)\n"
     (tmp_path / "more.sl").write_text(
-        "import std.fs as fs\n\n" + generator + main + "    print(fs.exists('.'))\n    return Ok(None)\n"
+        "import std.files.fs as fs\n\n" + generator + main + "    print(fs.exists('.'))\n    return Ok(None)\n"
     )
     (tmp_path / "less.sl").write_text(generator + main + "    return Ok(None)\n")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))

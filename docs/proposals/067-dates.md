@@ -11,21 +11,21 @@ superseded-by:
 
 > **Status:** implemented. Answers #208.
 
-**Guide:** [`std.date`](../lang/std/date.md). **Example:** [`29-dates.sl`](../examples/02-intermediate/29-dates.sl).
+**Guide:** [`std.chrono.date`](../lang/std/date.md). **Example:** [`29-dates.sl`](../examples/02-intermediate/29-dates.sl).
 
 ## Motivation
 
-`std.time` measures time ([SEP-060](060-time-and-random.md)), but has no day, no month, and no text
+`std.chrono.time` measures time ([SEP-060](060-time-and-random.md)), but has no day, no month, and no text
 for people. Most languages answer with five types and rules for each pair of them. moment.js
 answered with one value and words that read like a sentence, and people still copy it.
 
-This SEP does the same: one type, `Date`, and one module, `std.date`.
+This SEP does the same: one type, `Date`, and one module, `std.chrono.date`.
 
 ## Proposal
 
 ```sigil
-import std.date as date
-from std.date import TimeUnit
+import std.chrono.date as date
+from std.chrono.date import TimeUnit
 
 fn main() -> Result[None, Error]:
     let now = date.now()
@@ -54,7 +54,7 @@ A `Date` is a moment, and the time zone in which people read it. A day alone is 
 | `today()` | the start of the present day |
 | `of(year, month, day)` | that day at midnight; a day that does not exist breaks the contract |
 | `parse(text, pattern='')` | `Result[Date, DateError]` |
-| `from_timestamp(timestamp)` | the `Date` of a `Timestamp` of `std.time` |
+| `from_timestamp(timestamp)` | the `Date` of a `Timestamp` of `std.chrono.time` |
 
 `parse` without a pattern reads ISO 8601, as databases, JSON, and TOML write it: `2026-12-24`,
 `2026-12-24T21:30`, `2026-12-24 21:30:00.250`, and the last two with `Z` or `-03:00`. With a pattern
@@ -82,7 +82,7 @@ A `Date` never changes: each method gives a new one.
 | `from_now(locale=Locale.En)` | `in 3 days`, `2 hours ago`, `just now` |
 | `to_utc()`, `to_local()` | the same moment, read in another zone |
 | `to_zone(name)` | `Result[Date, DateError]`; the same with a name such as `America/Sao_Paulo` |
-| `timestamp()` | the `Timestamp` of `std.time` |
+| `timestamp()` | the `Timestamp` of `std.chrono.time` |
 
 - **A part** is a variant of the enum `TimeUnit`: `Year`, `Month`, `Week`, `Day`, `Hour`, `Minute`,
   `Second`, or `Millisecond` ([the rule of SEP-042](042-standard-library-modules.md#types)). There
@@ -166,9 +166,9 @@ the same with its dates.
 
 ## Implementation notes
 
-- `src/std/date.sl` in Sigil: a class with the moment, in seconds and nanoseconds, and its zone.
-  The calendar is arithmetic on days. `src/std/date/zones.sl` has the calendar and the zones, and
-  `src/std/date/patterns.sl` the patterns: the compiler evaluates that small module alone to check a
+- `src/std/chrono/date.sl` in Sigil: a class with the moment, in seconds and nanoseconds, and its zone.
+  The calendar is arithmetic on days. `src/std/chrono/date/zones.sl` has the calendar and the zones, and
+  `src/std/chrono/date/patterns.sl` the patterns: the compiler evaluates that small module alone to check a
   constant pattern ([SEP-051](051-compile-time-execution.md)). Programs cannot import these two.
 - The only native reads a zone file. A file that is broken counts as none.
 - The zones are the files of the system, `/usr/share/zoneinfo`, so that updates of the system
@@ -198,7 +198,7 @@ the same with its dates.
 - **Plurals too**, `TimeUnit.Days`. Two names for one part, and a `match` would have to name both.
 - **Operators**, `later - earlier`. An operator has one type on both sides
   ([SEP-058](058-core-protocols.md)), and a `Duration` has no months.
-- **Inside `std.time`**, where `now()` already gives a `Timestamp`.
+- **Inside `std.chrono.time`**, where `now()` already gives a `Timestamp`.
 
 ## Decisions
 

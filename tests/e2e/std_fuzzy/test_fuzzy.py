@@ -1,4 +1,4 @@
-"""`std.fuzzy`: its numbers, and what ends the program."""
+"""`std.numbers.fuzzy`: its numbers, and what ends the program."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def test_wrong_degrees_and_places_end_the_program(tmp_path: Path, line: str, mes
 def run(folder: Path, line: str):
     program = folder / "main.sl"
     program.write_text(
-        "import std.fuzzy as fuzzy\n\nfn main() -> None:\n"
+        "import std.numbers.fuzzy as fuzzy\n\nfn main() -> None:\n"
         f"    let low: float64 = 2 * 1.0\n    let _ = low\n    {line}\n"
         "\nfn made(degree: float64) -> fuzzy.Controller[bool]:\n    let one = fuzzy.Controller[bool](0, 1)\n"
         "    one.rule(lambda now => degree, fuzzy.rises(0, 1))\n    return one\n"

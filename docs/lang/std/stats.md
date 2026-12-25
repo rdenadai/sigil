@@ -1,13 +1,13 @@
-# `std.stats`: Statistics and Distances
+# `std.numbers.stats`: Statistics and Distances
 
 **Status: implemented.**
 
-`std.stats` says what a row of numbers looks like, how two rows move together, and how far two
+`std.numbers.stats` says what a row of numbers looks like, how two rows move together, and how far two
 points are apart.
 
 ```sigil
-import std.stats as stats
-from std.stats import Distance
+import std.numbers.stats as stats
+from std.numbers.stats import Distance
 
 fn main() -> None:
     let times = [12.0, 15.0, 11.0, 90.0]

@@ -1,15 +1,15 @@
 # Shared Memory
 
-**Status: implemented.** `std.shared` works on Linux; macOS is best effort and
+**Status: implemented.** `std.system.shared` works on Linux; macOS is best effort and
 Windows is future work. See [SEP-044](../../proposals/044-process.md).
 
-Processes do not see each other's values. `std.shared` gives them the same
+Processes do not see each other's values. `std.system.shared` gives them the same
 bytes: one program creates a buffer with a name, another opens it by that name,
 and both read and write without a copy.
 
 ```sigil
-import std.shared as shared
-from std.shared import SharedError
+import std.system.shared as shared
+from std.system.shared import SharedError
 
 fn main() -> Result[None, SharedError]:
     let buffer = try shared.create('counter', 16)
@@ -60,7 +60,7 @@ Offsets are in bytes, from 0. Each number type has its own calls:
 | `float64` | 8 | `get_f64` | `set_f64` |
 | `list[byte]` | any | `read_bytes(buffer, offset, count)` | `write_bytes(buffer, offset, data)` |
 
-For text, use `utf8` and `from_utf8` of [`std.encoding`](../std/encoding.md) with
+For text, use `utf8` and `from_utf8` of [`std.formats.encoding`](../std/encoding.md) with
 the last row. A buffer holds bytes only: lists, strings, and records of Sigil cannot live in it.
 
 An access that does not fit in the buffer is a mistake in the program and ends

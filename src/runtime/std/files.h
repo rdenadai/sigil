@@ -23,7 +23,7 @@ enum { SIGIL_FILE_NOT_GZIP = 1 << 20, SIGIL_FILE_DAMAGED, SIGIL_FILE_CUT };
  * uses none. */
 int sigil_file_share(const sigil_file *file);
 
-/* The errors of std.io and std.fs. The message is `operation 'path': reason`. */
+/* The errors of std.files.io and std.files.fs. The message is `operation 'path': reason`. */
 std_error sigil_file_path_error(cause why, const char *operation, const sigil_string *path, const char *reason);
 std_error sigil_file_system_error(int error, const char *operation, const sigil_string *path);
 std_error sigil_file_text_error(const char *operation, const sigil_string *path, uint64_t offset);

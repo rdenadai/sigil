@@ -60,8 +60,8 @@ fn main() -> Result[None, PipelineError]:
 Async Tasks wait at the same time. This program takes 300 ms, not 500:
 
 ```sigil
-import std.io as io
-from std.io import IoError
+import std.files.io as io
+from std.files.io import IoError
 
 async fn brew(name: string, ms: int64) -> Result[string, IoError]:
     try await io.sleep(ms)
@@ -97,7 +97,7 @@ There is more: [protocols](docs/lang/03-advanced/02-protocols.md),
 You need Python 3.13 or later, [uv](https://docs.astral.sh/uv/),
 [LLVM](https://releases.llvm.org/) 20 or later with `llc` and `opt` on your
 `PATH`, and a C compiler: `cc`, or `clang` on macOS. Programs with `async` code
-also need libuv, those with `std.gzip` or `std.archive` need zlib, those with `std.sqlite` need libuv and SQLite,
+also need libuv, those with `std.files.gzip` or `std.files.archive` need zlib, those with `std.data.sqlite` need libuv and SQLite,
 and those with TLS or passwords need OpenSSL 3.
 
 ```sh

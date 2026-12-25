@@ -10,10 +10,10 @@
 #include <time.h>
 #include <unistd.h>
 
-/* The settings and the lines of std.log. They are here and not in the module, because each worker has modules of its
- * own, and all of them write to one log. */
+/* The settings and the lines of std.system.log. They are here and not in the module, because each worker has modules of
+ * its own, and all of them write to one log. */
 
-/* In the order of the enums of src/std/log.sl */
+/* In the order of the enums of src/std/system/log.sl */
 static const char *const LEVELS[] = {"debug", "info", "warn", "error"};
 static const char *const FORMATS[] = {"text", "json"};
 enum { INFO = 1, TEXT = 0, UNKNOWN = -1 };

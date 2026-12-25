@@ -71,7 +71,7 @@ The operand of `comptime` must:
   changes it" is a fact about the whole program, so a new line in another
   module could break the expression;
 - only call Sigil functions with bodies, or natives without effects, such as
-  those of `std.math` ([SEP-042](042-standard-library-modules.md)). A C
+  those of `std.numbers.math` ([SEP-042](042-standard-library-modules.md)). A C
   function and async code cannot run.
 
 Arguments may be literals, other `comptime` results, constants of any module,
@@ -394,7 +394,7 @@ Termination is not required: the time limit stops a looping evaluation.
 1. **MVP:** `comptime` on calls with scalar and string results, JIT in a
    child process, limits, diagnostics, array lengths from `comptime`, and the
    help text that suggests `comptime` where a constant is required. Done.
-2. Array results; `std.math` natives; the lint rule `L0401`. Done.
+2. Array results; `std.numbers.math` natives; the lint rule `L0401`. Done.
 3. Automatic evaluation in optimized builds. Done.
 4. Predicate evaluation for refinement literals (SEP-048). Done.
 5. Records, enums, tuples, `Option` and collections as results; results are kept across

@@ -1,4 +1,4 @@
-"""`std.net` when the test decides what the resolver answers and how much the sockets hold.
+"""`std.network.net` when the test decides what the resolver answers and how much the sockets hold.
 
 The harness includes streams.c and net.c and replaces the C library functions that ask the
 network, so every answer is the same on every machine. Coverage program:

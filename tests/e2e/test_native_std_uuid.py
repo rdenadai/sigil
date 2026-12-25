@@ -1,4 +1,4 @@
-"""Native behaviour of `std.uuid`, compared with Python, in a plain build and under AddressSanitizer.
+"""Native behaviour of `std.formats.uuid`, compared with Python, in a plain build and under AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/32-uuids.sl.
 """
@@ -17,7 +17,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = "import std.uuid as uuid\nfrom std.uuid import Uuid, UuidError\n\n"
+HEADER = "import std.formats.uuid as uuid\nfrom std.formats.uuid import Uuid, UuidError\n\n"
 SHOW = """fn show(found: Result[Uuid, UuidError]) -> None:
     match found:
         Ok(id) => print(`{id} {uuid.version(id)}`)
@@ -129,7 +129,7 @@ def test_parse_says_what_is_wrong(tmp_path: Path) -> None:
 
 def test_the_bytes_have_the_order_of_the_text(tmp_path: Path) -> None:
     example = uuid.UUID(EXAMPLES[7])
-    source = f"""{HEADER}import std.encoding as encoding
+    source = f"""{HEADER}import std.formats.encoding as encoding
 
 {SHOW}fn main() -> None:
     let id: Uuid = Uuid('{example}')
@@ -214,8 +214,8 @@ ssize_t getrandom(void *bytes, size_t size, unsigned flags) {
 
 
 def test_one_goes_where_a_string_goes(tmp_path: Path) -> None:
-    source = f"""{HEADER}import std.json as json
-import std.worker as worker
+    source = f"""{HEADER}import std.formats.json as json
+import std.concurrent.worker as worker
 
 record User:
     id: Uuid

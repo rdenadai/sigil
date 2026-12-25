@@ -1,4 +1,4 @@
-# `std.json`: JSON
+# `std.formats.json`: JSON
 
 **Status: implemented.**
 
@@ -6,7 +6,7 @@ A JSON object is an ordinary `map`, and an array is a `list`. `parse` reads a te
 writes one:
 
 ```sigil
-import std.json as json
+import std.formats.json as json
 
 fn main() -> Result[None, Error]:
     let person = try json.parse('{"name": "Ana", "age": 41}')
@@ -17,7 +17,7 @@ fn main() -> Result[None, Error]:
 ```
 
 This prints `{"name":"Ana","age":42,"tags":["new","gift"]}`. For a file, use
-`json.parse(try fs.read_text(path))` with [`std.fs`](fs.md). Complete programs:
+`json.parse(try fs.read_text(path))` with [`std.files.fs`](fs.md). Complete programs:
 [`28b-json-documents.sl`](../../examples/02-intermediate/28b-json-documents.sl),
 [`28c-json-records.sl`](../../examples/02-intermediate/28c-json-records.sl), and
 [`28-json-values.sl`](../../examples/02-intermediate/28-json-values.sl).
@@ -48,8 +48,8 @@ fn dump[T: ToJson](value: T, indent: int32 = 0) -> Result[string, JsonError]
 type of a field is known only when the program runs, so a check comes before its use:
 
 ```sigil
-import std.json as json
-from std.json import Json
+import std.formats.json as json
+from std.formats.json import Json
 
 fn name_of(person: map[string, Json]) -> string:
     return match person.get('name'):
@@ -76,8 +76,8 @@ This prints `{age: 42}`, `nobody`, and `no email`. `null` is `None` too; use
 are the names in the document:
 
 ```sigil
-import std.json as json
-from std.json import FromJson, ToJson
+import std.formats.json as json
+from std.formats.json import FromJson, ToJson
 
 type Port = int32 where 1 <= value <= 65535
 
@@ -121,7 +121,7 @@ This prints `80` and `{"name":"web","address":{"host":"::1","port":80},"note":nu
 A class cannot derive the two. It writes them, and so chooses its form:
 
 ```sigil
-from std.json import Json, JsonError
+from std.formats.json import Json, JsonError
 
 class Color:
     pub name: string
@@ -166,7 +166,7 @@ It follows the rules of an [`Option` and a `Union`](../02-intermediate/07-match.
 A `match` or `is` finds the type that a value has:
 
 ```sigil
-from std.json import Json
+from std.formats.json import Json
 
 fn describe(value: Json) -> string:
     return match value:
@@ -185,7 +185,7 @@ A value whose type fits a part of the union becomes a `Json` where one is expect
 Compare a `Json` with a plain value directly:
 
 ```sigil
-import std.json as json
+import std.formats.json as json
 
 fn main() -> Result[None, Error]:
     let person = try json.parse('{"age": 41, "tags": ["new"], "score": 2.0}')

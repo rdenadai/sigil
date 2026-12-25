@@ -1,12 +1,12 @@
-# `std.time`: Durations, Clocks and Time Limits
+# `std.chrono.time`: Durations, Clocks and Time Limits
 
 **Status: implemented.**
 
-`std.time` measures how long something takes, reads the clock of the system, waits, and
+`std.chrono.time` measures how long something takes, reads the clock of the system, waits, and
 sets a limit for a Task:
 
 ```sigil
-import std.time as time
+import std.chrono.time as time
 
 async fn main() -> None:
     let start = time.monotonic()
@@ -106,7 +106,7 @@ fn plus(duration: Duration) -> Timestamp
 `now()` reads the clock of the system. To store a moment, write
 `now().since_epoch().nanoseconds()`, and read it back with
 `time.at(time.nanoseconds(stored))`. For days, months, and
-time zones, use [`std.date`](date.md).
+time zones, use [`std.chrono.date`](date.md).
 
 Someone can set this clock, also backwards, so use an `Instant` to measure. The two
 types do not mix:

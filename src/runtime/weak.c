@@ -1,4 +1,4 @@
-/* The cells of std.weak: one for each object that a Weak refers to, with its address until it is gone.
+/* The cells of std.language.weak: one for each object that a Weak refers to, with its address until it is gone.
 
    A flag in the count of an object tells that it has a cell, so an object without one pays nothing. A table leads from
    the object to the cell. Objects do not leave their thread, so each thread has a table of its own, without locks. */

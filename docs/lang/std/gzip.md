@@ -1,12 +1,12 @@
-# `std.gzip`: Compressed Data
+# `std.files.gzip`: Compressed Data
 
 **Status: implemented.**
 
-`std.gzip` reads and writes the format of `.gz` files, which logs, data files, and web services
+`std.files.gzip` reads and writes the format of `.gz` files, which logs, data files, and web services
 use.
 
 ```sigil
-import std.gzip as gzip
+import std.files.gzip as gzip
 
 fn main() -> Result[None, Error]:
     let log = try gzip.create('access.log.gz')

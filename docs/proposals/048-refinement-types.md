@@ -83,7 +83,7 @@ let port: Port = try Port.from(number)     # composes with try (SEP-018)
 let trusted: Port = Port(number)           # traps when the predicate fails
 ```
 
-`RefinementError` is a record of the module `std.refinement`. A file that declares a
+`RefinementError` is a record of the module `std.language.refinement`. A file that declares a
 refinement or names `RefinementError` imports it without writing so:
 
 ```sigil
@@ -128,7 +128,7 @@ of it.
 - An alias that nothing uses is the finding `unused-alias` of the linter
   ([SEP-036](036-linter.md)), unless it is exported.
 
-`std.http` exports `Fields`, and `std.stats`, `std.series`, and `std.cluster` export `Numbers`.
+`std.network.http` exports `Fields`, and `std.numbers.stats`, `std.numbers.series`, and `std.numbers.cluster` export `Numbers`.
 
 ## Semantics of refinements
 

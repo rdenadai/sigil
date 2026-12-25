@@ -11,7 +11,7 @@ import pytest
 
 from tests.cli.std_modules import analyze
 
-IMPORTS = "import std.matrix as matrix\nfrom std.matrix import MatrixError\n\n"
+IMPORTS = "import std.numbers.matrix as matrix\nfrom std.numbers.matrix import MatrixError\n\n"
 
 
 def errors(tmp_path: Path, source: str) -> str:
@@ -158,4 +158,4 @@ def test_conversions_need_no_import_of_the_error(tmp_path: Path) -> None:
         "        Err(error) => print(error.reason)\n"
     )
     graph, _ = analyze(tmp_path, source)
-    assert "std.matrix" in graph.modules
+    assert "std.numbers.matrix" in graph.modules

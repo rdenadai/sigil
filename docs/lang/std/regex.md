@@ -1,4 +1,4 @@
-# `std.regex`: Regular Expressions
+# `std.formats.regex`: Regular Expressions
 
 **Status: implemented.**
 
@@ -6,7 +6,7 @@ A pattern describes a form of text, such as a date or an address. Use one when `
 `replace` of a [string](../01-basics/04-strings.md#methods), which look for a fixed text, are not enough:
 
 ```sigil
-import std.regex as regex
+import std.formats.regex as regex
 
 fn main() -> None:
     let day = regex.compile(r'(?<year>\d{4})-(\d\d)-(\d\d)')

@@ -17,7 +17,7 @@ export record Point:
     x: int32
 """
 MAIN = """import shapes
-import std.process as process
+import std.system.process as process
 enum Color:
     red
     mixed { red: Color2, other: int32 }

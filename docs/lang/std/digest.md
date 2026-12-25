@@ -1,4 +1,4 @@
-# `std.digest`: Digests and Passwords
+# `std.files.digest`: Digests and Passwords
 
 **Status: implemented.**
 
@@ -6,8 +6,8 @@ A digest is a short value for data of any size. The same data has the same diges
 change gives another one.
 
 ```sigil
-import std.digest as digest
-import std.encoding as encoding
+import std.files.digest as digest
+import std.formats.encoding as encoding
 
 fn main() -> None:
     print(encoding.hex(digest.sha256('hello')))

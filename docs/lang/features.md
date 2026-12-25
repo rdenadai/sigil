@@ -108,9 +108,9 @@ Designs without a guide page are in the
 | [Lazy pipelines](04-expert/07-iterators.md#stages) | [029](../proposals/029-lazy-pipeline-operations.md) | [`27b-pipeline-stages.sl`](../examples/04-expert/27b-pipeline-stages.sl) | implemented |
 | [Generators, `yield`](04-expert/08-generators.md) | [041](../proposals/041-generators-and-yield.md) | [`21b-generators.sl`](../examples/04-expert/21b-generators.sl) | implemented |
 | [`async`, `await`, `spawn`](04-expert/02-async.md) | [023](../proposals/023-async-await.md) | [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) | implemented |
-| [Files in async code](04-expert/02-async.md#waiting-with-stdio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl) | implemented |
-| [TCP clients](04-expert/02-async.md#talking-to-a-server-with-stdnet) | [040](../proposals/040-concurrent-executor-and-async-io.md) |  | implemented |
-| [Timers and line input in async code](04-expert/02-async.md#waiting-with-stdio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) | implemented |
+| [Files in async code](04-expert/02-async.md#waiting-with-stdfilesio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl) | implemented |
+| [TCP clients](04-expert/02-async.md#talking-to-a-server-with-stdnetworknet) | [040](../proposals/040-concurrent-executor-and-async-io.md) |  | implemented |
+| [Timers and line input in async code](04-expert/02-async.md#waiting-with-stdfilesio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) | implemented |
 
 ## Modules, system, and C
 

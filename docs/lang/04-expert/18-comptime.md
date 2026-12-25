@@ -32,7 +32,7 @@ It can read:
 
 - literals, and other `comptime` values;
 - functions, classes and constants of your modules, and `std` modules that need no
-  system, such as `std.math`;
+  system, such as `std.numbers.math`;
 - a `const` of the function around it, when its value is known.
 
 It cannot read a `let`, a parameter, `self` or a type parameter. This is `E0405`:

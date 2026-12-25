@@ -139,7 +139,7 @@ not checked, and neither are names declared with `export` or re-exported with
   initializer of a module `const` or in the body of a loop. The rule runs no code,
   so the evaluation that it suggests can still fail.
 - **`sql-template` (L0501).** A string template with a value in it as the `sql` argument of a
-  method of [`std.sqlite`](078-sqlite.md). A template that a variable carries to the call is not
+  method of [`std.data.sqlite`](078-sqlite.md). A template that a variable carries to the call is not
   reported.
 
 ### Levels and exit status

@@ -1,14 +1,14 @@
-# `std.settings`: Settings of a Program
+# `std.system.settings`: Settings of a Program
 
 **Status: implemented.**
 
-`std.settings` fills a record from environment variables and, on the computer of a developer, from a
+`std.system.settings` fills a record from environment variables and, on the computer of a developer, from a
 file `.env`. A setting that is missing or wrong stops the program at its start, and not later, when
 it is used.
 
 ```sigil
-import std.settings as settings
-from std.settings import Secret, Settings
+import std.system.settings as settings
+from std.system.settings import Secret, Settings
 
 @derive(Settings)
 record AppConfig:

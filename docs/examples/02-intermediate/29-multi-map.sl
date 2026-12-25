@@ -1,5 +1,5 @@
 # `MultiMap` keeps several values for one key, such as the headers of a request.
-from std.collections import MultiMap
+from std.data.collections import MultiMap
 
 fn show(title: string, headers: MultiMap[string, string]) -> None:
     print(`{title}: {len(headers)} values`)

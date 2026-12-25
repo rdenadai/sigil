@@ -12,7 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 
-/* std.gzip: a stream of zlib for data in memory, and the same between a File and the system. */
+/* std.files.gzip: a stream of zlib for data in memory, and the same between a File and the system. */
 
 typedef sigil_gzip_stream stream;
 

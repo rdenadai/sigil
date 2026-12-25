@@ -1,4 +1,4 @@
-"""Channels of std.worker: order, full channels, closing, handles that are sent, cancellation and traps.
+"""Channels of std.concurrent.worker: order, full channels, closing, handles that are sent, cancellation and traps.
 
 docs/examples/04-expert/21f-workers.sl
 """
@@ -14,9 +14,9 @@ from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = """import std.io as io
-import std.time as time
-from std.worker import Receiver, Sender
+IMPORTS = """import std.files.io as io
+import std.chrono.time as time
+from std.concurrent.worker import Receiver, Sender
 
 async fn take[T](rx: Receiver[T]) -> Option[T]:
     return match await worker.recv(rx):
@@ -320,8 +320,8 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_a_shared_buffer_is_the_same_memory(tmp_path: Path) -> None:
-    source = """import std.shared as shared
-from std.shared import SharedBuffer
+    source = """import std.system.shared as shared
+from std.system.shared import SharedBuffer
 
 fn add(job: tuple[SharedBuffer, list[SharedBuffer]]) -> SharedBuffer:
     let (buffer, others) = job

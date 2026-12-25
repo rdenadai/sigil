@@ -12,7 +12,7 @@
 #include <unistd.h>
 #include <uv.h>
 
-/* Natives of std.process that end a service (SEP-069). */
+/* Natives of std.system.process that end a service (SEP-069). */
 
 _Noreturn void sigil_process_exit(int32_t code);
 

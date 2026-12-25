@@ -10,7 +10,7 @@ superseded-by:
 
 > **Status:** implemented
 
-**Guide:** [`std.tasks`](../lang/std/tasks.md). **Example:** [`21n-task-groups.sl`](../examples/04-expert/21n-task-groups.sl).
+**Guide:** [`std.concurrent.tasks`](../lang/std/tasks.md). **Example:** [`21n-task-groups.sl`](../examples/04-expert/21n-task-groups.sl).
 
 ## Motivation
 
@@ -18,7 +18,7 @@ A Task that is cancelled leaves behind the Tasks that it started. They belong to
 or to the `handle` around them ([SEP-023](023-async-await.md#cancellation)):
 
 ```sigil
-import std.time as time
+import std.chrono.time as time
 
 async fn child() -> None:
     await time.sleep(time.milliseconds(300))
@@ -40,11 +40,11 @@ it keeps each handle and cancels each one in a `finally`.
 
 ## Proposal
 
-One function in a new module, `std.tasks`:
+One function in a new module, `std.concurrent.tasks`:
 
 ```sigil
-import std.tasks as tasks
-import std.time as time
+import std.concurrent.tasks as tasks
+import std.chrono.time as time
 
 async fn page(user: int64) -> Result[string, Error]:
     let profile = spawn(load_profile(user))
@@ -127,7 +127,7 @@ before it runs has not seen its work yet, and leaves such a Task alone.
   outlives its caller, and `spawn` would change for every program.
 - **`timeout` always makes a group.** Shorter, but a result would wait for the Tasks behind it, such
   as a line of a log, and those would be cancelled at the limit.
-- **The server of `std.http` makes a group for each request.** An answer would wait for the work that
+- **The server of `std.network.http` makes a group for each request.** An answer would wait for the work that
   a handler starts to run after it. A handler that wants a group writes it.
 - **A context argument**, as in Go. Each signature would carry it.
 - **The first `Err` of any Task ends the group.** `group` would need one type for all the errors, and
@@ -139,7 +139,7 @@ before it runs has not seen its work yet, and leaves such a Task alone.
 |---|---|
 | A function, or a block `taskgroup:`? | the function |
 | When `work` gives an `Err`: cancel the other Tasks, or wait for them? | cancel them |
-| The name: `tasks.group`, in a new module `std.tasks`? | yes |
+| The name: `tasks.group`, in a new module `std.concurrent.tasks`? | yes |
 
 ## Not included
 

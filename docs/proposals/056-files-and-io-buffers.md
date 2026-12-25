@@ -11,7 +11,7 @@ superseded-by:
 > **Status:** implemented on Linux. macOS is best effort, and Windows waits for
 > SEP-040.
 
-**Guide:** [Files](../lang/02-intermediate/08-files.md), [`std.fs`](../lang/std/fs.md), [`std.path`](../lang/std/path.md), [`std.io`](../lang/std/io.md). **Example:** [`22-files.sl`](../examples/02-intermediate/22-files.sl), [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl), [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl).
+**Guide:** [Files](../lang/02-intermediate/08-files.md), [`std.files.fs`](../lang/std/fs.md), [`std.files.path`](../lang/std/path.md), [`std.files.io`](../lang/std/io.md). **Example:** [`22-files.sl`](../examples/02-intermediate/22-files.sl), [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl), [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl).
 
 ## Motivation
 
@@ -27,8 +27,8 @@ strings, files close by themselves, and errors are `Result` values.
 ## Overview
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 fn main() -> Result[None, IoError]:
     let text = try fs.read_text('notes.txt')
@@ -45,15 +45,15 @@ fn main() -> Result[None, IoError]:
 
 | Module | Contents | Status before this SEP |
 |---|---|---|
-| `std.fs` | whole-file functions, `File`, directories, file information | new |
-| `std.path` | pure functions on path text | new |
-| `std.io` | gains `Reader`, `Writer`, `Buffer`, and the standard streams | had `sleep`, `read_line`, UTF-8 helpers, `IoError` |
+| `std.files.fs` | whole-file functions, `File`, directories, file information | new |
+| `std.files.path` | pure functions on path text | new |
+| `std.files.io` | gains `Reader`, `Writer`, `Buffer`, and the standard streams | had `sleep`, `read_line`, UTF-8 helpers, `IoError` |
 
-Every failure is an `IoError` from `std.io` ([SEP-040](040-concurrent-executor-and-async-io.md)).
+Every failure is an `IoError` from `std.files.io` ([SEP-040](040-concurrent-executor-and-async-io.md)).
 
 ## Blocking and async code
 
-The functions of `std.fs`, the methods of `File`, and the standard streams
+The functions of `std.files.fs`, the methods of `File`, and the standard streams
 block the calling thread. They carry the compiler-owned `Blocking` effect
 ([SEP-022](022-effects.md)), like `input()`:
 
@@ -61,13 +61,13 @@ block the calling thread. They carry the compiler-owned `Blocking` effect
 - an `async fn` that reaches one of them is a check error, whose help names
   `io.read_text` and `io.write_text`.
 
-`std.path`, `fs.current_dir`, and the UTF-8 helpers do not block and work
+`std.files.path`, `fs.current_dir`, and the UTF-8 helpers do not block and work
 everywhere.
 
 The async functions stay whole-file only: `read_bytes`, `read_text`,
-`write_bytes`, and `write_text` of `std.io` (SEP-040). An async `File` is outside this SEP.
+`write_bytes`, and `write_text` of `std.files.io` (SEP-040). An async `File` is outside this SEP.
 
-## `std.fs`: whole files
+## `std.files.fs`: whole files
 
 | Call | Result |
 |---|---|
@@ -102,7 +102,7 @@ file, whose name starts with `.sigil-`.
   A final line without a newline counts. An empty file has no lines.
 - A byte order mark is ordinary content.
 
-## `std.fs`: open files
+## `std.files.fs`: open files
 
 | Call | Opens | When the file exists | When it does not |
 |---|---|---|---|
@@ -195,7 +195,7 @@ failure reaches the program as a `PipelineError`
 loop over it needs a function that returns `Result[_, PipelineError]` or
 `Result[_, Error]`. Use `read_line` where the function returns `IoError`.
 
-## `std.fs`: directories and names
+## `std.files.fs`: directories and names
 
 | Call | Result |
 |---|---|
@@ -255,7 +255,7 @@ export record FileInfo:
 Checking first and acting later is a race. `fs.create_new` and the reasons
 answer "does it exist?" in the same step as the action.
 
-## `std.path`
+## `std.files.path`
 
 Pure functions on text. They never touch the file system, except
 `absolute`, which reads the current directory.
@@ -286,7 +286,7 @@ A name is the stem and the extension together. The dots that start a hidden
 name do not start an extension: `.profile` has none. A path without a name,
 such as `/` or `..`, is returned as it is by `with_extension`.
 
-## `std.io`: readers, writers, and buffers
+## `std.files.io`: readers, writers, and buffers
 
 ```sigil
 export protocol Reader:
@@ -373,7 +373,7 @@ async `main`.
 ## Implementation notes
 
 - `File` and `Buffer` are classes in `io.sl`, because `io.stdin()` returns a
-  `File`; `std.fs` exports `File` too. Both wrap a private compiler-owned
+  `File`; `std.files.fs` exports `File` too. Both wrap a private compiler-owned
   handle, the type that flushes and closes on its last release. The handle type
   and its natives are private entries of the SEP-042 table, so only the standard
   modules can make one.
@@ -381,7 +381,7 @@ async `main`.
   standard streams share their buffers. A pipe or a terminal opened with `edit`
   gets two, one for each direction.
 - What Sigil code can express at a fair cost stays in Sigil: `walk`, `glob`,
-  and all of `std.path`. `read_lines` is native, because it checks and splits
+  and all of `std.files.path`. `read_lines` is native, because it checks and splits
   the file in one pass. `copy` is native, because it compares the open files and
   empties the target before it sets the permissions.
 - Descriptors are opened with `O_CLOEXEC`. Interrupted calls are retried, and
@@ -389,9 +389,9 @@ async `main`.
 - `remove_dir(recursive=true)` uses `openat` with `O_NOFOLLOW` and
   `unlinkat`. It keeps one descriptor open per level, so a tree deeper than the
   limit of the process fails with `Other`.
-- Importing `std.io` links libuv today. `std.fs` imports `std.io` for
+- Importing `std.files.io` links libuv today. `std.files.fs` imports `std.files.io` for
   `IoError`, so the rule becomes: libuv is linked when a module **uses** a
-  native that waits, not when it imports `std.io`. The compiler drops the
+  native that waits, not when it imports `std.files.io`. The compiler drops the
   callable forms of unused natives and looks at what remains. This amends SEP-040 and
   SEP-042.
 - A native that returns a `Result` directly writes it through a pointer, its
@@ -408,9 +408,9 @@ Each step is a pull request with its code, tests, and guide text.
    by use, and the whole-file functions with `exists`, `is_file`, `is_dir`,
    `info`, `list_dir`, `make_dir`, `rename`, `remove` and `remove_dir`.
 2. `File`, buffering, `Reader`, `Writer`, `Buffer`, and the standard streams.
-3. `std.path`, `walk`, `glob`, `copy`, atomic writes, links, modes, and
+3. `std.files.path`, `walk`, `glob`, `copy`, atomic writes, links, modes, and
    temporary files.
-4. The functions for async code in `std.io` (SEP-040 phase 2).
+4. The functions for async code in `std.files.io` (SEP-040 phase 2).
 
 Tests cover, natively and under AddressSanitizer: every reason, names with
 spaces and non-ASCII characters, empty files, files larger than the buffer, a

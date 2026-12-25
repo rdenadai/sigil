@@ -1,12 +1,12 @@
-# `std.linalg`: Linear Algebra
+# `std.numbers.linalg`: Linear Algebra
 
 **Status: implemented.**
 
-`std.linalg` finds the `x` in `a x = b`, or the one that comes nearest, and says what a
+`std.numbers.linalg` finds the `x` in `a x = b`, or the one that comes nearest, and says what a
 [matrix](../02-intermediate/11-matrices.md) is like.
 
 ```sigil
-import std.linalg as linalg
+import std.numbers.linalg as linalg
 
 fn main() -> Result[None, Error]:
     let a = m![[2, 1], [1, 3]]

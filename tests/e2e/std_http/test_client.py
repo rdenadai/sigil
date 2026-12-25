@@ -1,4 +1,4 @@
-"""The client of std.http against servers that write plain bytes, right and wrong ones.
+"""The client of std.network.http against servers that write plain bytes, right and wrong ones.
 
 Coverage program: docs/examples/04-expert/21m-http.sl.
 """
@@ -26,13 +26,13 @@ from tests.e2e.std_http.server_process import build
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 # The first argument names what to do, the second one is the base of the URLs, and the third one is another server.
-PROGRAM = """import std.env as env
-import std.http as http
-import std.io as io
-import std.time as time
-from std.http import Client, HttpError, Response
-from std.json import FromJson
-from std.url import Url
+PROGRAM = """import std.system.env as env
+import std.network.http as http
+import std.files.io as io
+import std.chrono.time as time
+from std.network.http import Client, HttpError, Response
+from std.formats.json import FromJson
+from std.formats.url import Url
 
 @derive(FromJson)
 record User:

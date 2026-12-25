@@ -1,7 +1,7 @@
 # Linear and affine variables: the compiler checks how a value is used up
 
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 record BankError:
     message: string

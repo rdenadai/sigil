@@ -1,4 +1,4 @@
-# `std.sqlite`: SQLite
+# `std.data.sqlite`: SQLite
 
 **Status: implemented.**
 
@@ -6,8 +6,8 @@ SQLite is a database in a single file, without a server. Phones, browsers, and m
 their data in it.
 
 ```sigil
-import std.sqlite as sqlite
-from std.sqlite import FromRow
+import std.data.sqlite as sqlite
+from std.data.sqlite import FromRow
 
 @derive(FromRow)
 record User:
@@ -170,7 +170,7 @@ The calls wait for the disk, so [async code](../04-expert/02-async.md) uses `con
 arguments of `open`. Its `AsyncDatabase` has the same methods with an `await`:
 
 ```sigil
-import std.sqlite as sqlite
+import std.data.sqlite as sqlite
 
 async fn main() -> Result[None, Error]:
     let db = try await sqlite.connect('app.db')

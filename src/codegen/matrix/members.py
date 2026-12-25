@@ -21,7 +21,7 @@ from src.codegen.matrix.layout import call_runtime, dtype_code, load_dimension, 
 from src.parser.schema import ASTNode, ASTType
 
 _INDICES = CollectionType("list", INT64)
-_FUNCTIONS = module_codegen_prefix("std.matrix") + "__"
+_FUNCTIONS = module_codegen_prefix("std.numbers.matrix") + "__"
 _OPERAND_METHODS = {"matmul", "both", "either", "reshape", "permute_axes", "searchsorted"}
 
 
@@ -34,8 +34,8 @@ def _written_indices(argument: ASTNode) -> bool:
 
 class MatrixMemberCodegenMixin:
     def _mark_matrix_call(self: Any, function: str) -> None:
-        """Hand the position of a call of a `std.matrix` function to the native that it runs."""
-        if function.startswith(_FUNCTIONS) and self._module_name != "std.matrix":
+        """Hand the position of a call of a `std.numbers.matrix` function to the native that it runs."""
+        if function.startswith(_FUNCTIONS) and self._module_name != "std.numbers.matrix":
             mark_position(self, "sigil_matrix_call_at")
 
     def _emit_matrix_member(

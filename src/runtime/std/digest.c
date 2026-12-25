@@ -9,12 +9,12 @@
 
 #include <string.h>
 
-/* The digests of std.digest: MD5, SHA-1, SHA-256 and SHA-512, HMAC over SHA-256, and CRC-32.
+/* The digests of std.files.digest: MD5, SHA-1, SHA-256 and SHA-512, HMAC over SHA-256, and CRC-32.
  *
  * All four digests read blocks, and end with a mark and the length of the data. They differ in the size of a block and
  * of a word, in the order of the bytes of a word, and in the function that mixes a block in. */
 
-/* In the order that src/std/digest.sl names them. */
+/* In the order that src/std/files/digest.sl names them. */
 enum { MD5, SHA1, SHA256, SHA512 };
 
 typedef struct {

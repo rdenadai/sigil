@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #205.
 
-**Guide:** [`std.regex`](../lang/std/regex.md). **Example:** [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl).
+**Guide:** [`std.formats.regex`](../lang/std/regex.md). **Example:** [`30-regular-expressions.sl`](../examples/02-intermediate/30-regular-expressions.sl).
 
 ## Motivation
 
@@ -24,7 +24,7 @@ one such request stops a server. Here that cannot happen.
 ## Proposal
 
 ```sigil
-import std.regex as regex
+import std.formats.regex as regex
 
 fn main() -> None:
     let day = regex.compile(r'(?<year>\d{4})-(\d\d)-(\d\d)')
@@ -130,7 +130,7 @@ A wrong upper case letter in a reserved word, such as `If`, is an error. `Match`
 - The compiler has a checker of its own in Python for literals, `src/analyzer/regex_patterns.py`. It
   only finds mistakes. A test compares its messages with those of the runtime.
 - The general categories and the cases come from `src/runtime/unicode/make_categories.py`. Only
-  programs that import `std.regex` have these tables.
+  programs that import `std.formats.regex` have these tables.
 - Tests: the published RE2 and Go cases for this syntax, a comparison with Python for random
   patterns and texts, the well-known slow patterns with 1 MB of text, wrong patterns, and ASan.
   Python differs in one point: which groups a repeat has, when its part can be empty.

@@ -1,12 +1,12 @@
-# `std.date`: Dates and Time Zones
+# `std.chrono.date`: Dates and Time Zones
 
 **Status: implemented.**
 
-`std.date` has one type, `Date`: a moment, and the time zone in which people read it.
+`std.chrono.date` has one type, `Date`: a moment, and the time zone in which people read it.
 
 ```sigil
-import std.date as date
-from std.date import TimeUnit
+import std.chrono.date as date
+from std.chrono.date import TimeUnit
 
 fn main() -> Result[None, Error]:
     let now = date.now()
@@ -97,7 +97,7 @@ fn timestamp() -> Timestamp
 ```
 
 `month()` goes from 1 to 12, and `weekday()` from 1 for Monday to 7 for Sunday. `timestamp()` gives the
-`Timestamp` of [`std.time`](time.md#the-date-timestamp), whose years go from 1677 to 2262.
+`Timestamp` of [`std.chrono.time`](time.md#the-date-timestamp), whose years go from 1677 to 2262.
 
 ## Patterns
 
@@ -171,14 +171,14 @@ static fn from_json(value: Json) -> Result[Date, JsonError]
 ```
 
 In JSON and TOML, a date is a text for Sigil. A `Date` has `FromJson` and `ToJson`
-([`std.json`](json.md#records)), so a field of a record can be one. It goes to the document as the text
+([`std.formats.json`](json.md#records)), so a field of a record can be one. It goes to the document as the text
 that `print` writes, and `parse` without a pattern reads it:
 
 ```sigil
-import std.date as date
-import std.json as json
-from std.date import Date
-from std.json import FromJson, ToJson
+import std.chrono.date as date
+import std.formats.json as json
+from std.chrono.date import Date
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record Order:

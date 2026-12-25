@@ -1,4 +1,4 @@
-# `std.weak`: Weak References
+# `std.language.weak`: Weak References
 
 **Status: partial.** The warning about objects that refer to each other, and the report
 of `sigil test`, are not there yet.
@@ -8,7 +8,7 @@ other are never freed, and in a program that runs for months they fill the memor
 `Weak` refers to an object and does not keep it alive:
 
 ```sigil
-from std.weak import Weak
+from std.language.weak import Weak
 
 class Folder:
     pub name: string

@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #341. HTTP uses it (#207).
 
-**Guide:** [`std.url`](../lang/std/url.md). **Example:** [`30-urls.sl`](../examples/02-intermediate/30-urls.sl).
+**Guide:** [`std.formats.url`](../lang/std/url.md). **Example:** [`30-urls.sl`](../examples/02-intermediate/30-urls.sl).
 
 ## Motivation
 
@@ -21,7 +21,7 @@ meaning of the request, and `é` arrives as something else.
 ## Proposal
 
 ```sigil
-import std.url as url
+import std.formats.url as url
 
 fn main() -> Result[None, Error]:
     let page = try url.parse('https://example.com/search?tag=sigil&tag=new#top')

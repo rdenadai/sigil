@@ -14,9 +14,9 @@ You need:
   `PATH`; `llc --version` shows what you have;
 - **a C compiler**: `cc` on Linux, `clang` on macOS;
 - **libuv** and `pkg-config`, only for programs with `async` code;
-- **zlib**, only for programs with [`std.gzip`](std/gzip.md) or [`std.archive`](std/archive.md).
+- **zlib**, only for programs with [`std.files.gzip`](std/gzip.md) or [`std.files.archive`](std/archive.md).
   Archives with a password also need **OpenSSL 1.1 or later**, which most systems have.
-- **SQLite** 3.37 or later, and libuv, only for programs with [`std.sqlite`](std/sqlite.md).
+- **SQLite** 3.37 or later, and libuv, only for programs with [`std.data.sqlite`](std/sqlite.md).
 - **OpenSSL 3** and `pkg-config`, only for programs with [TLS](std/net.md#tls) or [passwords](std/digest.md#passwords).
 
 On Ubuntu 24.04:
@@ -108,7 +108,7 @@ Other modules see only what a module marks with `export`. Now use it in
 `main.sl`:
 
 ```sigil
-import std.env as env
+import std.system.env as env
 from greeting import greet
 
 fn main() -> None:

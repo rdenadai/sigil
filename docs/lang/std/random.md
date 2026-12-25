@@ -1,12 +1,12 @@
-# `std.random`: Random Numbers
+# `std.numbers.random`: Random Numbers
 
 **Status: implemented.**
 
-`std.random` makes random numbers for games, simulations, and tests, and random bytes
+`std.numbers.random` makes random numbers for games, simulations, and tests, and random bytes
 for secrets. The two are apart, because they need different things:
 
 ```sigil
-import std.random as random
+import std.numbers.random as random
 
 fn main() -> None:
     let rng = random.seeded(42)

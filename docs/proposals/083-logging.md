@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #336.
 
-**Guide:** [`std.log`](../lang/std/log.md). **Example:** [`37-logging.sl`](../examples/02-intermediate/37-logging.sl).
+**Guide:** [`std.system.log`](../lang/std/log.md). **Example:** [`37-logging.sl`](../examples/02-intermediate/37-logging.sl).
 
 ## Motivation
 
@@ -21,8 +21,8 @@ tool can search. Every service writes its own function for that.
 ## Proposal
 
 ```sigil
-import std.log as log
-from std.log import Level
+import std.system.log as log
+from std.system.log import Level
 
 fn main() -> None:
     log.setup(level=Level.Debug)
@@ -79,7 +79,7 @@ JSON object for each line, for tools that collect them:
 
 - In Sigil, with one native function that writes a line with a single `write`. The settings are in
   the runtime, not in a module, because each worker has its own modules.
-- Tests: many workers at once, a full disk, a moved file, JSON that `std.json` reads back, no
+- Tests: many workers at once, a full disk, a moved file, JSON that `std.formats.json` reads back, no
   secret in any form.
 
 ## Alternatives considered

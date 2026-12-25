@@ -3,7 +3,7 @@
 
 #include <signal.h>
 
-/* The byte streams of std.net and std.process (SEP-040, SEP-044): opening, sharing and closing them. */
+/* The byte streams of std.network.net and std.system.process (SEP-040, SEP-044): opening, sharing and closing them. */
 
 cause sigil_net_cause(int status) {
     switch (status) {

@@ -1,4 +1,4 @@
-"""Loopback TCP servers for the native `std.net` tests. No test leaves the machine."""
+"""Loopback TCP servers for the native `std.network.net` tests. No test leaves the machine."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from pathlib import Path
 from tests.e2e.native_harness import binaries, run_asan_binary
 
 IMPORTS = (
-    "import std.encoding as encoding\nimport std.io as io\nimport std.net as net\nimport std.time as time\n"
-    "from std.io import IoError\n"
-    "from std.net import NetError, TcpStream\n\n"
+    "import std.formats.encoding as encoding\nimport std.files.io as io\nimport std.network.net as net\nimport std.chrono.time as time\n"
+    "from std.files.io import IoError\n"
+    "from std.network.net import NetError, TcpStream\n\n"
     "async fn pause(ms: int64) -> None:\n    await time.sleep(time.milliseconds(ms))\n\n"
     # One word for the outcome of an operation.
     "fn word(result: Result[None, NetError]) -> string:\n"

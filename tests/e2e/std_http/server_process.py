@@ -1,4 +1,4 @@
-"""A compiled server of std.http in its own process, and clients that write and read plain bytes."""
+"""A compiled server of std.network.http in its own process, and clients that write and read plain bytes."""
 
 from __future__ import annotations
 

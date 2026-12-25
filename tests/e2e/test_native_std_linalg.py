@@ -1,4 +1,4 @@
-"""Native behaviour of `std.linalg`, compared with exact fractions in Python, in a plain build and under
+"""Native behaviour of `std.numbers.linalg`, compared with exact fractions in Python, in a plain build and under
 AddressSanitizer.
 
 Coverage program: docs/examples/02-intermediate/38-linear-algebra.sl.
@@ -24,12 +24,12 @@ Rows = list[list[Fraction]]
 FAR_ROWS = [[3e200, 1e200], [1e-200, 2e-200]]
 
 # Each line of the input is the number of columns and the bytes of a matrix. Two lines belong together: `a` and `b`.
-CALLS = """import std.binary as binary
-import std.encoding as encoding
-import std.io as io
-import std.linalg as linalg
-import std.matrix as matrix
-from std.linalg import LinalgError
+CALLS = """import std.formats.binary as binary
+import std.formats.encoding as encoding
+import std.files.io as io
+import std.numbers.linalg as linalg
+import std.numbers.matrix as matrix
+from std.numbers.linalg import LinalgError
 
 fn matrix_of(line: string) -> Result[Matrix[float64], Error]:
     let parts = line.split(' ')
@@ -179,10 +179,10 @@ def test_every_result_against_exact_numbers(tmp_path: Path) -> None:
 
 
 def test_large_matrices_and_matrices_without_an_answer(tmp_path: Path) -> None:
-    source = """import std.linalg as linalg
-import std.matrix as matrix
-from std.linalg import LinalgError
-from std.random import Rng, seeded
+    source = """import std.numbers.linalg as linalg
+import std.numbers.matrix as matrix
+from std.numbers.linalg import LinalgError
+from std.numbers.random import Rng, seeded
 
 fn answered[T](found: Result[T, LinalgError]) -> bool:
     return match found:
@@ -221,9 +221,9 @@ fn main() -> Result[None, Error]:
 
 
 def test_types_shapes_and_values_without_a_number(tmp_path: Path) -> None:
-    source = """import std.linalg as linalg
-import std.matrix as matrix
-from std.linalg import LinalgError
+    source = """import std.numbers.linalg as linalg
+import std.numbers.matrix as matrix
+from std.numbers.linalg import LinalgError
 
 fn answered[T](found: Result[T, LinalgError]) -> bool:
     return match found:
@@ -310,7 +310,7 @@ true
 )
 def test_a_mistake_in_the_call_ends_the_program(tmp_path: Path, line: str, contract: str) -> None:
     source = (
-        "import std.linalg as linalg\nimport std.matrix as matrix\n\nfn main() -> None:\n"
+        "import std.numbers.linalg as linalg\nimport std.numbers.matrix as matrix\n\nfn main() -> None:\n"
         "    let zero = 0.0\n    let nan: float64 = zero / zero\n    let row = m![1, 2]\n"
         "    let wide = m![[1, 2, 3], [4, 5, 6]]\n    let square = m![[1, 2], [3, 4]]\n"
         f"    print({line})\n    print(`{{row}} {{wide}} {{square}} {{nan}} {{matrix.eye[float64](1)}}`)\n"
@@ -322,8 +322,8 @@ def test_a_mistake_in_the_call_ends_the_program(tmp_path: Path, line: str, contr
 
 
 def test_in_classes_generics_tasks_and_constants(tmp_path: Path) -> None:
-    source = """import std.linalg as linalg
-from std.linalg import LinalgError, inverse
+    source = """import std.numbers.linalg as linalg
+from std.numbers.linalg import LinalgError, inverse
 
 class Model:
     pub weights: Matrix[float64] = m![0, 0]

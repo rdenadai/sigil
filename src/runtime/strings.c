@@ -136,17 +136,17 @@ sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length,
     return sigil_string_new(bytes, byte_length, scalars);
 }
 
-/* from_utf8_lossy of std.encoding: `bytes` is a list[byte], and invalid UTF-8 becomes U+FFFD. */
+/* from_utf8_lossy of std.formats.encoding: `bytes` is a list[byte], and invalid UTF-8 becomes U+FFFD. */
 sigil_string *sigil_string_decode_utf8(const sigil_list *bytes) {
     return sigil_string_from_input(bytes->data, bytes->length);
 }
 
-/* text_between of std.csv, which stays inside the list. */
+/* text_between of std.formats.csv, which stays inside the list. */
 sigil_string *sigil_string_decode_part(const sigil_list *bytes, int64_t start, int64_t end) {
     return sigil_string_from_input(bytes->data + start, (uint64_t)(end - start));
 }
 
-/* utf8 of std.encoding; `ops` describes byte. */
+/* utf8 of std.formats.encoding; `ops` describes byte. */
 sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type_ops *ops) {
     sigil_list *bytes = sigil_list_new(ops, value->bytes, value->byte_length);
     if (bytes == NULL) sigil_abort_oom();

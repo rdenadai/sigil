@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <uv.h>
 
-/* The byte streams of std.net and std.process (SEP-040, SEP-044): read, write and close over a libuv
+/* The byte streams of std.network.net and std.system.process (SEP-040, SEP-044): read, write and close over a libuv
  * stream handle, a TCP connection or a pipe to a child process.
  * Everything here runs on the loop thread. */
 

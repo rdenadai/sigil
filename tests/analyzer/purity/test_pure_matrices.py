@@ -7,8 +7,8 @@ import pytest
 from tests.analyzer.purity.programs import errors
 
 HEADER = """\
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 let shared: Matrix[int32] = m![1]
 fn number() -> int32:
     print(1)

@@ -1,9 +1,9 @@
 # `Error` is the protocol of every type with a `message: string`. A function
 # that can fail in several ways returns Result[T, Error], and a type test or a
 # match finds the type of the error again.
-import std.fs as fs
-from std.collections import PersistentMap
-from std.io import IoError, IoReason
+import std.files.fs as fs
+from std.data.collections import PersistentMap
+from std.files.io import IoError, IoReason
 
 enum Reason:
     Missing

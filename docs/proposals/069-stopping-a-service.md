@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #504. Uses nothing of a web framework, and one can use it.
 
-**Guide:** [Child Processes](../lang/04-expert/10-processes.md#stop-a-service), [`std.process`](../lang/std/process.md#stop-this-program). **Example:** [`21j-stopping-a-service.sl`](../examples/04-expert/21j-stopping-a-service.sl).
+**Guide:** [Child Processes](../lang/04-expert/10-processes.md#stop-a-service), [`std.system.process`](../lang/std/process.md#stop-this-program). **Example:** [`21j-stopping-a-service.sl`](../examples/04-expert/21j-stopping-a-service.sl).
 
 ## Motivation
 
@@ -21,12 +21,12 @@ to stop taking work, finish what it has, and end within a time that somebody cho
 
 ## Proposal
 
-Two functions in `std.process`:
+Two functions in `std.system.process`:
 
 ```sigil
-import std.net as net
-import std.process as process
-import std.time as time
+import std.network.net as net
+import std.system.process as process
+import std.chrono.time as time
 
 async fn main() -> Result[None, Error]:
     let server = try await net.listen('0.0.0.0', 8080)
@@ -76,7 +76,7 @@ async fn main() -> Result[None, Error]:
 
 ## Rules
 
-- Linux is tested, and macOS is best effort, like the rest of `std.process`.
+- Linux is tested, and macOS is best effort, like the rest of `std.system.process`.
 - A C library ([SEP-038](038-ffi.md)) cannot call them, and the compiler says so: the signals
   belong to the program that uses it.
 

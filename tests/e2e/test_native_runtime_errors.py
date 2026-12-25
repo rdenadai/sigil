@@ -111,8 +111,8 @@ def test_an_invalid_operation_prints_its_message(tmp_path: Path, operation: str)
     assert result.stderr == f"Runtime error: {message}\n{place}"
 
 
-HOLDER = """import std.matrix as matrix
-from std.matrix import linspace
+HOLDER = """import std.numbers.matrix as matrix
+from std.numbers.matrix import linspace
 
 class Item:
     pub n: int32 = 1

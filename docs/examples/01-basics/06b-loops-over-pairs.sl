@@ -1,5 +1,5 @@
 # Loops that take apart the entries of a map and the tuples of a list
-from std.collections import SortedMap
+from std.data.collections import SortedMap
 
 record Point:
     x: int32
@@ -27,7 +27,7 @@ fn main() -> Result[None, PipelineError]:
     for name, (first, last) in ranges:
         print(`{name}: {last - first + 1}`)
 
-    # The maps of std.collections give a key and a value too. They use an iterator, which can fail.
+    # The maps of std.data.collections give a key and a value too. They use an iterator, which can fail.
     let sales = SortedMap[string, int32]({'march': 12, 'april': 7})
     for month, count in sales:
         print(`{month}: {count}`)

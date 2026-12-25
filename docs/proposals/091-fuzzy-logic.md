@@ -18,13 +18,13 @@ superseded-by:
 "If it is warm, run the fan fast" has no exact number for warm. Fuzzy logic gives each value a
 degree from 0 to 1, combines rules, and gets one number back. Small controllers use it.
 
-It is the module `std.fuzzy`, next to the other modules that compute with numbers. First it was a
+It is the module `std.numbers.fuzzy`, next to the other modules that compute with numbers. First it was a
 package in this repository, which each project had to add by a path.
 
 ## Proposal
 
 ```sigil
-import std.fuzzy as fuzzy
+import std.numbers.fuzzy as fuzzy
 
 record Room:
     heat: float64

@@ -1,4 +1,4 @@
-# `std.collections`: More Collections
+# `std.data.collections`: More Collections
 
 **Status: implemented.**
 
@@ -20,7 +20,7 @@ have [some rules in common](#rules-of-the-collections-that-change).
 as `set` or `append` returns a new version, and the old one stays as it was:
 
 ```sigil
-from std.collections import PersistentVector
+from std.data.collections import PersistentVector
 
 fn main() -> None:
     let original = PersistentVector[int64]([10, 20, 30])
@@ -97,7 +97,7 @@ fn iter() -> Iterator[Entry[K, V]]
 ```
 
 ```sigil
-from std.collections import PersistentMap
+from std.data.collections import PersistentMap
 
 fn main() -> Result[None, PipelineError]:
     let before = PersistentMap[string, int32]({'tea': 5})
@@ -154,7 +154,7 @@ One of them can be a map key or a set element when its own elements can, so a
 A loop can build a collection with one update after another:
 
 ```sigil
-from std.collections import PersistentVector
+from std.data.collections import PersistentVector
 
 fn squares(count: int64) -> PersistentVector[int64]:
     let found = PersistentVector[int64]([])
@@ -186,7 +186,7 @@ A record is a good place for the state of a program. Each update makes a new rec
 which shares everything that did not change with the old one:
 
 ```sigil
-from std.collections import PersistentMap, PersistentVector
+from std.data.collections import PersistentMap, PersistentVector
 
 record State:
     stock: PersistentMap[string, int32]
@@ -232,7 +232,7 @@ hash cost a little more each, and not a search through all of them.
 `MultiMap[K, V]` keeps several values for one key:
 
 ```sigil
-from std.collections import MultiMap
+from std.data.collections import MultiMap
 
 fn main() -> None:
     let headers = MultiMap[string, string]({'accept': ['text/html', 'text/plain']})
@@ -280,7 +280,7 @@ fn iter() -> Iterator[Entry[K, V]]
 front.
 
 ```sigil
-from std.collections import Deque
+from std.data.collections import Deque
 
 fn main() -> None:
     let line = Deque[string](['Ana'])
@@ -323,7 +323,7 @@ fn iter() -> Iterator[T]
 A search that visits the near places first, "breadth-first", needs a queue:
 
 ```sigil
-from std.collections import Deque
+from std.data.collections import Deque
 
 fn reachable(roads: map[string, list[string]], start: string) -> list[string]:
     let seen = {start}
@@ -349,7 +349,7 @@ This prints `[home, shop, park, port]`. With `next.pop()` it goes as far as it c
 `PriorityQueue[T]` always gives the smallest item next. `by` says what to compare:
 
 ```sigil
-from std.collections import PriorityQueue
+from std.data.collections import PriorityQueue
 
 record Job:
     name: string
@@ -389,7 +389,7 @@ fn iter() -> Iterator[T]
 Dijkstra's search for the lowest cost goes on from the cheapest place that it knows:
 
 ```sigil
-from std.collections import PriorityQueue
+from std.data.collections import PriorityQueue
 
 record Stop:
     place: string
@@ -419,7 +419,7 @@ They are a map and a set in the order of their keys, which need
 [an order](../03-advanced/02-protocols.md#order). They also answer what is between two keys:
 
 ```sigil
-from std.collections import SortedMap, SortedSet
+from std.data.collections import SortedMap, SortedSet
 
 fn main() -> None:
     let sales = SortedMap[string, int32]({'2026-12-24': 70, '2026-11-02': 5, '2026-12-01': 12})
@@ -486,7 +486,7 @@ fn iter() -> Iterator[T]
 longest:
 
 ```sigil
-from std.collections import LruCache
+from std.data.collections import LruCache
 
 fn main() -> None:
     let pages = LruCache[string, string](limit=2)

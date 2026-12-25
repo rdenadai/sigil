@@ -11,7 +11,7 @@
 
 extern char **environ;
 
-/* Natives of std.process: child processes over uv_spawn (SEP-044). Their pipes are the streams of
+/* Natives of std.system.process: child processes over uv_spawn (SEP-044). Their pipes are the streams of
  * streams/, so they read, write and close like TCP connections.
  *
  * Everything here runs on the loop thread, except sigil_process_id and sigil_process_exit. */

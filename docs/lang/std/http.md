@@ -1,12 +1,12 @@
-# `std.http`: HTTP
+# `std.network.http`: HTTP
 
 **Status: implemented.**
 
-`std.http` is a client, and a server that calls a function for each request. `std.http_sync` has
+`std.network.http` is a client, and a server that calls a function for each request. `std.network.http_sync` has
 the same without `async`.
 
 ```sigil
-import std.http as http
+import std.network.http as http
 
 async fn main() -> Result[None, Error]:
     let answer = try await http.get('https://example.com/users', query={'page': '2'})
@@ -73,9 +73,9 @@ stays in `/v1/`, and `/users` does not.
 ## The server
 
 ```sigil
-import std.http as http
-from std.http import Request, Response
-from std.json import FromJson, ToJson
+import std.network.http as http
+from std.network.http import Request, Response
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record User:
@@ -304,10 +304,10 @@ async fn load() -> Result[None, HttpError]
 `Request('GET', '/users?page=2', headers={}, body='')` makes a request by hand, so a test can call a
 handler without a network.
 
-## Without async: `std.http_sync`
+## Without async: `std.network.http_sync`
 
 ```sigil
-import std.http_sync as http
+import std.network.http_sync as http
 
 fn main() -> Result[None, Error]:
     let answer = try http.get('https://example.com')

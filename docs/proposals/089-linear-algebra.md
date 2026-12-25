@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #373. Extends [SEP-059](059-numeric-matrices.md).
 
-**Guide:** [`std.linalg`](../lang/std/linalg.md). **Example:** [`38-linear-algebra.sl`](../examples/02-intermediate/38-linear-algebra.sl).
+**Guide:** [`std.numbers.linalg`](../lang/std/linalg.md). **Example:** [`38-linear-algebra.sl`](../examples/02-intermediate/38-linear-algebra.sl).
 
 ## Motivation
 
@@ -21,7 +21,7 @@ points needs that, and so do physics and graphics.
 ## Proposal
 
 ```sigil
-import std.linalg as linalg
+import std.numbers.linalg as linalg
 
 fn main() -> Result[None, Error]:
     let a = m![[2, 1], [1, 3]]

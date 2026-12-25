@@ -1,12 +1,12 @@
-# `std.url`: URLs
+# `std.formats.url`: URLs
 
 **Status: implemented.**
 
-`std.url` takes a URL apart, changes its parts, and writes it again. A name with `&` or `é`
+`std.formats.url` takes a URL apart, changes its parts, and writes it again. A name with `&` or `é`
 in it then arrives as that name.
 
 ```sigil
-import std.url as url
+import std.formats.url as url
 
 fn main() -> Result[None, Error]:
     let page = try url.parse('https://example.com/search?tag=sigil&tag=new#top')

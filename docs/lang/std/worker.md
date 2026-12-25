@@ -1,13 +1,13 @@
-# `std.worker`: Threads and Channels
+# `std.concurrent.worker`: Threads and Channels
 
 **Status: implemented.** Linux only.
 
-`std.worker` runs functions in other threads, and moves values between them. Learn
+`std.concurrent.worker` runs functions in other threads, and moves values between them. Learn
 it in [Workers](../04-expert/16-workers.md).
 
 ```sigil
-import std.worker as worker
-from std.worker import WorkerError
+import std.concurrent.worker as worker
+from std.concurrent.worker import WorkerError
 
 fn double(number: int32) -> int32:
     return number * 2

@@ -1,12 +1,12 @@
-# `std.env`: Arguments and Environment
+# `std.system.env`: Arguments and Environment
 
 **Status: implemented.**
 
-`std.env` reads the arguments a program was started with and its environment
+`std.system.env` reads the arguments a program was started with and its environment
 variables:
 
 ```sigil
-import std.env as env
+import std.system.env as env
 
 fn main() -> None:
     for name in env.args():
@@ -39,13 +39,13 @@ fn vars() -> map[string, string]
 - `vars` gives a copy of every variable.
 
 To fill a record with the settings of a program, with types and defaults, use
-[`std.settings`](settings.md).
+[`std.system.settings`](settings.md).
 
 No function fails or blocks, so `async` code can call them. Bytes that are not
 UTF-8 become U+FFFD. Module initializers already see the arguments; tests run
 with none.
 
-Sigil cannot set a variable of its own program. [`std.process`](process.md) can
+Sigil cannot set a variable of its own program. [`std.system.process`](process.md) can
 give one to a program it starts.
 
 ## Passing arguments

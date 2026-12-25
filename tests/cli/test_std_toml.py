@@ -1,4 +1,4 @@
-"""Types, purity, and linking of the functions of `std.toml`.
+"""Types, purity, and linking of the functions of `std.formats.toml`.
 
 Coverage program: docs/examples/02-intermediate/28d-toml-documents.sl.
 """
@@ -15,7 +15,7 @@ from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
 IMPORTS = (
-    "import std.toml as toml\nfrom std.json import FromJson, Json, ToJson\nfrom std.toml import TomlError\n\n"
+    "import std.formats.toml as toml\nfrom std.formats.json import FromJson, Json, ToJson\nfrom std.formats.toml import TomlError\n\n"
     "@derive(FromJson, ToJson)\nrecord Server:\n    port: int32\n\n"
 )
 

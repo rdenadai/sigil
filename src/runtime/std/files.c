@@ -12,7 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* The natives behind File and Buffer of std.io. A File is a C stream, so `print`
+/* The natives behind File and Buffer of std.files.io. A File is a C stream, so `print`
  * and `input` share the buffers of the standard streams with it. */
 
 /* Errors */
@@ -75,7 +75,7 @@ std_error sigil_file_text_error(const char *operation, const sigil_string *path,
     return sigil_file_path_error(because(IO_INVALID_DATA), operation, path, reason);
 }
 
-/* Whole contents, for std.fs and the workers of std.io */
+/* Whole contents, for std.files.fs and the workers of std.files.io */
 
 /* The most bytes for one call, so that a stop is noticed soon. macOS also refuses more than INT_MAX. */
 enum { LARGEST_STEP = 1 << 26 };

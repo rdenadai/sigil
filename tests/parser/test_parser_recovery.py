@@ -228,7 +228,7 @@ def test_text_after_a_statement_is_an_error(line: str, column: int, help_text: s
     "source",
     [
         "let x = 1 let y = 2\n",
-        "import std.io as io import std.fs\n",
+        "import std.files.io as io import std.files.fs\n",
         "class Box:\n    x: int32 = 1 y: int32 = 2\n",
         "fn main() -> None:\n    match 1:\n        _ => print(1) print(2)\n",
         "let f = lambda x: int32 => x f(1)\n",

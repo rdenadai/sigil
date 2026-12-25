@@ -5,20 +5,20 @@
 
 #ifdef __has_include
 #if !__has_include(<sqlite3.h>)
-#error "std.sqlite needs the SQLite library, 3.37 or later: install libsqlite3-dev (Debian, Ubuntu), sqlite-devel (Fedora) or sqlite (Homebrew, Arch)"
+#error "std.data.sqlite needs the SQLite library, 3.37 or later: install libsqlite3-dev (Debian, Ubuntu), sqlite-devel (Fedora) or sqlite (Homebrew, Arch)"
 #endif
 #endif
 #include <sqlite3.h>
 #include <stdatomic.h>
 
 #if SQLITE_VERSION_NUMBER < 3037000
-#error "std.sqlite needs SQLite 3.37 or later, and the installed one is older"
+#error "std.data.sqlite needs SQLite 3.37 or later, and the installed one is older"
 #endif
 
-/* std.sqlite. Everything that a program asks of a database is a request: its SQL and values go in, `sigil_sqlite_perform`
- * does it, and the answer is read out of it. A synchronous call performs on the thread of the program. An asynchronous
- * one performs on a thread of libuv, one request after the other for each connection, so a request keeps copies and
- * no Sigil value. */
+/* std.data.sqlite. Everything that a program asks of a database is a request: its SQL and values go in,
+ * `sigil_sqlite_perform` does it, and the answer is read out of it. A synchronous call performs on the thread of the
+ * program. An asynchronous one performs on a thread of libuv, one request after the other for each connection, so a
+ * request keeps copies and no Sigil value. */
 
 typedef enum {
     REQUEST_OPEN,

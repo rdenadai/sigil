@@ -1,15 +1,15 @@
-# `std.net`: TCP Clients and Servers
+# `std.network.net`: TCP Clients and Servers
 
 **Status: implemented.** Linux is tested, macOS is best effort, and Windows is
 not supported yet.
 
-`std.net` looks up names, talks to TCP servers and can be one, from async code. The
-[Async page](../04-expert/02-async.md#talking-to-a-server-with-stdnet) has a
+`std.network.net` looks up names, talks to TCP servers and can be one, from async code. The
+[Async page](../04-expert/02-async.md#talking-to-a-server-with-stdnetworknet) has a
 complete HTTP request.
 
 ```sigil
-import std.net as net
-from std.net import NetError
+import std.network.net as net
+from std.network.net import NetError
 
 async fn main() -> Result[None, NetError]:
     print(try await net.resolve('127.0.0.1'))
@@ -74,7 +74,7 @@ let body = try await net.read_exact(stream, try head.uint(bytes=4))
 
 When the peer finishes before, it is `Closed`. The bytes that came are gone, also when the
 call is cancelled. A count from the peer takes no memory before its bytes arrive, but a peer
-can send that many: check it against a limit. [`std.binary`](binary.md) has the `Reader`.
+can send that many: check it against a limit. [`std.formats.binary`](binary.md) has the `Reader`.
 
 ### `write`
 
@@ -114,8 +114,8 @@ can wait at the same time.
 ## Servers
 
 ```sigil
-import std.net as net
-from std.net import NetError, TcpListener, TcpStream
+import std.network.net as net
+from std.network.net import NetError, TcpListener, TcpStream
 
 async fn echo(client: TcpStream) -> Result[None, NetError]:
     loop:
@@ -156,7 +156,7 @@ and answer is a limit on the clients that are served at once.
 
 As many Tasks as wait get a client in the same turn of the event loop. With only one Task that
 accepts, a program with hundreds of busy clients lets a new one wait for a whole round of the
-others. [`std.http`](http.md) accepts with 16.
+others. [`std.network.http`](http.md) accepts with 16.
 
 A cancelled `accept` loses no client: the next `accept` gets it. This holds for the
 Task of `accept` itself: a function of yours that returns the client has its result

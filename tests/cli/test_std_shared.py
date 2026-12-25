@@ -1,4 +1,4 @@
-"""Imports, types, lowering and linking of `std.shared`.
+"""Imports, types, lowering and linking of `std.system.shared`.
 
 Coverage program: docs/examples/04-expert/21e-shared-memory.sl.
 """
@@ -18,7 +18,9 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.shared as shared\nfrom std.shared import SharedBuffer, SharedError, SharedReason\n\n"
+IMPORTS = (
+    "import std.system.shared as shared\nfrom std.system.shared import SharedBuffer, SharedError, SharedReason\n\n"
+)
 SYNC = "fn main() -> None:\n    print(1)\n"
 USES = (
     "let made: Result[SharedBuffer, SharedError] = shared.create(name='a', size=8)",
@@ -73,8 +75,8 @@ def test_a_buffer_is_an_opaque_handle(tmp_path: Path, statement: str, message: s
 
 @pytest.mark.parametrize("name", ["sigil_shared_create", "close"])
 def test_names_that_std_shared_does_not_export_are_unknown(tmp_path: Path, name: str) -> None:
-    assert f"Unknown symbol '{name}' in module 'std.shared'" in errors(
-        tmp_path, f"from std.shared import {name}\n\n{SYNC}"
+    assert f"Unknown symbol '{name}' in module 'std.system.shared'" in errors(
+        tmp_path, f"from std.system.shared import {name}\n\n{SYNC}"
     )
 
 
@@ -110,7 +112,7 @@ def test_views_are_direct_calls_and_link_no_event_loop(tmp_path: Path) -> None:
 
 
 def test_only_programs_that_import_std_shared_link_it(tmp_path: Path) -> None:
-    graph, analyses = analyze(tmp_path, "import std.process as process\n\n" + SYNC)
+    graph, analyses = analyze(tmp_path, "import std.system.process as process\n\n" + SYNC)
     assert not runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses)).shared_memory
 
 

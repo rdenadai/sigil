@@ -9,8 +9,8 @@
 #include <string.h>
 #include <unistd.h>
 
-/* std.archive: the content of one entry as a File, and the same content on its way into a ZIP. The modules in
- * src/std/archive read and write everything else. */
+/* std.files.archive: the content of one entry as a File, and the same content on its way into a ZIP. The modules in
+ * src/std/files/archive read and write everything else. */
 
 /* The cryptography of OpenSSL, loaded with the first password, so that a program without one does not need it. */
 
@@ -190,7 +190,7 @@ static void show_old(lock *used, uint8_t *bytes, size_t count) {
 
 /* Reading */
 
-/* How the bytes are packed; src/std/archive/shared.sl has the same numbers. */
+/* How the bytes are packed; src/std/files/archive/shared.sl has the same numbers. */
 enum { FORM_PLAIN, FORM_DEFLATE, FORM_GZIP };
 
 /* The end of a part of a TAR is checked by nobody, and the one of an entry with AES by its tag. */

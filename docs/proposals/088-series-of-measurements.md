@@ -11,7 +11,7 @@ superseded-by:
 
 > **Status:** implemented. Answers #374, #375, and #376.
 
-**Guide:** [`std.series`](../lang/std/series.md). **Example:** [`40-series.sl`](../examples/02-intermediate/40-series.sl).
+**Guide:** [`std.numbers.series`](../lang/std/series.md). **Example:** [`40-series.sl`](../examples/02-intermediate/40-series.sl).
 
 ## Motivation
 
@@ -21,7 +21,7 @@ over time, or for a smoother line. Each is a few lines, and each has an edge tha
 ## Proposal
 
 ```sigil
-import std.series as series
+import std.numbers.series as series
 
 fn main() -> None:
     let hours = [0.0, 10.0, 20.0]
@@ -52,12 +52,12 @@ fn main() -> None:
   not grow end the program.
 - A list gives a list, and a matrix with one dimension a `Matrix[float64]`. For `interpolate`, `at`
   decides. For the rows of a matrix, use a loop.
-- Integers become a `float64`, as in `std.stats` (#372). A NaN stays one in each result that uses
+- Integers become a `float64`, as in `std.numbers.stats` (#372). A NaN stays one in each result that uses
   it.
 
 ## Implementation notes
 
-- In Sigil, in `src/std/series.sl`. The tests compare every result with exact fractions.
+- In Sigil, in `src/std/numbers/series.sl`. The tests compare every result with exact fractions.
 - The functions return a `Union` of the list and the matrix. The compiler knows from the argument
   which member a call gets, and gives the call that type (`result_member` in
   `src/analyzer/standard.py`).

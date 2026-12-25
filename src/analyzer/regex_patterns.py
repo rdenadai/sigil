@@ -1,4 +1,4 @@
-"""Check a pattern of std.regex that stands in the source, without the runtime.
+"""Check a pattern of std.formats.regex that stands in the source, without the runtime.
 
 The rules, the messages, and the positions are those of src/runtime/regex/parse.c, which reads a pattern when the
 program runs. Only the runtime makes a program of it, so this file counts the steps and keeps nothing else.

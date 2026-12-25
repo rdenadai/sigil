@@ -1,4 +1,4 @@
-"""Pipes to `std.process` children, `run`, and what the runtime leaves behind, natively and under AddressSanitizer.
+"""Pipes to `std.system.process` children, `run`, and what the runtime leaves behind, natively and under AddressSanitizer.
 
 Coverage program: docs/examples/04-expert/21d-child-processes.sl.
 """

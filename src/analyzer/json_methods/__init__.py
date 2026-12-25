@@ -1,4 +1,4 @@
-"""`from_json` and `to_json` of std.json, `from_row` of std.sqlite, and `from_settings` of std.settings.
+"""`from_json` and `to_json` of std.formats.json, `from_row` of std.data.sqlite, `from_settings` of std.system.settings.
 
 The mixin is in `analysis`, which needs the rest of the analyzer.
 """

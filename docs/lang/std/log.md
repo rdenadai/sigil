@@ -1,12 +1,12 @@
-# `std.log`: Logging
+# `std.system.log`: Logging
 
 **Status: implemented.**
 
-`std.log` writes what a program does, one line for each event, with the time, how important it is,
+`std.system.log` writes what a program does, one line for each event, with the time, how important it is,
 and values that a tool can search.
 
 ```sigil
-import std.log as log
+import std.system.log as log
 
 fn main() -> None:
     log.info('listening', {'port': 8080})

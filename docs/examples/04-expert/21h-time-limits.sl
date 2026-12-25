@@ -1,9 +1,9 @@
 # Time limits: a server that does not wait for a silent client, and one limit for several steps.
-import std.encoding as encoding
-import std.net as net
-import std.time as time
-from std.net import TcpListener, TcpStream
-from std.time import Duration
+import std.formats.encoding as encoding
+import std.network.net as net
+import std.chrono.time as time
+from std.network.net import TcpListener, TcpStream
+from std.chrono.time import Duration
 
 async fn read_name(client: TcpStream) -> Result[string, Error]:
     # The first `try` is for the limit, the second one for the read.

@@ -1,4 +1,4 @@
-"""Imports, types, lowering, and linking of `std.io`.
+"""Imports, types, lowering, and linking of `std.files.io`.
 
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
@@ -19,8 +19,8 @@ from tests.cli.std_modules import analyze, errors
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
     analyze(
         tmp_path,
-        "import std.io as io\n"
-        "from std.io import IoError\n\n"
+        "import std.files.io as io\n"
+        "from std.files.io import IoError\n\n"
         "fn main() -> None:\n"
         "    let data: Task[Result[list[byte], IoError]] = io.read_bytes(path='a')\n"
         "    let line: Task[Result[Option[string], IoError]] = io.read_line()\n"
@@ -32,10 +32,10 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("name", ["open_file", "sleep", "sigil_io_read_line", "IO_ERROR"])
 def test_names_that_std_io_does_not_have_are_reported_like_any_other(tmp_path: Path, name: str) -> None:
-    imported = errors(tmp_path, f"from std.io import {name}\n\nfn main() -> None:\n    print(1)\n")
-    assert f"Unknown symbol '{name}' in module 'std.io'" in imported
-    member = errors(tmp_path, f"import std.io as io\n\nfn main() -> None:\n    let x = io.{name}('a')\n")
-    assert f"Unknown member '{name}' on module 'std.io'" in member
+    imported = errors(tmp_path, f"from std.files.io import {name}\n\nfn main() -> None:\n    print(1)\n")
+    assert f"Unknown symbol '{name}' in module 'std.files.io'" in imported
+    member = errors(tmp_path, f"import std.files.io as io\n\nfn main() -> None:\n    let x = io.{name}('a')\n")
+    assert f"Unknown member '{name}' on module 'std.files.io'" in member
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,7 @@ def test_names_that_std_io_does_not_have_are_reported_like_any_other(tmp_path: P
     ],
 )
 def test_calls_follow_the_normal_type_rules(tmp_path: Path, statement: str, message: str) -> None:
-    assert message in errors(tmp_path, "import std.io as io\n\nasync fn main() -> None:\n" + statement)
+    assert message in errors(tmp_path, "import std.files.io as io\n\nasync fn main() -> None:\n" + statement)
 
 
 def test_input_in_async_code_points_to_read_line(tmp_path: Path) -> None:
@@ -56,7 +56,7 @@ def test_input_in_async_code_points_to_read_line(tmp_path: Path) -> None:
         analyze(tmp_path, source)
     [error] = caught.value.exceptions
     assert "Blocking call in async fn" in str(error)
-    assert error.help == "Await io.read_line() from std.io instead of calling input()"
+    assert error.help == "Await io.read_line() from std.files.io instead of calling input()"
 
 
 MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ reason: {reason}, message: 'm' }})\n"
@@ -65,7 +65,8 @@ MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ rea
 def test_async_main_reports_the_error_record_of_std_io(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
-        "from std.io import IoError as Failure, IoReason\n\n" + MAIN.format(error="Failure", reason="IoReason.Closed"),
+        "from std.files.io import IoError as Failure, IoReason\n\n"
+        + MAIN.format(error="Failure", reason="IoReason.Closed"),
     )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
@@ -84,7 +85,7 @@ def test_async_main_rejects_a_local_record_named_io_error(tmp_path: Path) -> Non
 
 
 def test_a_synchronous_main_reports_io_error_too(tmp_path: Path) -> None:
-    source = "from std.io import IoError, IoReason\n\n" + MAIN.format(
+    source = "from std.files.io import IoError, IoReason\n\n" + MAIN.format(
         error="IoError", reason="IoReason.Closed"
     ).removeprefix("async ")
     graph, analyses = analyze(tmp_path, source)
@@ -95,7 +96,7 @@ def test_a_synchronous_main_reports_io_error_too(tmp_path: Path) -> None:
 def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
-        "import std.io as io\n\nfn main() -> None:\n    cancel(io.read_text('a'))\n    cancel(io.read_line())\n",
+        "import std.files.io as io\n\nfn main() -> None:\n    cancel(io.read_text('a'))\n    cancel(io.read_line())\n",
     )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
@@ -110,17 +111,17 @@ SYNC = "fn main() -> None:\n    print(1)\n"
 @pytest.mark.parametrize(
     ("source", "modules", "linked"),
     [
-        ("import std.io as io\n\nfn main() -> None:\n    cancel(io.read_line())\n", {}, True),
+        ("import std.files.io as io\n\nfn main() -> None:\n    cancel(io.read_line())\n", {}, True),
         (
             "from lib import read_line\n\nfn main() -> None:\n    let read = read_line\n",
-            {"lib": "from std.io import read_line\nexport read_line\n"},
+            {"lib": "from std.files.io import read_line\nexport read_line\n"},
             True,
         ),
-        ("import std.io\n\n" + SYNC, {}, False),
-        ("import std.math\n\n" + SYNC, {}, False),
+        ("import std.files.io\n\n" + SYNC, {}, False),
+        ("import std.numbers.math\n\n" + SYNC, {}, False),
         ("import io\n\n" + SYNC, {"io": "export fn read_line() -> int64:\n    return 1\n"}, False),
     ],
-    ids=["std.io", "re-export as a value", "unused std.io", "std.math", "local io.sl"],
+    ids=["std.files.io", "re-export as a value", "unused std.files.io", "std.numbers.math", "local io.sl"],
 )
 def test_only_a_waiting_native_links_libuv_without_an_async_entry(
     tmp_path: Path, source: str, modules: dict[str, str], linked: bool

@@ -10,7 +10,7 @@
 #include <string.h>
 #include <uv.h>
 
-/* The TLS of std.net with OpenSSL 3 (SEP-072). See tls.h.
+/* The TLS of std.network.net with OpenSSL 3 (SEP-072). See tls.h.
  *
  * OpenSSL reads and writes memory buffers here, so that libuv keeps the socket. */
 

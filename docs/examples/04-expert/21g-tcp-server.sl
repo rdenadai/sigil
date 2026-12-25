@@ -1,8 +1,8 @@
 # A server and its clients in one program. The server adds the numbers that each
 # client sends, and every client has a Task of its own.
-import std.encoding as encoding
-import std.net as net
-from std.net import NetError, TcpListener, TcpStream
+import std.formats.encoding as encoding
+import std.network.net as net
+from std.network.net import NetError, TcpListener, TcpStream
 
 # One read is not one message, so collect the bytes until the client has said ";".
 async fn read_request(client: TcpStream) -> Result[string, NetError]:

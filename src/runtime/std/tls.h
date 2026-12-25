@@ -3,7 +3,7 @@
 
 #include "results.h"
 
-/* The TLS of std.net (SEP-072): what net.c, listener.c and streams.c know of it.
+/* The TLS of std.network.net (SEP-072): what net.c, listener.c and streams.c know of it.
  *
  * tls.c implements it with OpenSSL, and is only linked into the programs that can ask for TLS. The others never
  * name it: they reach it through the `layer` of the settings and of the sessions, which they have none of. */

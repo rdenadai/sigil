@@ -337,8 +337,8 @@ and the errors of `std`. A function that can fail in several ways returns
 `Result[T, Error]`, and `try` converts each error to it:
 
 ```sigil
-import std.fs as fs
-from std.io import IoError
+import std.files.fs as fs
+from std.files.io import IoError
 
 record SizeError:
     message: string
@@ -463,7 +463,7 @@ fn main() -> None:
 - A record and an enum have the other protocols already, and derive only `Comparable`. A
   record also derives arithmetic and `Default`. An enum orders its variants as it declares them, then
   compares their fields.
-- A record can also derive `FromJson` and `ToJson` of [`std.json`](../std/json.md#records), once
+- A record can also derive `FromJson` and `ToJson` of [`std.formats.json`](../std/json.md#records), once
   the file imports them.
 - `@derive` stands once before a class, record, or enum of a module, with any decorators.
 

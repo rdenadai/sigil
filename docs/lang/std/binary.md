@@ -1,4 +1,4 @@
-# `std.binary`: Numbers and Text in Bytes
+# `std.formats.binary`: Numbers and Text in Bytes
 
 **Status: implemented.**
 
@@ -7,7 +7,7 @@ version, four for a length. `Reader` takes such values out of a `list[byte]`, on
 other, and `Writer` puts them there.
 
 ```sigil
-import std.binary as binary
+import std.formats.binary as binary
 
 fn main() -> Result[None, Error]:
     let out = binary.Writer()
@@ -83,8 +83,8 @@ other end, as most computers do, and formats such as WAV and ZIP. Give it once f
 to one method, for data that mixes both:
 
 ```sigil
-import std.binary as binary
-from std.binary import Order
+import std.formats.binary as binary
+from std.formats.binary import Order
 
 fn main() -> Result[None, Error]:
     let out = binary.Writer(Order.Little)
@@ -100,8 +100,8 @@ fn main() -> Result[None, Error]:
 [`read_exact`](io.md#file), and look into it:
 
 ```sigil
-import std.binary as binary
-import std.fs as fs
+import std.formats.binary as binary
+import std.files.fs as fs
 
 fn body_of(path: string) -> Result[list[byte], Error]:
     let file = try fs.open(path)

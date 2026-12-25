@@ -4,7 +4,7 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
-/* The passwords of std.digest, with OpenSSL 3. */
+/* The passwords of std.files.digest, with OpenSSL 3. */
 
 enum { SALT_SIZE = 16, KEY_SIZE = 32 };
 

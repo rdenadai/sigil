@@ -152,7 +152,7 @@ each child holds its parent, neither is ever freed. Give one side a `Weak`, whic
 an object and does not keep it alive:
 
 ```sigil
-from std.weak import Weak
+from std.language.weak import Weak
 
 class Folder:
     pub parent: Weak[Folder] = Weak[Folder]()
@@ -163,7 +163,7 @@ class Folder:
         self.children.append(child)
 ```
 
-`folder.parent.get()` is the parent, or `None` when it is gone. See [`std.weak`](../std/weak.md)
+`folder.parent.get()` is the parent, or `None` when it is gone. See [`std.language.weak`](../std/weak.md)
 and [`11e-weak-references.sl`](../../examples/02-intermediate/11e-weak-references.sl).
 
 ## Modifiers

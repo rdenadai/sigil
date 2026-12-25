@@ -13,7 +13,7 @@ superseded-by:
 > [SEP-072](072-tls.md) (TLS), [SEP-068](068-time-limits.md) (time limits),
 > [SEP-081](081-urls.md) (URLs), and [SEP-076](076-gzip.md) (gzip).
 
-**Guide:** [`std.http`](../lang/std/http.md). **Example:** [`21m-http.sl`](../examples/04-expert/21m-http.sl).
+**Guide:** [`std.network.http`](../lang/std/http.md). **Example:** [`21m-http.sl`](../examples/04-expert/21m-http.sl).
 
 ## Motivation
 
@@ -25,7 +25,7 @@ not use too.
 ## The client
 
 ```sigil
-import std.http as http
+import std.network.http as http
 
 async fn main() -> Result[None, Error]:
     let answer = try await http.get('https://example.com/users', query={'page': '2'})
@@ -76,8 +76,8 @@ link to another server, and that one must not get them.
 ## The server
 
 ```sigil
-import std.http as http
-from std.http import Request, Response
+import std.network.http as http
+from std.network.http import Request, Response
 
 async fn answer(request: Request) -> Result[Response, Error]:
     if request.path() == '/':
@@ -220,11 +220,11 @@ async fn answer(request: Request) -> Result[Response, Error]:
 
 ## Without async
 
-`std.http_sync` has the same names and options for programs without `async`. Nothing has an
+`std.network.http_sync` has the same names and options for programs without `async`. Nothing has an
 `await`:
 
 ```sigil
-import std.http_sync as http
+import std.network.http_sync as http
 
 fn main() -> Result[None, Error]:
     let answer = try http.get('https://example.com')
@@ -270,10 +270,10 @@ blocks.
 
 ## Implementation notes
 
-- In Sigil, over `std.net`, except for the search for the end of a line, which is C. One reader of
+- In Sigil, over `std.network.net`, except for the search for the end of a line, which is C. One reader of
   messages for both sides. One class, `Connection`, knows the socket, and one function, `open`, makes
   connections, so TLS changes nothing else. Tests give it any bytes over a socket.
-- `std.http` and `std.http_sync` only pass on the names of the files in `src/std/http/`, and a
+- `std.network.http` and `std.network.http_sync` only pass on the names of the files in `src/std/network/http/`, and a
   program gets those that it uses.
 - **When OpenSSL is linked.** Every program with the client has it, also one that only asks for
   `http`: the URL can come from a file or from a redirect, so no compiler can know it. A server
@@ -284,7 +284,7 @@ blocks.
 - A file is read in the event loop, 64 KB at a time, as nginx does. A slow disk can hold the other
   clients for that long.
 - `Response(status)` makes an answer without a body.
-- In stages: messages and the server; the client and `Client`; `std.http_sync`; streams and files;
+- In stages: messages and the server; the client and `Client`; `std.network.http_sync`; streams and files;
   gzip.
 - `Request` can be made by hand, so that a framework can test its handlers without a network:
   `http.Request('GET', '/users')`.

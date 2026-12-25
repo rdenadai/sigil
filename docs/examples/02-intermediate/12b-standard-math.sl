@@ -1,6 +1,6 @@
-import std.math as math
-from std.math import PI
-from std.math import sqrt
+import std.numbers.math as math
+from std.numbers.math import PI
+from std.numbers.math import sqrt
 
 fn main() -> None:
     print(math.clamp(x=7, low=0, high=5))

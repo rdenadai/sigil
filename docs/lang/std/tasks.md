@@ -1,4 +1,4 @@
-# `std.tasks`: Groups of Tasks
+# `std.concurrent.tasks`: Groups of Tasks
 
 **Status: implemented.**
 
@@ -6,7 +6,7 @@ A [Task](../04-expert/02-async.md) that ends, or that is cancelled, leaves the T
 spawned behind, and they go on. A group ends together with all of them.
 
 ```sigil
-import std.tasks as tasks
+import std.concurrent.tasks as tasks
 
 async fn page(user: int64) -> Result[string, Error]:
     let profile = spawn(load_profile(user))

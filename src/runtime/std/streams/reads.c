@@ -3,7 +3,7 @@
 #include <errno.h>
 #include <sys/socket.h>
 
-/* Reading the byte streams of std.net and std.process (SEP-040, SEP-044). */
+/* Reading the byte streams of std.network.net and std.system.process (SEP-040, SEP-044). */
 
 /* Result[Option[list[byte]], NetError] */
 typedef struct {

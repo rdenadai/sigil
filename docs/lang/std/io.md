@@ -1,16 +1,16 @@
-# `std.io`: Streams and Async I/O
+# `std.files.io`: Streams and Async I/O
 
 **Status: implemented.** Linux is tested, macOS is best effort, and Windows is
 not supported yet.
 
-`std.io` has open files, buffers in memory, and the standard streams, and what
+`std.files.io` has open files, buffers in memory, and the standard streams, and what
 async code needs to wait. Learn it in
 [Files](../02-intermediate/08-files.md#open-files) and
-[Async and Await](../04-expert/02-async.md#waiting-with-stdio).
+[Async and Await](../04-expert/02-async.md#waiting-with-stdfilesio).
 
 ```sigil
-import std.io as io
-from std.io import IoError
+import std.files.io as io
+from std.files.io import IoError
 
 fn main() -> Result[None, IoError]:
     let draft = io.buffer('one\n')
@@ -43,7 +43,7 @@ reads standard input in one of three ways; see
 
 ## `File`
 
-An open file, from [`std.fs`](fs.md#open-files) or a standard stream.
+An open file, from [`std.files.fs`](fs.md#open-files) or a standard stream.
 
 ```text
 fn read(count: int32) -> Result[Option[list[byte]], IoError]
@@ -68,7 +68,7 @@ fn is_terminal() -> bool
 - `read` and `read_line` give `None` at the end of the file. `read_text` and
   `read_bytes` give everything that is left.
 - `read_exact` gives all of `count` bytes. When there are fewer, it is `InvalidData`, and the
-  file is at its end. `read(count)` gives what there is instead. [`std.binary`](binary.md)
+  file is at its end. `read(count)` gives what there is instead. [`std.formats.binary`](binary.md)
   takes numbers and text out of the bytes.
 - `lines` feeds a `for` loop or a [lazy pipeline](../04-expert/07-iterators.md).
   Its failures are a `PipelineError`.
@@ -122,7 +122,7 @@ async fn write_text(path: string, text: string, atomic: bool = false) -> Result[
 - `read_line` gives `None` at the end of the input. Tasks that wait at the same
   time get one line each, in order. A line that a cancelled Task was waiting for
   goes to the next reader; one that had already arrived is lost with the Task.
-- The four file functions do what those of [`std.fs`](fs.md#whole-files) do. They
+- The four file functions do what those of [`std.files.fs`](fs.md#whole-files) do. They
   accept regular files only: a directory is `IsDirectory`, and a pipe or a device is
   `InvalidArgument`.
 - `read_text` gives `InvalidData` for bytes that are not UTF-8.
@@ -134,7 +134,7 @@ async fn write_text(path: string, text: string, atomic: bool = false) -> Result[
 ## `IoError`
 
 A record with `reason: IoReason` and `message: string`. The
-[reasons of `std.fs`](fs.md#errors) are those of this module too.
+[reasons of `std.files.fs`](fs.md#errors) are those of this module too.
 
 [Standard library](README.md)
 

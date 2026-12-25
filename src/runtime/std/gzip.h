@@ -7,12 +7,12 @@
 
 #ifdef __has_include
 #if !__has_include(<zlib.h>)
-#error "std.gzip and std.archive need the zlib library: install zlib1g-dev (Debian, Ubuntu), zlib-devel (Fedora) or zlib (Homebrew, Arch)"
+#error "std.files.gzip and std.files.archive need the zlib library: install zlib1g-dev (Debian, Ubuntu), zlib-devel (Fedora) or zlib (Homebrew, Arch)"
 #endif
 #endif
 #include <zlib.h>
 
-/* What std.gzip and std.archive share: a stream of zlib, and a C stream with functions of our own. */
+/* What std.files.gzip and std.files.archive share: a stream of zlib, and a C stream with functions of our own. */
 
 /* In the order of the variants of GzipReason. */
 enum { GZIP_DAMAGED, GZIP_INCOMPLETE, GZIP_TOO_LARGE, NO_PROBLEM = -1 };

@@ -184,5 +184,5 @@ def test_random_products_and_reductions_match_the_model(tmp_path: Path, seed: in
     program = Program(seed)
     for _ in range(25):
         program.step()
-    source = "\n".join(["import std.matrix as matrix", "", "fn main() -> None:", *program.lines, ""])
+    source = "\n".join(["import std.numbers.matrix as matrix", "", "fn main() -> None:", *program.lines, ""])
     run_with_asan(tmp_path, source, "\n".join([*program.expected, ""]))

@@ -1,15 +1,15 @@
 # Facts about the standard library that hold for every value. `tests/e2e/properties` runs this file.
 
-import std.date as date
-import std.encoding as encoding
-import std.io as io
-import std.math as math
-import std.path as path
-import std.shared as shared
-from std.date import Date, Locale, TimeUnit
-import std.uuid as uuid
-from std.encoding import EncodingError
-from std.testing import Draw, list_of, one_of
+import std.chrono.date as date
+import std.formats.encoding as encoding
+import std.files.io as io
+import std.numbers.math as math
+import std.files.path as path
+import std.system.shared as shared
+from std.chrono.date import Date, Locale, TimeUnit
+import std.formats.uuid as uuid
+from std.formats.encoding import EncodingError
+from std.language.testing import Draw, list_of, one_of
 
 fn letter() -> string & {Draw}:
     let letters = ['a', 'b', '.', '..', 'é', '-']

@@ -18,12 +18,12 @@ from tests.e2e.tasks.c_harness import require_tsan, run_until_started, tsan_envi
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = """import std.net as net
-import std.process as process
-import std.time as time
-import std.worker as worker
-from std.net import NetError, TcpListener, TcpStream
-from std.worker import WorkerError
+IMPORTS = """import std.network.net as net
+import std.system.process as process
+import std.chrono.time as time
+import std.concurrent.worker as worker
+from std.network.net import NetError, TcpListener, TcpStream
+from std.concurrent.worker import WorkerError
 
 """
 SPIN = """fn spin(start: int32) -> int64:

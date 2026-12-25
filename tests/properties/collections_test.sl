@@ -1,5 +1,5 @@
 # Facts about the builtin collections that hold for every value. `tests/e2e/properties` runs this file.
-from std.collections import MultiMap
+from std.data.collections import MultiMap
 
 fn copied[T](items: list[T]) -> list[T]:
     let out: list[T] = []

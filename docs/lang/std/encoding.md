@@ -1,12 +1,12 @@
-# `std.encoding`: Hex, Base64, and UTF-8
+# `std.formats.encoding`: Hex, Base64, and UTF-8
 
 **Status: implemented.**
 
-`std.encoding` turns bytes into text and back. A log, a header, or a JSON document holds
+`std.formats.encoding` turns bytes into text and back. A log, a header, or a JSON document holds
 text only, so a key or a checksum goes there as hex or base64.
 
 ```sigil
-import std.encoding as encoding
+import std.formats.encoding as encoding
 
 fn main() -> Result[None, Error]:
     print(encoding.hex(encoding.utf8('olá')))        # 6f6cc3a1
@@ -69,7 +69,7 @@ fn from_utf8_lossy(data: list[byte]) -> string
   is not part of a character. Use it to show the output of another program, and not for
   data that you write back.
 
-Bytes that arrive in pieces, as from [`std.net`](net.md), can end in the middle of a
+Bytes that arrive in pieces, as from [`std.network.net`](net.md), can end in the middle of a
 character. Collect them, and decode the whole.
 
 [`fs.read_text`](fs.md#whole-files) reads a file as strict UTF-8, so it needs none of

@@ -17,7 +17,7 @@ from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
 DECLARATIONS = (
-    "from std.fs import exists\nfrom std.testing import Draw, list_of\n\n"
+    "from std.files.fs import exists\nfrom std.language.testing import Draw, list_of\n\n"
     "record Point:\n    x: int32\n\n"
     "effect Clock:\n    fn now() -> int32:\n        ...\n\n"
     "fn points() -> Point & {Draw}:\n    return Point { x: perform Draw.int32(0, 9) }\n\n"
@@ -81,8 +81,8 @@ def test_a_literal_that_does_not_fit_has_one_error(tmp_path: Path, parameter: st
 
 
 def test_the_answers_to_draw_are_private(tmp_path: Path) -> None:
-    imported = errors(tmp_path, "from std.testing import draw_int32\n\nfn main() -> None:\n    print(1)\n")
-    assert "Unknown symbol 'draw_int32' in module 'std.testing'" in imported
+    imported = errors(tmp_path, "from std.language.testing import draw_int32\n\nfn main() -> None:\n    print(1)\n")
+    assert "Unknown symbol 'draw_int32' in module 'std.language.testing'" in imported
 
 
 def test_a_file_need_not_import_draw_and_can_use_its_name(tmp_path: Path) -> None:

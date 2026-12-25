@@ -16,7 +16,7 @@ superseded-by:
 > ([SEP-055](055-static-verification.md)) run first. Extends the test runner of
 > [SEP-037](037-test-runner.md).
 
-**Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.testing`](../lang/std/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
+**Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.language.testing`](../lang/std/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
 
 ## Motivation
 
@@ -113,10 +113,10 @@ any other type without `from` is error `E0396`.
 **Explicit generators** cover records, classes, enums
 ([SEP-049](049-sum-types.md)), and any type the
 user wants to shape. A generator is a function that performs the `Draw`
-effect, exported by a new module `std.testing`:
+effect, exported by a new module `std.language.testing`:
 
 ```sigil
-from std.testing import Draw
+from std.language.testing import Draw
 
 fn points() -> Point & {Draw}:
     return Point {
@@ -132,7 +132,7 @@ test 'distance is symmetric'(a: Point from points(), b: Point from points()):
 operations (`int32(low, high)`, `int64(low, high)`, `float64(low, high)`,
 `bool()`, `size()`, `choice(n)`). Both ends of a range are included, `choice(n)`
 is an index below `n`, and `size()` follows the growth above. An empty range or
-choice ends the test with an error. `std.testing` also exports Sigil helpers
+choice ends the test with an error. `std.language.testing` also exports Sigil helpers
 built on it: `list_of(element)`, `one_of(generators)`, and
 `frequency(weights, generators)`, which take generator functions. The compiler
 puts the expression after `from` in a function of its own, with a handler for
@@ -259,7 +259,7 @@ loop, or of the shrunk case:
 The runtime has a small seeded PRNG (SplitMix64 to seed and xoshiro256** to
 draw) in `src/runtime/testing/choices.c`, linked only into test binaries with a
 property. It uses integer arithmetic alone, so a seed gives the same cases on every
-machine. It is not a general random-number API: that is `std.random`
+machine. It is not a general random-number API: that is `std.numbers.random`
 ([SEP-060](060-time-and-random.md)), which uses the same generator. A case makes a seed of
 its own from `S` and its number, so `random.seeded(S)` gives other values.
 
@@ -296,7 +296,7 @@ its own from `S` and its number, so `random.seeded(S)` gives other values.
 - [SEP-037](037-test-runner.md): test declarations, runner, isolation,
   `sigilc.tests/1`. Required.
 - [SEP-022](022-effects.md): the `Draw` effect and its handler.
-- [SEP-042](042-standard-library-modules.md): `std.testing`.
+- [SEP-042](042-standard-library-modules.md): `std.language.testing`.
 - [SEP-049](049-sum-types.md): enums as generated values. Optional.
 - [SEP-048](048-refinement-types.md): refinement types. Optional.
 
@@ -308,7 +308,7 @@ seed cases. Property testing is complete without it.
 1. **MVP:** parameterized tests, builtin generators for scalars, `string`,
    `list`, tuples, `Option`; `--cases`, `--seed`; choice-sequence shrinking;
    text and JSON reports; runtime PRNG.
-2. `std.testing` with `Draw` and explicit generators; `set`, `map`,
+2. `std.language.testing` with `Draw` and explicit generators; `set`, `map`,
    `Union`, `Result`.
 3. Refinement-type generators; seeding from SEP-055 counterexamples.
 4. A saved failure database, so a fixed counterexample is replayed first on
@@ -351,7 +351,7 @@ Settled when the SEP was accepted (2026-12-23):
 Implemented on Linux, 2026-12-24:
 
 - the grammar, the generator functions (`src/parser/properties.py`), and `E0396`;
-- `std.testing` (`src/std/testing.sl`);
+- `std.language.testing` (`src/std/language/testing.sl`);
 - the case loop, the PRNG, and the builtin generators in `src/runtime/testing/`,
   driven by one constant per type that describes its values
   (`src/codegen/properties.py`);

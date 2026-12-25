@@ -267,7 +267,7 @@ void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, 
     sigil_stop(1);
 }
 
-/* The same stop for the collections written in Sigil, in std.collections. Its position would be in std. */
+/* The same stop for the collections written in Sigil, in std.data.collections. Its position would be in std. */
 void sigil_index_error(const sigil_string *operation, int64_t index, int64_t length) {
     sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, SIGIL_BAD_INDEX, NULL, 0);
 }

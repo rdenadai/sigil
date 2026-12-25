@@ -149,7 +149,7 @@ def test_library_rejects_what_ends_the_program(
     toolchain_calls(monkeypatch)
     source = tmp_path / "lib.sl"
     source.write_text(
-        "import std.process as process\nimport std.time as time\n\n"
+        "import std.system.process as process\nimport std.chrono.time as time\n\n"
         f"extern 'C' fn begin() -> None:\n    let _ = process.{call}\n"
     )
     assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=staticlib") == 1

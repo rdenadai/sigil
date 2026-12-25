@@ -1,4 +1,4 @@
-# `std.matrix`: Create, Join, Compare, and Convert Matrices
+# `std.numbers.matrix`: Create, Join, Compare, and Convert Matrices
 
 **Status: implemented.**
 
@@ -6,8 +6,8 @@
 literal `m![...]`, which need no import.
 
 ```sigil
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 fn main() -> Result[None, MatrixError]:
     let table = try matrix.from_flat[int32]([1, 2, 3, 4, 5, 6], [2, 3])
@@ -58,7 +58,7 @@ fn stack[T](matrices: list[Matrix[T]], axis: int64) -> Matrix[T]
 makes a new axis, and all shapes must be equal. An empty list stops the program.
 
 ```sigil
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     let a = m![1, 2]
@@ -150,7 +150,7 @@ A matrix has the methods for the other direction:
 variable, a return type, an argument, or a field.
 
 ```sigil
-from std.matrix import MatrixError
+from std.numbers.matrix import MatrixError
 
 fn main() -> Result[None, MatrixError]:
     let m = m![[1, 2], [3, 4]]

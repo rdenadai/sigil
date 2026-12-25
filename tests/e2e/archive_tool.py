@@ -1,4 +1,4 @@
-"""A Sigil program that does with std.archive what its arguments say, so that many tests share one compiled binary."""
+"""A Sigil program that does with std.files.archive what its arguments say, so that many tests share one compiled binary."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from tests.e2e.native_harness import binaries, run_asan_binary
 
 # Each command prints what it found, or `failed`, the reason, and the message.
 SOURCE = """
-import std.archive as archive
-import std.encoding as encoding
-import std.env as env
+import std.files.archive as archive
+import std.formats.encoding as encoding
+import std.system.env as env
 
 fn work(words: list[string]) -> Result[None, archive.ArchiveError]:
     let path = words.get(1)

@@ -1,6 +1,6 @@
 #include "../runtime_internal.h"
 
-/* Natives of std.env. They read the process state and never block. Text that is
+/* Natives of std.system.env. They read the process state and never block. Text that is
  * not UTF-8 becomes U+FFFD, as for input(). */
 
 extern char **environ;

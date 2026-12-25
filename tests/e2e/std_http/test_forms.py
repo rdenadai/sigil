@@ -31,11 +31,11 @@ SEED = int(os.environ.get("SIGIL_HTTP_SEED", "1"))
 FORM = "application/x-www-form-urlencoded"
 FILES = "multipart/form-data; boundary=x"
 
-SERVER = f"""import std.encoding as encoding
-import std.env as env
-import std.http as http
-import std.time as time
-from std.http import HttpError, HttpReason, Request, Response, SameSite
+SERVER = f"""import std.formats.encoding as encoding
+import std.system.env as env
+import std.network.http as http
+import std.chrono.time as time
+from std.network.http import HttpError, HttpReason, Request, Response, SameSite
 
 fn hex(text: string) -> string:
     return encoding.hex(encoding.utf8(text))
@@ -247,11 +247,11 @@ def test_the_handler_sees_the_status(tmp_path: Path) -> None:
     assert server.errors == "http: POST /fail: mine\n"
 
 
-CLIENT = """import std.encoding as encoding
-import std.env as env
-import std.http as http
-import std.http_sync as sync
-from std.http import FormData, Upload
+CLIENT = """import std.formats.encoding as encoding
+import std.system.env as env
+import std.network.http as http
+import std.network.http_sync as sync
+from std.network.http import FormData, Upload
 
 async fn main() -> Result[None, Error]:
     let base = env.args().get(0)
@@ -321,10 +321,10 @@ def test_the_client_sends_files(tmp_path: Path) -> None:
     assert b'filename="x\\"\xc3\xa9.PNG"' in body and b"/home" not in body
 
 
-WITHOUT_ASYNC = """import std.encoding as encoding
-import std.env as env
-import std.http_sync as http
-from std.http_sync import FormData, Request, Response, Upload
+WITHOUT_ASYNC = """import std.formats.encoding as encoding
+import std.system.env as env
+import std.network.http_sync as http
+from std.network.http_sync import FormData, Request, Response, Upload
 
 fn answer(request: Request) -> Result[Response, Error]:
     let found = find(request)

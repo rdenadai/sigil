@@ -1,4 +1,4 @@
-"""Native behaviour of `std.date` against the calendar and the zones of Python, and under AddressSanitizer.
+"""Native behaviour of `std.chrono.date` against the calendar and the zones of Python, and under AddressSanitizer.
 
 Every program gets `TZ`, and none prints the present time. Coverage program: docs/examples/02-intermediate/29-dates.sl.
 """
@@ -22,7 +22,7 @@ from tests.e2e.native_harness import E2E_SKIP, HANG_SECONDS, binaries, compile_p
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-HEADER = "import std.date as date\nfrom std.date import Locale, TimeUnit\n\n"
+HEADER = "import std.chrono.date as date\nfrom std.chrono.date import Locale, TimeUnit\n\n"
 MODULUS = 1000000007
 LENGTHS = {
     (leap, month): monthrange(2024 if leap else 2023, month)[1] for leap in (False, True) for month in range(1, 13)
@@ -502,11 +502,11 @@ def test_wrong_values_of_a_running_program_stop_it(tmp_path: Path) -> None:
 
 
 def test_a_date_in_a_document_is_its_text(tmp_path: Path) -> None:
-    source = """import std.date as date
-import std.json as json
-import std.toml as toml
-from std.date import Date, TimeUnit
-from std.json import FromJson, ToJson
+    source = """import std.chrono.date as date
+import std.formats.json as json
+import std.formats.toml as toml
+from std.chrono.date import Date, TimeUnit
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record Order:

@@ -1,4 +1,4 @@
-/* What std.http does for each byte of a message. The rest of HTTP is in src/std/http. */
+/* What std.network.http does for each byte of a message. The rest of HTTP is in src/std/network/http. */
 #include <string.h>
 
 #include "../lists_internal.h"

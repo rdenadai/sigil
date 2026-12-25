@@ -1,6 +1,6 @@
 """Random bodies of multipart/form-data, most of them nearly right, and a small strict reader that says what they mean.
 
-The reader follows RFC 7578 and what docs/lang/std/http.md refuses. It shares nothing with std.http, so a difference
+The reader follows RFC 7578 and what docs/lang/std/http.md refuses. It shares nothing with std.network.http, so a difference
 between the two is an error of one of them.
 """
 

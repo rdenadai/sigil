@@ -10,8 +10,8 @@ from tests.e2e.native_harness import run_program
 
 # A line has a pattern and a text. In both, a \x01 stands for a new line.
 PROGRAM = r"""
-import std.io as io
-import std.regex as regex
+import std.files.io as io
+import std.formats.regex as regex
 
 fn shown(pattern: regex.Regex, text: string) -> string:
     let parts: list[string] = [`{pattern.match(text)}`]

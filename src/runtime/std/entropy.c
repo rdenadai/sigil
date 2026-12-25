@@ -4,7 +4,8 @@
 #include <errno.h>
 #include <sys/random.h>
 
-/* The natives of std.random and std.uuid that ask the system. getrandom answers from memory, once the system has started. */
+/* The natives of std.numbers.random and std.formats.uuid that ask the system. getrandom answers from memory, once the
+   system has started. */
 
 /* Result[list[byte], RandomError] */
 typedef struct {

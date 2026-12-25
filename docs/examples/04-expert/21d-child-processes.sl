@@ -1,10 +1,10 @@
-# Child processes with std.process: run a program and keep its output, talk to one
+# Child processes with std.system.process: run a program and keep its output, talk to one
 # through pipes, and stop one that runs too long. There is no shell: the arguments
 # are a list, so no value is ever read as a command.
 
-import std.encoding as encoding
-import std.process as process
-from std.process import Pipe, ProcessError, Stdio
+import std.formats.encoding as encoding
+import std.system.process as process
+from std.system.process import Pipe, ProcessError, Stdio
 
 async fn main() -> Result[None, ProcessError]:
     # run waits for the child and keeps what it wrote.

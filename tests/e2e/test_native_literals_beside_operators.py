@@ -42,7 +42,7 @@ def test_a_range_in_place_is_not_built(tmp_path: Path) -> None:
 
 def test_a_literal_is_compared_as_the_other_side(tmp_path: Path) -> None:
     source = """
-    from std.json import Json
+    from std.formats.json import Json
     record Box[T]:
         v: T
     enum Opt[T]:

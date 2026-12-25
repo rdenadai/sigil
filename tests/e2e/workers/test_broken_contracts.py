@@ -118,7 +118,7 @@ async fn main() -> Result[None, WorkerError]:
 
 
 def test_a_pool_replaces_a_worker_that_broke_a_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    source = """from std.worker import Receiver
+    source = """from std.concurrent.worker import Receiver
 
 fn half(x: int32) -> int32:
     requires x > 0

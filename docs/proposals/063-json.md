@@ -13,7 +13,7 @@ superseded-by:
 > gives maps and needs one small addition to the language: a union that contains itself. The second
 > gives records and extends `@derive` ([SEP-058](058-core-protocols.md)).
 
-**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl).
+**Guide:** [`std.formats.json`](../lang/std/json.md). **Example:** [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl).
 
 ## Motivation
 
@@ -29,8 +29,8 @@ and numbers.
 ## Stage 1: maps
 
 ```sigil
-import std.json as json
-from std.json import Json
+import std.formats.json as json
+from std.formats.json import Json
 
 fn main() -> Result[None, Error]:
     let person = try json.parse('{"name": "Ana", "age": 41}')   # map[string, Json]
@@ -100,7 +100,7 @@ every field has its type.
 Everything above works today, up to a fixed depth, with two exceptions.
 
 1. **A union that contains itself**, because `Json` has no last level. The compiler gets this one
-   type, under the name that `std.json` exports. `Json` is equal to its union, one level at a
+   type, under the name that `std.formats.json` exports. `Json` is equal to its union, one level at a
    time: it converts, narrows, and matches with the rules that the union has. It takes no more
    memory than a union of today, because a list and a map are references. A program still cannot
    declare such a name itself: `type Name = B` without `where` stays an error
@@ -194,8 +194,8 @@ fn address(fields: map[string, Json]) -> Option[Address]:
 This is safe and dull. `@derive` can write it:
 
 ```sigil
-import std.json as json
-from std.json import FromJson, ToJson
+import std.formats.json as json
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record Person:
@@ -239,14 +239,14 @@ not convert to `Json`. So `dump([person])` is a `list[Person]`. A value that is 
 no `to_json`, but converts to `Json`, becomes one too, as a `Union[int64, string]` does.
 
 **What is new in the language.** `@derive` knew a fixed list of protocols of
-`std.core`. It now knows these two of `std.json`, once the file imports them, and it is not a way
+`std.language.core`. It now knows these two of `std.formats.json`, once the file imports them, and it is not a way
 to add others. A record cannot declare a method, so it gets the two through `@derive` only, as it gets
 `Addable`. `comptime` is no way around: it computes values and cannot see the fields of a type
 ([SEP-051](051-compile-time-execution.md)).
 
 The compiler writes two functions for a record, as source in the module of the record
 (`src/analyzer/json_methods/`). `x.to_json()` and `T.from_json(value)` call the function that belongs to
-the type: that of the record, or one of `std.json`, such as `list_from_json[T]`. Ownership, purity, and
+the type: that of the record, or one of `std.formats.json`, such as `list_from_json[T]`. Ownership, purity, and
 generics need no rule of their own.
 
 **Limits.**
@@ -255,7 +255,7 @@ generics need no rule of their own.
   so its author decides the form.
 - A record cannot hold an object (E0381), so a class with the two methods is a part of a document next to
   records, not inside one. `Date` ([SEP-067](067-dates.md)) and `Secret` ([SEP-075](075-settings.md)) are the
-  exceptions: their objects never change, like the collections of `std.collections`.
+  exceptions: their objects never change, like the collections of `std.data.collections`.
 - A record cannot contain itself, not even through `Option` or `list` (E0379). A tree is a `Json`.
 - Generic code does not check a refinement, so `parse_as[Port]` and `parse_as[Box[Port]]` are errors. A
   field of the type `Port`, `list[Port]`, `Option[Port]`, or `map[string, Port]` is checked.
@@ -264,7 +264,7 @@ generics need no rule of their own.
 
 ## Implementation notes
 
-- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, except where
+- `src/std/formats/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, except where
   `parse_as` and `dump` run code of the program that is not. So a `comptime` function can parse a fixed document when the program is built, and return a `bool` or a
   record of plain values. The `Json` itself cannot be its result.
 - C only if a measurement asks for it. The goal of 20 MB/s with `--optimize` is met: `parse_value`
@@ -291,7 +291,7 @@ generics need no rule of their own.
   learn than the one `get` of a map, and stage 2 does the same for a whole document.
 - **A class, or a type under `map`, with methods**: `person.text('name')`. Another type to learn,
   and a map of the program would need a conversion.
-- **`read` and `write`** as names. In `std.io` they work on files, and these work on a text.
+- **`read` and `write`** as names. In `std.files.io` they work on files, and these work on a text.
 
 ## Decisions
 

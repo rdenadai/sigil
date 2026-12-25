@@ -1,4 +1,4 @@
-"""Help for the names of std that SEP-061 replaced: the string `code` of its errors, and two functions of std.io."""
+"""Help for the names of std that SEP-061 replaced: the string `code` of its errors, and two of std.files.io."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ from src.analyzer.symbols import RecordSymbol
 from src.analyzer.types import EnumType
 from src.parser.schema import ASTNode, ASTType
 
-_RENAMED = {("std.io", "read_file"): "read_bytes", ("std.io", "write_file"): "write_bytes"}
+_RENAMED = {("std.files.io", "read_file"): "read_bytes", ("std.files.io", "write_file"): "write_bytes"}
 
 
 def renamed_member_help(module_name: str, name: str) -> str | None:
     """The new name of a function that a program still imports or calls by its old one."""
     new_name = _RENAMED.get((module_name, name))
-    return None if new_name is None else f"Use {module_name.removeprefix('std.')}.{new_name}, the new name of {name}"
+    return None if new_name is None else f"Use {module_name.rpartition('.')[2]}.{new_name}, the new name of {name}"
 
 
 def mark_compared_code(comparison: ASTNode) -> None:

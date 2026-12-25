@@ -1,8 +1,8 @@
 # Open files, memory buffers, and functions that take either one
 
-import std.fs as fs
-import std.io as io
-from std.io import IoError, Reader, Writer
+import std.files.fs as fs
+import std.files.io as io
+from std.files.io import IoError, Reader, Writer
 
 fn report(out: Writer, rows: list[string]) -> Result[None, IoError]:
     for row in rows:

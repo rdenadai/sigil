@@ -15,7 +15,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* Natives of std.shared (SEP-044): bytes that several processes map at once.
+/* Natives of std.system.shared (SEP-044): bytes that several processes map at once.
  *
  * Another process can write the bytes at any moment, so every access is an atomic
  * one: relaxed for the plain views, sequentially consistent for the atomics. A race

@@ -186,7 +186,7 @@ fn go() -> int32:
     return m.sum()
 """,
     "matrix shape": """
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 fn go() -> float64:
     let m = matrix.zeros([comptime twice(1), 2]) + m![[1.0, 2.0], [3.0, 4.0]]
     let k = m.reshape([comptime twice(2)])
@@ -319,7 +319,7 @@ class L(K):
         return 1
 """,
     "array matrix": """
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 const N = comptime twice(1)
 fn go(a: array[float64, N]) -> float64:
     let m = (m![0.0, 0.0] + m![1.0, 1.0]) + m![1.0, 2.0]

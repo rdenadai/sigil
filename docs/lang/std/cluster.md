@@ -1,12 +1,12 @@
-# `std.cluster`: Neighbors and Groups
+# `std.numbers.cluster`: Neighbors and Groups
 
 **Status: implemented.**
 
-`std.cluster` answers two questions about data without labels: which of these is most like that
+`std.numbers.cluster` answers two questions about data without labels: which of these is most like that
 one, and which belong together?
 
 ```sigil
-import std.cluster as cluster
+import std.numbers.cluster as cluster
 
 fn main() -> None:
     let points = m![[0, 0], [1, 1], [9, 9]]
@@ -45,7 +45,7 @@ fn nearest(points: AnyMatrix, to: Numbers, count: int64 = 1, kind: Distance = Di
 
 `nearest` gives the `count` rows that are nearest to a point, the nearest first. A `Neighbor` is a
 record with the `row` and its `distance`. [`Distance`](stats.md#distances) is the enum of
-`std.stats`. The function looks at each row, which is fast for 100,000 of them.
+`std.numbers.stats`. The function looks at each row, which is fast for 100,000 of them.
 
 `Numbers` is the name of the module for a `list[float64]` or a matrix of `float64`, `float32`, `int32`, or
 `int8`, and `AnyMatrix` for one of these matrices.
@@ -79,7 +79,7 @@ and the same `seed` give the same groups**, on every run. With many groups, try 
 the smallest `spread`:
 
 ```sigil
-import std.cluster as cluster
+import std.numbers.cluster as cluster
 
 fn grouped(points: Matrix[float64], count: int64) -> cluster.Clusters:
     let best = cluster.kmeans(points, count)
@@ -98,7 +98,7 @@ fn grouped(points: Matrix[float64], count: int64) -> cluster.Clusters:
   program, and end it.
 - So does a NaN, as no distance to it means anything. The cosine of a row of zeros is one.
   `kmeans` also ends the program for an infinity, which has no mean.
-- A `list[int64]` is an error of the compiler, as in [`std.stats`](stats.md#which-numbers).
+- A `list[int64]` is an error of the compiler, as in [`std.numbers.stats`](stats.md#which-numbers).
 
 [Standard library](README.md)
 

@@ -1,7 +1,7 @@
 # Which rows are most like this one, and which belong together
 
-import std.cluster as cluster
-from std.stats import Distance
+import std.numbers.cluster as cluster
+from std.numbers.stats import Distance
 
 fn main() -> None:
     # The weight in kilograms, and the length in centimeters

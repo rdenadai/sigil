@@ -113,7 +113,7 @@ class Lexer:
         # IDENTIFIER — the only lexeme affected is the single-character one.
         if lexeme == "_":
             return TokenIdentifier.PLACEHOLDER
-        # The class of std.regex, whose name is no wrong `match`
+        # The class of std.formats.regex, whose name is no wrong `match`
         if lexeme == "Match":
             return TokenIdentifier.IDENTIFIER
         lowered = lexeme.lower()

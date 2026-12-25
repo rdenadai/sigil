@@ -1,16 +1,16 @@
 # Child Processes
 
-**Status: implemented.** `std.process` works on Linux; macOS is best effort and
+**Status: implemented.** `std.system.process` works on Linux; macOS is best effort and
 Windows is future work. See [SEP-044](../../proposals/044-process.md). For
 memory that two processes share, see [Shared memory](11-shared-memory.md).
 
-`std.process` starts other programs from async code, reads what they write,
+`std.system.process` starts other programs from async code, reads what they write,
 and waits for them:
 
 ```sigil
-import std.encoding as encoding
-import std.process as process
-from std.process import ProcessError
+import std.formats.encoding as encoding
+import std.system.process as process
+from std.system.process import ProcessError
 
 async fn main() -> Result[None, ProcessError]:
     let listed = try await process.run('ls', ['-l'])
@@ -61,7 +61,7 @@ streams is `Stdio.Inherit` (shared with your program, the default),
 `Stdio.Pipe`, or `Stdio.Null`, which reads nothing and drops what is written.
 
 ```sigil
-from std.process import Pipe, Stdio
+from std.system.process import Pipe, Stdio
 
 let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe)
 let input = process.stdin(child)
@@ -77,7 +77,7 @@ let status = try await process.wait(child)
 
 `process.stdin`, `process.stdout`, and `process.stderr` return the `Pipe`, or
 `None` when that stream is not a pipe. `read`, `write`, and `close` work like
-those of `std.net`: `read` returns `None` at the end, and `close` waits for
+those of `std.network.net`: `read` returns `None` at the end, and `close` waits for
 the bytes already written.
 
 | Call | Use |
@@ -138,7 +138,7 @@ for a complete program.
 
 ## Is it a terminal?
 
-`io.stdout().is_terminal()` from `std.io` is true when the output goes to a
+`io.stdout().is_terminal()` from `std.files.io` is true when the output goes to a
 terminal, and false for files and pipes. Use it to decide whether to print
 colors or progress bars.
 

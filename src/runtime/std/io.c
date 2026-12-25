@@ -14,7 +14,7 @@
 #include <unistd.h>
 #include <uv.h>
 
-/* Natives of std.io that wait on the event loop (SEP-040). */
+/* Natives of std.files.io that wait on the event loop (SEP-040). */
 
 /* Result[Option[string], IoError] */
 typedef struct {

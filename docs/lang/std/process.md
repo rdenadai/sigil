@@ -1,15 +1,15 @@
-# `std.process`: Child Processes
+# `std.system.process`: Child Processes
 
 **Status: implemented.** Linux is tested, macOS is best effort, and Windows is
 not supported yet.
 
-`std.process` runs other programs from async code. Learn it in
+`std.system.process` runs other programs from async code. Learn it in
 [Child Processes](../04-expert/10-processes.md).
 
 ```sigil
-import std.encoding as encoding
-import std.process as process
-from std.process import ProcessError
+import std.formats.encoding as encoding
+import std.system.process as process
+from std.system.process import ProcessError
 
 async fn main() -> Result[None, ProcessError]:
     let sorted = try await process.run('sort', input=encoding.utf8('b\na\n'))
@@ -83,7 +83,7 @@ async fn close(pipe: Pipe) -> Result[None, ProcessError]
 ```
 
 The first three give `None` when that stream is not a pipe. `read`, `write`, and
-`close` follow the rules of [`std.net`](net.md#read). `Child` and `Pipe` are
+`close` follow the rules of [`std.network.net`](net.md#read). `Child` and `Pipe` are
 opaque types, like [`TcpStream`](net.md#tcpstream-and-tcplistener). `close` ends a
 [`linear` or `affine`](../04-expert/13-linear-and-affine.md) variable.
 

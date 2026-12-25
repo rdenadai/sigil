@@ -9,9 +9,9 @@ superseded-by:
 
 # Neighbors and Clusters
 
-> **Status:** implemented. Answers #377. Uses `std.stats` (#371) for distances.
+> **Status:** implemented. Answers #377. Uses `std.numbers.stats` (#371) for distances.
 
-**Guide:** [`std.cluster`](../lang/std/cluster.md). **Example:** [`39-clusters.sl`](../examples/02-intermediate/39-clusters.sl).
+**Guide:** [`std.numbers.cluster`](../lang/std/cluster.md). **Example:** [`39-clusters.sl`](../examples/02-intermediate/39-clusters.sl).
 
 ## Motivation
 
@@ -22,7 +22,7 @@ something else.
 ## Proposal
 
 ```sigil
-import std.cluster as cluster
+import std.numbers.cluster as cluster
 
 fn main() -> None:
     let points = m![[0, 0], [1, 1], [9, 9]]
@@ -40,7 +40,7 @@ A row is one thing, and a column one property of it.
 
 | Function | Result |
 |---|---|
-| `nearest(points, to, count=1, kind=Distance.Euclidean)` | `list[Neighbor]`, the nearest first; `kind` is a `Distance` of `std.stats` |
+| `nearest(points, to, count=1, kind=Distance.Euclidean)` | `list[Neighbor]`, the nearest first; `kind` is a `Distance` of `std.numbers.stats` |
 | `kmeans(points, count, seed=0, rounds=300)` | `Clusters` |
 
 | `Clusters` | |
@@ -64,7 +64,7 @@ A row is one thing, and a column one property of it.
 - `kmeans` also ends the program for an infinity, which has no mean.
 - When `rounds` is over first, `centers` are still the means of `labels`, and a row can be nearer to
   another center.
-- A `list[int64]` is an error of the compiler, as in [`std.stats`](087-statistics.md).
+- A `list[int64]` is an error of the compiler, as in [`std.numbers.stats`](087-statistics.md).
 - `nearest` looks at each row. That is fast for 100,000 rows, and not for 100 million.
 
 ## Implementation notes

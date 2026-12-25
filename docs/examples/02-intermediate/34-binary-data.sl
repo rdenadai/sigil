@@ -1,8 +1,8 @@
-# std.binary: a small file format of its own. A drawing has a mark, a version, a size, and named points.
-import std.binary as binary
-import std.encoding as encoding
-import std.io as io
-from std.binary import BinaryError, Order, Reader, Writer
+# std.formats.binary: a small file format of its own. A drawing has a mark, a version, a size, and named points.
+import std.formats.binary as binary
+import std.formats.encoding as encoding
+import std.files.io as io
+from std.formats.binary import BinaryError, Order, Reader, Writer
 
 record Point:
     name: string

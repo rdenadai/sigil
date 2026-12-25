@@ -94,7 +94,7 @@ void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy
 uint64_t sigil_class_field_offset(const void *object, uint64_t entry, uint64_t base_offset);
 
 typedef struct sigil_string sigil_string;
-/* The record PipelineError of src/std/core.sl. */
+/* The record PipelineError of src/std/language/core.sl. */
 typedef struct {
     sigil_string *code;
     sigil_string *message;

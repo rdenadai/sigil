@@ -62,7 +62,7 @@ input, the value must be a variable or a field, as in `{today}`, and not part of
 another value.
 
 Put an `r` before a string to take each `\` as it is: `r'\d+'` has three characters. A text with a
-`'` goes in `r"..."`. This form is for patterns of [`std.regex`](../std/regex.md).
+`'` goes in `r"..."`. This form is for patterns of [`std.formats.regex`](../std/regex.md).
 
 There is no `+` for strings: `'a' + 'b'` is a compile-time error. Use a template,
 or `join` for many parts.

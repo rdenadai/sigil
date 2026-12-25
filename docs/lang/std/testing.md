@@ -1,13 +1,13 @@
-# `std.testing`: Generators for Tests
+# `std.language.testing`: Generators for Tests
 
 **Status: implemented.** It is part of [SEP-054](../../proposals/054-property-based-testing.md),
 whose generators for refinement types are still missing.
 
-`std.testing` makes the values of [tests with parameters](../02-intermediate/09-testing.md#property-tests).
+`std.language.testing` makes the values of [tests with parameters](../02-intermediate/09-testing.md#property-tests).
 A generator is a function that performs the effect `Draw`:
 
 ```sigil
-from std.testing import Draw, list_of
+from std.language.testing import Draw, list_of
 
 record Point:
     x: int32

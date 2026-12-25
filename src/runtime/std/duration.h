@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* std.time.Duration: the header of an object, then its only field. */
+/* std.chrono.time.Duration: the header of an object, then its only field. */
 typedef struct {
     uint64_t refcount;
     const void *vtable;

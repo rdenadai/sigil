@@ -1,4 +1,4 @@
-"""Shared Sigil helpers for the native `std.process` tests. Coverage program:
+"""Shared Sigil helpers for the native `std.system.process` tests. Coverage program:
 docs/examples/04-expert/21d-child-processes.sl."""
 
 from __future__ import annotations
@@ -7,8 +7,8 @@ import time
 from pathlib import Path
 
 PRELUDE = (
-    "import std.encoding as encoding\nimport std.io as io\nimport std.process as process\nimport std.time as time\n"
-    "from std.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult, Stdio\n\n"
+    "import std.formats.encoding as encoding\nimport std.files.io as io\nimport std.system.process as process\nimport std.chrono.time as time\n"
+    "from std.system.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult, Stdio\n\n"
     # One word for the outcome of an operation.
     "fn word[T](result: Result[T, ProcessError]) -> string:\n"
     "    return match result:\n        Err(e) => `{e.reason}`\n        _ => 'ok'\n\n"

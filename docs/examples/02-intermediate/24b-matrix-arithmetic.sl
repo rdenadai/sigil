@@ -1,7 +1,7 @@
 # Arithmetic on every element of a matrix
 
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 fn main() -> Result[None, MatrixError]:
     let prices = m![[10, 20, 30], [40, 50, 60]]
@@ -25,7 +25,7 @@ fn main() -> Result[None, MatrixError]:
     print(before)
     print(counts)
 
-    # Shapes that do not fit stop the program. The functions of std.matrix give a Result instead.
+    # Shapes that do not fit stop the program. The functions of std.numbers.matrix give a Result instead.
     print(try matrix.add(counts, before))
     let short: Matrix[int32] = m![1, 2]
     match matrix.multiply(counts, short):

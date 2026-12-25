@@ -1,4 +1,4 @@
-"""Types, purity, and linking of `std.random`.
+"""Types, purity, and linking of `std.numbers.random`.
 
 Coverage program: docs/examples/02-intermediate/26-random.sl.
 """
@@ -14,7 +14,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.random as random\nimport std.worker as worker\nfrom std.random import RandomError, Rng\n\n"
+IMPORTS = "import std.numbers.random as random\nimport std.concurrent.worker as worker\nfrom std.numbers.random import RandomError, Rng\n\n"
 MAIN = "\nfn main() -> None:\n    print(1)\n"
 
 
@@ -76,7 +76,9 @@ def test_wrong_calls_are_errors(tmp_path: Path, call: str, clause: str) -> None:
 
 
 def test_std_random_links_no_event_loop(tmp_path: Path) -> None:
-    source = "import std.random as random\n\nfn main() -> None:\n    print(random.from_system().float() < 1.0)\n"
+    source = (
+        "import std.numbers.random as random\n\nfn main() -> None:\n    print(random.from_system().float() < 1.0)\n"
+    )
     graph, analyses = analyze(tmp_path, source)
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
     assert options == RuntimeParts(environment=True)

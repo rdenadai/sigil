@@ -29,8 +29,8 @@ own channel, and guess who would be free first.
 first that is free. That is the whole change; a pool is then a loop:
 
 ```sigil
-import std.worker as worker
-from std.worker import Receiver, Sender, WorkerError
+import std.concurrent.worker as worker
+from std.concurrent.worker import Receiver, Sender, WorkerError
 
 record Job:
     id: int64

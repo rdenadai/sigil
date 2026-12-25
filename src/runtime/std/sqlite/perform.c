@@ -7,8 +7,8 @@
 #include <string.h>
 #include <time.h>
 
-/* What the requests of std.sqlite do. This runs on a thread of libuv for async code, so nothing here touches a Sigil
- * value or a reference count. */
+/* What the requests of std.data.sqlite do. This runs on a thread of libuv for async code, so nothing here touches a
+ * Sigil value or a reference count. */
 
 enum { OPEN_READS, OPEN_WRITES, OPEN_CREATES };
 /* A REQUEST_ROWS of a Task goes to a thread for each part, so a part has several rows, and that much memory. */

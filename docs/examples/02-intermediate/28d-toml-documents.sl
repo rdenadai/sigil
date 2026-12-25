@@ -1,7 +1,7 @@
 # Read a TOML document as a map or as a record, change it, and write it.
 
-import std.toml as toml
-from std.json import FromJson, Json, ToJson
+import std.formats.toml as toml
+from std.formats.json import FromJson, Json, ToJson
 
 @derive(FromJson, ToJson)
 record User:

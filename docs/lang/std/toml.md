@@ -1,12 +1,12 @@
-# `std.toml`: TOML
+# `std.formats.toml`: TOML
 
 **Status: implemented.**
 
 TOML is a format for configuration files. A TOML table is an ordinary `map`, with the values of
-[`std.json`](json.md). `parse` reads a text, and `dump` writes one:
+[`std.formats.json`](json.md). `parse` reads a text, and `dump` writes one:
 
 ```sigil
-import std.toml as toml
+import std.formats.toml as toml
 
 fn main() -> Result[None, Error]:
     let config = try toml.parse('title = "Shop"\nserver.port = 8080')
@@ -24,7 +24,7 @@ title = "My shop"
 port = 8080
 ```
 
-For a file, use `toml.parse(try fs.read_text(path))` with [`std.fs`](fs.md). Complete program:
+For a file, use `toml.parse(try fs.read_text(path))` with [`std.files.fs`](fs.md). Complete program:
 [`28d-toml-documents.sl`](../../examples/02-intermediate/28d-toml-documents.sl).
 
 ## Functions
@@ -68,11 +68,11 @@ person maintains.
 
 ## Records
 
-The protocols of [`std.json`](json.md#records) serve TOML too. A record that reads JSON reads TOML:
+The protocols of [`std.formats.json`](json.md#records) serve TOML too. A record that reads JSON reads TOML:
 
 ```sigil
-import std.toml as toml
-from std.json import FromJson, ToJson
+import std.formats.toml as toml
+from std.formats.json import FromJson, ToJson
 
 @derive(FromJson, ToJson)
 record Server:

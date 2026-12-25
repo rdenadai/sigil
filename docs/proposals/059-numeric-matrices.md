@@ -12,7 +12,7 @@ superseded-by:
 > **Status:** implemented. [Left out](#left-out) names the functions that this proposal
 > does not add, and what to write instead. Solvers and decompositions are not part of it.
 
-**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl).
+**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.numbers.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl).
 
 ## Motivation
 
@@ -48,7 +48,7 @@ tensors. In this document, "array" means this type unless stated otherwise.
 The public name is `Matrix`, consistent with the English names of Sigil
 collections and types. It is case-sensitive. `Matrix` is a built-in type name, like
 `list`, and needs no import; a declaration of the program may use the name for
-something else. The functions are in the module `std.matrix`.
+something else. The functions are in the module `std.numbers.matrix`.
 
 ```sigil
 # Explicit element type.
@@ -97,7 +97,7 @@ let values = ![[1, 2], [3, 4]]   # an array of lists
 let grid = m![[1, 2], [3, 4]]    # Matrix[float64]
 ```
 
-`std.matrix` also creates a matrix from nested values available at runtime; see
+`std.numbers.matrix` also creates a matrix from nested values available at runtime; see
 [Conversions with Sigil collections](#conversions-with-sigil-collections).
 
 The words are not split: `m ![1]`, `m! [1]`, and `m!` have the meaning they had
@@ -274,8 +274,8 @@ declaration. The target of `to_nested()` can mix lists and arrays. Its element t
 must be the one of the matrix; these methods do not convert elements.
 
 ```sigil
-import std.matrix as matrix
-from std.matrix import MatrixError
+import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
 
 fn main() -> Result[None, MatrixError]:
     let source: list[int32] = [1, 2, 3]
@@ -298,7 +298,7 @@ the element type.
 `MatrixError` is a record with a `reason` and a `message`, like `IoError`, and `main` can
 return it. [SEP-061](061-errors-of-the-standard-library.md) lists the reasons. The message names the function, the index, and the shapes:
 `matrix.from_rows: the row at [1] has length 1, but the first row has length 2`.
-A program that uses matrices knows the type without an import of `std.matrix`.
+A program that uses matrices knows the type without an import of `std.numbers.matrix`.
 
 [SEP-009](009-collections.md) has no other conversion from runtime data to
 `array[T, N]`. Runtime values are still not permitted as array type lengths, and
@@ -360,12 +360,12 @@ operations follow documented scalar behavior.
 
 The mathematical functions take a matrix of `float32` or `float64`; an integer matrix is
 an error (`E0300`) that names `convert`. Each element is the result of the function with
-the same name in [`std.math`](../lang/std/math.md): NaN gives NaN, `sqrt(-1)` and `log(-1)`
+the same name in [`std.numbers.math`](../lang/std/math.md): NaN gives NaN, `sqrt(-1)` and `log(-1)`
 are NaN, and `log(0)` is negative infinity. A `float32` goes through `float64` and is
 rounded once. `clip` keeps NaN, and stops the program when `lower` is above `upper` or
 one of them is NaN.
 
-The functions of `std.matrix` with two operands take a number in place of a matrix, as
+The functions of `std.numbers.matrix` with two operands take a number in place of a matrix, as
 the operators do: `matrix.maximum(m, 0)`. The number stands for `matrix.scalar(0)`, and a
 literal takes the element type of the matrix. `matmul` takes two matrices.
 
@@ -389,7 +389,7 @@ literal takes the element type of the matrix. `matmul` takes two matrices.
   type rules below. The mask broadcasts too. With two literals the element type is the
   expected one, or `float64`.
 - `matrix.is_nan(m)` and `matrix.is_finite(m)` return a mask for a matrix of floats,
-  as the functions of `std.math` do for a number.
+  as the functions of `std.numbers.math` do for a number.
 - `matrix.isclose(a, b, rtol=1e-5, atol=1e-8)` returns a mask for floats, and `all()`
   reduces it to one `bool`. An exact comparison of two matrices is `a == b`.
 
@@ -469,7 +469,7 @@ two axes without the grids.
 ### Numeric pipeline example
 
 ```sigil
-import std.matrix as matrix
+import std.numbers.matrix as matrix
 
 fn main() -> None:
     let samples = m![[1.0, 2.0], [3.0, 4.0]]
@@ -499,7 +499,7 @@ function forms for shape-sensitive operations return `Result`, so a caller can
 handle incompatible external data without invoking an operator that stops the
 program. For example, `matrix.add(a, b)` returns a
 `Result[Matrix[T], MatrixError]`, while `a + b` stops the program on a shape
-mismatch. Methods such as `get` stop the program too, and the `std.matrix` function
+mismatch. Methods such as `get` stop the program too, and the `std.numbers.matrix` function
 with the same purpose returns the `Result`. No failure may silently
 truncate an operand or return a partial result.
 
@@ -585,7 +585,7 @@ element type on both sides, also a scalar: `m * n` with a `Matrix[float64]` and 
 `<`, and the prefix `-`, do not take a matrix.
 
 The compiler reports two shapes that are written in the expression and do not fit
-(`E0398`), also in `matmul` and in the functions of `std.matrix`. For all others the program checks, and stops with a message such as
+(`E0398`), also in `matmul` and in the functions of `std.numbers.matrix`. For all others the program checks, and stops with a message such as
 `matrix +: the shapes [2, 2] and [3] do not fit together: axis 1 of the result would
 need length 2 and 3`. An integer overflow names the element and both values:
 `matrix +: integer overflow at [0, 1]: 100 + 28 does not fit in int8`. `matrix.add` and

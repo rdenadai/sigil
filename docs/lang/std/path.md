@@ -1,12 +1,12 @@
-# `std.path`: Paths
+# `std.files.path`: Paths
 
 **Status: implemented.**
 
-`std.path` joins, splits, and compares paths as text. It never looks at the
+`std.files.path` joins, splits, and compares paths as text. It never looks at the
 disk, so it works in `async` code too.
 
 ```sigil
-import std.path as path
+import std.files.path as path
 
 fn main() -> None:
     for file in ['src/main.sl', 'docs/guide.md']:
@@ -16,7 +16,7 @@ fn main() -> None:
 
 This prints `build/main.o`. Run
 [`22c-paths-and-names.sl`](../../examples/02-intermediate/22c-paths-and-names.sl)
-for a program that uses paths with [`std.fs`](fs.md).
+for a program that uses paths with [`std.files.fs`](fs.md).
 
 ## Functions
 

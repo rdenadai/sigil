@@ -1,4 +1,4 @@
-# `std.fuzzy`: Fuzzy Logic
+# `std.numbers.fuzzy`: Fuzzy Logic
 
 **Status: implemented.**
 
@@ -6,7 +6,7 @@
 degree from 0 to 1, combines rules, and gets one number back.
 
 ```sigil
-import std.fuzzy as fuzzy
+import std.numbers.fuzzy as fuzzy
 
 record Room:
     heat: float64
