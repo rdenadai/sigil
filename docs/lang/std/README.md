@@ -18,6 +18,7 @@ with their signatures, their errors, and a small program.
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
+| [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |

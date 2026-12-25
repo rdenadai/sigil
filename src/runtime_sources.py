@@ -82,6 +82,10 @@ MATRIX_RUNTIME_SOURCES = (
 )
 MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
 
+# The patterns of std.regex and their search, linked only into programs that import it.
+REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")
+REGEX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_regex_", re.MULTILINE)
+
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
 PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")
 PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MULTILINE)
@@ -138,6 +142,12 @@ def matrix_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in MATRIX_RUNTIME_SOURCES]
 
 
+def regex_runtime_inputs() -> list[str]:
+    """Return the C sources of std.regex; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in REGEX_RUNTIME_SOURCES]
+
+
 def property_runtime_inputs() -> list[str]:
     """Return the C sources of property tests; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -170,6 +180,7 @@ def runtime_link_options(
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
         "workers": workers,
         "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
+        "patterns": REGEX_SYMBOLS.search(llvm_ir) is not None,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
         "optimize": optimize,

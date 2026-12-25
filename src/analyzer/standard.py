@@ -45,6 +45,7 @@ SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
 RANDOM_ERROR = RecordType(qualified_codegen_name("std.random", "RandomError"))
 _DURATION = ClassType(qualified_codegen_name("std.time", "Duration"))
 WORKER_ERROR = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
+REGEX_ERROR = RecordType(qualified_codegen_name("std.regex", "RegexError"))
 MATRIX_ERROR = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
@@ -108,6 +109,7 @@ _T = TypeParameterType("T")
 _V = TypeParameterType("V")
 
 _INDICES = CollectionType("list", INT64)
+_PROGRAM = CollectionType("list", INT32)
 _MATRIX_RESULT = ResultType(MatrixType(_T), MATRIX_ERROR)
 
 _AT: dict[str, SemanticType] = {"buffer": SHARED_BUFFER, "offset": INT64}
@@ -352,6 +354,17 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     # The text of the bytes from `start` up to `end`, without a copy of them in a list of its own.
     "std.csv": {"text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part")},
+    # A compiled pattern is a list of numbers, and so are the places of its matches: see src/runtime/regex/.
+    "std.regex": {
+        "parse_program": ({"pattern": STRING}, ResultType(_PROGRAM, REGEX_ERROR), "sigil_regex_parse"),
+        "compile_program": ({"pattern": STRING}, _PROGRAM, "sigil_regex_compile"),
+        "matches": ({"program": _PROGRAM, "text": STRING}, BOOL, "sigil_regex_match"),
+        "places": ({"program": _PROGRAM, "text": STRING, "most": INT64}, _INDICES, "sigil_regex_places"),
+        "part": ({"text": STRING, "start": INT64, "end": INT64}, STRING, "sigil_regex_part"),
+        "replaced": ({"program": _PROGRAM, "text": STRING, "with": STRING}, STRING, "sigil_regex_replace"),
+        "group_named": ({"program": _PROGRAM, "name": STRING}, INT64, "sigil_regex_group_named"),
+        "group_numbered": ({"program": _PROGRAM, "number": INT64}, INT64, "sigil_regex_group_numbered"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -409,6 +422,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.random", "system_seed")}
     | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.csv", "text_between")}
+    | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
@@ -427,6 +441,7 @@ PURE_NATIVES = frozenset(
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
         *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         ("std.csv", "text_between"),
+        *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
     )

@@ -133,7 +133,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [070](070-worker-pools.md) | Worker Pools | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [071](071-text-operations.md) | Text Operations | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
-| [073](073-regular-expressions.md) | Regular Expressions | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [073](073-regular-expressions.md) | Regular Expressions | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [074](074-uuids.md) | UUIDs | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [075](075-settings.md) | Settings | accepted | 2026-12-25 | 2026-12-25 |  | |
 | [076](076-gzip.md) | Gzip | accepted | 2026-12-25 | 2026-12-25 |  | |

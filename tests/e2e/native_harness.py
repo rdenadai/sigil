@@ -31,6 +31,7 @@ from src.main import (
     MATRIX_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES,
+    REGEX_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
     WORKER_RUNTIME_SOURCES,
     async_runtime_inputs,
@@ -41,6 +42,7 @@ from src.main import (
     matrix_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
+    regex_runtime_inputs,
     shared_memory_inputs,
     worker_runtime_inputs,
 )
@@ -56,6 +58,7 @@ NATIVE_RUNTIME_SOURCES = tuple(
             *SHARED_MEMORY_SOURCES,
             *MATRIX_RUNTIME_SOURCES,
             *PROPERTY_RUNTIME_SOURCES,
+            *REGEX_RUNTIME_SOURCES,
             *GENERATOR_RUNTIME_SOURCES,
         )
     )
@@ -140,6 +143,7 @@ def _runtime_objects(*flags: str) -> Path:
         *shared_memory_inputs(),
         *matrix_runtime_inputs(),
         *property_runtime_inputs(),
+        *regex_runtime_inputs(),
         *generator_runtime_inputs(),
         *async_runtime_inputs(),
     ]
@@ -218,7 +222,7 @@ def _add_comptime_runtime(objects: Path) -> None:
     """Put the library that evaluates `comptime` expressions next to the runtime objects, where the compiler looks."""
     with _once(objects, "comptime") as is_first:
         if is_first:
-            library = Runner(objects, check=False).runtime(matrices=True)
+            library = Runner(objects, check=False).runtime(full=True)
             assert library is not None
             library.replace(objects / COMPTIME_RUNTIME)
 
