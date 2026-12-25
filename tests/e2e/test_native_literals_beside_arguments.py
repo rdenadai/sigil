@@ -76,6 +76,16 @@ async fn main() -> None:
     print(0.1 |> first(x))
     print(x |> max(16777217))
     print(first(3, 5000000000))
+    let chosen = first(match l:
+        1 => 16777217
+        _ => -0.1
+    , x)
+    print(chosen)
+    let wide: float64 = -(match l:
+        1 => 1.0
+        _ => 16777217
+    )
+    print(wide)
 """,
         """\
 0.1
@@ -103,5 +113,7 @@ async fn main() -> None:
 0.1
 16777217
 3
+-0.1
+-16777217
 """,
     )

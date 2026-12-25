@@ -89,7 +89,9 @@ analysis rejects the class. `super.describe()` runs the next implementation in
 the method resolution order, which must have a body: an abstract method there is
 an error (`E0377`). In a constructor, `super(...)` runs the parent
 constructor and must come first. With one parent, its arguments may be
-positional; with several parents, name them, as in `super(a=a, b=b)`.
+positional; with several parents, name them, as in `super(a=a, b=b)`. All of them are
+evaluated from left to right before a parent runs, as in any other call.
+A `return` in a parent constructor ends only that constructor.
 A class without `new` takes the values that the constructors of its parents
 require and runs them: with `class Bird(Animal)` and `Animal.new(name)`, write
 `Bird('kiwi')`.

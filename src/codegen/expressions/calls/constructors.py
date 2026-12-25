@@ -77,49 +77,57 @@ class ConstructorCallsCodegenMixin:
         next_index = owner_index + 1
         if next_index >= len(current_symbol.mro):
             return receiver
-        names = node.metadata.get("bound_argument_names", ())
-        if any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children):
-            arguments, temporaries = self._emit_call_arguments(  # type: ignore[attr-defined]
-                node.children,
-                node.metadata.get("bound_arguments"),
-                names,
-                node.metadata.get("bound_argument_defaults"),
-                argument_types=node.metadata.get("bound_argument_types"),
-                source_indices=node.metadata.get("bound_argument_source_indices"),
-            )
-            previous_defaults = self._default_values
-            self._default_values: dict[str, ir.Value] = dict(previous_defaults)
-            placeholders = []
-            for index, (argument, kind) in enumerate(
-                zip(arguments, node.metadata.get("bound_argument_types", ()), strict=True)
-            ):
-                placeholder = ASTNode(type=ASTType.IDENTIFIER, value=f"$super_spread_{index}")
-                self._analysis["node_types"][self._keep_synthetic_node(placeholder)] = kind  # type: ignore[attr-defined]
-                self._default_values[str(placeholder.value)] = argument
-                placeholders.append(placeholder)
-            values = {**self._constructor_values, **dict(zip(names, placeholders, strict=True))}
-            try:
-                self._emit_constructor_chain(self._current_class, next_index, values)
-            finally:
-                self._default_values = previous_defaults
-                for placeholder in placeholders:
-                    self._analysis["node_types"].pop(id(placeholder), None)  # type: ignore[attr-defined]
-            self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
-            return receiver
         # An omitted argument is left to the constructor that declares its default. This class may have
         # a parameter of the same name, whose value must not take its place.
+        names = node.metadata.get("bound_argument_names", ())
         omitted = node.metadata.get("bound_argument_defaults", [False] * len(names))
-        values = {
-            name: value
-            for name, value, default in zip(names, node.metadata.get("bound_arguments", ()), omitted, strict=False)
-            if not default
-        }
+        supplied = [index for index, default in enumerate(omitted) if not default]
         left_out = {name for name, default in zip(names, omitted, strict=False) if default}
         inherited = {name: value for name, value in self._constructor_values.items() if name not in left_out}
+        bound = node.metadata.get("bound_arguments", ())
+        if not supplied or node.metadata.get("evaluated_arguments"):  # The steps of an effectful constructor did it.
+            values = {names[index]: bound[index] for index in supplied}
+            self._emit_super_chain(node, next_index, {**inherited, **values})
+            return receiver
+        # Every argument has its value before the first parent runs, as in any other call.
+        kinds = [
+            self._substitute_type(node.metadata["bound_argument_types"][index], self._type_substitutions)  # type: ignore[attr-defined]
+            for index in supplied
+        ]
+        arguments, temporaries = self._emit_call_arguments(  # type: ignore[attr-defined]
+            node.children,
+            [bound[index] for index in supplied],
+            tuple(names[index] for index in supplied),
+            argument_types=tuple(kinds),
+            source_indices=[supplied.index(index) for index in node.metadata["bound_argument_source_indices"]],
+        )
+        previous_defaults = self._default_values
+        self._default_values: dict[str, ir.Value] = dict(previous_defaults)
+        placeholders = {}
+        for index, argument, kind in zip(supplied, arguments, kinds, strict=True):
+            if not any(value is argument for value, _ in temporaries):
+                # A parent can assign another value to the variable that a later parent gets.
+                argument = self._acquire_value(argument, kind)  # type: ignore[attr-defined]
+                temporaries.append((argument, kind))
+            # A `super` that runs in the chain has values of its own.
+            placeholder = ASTNode(type=ASTType.IDENTIFIER, value=f"$super_{owner_index}_{index}")
+            self._analysis["node_types"][self._keep_synthetic_node(placeholder)] = kind  # type: ignore[attr-defined]
+            self._default_values[str(placeholder.value)] = argument
+            placeholders[names[index]] = placeholder
+        # A statement of a parent releases every tracked temporary at its end, and the arguments live longer.
+        tracked, self._expression_temporaries = self._expression_temporaries, []
+        try:
+            self._emit_super_chain(node, next_index, {**inherited, **placeholders})
+        finally:
+            self._default_values = previous_defaults
+            self._expression_temporaries = tracked
+        self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
+        return receiver
+
+    def _emit_super_chain(self, node: ASTNode, next_index: int, values: dict) -> None:
         if "contract_call" in node.metadata:
             self._emit_contract_call(node)  # type: ignore[attr-defined]
-        self._emit_constructor_chain(self._current_class, next_index, {**inherited, **values})
-        return receiver
+        self._emit_constructor_chain(self._current_class, next_index, values)
 
     def _emit_empty_class_instance(self, class_name: str, llvm_type: ir.Type) -> ir.Value:
         """Allocate and initialize an empty class instance."""
