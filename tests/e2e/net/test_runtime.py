@@ -18,11 +18,11 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 SCENARIOS = r"""
 #undef _DEFAULT_SOURCE
 #include "containers_internal.h"
-#include "std/streams/streams.c"
-#include "std/streams/reads.c"
-#include "std/streams/writes.c"
-#include "std/streams/secure.c"
-#include "std/net.c"
+#include "std/network/streams/streams.c"
+#include "std/network/streams/reads.c"
+#include "std/network/streams/writes.c"
+#include "std/network/streams/secure.c"
+#include "std/network/net.c"
 int32_t sigil_listener_port(const sigil_listener *listener);
 #include <sys/socket.h>
 #include <sys/syscall.h>
@@ -320,7 +320,7 @@ int main(int argc, char **argv) {
 @pytest.fixture(scope="module", params=MODES)
 def binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("lookups")
-    sources = [FIBER, EXECUTOR, UV_BACKEND, RUNTIME / "std/listener.c", *sorted(RUNTIME.glob("*.c"))]
+    sources = [FIBER, EXECUTOR, UV_BACKEND, RUNTIME / "std/network/listener.c", *sorted(RUNTIME.glob("*.c"))]
     return build_c(directory, PRELUDE + SCENARIOS, sources, asan=request.param, libuv=True)
 
 

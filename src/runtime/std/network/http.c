@@ -1,9 +1,9 @@
 /* What std.network.http does for each byte of a message. The rest of HTTP is in src/std/network/http. */
 #include <string.h>
 
-#include "../lists_internal.h"
-#include "../runtime_internal.h"
-#include "../tasks/tasks.h"
+#include "../../lists_internal.h"
+#include "../../runtime_internal.h"
+#include "../../tasks/tasks.h"
 
 /* The index of the next line feed from `start` on, or -1. */
 int64_t sigil_http_line_end(const sigil_list *data, int64_t start) {

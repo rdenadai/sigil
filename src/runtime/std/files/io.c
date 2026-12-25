@@ -1,7 +1,7 @@
 #define _DEFAULT_SOURCE
-#include "../lists_internal.h"
-#include "../tasks/tasks.h"
-#include "duration.h"
+#include "../../lists_internal.h"
+#include "../../tasks/tasks.h"
+#include "../duration.h"
 #include "files.h"
 
 #include <errno.h>

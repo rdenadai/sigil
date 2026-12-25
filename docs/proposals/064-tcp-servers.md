@@ -184,7 +184,7 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 
 ## Implementation notes
 
-- `src/runtime/std/listener.c` makes the socket itself and only asks libuv whether a client waits
+- `src/runtime/std/network/listener.c` makes the socket itself and only asks libuv whether a client waits
   (`uv_poll_t`). It takes a client from the system when a Task wants it, so clients wait in the
   queue of the system and not in memory. `uv_listen` takes one before anyone calls `accept`, and
   with no free descriptor it closes the queue and tells nobody, so `accept` could not give an `Err`.

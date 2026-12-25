@@ -27,7 +27,7 @@ export record SqliteError:
 export protocol FromRow:
     static fn from_row(row: Row) -> Result[Self, SqliteError]
 
-# What a request asks and which reason it failed for are the numbers of src/runtime/std/sqlite/sqlite.h.
+# What a request asks and which reason it failed for are the numbers of src/runtime/std/data/sqlite/sqlite.h.
 const OPEN: int32 = 0
 const CLOSE: int32 = 1
 const EXECUTE: int32 = 2

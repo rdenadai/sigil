@@ -1,8 +1,8 @@
 #define _DEFAULT_SOURCE
-#include "streams.h"
+#include "../network/streams.h"
 
-#include "../lists_internal.h"
-#include "../tasks/tasks.h"
+#include "../../lists_internal.h"
+#include "../../tasks/tasks.h"
 
 #include <pthread.h>
 #include <signal.h>

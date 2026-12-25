@@ -1,8 +1,8 @@
 #ifndef SIGIL_STD_STREAMS_INTERNAL_H
 #define SIGIL_STD_STREAMS_INTERNAL_H
 
-#include "../../lists_internal.h"
-#include "../../tasks/tasks.h"
+#include "../../../lists_internal.h"
+#include "../../../tasks/tasks.h"
 #include "../streams.h"
 
 /* What the files of the streams share: streams.c opens and closes them, reads.c and writes.c move the

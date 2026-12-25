@@ -510,9 +510,9 @@ E0307 signature mismatch.
 
 ## Runtime and ABI notes
 
-- Location: `src/runtime/std/process.c` (children, over libuv),
-  `src/runtime/std/streams/` (the stream code that `std.network.net` and pipes
-  share), and `src/runtime/std/shared.c` (POSIX only). All are
+- Location: `src/runtime/std/system/process.c` (children, over libuv),
+  `src/runtime/std/network/streams/` (the stream code that `std.network.net` and pipes
+  share), and `src/runtime/std/system/shared.c` (POSIX only). All are
   internal; nothing is exposed through SEP-038 FFI.
 - Spawning uses `uv_spawn` on the SEP-040 loop without
   `UV_PROCESS_DETACHED`. The child record has user aliases plus internal

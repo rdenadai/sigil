@@ -1,4 +1,4 @@
-#include "../runtime_internal.h"
+#include "../../runtime_internal.h"
 
 /* Natives of std.system.env. They read the process state and never block. Text that is
  * not UTF-8 becomes U+FFFD, as for input(). */

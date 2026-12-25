@@ -1,7 +1,7 @@
 #ifndef SIGIL_STD_NET_H
 #define SIGIL_STD_NET_H
 
-#include "../tasks/tasks.h"
+#include "../../tasks/tasks.h"
 #include "tls.h"
 
 /* The Tasks of net.connect and net.listen, with TLS unless `tls` is NULL. They free it. */

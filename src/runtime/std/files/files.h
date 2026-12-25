@@ -1,7 +1,7 @@
 #ifndef SIGIL_STD_FILES_H
 #define SIGIL_STD_FILES_H
 
-#include "results.h"
+#include "../results.h"
 
 #include <stdatomic.h>
 #include <stdio.h>

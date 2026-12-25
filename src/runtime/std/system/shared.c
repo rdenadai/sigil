@@ -1,6 +1,6 @@
 #define _DEFAULT_SOURCE
-#include "../lists_internal.h"
-#include "files.h"
+#include "../../lists_internal.h"
+#include "../files/files.h"
 
 #include <errno.h>
 #include <fcntl.h>

@@ -24,7 +24,7 @@ export enum EntryKind:
     Link
     Other
 
-# How the bytes of an entry are packed, and what checks them; src/runtime/std/archive.c has the same numbers.
+# How the bytes of an entry are packed, and what checks them; src/runtime/std/files/archive.c has the same numbers.
 export const PLAIN: int32 = 0
 export const DEFLATE: int32 = 1
 export const GZIP: int32 = 2
@@ -115,7 +115,7 @@ export class Source:
         }
         return self.content(whole, '')
 
-# The only thing that std/archive.c refuses with this reason is the password.
+# The only thing that std/files/archive.c refuses with this reason is the password.
 fn not_opened(error: IoError, path: string) -> ArchiveError:
     if error.reason == IoReason.PermissionDenied:
         return failed(ArchiveReason.WrongPassword, `the password of '{path}' is wrong`)

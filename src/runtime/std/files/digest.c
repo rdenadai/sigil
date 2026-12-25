@@ -4,8 +4,8 @@
 #endif
 /* Without --optimize, the compiler puts no other function in place of its call. */
 #define INLINE static inline __attribute__((always_inline))
-#include "../lists_internal.h"
-#include "results.h"
+#include "../../lists_internal.h"
+#include "../results.h"
 
 #include <string.h>
 

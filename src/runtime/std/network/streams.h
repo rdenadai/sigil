@@ -1,7 +1,7 @@
 #ifndef SIGIL_STD_STREAMS_H
 #define SIGIL_STD_STREAMS_H
 
-#include "results.h"
+#include "../results.h"
 #include "tls.h"
 
 #include <stdio.h>

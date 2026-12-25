@@ -86,7 +86,7 @@ a C program that links it `args()` is empty. `get` and `vars` work there.
 - A program whose module graph contains `std.system.env` gets
   `main(int argc, char **argv)`, which calls `sigil_env_start(argc, argv)`
   before the module initializers. Other programs keep `main()` unchanged.
-- The natives live in `src/runtime/std/env.c`. It is linked only into programs
+- The natives live in `src/runtime/std/system/env.c`. It is linked only into programs
   that declare a `sigil_env_` symbol, and it needs neither libuv nor the
   file runtime.
 - A native that returns an `Option` writes it through a pointer, as one that

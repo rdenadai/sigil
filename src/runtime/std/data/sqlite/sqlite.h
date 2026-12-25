@@ -1,7 +1,7 @@
 #ifndef SIGIL_STD_SQLITE_H
 #define SIGIL_STD_SQLITE_H
 
-#include "../results.h"
+#include "../../results.h"
 
 #ifdef __has_include
 #if !__has_include(<sqlite3.h>)

@@ -204,13 +204,13 @@ async fn main() -> Result[None, RandomError]:
 
 ## Implementation notes
 
-- The modules are `.sl` files. C code only reads the clocks (`src/runtime/std/clock.c`)
-  and starts the timer (`sigil_io_sleep_for` in `src/runtime/std/io.c`, which reads the
+- The modules are `.sl` files. C code only reads the clocks (`src/runtime/std/chrono/clock.c`)
+  and starts the timer (`sigil_io_sleep_for` in `src/runtime/std/files/io.c`, which reads the
   only field of a `Duration`).
 - A program links the event loop only when it uses `sleep`.
 - `Rng` is Sigil code. `+` and `*` of an `int64` stop the program when the result does not
   fit, so the module adds and multiplies in parts. A draw takes about 0.1 us, and 0.04 us
-  with `--optimize`. C code only calls `getrandom` (`src/runtime/std/entropy.c`).
+  with `--optimize`. C code only calls `getrandom` (`src/runtime/std/numbers/entropy.c`).
 
 ## Not included
 

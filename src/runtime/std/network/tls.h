@@ -1,7 +1,7 @@
 #ifndef SIGIL_STD_TLS_H
 #define SIGIL_STD_TLS_H
 
-#include "results.h"
+#include "../results.h"
 
 /* The TLS of std.network.net (SEP-072): what net.c, listener.c and streams.c know of it.
  *

@@ -56,23 +56,23 @@ ASYNC_RUNTIME_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_task_", re.MULTILINE)
 # loop or use such natives.
 EVENT_LOOP_SOURCES = (
     "tasks/uv_backend.c",
-    "std/io.c",
-    "std/net.c",
-    "std/listener.c",
-    "std/streams/streams.c",
-    "std/streams/reads.c",
-    "std/streams/writes.c",
-    "std/streams/secure.c",
-    "std/process.c",
-    "std/stop.c",
-    "std/http.c",
+    "std/files/io.c",
+    "std/network/net.c",
+    "std/network/listener.c",
+    "std/network/streams/streams.c",
+    "std/network/streams/reads.c",
+    "std/network/streams/writes.c",
+    "std/network/streams/secure.c",
+    "std/system/process.c",
+    "std/system/stop.c",
+    "std/network/http.c",
 )
 EVENT_LOOP_SYMBOLS = re.compile(
     r"^declare [^\n]*@sigil_(?:io|net|listener|stream|process|http|sqlite|tls)_", re.MULTILINE
 )
 
 # TLS over OpenSSL, linked only into programs that can ask for it.
-TLS_RUNTIME_SOURCES = ("std/tls.c",)
+TLS_RUNTIME_SOURCES = ("std/network/tls.c",)
 TLS_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_tls_", re.MULTILINE)
 
 # The natives that take the signals of the process, or end it. They need a program of their own.
@@ -80,34 +80,34 @@ SERVICE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_process_(wait_for_stop|fini
 
 # The natives of std.files.fs and of the files and buffers of std.files.io, linked only into programs that import one of
 # them.
-FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
+FILE_RUNTIME_SOURCES = ("std/files/fs.c", "std/files/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
 # The digests of std.files.digest, linked only into programs that use one.
-DIGEST_SOURCES = ("std/digest.c",)
+DIGEST_SOURCES = ("std/files/digest.c",)
 DIGEST_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_digest_", re.MULTILINE)
 
 # The passwords of std.files.digest, linked with OpenSSL only into programs that use one.
-PASSWORD_SOURCES = ("std/password.c",)
+PASSWORD_SOURCES = ("std/files/password.c",)
 PASSWORD_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_password_", re.MULTILINE)
 
 # The natives of std.files.gzip and std.files.archive, linked with the zlib of the system only into programs that use
 # one of them.
-GZIP_SOURCES = ("std/gzip.c", "std/archive.c")
+GZIP_SOURCES = ("std/files/gzip.c", "std/files/archive.c")
 GZIP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:gzip|archive)_", re.MULTILINE)
 
 # The natives of std.system.env, std.chrono.time, std.numbers.random, std.formats.uuid and std.system.log that ask the
 # system, linked only into programs that use one.
-ENV_RUNTIME_SOURCES = ("std/env.c", "std/clock.c", "std/entropy.c", "std/log.c")
+ENV_RUNTIME_SOURCES = ("std/system/env.c", "std/chrono/clock.c", "std/numbers/entropy.c", "std/system/log.c")
 ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:env|clock|entropy|log)_", re.MULTILINE)
 
 # The natives of std.system.shared, linked only into programs that import it.
-SHARED_MEMORY_SOURCES = ("std/shared.c",)
+SHARED_MEMORY_SOURCES = ("std/system/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
 # The natives of std.data.sqlite, linked with the SQLite of the system only into programs that import it. An async one
 # waits, so they come with the event loop.
-SQLITE_SOURCES = ("std/sqlite/sqlite.c", "std/sqlite/perform.c", "std/sqlite/later.c")
+SQLITE_SOURCES = ("std/data/sqlite/sqlite.c", "std/data/sqlite/perform.c", "std/data/sqlite/later.c")
 SQLITE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_sqlite_", re.MULTILINE)
 
 # The threads of std.concurrent.worker, linked only into programs that import it.

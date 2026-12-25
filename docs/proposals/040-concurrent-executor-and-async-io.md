@@ -406,12 +406,12 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   first use. `sigil_task_sleep(milliseconds, result)` returns a cold native Task that
   completes on a libuv timer; cancelling it stops the timer. The runtime takes any
   `uint64` and sleeps almost forever on huge ones.
-- `src/runtime/std/io.c`: the natives that wait, `sigil_io_sleep_for(duration)` of
+- `src/runtime/std/files/io.c`: the natives that wait, `sigil_io_sleep_for(duration)` of
   `std.chrono.time` and `sigil_io_read_line()` of `std.files.io`, linked with the
   backend. Each returns a cold native Task whose result is a box with the
   layout the compiler gives to the Sigil type, so no Sigil wrapper or extra
   fiber is needed. The UTF-8 helpers are in `src/runtime/strings.c`.
-- `src/runtime/std/net.c`: the natives of `std.network.net` that resolve and
+- `src/runtime/std/network/net.c`: the natives of `std.network.net` that resolve and
   connect (`sigil_net_resolve`, `sigil_net_connect`). `streams/` next to it
   reads, writes and closes the connections (`sigil_stream_read`,
   `sigil_stream_write`, `sigil_stream_close`), and `sigil_stream_retain` and

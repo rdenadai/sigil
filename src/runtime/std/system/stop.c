@@ -1,9 +1,9 @@
 #define _DEFAULT_SOURCE
 #include "stop.h"
 
-#include "../tasks/tasks.h"
-#include "duration.h"
-#include "results.h"
+#include "../../tasks/tasks.h"
+#include "../duration.h"
+#include "../results.h"
 
 #include <errno.h>
 #include <pthread.h>

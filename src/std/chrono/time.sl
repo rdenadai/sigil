@@ -7,7 +7,7 @@ const SECOND: int64 = 1000000000
 # A length of time in whole nanoseconds. It can be negative.
 @derive(Equatable, Hashable, Comparable, Addable, Subtractable, Negatable, Cloneable)
 export class Duration:
-    # `sleep` reads this field from C, so it stays the only one: see src/runtime/std/io.c.
+    # `sleep` reads this field from C, so it stays the only one: see src/runtime/std/files/io.c.
     count: int64
 
     fn new(count: int64):
