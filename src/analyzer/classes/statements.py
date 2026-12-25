@@ -23,6 +23,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
 )
+from src.lexer.token import TokenAnnotationTypes
 from src.parser.generics import type_place
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
@@ -581,6 +582,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             if (
                 function.return_type_node is None
                 and function.return_type_name is None
+                and function.return_type == TokenAnnotationTypes.NONE
                 or function.return_type_name == "Self"
             ):
                 returns = class_self_type

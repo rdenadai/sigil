@@ -320,7 +320,7 @@ def test_constructor_rejects_return_type_other_than_current_class() -> None:
             """
         )
 
-    assert any("A constructor returns the new object" in str(item) for item in error.value.exceptions)
+    assert any("Constructor 'new' must return its class type" in str(item) for item in error.value.exceptions)
 
 
 def test_option_field_initializer_requires_inner_type() -> None:
@@ -899,6 +899,19 @@ def test_constructor_rejects_a_returned_value(value: str) -> None:
     assert found.code == "E0378"
     assert "A constructor returns the new object, and no other value" in str(found)
     assert "static method" in found.help
+
+
+def test_constructor_rejects_another_declared_type_without_a_return() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""
+            class Counter:
+                value: int32
+                fn new(value: int32) -> int64:
+                    self.value = value
+            """)
+    assert [(item.code, str(item).split(": ", 1)[1].split(" at ")[0]) for item in error.value.exceptions] == [
+        ("E0378", "Constructor 'new' must return its class type")
+    ]
 
 
 def test_constructor_returns_self_or_nothing() -> None:

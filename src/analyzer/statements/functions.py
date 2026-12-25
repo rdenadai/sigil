@@ -235,6 +235,7 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             if (
                 node.value.return_type_node is None
                 and node.value.return_type_name is None
+                and node.value.return_type == TokenAnnotationTypes.NONE
                 or node.value.return_type_name == "Self"
             ):
                 return_type = class_type
