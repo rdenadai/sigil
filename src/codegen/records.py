@@ -25,7 +25,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.codegen.record_cells import RecordCellType
-from src.codegen.statements.shared_ownership import memoized_by_type
+from src.codegen.statements.ownership.shared import memoized_by_type
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.types import type_arguments_key
 

@@ -18,7 +18,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode
-from src.codegen.statements.shared_ownership import memoized_by_type
+from src.codegen.statements.ownership.shared import memoized_by_type
 from src.codegen.ffi import compiler_c_function
 
 if TYPE_CHECKING:
