@@ -152,7 +152,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [089](089-linear-algebra.md) | Linear Algebra | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [090](090-neighbors-and-clusters.md) | Neighbors and Clusters | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [091](091-fuzzy-logic.md) | Fuzzy Logic | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [092](092-weak-references.md) | Weak References | proposed | 2026-12-25 | | | |
+| [092](092-weak-references.md) | Weak References | accepted | 2026-12-25 | 2026-12-25 | | |
 
 ## Platforms
 

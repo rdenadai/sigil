@@ -1,15 +1,15 @@
 ---
 sep: 092
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved: 
+approved: 2026-12-25
 implemented: 
 superseded-by:
 ---
 
 # Weak References
 
-> **Status:** proposed. Answers #615.
+> **Status:** accepted. Answers #615. Not implemented yet.
 
 ## Motivation
 
