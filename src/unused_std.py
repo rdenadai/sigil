@@ -1,8 +1,8 @@
 """Leave out the functions and classes of the standard modules that a program cannot reach.
 
 A program with one call of a module would otherwise pay for the analysis and the compilation of all of it. The syntax
-decides: a declaration stays when a statement that stays has its name in any place, so a name that means another thing
-only keeps too much. Every other statement stays, and so does the code of the program itself. A class stays whole, but
+decides: a declaration stays when a statement that stays has its name in any place, or behind the name of its module when
+that is how it is imported, so a name that means another thing only keeps too much. Every other statement stays, and so does the code of the program itself. A class stays whole, but
 for its methods of std.json, which a program that writes and reads no documents does not have.
 """
 
@@ -20,6 +20,7 @@ from src.module_graph import ModuleGraph, declaration_of
 from src.parser.schema import ASTNode, ASTType
 
 _WORD = re.compile(r"\w+")
+_MEMBER = re.compile(r"(\w+)\.(?=(\w+))")
 _PRUNED = {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_DECLARATION}
 # The operations of a matrix find the functions of this module without a name in the source.
 _WHOLE = {"std.matrix"}
@@ -27,16 +28,28 @@ _WHOLE = {"std.matrix"}
 _DERIVED = {name: module for method, (protocol, _, module) in JSON_METHODS.items() for name in (protocol, method)}
 
 
+# What a statement can see of a module: names by the names that they have here, all of them behind such a start, or, when
+# empty, all of them as they are.
+type _Names = dict[str, str] | str
+type _Import = tuple[str, _Names]
+
+
 def _words(node: ASTNode) -> set[str]:
-    """Every word in a syntax tree: names, and also the words of its texts."""
+    """Every word in a syntax tree: names, and also the words of its texts. `a.b` is there, too, for a member b of a."""
     found: set[str] = set()
     pending: list[Any] = [node]
     while pending:
         value = pending.pop()
         if isinstance(value, ASTNode):
             pending += (value.value, value.children, value.metadata)
+            if value.type == ASTType.CLASS_MEMBER_ACCESS and value.children:
+                found.add(f"{value.value}.{value.children[0].value}")
         elif type(value) is str:
-            found.update((value,) if value.isidentifier() else _WORD.findall(value))
+            if value.isidentifier():
+                found.add(value)
+            else:
+                found.update(_WORD.findall(value))
+                found.update(f"{owner}.{name}" for owner, name in _MEMBER.findall(value))
         elif isinstance(value, (list, tuple, set, frozenset)):
             pending.extend(value)
         elif isinstance(value, dict):
@@ -55,7 +68,7 @@ class _Module:
         self.declared: dict[str, ASTNode] = {}
         # The functions that no program can name.
         self.private: set[str] = set()
-        self.imports: list[tuple[str, dict[str, str]]] = []
+        self.imports: list[_Import] = []
         # The names that it passes on from other modules, and those of them that something needs.
         self.passed_on: set[str] = set()
         self.needed: set[str] = set()
@@ -73,7 +86,7 @@ class _Module:
             elif node.type == ASTType.IMPORT_STATEMENT:
                 self.imports.append(_imported(node))
             elif statement.type == ASTType.EXPORT_DECLARATION and statement.value == "names":
-                imported = {name for _, names in self.imports for name in names}
+                imported = {name for _, names in self.imports if isinstance(names, dict) for name in names}
                 self.passed_on.update(imported.intersection(str(child.value) for child in statement.children))
                 self.start.append(replace(statement, children=[]))
             else:
@@ -92,9 +105,19 @@ def _without_json_methods(statement: ASTNode) -> ASTNode:
     return replace(statement, children=[child for child in statement.children if not _is_json_method(child)])
 
 
-def _imported(node: ASTNode) -> tuple[str, dict[str, str]]:
-    """The module of an import, and its names there by the names that they have here; none for a whole module."""
-    return str(node.value), {alias: original for original, alias in (child.value for child in node.children)}
+def _imported(node: ASTNode) -> _Import:
+    """The module of an import, and its names there by the names that they have here, or how names of it start here."""
+    module = str(node.value)
+    if not node.children:
+        return module, f"{(node.metadata or {}).get('alias') or module.rpartition('.')[2]}."
+    return module, {alias: original for original, alias in (child.value for child in node.children)}
+
+
+def _named(words: set[str], names: _Names) -> set[str]:
+    """The words that can name something of the module of an import."""
+    if isinstance(names, str):
+        return {word.removeprefix(names) for word in words if word.startswith(names)}
+    return {names[word] for word in words & names.keys()} if names else words
 
 
 def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
@@ -105,9 +128,9 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
     }
     if not modules:
         return graph
-    pending: list[tuple[list[tuple[str, dict[str, str]]], set[str]]] = []
+    pending: list[tuple[list[_Import], set[str]]] = []
     # The classes that wait for a program with documents, which needs their methods of std.json too.
-    waiting: list[tuple[list[tuple[str, dict[str, str]]], set[str]]] = []
+    waiting: list[tuple[list[_Import], set[str]]] = []
     has_documents = False
 
     def keep(name: str, words: Iterable[str]) -> None:
@@ -131,7 +154,7 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
             for node in body:
                 pending.append((imports, _words(node)))
                 if node.type == ASTType.IMPORT_STATEMENT:
-                    pending[-1][1].update(alias for _, names in imports for alias in names)
+                    pending[-1][1].update(alias for _, names in imports if isinstance(names, dict) for alias in names)
             continue
         module = modules[name]
         keep(name, module.of_natives)
@@ -149,7 +172,7 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
                 waiting.clear()
         for source, names in imports:
             if source in modules:
-                keep(source, {names[word] for word in words & names.keys()} if names else words)
+                keep(source, _named(words, names))
     units = dict(graph.modules)
     for name, module in modules.items():
         dropped = {id(node) for node in module.declared.values()} - module.kept
