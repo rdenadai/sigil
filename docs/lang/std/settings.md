@@ -58,6 +58,8 @@ async fn main() -> Result[None, Error]:
 
 ## Fields
 
+A record gets the protocol `Settings` from `@derive(Settings)`. Each field needs a type.
+
 | Type | Text |
 |---|---|
 | `string` | as it is |
