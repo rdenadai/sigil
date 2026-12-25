@@ -738,7 +738,7 @@ class CallScannerMixin:
             self.leak(arguments.values(), node, f"gives it to '{symbol.name}', which can change it")
         elif changes_its_argument(symbol.codegen_name):
             self.write(next(iter(arguments.values()), None), node, text)
-        elif symbol.native_intrinsic == "sigil_value_hash":
+        elif symbol.native_intrinsic in {"sigil_value_hash", "sigil_value_secret_hash"}:
             self.operate(HASH, (arguments.get("value"),), bindings.get("T"), node)
         elif symbol.native_intrinsic == "sigil_value_clone":
             return self.operate(CLONE, (arguments.get("value"),), bindings.get("T"), node)
