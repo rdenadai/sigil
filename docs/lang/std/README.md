@@ -13,7 +13,7 @@ with their signatures, their errors, and a small program.
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
 | [`std.env`](env.md) | read program arguments and environment variables | |
 | [`std.json`](json.md) | read and write JSON as maps, lists, and records | |
-| [`std.time`](time.md) | measure time, read the clock, and wait | |
+| [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
@@ -21,7 +21,7 @@ with their signatures, their errors, and a small program.
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
 | [`std.testing`](testing.md) | make values for tests with parameters | [Testing](../02-intermediate/09-testing.md#property-tests) |
 | [`std.refinement`](../04-expert/15-refinement-types.md) | read the error of `Port.from(x)`; imported for you | |
-| [`std.net`](net.md) | look up names and talk to TCP servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
+| [`std.net`](net.md) | look up names, TCP clients and servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
 
 What needs no import, such as `print` and `len`, is in
 [Built-in functions](../01-basics/08-builtins.md).

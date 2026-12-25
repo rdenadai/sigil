@@ -232,6 +232,13 @@ def emit_builtin_spread(codegen: CoreCodegenMixin, node: ASTNode) -> ir.Value:
 
 
 def emit_range(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: object) -> ir.Value:
+    return codegen._emit_range_value(*emit_range_fields(codegen, node, semantic_type))
+
+
+def emit_range_fields(
+    codegen: CoreCodegenMixin, node: ASTNode, semantic_type: object
+) -> tuple[ir.Value, ir.Value, ir.Value, ir.Value]:
+    """Emit the start, the stop, the step and whether the stop is included, for a range that is written out."""
     if not isinstance(semantic_type, RangeType) or semantic_type.element not in {BYTE, INT8, INT32, INT64}:
         raise codegen._error("First-class ranges require integer bounds")
     start = codegen._emit_expression(node.children[0], semantic_type.element)
@@ -242,7 +249,7 @@ def emit_range(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: object) 
         stop = extension(stop, ir.IntType(32))
     ascending = codegen._builder.icmp_signed("<=", start, stop)
     step = codegen._builder.select(ascending, ir.Constant(start.type, 1), ir.Constant(start.type, -1))
-    return codegen._emit_range_value(start, stop, step, ir.Constant(ir.IntType(8), int(semantic_type.inclusive)))
+    return start, stop, step, ir.Constant(ir.IntType(8), int(semantic_type.inclusive))
 
 
 def emit_tuple_literal(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: object, llvm_type: ir.Type) -> ir.Value:

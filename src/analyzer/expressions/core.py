@@ -10,7 +10,7 @@ from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
-    comparison_union,
+    comparison_type,
     membership_targets,
     protocol_membership_element,
     supports_identity,
@@ -379,6 +379,8 @@ class ExpressionAnalyzerMixin(
 
     def _binary_result(self, operator: str, left: SemanticType, right: SemanticType, node: ASTNode) -> SemanticType:
         left, right = self._literal_operand_types(node, left, right)
+        if operator in {"==", "!="} and left != right:
+            left, right = self._compared_literal_types(node, left, right)
         if operator in {"==", "!="} and len(node.children) == 2:
             for child, other in zip(node.children, (right, left), strict=True):
                 self._close_literal(child, other)  # type: ignore[attr-defined]
@@ -399,16 +401,23 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
+            wide = None
             self._check_handle_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if (
                 left != right
                 and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
-                and comparison_union(left, right) is None
+                and (wide := comparison_type(left, right)) is None
             ):
-                self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
-            if (union := comparison_union(left, right)) is not None:
+                self._raise_error(
+                    f"Cannot compare {left} with {right}",
+                    node,
+                    TypeMismatchError,
+                    code="E0300",
+                    note=self._possible_types(left, right),  # type: ignore[attr-defined]
+                )
+            if wide is not None:
                 for operand in node.children:
-                    self._widen_literals(operand, union)
+                    self._widen_literals(operand, wide)
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:
             self._check_handle_comparison(operator, left, right, node)  # type: ignore[attr-defined]

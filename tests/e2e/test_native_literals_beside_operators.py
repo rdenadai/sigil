@@ -1,0 +1,98 @@
+"""A literal beside `==` or `in` takes the type of the other side, and `in` takes a range, under ASan.
+
+Coverage programs: docs/examples/01-basics/04-operators.sl, docs/examples/02-intermediate/09-ranges.sl
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tests.e2e.native_harness import run_program, run_with_asan
+
+
+def test_a_range_has_the_numbers_that_a_loop_visits(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        for ends in [(0, 5), (5, 0), (2, 2), (-3, 1)]:
+            let (first, last) = ends
+            let visited: list[int32] = []
+            for i in first..last:
+                visited.append(i)
+            let closed: list[int32] = []
+            for i in first..=last:
+                closed.append(i)
+            for i in -5..7:
+                let wide = int64(i)
+                let small = int8(i)
+                assert (i in visited) == (i in first..last)
+                assert (i in closed) == (wide in first..=last)
+                assert (i in visited) == (small in first..last)
+                assert (i not in visited) == (wide not in int64(first)..last)
+        let most: int64 = 9223372036854775807
+        print(`{most in 0..5} {most in 0..=most} {-most in most..-most} {b'a' in 90..100}`)
+    """
+    run_with_asan(tmp_path, source, "false true false true\n")
+
+
+def test_a_range_in_place_is_not_built(tmp_path: Path) -> None:
+    program = "fn main() -> None:\n    let n = 4\n    print(n in 0..10)\n"
+    assert run_program(tmp_path, program).stdout == "true\n"
+    assert "sigil_range_new" not in (tmp_path / "build" / "program.ll").read_text()
+
+
+def test_a_literal_is_compared_as_the_other_side(tmp_path: Path) -> None:
+    source = """
+    from std.json import Json
+    record Box[T]:
+        v: T
+    enum Opt[T]:
+        Some { v: T }
+        Nothing
+    fn main() -> None:
+        let n = 1
+        let text = `a{n}`
+        let role: Json = text
+        print(`{role in ['a1', 'b']} {role in ['x', 1, None]} {role in ('a1', 2)} {role not in []}`)
+        let order: map[string, Json] = {'id': 7, 'note': [None, text]}
+        print(order == {'id': 7, 'note': [None, 'a1']})
+        print({'id': 7} == order)
+        let held: list[Option[string]] = [text]
+        print(`{held == ['a1']} {held == [None]}`)
+        let rates: list[float64] = [1.0, 0.1]
+        print(`{rates == [1, 0.1]} {0.1 in rates} {rates == any([1, 0.1], [2])}`)
+        let box: Box[float64] = Box { v: 0.1 }
+        print(box == Box { v: 0.1 })
+        let some: Option[Opt[float64]] = Opt.Some { v: 0.1 }
+        print(some == Opt.Some { v: 0.1 })
+        let id: int64 = 5
+        print(`{id in any([5], [6])} {id in any(0..3, 3..9)}`)
+        let lists: list[list[string]] = [[text]]
+        print(`{lists == [['a1']]} {[text] in lists} {[text] in (['b'], ['a1'])}`)
+    """
+    expected = (
+        "true false true true\ntrue\nfalse\ntrue false\ntrue true any(true, false)\ntrue\ntrue\n"
+        "any(true, false) any(false, true)\ntrue true true\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_a_range_can_perform(tmp_path: Path) -> None:
+    source = """
+    effect Ask:
+        fn first() -> int32:
+            ...
+    fn plain(x: int32) -> bool & {Ask}:
+        let values = perform Ask.first()..9
+        return x in values
+    fn inside(x: int64) -> bool & {Ask}:
+        return x in perform Ask.first()..=perform Ask.first() + 2 and x not in 0..perform Ask.first()
+    async fn five() -> int32:
+        return 5
+    async fn main() -> None:
+        print(handle plain(4):
+            effect Ask.first() => resume 1)
+        print(handle inside(4):
+            effect Ask.first() => resume 2)
+        print(`{5 in 0..await five()} {5 in 0..=await five()}`)
+    """
+    run_with_asan(tmp_path, source, "true\ntrue\nfalse true\n")

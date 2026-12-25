@@ -278,6 +278,19 @@ def test_the_close_functions_of_std(tmp_path: Path, module: str, error: str, kin
     assert checked(tmp_path, used) == ["`s` was finished by `close` above"]
 
 
+def test_stop_ends_a_listener(tmp_path: Path) -> None:
+    source = (
+        "import std.net as net\nfrom std.net import NetError\n\nasync fn main() -> Result[None, NetError]:\n"
+        "    linear let server = try await net.listen('localhost', 0)\n    print(net.port(server))\n"
+    )
+    end = "    return Ok(None)\n"
+    assert checked(tmp_path, f"{source}    net.stop(server)\n{end}") == []
+    assert checked(tmp_path, f"{source}    server |> net.stop()\n{end}") == []
+    assert checked(tmp_path, source + end) == ["`server` is not finished when this `return` leaves the function"]
+    again = f"{source}    net.stop(server)\n    print(net.port(server))\n{end}"
+    assert checked(tmp_path, again) == ["`server` was finished by `stop` above"]
+
+
 def test_exit_ends_every_obligation(tmp_path: Path) -> None:
     source = (
         "from std.process import exit\n\nfn f(stop: bool) -> list[int32]:\n    linear let a = [1]\n"
