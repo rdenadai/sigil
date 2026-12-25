@@ -33,7 +33,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 
-_READING_METHODS = VALUE_METHODS | {"contains", "len"}
+_READING_METHODS = VALUE_METHODS | {"contains", "len", "search"}
 
 
 class MemberScannerMixin:
@@ -271,7 +271,7 @@ class MemberScannerMixin:
         element = receiver.field(ELEMENT)
         if name in MUTATING_METHODS and full_name != "matrix.sort":  # That one returns a sorted copy.
             self.write(receiver, node, f"calls '{name}' on it")
-            for cell in arguments.values():
+            for cell in arguments.values() if name != "sort" else ():
                 join(element, cell)
         elif name in {"keys", "values"}:
             result = Cell()
@@ -300,8 +300,14 @@ class MemberScannerMixin:
                 self.look_up(element, value, kind.element, member)
         elif isinstance(kind, (ArrayType, CollectionType)) and name == "contains":
             self.compare(element, value, kind.element, member)
+        elif isinstance(kind, CollectionType) and name == "search":
+            self.order(element, value, kind.element, member)
         elif isinstance(kind, CollectionType) and name == "sort":
-            self.order(element, element, kind.element, member)
+            order, found = kind.element, element
+            if "by" in arguments:
+                by = self.type_of(member.metadata["bound_arguments"][0])
+                order, found = by.returns, self.call_value(arguments["by"], by, {"0": element}, member, "the callback")
+            self.order(found, found, order, member)
 
     def construct(self: Any, symbol: Any, kind: Any, arguments: Arguments, node: ASTNode) -> Cell:
         """Create an object: the initializers of its fields and its constructor run."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 
 from llvmlite import ir
 
@@ -274,7 +275,24 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
         )
         return self._builder.insert_value(closure, environment_value, 1, name="local_closure")
 
-    def _emit_lambda(self, node: ASTNode) -> ir.Value:
+    def _emit_lambda(self: Any, node: ASTNode) -> ir.Value:
+        """Emit a lambda. One in the default of a parameter captures the earlier parameters from variables made here."""
+        if not self._default_values:
+            return self._emit_closure(node)
+        previous = self._locals, self._local_semantic_types, self._default_values
+        self._locals, self._local_semantic_types = dict(self._locals), dict(self._local_semantic_types)
+        for name, value in self._default_values.items():
+            if name in self._default_types:
+                slot = self._entry_alloca(value.type, name)
+                self._builder.store(value, slot)
+                self._locals[name], self._local_semantic_types[name] = slot, self._default_types[name]
+        self._default_values = {}
+        try:
+            return self._emit_closure(node)
+        finally:
+            self._locals, self._local_semantic_types, self._default_values = previous
+
+    def _emit_closure(self, node: ASTNode) -> ir.Value:
         declaration = node.value
         signature = self._analysis["node_types"].get(id(node))
         if not isinstance(signature, FunctionType):

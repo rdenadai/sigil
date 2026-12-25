@@ -353,7 +353,8 @@ enum { SIGIL_MEMBER_FAILED = 0, SIGIL_MEMBER_CHANGED = 1, SIGIL_MEMBER_UNCHANGED
 uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value);
 uint8_t sigil_list_insert(sigil_list *list, uint64_t index, const void *value);
 uint8_t sigil_list_pop_last(sigil_list *list, void *destination);
-uint8_t sigil_list_sort(sigil_list *list, uint8_t element);
+uint8_t sigil_list_pop_first(sigil_list *list, void *destination);
+uint8_t sigil_list_sort(sigil_list *list, uint8_t element, uint8_t descending);
 uint8_t sigil_list_reverse(sigil_list *list);
 uint8_t sigil_list_clear(sigil_list *list);
 

@@ -112,21 +112,48 @@ class BuiltinMemberCodegenMixin:
             accessed = element if member.value == "set" else None
             self._emit_checked_member(f"{owner}_{member.value}", receiver, index, slot, element=accessed)
             self._release_collection_operand(arguments[1], value, element)
-        elif member.value == "pop":
+        elif member.value in {"pop", "pop_first"}:
             slot = self._entry_alloca(self._collection_element_llvm_type(element), "list_pop_value")
-            status = self._emit_checked_member("list_pop_last", receiver, self._void_pointer(slot))
-            return self._emit_member_option(node, status, slot, element)
+            name = "list_pop_last" if member.value == "pop" else "list_pop_first"
+            return self._emit_member_option(
+                node, self._emit_checked_member(name, receiver, self._void_pointer(slot)), slot, element
+            )
         elif member.value == "sort":
-            if element in ORDERED_TYPES:
-                order = ir.Constant(_FLAG, ORDERED_TYPES.index(element))
-                self._emit_checked_member("list_sort", receiver, order)
-            else:
-                self._emit_checked_member("list_sort_by", receiver, self._order_function(element))
+            self._emit_sort(receiver, element, arguments)
+        elif member.value == "search":
+            value, slot = self._emit_member_operand(arguments[0], element, "list_search_value", method="compare")
+            order = self._order_function(element)
+            runtime = self._builtin_member_runtime("sigil_list_search", _LENGTH, _POINTER, _POINTER, order.type)
+            found = self._builder.call(runtime, (receiver, slot, order), name="list_search")
+            self._release_collection_operand(arguments[0], value, element)
+            return self._emit_position(found)
         elif member.value in {"reverse", "clear"}:
             self._emit_checked_member(f"{owner}_{member.value}", receiver)
         else:
             raise self._error(f"Unknown {owner} member '{member.value}'")
         return ir.Constant(ir.IntType(1), 0)
+
+    def _emit_sort(self: Any, receiver: ir.Value, element: SemanticType, arguments: list[ASTNode]) -> None:
+        """Emit `sort()`, `sort(descending)` or `sort(by, descending)`. A method used as a value has no arguments."""
+        by = arguments[0] if len(arguments) == 2 else None
+        callback = self._emit_expression(by) if by is not None else None
+        descending = ir.Constant(_FLAG, 0)
+        if arguments:
+            descending = self._builder.zext(self._emit_expression(arguments[-1], BOOL), _FLAG, name="descending")
+        if by is None or callback is None:
+            if element in ORDERED_TYPES:
+                order = ir.Constant(_FLAG, ORDERED_TYPES.index(element))
+                self._emit_checked_member("list_sort", receiver, order, descending)
+            else:
+                self._emit_checked_member("list_sort_by", receiver, self._order_function(element), descending)
+            return
+        callback_type = self._substitute_type(self._node_semantic_type(by), self._type_substitutions)
+        key = callback_type.returns
+        parts = self._emit_callback_parts(callback, element, callback_type)
+        keys = self._void_pointer(self._type_ops_descriptor(key))
+        self._emit_checked_member("list_sort_keys", receiver, keys, *parts, self._order_function(key), descending)
+        if not self._junction_expression_is_borrowed(by):
+            self._release_expression_temporary(callback, callback_type)
 
     def _emit_string_member(
         self: Any, node: ASTNode, member: ASTNode, receiver: ir.Value, arguments: list[ASTNode]
@@ -156,6 +183,10 @@ class BuiltinMemberCodegenMixin:
             return self._builder.icmp_unsigned("!=", result, ir.Constant(_FLAG, 0), name=method)
         if method not in {"find", "find_last"}:
             return result
+        return self._emit_position(result)
+
+    def _emit_position(self: Any, result: ir.Value) -> ir.Value:
+        """Build the `Option[int64]` of a search, which gives a negative number when it finds nothing."""
         found = self._builder.icmp_signed(">=", result, ir.Constant(_LENGTH, 0), name="found")
         position = self._builder.select(found, result, ir.Constant(_LENGTH, 0), name="position")
         option = self._builder.insert_value(ir.Constant(self._llvm_type(OptionType(INT64)), None), found, 0)
@@ -355,13 +386,18 @@ class BuiltinMemberCodegenMixin:
         return slot
 
     def _emit_member_operand(
-        self: Any, argument: ASTNode, kind: SemanticType, name: str, compared: SemanticType | None = None
+        self: Any,
+        argument: ASTNode,
+        kind: SemanticType,
+        name: str,
+        compared: SemanticType | None = None,
+        method: str = "equals",
     ) -> tuple[ir.Value, ir.Value]:
         """Emit an element or key argument and return its value and the address the runtime reads.
 
         `compared` is the type that the runtime compares, when it is not the one of the argument.
         """
-        if self._calls_method(compared or kind, "equals") and self._is_counted(kind):
+        if self._calls_method(compared or kind, method) and self._is_counted(kind):
             value = self._own_expression_result(argument, self._emit_expression(argument, kind), kind)
             self._track_expression_temporary(value, kind)
             argument.metadata["held_operand"] = True

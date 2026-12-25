@@ -228,8 +228,7 @@ def test_complex_typeops_hash_combines_components_in_order() -> None:
     binding.parse_assembly(ir_text).verify()
     hash_ir = ir_text.split('define i64 @".sigil.typeops.complex.hash"', 1)[1].split("\ndefine ", 1)[0]
 
-    assert "mul i64" in hash_ir
-    assert "xor i64" in hash_ir
+    assert hash_ir.count('call i64 @"sigil_hash_field"') == 2
 
 
 def test_owned_class_field_expression_is_not_treated_as_borrowed() -> None:

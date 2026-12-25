@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 class AggregateTypeOpsCodegenMixin:
     if TYPE_CHECKING:
         _emit_type_ops_callbacks: Callable[[SemanticType], tuple[ir.Function, ...]]
+        _hash_field_function: Callable[[], ir.Function]
         _new_type_ops_function: Callable[[str, ir.Type, tuple[ir.Type, ...]], ir.Function]
         _type_ops_llvm_type: Callable[[SemanticType], ir.Type]
 
@@ -449,6 +450,6 @@ class AggregateTypeOpsCodegenMixin:
             child_hash = builder.call(
                 callbacks[5], (self._field_pointer(builder, function.args[0], value_type, index),)
             )
-            result = builder.xor(builder.mul(result, ir.Constant(ir.IntType(64), 1099511628211)), child_hash)
+            result = builder.call(self._hash_field_function(), (result, child_hash))
         builder.ret(result)
         return function

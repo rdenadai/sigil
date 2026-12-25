@@ -193,9 +193,11 @@ def analyze_module_graph(
         visible = analysis["module_class_symbols"]
         if added := visible.keys() - shown[name]:
             # A type argument brings the subclasses that its objects can have, whose methods the operations call.
-            for related in _with_related_classes(added, class_symbols) - local_classes[name]:
-                if related in class_symbols:
-                    visible.setdefault(related, class_symbols[related])
+            # The order of the symbols decides that of the generated code, and a set would change it between runs.
+            related = _with_related_classes(added, class_symbols) - local_classes[name]
+            for class_name, symbol in class_symbols.items():
+                if class_name in related:
+                    visible.setdefault(class_name, symbol)
     class_specializations = {
         symbol.codegen_name: analysis.get("module_class_specializations", {}).get(symbol.name, set())
         for analysis in analyses.values()

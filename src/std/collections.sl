@@ -1,5 +1,15 @@
 module std.collections
 
+from std.collections.cache import LruCache
+from std.collections.queues import Deque, PriorityQueue
+from std.collections.sorted import SortedMap, SortedSet
+
+export Deque
+export LruCache
+export PriorityQueue
+export SortedMap
+export SortedSet
+
 # The trees below have up to 32 children per node, so five bits of an index choose a child at each level.
 # A node never changes while two versions can reach it: an update builds the nodes on one path and refers to all the
 # others. So no code here may change a list that a node holds, except the `_in_place` updates and what they call.

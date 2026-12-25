@@ -234,7 +234,15 @@ class MethodTypeOpsCodegenMixin:
         returns = _POINTER if method == "clone" else self._llvm_type(RETURNS[method])
         signature = ir.FunctionType(returns, [_POINTER] * len(objects))
         slot = self._vtable_slots[layout][method]
-        return builder.call(self._virtual_method(builder, receiver, method, slot, signature), objects)
+        function = self._virtual_method(builder, receiver, method, slot, signature)
+        if method != "hash":
+            return builder.call(function, objects)
+        # The method can keep what it computes, so it does not see the hashes with the secret of the process.
+        flag = ir.IntType(8)
+        before = builder.call(self._hash_function("sigil_hash_leave", flag), ())
+        result = builder.call(function, objects)
+        builder.call(self._hash_function("sigil_hash_return", ir.VoidType(), flag), (before,))
+        return result
 
     def _emit_object_equality(self: Any, root: str) -> tuple[ir.Constant, ir.Function, ir.Function]:
         """Return the type tag, `equal` and `hash` of a witness, for the objects that compare with one `equals`."""

@@ -1,6 +1,7 @@
 /* The storage of Matrix[T]: creation, element access, copies, and equality. */
 #include "matrix.h"
 
+#include "../hash.h"
 #include "../lists_internal.h"
 
 #include <inttypes.h>
@@ -346,6 +347,7 @@ uint8_t sigil_matrix_equals(const sigil_matrix *left, const sigil_matrix *right)
 }
 
 static uint64_t hash_bytes(uint64_t hash, const void *bytes, size_t length) {
+    if (sigil_hash_secret_on) return sigil_hash_combine(hash, sigil_hash_bytes(bytes, length));
     for (size_t index = 0; index < length; ++index) hash = (hash ^ ((const uint8_t *)bytes)[index]) * 1099511628211ULL;
     return hash;
 }

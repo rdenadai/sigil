@@ -47,7 +47,7 @@ static uint8_t sigil_set_put(sigil_set *set, const void *value) {
     uint8_t done = SIGIL_MEMBER_UNCHANGED;
     uint8_t found;
     sigil_set_hold(set);
-    uint64_t hash = list->ops.hash(value);
+    uint64_t hash = sigil_index_hash(&list->ops, value);
     uint64_t slot = sigil_set_slot(set, hash, value, &found);
     if (!found) {
         uint64_t capacity = sigil_hash_index_capacity(set->index_capacity, sigil_set_len(set));
@@ -82,7 +82,7 @@ static uint8_t sigil_set_take(sigil_set *set, const void *value, void *destinati
     uint8_t done = SIGIL_MEMBER_UNCHANGED;
     uint8_t found;
     sigil_set_hold(set);
-    uint64_t slot = sigil_set_slot(set, list->ops.hash(value), value, &found);
+    uint64_t slot = sigil_set_slot(set, sigil_index_hash(&list->ops, value), value, &found);
     if (found) {
         uint64_t index = sigil_hash_index_remove(set->index, set->index_capacity, slot, list->data, &set->holes,
                                                  &list->ops);
@@ -226,7 +226,7 @@ uint8_t sigil_set_contains(const sigil_set *set, const void *value) {
     if (set == NULL || value == NULL) return 0;
     uint8_t found;
     sigil_set_hold(set);
-    sigil_set_slot(set, set->list->ops.hash(value), value, &found);
+    sigil_set_slot(set, sigil_index_hash(&set->list->ops, value), value, &found);
     sigil_set_drop(set);
     return found;
 }
@@ -266,7 +266,7 @@ uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right) 
     for (uint64_t i = 0; i < left->list->length; ++i) {
         const void *value = sigil_list_at(left->list, i);
         uint8_t found;
-        uint64_t slot = sigil_set_slot(right, right->list->ops.hash(value), value, &found);
+        uint64_t slot = sigil_set_slot(right, sigil_index_hash(&right->list->ops, value), value, &found);
         if (!found) return 0;
         const void *right_value = sigil_list_at(right->list, right->index[slot] - 1);
         sigil_type_ops_equals equals = left->list->ops.content_equals != NULL
@@ -285,7 +285,7 @@ uint64_t sigil_set_hash(const sigil_set *set) {
     sigil_set_hold(set);
     for (uint64_t i = 0; i < set->list->length; ++i) {
         uint64_t value = set->list->ops.hash(sigil_list_at(set->list, i));
-        hash += value ^ (value >> 29);
+        hash += sigil_hash_secret_on ? sigil_hash_combine(0, value) : value ^ (value >> 29);
     }
     hash ^= set->list->length;
     sigil_set_drop(set);

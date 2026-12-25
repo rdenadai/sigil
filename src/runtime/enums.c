@@ -1,4 +1,5 @@
 #include "containers_internal.h"
+#include "hash.h"
 
 /* Move the fields into a new cell. */
 void *sigil_enum_new(const void *const *table, uint64_t tag, const void *fields) {
@@ -34,7 +35,7 @@ static uint8_t numbers_equal(const void *left, const void *right) {
 
 /* The hash that the compiler gives to a record with one int32, so that a program can compare its own value. */
 static uint64_t number_hash(const void *value) {
-    return UINT64_C(1469598103934665603) * UINT64_C(1099511628211) ^ *(const uint32_t *)value;
+    return sigil_hash_field(UINT64_C(1469598103934665603), *(const uint32_t *)value);
 }
 
 void *sigil_enum_with_number(uint64_t tag, int32_t number) {
