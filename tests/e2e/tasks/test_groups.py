@@ -114,9 +114,18 @@ async fn main() -> Result[None, Error]:
 
 
 def test_tasks_that_are_shared_with_the_outside(tmp_path: Path) -> None:
-    source = f"""{IMPORTS}async fn wait_for(name: string, shared: Task[string]) -> string:
+    source = f"""{IMPORTS}# It ends when main opens the gate, not after some time, so a slow machine changes nothing.
+async fn held(name: string, gate: worker.Receiver[int64]) -> string:
+    let _ = await worker.recv(gate)
+    print(`{{name}} stops`)
+    return `{{name}} done`
+
+async fn outside(shared: Task[string]) -> string:
+    return `outside: {{await shared}}`
+
+async fn inside(shared: Task[string]) -> string:
     let _ = spawn(step('mine', 100000))
-    return `{{name}}: {{await shared}}`
+    return `inside: {{await shared}}`
 
 async fn leave() -> Task[string]:
     return spawn(step('leaver', 5))
@@ -130,31 +139,37 @@ async fn unwinding() -> None:
         let _ = spawn(step('late', 0))
         print('unwinding')
 
-async fn elsewhere() -> string:
-    let _ = spawn(step('free', 40))
+async fn elsewhere(gate: worker.Receiver[int64]) -> string:
+    let _ = spawn(held('free', gate))
     return await step('running', 100000)
 
-async fn main() -> None:
+async fn main() -> Result[None, Error]:
     # The group stops to wait, and the Task of the outside goes on.
-    let shared = spawn(step('shared', 60))
-    let outside = spawn(wait_for('outside', shared))
+    let (open_shared, shared_gate) = try worker.channel[int64](1)
+    let shared = spawn(held('shared', shared_gate))
+    let other = spawn(outside(shared))
     await time.sleep(time.milliseconds(1))
-    match await time.timeout(tasks.group(wait_for('group', shared)), time.milliseconds(10)):
+    match await time.timeout(tasks.group(inside(shared)), time.milliseconds(10)):
         Ok(text) => print(text)
         Err(error) => print(error.message)
+    worker.close(open_shared)
     print(await shared)
-    print(await outside)
+    print(await other)
     print(await await tasks.group(leave()))
     match await time.timeout(tasks.group(unwinding()), time.milliseconds(10)):
         Ok(_) => print('done')
         Err(error) => print(error.message)
     # Work that ran before is cancelled with the group, but its own Tasks are not of the group.
-    let running = spawn(elsewhere())
+    let (open_free, free_gate) = try worker.channel[int64](1)
+    let running = spawn(elsewhere(free_gate))
     await time.sleep(time.milliseconds(1))
     match await time.timeout(tasks.group(running), time.milliseconds(5)):
         Ok(text) => print(text)
         Err(error) => print(error.message)
     print('end')
+    # Main waits for the Task that is still there.
+    worker.close(open_free)
+    return Ok(None)
 """
     expected = """mine stops
 no result after 10ms
@@ -170,7 +185,6 @@ running stops
 no result after 5ms
 end
 free stops
-mine stops
 """
     run_with_asan(tmp_path, source, expected)
 
