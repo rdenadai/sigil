@@ -293,6 +293,11 @@ EXPECTED_OUTPUTS = {
         'line 2, column 1: the key "title" has a value already\n'
         "server.hosts[1]: expected a text but got 2\n"
     ),
+    "02-intermediate/30-regular-expressions.sl": (
+        "true\n2026-12-25 at 4 to 14\n2026\n12\n[2026, 12, 25]\ndue 25/12/2026\n[a, b, c]\n"
+        "name: sigil\nsize: 10\nÁgua 0\nárea 6\n42\nno user\n7\n"
+        "position 0: expected a ')' for this '('\nfalse\n"
+    ),
     "02-intermediate/29-csv.sl": (
         "Souza, Bia\nnobody\nline 2, column 1: expected 2 fields but got 1\n"
         "line 2, column 1: this quote is never closed\n[a, b;c]\n[two\nlines]\n"

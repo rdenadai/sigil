@@ -139,6 +139,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "059-numeric-matrices.md",
     ),
     ("E0398", "Matrix operands with shapes that do not fit together", "059-numeric-matrices.md"),
+    ("E0399", "Mistake in the pattern of `regex.compile`", "073-regular-expressions.md#making-a-pattern"),
     ("E0400", "Contract clause or refinement type that is not allowed", "047-design-by-contract.md"),
     (
         "E0401",

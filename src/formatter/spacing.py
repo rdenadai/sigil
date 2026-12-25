@@ -8,7 +8,7 @@ not model.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from src.lexer import (
     Lexer,
@@ -21,6 +21,7 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
+from src.lexer.lexer import BEFORE_METHOD_NAME
 
 LAYOUT = frozenset(TokenIndentation)
 
@@ -132,6 +133,8 @@ def line_units(line: str, tokens: list[Token]) -> list[Unit]:
             units.append(Unit(line[start:stop], body, end >= 0 and start > end))
         else:
             stop = (token.end_column or token.column + len(token.value)) - 1
+            if type(token.type) is TokenKeyword and index > 0 and tokens[index - 1].type in BEFORE_METHOD_NAME:
+                token = replace(token, type=TokenIdentifier.IDENTIFIER)
             units.append(Unit(line[start:stop], token, end >= 0 and start > end))
         end = stop
         index += 1
