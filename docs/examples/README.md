@@ -92,6 +92,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/30-urls.sl`](02-intermediate/30-urls.sl) | `std.url`: the parts of a URL, links, escapes, queries, and the place of an error | passing |
 | [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |
 | [`02-intermediate/32-uuids.sl`](02-intermediate/32-uuids.sl) | `std.uuid`: random ones, ones in order of time, ones made from a name, and `parse` | passing |
+| [`02-intermediate/33-settings.sl`](02-intermediate/33-settings.sl) | `std.settings`: a record from the environment, a file, and defaults, a `Secret`, and every mistake at once | passing |
 | [`02-intermediate/33-archives.sl`](02-intermediate/33-archives.sl) | `std.archive`: write and read a ZIP and a `.tar.gz`, one entry, a limit, and unpacking | passing |
 | [`02-intermediate/30-regular-expressions.sl`](02-intermediate/30-regular-expressions.sl) | `std.regex`: `r'...'`, matches and their groups, `replace`, `split`, a wrong pattern, and a method named `match` | passing |
 | [`02-intermediate/34-methods-as-values.sl`](02-intermediate/34-methods-as-values.sl) | Methods as values: of an object, a class, a protocol, and a type of the language, also `async` and with effects | passing |
@@ -138,6 +139,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/21i-worker-pools.sl`](04-expert/21i-worker-pools.sl) | `std.worker`: workers that share one queue of jobs, and a new worker for one that failed | passing |
 | [`04-expert/21j-stopping-a-service.sl`](04-expert/21j-stopping-a-service.sl) | `std.process`: a server that answers its clients before it stops, and a limit for the rest | passing |
 | [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.sqlite` with `await`, and a query that is cancelled | passing |
+| [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |
 | [`04-expert/23-linear-types.sl`](04-expert/23-linear-types.sl) | `linear`, `affine`, and `@finishes`: a transaction and a file that must end correctly | passing |
 | [`04-expert/24-hot-reload.sl`](04-expert/24-hot-reload.sl) | `live`, `reloadable` | xfail reserved |

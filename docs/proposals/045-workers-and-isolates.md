@@ -429,7 +429,7 @@ Every static and thread-local variable of `src/runtime/` and of generated code:
 | `effects.c`, `ownership.c` | clone and snapshot state | per runtime |
 | `ownership.c` | `next_class_id` | shared, atomic: ids stay unique in the process |
 | codegen, `enums.c` | cells of enum variants without fields | constant: the count 0 is never changed |
-| `text.c`, `streams.c`, `print.c` | the text under construction, the read buffer, the borrowed stdout | per runtime |
+| `text.c`, `streams/reads.c`, `print.c` | the text under construction, the read buffer, the borrowed stdout | per runtime |
 | `workers/port.c`, `workers/channel.c`, `workers/worker.c` | the port, the channel ends, the runtime, the trap message | per runtime |
 | `workers/worker.c` | the workers of the main runtime; `leaving`; `sigil_workers` | shared: under a lock; atomic; set once, before the first thread |
 | `std/process.c` | the list of running children | shared, under a lock: `process.exit` ends the children of every runtime |

@@ -132,10 +132,10 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [069](069-stopping-a-service.md) | Stopping a Service | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [070](070-worker-pools.md) | Worker Pools | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [071](071-text-operations.md) | Text Operations | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [072](072-tls.md) | TLS | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [072](072-tls.md) | TLS | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [073](073-regular-expressions.md) | Regular Expressions | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [074](074-uuids.md) | UUIDs | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [075](075-settings.md) | Settings | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [075](075-settings.md) | Settings | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [076](076-gzip.md) | Gzip | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [077](077-archives.md) | ZIP and TAR Archives | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [078](078-sqlite.md) | SQLite | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |

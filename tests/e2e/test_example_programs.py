@@ -321,6 +321,16 @@ EXPECTED_OUTPUTS = {
         + "550e8400-e29b-41d4-a716-446655440000\n" * 3
         + "parse: expected 32 digits, or 36 characters with `-`\nparse: expected a digit at position 35\n16\ntrue\n"
     ),
+    "02-intermediate/33-settings.sl": (
+        "127.0.0.1:9000\n[a.com, b.com]\nshop #1.db\n***\ntrue\n"
+        "AppConfig { host: 127.0.0.1, port: 9000, level: info, hosts: [a.com, b.com], timeout: None, "
+        "database_url: shop #1.db, api_token: *** }\n5 settings are wrong\n"
+        "  SHOP_PORT: requires value in 1..65536\n  SHOP_LEVEL: requires value in ['info', 'debug']\n"
+        "  SHOP_TIMEOUT: expected a float64\n  SHOP_DATABASE_URL is missing\n"
+        "  SHOP_DATABSE_URL in build/example-settings/shop.env: did you mean SHOP_DATABASE_URL?\n"
+        "  SHOP_API_TOKEN is missing\nbuild/example-settings/shop.env, line 1: expected NAME=value\n"
+        "read_text 'build/example-settings/shop.env': No such file or directory\n"
+    ),
     "02-intermediate/31-gzip.sl": (
         "true\ntrue\nTooLarge: the data has more than 1000 bytes inside\n"
         "Damaged: the data is damaged, or it is not in the gzip format\nGET /\nGET /about\nNone\n\n\n\n"
@@ -485,6 +495,8 @@ EXPECTED_OUTPUTS = {
     "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
     "fish: the kitchen is clean\nno result after 100ms\n",
     "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
+    "04-expert/21l-tls.sl": "hello Ana\nTlsFailed: the certificate of '127.0.0.1' is for another name\n"
+    "TlsFailed: the certificate of 'localhost' comes from nobody that this program trusts\ndone\n",
     "04-expert/21i-worker-pools.sl": "1479\na new worker starts\nno result after 200ms\n(12, 9)\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"

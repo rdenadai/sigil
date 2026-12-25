@@ -1,4 +1,6 @@
 #define _DEFAULT_SOURCE
+#include "net.h"
+
 #include "listener.h"
 #include "streams.h"
 
@@ -6,7 +8,8 @@
 #include "../tasks/tasks.h"
 
 /* Natives of std.net: DNS lookups, and what starts with one: a connection (SEP-040) or a listener
- * (SEP-064). streams.c reads, writes and closes the connections, and listener.c accepts them.
+ * (SEP-064). streams.c reads, writes and closes the connections, and listener.c accepts them. With TLS (SEP-072), its
+ * files come first, and a connection is only given out after its check.
  *
  * Everything here runs on the loop thread. libuv resolves names on its workers, which only see the
  * C buffers of a `lookup`, never a Sigil value. */
@@ -36,17 +39,21 @@ typedef struct {
     uint8_t shared; /* for listen */
     purpose purpose;
     const sigil_type_ops *string_ops; /* for the list of resolve */
+    tls_settings *tls;                /* or NULL */
     uint8_t busy;                     /* a native callback will still use this */
+    uv_req_t *waiting;                /* the request of that callback, before there is a stream */
     struct addrinfo *addresses;
     struct addrinfo *next;
     sigil_stream *stream; /* the connection in progress */
     int refusal; /* why the last addresses did not accept, or 0 */
+    uv_work_t loading;
     uv_getaddrinfo_t request;
     uv_connect_t connection;
 } lookup;
 
 static void free_lookup(lookup *search) {
     uv_freeaddrinfo(search->addresses);
+    if (search->tls != NULL) search->tls->layer->free_settings(search->tls);
     free(search->host);
     free(search);
 }
@@ -135,6 +142,25 @@ static void connection_failed(lookup *search, int status) {
     if (search->refusal == 0 || is_unreachable(search->refusal)) search->refusal = status;
 }
 
+static void give_connection(lookup *search) {
+    stream_result *result = allocate(sizeof(*result));
+    result->ok = 1;
+    result->stream = search->stream;
+    sigil_stream_retain(result->stream);
+    sigil_task_complete(search->task, result);
+}
+
+/* The next address would be the same server, so a failure of its check is the end. */
+static void greeted(void *owner, const failure *error) {
+    lookup *search = owner;
+    if (!error->happened) {
+        give_connection(search);
+        return;
+    }
+    sigil_stream_abandon(search->stream);
+    fail_lookup(search, error->why, error->message);
+}
+
 static void connected(uv_connect_t *connection, int status) {
     lookup *search = connection->data;
     search->busy = 0;
@@ -143,12 +169,11 @@ static void connected(uv_connect_t *connection, int status) {
     } else if (status != 0) {
         connection_failed(search, status);
         connect_next(search);
+    } else if (search->tls != NULL) {
+        sigil_stream_secure(search->stream, search->tls->layer->open(search->tls, search->host));
+        sigil_stream_greet(search->stream, greeted, search);
     } else {
-        stream_result *result = allocate(sizeof(*result));
-        result->ok = 1;
-        result->stream = search->stream;
-        sigil_stream_retain(result->stream);
-        sigil_task_complete(search->task, result);
+        give_connection(search);
     }
 }
 
@@ -192,6 +217,8 @@ static void finish_listen(lookup *search) {
         fail_lookup(search, sigil_net_cause(status), uv_strerror(status));
         return;
     }
+    if (search->tls != NULL) sigil_listener_secure(listener, search->tls);
+    search->tls = NULL;
     listener_result *result = allocate(sizeof(*result));
     result->ok = 1;
     result->listener = listener;
@@ -215,6 +242,37 @@ static void looked_up(uv_getaddrinfo_t *request, int status, struct addrinfo *ad
     }
 }
 
+static void look_up(lookup *search) {
+    search->request.data = search;
+    struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
+    int status = uv_getaddrinfo(sigil_uv_loop(), &search->request, looked_up, search->host, NULL, &hints);
+    if (status == 0) {
+        search->busy = 1;
+        search->waiting = (uv_req_t *)&search->request;
+    } else {
+        /* libuv rejects a name that is too long or cannot be encoded before any lookup. */
+        fail_lookup(search, because(NET_INVALID_ARGUMENT), uv_strerror(status));
+    }
+}
+
+static void load_files(uv_work_t *loading) {
+    tls_settings *settings = ((lookup *)loading->data)->tls;
+    settings->layer->load(settings);
+}
+
+static void files_loaded(uv_work_t *loading, int status) {
+    (void)status; /* only a cancelled Task stops it */
+    lookup *search = loading->data;
+    search->busy = 0;
+    if (search->task == NULL) {
+        free_lookup(search);
+    } else if (search->tls->problem[0] != '\0') {
+        fail_lookup(search, because(NET_TLS_FAILED), search->tls->problem);
+    } else {
+        look_up(search);
+    }
+}
+
 static void start_lookup(sigil_task *task, void *env) {
     lookup *search = env;
     search->task = task;
@@ -228,15 +286,18 @@ static void start_lookup(sigil_task *task, void *env) {
                     lowest == 0 ? "the port must be between 0 and 65535" : "the port must be between 1 and 65535");
         return;
     }
-    search->request.data = search;
-    struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
-    int status = uv_getaddrinfo(sigil_uv_loop(), &search->request, looked_up, search->host, NULL, &hints);
-    if (status == 0) {
-        search->busy = 1;
-    } else {
-        /* libuv rejects a name that is too long or cannot be encoded before any lookup. */
-        fail_lookup(search, because(NET_INVALID_ARGUMENT), uv_strerror(status));
+    if (search->tls == NULL) {
+        look_up(search);
+        return;
     }
+    if (search->tls->wrong != NULL) {
+        fail_lookup(search, because(NET_INVALID_ARGUMENT), search->tls->wrong);
+        return;
+    }
+    search->loading.data = search;
+    if (uv_queue_work(sigil_uv_loop(), &search->loading, load_files, files_loaded) != 0) abort();
+    search->busy = 1;
+    search->waiting = (uv_req_t *)&search->loading;
 }
 
 static void stop_lookup(void *env) {
@@ -246,7 +307,7 @@ static void stop_lookup(void *env) {
         sigil_stream_abandon(search->stream);
     } else {
         /* A worker that already runs cannot stop; its result is discarded. */
-        uv_cancel((uv_req_t *)&search->request);
+        uv_cancel(search->waiting);
     }
 }
 
@@ -282,13 +343,28 @@ sigil_task *sigil_net_resolve(const sigil_string *host, const sigil_type_ops *st
     return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, release_addresses);
 }
 
-sigil_task *sigil_net_connect(const sigil_string *host, int32_t port) {
+sigil_task *sigil_net_connect_with(const sigil_string *host, int32_t port, tls_settings *tls) {
     lookup *search = new_lookup(CONNECT, host, port);
+    search->tls = tls;
     return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, sigil_stream_release_result);
 }
 
-sigil_task *sigil_net_listen(const sigil_string *host, int32_t port, uint8_t shared) {
+sigil_task *sigil_net_listen_with(const sigil_string *host, int32_t port, uint8_t shared, tls_settings *tls) {
     lookup *search = new_lookup(LISTEN, host, port);
     search->shared = shared;
+    search->tls = tls;
     return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, release_listener);
+}
+
+/* The compiler takes these for a call that names no parameter of TLS. The defaults of those come too, and say nothing. */
+
+sigil_task *sigil_net_connect(const sigil_string *host, int32_t port, uint8_t tls, const sigil_string *trust) {
+    (void)tls, (void)trust;
+    return sigil_net_connect_with(host, port, NULL);
+}
+
+sigil_task *sigil_net_listen(const sigil_string *host, int32_t port, uint8_t shared, const sigil_string *certificate,
+                             const sigil_string *key) {
+    (void)certificate, (void)key;
+    return sigil_net_listen_with(host, port, shared, NULL);
 }

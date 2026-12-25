@@ -119,6 +119,7 @@ def test_linux_programs_also_link_librt(monkeypatch: pytest.MonkeyPatch) -> None
     flags = {
         "async_runtime": False,
         "event_loop": False,
+        "tls": False,
         "files": False,
         "environment": False,
         "matrices": False,

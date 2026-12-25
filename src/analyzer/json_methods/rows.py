@@ -33,7 +33,7 @@ class RowWriter(RecordWriter):
         lines: list[str] = []
         given: dict[str, Any] = {}
         for index, (field, kind) in enumerate(zip(self._fields(), self._kinds, strict=True)):
-            read = f"try field(text{index}, {self._read(kind, token, given)}(try column(value, text{index})))"
+            read = f"try field(text{index}, {self._read(kind, token)}(try column(value, text{index})))"
             if has_declared_default(field):
                 read = f"text{index} in value ? {read} : default{index}"
                 given[f"default{index}"] = field.children[0]
@@ -43,20 +43,19 @@ class RowWriter(RecordWriter):
         returns = ResultType(self._kind(), RecordType(SQLITE_ERROR))
         return [*self._readers, self._function("from_row", DATABASE_ROW, returns, lines, given, token)]
 
-    def _read(self, kind: SemanticType, token: Token, given: dict[str, Any]) -> str:
+    def _read(self, kind: SemanticType, token: Token) -> str:
         """Return the name for the function that reads a type, after writing it when std.sqlite has none."""
         if kind.wide is None and not isinstance(kind, OptionType):
             return "bytes_of" if kind == _BYTES else f"{kind}_of"
         inside: dict[str, Any] = {}
         if kind.wide is not None:
             inside["convert"] = kind.symbol  # type: ignore[attr-defined]
-            lines = [f"    return checked(convert(try {self._read(kind.wide, token, inside)}(value)))"]
+            lines = [f"    return checked(convert(try {self._read(kind.wide, token)}(value)))"]
         else:
-            read = self._read(kind.inner, token, inside)  # type: ignore[attr-defined]
+            read = self._read(kind.inner, token)  # type: ignore[attr-defined]
             lines = ["    if value is None:", "        return Ok(None)", f"    return Ok(try {read}(value))"]
         name = f"reader{len(self._readers)}_"
         returns = ResultType(kind, STRING)
         made = self._function(f"from_row{name}", DATABASE_VALUE, returns, lines, inside, token)
         self._readers.append(made)
-        given[name] = made.value.name  # type: ignore[union-attr]
         return name
