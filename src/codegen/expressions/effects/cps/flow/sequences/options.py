@@ -147,7 +147,7 @@ def _emit_coalesce_binding(
     self._builder.store(value, slot)
     self._locals[statement.value.name] = slot
     self._local_semantic_types[statement.value.name] = kind
-    self._track_managed_local(slot, kind)
+    self._own_local(statement.value.name, slot, kind)
     names = None
     if on_fallthrough is None and on_break is None and on_continue is None and cleanup is None:
         names = self._cps_straight_tail_names(suffix)

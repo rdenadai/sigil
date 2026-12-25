@@ -103,19 +103,19 @@ program, not both: each keeps bytes the other cannot see. See
 
 [`21c-async-files.sl`](../../examples/04-expert/21c-async-files.sl) reads and
 writes files. [`std.io`](../std/io.md#async-functions) has the details of each
-call, and `io.encode_utf8` and `io.decode_utf8` to turn text into bytes and back.
+call, and [`std.encoding`](../std/encoding.md) turns text into bytes and back.
 
 ## Talking to a server with `std.net`
 
 ```sigil
-import std.io as io
+import std.encoding as encoding
 import std.net as net
 from std.net import NetError
 
 async fn fetch(host: string, port: int32) -> Result[string, NetError]:
     let stream = try await net.connect(host, port)
     let request = `GET / HTTP/1.0\r\nHost: {host}\r\n\r\n`
-    try await net.write(stream, io.encode_utf8(request))
+    try await net.write(stream, encoding.utf8(request))
     let answer: list[byte] = []
     loop true:
         let data = try await net.read(stream, 4096)
@@ -125,7 +125,7 @@ async fn fetch(host: string, port: int32) -> Result[string, NetError]:
         else:
             break
     try await net.close(stream)
-    return Ok(io.decode_utf8(answer))
+    return Ok(encoding.from_utf8_lossy(answer))
 
 async fn main() -> Result[None, NetError]:
     print(try await fetch('example.com', 80))
