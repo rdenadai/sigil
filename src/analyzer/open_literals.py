@@ -61,8 +61,9 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         An arm that is `None` makes the result an `Option` of the others. A call that returns None is not such an
         arm: it has no value to hold.
         """
-        if all(isinstance(kind, ResultType) for kind in kinds) and any(map(_is_partial, kinds)):
-            target = _whole_result(kinds)
+        results = [kind for kind in kinds if isinstance(kind, ResultType)]
+        if len(results) == len(kinds) and any(map(_is_partial, results)):
+            target = _whole_result(results)
             if _is_partial(target):
                 return target  # Each arm is `Ok(...)`, or each is `Err(...)`: what is around them can complete it.
             for arm in arms:
