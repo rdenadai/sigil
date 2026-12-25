@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
+from src.cli.sanitizers import address_passes
 from tests.e2e import native_harness
 from tests.e2e.native_harness import E2E_SKIP, ROOT, instrument_asan_ir, run_with_asan
 
@@ -34,17 +35,9 @@ def _required_asan_cases() -> str:
 
 
 @pytest.mark.parametrize(("major", "expected"), [(14, "asan-pipeline"), (15, "asan-pipeline"), (16, "asan")])
-def test_asan_pipeline_matches_llvm_version(monkeypatch: pytest.MonkeyPatch, major: int, expected: str) -> None:
-    monkeypatch.setattr(
-        native_harness.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=f"LLVM version {major}.0.0\n"),
-    )
-    native_harness._asan_pipeline.cache_clear()
-    try:
-        assert native_harness._asan_pipeline() == expected
-    finally:
-        native_harness._asan_pipeline.cache_clear()
+def test_asan_pipeline_matches_llvm_version(major: int, expected: str) -> None:
+    version = subprocess.CompletedProcess([], 0, stdout=f"LLVM version {major}.0.0\n")
+    assert address_passes(lambda command: version) == expected
 
 
 @pytest.mark.parametrize(("cases", "expected"), [(1, 0), (0, 1), (2, 1)])
@@ -219,7 +212,7 @@ fn main() -> None:
 """,
         "7\n",
     )
-    instrumented = (tmp_path / "effect-asan.ll").read_text()
+    instrumented = (tmp_path / "effect-asan_checked.ll").read_text()
     continuations = re.findall(r"^define[^\n]*\.effect\.stage[^\n]*\{(.*?)^\}", instrumented, re.MULTILINE | re.DOTALL)
     assert any(re.search(r"call void @__asan_report_(?:load|store)", body) for body in continuations)
 
