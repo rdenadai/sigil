@@ -2,7 +2,9 @@ module std.stats
 
 import std.math as math
 import std.matrix as matrix
-from std.matrix.numbers import columns, numbers_of, scale_of, size, vector
+from std.matrix.numbers import AnyMatrix, Numbers, columns, numbers_of, scale_of, size, vector
+
+export Numbers
 
 # How far two points are apart. `Hamming` counts the places that differ.
 export enum Distance:
@@ -22,49 +24,35 @@ export record Summary:
     q3: float64
     max: float64
 
-export fn mean(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> float64:
+export fn mean(values: Numbers) -> float64:
     requires size(values) > 0
     let sample = sample_of(vector(values))
     return sample.middle * sample.scale
 
-export fn median(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> float64:
+export fn median(values: Numbers) -> float64:
     requires size(values) > 0
     return vector(values).median()
 
 # The value below which this part of the values lies. Between two values it is on the line from one to the other.
-export fn quantile(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]], part: float64
-) -> float64:
+export fn quantile(values: Numbers, part: float64) -> float64:
     requires size(values) > 0
     requires 0.0 <= part <= 1.0
     return vector(values).quantile(part)
 
 # With `sample`, the values stand for many more, and the sum is divided by one less than their number.
-export fn variance(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]], sample: bool = false
-) -> float64:
+export fn variance(values: Numbers, sample: bool = false) -> float64:
     requires size(values) > 0
     requires not sample or size(values) > 1
     let found = sample_of(vector(values))
     return together(found, found, sample) * found.scale * found.scale
 
-export fn deviation(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]], sample: bool = false
-) -> float64:
+export fn deviation(values: Numbers, sample: bool = false) -> float64:
     requires size(values) > 0
     requires not sample or size(values) > 1
     let found = sample_of(vector(values))
     return math.sqrt(together(found, found, sample)) * found.scale
 
-export fn covariance(
-    x: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    y: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    sample: bool = false
-) -> float64:
+export fn covariance(x: Numbers, y: Numbers, sample: bool = false) -> float64:
     requires size(x) == size(y)
     requires size(x) > 0
     requires not sample or size(x) > 1
@@ -73,10 +61,7 @@ export fn covariance(
     return together(first, second, sample) * first.scale * second.scale
 
 # From -1 to 1. NaN when one of the two never changes.
-export fn correlation(
-    x: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    y: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> float64:
+export fn correlation(x: Numbers, y: Numbers) -> float64:
     requires size(x) == size(y)
     requires size(x) > 0
     let first = sample_of(vector(x))
@@ -84,9 +69,7 @@ export fn correlation(
     let spread = math.sqrt(together(first, first, false) * together(second, second, false))
     return math.clamp(together(first, second, false) / spread, -1.0, 1.0)
 
-export fn describe(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> Summary:
+export fn describe(values: Numbers) -> Summary:
     requires size(values) > 0
     let numbers = vector(values)
     return Summary {
@@ -100,19 +83,15 @@ export fn describe(
         max: numbers.max()
     }
 
-export fn distance(
-    a: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    b: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    kind: Distance = Distance.Euclidean
-) -> float64:
+export fn distance(a: Numbers, b: Numbers, kind: Distance = Distance.Euclidean) -> float64:
     requires size(a) == size(b)
     requires size(a) > 0
     return between(vector(a).expand_dims(0), 0, vector(b).expand_dims(0), 0, kind)
 
 # Each row of `a` to each row of `b`: element [i, j] is the distance from row i to row j.
 export fn distances(
-    a: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    b: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
+    a: AnyMatrix,
+    b: AnyMatrix,
     kind: Distance = Distance.Euclidean
 ) -> Matrix[float64]:
     requires columns(a) == columns(b)

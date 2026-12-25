@@ -11,6 +11,7 @@ from src.analyzer.contracts.names import shown
 from src.analyzer.records import record_dependency_order
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
+    AliasSymbol,
     ClassSymbol,
     ProtocolSymbol,
     FunctionSymbol,
@@ -180,6 +181,7 @@ class AnalyzerBase(
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
         self._types_named = False  # Set when every type of the module has its symbol.
+        self._open_aliases: list[AliasSymbol] = []
         self._unknown_type_names: list[tuple[str, ASTNode]] = []
         self._empty_literals: list[ASTNode] = []
         self._option_inference_nodes: dict[int, set[int]] = {}
@@ -313,6 +315,7 @@ class AnalyzerBase(
             if str(union) in message and str(target) in message:
                 misfit = f"{member}, a member of {union}, does not convert to {target}"
                 note = f"{note}. {misfit}" if note else misfit
+        message, note, help = self._name_aliases((message, note, help))  # type: ignore[attr-defined]
         if INSTANCE_MARK in f"{message}{note}{help}":
             message = _CALL_INSTANCE.sub("", message)
             note, help = (text and _CALL_INSTANCE.sub("", text) for text in (note, help))

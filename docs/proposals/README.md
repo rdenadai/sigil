@@ -108,7 +108,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [045](045-workers-and-isolates.md) | Workers and Isolates | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
 | [046](046-pure-functions.md) | Pure Functions | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [047](047-design-by-contract.md) | Design by Contract | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
-| [048](048-refinement-types.md) | Refinement Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
+| [048](048-refinement-types.md) | Refinement Types and Type Aliases | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [050](050-gadts.md) | GADTs | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [051](051-compile-time-execution.md) | Compile-Time Execution | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
@@ -182,7 +182,7 @@ Recommended order:
    (implemented: `--verify` proves code over integers, enums, records, lists, and strings, `lemma fn` is a proof by
    hand, and `--verify=remove` leaves out the proven checks).
 3. [049](049-sum-types.md) sum types: implemented.
-4. [048](048-refinement-types.md) refinement types (implemented).
+4. [048](048-refinement-types.md) refinement types and type aliases (implemented).
 5. [054](054-property-based-testing.md) property-based testing (implemented). With `--verify` the
    counterexamples of the solver are its first cases.
 6. [051](051-compile-time-execution.md) compile-time execution (implemented).

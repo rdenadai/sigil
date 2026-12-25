@@ -25,6 +25,14 @@ def test_a_refinement_type_can_be_exported(parse) -> None:
     assert node.children[0].metadata["base"].type == ASTType.GENERIC_TYPE
 
 
+def test_a_type_without_a_condition_is_an_alias(parse) -> None:
+    """See docs/examples/03-advanced/15i-type-aliases.sl."""
+    (names, exported) = parse("type Names = list[string]\nexport type Size = int64\n")["body"]
+    assert (names.type, names.value) == (ASTType.TYPE_ALIAS_DECLARATION, "Names")
+    assert names.metadata["base"].type == ASTType.GENERIC_TYPE
+    assert exported.children[0].type == ASTType.TYPE_ALIAS_DECLARATION
+
+
 def test_the_words_of_a_refinement_type_stay_names(parse) -> None:
     source = "fn f(value: int32, where: int32) -> int32:\n    let port = Port.from(value)\n    return where\n"
     (node,) = parse(source)["body"]
@@ -35,10 +43,11 @@ def test_the_words_of_a_refinement_type_stay_names(parse) -> None:
 @pytest.mark.parametrize(
     ("source", "message", "code"),
     [
-        ("type Port = int32\n", "The type 'Port' needs a condition", "E0400"),
         ("type Port = int32 where\n", "Unexpected token in expression", None),
         ("type Port = int32 where value > 0, 'low'\n", "Expected a new line after the statement", "E0388"),
-        ("type Some[T] = list[T] where len(value) > 0\n", "Expected '='", None),
+        ("type Some[T] = list[T] where len(value) > 0\n", "The type 'Some' cannot have parameters", "E0400"),
+        ("type Some[T] = list[T]\n", "The type 'Some' cannot have parameters", "E0400"),
+        ("type Port = int32 were value > 0\n", "Expected a new line after the statement", "E0388"),
         ("type = int32 where value > 0\n", "Expected a name", None),
     ],
 )

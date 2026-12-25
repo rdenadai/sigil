@@ -26,10 +26,12 @@ complete program.
 ## Equations
 
 ```text
-fn solve(a: Matrix, b: Matrix) -> Result[Matrix, LinalgError]
-fn least_squares(a: Matrix, b: Matrix) -> Result[Matrix, LinalgError]
-fn inverse(a: Matrix) -> Result[Matrix, LinalgError]
+fn solve(a: AnyMatrix, b: AnyMatrix) -> Result[Matrix, LinalgError]
+fn least_squares(a: AnyMatrix, b: AnyMatrix) -> Result[Matrix, LinalgError]
+fn inverse(a: AnyMatrix) -> Result[Matrix, LinalgError]
 ```
+
+`AnyMatrix` is the name of the module for a matrix of `float64`, `float32`, `int32`, or `int8`.
 
 - `solve` takes a square `a`. `b` has one dimension, or a column for each question, and the answer
   has the same shape. Several questions in one call are faster than one call for each.
@@ -50,9 +52,9 @@ write all rows in one unit.
 ## What a matrix is like
 
 ```text
-fn determinant(a: Matrix) -> float64
-fn rank(a: Matrix) -> int64
-fn norm(a: Matrix) -> float64
+fn determinant(a: AnyMatrix) -> float64
+fn rank(a: AnyMatrix) -> int64
+fn norm(a: AnyMatrix) -> float64
 ```
 
 - `determinant` says how much larger a shape becomes, and is 0 for a singular matrix. After
