@@ -20,18 +20,19 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 # A program that loses a client waits for ever. These take less than a second when nothing is wrong.
 LIMIT_SECONDS = 45
 
-IMPORTS = """import std.io as io
+IMPORTS = """import std.encoding as encoding
+import std.io as io
 import std.net as net
 from std.io import IoError
 from std.net import NetError, TcpListener, TcpStream
 
 async fn say(stream: TcpStream, text: string) -> Result[None, NetError]:
-    return await net.write(stream, io.encode_utf8(text))
+    return await net.write(stream, encoding.utf8(text))
 
 async fn hear(stream: TcpStream) -> string:
     return match await net.read(stream, 100):
         Err(e) => `{e.reason}`
-        Ok(data) => data is None ? 'EOF' : io.decode_utf8(data ?? [])
+        Ok(data) => data is None ? 'EOF' : encoding.from_utf8_lossy(data ?? [])
 
 # What a client that says its name gets from the server, or why it could not connect.
 async fn call(port: int32, name: string) -> Result[TcpStream, NetError]:

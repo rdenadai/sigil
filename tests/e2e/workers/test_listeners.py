@@ -12,7 +12,8 @@ from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-IMPORTS = """import std.io as io
+IMPORTS = """import std.encoding as encoding
+import std.io as io
 import std.net as net
 from std.io import IoError
 from std.net import NetError, TcpListener, TcpStream
@@ -88,7 +89,7 @@ def test_workers_share_a_port(tmp_path: Path) -> None:
     source = f"""{IMPORTS}async fn serve(server: TcpListener, name: string) -> Result[None, NetError]:
     loop:
         let client = try await net.accept(server)
-        try await net.write(client, io.encode_utf8(name))
+        try await net.write(client, encoding.utf8(name))
         try await net.close(client)
 
 async fn work(job: tuple[int32, string]) -> Result[None, NetError]:
@@ -97,7 +98,7 @@ async fn work(job: tuple[int32, string]) -> Result[None, NetError]:
 
 async fn answer(port: int32) -> Result[string, NetError]:
     let client = try await net.connect('127.0.0.1', port)
-    return Ok(io.decode_utf8((try await net.read(client, 100)) ?? []))
+    return Ok(encoding.from_utf8_lossy((try await net.read(client, 100)) ?? []))
 
 # The system chooses who gets a client, so ask until each has answered.
 async fn hear_all(port: int32) -> Result[None, NetError]:

@@ -275,7 +275,7 @@ rest is decided here for each exported type:
 
 | Type | Stringable | Equatable | Hashable | Comparable | Cloneable | Default | Other |
 |---|---|---|---|---|---|---|---|
-| `IoError`, `NetError`, `ProcessError`, `SharedError`, `WorkerError`, `MatrixError`, `RandomError`, `RefinementError` | fields | fields | fields | no: errors have no order | yes | no: no error is the natural one | `Error` |
+| `IoError`, `NetError`, `ProcessError`, `SharedError`, `WorkerError`, `MatrixError`, `RandomError`, `EncodingError`, `RefinementError` | fields | fields | fields | no: errors have no order | yes | no: no error is the natural one | `Error` |
 | `fs.FileInfo` | fields | fields | fields | no: by name, size, or time? | yes | no: it describes a file that exists | |
 | `process.ExitStatus` | fields | fields | fields | no: a code and a signal have no common order | yes | no: one of its fields is always set | |
 | `process.ProcessResult` | fields | fields | no: it holds lists | no | yes | no: it describes a process that ended | |

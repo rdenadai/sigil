@@ -161,7 +161,8 @@ def _emit_membership_test(
         return _emit_range_membership(codegen._builder, item, container, item_type)
     if kind == "string":
         return _call_comparison_helper(codegen, "sigil_string_contains", container, item)
-    if isinstance(element_type, UnionType) and item_type != element_type:
+    held = element_type.inner if isinstance(element_type, OptionType) else element_type
+    if isinstance(held, UnionType) and item_type not in {element_type, NONE}:
         # The widened needle owns its own reference.
         widened = codegen._prepare_destructuring_assignment_value(item, item_type, element_type)
         found = _emit_membership_test(codegen, kind, element_type, widened, container, element_type)

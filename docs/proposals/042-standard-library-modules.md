@@ -64,6 +64,8 @@ Empty modules are not added to reserve a name.
 | `std.matrix` | [SEP-059](059-numeric-matrices.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 | `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
+| `std.encoding` | [SEP-062](062-binary-and-text-encodings.md) |
+| `std.json` | [SEP-063](063-json.md) |
 
 ## Using a module
 
@@ -111,7 +113,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
+error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.encoding, std.env, std.fs, std.io, std.json, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -146,6 +148,8 @@ src/std/
   env.sl         std.env    (SEP-057)
   time.sl        std.time   (SEP-060)
   random.sl      std.random (SEP-060)
+  encoding.sl    std.encoding (SEP-062)
+  json.sl        std.json (SEP-063)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   collections.sl std.collections  (SEP-053)
@@ -415,8 +419,7 @@ SEP-040 owns these modules. This SEP gives them:
 - native functions whose table entries return `Task` values and carry no
   effect set: awaiting one needs no handler (SEP-040).
 
-`std.io` ships with `sleep`, `read_line`, `decode_utf8`, `encode_utf8`,
-`IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
+`std.io` ships with `sleep`, `read_line`, `IoReason`, and `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
 `NetReason`, `NetError`, and `TcpStream`, and the servers of
 [SEP-064](064-tcp-servers.md). A native that waits returns a Task made in C, and
 a program that uses one links libuv (SEP-040).

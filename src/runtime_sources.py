@@ -27,6 +27,7 @@ RUNTIME_SOURCES = (
     "cast.c",
     "float_digits.c",
     "strings.c",
+    "encoding.c",
     "ffi.c",
 )
 

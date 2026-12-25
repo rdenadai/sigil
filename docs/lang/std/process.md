@@ -7,13 +7,13 @@ not supported yet.
 [Child Processes](../04-expert/10-processes.md).
 
 ```sigil
-import std.io as io
+import std.encoding as encoding
 import std.process as process
 from std.process import ProcessError
 
 async fn main() -> Result[None, ProcessError]:
-    let sorted = try await process.run('sort', input=io.encode_utf8('b\na\n'))
-    print(io.decode_utf8(sorted.stdout).trim())
+    let sorted = try await process.run('sort', input=encoding.utf8('b\na\n'))
+    print(encoding.from_utf8_lossy(sorted.stdout).trim())
     print(process.success(sorted.status))
     match await process.run('no-such-program'):
         Ok(_) => print('started')

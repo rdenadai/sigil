@@ -30,8 +30,8 @@ for complete programs.
 
 Writing creates a missing file, but not a missing directory. Text is UTF-8 and
 newlines are kept as they are. Reading text that is not UTF-8 is an error. To
-read it anyway, use `io.decode_utf8(try fs.read_bytes(path))`, which replaces
-the bad bytes.
+read it anyway, use `encoding.from_utf8_lossy(try fs.read_bytes(path))` of
+[`std.encoding`](../std/encoding.md), which replaces the bad bytes.
 
 Pass `atomic=true` to `write_text` or `write_bytes` for a file that other
 programs read, or that must survive a crash. The new content is written beside
@@ -55,7 +55,8 @@ fn save(path: string, rows: list[string]) -> Result[None, IoError]:
     return file.close()
 ```
 
-A file closes itself when nothing refers to it any more. Call `close()` to know
+A file closes itself when nothing refers to it any more. A file that you
+[ignore with `let _`](../01-basics/02-bindings.md#ignore-a-value) closes at once. Call `close()` to know
 that the last bytes were written: writes are buffered, so a full disk can show
 up only then.
 
