@@ -62,7 +62,7 @@ fn reversed() -> Iterator[T]
 - `to_list` returns a new list.
 - `iter` reads one element at a time, for a
   [loop or a pipeline](../04-expert/07-iterators.md). A loop over an iterator
-  needs a function that returns `Result[..., PipelineError]`; a loop over
+  needs a function that returns `Result[..., PipelineError]` or `Result[..., Error]`; a loop over
   `to_list()` does not.
 
 `get` and `set` stop the program when the index is out of range, as a list does:

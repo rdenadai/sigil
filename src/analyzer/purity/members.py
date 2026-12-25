@@ -141,6 +141,8 @@ class MemberScannerMixin:
             elif name in {HASH, TO_STRING}:
                 self.operate(name, (receiver,), kind, member)
             return None
+        if "json_receiver" in data and self.program.json_function(data["json_receiver"], name) is not None:
+            return self.call_json(member, data["json_receiver"], {"value": receiver}, node)
         method = self.home._called_methods.get(id(member))
         if method is None:
             return self.call_requirement(member, receiver, arguments)

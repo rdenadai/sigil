@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.types import NONE, ArrayType, ClassType, CollectionType, IteratorType, ResultType, SemanticType
+from src.analyzer.core_protocols import PIPELINE_ERROR
+from src.analyzer.types import NONE, ArrayType, CollectionType, IteratorType, ResultType, SemanticType
 from src.parser.schema import ASTNode, ASTType
 
 # The body of a generator is checked like a function returning this type: `for` over an
 # iterator and `try` on a pipeline Result end the generator with a sticky error.
-GENERATOR_BODY_RESULT = ResultType(NONE, ClassType("PipelineError"))
+GENERATOR_BODY_RESULT = ResultType(NONE, PIPELINE_ERROR)
 
 YIELDS = {ASTType.YIELD_STATEMENT, ASTType.YIELD_FROM_STATEMENT}
 # Code inside these nodes belongs to another function body.
@@ -84,6 +85,7 @@ class GeneratorAnalyzerMixin:
                 note="Pulling a value from an Iterator cannot perform an effect",
             )
         self._uses_generators = True
+        self._pipeline_error()
         node.metadata["generator_element"] = element
         self._yield_contexts.append(element)
         return GENERATOR_BODY_RESULT

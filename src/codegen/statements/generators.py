@@ -19,6 +19,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.core_protocols import PIPELINE_ERROR
 from src.analyzer.generators import GENERATOR_BODY_RESULT
 from src.analyzer.types import (
     BOOL,
@@ -101,8 +102,10 @@ class GeneratorCodegenMixin:
             "==", self._builder.extract_value(result, 0), ir.Constant(ir.IntType(8), 0)
         )
         with self._builder.if_then(failed):
-            error = self._builder.bitcast(self._builder.extract_value(result, 2), pointer)
-            self._builder.call(self._generator_runtime("sigil_generator_fail", ir.VoidType(), (pointer,)), (error,))
+            slot = self._entry_alloca(self._llvm_type(PIPELINE_ERROR), "generator_error")
+            self._builder.store(self._builder.extract_value(result, 2), slot)
+            fail = self._generator_runtime("sigil_generator_fail", ir.VoidType(), (pointer,))
+            self._builder.call(fail, (self._void_pointer(slot),))
         self._builder.ret_void()
 
         release = ir.Function(self.module, callback_type, name=f"{public.name}.generator.release")

@@ -57,8 +57,6 @@ class ManagedValuesCodegenMixin:
         elif self._protocol_value_type(semantic_type):
             name = f"sigil_protocol_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
-        elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
-            return None
         elif isinstance(semantic_type, (ClassType, GenericType)):
             name = f"sigil_class_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
@@ -81,7 +79,6 @@ class ManagedValuesCodegenMixin:
             or isinstance(semantic_type, TupleType)
             and semantic_type.variadic
             or isinstance(semantic_type, ClassType)
-            and semantic_type.name != "PipelineError"
             or isinstance(semantic_type, GenericType)
             and isinstance(semantic_type.base, ClassType)
         )

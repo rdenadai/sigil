@@ -280,7 +280,7 @@ as one nested element. In `[first, ...more, last]`, Sigil evaluates and copies
 each contribution into the new list from left to right. The
 source can also be a set, an array, a `tuple[T, ...]`, a string, or a range, and an
 [object or an iterator](../03-advanced/02-protocols.md#iteration) in a function that
-returns `Result[..., PipelineError]`. The
+returns `Result[..., PipelineError]` or `Result[..., Error]`. The
 elements join the type of the new list like the elements beside them: a
 `list[int32]` in `[...numbers, 'text']` gives a `list[Union[int32, string]]`, and
 its elements convert to `int64` in a `list[int64]` destination. See

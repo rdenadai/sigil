@@ -135,7 +135,7 @@ check is added to `let`.
 
 List spread takes a list, set, array, variadic tuple, string, or range, and
 preserves element order. An iterator, or an object with `iter`, works too, in a
-function that returns `Result[..., PipelineError]`
+function that returns `Result[..., PipelineError]` or `Result[..., Error]`
 ([SEP-058](058-core-protocols.md#iteration)). Its
 elements join the type of the literal like single elements
 ([SEP-009](009-collections.md)), so `[...numbers, 'text']` is a list of a union.
