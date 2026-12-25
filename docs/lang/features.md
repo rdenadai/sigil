@@ -132,6 +132,7 @@ Designs without a guide page are in the
 | [Digests and passwords](std/digest.md) | [084](../proposals/084-digests-and-passwords.md) | [`36-digests.sl`](../examples/02-intermediate/36-digests.sl) | implemented |
 | [Gzip](std/gzip.md) | [076](../proposals/076-gzip.md) | [`31-gzip.sl`](../examples/02-intermediate/31-gzip.sl) | implemented |
 | [UUIDs](std/uuid.md) | [074](../proposals/074-uuids.md) | [`32-uuids.sl`](../examples/02-intermediate/32-uuids.sl) | implemented |
+| [Logging](std/log.md) | [083](../proposals/083-logging.md) | [`37-logging.sl`](../examples/02-intermediate/37-logging.sl) | implemented |
 | [Settings](std/settings.md) | [075](../proposals/075-settings.md) | [`33-settings.sl`](../examples/02-intermediate/33-settings.sl) | implemented |
 | [Archives](std/archive.md) | [077](../proposals/077-archives.md) | [`33-archives.sl`](../examples/02-intermediate/33-archives.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |

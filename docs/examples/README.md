@@ -94,6 +94,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/36-digests.sl`](02-intermediate/36-digests.sl) | `std.digest`: digests of data, files, and pieces, a message with a key, and passwords | passing |
 | [`02-intermediate/32-uuids.sl`](02-intermediate/32-uuids.sl) | `std.uuid`: random ones, ones in order of time, ones made from a name, and `parse` | passing |
 | [`02-intermediate/33-settings.sl`](02-intermediate/33-settings.sl) | `std.settings`: a record from the environment, a file, and defaults, a `Secret`, and every mistake at once | passing |
+| [`02-intermediate/37-logging.sl`](02-intermediate/37-logging.sl) | `std.log`: levels, fields, a logger with fields of its own, and JSON lines in a file | passing |
 | [`02-intermediate/33-archives.sl`](02-intermediate/33-archives.sl) | `std.archive`: write and read a ZIP and a `.tar.gz`, one entry, a limit, and unpacking | passing |
 | [`02-intermediate/34-binary-data.sl`](02-intermediate/34-binary-data.sl) | `std.binary`: write and read a small file format, both orders of bytes, `read_exact`, and errors with a position | passing |
 | [`02-intermediate/30-regular-expressions.sl`](02-intermediate/30-regular-expressions.sl) | `std.regex`: `r'...'`, matches and their groups, `replace`, `split`, a wrong pattern, and a method named `match` | passing |

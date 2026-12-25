@@ -293,13 +293,15 @@ let narrow: float32 = float32(math.sqrt(f))      # the result needs a cast
 
 ### Constants
 
-Written in Sigil. Each is the `float64` nearest to the real value.
+Written in Sigil. The first three are the `float64` nearest to the real value.
 
 | Name | Value |
 |---|---|
 | `PI` | `3.141592653589793` |
 | `TAU` | `6.283185307179586` |
 | `E` | `2.718281828459045` |
+| `INFINITY` | infinity |
+| `NAN` | NaN |
 
 ### Roots and powers
 
@@ -400,6 +402,8 @@ module std.math
 
 export const PI: float64 = 3.141592653589793
 export const TAU: float64 = 6.283185307179586
+export const INFINITY: float64 = 2.0 * 1.7976931348623157e308
+export const NAN: float64 = INFINITY - INFINITY
 export const E: float64 = 2.718281828459045
 
 export fn is_nan(x: float64) -> bool:
