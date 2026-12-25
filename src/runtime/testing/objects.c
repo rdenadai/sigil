@@ -260,8 +260,15 @@ void sigil_test_finish(void) {
     cycles_allowed = 0;
     if (allowed) {
         /* What this case left stays, and a search after a later case would find it. An object that is not registered
-           counts as an owner. */
-        free(living);
+           counts as an owner. The old table stays too, so the leak checker still reaches these objects. */
+        static struct allowed_objects {
+            living_object *objects;
+            struct allowed_objects *before;
+        } *volatile kept; /* nothing else reads it, so the compiler would leave it out */
+        struct allowed_objects *newest = malloc(sizeof(*newest));
+        if (newest == NULL) sigil_abort_oom();
+        *newest = (struct allowed_objects){living, kept};
+        kept = newest;
         living = NULL;
         living_capacity = living_count = 0;
         return;
