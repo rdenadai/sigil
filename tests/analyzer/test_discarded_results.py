@@ -17,6 +17,16 @@ async fn later() -> Result[int32, string]:
 async fn quiet() -> int32:
     return 1
 
+fn twice() -> Result[Result[None, Failure], Error]:
+    return Ok(save())
+
+effect Log:
+    fn note(text: string) -> Result[None, Failure]:
+        ...
+
+fn note() -> None & {Log}:
+    let _ = perform Log.note('')
+
 class Store:
     pub last: Result[None, string] = Ok(None)
 
@@ -61,6 +71,7 @@ def analyze(parse):
         "await later()",
         "spawn(later())",
         "same(save())",
+        "try twice()",
         "[1] |> each(show)",
         "true ? save() : save()",
         "if true:\n        save()",
@@ -71,6 +82,14 @@ def analyze(parse):
 )
 def test_discarded_result_is_an_error(analyze, statement: str) -> None:
     assert codes(analyze, statement) == ["E0437"]
+
+
+def test_what_a_handler_answers_is_not_dropped(analyze) -> None:
+    source = PROGRAM.replace("{statement}", "print(1)")
+    analyze(source)
+    with pytest.raises(ExceptionGroup) as caught:
+        analyze(source.replace("let _ = perform", "perform"))
+    assert [error.code for error in caught.value.exceptions] == ["E0437"]
 
 
 @pytest.mark.parametrize(
