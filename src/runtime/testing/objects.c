@@ -258,8 +258,16 @@ void sigil_test_finish(void) {
     static uint8_t gave_up;
     uint8_t allowed = cycles_allowed;
     cycles_allowed = 0;
+    if (allowed) {
+        /* What this case left stays, and a search after a later case would find it. An object that is not registered
+           counts as an owner. */
+        free(living);
+        living = NULL;
+        living_capacity = living_count = 0;
+        return;
+    }
     /* What stopped the search in one case would do so in the next, and take the time of the test. */
-    if (allowed || gave_up || living_count == 0) return;
+    if (gave_up || living_count == 0) return;
     pid_t child = fork();
     if (child == 0) search();
     int status = FAILED << 8;

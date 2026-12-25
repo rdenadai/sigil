@@ -172,3 +172,27 @@ def test_a_program_without_tests_does_not_know_its_objects(tmp_path: Path) -> No
     result = compile_program(program, tmp_path / "build", "--run")
     assert (result.returncode, result.stdout) == (0, "a\n"), result.stderr
     assert "sigil_test_object" not in (tmp_path / "build" / "plain.ll").read_text()
+
+
+def test_a_case_does_not_find_what_an_allowed_one_left(tmp_path: Path) -> None:
+    program = tmp_path / "cases_test.sl"
+    program.write_text("""from std.language.testing import allow_cycles
+
+class Node:
+    pub next: Option[Node] = None
+
+test 'some allow it'(size: int32):
+    let a = Node()
+    if size > 5:
+        allow_cycles()
+        a.next := a
+
+test 'one does not'(size: int32):
+    let a = Node()
+    a.next := a
+    if size > 5:
+        allow_cycles()
+""")
+    result = compile_program(program, tmp_path / "build", "--test", "--seed", "1")
+    assert "test some allow it ... ok (100 cases)" in result.stdout, result.stdout
+    assert "1 object is left that nothing can reach: 1 Node\n" in result.stdout
