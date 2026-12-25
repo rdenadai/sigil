@@ -324,6 +324,12 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
     if (source->length == 0) return 1;
     if (sigil_refuse_change(list->frozen, list->held, "list") || source->length > UINT64_MAX - list->length) return 0;
     if (!sigil_list_reserve(list, list->length + source->length)) return 0;
+    if (list->ops.copy == NULL && list->ops.retain == NULL) {
+        memcpy(sigil_list_at(list, list->length), source->data, (size_t)(source->length * list->ops.size));
+        list->length += source->length;
+        list->mutation_version += source->length;
+        return 1;
+    }
     for (uint64_t i = 0; i < source->length; ++i) {
         sigil_value_copy(&list->ops, sigil_list_at(list, list->length), sigil_list_at(source, i));
         ++list->length;
