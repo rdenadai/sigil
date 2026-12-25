@@ -365,7 +365,7 @@ def test_effect_operation_result_support_is_checked_before_runtime(result_type: 
         ...
 
 fn unused() -> int32 & {Choice}:
-    perform Choice.pick()
+    let _ = perform Choice.pick()
     return 1
 
 fn main() -> None:
