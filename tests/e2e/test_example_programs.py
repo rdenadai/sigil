@@ -388,6 +388,10 @@ EXPECTED_OUTPUTS = {
         "  cookie: lang=pt\ntext/html\nNone\nnone\n[theme=dark, lang=pt]\ntrue\n[theme=dark, lang=pt]\n[]\n"
         "changed: 2 values\n  accept: image/png\n  host: example.com\nfalse\n[ant, bee, cat]\n[horse, tiger]\n"
     ),
+    "02-intermediate/38-more-collections.sl": (
+        "Zoe\n[Ana, Bia]\n[3, 4, 5]\nJob { name: email, due: 2 }\n2026-12-01: 12\n2026-12-24: 70\n(2026-11-02, 5)\n"
+        "[marcos, maria]\nhome\nforgotten\n[home, park, shop, port]\n{home: 0, shop: 2, park: 5, port: 6}\n"
+    ),
     "02-intermediate/24b-matrix-arithmetic.sl": (
         "[[10, 25, 40],\n [55, 70, 85]]\n[[11, 22, 33],\n [41, 52, 63]]\n[[10, 20, 30],\n [400, 500, 600]]\n"
         "[-3, -2, -1]\n[3.5, 4, 4.5]\n[3, 2, 1]\n[7, 8, 9]\n[8, 9, 10]\n[15, 17, 19]\n"

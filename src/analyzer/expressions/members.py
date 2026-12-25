@@ -16,6 +16,7 @@ from src.analyzer.symbols import (
     RecordSymbol,
     RefinementSymbol,
     VariableSymbol,
+    module_codegen_prefix,
     qualified_codegen_name,
 )
 from src.analyzer.types import (
@@ -28,6 +29,7 @@ from src.analyzer.types import (
     ProtocolType,
     RecordType,
     SemanticType,
+    STRING,
     TypeParameterType,
     UnknownType,
 )
@@ -233,6 +235,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return self._visit_variant_access(node, symbol, member.children[0], f"{node.value}.{member_name}")  # type: ignore[attr-defined]
         if isinstance(symbol, ClassSymbol):
             self._becomes_constructor_call(member, symbol)  # type: ignore[attr-defined]
+            self._becomes_queue_call(member, symbol)  # type: ignore[attr-defined]
         if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             if isinstance(symbol, ClassSymbol):
                 namespace = self._static_field_namespace(symbol, member.children[0])  # type: ignore[attr-defined]
@@ -587,6 +590,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0362",
                     help=_field_call_advice(member_name, attribute),
                 )
+            if member_name == "starting_with":
+                self._require_text_keys(class_symbol, receiver_type, member)
             if "with_fallback" not in member.metadata:
                 self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
@@ -664,12 +669,27 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         a collection whose values are an Option gives one `None` for a missing key: the fallback is `None` there.
         """
         owner = class_symbol.owner(self._method_owner(class_symbol, "get_or") or "")
-        if owner is None or not owner.unique_name.startswith(qualified_codegen_name("std.collections", "")):
+        if owner is None or not owner.unique_name.startswith(module_codegen_prefix("std.collections")):
             return False
         values = kind.arguments[1] if isinstance(kind, GenericType) and len(kind.arguments) == 2 else None
         if isinstance(values, OptionType) and is_only_key(call):
             add_absent_fallback(call)
         return len(call.children) == 2
+
+    def _require_text_keys(self: Any, class_symbol: ClassSymbol, kind: SemanticType, call: ASTNode) -> None:
+        """`starting_with` of a sorted collection reads its keys as text, so they have to be strings.
+
+        The class cannot say that: its other methods take every type with an order.
+        """
+        name = self._method_owner(class_symbol, "starting_with") or ""
+        owner, module = class_symbol.owner(name), "std.collections.sorted"
+        if owner is None or not owner.unique_name.startswith(module_codegen_prefix(module)):
+            return
+        if self._module_namespace == module:
+            return  # A SortedSet calls the method of its SortedMap.
+        key = self._base_type_bindings(class_symbol, name, kind)[owner.type_parameters[0]]
+        if (key.wide or key) != STRING:
+            self._raise_error(f"'starting_with' needs keys that are a string, got {key}", call, code="E0300")
 
     def _validate_class_member_visibility(
         self,

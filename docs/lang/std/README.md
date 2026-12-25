@@ -6,7 +6,7 @@ with their signatures, their errors, and a small program.
 | Module | Use it to | Learn it in |
 |---|---|---|
 | [`std.math`](math.md) | compute roots, powers, logarithms, and angles | |
-| [`std.collections`](collections.md) | change a vector, map, or set and keep every old version; several values for one key | |
+| [`std.collections`](collections.md) | change a vector, map, or set and keep every old version; queues, maps in order, several values for one key, a cache | |
 | [`std.matrix`](matrix.md) | create, join, compare, and convert matrices | [Matrices](../02-intermediate/11-matrices.md) |
 | [`std.fs`](fs.md) | read, write, list, copy, and remove files | [Files](../02-intermediate/08-files.md) |
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |

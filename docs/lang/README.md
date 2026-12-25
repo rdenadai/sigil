@@ -84,7 +84,7 @@ Control over when and how a program runs.
 
 - [`std.math`](std/math.md): roots, powers, logarithms, and angles
 - [`std.matrix`](std/matrix.md): create, join, compare, and convert matrices
-- [`std.collections`](std/collections.md): vectors, maps, and sets that keep their old versions, and `MultiMap`
+- [`std.collections`](std/collections.md): vectors, maps, and sets that keep their old versions, queues, maps in order, and a cache
 - [`std.fs`](std/fs.md): files and directories
 - [`std.path`](std/path.md): paths as text
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits

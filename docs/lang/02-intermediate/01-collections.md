@@ -352,4 +352,4 @@ release by hand.
 
 [Intermediate](README.md) | Next: [Ranges](02-ranges.md)
 
-Designed in: [SEP-009: Collections and Generic Types](../../proposals/009-collections.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-079: One Rule for `get` and `remove`](../../proposals/079-one-rule-for-get-and-remove.md).
+Designed in: [SEP-009: Collections and Generic Types](../../proposals/009-collections.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-079: One Rule for `get` and `remove`](../../proposals/079-one-rule-for-get-and-remove.md), [SEP-080: More Collections](../../proposals/080-more-collections.md).
