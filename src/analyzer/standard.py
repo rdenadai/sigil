@@ -234,6 +234,10 @@ def _sqlite_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
     return {name: (*signature, f"sigil_sqlite_{name}") for name, signature in functions.items()}
 
 
+# Stops the program like an invalid list index does. Both modules of the collections with positions use it.
+_INDEX_ERROR: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] = {
+    "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error")
+}
 # Each entry maps a name to its parameters, its return type, and its lowering: an LLVM intrinsic, or a C symbol.
 # Every std.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
@@ -415,9 +419,9 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         ),
         "test": ({"operation": STRING, "finite": BOOL, "m": MatrixType(_T)}, MatrixType(BOOL), "sigil_matrix_test"),
     },
+    "std.collections.queues": _INDEX_ERROR,
     "std.collections": {
-        # Stops the program like an invalid list index does.
-        "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error"),
+        **_INDEX_ERROR,
         "popcount": ({"bits": INT64}, INT64, "llvm.ctpop"),
         # The hash and the equality of map keys and set elements.
         "hash_of": ({"value": _T}, INT64, "sigil_value_hash"),
@@ -632,6 +636,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.log", name) for name in _NATIVE_FUNCTIONS["std.log"]}
     | {("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
+    | {("std.collections.queues", "index_error")}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]}
     | {("std.digest", name) for name in _NATIVE_FUNCTIONS["std.digest"]}
@@ -659,6 +664,7 @@ PURE_NATIVES = frozenset(
         *(("std.digest", name) for name in ("digest_of", "signed", "equal_bytes", "checksum")),
         *(("std.regex", name) for name in _NATIVE_FUNCTIONS["std.regex"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
+        ("std.collections.queues", "index_error"),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
         *(("std.linalg", name) for name in _NATIVE_FUNCTIONS["std.linalg"]),
     )

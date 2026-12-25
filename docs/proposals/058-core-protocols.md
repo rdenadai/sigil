@@ -385,6 +385,8 @@ A type parameter has what its bound requires. With `[T: Stringable]`, `list[T]`,
 - **Records** print as they are written: `Point { x: 1, y: 2 }`. They are
   immutable, so a clone is the same value.
 - **`Option` and `Result`** print as `None`, the value, `Ok(1)`, and `Err(no)`.
+- **A variable or a field of type `None`** prints as `None`, and so does a value of a type parameter
+  that is `None`. The result of a call that returns nothing has no text: `print(save())` is a mistake (`E0307`).
 - **A class prints its name** when it has no `to_string`, for example `Version`.
   Its fields may be private or lead back to itself, so they do not appear.
 - **Floats** keep IEEE rules for operators: `nan < 1.0` and `nan == nan` are

@@ -96,6 +96,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
     "02-intermediate/08e-list-methods.sl": (
         "true\ntrue\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
+        "[apple, pear, plum, fig]\n[fig, pear, plum, apple]\n1\nNone\nfig\n"
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08i-shared-objects.sl": "true\ntrue\n1\n0\n",
@@ -410,6 +411,10 @@ EXPECTED_OUTPUTS = {
         "  cookie: lang=pt\ntext/html\nNone\nnone\n[theme=dark, lang=pt]\ntrue\n[theme=dark, lang=pt]\n[]\n"
         "changed: 2 values\n  accept: image/png\n  host: example.com\nfalse\n[ant, bee, cat]\n[horse, tiger]\n"
     ),
+    "02-intermediate/38-more-collections.sl": (
+        "Zoe\n[Ana, Bia]\n[3, 4, 5]\nJob { name: email, due: 2 }\n2026-12-01: 12\n2026-12-24: 70\n(2026-11-02, 5)\n"
+        "[marcos, maria]\nhome\nforgotten\n[home, park, shop, port]\n{home: 0, shop: 2, park: 5, port: 6}\n"
+    ),
     "02-intermediate/24b-matrix-arithmetic.sl": (
         "[[10, 25, 40],\n [55, 70, 85]]\n[[11, 22, 33],\n [41, 52, 63]]\n[[10, 20, 30],\n [400, 500, 600]]\n"
         "[-3, -2, -1]\n[3.5, 4, 4.5]\n[3, 2, 1]\n[7, 8, 9]\n[8, 9, 10]\n[15, 17, 19]\n"
@@ -567,6 +572,13 @@ EXPECTED_OUTPUTS = {
     "04-expert/32a-verified-lists.sl": "12 to 95\n1\n-1\n[2, 200]\n[4, 3]\n",
     "04-expert/32b-verified-strings.sl": "30\n2\n1\nUser { name: nobody, city: unknown }\n",
     "04-expert/32c-lemmas.sl": "5050\n5050\n9\n10\n",
+    "04-expert/34-web-service/main.sl": "401\n403\n1 milk\n2 bread\n"
+    'notes?limit=1: 200 [{"id":1,"text":"milk"}]\n'
+    "notes?limit=x: 400 limit: cannot parse 'x' as int64\n"
+    'notes/2: 200 {"id":2,"text":"bread"}\n'
+    "notes/9: 404 no such note\nnowhere: 404 not found\nsave: 200 milk\nbread\n"
+    'about: 200 [package]\nname = "notes"\nversion = "0.1.0"\n'
+    "400 text: expected a text but got 1\n",
 }
 
 

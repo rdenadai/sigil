@@ -89,6 +89,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/29-csv.sl`](02-intermediate/29-csv.sl) | `std.csv`: `parse`, `dump`, the place of an error, and rows read and written one by one | passing |
 | [`02-intermediate/29-dates.sl`](02-intermediate/29-dates.sl) | `std.date`: moving, comparing, writing, and reading dates, also in JSON | passing |
 | [`02-intermediate/29-multi-map.sl`](02-intermediate/29-multi-map.sl) | `std.collections`: `MultiMap`, several values for one key | passing |
+| [`02-intermediate/38-more-collections.sl`](02-intermediate/38-more-collections.sl) | `Deque`, `PriorityQueue`, `SortedMap`, `SortedSet` and `LruCache`, with a breadth-first search and Dijkstra | passing |
 | [`02-intermediate/30-sqlite.sl`](02-intermediate/30-sqlite.sl) | `std.sqlite`: steps, values, records with `@derive(FromRow)`, a transaction that is undone, and rows one by one | passing |
 | [`02-intermediate/30-urls.sl`](02-intermediate/30-urls.sl) | `std.url`: the parts of a URL, links, escapes, queries, and the place of an error | passing |
 | [`02-intermediate/31-gzip.sl`](02-intermediate/31-gzip.sl) | `std.gzip`: bytes in memory, a limit, a compressed file, and data in pieces | passing |
@@ -170,6 +171,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/32b-verified-strings.sl`](04-expert/32b-verified-strings.sl) | Strings that `--verify` proves with z3 | passing |
 | [`04-expert/32c-lemmas.sl`](04-expert/32c-lemmas.sl) | `lemma fn`: proofs by induction that the solver cannot find alone | passing |
 | [`04-expert/33-comptime.sl`](04-expert/33-comptime.sl) | `comptime`: values, tables and records that the compiler computes, an array length from a function, and a fact that the build proves | passing |
+| [`04-expert/34-web-service/main.sl`](04-expert/34-web-service/main.sl) | A web service in four files: settings with a secret, a router with methods as handlers, JSON, a form, a file and a stream, SQLite, a password and a session, a log, time limits, and workers that share a port | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.

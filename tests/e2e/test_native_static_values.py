@@ -581,3 +581,36 @@ def test_a_default_that_breaks_an_invariant_stops_the_program(tmp_path: Path) ->
 def test_types_of_another_module(tmp_path: Path) -> None:
     (tmp_path / "geo.sl").write_text(GEO)
     run_with_asan(tmp_path, MODULE_USER, MODULE_OUTPUT)
+
+
+def test_generic_code_calls_a_generic_static_method_of_an_imported_class(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12-modules-and-imports.sl
+    (tmp_path / "boxes.sl").write_text(
+        """export class Box[T]:
+    pub items: list[T]
+
+    fn new(items: list[T]):
+        self.items = items
+
+    pub static fn made[K](item: T, by: Callable[T, K]) -> Box[K]:
+        return Box[K]([by(item)])
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """import boxes
+from boxes import Box
+
+fn named[T](item: T) -> list[T]:
+    return Box[T].made(item, lambda same => same).items
+
+fn by_module[T, K](item: T, by: Callable[T, K]) -> list[K]:
+    return boxes.Box[T].made(item, by=by).items
+
+fn main() -> None:
+    print(named(3))
+    print(named(`a{1}`))
+    print(by_module(4, lambda n => `b{n}`))
+""",
+        "[3]\n[a1]\n[b4]\n",
+    )

@@ -48,7 +48,7 @@
 /* Unmapped space below the stack: a multiple of every page size, wide enough that a large frame cannot skip it. */
 #define SIGIL_FIBER_GUARD_SIZE ((size_t)1 << 16)
 /* Finished stacks kept for reuse: mapping a fresh stack costs several system calls. */
-#define SIGIL_FIBER_STACK_CACHE 256
+#define SIGIL_FIBER_STACK_CACHE 4096
 
 enum { FIBER_NEW, FIBER_SUSPENDED, FIBER_RUNNING, FIBER_FINISHED };
 

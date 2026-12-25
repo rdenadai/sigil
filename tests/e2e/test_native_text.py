@@ -455,3 +455,29 @@ def test_a_backslash_before_an_interpolation(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "a \\x \\{name} \\\n"
+
+
+def test_the_text_of_a_none(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+@derive(Stringable)
+class Keeper:
+    pub kept: None
+    pub count: int64
+
+    fn new(kept: None, count: int64):
+        self.kept = kept
+        self.count = count
+
+fn show[T](value: T) -> string:
+    return `<{value}>`
+
+fn main() -> None:
+    let keeper = Keeper(print('made'), 3)
+    print(keeper)
+    print(keeper.kept)
+    print(`{keeper.kept} {string(keeper.kept) == 'None'} {show(None)}`)
+""",
+        "made\nKeeper { kept: None, count: 3 }\nNone\nNone true <None>\n",
+    )
