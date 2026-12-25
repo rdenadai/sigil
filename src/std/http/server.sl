@@ -122,7 +122,7 @@ class Server:
         try:
             loop await self.has_request(connection):
                 place.is_busy := true
-                if not await self.answer_next(connection, net.peer(stream)):
+                if not (await self.answer_next(connection, net.peer(stream))) or self.stopping:
                     break
                 place.is_busy := false
                 connection.limit := self.idle_timeout
@@ -158,6 +158,8 @@ class Server:
             log_line(`{incoming.name()}: a wrong status or header`)
             response := short(500)
             head := head_of(response, incoming, keep)
+        # An interim answer in the middle of this one would be a part of its body.
+        incoming.reader.asks_first := false
         connection.limit := self.write_timeout
         let problem = match await send(connection, response, head, incoming):
             Ok(_) => ''
@@ -169,7 +171,7 @@ class Server:
         connection.limit := self.read_timeout
         if keep:
             return await ends(incoming.reader)
-        if not incoming.reader.ended:
+        if not incoming.reader.ended or not connection.is_quiet():
             await linger(connection)
         return false
 
@@ -230,6 +232,10 @@ fn url_of(scheme: string, target: string, host: string) -> Result[Url, HttpError
     for letter in encoding.utf8(host):
         if encoding.utf8('/?#@\\').contains(letter):
             return Err(refused('the host is wrong'))
+    # No client sends a fragment, a user in front of the host is a trap for the reader, and bytes that are not UTF-8
+    # have been replaced here, so two addresses would become one.
+    if target.contains('#') or target.contains('\u{FFFD}') or target.starts_with(`{scheme}://`) and target.split('?').get(0).split('/').get(2).contains('@'):
+        return Err(refused('the address of the request is wrong'))
     let plain: list[byte] = []
     for letter in encoding.utf8(target):
         # Browsers send these as they are.

@@ -68,6 +68,11 @@ class Server:
     output: str = ""
     errors: str = ""
 
+    def memory(self) -> int:
+        """What the process has in memory, in KB."""
+        status = Path(f"/proc/{self.process.pid}/status").read_text()
+        return int(status.split("VmRSS:")[1].split()[0])
+
     def stop(self, limit: float = 20) -> None:
         if self.status is None:
             self.process.send_signal(signal.SIGTERM)
