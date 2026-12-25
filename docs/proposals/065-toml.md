@@ -1,15 +1,15 @@
 ---
 sep: 065
-status: proposed
+status: accepted
 proposed: 2026-12-24
-approved:
+approved: 2026-12-24
 implemented:
 superseded-by:
 ---
 
 # TOML
 
-> **Status:** proposed. Answers #210 with the API of [SEP-063](063-json.md), which comes first.
+> **Status:** accepted. Answers #210 with the API of [SEP-063](063-json.md), which comes first.
 
 ## Motivation
 
@@ -121,9 +121,9 @@ a table; any other is an error.
   nothing is complete before its end, and configuration files are small.
 - **Keeping comments and layout.** It needs a document type with its own functions, not a map.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Dates and times in the map: text, or a `Date`? | text, as in JSON: the values stay the same type `Json`, and `dump` then writes them in quotes |
 | A field that is `None` in `dump`: left out, or an error? | left out |
