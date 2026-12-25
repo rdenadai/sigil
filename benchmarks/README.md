@@ -74,6 +74,30 @@ Here `noise` means that the middle halves of the two sets of samples overlap, or
 runner also times a fixed piece of Python in each round, and `--compare` warns when that one or the load changed. Even
 so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 of 22 times, up to 1.33.
 
+## Retained vector versions
+
+The persistent-vector study pairs `PersistentVector[int64]` with `list[int64]` on the same updates and snapshot
+checks. Run it separately from the compiler comparison above:
+
+```sh
+uv run python benchmarks/persistent_versions/run.py --output /tmp/sigil-persistent-versions.json
+```
+
+Sparse and dense runs differ in how many elements change per logical version. With one live version, both
+implementations can update their current value. With many live versions, the list makes one copy per saved
+version and the vector can share unchanged tree nodes. Both check the final contents and the contents of saved
+versions after the updates. The timed interval includes the writes and, in the retained case, saving each
+previous generation. Initial construction and snapshot validation run outside that interval.
+
+On Linux the runner reads `VmRSS` before and after the updates, while every saved version and the final value
+are still live. It also records the whole-process peak and the runner's measurement floor. Use the two
+`VmRSS` readings to see how much resident memory changed during a run. They include allocator and runtime
+memory. On platforms without `/proc/self/status`, the runner reports only the process peak.
+
+A dense batch can take both vector paths. When a saved version holds the current vector, the next write must
+produce a separate version. Later writes in the batch can use the in-place method on the new vector. That
+method can still copy a shared node or leaf.
+
 ## Example
 
 Times depend on the machine: these show only what the output looks like. A laptop, while other programs ran:
