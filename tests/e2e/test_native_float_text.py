@@ -120,7 +120,7 @@ fn main() -> None:
 
     result = run_program(tmp_path, start + "    print(float64('1,5'))\n", capture_native_output=True)
     assert result.returncode == -signal.SIGABRT, result.stdout
-    assert result.stderr == "cannot parse '1,5' as float64\n  --> program.sl:5:11\n"
+    assert result.stderr == "cannot parse '1,5' as float64\n  --> program.sl:6:11\n"
 
 
 @pytest.fixture(scope="module")
