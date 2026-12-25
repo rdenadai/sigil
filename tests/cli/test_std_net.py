@@ -74,7 +74,9 @@ def test_a_stream_is_held_and_passed_like_any_value(tmp_path: Path) -> None:
     analyze(tmp_path, source + SYNC)
 
 
-@pytest.mark.parametrize("name", ["accept_all", "peer_host", "set_timeout", "sigil_net_connect", "TCP_STREAM"])
+@pytest.mark.parametrize(
+    "name", ["accept_all", "peer_host", "append_bytes", "set_timeout", "sigil_net_connect", "TCP_STREAM"]
+)
 def test_names_that_std_net_does_not_have_are_reported_like_any_other(tmp_path: Path, name: str) -> None:
     imported = errors(tmp_path, f"from std.net import {name}\n\n{SYNC}")
     assert f"Unknown symbol '{name}' in module 'std.net'" in imported

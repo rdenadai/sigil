@@ -3,6 +3,7 @@
 Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
 
+import random
 import resource
 import socket
 import threading
@@ -69,6 +70,20 @@ def test_read_exact_waits_for_every_byte(tmp_path: Path) -> None:
     )
     with serve(handler) as server:
         check(tmp_path, server, source, expected)
+
+
+def test_read_exact_keeps_the_order_of_many_pieces(tmp_path: Path) -> None:
+    data = random.Random(5).randbytes(300_000)
+
+    def handler(connection: socket.socket) -> bytes:
+        connection.sendall(data)
+        return receive_all(connection)
+
+    source = MAIN + (
+        "    try await net.write(s, try await net.read_exact(s, 300000))\n    try await net.close(s)\n    return Ok(None)\n"
+    )
+    with serve(handler) as server:
+        check(tmp_path, server, source, "", results=[data])
 
 
 def test_zero_reads_and_a_sticky_end(tmp_path: Path) -> None:

@@ -28,7 +28,9 @@ protocol examples.
 
 Type parameters are inferred from arguments when possible. Add an explicit
 specialization, as `Box[int32]` does above, when inference is ambiguous. A plain
-value given for an `Option[T]` parameter decides `T` when nothing else does.
+value given for an `Option[T]` parameter decides `T` when nothing else does. A number literal
+takes the type that the [other arguments decide](../01-basics/03-values.md), so `both(0.1, rate)`
+is a call with two `float64` values when `rate` is one.
 A parameter that only a bound names, such as `E` in `[E, T: Iterable[E]]`, comes from
 the type that satisfies the bound. A declared type also selects it: `let box: Box[int64] = Box(3)` builds a
 `Box[int64]`. Generic classes are invariant, so `Box[int32]` is not assignable

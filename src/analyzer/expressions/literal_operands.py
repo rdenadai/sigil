@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from src.analyzer.base import COLLECTION_LITERALS, AnalyzerBase
+from src.analyzer.conversions import is_floating, literal_only
 from src.analyzer.expressions.comparisons import membership_targets
 from src.analyzer.open_types import common_types
-from src.analyzer.type_parts import subject_members
+from src.analyzer.schema import SemanticError
+from src.analyzer.type_parts import component_types, subject_members
 from src.analyzer.types import (
     COMPLEX,
     FLOAT32,
@@ -31,6 +35,13 @@ from src.parser.schema import ASTNode, ASTType
 
 _INTEGERS = {INT8, INT32, INT64}
 _FLOATS = {FLOAT32, FLOAT64}
+_OTHER_LITERALS = {
+    ASTType.STRING_LITERAL,
+    ASTType.CHAR_LITERAL,
+    ASTType.BYTE_LITERAL,
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.NONE_LITERAL,
+}
 
 
 def only_number(kind: SemanticType) -> SemanticType | None:
@@ -71,6 +82,63 @@ def searched_literal_type(
 
 
 class LiteralOperandAnalyzerMixin(AnalyzerBase):
+    def _literal_rank(self, value: ASTNode) -> int:
+        """Return when a value decides a type that several values share: a number literal takes what the others decide.
+
+        Of two literals, the one that fits fewer types decides: a floating one, then an integer beyond `int32`. The
+        fields of a record ask before they are visited, when a value has no type yet.
+        """
+        if value.type == ASTType.MAP_ENTRY or value.type in COLLECTION_LITERALS or value.type == ASTType.TUPLE_LITERAL:
+            # An element without a number, such as the key of `{'a': 1.0}`, has one type only.
+            numbers = [part for part in value.children if part.type == ASTType.MAP_ENTRY or self._holds_number(part)]
+            return min(map(self._literal_rank, numbers), default=0)
+        if not literal_only(value):
+            return 0
+        if is_floating(value):
+            return 1
+        number = signed_integer_literal(value)
+        return 2 if self._node_type(value) == INT64 or number is not None and not -(2**31) <= number < 2**31 else 3
+
+    def _holds_number(self, value: ASTNode) -> bool:
+        kind = self._node_type(value)
+        if isinstance(kind, UnknownType):
+            return value.type not in _OTHER_LITERALS
+        return any(part in _INTEGERS | _FLOATS for part in component_types(kind))
+
+    def _fit_number_literals(
+        self, values: Iterable[tuple[SemanticType, ASTNode]], known: dict[str, SemanticType] | None = None
+    ) -> dict[str, SemanticType]:
+        """Give each number literal the type that the values beside it decide, and return the type parameters.
+
+        ``values`` has the generic type and the value of each place, such as the arguments of one call. A conflict is
+        left to the inference of the call, which reports it.
+        """
+        found = dict(known or {})
+        for generic, value in sorted(values, key=lambda pair: self._literal_rank(pair[1])):
+            kind = substitute_type(generic, found)
+            if self._literal_rank(value) and kind != self._node_type(value) and not self._contains_type_parameter(kind):  # type: ignore[attr-defined]
+                self._enter_number_literal(value, kind.wide or kind)
+            try:
+                self._infer_type_arguments(generic, self._node_type(value), found, value)  # type: ignore[attr-defined]
+            except SemanticError:
+                pass
+        return found
+
+    def _enter_number_literal(self, value: ASTNode, kind: SemanticType) -> None:
+        """Give a value made only of number literals the type ``kind`` when a declaration would accept it."""
+        if self._adopt_operand_type(value, kind):
+            return
+        self._contextualize_literal(value, kind)  # type: ignore[attr-defined]
+        source = self._node_type(value)
+        if not literal_only(value):
+            self._enter_literal(value, kind)
+        elif kind in _INTEGERS and source in _INTEGERS:
+            self._validate_literal_range(kind, value, value)  # type: ignore[attr-defined]
+            if not self._fold_integer(value, kind):  # type: ignore[attr-defined]
+                self._convert_storage(value, kind, element=True)  # a ternary
+        elif kind in _FLOATS and source in _INTEGERS | _FLOATS:
+            self._convert_storage(value, kind, element=True)
+
     def _adopt_operand_type(self, literal: ASTNode, other: SemanticType) -> bool:
         """Give ``literal`` the type ``other`` when a declaration would accept it without a cast.
 

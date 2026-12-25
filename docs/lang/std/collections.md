@@ -43,6 +43,7 @@ generic code that asks for `Default`.
 ```text
 fn len() -> int64
 fn get(index: int64) -> T
+fn get(index: int64, fallback: T) -> T
 fn last() -> Option[T]
 fn set(index: int64, value: T) -> PersistentVector[T]
 fn append(value: T) -> PersistentVector[T]
@@ -65,7 +66,7 @@ fn reversed() -> Iterator[T]
   needs a function that returns `Result[..., PipelineError]` or `Result[..., Error]`; a loop over
   `to_list()` does not.
 
-`get` and `set` stop the program when the index is out of range, as a list does:
+`get` without a fallback and `set` stop the program when the index is out of range, as a list does:
 
 ```text
 Runtime error: PersistentVector.get: index 3 out of range for length 3
@@ -79,6 +80,7 @@ of `map` keys: a list, for example, is not accepted.
 ```text
 fn len() -> int64
 fn contains(key: K) -> bool
+fn get(key: K) -> Option[V]
 fn get(key: K, fallback: V) -> V
 fn set(key: K, value: V) -> PersistentMap[K, V]
 fn remove(key: K) -> PersistentMap[K, V]
@@ -101,6 +103,7 @@ fn main() -> Result[None, PipelineError]:
 
 This prints `5` and `tea: 4`.
 
+- `get(key)` gives `None` for a missing key, as a `map` does.
 - `remove` returns the map without the key, not the value that the key had. A
   missing key gives the same map.
 - `iter` gives entries with `key` and `value`, like a `map`.
@@ -269,4 +272,4 @@ fn iter() -> Iterator[Entry[K, V]]
 
 [Standard library](README.md)
 
-Designed in: [SEP-053: Persistent Collections](../../proposals/053-persistent-collections.md), [SEP-080: More Collections](../../proposals/080-more-collections.md).
+Designed in: [SEP-053: Persistent Collections](../../proposals/053-persistent-collections.md), [SEP-079: One Rule for `get` and `remove`](../../proposals/079-one-rule-for-get-and-remove.md), [SEP-080: More Collections](../../proposals/080-more-collections.md).
