@@ -567,11 +567,11 @@ EXPECTED_OUTPUTS = {
     "04-expert/32a-verified-lists.sl": "12 to 95\n1\n-1\n[2, 200]\n[4, 3]\n",
     "04-expert/32b-verified-strings.sl": "30\n2\n1\nUser { name: nobody, city: unknown }\n",
     "04-expert/32c-lemmas.sl": "5050\n5050\n9\n10\n",
-    "04-expert/34-web-service/main.sl": "401\n403\n1 milk\n2 bread\n"
+    "04-expert/34-web-service/main.sl": "401\n403\n1 milk\n2 bread\n2 new notes\n"
     'notes?limit=1: 200 [{"id":1,"text":"milk"}]\n'
     "notes?limit=x: 400 limit: cannot parse 'x' as int64\n"
     'notes/2: 200 {"id":2,"text":"bread"}\n'
-    "notes/9: 404 no such note\nnowhere: 404 not found\nsave: 200 milk\nbread\n"
+    "notes/9: 404 no such note\nnowhere: 404 not found\nsave: 200 milk\nbread\neggs\nflour\n"
     'about: 200 [package]\nname = "notes"\nversion = "0.1.0"\n'
     "400 text: expected a text but got 1\n",
 }

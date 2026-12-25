@@ -2,7 +2,7 @@
 import std.digest as digest
 import std.encoding as encoding
 import std.http as http
-import std.url as urls
+import std.time as time
 import std.worker as worker
 import store as store
 from router import Router
@@ -21,13 +21,6 @@ record Attempt:
 fn is_right(attempt: Attempt) -> bool:
     return digest.check_password(attempt.given, attempt.hash)
 
-fn cookie(request: Request, name: string) -> string:
-    for pair in request.headers.get('cookie', '').split(';'):
-        let words = pair.trim().split('=')
-        if words.len() == 2 and words.get(0) == name:
-            return words.get(1)
-    return ''
-
 class Pages:
     db: AsyncDatabase
     hash: string
@@ -39,24 +32,36 @@ class Pages:
     # Only somebody with a session reaches the handler.
     pub fn private(self, handler: Callable[Request, map[string, string], Task[Result[Response, Error]]]) -> Callable[Request, map[string, string], Task[Result[Response, Error]]]:
         async fn checked(request: Request, parts: map[string, string]) -> Result[Response, Error]:
-            if try await store.is_open(self.db, cookie(request, 'session')):
+            if try await store.is_open(self.db, request.cookies().get('session', '')):
                 return await handler(request, parts)
             return Ok(http.text('log in first', status=401))
         return checked
 
     # The check is slow on purpose, so another thread does it.
     pub async fn login(self, request: Request, _: map[string, string]) -> Result[Response, Error]:
-        let form = try urls.parse_query(try await request.text())
+        let form = try await request.form()
         let checking = try worker.spawn(is_right, Attempt { given: form.get('password', ''), hash: self.hash })
         if not try await worker.join(checking):
             return Ok(http.text('wrong password', status=403))
-        let value = `session={try await store.open_session(self.db)}; HttpOnly; SameSite=Lax; Path=/`
-        return Ok(http.redirect('/notes', headers={'set-cookie': value}))
+        let answer = http.redirect('/notes')
+        try answer.set_cookie('session', try await store.open_session(self.db), max_age=time.hours(12))
+        return Ok(answer)
 
     # The `try` of a wrong body answers 400, and says what is wrong with it.
     pub async fn add(self, request: Request, _: map[string, string]) -> Result[Response, Error]:
         let given = try await request.json_as[NewNote]()
         return Ok(try http.json(try await store.add_note(self.db, given.text), status=201))
+
+    # Each line of the files becomes a note.
+    pub async fn load(self, request: Request, _: map[string, string]) -> Result[Response, Error]:
+        let form = try await request.form_data(max_part=100000)
+        let count = 0
+        for file in form.files.get_all('notes'):
+            for line in (try encoding.from_utf8(file.data)).split('\n'):
+                if line.trim() != '':
+                    let _ = try await store.add_note(self.db, line.trim())
+                    count += 1
+        return Ok(http.text(`{count} new notes`, status=201))
 
     pub async fn all(self, request: Request, _: map[string, string]) -> Result[Response, Error]:
         return match int64.parse(request.url.query.get('limit', '100')):
@@ -85,6 +90,7 @@ export fn routes(db: AsyncDatabase, hash: string) -> Router:
     router.on('POST /notes', pages.private(pages.add))
     router.on('GET /notes', pages.private(pages.all))
     router.on('GET /notes/:id', pages.private(pages.one))
+    router.on('POST /load', pages.private(pages.load))
     router.on('GET /save', pages.private(pages.save))
     router.on('GET /about', about)
     return router
