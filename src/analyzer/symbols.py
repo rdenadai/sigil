@@ -60,8 +60,18 @@ def qualified_codegen_name(module_name: str | None, name: str) -> str:
 
 # The versions that never change, and the nodes of their trees. The other classes of the module are plain objects.
 _PERSISTENT_CLASSES = frozenset({"PersistentMap", "PersistentSet", "PersistentVector", "MapNode", "Node"})
-# Classes of other modules whose objects never change.
-_VALUES = frozenset({qualified_codegen_name("std.date", "Date"), qualified_codegen_name("std.settings", "Secret")})
+# The class that refers to an object without keeping it alive.
+WEAK = qualified_codegen_name("std.weak", "Weak")
+# Classes of other modules whose objects never change, whatever their type arguments are.
+_VALUES = frozenset(
+    {qualified_codegen_name("std.date", "Date"), qualified_codegen_name("std.settings", "Secret"), WEAK}
+)
+
+
+def is_value_class(codegen_name: str) -> bool:
+    """Tell whether the objects of a class never change, and hold nothing that does."""
+    # The name of a specialization goes on with its type arguments.
+    return codegen_name.partition(".")[0] in _VALUES
 
 
 def is_persistent_class(codegen_name: str) -> bool:
@@ -72,14 +82,16 @@ def is_persistent_class(codegen_name: str) -> bool:
     prefix = qualified_codegen_name("std.collections", "")
     # The name of a specialization goes on with its type arguments.
     kind = codegen_name[len(prefix) :].partition(".")[0]
-    return (codegen_name.startswith(prefix) and kind in _PERSISTENT_CLASSES) or codegen_name in _VALUES
+    return (codegen_name.startswith(prefix) and kind in _PERSISTENT_CLASSES) or is_value_class(codegen_name)
 
 
 def persistent_arguments(semantic_type: SemanticType) -> tuple[SemanticType, ...] | None:
     """Return the types that an object which never changes holds, or None for any other type."""
     if isinstance(semantic_type, ClassType):
-        return () if semantic_type.name in _VALUES else None
+        return () if is_value_class(semantic_type.name) else None
     if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
+        if is_value_class(semantic_type.base.name):
+            return ()
         return semantic_type.arguments if is_persistent_class(semantic_type.base.name) else None
     return None
 

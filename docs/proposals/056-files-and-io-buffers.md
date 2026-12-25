@@ -47,7 +47,7 @@ fn main() -> Result[None, IoError]:
 |---|---|---|
 | `std.fs` | whole-file functions, `File`, directories, file information | new |
 | `std.path` | pure functions on path text | new |
-| `std.io` | gains `Reader`, `Writer`, `Buffer`, and the standard streams | has `sleep`, `read_line`, UTF-8 helpers, `IoError` |
+| `std.io` | gains `Reader`, `Writer`, `Buffer`, and the standard streams | had `sleep`, `read_line`, UTF-8 helpers, `IoError` |
 
 Every failure is an `IoError` from `std.io` ([SEP-040](040-concurrent-executor-and-async-io.md)).
 

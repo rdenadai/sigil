@@ -15,8 +15,8 @@ superseded-by:
 ## Motivation
 
 A Sigil program cannot measure how long its work takes, and cannot read the date of
-the system. `io.sleep` takes a number, and nothing in the call says that it means
-milliseconds.
+the system. The `io.sleep` of that time took a number, and nothing in the call said that
+it meant milliseconds.
 
 There are no random numbers either. A game or a simulation has to write its own
 generator, where the usual remainder favors the low numbers, and a token has no safe
@@ -80,8 +80,10 @@ operands, and one exception for time is not worth a second rule for operators.
 which is what code that sleeps until a moment in the past expects. The timer counts
 milliseconds, and the rest rounds up, so the wait is never shorter than the duration.
 
-`io.sleep(milliseconds)` of [SEP-040](040-concurrent-executor-and-async-io.md) stays as
-it is, with its `Result`.
+It is the only way to wait. The older `io.sleep(milliseconds)` of
+[SEP-040](040-concurrent-executor-and-async-io.md) could fail only for a negative number, so
+its `Result` asked each caller for a `try` that never did anything. It went away when a
+discarded `Result` became an error ([SEP-018](018-result-and-try.md)).
 
 ## `std.random`
 

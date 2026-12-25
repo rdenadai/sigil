@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #define SIGIL_CLASS_FROZEN (UINT64_C(1) << 63)
+#define SIGIL_CLASS_FLAGS (SIGIL_CLASS_FROZEN | SIGIL_CLASS_WATCHED)
 
 static _Atomic uint64_t next_class_id = 1;
 const uint8_t sigil_vtable_marker = 0;
@@ -130,13 +131,13 @@ uint64_t sigil_hash_string(const char *value) {
 void sigil_class_retain(void *object) {
     if (object != NULL) {
         uint64_t header = ((uint64_t *)object)[0];
-        uint64_t frozen = header & SIGIL_CLASS_FROZEN;
-        uint64_t count = header & ~SIGIL_CLASS_FROZEN;
-        ((uint64_t *)object)[0] = frozen | (count + 1);
+        uint64_t flags = header & SIGIL_CLASS_FLAGS;
+        uint64_t count = header & ~SIGIL_CLASS_FLAGS;
+        ((uint64_t *)object)[0] = flags | (count + 1);
     }
 }
 
-/* A frozen object has the top bit of its count set, so it is never held once. */
+/* A flag in the count of a frozen object, or of one that a Weak refers to, so neither is ever held once. */
 uint8_t sigil_object_held_once(const void *object) {
     return *(const uint64_t *)object == 1;
 }
@@ -157,9 +158,11 @@ static void sigil_class_destroy(void *object) {
 void sigil_class_release(void *object) {
     if (object != NULL) {
         uint64_t header = ((uint64_t *)object)[0];
-        uint64_t count = (header & ~SIGIL_CLASS_FROZEN) - 1;
-        ((uint64_t *)object)[0] = (header & SIGIL_CLASS_FROZEN) | count;
+        uint64_t count = (header & ~SIGIL_CLASS_FLAGS) - 1;
+        ((uint64_t *)object)[0] = (header & SIGIL_CLASS_FLAGS) | count;
         if (count != 0) return;
+        /* Before the object waits or loses its fields: code that runs until then must not get it back. */
+        if (header & SIGIL_CLASS_WATCHED) sigil_weak_clear(object);
         if (destroying_object) {
             *(void **)object = pending_objects;
             pending_objects = object;

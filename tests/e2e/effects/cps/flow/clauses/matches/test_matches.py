@@ -57,12 +57,15 @@ fn main() -> None:
     let label: string = input()
     let result: int32 = handle choose():
         effect Choice.pick():
-            match 1:
+            DROPmatch 1:
                 1 => decorate(label)
-                _ => print('unused')
+                _ => decorate('unused')
             return resume 7
     print(result)
-""".replace("RETURN_TYPE", return_type).replace("EXPRESSION", expression),
+""".replace("RETURN_TYPE", return_type)
+        .replace("EXPRESSION", expression)
+        # A statement cannot drop a Result.
+        .replace("DROP", "let _ = " if return_type.startswith("Result") else ""),
         "7\n",
         input_data="owned\n",
     )
@@ -93,9 +96,9 @@ fn route(callback: Callable[int32] & {Choice}, label: string) -> int32 & {Choice
     return handle callback():
         effect Choice.first():
             let selected: int32 = perform Choice.second()
-            match selected:
+            DROPmatch selected:
                 1 => decorate(label)
-                _ => print('unused')
+                _ => decorate('unused')
             return resume 7
 
 fn main() -> None:
@@ -104,7 +107,10 @@ fn main() -> None:
         effect Choice.first() => resume 0
         effect Choice.second() => resume 1
     print(result)
-""".replace("RETURN_TYPE", return_type).replace("EXPRESSION", expression),
+""".replace("RETURN_TYPE", return_type)
+        .replace("EXPRESSION", expression)
+        # A statement cannot drop a Result.
+        .replace("DROP", "let _ = " if return_type.startswith("Result") else ""),
         "7\n",
         input_data="owned\n",
     )

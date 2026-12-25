@@ -18,6 +18,7 @@ EXPECTED_EXIT_CODES = {
     "01-basics/01-comments-and-layout.sl": 0,
     "01-basics/02-variables.sl": 0,
     "01-basics/03-primitive-types.sl": 0,
+    "01-basics/03b-optional-values.sl": 0,
     "01-basics/04-operators.sl": 0,
     "01-basics/05b-string-methods.sl": 0,
     "01-basics/06-control-flow.sl": 0,
@@ -43,9 +44,10 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/11b-abstract-classes.sl": 44,
     "02-intermediate/11c-generic-abstract-classes.sl": 42,
     "02-intermediate/11d-c3-next-method-resolution.sl": 12,
+    "02-intermediate/11e-weak-references.sl": 0,
     "02-intermediate/12-modules-and-imports.sl": 0,
     "02-intermediate/15-constructors-and-c3.sl": 111,
-    "02-intermediate/16-implicit-self-and-positional-super.sl": 8,
+    "02-intermediate/16-implicit-self-and-positional-super.sl": 10,
     "02-intermediate/17-managed-fields-and-main-status.sl": 2,
     "02-intermediate/18-destructuring.sl": 121,
     "03-advanced/15-records.sl": 0,
@@ -64,6 +66,9 @@ EXPECTED_OUTPUTS = {
     "01-basics/01-comments-and-layout.sl": "hello\n6\n",
     "01-basics/03-primitive-types.sl": (
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
+    ),
+    "01-basics/03b-optional-values.sl": (
+        "the folder work\nnothing\nwork < home\ntrue\nfalse\nthe front row, for ANA\nthe front row\n2\n-1\nno parent\nat 1\n"
     ),
     "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\ntrue\ntrue\n",
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\nnow: 21 C\n",
@@ -113,6 +118,7 @@ EXPECTED_OUTPUTS = {
     "a\nb\ntrue\nfalse\ntrue\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
+    "02-intermediate/11e-weak-references.sl": "home/photos\nphotos\ntrue\nSaved\ntrue\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\nopen\nclosed\n3\n",
     "02-intermediate/18b-swap-objects.sl": "[9, 10]\n[1, 2]\nvisits: 3\n([9, 10], visits)\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
@@ -197,7 +203,7 @@ EXPECTED_OUTPUTS = {
     ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
-        "finished\nquantity: 2\nfinished\nquantity: 0\n"
+        "finished\nquantity: 2\nfinished\nquantity: 0\nquantity: 1\n"
     ),
     "03-advanced/18-junctions.sl": (
         "true\nfalse\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
@@ -218,7 +224,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n0.25\n",
     "02-intermediate/21-packages/main.sl": "[** sigil **]\n",
     "02-intermediate/21b-workspace/app/main.sl": "== workspace ==\n",
-    "02-intermediate/36-fuzzy/main.sl": "0.5\n[0, 0.25, 1]\n83.3\n66.4\n16.7\nNone\n",
+    "02-intermediate/36-fuzzy.sl": "0.5\n[0, 0.25, 1]\n83.3\n66.4\n16.7\nNone\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n-1.5\ntrue\n",
     "02-intermediate/22c-paths-and-names.sl": (
         "report.tar.gz\nreport.tar\nnotes/today.md\na/c\n../in/a.csv\ntrue\ncurrent\nnotes\nnotes/old.md\n"
@@ -383,8 +389,7 @@ EXPECTED_OUTPUTS = {
         '"error","message":"payment failed","request":"a81f","reason":"time\\nout"}\n'
     ),
     "02-intermediate/40-series.sl": (
-        "200\n[300, 350]\n200\n3300 watt hours\n390\n[3, 8, 1]\n"
-        "[5, 5.5, 5, 5.5]\n[2.75, 5.25, 5.25, 5.25, 3.5]\n2\n"
+        "200\n[300, 350]\n200\n3300 watt hours\n390\n[3, 8, 1]\n[5, 5.5, 5, 5.5]\n[2.75, 5.25, 5.25, 5.25, 3.5]\n2\n"
     ),
     "02-intermediate/38-linear-algebra.sl": (
         "[4, 3]\n[11, 13]\n[2, 2]\ny = 0.85 + 2.10 x\n8\n[[0.5, 0],\n [0, 0.25]]\n"
@@ -543,6 +548,9 @@ EXPECTED_OUTPUTS = {
     "04-expert/21h-time-limits.sl": "no result after 50ms\nanswered\nhello Ana\nsoup: the kitchen is clean\n"
     "soup is ready\nfish: the kitchen is clean\nfish is ready\nsoup: the kitchen is clean\nsoup is ready\n"
     "fish: the kitchen is clean\nno result after 100ms\n",
+    "04-expert/21n-task-groups.sl": "user 7: closed\nrights of 7: closed\nvisit counted\nuser 7, rights of 7\n"
+    "user 0: closed\nrights of 0: closed\nno such user\nuser 8: closed\nvisit counted\nrights of 8: closed\n"
+    "no result after 500ms\n",
     "04-expert/21j-stopping-a-service.sl": "true\nare you there?\nConnectionRefused\nthe counter is saved\n",
     "04-expert/21m-http.sl": (
         '[{"name":"Bia","age":30}]\n210\n201 {"name":"Ana","age":41}\nBia is 30\nAna is 41\n400 false\n404\n'

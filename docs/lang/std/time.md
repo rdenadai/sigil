@@ -135,8 +135,7 @@ async fn sleep(duration: Duration) -> None
 ```
 
 Other Tasks run while one sleeps. The wait is never shorter than the duration, and one
-of zero or less only lets the other ready Tasks run first. `io.sleep(milliseconds)` of
-[`std.io`](io.md) does the same with a number.
+of zero or less only lets the other ready Tasks run first.
 
 Only `sleep` needs `await`. The clocks answer at once, in an `async fn` and in any other
 function. `elapsed` includes the time in which the Task waited:
@@ -185,6 +184,8 @@ async fn answer(client: TcpStream) -> Result[None, Error]:
 ```
 
 - For one limit over several steps, write them in one `async fn` and pass its Task.
+- The Tasks that the work spawned go on after the limit. To stop them too, give `timeout` a
+  [group](tasks.md#a-limit-for-the-whole-group).
 - When the caller is cancelled, so is the work, also when something else still holds it.
   When something else cancels the work, the caller is cancelled too, as with `await`.
 - The limit starts when `timeout` is spawned or awaited. With zero or less, only work that

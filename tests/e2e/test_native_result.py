@@ -34,7 +34,7 @@ def test_native_result_try_success_path(tmp_path: Path) -> None:
             return Ok(value + 1)
 
         fn main() -> None:
-            compute()
+            let _ = compute()
         """,
         capture_native_output=True,
     )
@@ -896,7 +896,7 @@ def test_native_bare_return_runs_finally_in_none_function(tmp_path: Path) -> Non
                 print('finally')
 
         fn main() -> None:
-            compute()
+            let _ = compute()
         """,
         capture_native_output=True,
     )

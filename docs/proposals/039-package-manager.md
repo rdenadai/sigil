@@ -35,6 +35,7 @@ local = { path = "../local" }
 json = { git = "https://example.com/json.git", version = "^0.5" }
 pinned = { git = "https://example.com/pinned.git", tag = "v2.0.0" }
 exact = { git = "git@example.com:exact.git", rev = "4f2a9c1" }
+marks = { git = "https://example.com/all.git", folder = "libs/marks", version = "^1.0" }
 text = "^1.2"                     # a version from the default registry index
 corp = { version = "2.0", registry = "work" }
 
@@ -56,7 +57,9 @@ A dependency key is an identifier other than `std`, and it must equal the
 `[package] name` of the package it names. A dependency is a version string
 (a registry version from the default index), or a table with one of `path`,
 `git`, and `version`. A git dependency takes at most one of `tag`, `rev`, and
-`version`; without one, any `vX.Y.Z` tag matches. A registry table holds
+`version`; without one, any `vX.Y.Z` tag matches. `folder` names the folder of the
+package when it is not at the top of the repository: a plain relative path, so
+an absolute path and one with `..` are errors (E0343). A registry table holds
 `version` and, optionally, `registry`, the name of an index declared in
 `[registries]`. Unknown keys and undeclared registry names are errors (E0343,
 at the line of the key).
@@ -71,7 +74,7 @@ sigil test <file-or-directory>    run tests, SEP-037 (implemented)
 sigil fmt [path]                  SEP-035 (implemented)
 sigil lint [path]                 SEP-036 (implemented)
 sigil new <folder>
-sigil add <name> [--path DIR | --git URL [--tag T | --rev R] | --registry NAME] [--version RANGE]
+sigil add <name> [--path DIR | --git URL [--folder DIR] [--tag T | --rev R] | --registry NAME] [--version RANGE]
 sigil publish [project] [--index PATH-OR-NAME] [--git URL] [--test]
 sigil publish [project] [--index PATH-OR-NAME] --yank VERSION | --unyank VERSION
 sigil remove <name>
@@ -262,8 +265,9 @@ first. Path dependencies resolve relative to the manifest that declares them; a
 git package cannot declare path dependencies, nor git dependencies with a
 `file:` URL or an absolute path. A second requirement for a
 package must accept the package already chosen: the same folder for a path,
-the same URL and `tag` or `rev` for a pinned git source, a version in its range
-for a git range. When two git ranges disagree, the resolver retries with the
+the same URL, `folder`, and `tag` or `rev` for a pinned git source, the same URL
+and `folder` and a version in its range for a git range. The tags belong to the repository, so
+the version of a package in a folder is the version of the tag. When two git ranges disagree, the resolver retries with the
 highest tag that every range accepts. When none exists, or the sources differ,
 the program has a version conflict, E0340, reported at the requirement that
 fails.
@@ -307,7 +311,8 @@ members = ["app", "libs/text"]
   member that holds the working folder.
 - `sigil publish` needs a package at the top of its git repository, because an
   index entry names a repository and not a folder in it. A member in a
-  subfolder cannot be published.
+  subfolder cannot be published; other projects can use it as a git dependency
+  with `folder`.
 
 ### Registry
 
@@ -412,7 +417,9 @@ source = "path+../local"
 `source` is `path+<path relative to the project>`, `git+<url>#<commit>`, or
 `registry+<index url>#<index commit>`; a pinned git dependency adds its
 reference before the commit: `git+<url>?tag=v2.0.0#<commit>` or
-`git+<url>?rev=4f2a9c1#<commit>`. A registry package also has
+`git+<url>?rev=4f2a9c1#<commit>`. A `folder` comes first, with the characters
+that a URL reserves escaped: `git+<url>?folder=libs/marks#<commit>` or
+`git+<url>?folder=libs/marks&tag=v2.0.0#<commit>`. A registry package also has
 `repository = "<git url>#<commit>"`, so the lock pins the index, its commit,
 the package commit, and the checksum. Before a locked registry package is
 fetched, and for every locked registry package in `sigil fetch`, the index
@@ -420,7 +427,9 @@ file is read at the locked index commit, and it must list the locked version
 with the same repository, commit, and checksum; otherwise "sigil.lock does not
 match the index" (E0342) fails the command, so an edited lock cannot redirect a
 package to another repository. Offline resolution trusts the lock. `checksum`
-is `sha256v2:` and the SHA-256 of the package's file tree, without `.git`: for
+is `sha256v2:` and the SHA-256 of the package's file tree, without `.git`; with
+a `folder` these are only the files of that folder, with paths that start there, so
+a change elsewhere in the repository keeps the checksum. The hash takes, for
 each entry in path order, the length of its relative POSIX path (4 bytes, big
 endian), the path, its kind and mode (`F644`, `F755`, or `L000` for a
 symlink), and the SHA-256 of its content or link target. Every field has a
@@ -442,7 +451,11 @@ and renamed into place. The files are the bytes the commit stores, read with
 `git ls-tree` and `git cat-file`: no `.gitattributes` conversion, `export-subst`,
 or filter runs, so the checksum does not depend on the machine or on later
 tags. A path with `.`, `..`, or `.git` parts, a path under a symlink, and a
-symlink that leaves the package are refused. A fetched tree whose checksum
+symlink that leaves the package are refused. With a `folder`, only the files of
+that folder are written, and the folder is the package: a symlink to another
+part of the repository leaves it. The folder itself must be a folder of the
+commit, not a file, a submodule, or a symlink, and no part of its path may be a
+symlink. A fetched tree whose checksum
 differs from the lock fails the command. Online resolution hashes a cached
 tree again each time it uses it, so a file changed in the cache fails the
 command and names the folder to delete; offline resolution (`check`, the
@@ -498,6 +511,11 @@ is a runnable project with a path dependency. `sigil add json --version
 
 - Use an external package manager. Rejected because manifest resolution,
   compiler versioning, and lockfile semantics must be coordinated.
+- Find the package of a git repository by its name, as cargo does, without
+  `folder`. Rejected: every manifest of the repository would have to be read, and two of
+  them can have one name. The path says which files are fetched.
+- Allow a symlink from a package's folder to another part of its repository.
+  Rejected: the target is not in the checksum, so it could change without notice.
 - Make single-file scripts a separate language mode. Rejected; scripts should
   use the same parser and compiler pipeline as project files.
 
@@ -519,7 +537,7 @@ Implemented:
 - The `sigil` command with `run`, `build`, `check`, and `test`; `sigil.toml`
   discovery and the project module root.
 - `[dependencies]` with path and git sources, version ranges against `vX.Y.Z`
-  tags, `tag`, and `rev`; the import mapping and its E0339-E0343 diagnostics.
+  tags, `tag`, `rev`, and `folder`; the import mapping and its E0339-E0343 diagnostics.
 - Git URL rules: `http://`, `git://`, and credentials in a URL are E0345.
 - Registry dependencies through git indexes: the default index from the user
   configuration, `[registries]`, and `registry = "name"`, locked with the index

@@ -154,7 +154,7 @@ lock file of the whole workspace.
 | Option | Source |
 |---|---|
 | `--path FOLDER` | a local folder |
-| `--git URL` | a git repository, at its `--tag`, its `--rev`, or the newest `--version` in a range |
+| `--git URL` | a git repository, at its `--tag`, its `--rev`, or the newest `--version` in a range; `--folder` says where in the repository the package is |
 | `--registry NAME` | a registry that `sigil.toml` names, with `--version` |
 
 See [Packages](../02-intermediate/10-packages.md).

@@ -8,6 +8,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    NONE,
     ArrayType,
     CollectionType,
     OptionType,
@@ -27,8 +28,11 @@ _LONGEST = 6
 def place_help(value: ASTNode | None, source: SemanticType, target: SemanticType, default: str | None) -> str | None:
     """Say how to write a value that fits, else ``default``.
 
-    That is the other sequence literal, the value inside of a Result or an Option, or a member of a union.
+    That is a place that can be None, the other sequence literal, the value inside of a Result or an Option,
+    or a member of a union.
     """
+    if source == NONE:
+        return f"Only an Option can be None: declare the place as Option[{target}]"
     return _sequence_help(value, source, target) or _inner_help(source, target) or _union_help(source, target, default)
 
 

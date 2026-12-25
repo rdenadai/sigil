@@ -522,7 +522,8 @@ config.get('tags') == ['a', 'b']
   `NaN` is not equal to itself.
 - A type that the value can never hold is error `E0300`, whose note names the types that it can hold.
   `<` and the other comparisons need two plain values.
-- The test does not narrow the name: after `if age == 41:`, `age` keeps its type.
+- A comparison with a value does not narrow the name: after `if age == 41:`, `age` keeps its type.
+  `age != None` narrows it, as `age is not None` does.
 - The member is read in place. Nothing is copied.
 
 `==` was only between two values of one `Option` type until 2026-12-24. An error was considered safer,
@@ -586,21 +587,36 @@ members: one member gives that member's type, more give a union. On an
 `Option[Union[...]]`, the negative type stays an `Option` of the remaining
 members.
 
+A **test for `None`** narrows a local `Option[T]` in the same way: `x is not None`,
+`x != None`, and the other order `None != x` have the positive type `T`. For `x is None`
+and `x == None`, `T` is the negative type. Where `x` is `None` it stays an `Option[T]`.
+An `Option[Union[...]]` becomes the union, and an `Option[Option[T]]` an `Option[T]`,
+which the next test can narrow again.
+
+```sigil
+fn title(folder: Option[Folder]) -> string:
+    if folder is None:
+        return 'nothing'
+    return folder.name                 # `folder` is a Folder here
+```
+
 Where a narrowed type applies:
 
 | Form | Positive type in | Negative type in |
 |---|---|---|
-| `if x is T:` | the `if` block | each `else if` condition and block, and `else` |
+| `if x is T:`, `if x is not None:` | the `if` block | each `else if` condition and block, and `else` |
 | `if x is T:` whose block always exits | | the statements after the `if` in the same block |
 | `loop x is T:` | the loop body | after the loop, when it has no `break` |
 | `a and b` | `b` | |
 | `a or b` | | `b` |
 | `not a` | swaps positive and negative | |
 | `c ? t : f` | `t` | `f` |
+| `pattern if x is T => value` | the value of the arm | |
 | `assert x is T` | the statements after it in the same block | |
 
 "Always exits" means every path in the block ends in `return`, `break`,
-`continue`, or an effect `abort`. Parentheses are transparent.
+`continue`, or an effect `abort`. Parentheses are transparent. A guard says
+nothing to the arms after it: they also run when its pattern did not match.
 
 Narrowing ends:
 
@@ -618,10 +634,21 @@ Narrowing ends:
 - **Effects.** A `perform` inside the region does not end narrowing. A
   handler cannot assign the caller's locals, and resumption restores them.
 
-`x is None` and `x is not None` never narrow. On a union they are errors.
-On an `Option` subject, `if o is not None:` does not narrow `o` today, and
-narrowing it would change the type of `o` in existing programs, for example
-what `print(o)` shows. That change is [future work](#future-work).
+What reads an `Option` still takes a name that is narrowed to its value, so adding a
+test in front of old code does not break it:
+
+- `x ?? y`, `x?.member`, another test for `None`, `x is T`, and a `match` with an arm for
+  `None` or with a last arm for the rest see an `Option` that has a value.
+- `x` converts to any place for an `Option`, as each value does.
+- `print(x)` and a template write the same text.
+
+What follows from the type of the name changes: `let y = x` declares a `T`, a call selects
+the overload for `T`, and `x ?? y` on an `Option[Option[T]]` reads the inner `Option`. A
+later `y := None` is error `E0300`, whose help is to declare `y` as an `Option[T]`.
+
+A test for `None` narrows no `Option[None]`, whose value has no other type, and no `Json`:
+`null` is one of its values, and its functions take the whole type. On a union, `x is None`
+is an error.
 
 Narrowing is a static fact. It does not copy or retain anything; a use of a
 narrowed name reads the member from the union in place.
@@ -661,7 +688,8 @@ match lookup(key):                     # Option[Union[int64, string]]
     s: string => s
 ```
 
-`??` and `?.` are unchanged and still apply only to `Option`.
+`??` and `?.` are unchanged and still apply only to `Option`, or to a name that a test has
+narrowed to the value of one.
 
 ### Result
 
@@ -852,7 +880,10 @@ The open questions were settled on 2026-12-17:
    breaking programs.
 3. **Narrowing on `Option`.** Out of scope. `if o is not None:` does not
    narrow `o`, because narrowing would change the type of `o` in existing
-   blocks. It needs its own change with a compatibility review.
+   blocks. It needs its own change with a compatibility review. That change came on
+   2026-12-25 (issue #620): see [Narrowing](#narrowing). No program of the standard
+   library, the examples and the tests changed its meaning, because what reads an
+   `Option` still takes the narrowed name.
 4. **`None` in unions.** `None` is never a union member, and `Option` covers
    absence. `e is None`, `e is not None`, and a `None` pattern on a union
    subject, including one with `Option` members, are error `E0322`, with help
@@ -868,8 +899,6 @@ No open questions remain.
 
 - **Downcasts:** dynamic class tests (`x is Derived` on a `Base` value) with
   class ancestry at runtime. This changes the vtable layout.
-- **Narrowing on `Option`:** `if o is not None:` narrowing `o` to `T`, after a
-  compatibility review.
 - **`e is T as name`:** a binding form for expressions that cannot be
   narrowed, if `match` proves too heavy in practice.
 
@@ -987,6 +1016,10 @@ tests under ASan and the coverage program above.
 - In direct code, entering a narrowed region reads a single member once into
   a borrowed view. A name narrowed to a smaller union, and any narrowed read in
   code that continuation lowering rewrites, takes the member where it is read.
+
+- Tests for `None` narrow since 2026-12-25, with
+  [`03b-optional-values.sl`](../examples/01-basics/03b-optional-values.sl) as the example.
+  `--verify` follows them too.
 
 ## See also
 

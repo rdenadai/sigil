@@ -130,7 +130,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [067](067-dates.md) | Dates | implemented | 2026-12-24 | 2026-12-24 | 2026-12-25 | |
 | [068](068-time-limits.md) | Time Limits for Tasks | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [069](069-stopping-a-service.md) | Stopping a Service | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [093](093-groups-of-tasks.md) | Groups of Tasks | accepted | 2026-12-25 | 2026-12-25 | | |
+| [093](093-groups-of-tasks.md) | Groups of Tasks | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [070](070-worker-pools.md) | Worker Pools | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [071](071-text-operations.md) | Text Operations | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [072](072-tls.md) | TLS | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
@@ -153,7 +153,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [089](089-linear-algebra.md) | Linear Algebra | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [090](090-neighbors-and-clusters.md) | Neighbors and Clusters | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [091](091-fuzzy-logic.md) | Fuzzy Logic | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [092](092-weak-references.md) | Weak References | accepted | 2026-12-25 | 2026-12-25 | | |
+| [092](092-weak-references.md) | Weak References | partial | 2026-12-25 | 2026-12-25 | | |
 
 ## Platforms
 

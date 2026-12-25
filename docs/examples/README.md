@@ -24,6 +24,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/01-comments-and-layout.sl`](01-basics/01-comments-and-layout.sl) | Comments, indentation, and lines inside brackets | passing |
 | [`01-basics/02-variables.sl`](01-basics/02-variables.sl) | `let`, `const`, `:=` | passing |
 | [`01-basics/03-primitive-types.sl`](01-basics/03-primitive-types.sl) | int, float, byte, bool, string, complex, and the type a literal takes | passing |
+| [`01-basics/03b-optional-values.sl`](01-basics/03b-optional-values.sl) | `Option`: tests for `None`, after which a name is the value, `??`, `?.`, and `match` | passing |
 | [`01-basics/04-operators.sl`](01-basics/04-operators.sl) | Arithmetic, membership, identity, compound assignment, `:=` as an expression, bitwise, postfix | passing |
 | [`01-basics/05-strings-and-interpolation.sl`](01-basics/05-strings-and-interpolation.sl) | Strings, backtick templates, and classes with `to_string` | passing |
 | [`01-basics/05b-string-methods.sl`](01-basics/05b-string-methods.sl) | String methods that search, split, replace, trim, and join | passing |
@@ -56,6 +57,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/11b-abstract-classes.sl`](02-intermediate/11b-abstract-classes.sl) | Abstract classes and abstract methods | passing |
 | [`02-intermediate/11c-generic-abstract-classes.sl`](02-intermediate/11c-generic-abstract-classes.sl) | Generic abstract classes with virtual generic methods | passing |
 | [`02-intermediate/11d-c3-next-method-resolution.sl`](02-intermediate/11d-c3-next-method-resolution.sl) | C3 next-method resolution when an intermediate base skips the override | passing |
+| [`02-intermediate/11e-weak-references.sl`](02-intermediate/11e-weak-references.sl) | `Weak[T]`: parents and children, a lambda that uses its object, and `Weak` in a set | passing |
 | [`02-intermediate/12-modules-and-imports.sl`](02-intermediate/12-modules-and-imports.sl) | Local module imports, aliases, and qualified functions and types | passing |
 | [`02-intermediate/12b-standard-math.sl`](02-intermediate/12b-standard-math.sl) | Standard math constants, helpers, and native functions | passing |
 | [`02-intermediate/13-decorators.sl`](02-intermediate/13-decorators.sl) | Function wrappers and class registration decorators | passing |
@@ -102,7 +104,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/34-binary-data.sl`](02-intermediate/34-binary-data.sl) | `std.binary`: write and read a small file format, both orders of bytes, `read_exact`, and errors with a position | passing |
 | [`02-intermediate/30-regular-expressions.sl`](02-intermediate/30-regular-expressions.sl) | `std.regex`: `r'...'`, matches and their groups, `replace`, `split`, a wrong pattern, and a method named `match` | passing |
 | [`02-intermediate/35-methods-as-values.sl`](02-intermediate/35-methods-as-values.sl) | Methods as values: of an object, a class, a protocol, and a type of the language, also `async` and with effects | passing |
-| [`02-intermediate/36-fuzzy/main.sl`](02-intermediate/36-fuzzy/main.sl) | The package `fuzzy`: sets with soft edges, and rules that give one number | passing |
+| [`02-intermediate/36-fuzzy.sl`](02-intermediate/36-fuzzy.sl) | `std.fuzzy`: sets with soft edges, and rules that give one number | passing |
 | [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
 | [`02-intermediate/40-series.sl`](02-intermediate/40-series.sl) | `std.series`: values between measurements, areas, differences, a moving average, convolution, and a pattern in a signal | passing |
 | [`02-intermediate/38-linear-algebra.sl`](02-intermediate/38-linear-algebra.sl) | `std.linalg`: equations, a line through points, the determinant, the inverse, and a singular matrix | passing |
@@ -153,6 +155,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/21m-http.sl`](04-expert/21m-http.sl) | `std.http`: a server and its client in one program, JSON, a body in pieces, and a handler that is called without a network | passing |
 | [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.sqlite` with `await`, and a query that is cancelled | passing |
 | [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
+| [`04-expert/21n-task-groups.sl`](04-expert/21n-task-groups.sl) | `tasks.group`: a page whose Tasks end with it, after a result, an error, and a time limit | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |
 | [`04-expert/23-linear-types.sl`](04-expert/23-linear-types.sl) | `linear`, `affine`, and `@finishes`: a transaction and a file that must end correctly | passing |
 | [`04-expert/24-hot-reload.sl`](04-expert/24-hot-reload.sl) | `live`, `reloadable` | xfail reserved |

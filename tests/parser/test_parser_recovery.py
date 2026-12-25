@@ -178,7 +178,11 @@ def test_nested_block_without_indent_preserves_enclosing_dedent() -> None:
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("fn all() -> None:\n    return", "Expected a name but got 'all'"),
+        ("fn all() -> None:\n    return", "Expected a name but got 'all', a reserved word: choose another name"),
+        ("let set = 1", "Expected a name but got 'set', a reserved word: choose another name"),
+        ("let string = 'a'", "Expected a name but got 'string', a reserved word: choose another name"),
+        ("enum Kind:\n    None\n    Some", "Expected a name but got 'None', a reserved word: choose another name"),
+        ("enum Kind:\n    fn show() -> None:\n        return", "Expected a name but got 'fn'"),
         ("class Bag:\n    fn 'all'(self) -> None:\n        return", "Expected a name but got 'all'"),
         ("class Bag:\n    fn self(self) -> None:\n        return", "Expected a name but got 'self'"),
         ("let x: list[] = 3", "Expected a type but got ']'"),

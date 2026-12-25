@@ -1,7 +1,7 @@
 # A database in async code: other Tasks run while a call waits for the disk.
 
-import std.io as io
 import std.sqlite as sqlite
+import std.time as time
 from std.sqlite import FromRow, SqliteError
 
 @derive(FromRow)
@@ -31,7 +31,7 @@ async fn main() -> Result[None, Error]:
 
     # This query has no end, and a cancelled call stops.
     let endless = spawn(db.query('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT max(x) FROM n'))
-    await io.sleep(10)
+    await time.sleep(time.milliseconds(10))
     cancel(endless)
     print(try await db.query('SELECT count(*) AS notes FROM notes'))
     try await db.close()

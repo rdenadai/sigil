@@ -46,7 +46,7 @@ fn work(file: File, held: Option[File], files: list[File]) -> Result[int32, stri
     [
         "file.close()",
         "file.me().close()",
-        "file.sync()",
+        "let _ = file.sync()",
         "held?.close()",
         "File('new').close()",
         "shared.close()",

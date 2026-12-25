@@ -16,6 +16,7 @@ OPTIMIZED_RUNTIME = ("-O2", "-fno-strict-aliasing", "-fwrapv")
 # C runtime files linked into every program
 RUNTIME_SOURCES = (
     "ownership.c",
+    "weak.c",
     "stack.c",
     "contracts.c",
     "enums.c",

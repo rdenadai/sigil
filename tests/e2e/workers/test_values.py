@@ -271,6 +271,7 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_entries_of_every_form(tmp_path: Path) -> None:
     source = """import std.io as io
+import std.time as time
 
 fn nothing(value: None) -> None:
     print('nothing')
@@ -279,11 +280,11 @@ fn identity[T](value: T) -> T:
     return value
 
 async fn later(name: string) -> string:
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     return `{name} later`
 
 async fn silent(value: None) -> None:
-    await io.sleep(1)
+    await time.sleep(time.milliseconds(1))
     print('silent')
 
 fn half(value: int64) -> float64:

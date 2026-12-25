@@ -467,7 +467,7 @@ class _Resolver:
         url = url or dependency.git
         assert self.fetcher is not None and url is not None
         try:
-            return self.fetcher.materialize(url, commit)
+            return self.fetcher.materialize(url, commit, dependency.folder)
         except (GitError, OSError) as error:
             raise self._fail(
                 f"cannot fetch package '{dependency.name}': {error}", dependency, origin, NOT_FETCHED
@@ -494,10 +494,11 @@ class _Resolver:
             accepted = chosen_from == wanted
         else:
             assert dependency.version is not None
-            wanted = f"{dependency.git} {dependency.version.text}"
+            place = f" folder '{dependency.folder}'" if dependency.folder is not None else ""
+            wanted = f"{dependency.git}{place} {dependency.version.text}"
             version = parse_version(existing.version) if existing.version else None
             same_repository = chosen_from == dependency.git_source or chosen_from.startswith(
-                (f"{dependency.git_source}?tag=", f"{dependency.git_source}?rev=")
+                tuple(f"{dependency.git_source}{dependency.source_separator}{key}=" for key in ("tag", "rev"))
             )
             unknown = existing.version is None and existing.missing is not None
             accepted = same_repository and (unknown or (version is not None and version in dependency.version))

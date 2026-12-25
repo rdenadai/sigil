@@ -1,5 +1,5 @@
 # The numbers of `decide` and `center` are the ones of scikit-fuzzy 0.5.0, with `defuzz(..., 'centroid')`.
-import fuzzy.logic as fuzzy
+import std.fuzzy as fuzzy
 
 record Room:
     heat: float64
