@@ -16,6 +16,7 @@ from src.analyzer.types import (
     CollectionType,
     FileHandleType,
     FunctionType,
+    GzipStreamType,
     IteratorType,
     MapType,
     MatrixType,
@@ -59,6 +60,7 @@ STD_ERRORS: dict[SemanticType, str] = {
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
+GZIP_STREAM = GzipStreamType(qualified_codegen_name("std.gzip", "Stream"))
 TCP_LISTENER = TcpListenerType(qualified_codegen_name("std.net", "TcpListener"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
 PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
@@ -228,6 +230,14 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     "std.shared": _shared_functions(),
     "std.worker": _worker_functions(),
+    "std.gzip": {
+        "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
+        "stream_new": ({}, GZIP_STREAM, "sigil_gzip_stream_new"),
+        "pack": ({"stream": GZIP_STREAM, "data": _BYTES, "last": BOOL, "level": INT32}, _BYTES, "sigil_gzip_pack"),
+        "unpack": ({"stream": GZIP_STREAM, "data": _BYTES, "limit": INT64}, _BYTES, "sigil_gzip_unpack"),
+        "problem": ({"stream": GZIP_STREAM, "ended": BOOL}, INT32, "sigil_gzip_problem"),
+        "layer": ({"file": FILE_HANDLE, "level": INT32}, NONE, "sigil_gzip_layer"),
+    },
     # The matrix kernels take the numbers of their types; see src/codegen/matrix/natives.py.
     "std.matrix": {
         "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
@@ -414,6 +424,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.csv", "text_between")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
+    | {("std.gzip", name) for name in _NATIVE_FUNCTIONS["std.gzip"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
@@ -448,6 +459,8 @@ def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
     if module_name == "std.fs":
         return name != "current_dir"  # The system answers it from memory.
+    if module_name == "std.gzip":
+        return name == "open_file"
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
@@ -491,6 +504,8 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
 def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
     if module_name == "std.io":
         return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
+    if module_name == "std.gzip":
+        return (HandleSymbol(GZIP_STREAM.kind, GZIP_STREAM, codegen_name=GZIP_STREAM.name, is_private_native=True),)
     if module_name == "std.json":
         return (HandleSymbol("Json", JSON, codegen_name=JSON.name),)
     if module_name == "std.net":

@@ -27,6 +27,7 @@ from src.main import (
     EVENT_LOOP_SOURCES,
     FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES,
+    GZIP_SOURCES,
     OPTIMIZED_RUNTIME,
     MATRIX_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
@@ -38,6 +39,7 @@ from src.main import (
     event_loop_inputs,
     file_runtime_inputs,
     generator_runtime_inputs,
+    gzip_runtime_inputs,
     matrix_runtime_inputs,
     runtime_inputs,
     property_runtime_inputs,
@@ -180,6 +182,14 @@ def _worker_objects(*flags: str) -> list[str]:
     return ["-pthread", *(str((directory / Path(source).name).with_suffix(".o")) for source in WORKER_RUNTIME_SOURCES)]
 
 
+@lru_cache
+def _gzip_objects(*flags: str) -> list[str]:
+    """Compile std.gzip next to the runtime objects, only for a program that uses it."""
+    directory = _runtime_objects(*flags)
+    _compile_once(directory, "gzip", ["cc", *flags], list(gzip_runtime_inputs()))
+    return [*(str((directory / Path(source).name).with_suffix(".o")) for source in GZIP_SOURCES), "-lz"]
+
+
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io
     or std.net.
@@ -259,6 +269,8 @@ def compile_program(
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.
     if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
         require_libuv()
+    if status != 0 and "std.gzip needs" in result.stderr:
+        pytest.skip("the zlib library is not installed")
     return result
 
 
@@ -401,6 +413,7 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *flags),
+            *(_gzip_objects(*flags) if "@sigil_gzip_" in program_ll.read_text() else ()),
             "-no-pie",
             "-lm",
             "-o",

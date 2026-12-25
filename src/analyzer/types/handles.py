@@ -91,6 +91,14 @@ class FileHandleType(HandleType):
     runtime: ClassVar[str] = "sigil_file"
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class GzipStreamType(HandleType):
+    """The state of zlib behind the Compressor and the Decompressor of std.gzip."""
+
+    kind: ClassVar[str] = "Stream"
+    runtime: ClassVar[str] = "sigil_gzip_stream"
+
+
 # What qualified_codegen_name puts before the names of std.worker.
 _WORKER_PREFIX = "sigil_module_3_std_6_worker___"
 

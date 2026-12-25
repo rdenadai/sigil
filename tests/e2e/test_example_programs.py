@@ -307,6 +307,11 @@ EXPECTED_OUTPUTS = {
         + "550e8400-e29b-41d4-a716-446655440000\n" * 3
         + "parse: expected 32 digits, or 36 characters with `-`\nparse: expected a digit at position 35\n16\ntrue\n"
     ),
+    "02-intermediate/31-gzip.sl": (
+        "true\ntrue\nTooLarge: the data has more than 1000 bytes inside\n"
+        "Damaged: the data is damaged, or it is not in the gzip format\nGET /\nGET /about\nNone\n\n\n\n"
+        "Incomplete\none two three\ncomplete\n"
+    ),
     "02-intermediate/27-encodings.sl": (
         "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
         "from_hex: expected a digit at position 3 but got the end\n"

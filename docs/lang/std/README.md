@@ -19,6 +19,7 @@ with their signatures, their errors, and a small program.
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
+| [`std.gzip`](gzip.md) | read and write compressed data and `.gz` files | |
 | [`std.uuid`](uuid.md) | name rows and requests, and read such names | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
@@ -58,7 +59,7 @@ example.
 
 | Error | Modules |
 |---|---|
-| `IoError` | `std.fs`, `std.path`, `std.io` |
+| `IoError` | `std.fs`, `std.path`, `std.io`, `std.gzip` |
 | `NetError` | `std.net` |
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |
@@ -67,6 +68,7 @@ example.
 | `DateError` | `std.date` |
 | `RandomError` | `std.random` |
 | `EncodingError` | `std.encoding` |
+| `GzipError` | `std.gzip` |
 | `JsonError` | `std.json` |
 | `UuidError` | `std.uuid` |
 | `CsvError` | `std.csv` |

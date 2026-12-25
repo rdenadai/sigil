@@ -166,6 +166,7 @@ struct sigil_file {
     uint8_t access;
     uint8_t standard; /* closing it leaves the stream open for the rest of the program */
     uint8_t closed;
+    uint8_t layered; /* the stream is one of sigil_file_put_layer */
     uint8_t last; /* FILE_READS or FILE_WRITES: C streams need a call between the two */
     int failure;  /* errno value of the first failed write, which close reports */
     uint8_t *bytes;
@@ -220,6 +221,13 @@ sigil_file *sigil_file_new(FILE *stream, const sigil_string *name, uint8_t acces
     return file;
 }
 
+FILE *sigil_file_put_layer(sigil_file *file, FILE *layer) {
+    FILE *system = file->stream;
+    file->stream = file->output = layer;
+    file->layered = 1;
+    return system;
+}
+
 sigil_file *sigil_file_standard(int32_t descriptor) {
     static const char *const names[] = {"<stdin>", "<stdout>", "<stderr>"};
     FILE *stream = descriptor == 0 ? stdin : descriptor == 1 ? stdout : stderr;
@@ -262,7 +270,12 @@ void sigil_file_release(sigil_file *file) {
 
 /* Errors of an open file */
 
-enum { WRONG_WAY = -1, CLOSED = -2 };
+enum { WRONG_WAY = -1, CLOSED = -2, NO_POSITION = -4 };
+
+/* Whether a file has no place in the system that a program can ask about. Returns one of the numbers above or 0. */
+static int without_position(const sigil_file *file) {
+    return file->closed ? CLOSED : file->layered ? NO_POSITION : 0;
+}
 
 /* Remember the first failed write for close. Returns its errno value. */
 static int write_failed(sigil_file *file) {
@@ -300,6 +313,14 @@ static std_error file_error(const sigil_file *file, int error, const char *opera
     if (error == WRONG_WAY) {
         const char *reason = file->access & FILE_READS ? "not open for writing" : "not open for reading";
         return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, reason);
+    }
+    if (error == SIGIL_FILE_DAMAGED || error == SIGIL_FILE_CUT) {
+        const char *reason = error == SIGIL_FILE_CUT ? "the end of the compressed data is missing"
+                                                     : "the data is damaged, or it is not in the gzip format";
+        return sigil_file_path_error(because(IO_INVALID_DATA), operation, file->name, reason);
+    }
+    if (error == NO_POSITION) {
+        return sigil_file_path_error(because(IO_INVALID_ARGUMENT), operation, file->name, "not for a compressed file");
     }
     /* A pipe or a terminal has no position. */
     if (error == ESPIPE) {
@@ -547,7 +568,8 @@ void sigil_file_flush(sigil_file *file, none_result *result) {
 }
 
 void sigil_file_sync(sigil_file *file, none_result *result) {
-    int error = flush_writes(file);
+    int error = without_position(file);
+    if (error == 0) error = flush_writes(file);
     if (error == 0 && fsync(fileno(file->stream)) != 0) {
         error = errno;
         /* EINVAL says that a pipe or a terminal has nothing to sync. */
@@ -565,12 +587,14 @@ static void finish_number(number_result *result, const sigil_file *file, int err
 }
 
 void sigil_file_position(sigil_file *file, number_result *result) {
-    off_t position = file->closed ? 0 : ftello(file->stream);
-    finish_number(result, file, file->closed ? CLOSED : position < 0 ? errno : 0, (int64_t)position, "position");
+    int error = without_position(file);
+    off_t position = error == 0 ? ftello(file->stream) : 0;
+    finish_number(result, file, position < 0 ? errno : error, (int64_t)position, "position");
 }
 
 void sigil_file_seek(sigil_file *file, int64_t position, none_result *result) {
-    int error = flush_writes(file);
+    int error = without_position(file);
+    if (error == 0) error = flush_writes(file);
     if (error == 0 && position < 0) error = EINVAL;
     if (error == 0 && fseeko(file->stream, (off_t)position, SEEK_SET) != 0) error = errno;
     if (error == 0) file->last = 0;
@@ -579,7 +603,8 @@ void sigil_file_seek(sigil_file *file, int64_t position, none_result *result) {
 
 /* Only a regular file has a size to ask for or to change. */
 static int examine(sigil_file *file, struct stat *details) {
-    int error = flush_writes(file);
+    int error = without_position(file);
+    if (error == 0) error = flush_writes(file);
     if (error != 0) return error;
     if (fstat(fileno(file->stream), details) != 0) return errno;
     return S_ISREG(details->st_mode) ? 0 : ESPIPE;

@@ -36,6 +36,9 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_read_start", "uv_read_stop", "uv_run", "uv_strerror", "uv_tcp_connect", "uv_tcp_init", "uv_thread_create",
         "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write", "write",
         "access", "isatty", "kill", "sprintf", "uv_pipe_init", "uv_process_get_pid", "uv_process_kill", "uv_spawn",
+        "accept4", "bind", "getsockname", "getsockopt", "htonl", "listen", "ntohs", "setsockopt", "socket",
+        "uv_idle_init", "uv_idle_start", "uv_idle_stop", "uv_inet_ntop", "uv_poll_init", "uv_poll_start", "uv_poll_stop",
+        "uv_tcp_open", "uv_translate_sys_error",
         "newlocale", "strtod_l", "strtof_l", "geteuid", "posix_fallocate", "shm_open", "shm_unlink", "fopen",
         "pwrite", "strtoull", "getppid", "getrandom", "prctl", "dup", "flockfile", "freelocale", "funlockfile", "getc_unlocked",
         "pthread_attr_destroy", "pthread_attr_init", "pthread_attr_setdetachstate", "pthread_attr_setstacksize",
@@ -49,6 +52,8 @@ RUNTIME_C_SYMBOLS = frozenset(
         "accept4", "bind", "getsockname", "getsockopt", "htonl", "listen", "ntohs", "setsockopt", "socket",
         "uv_idle_init", "uv_idle_start", "uv_idle_stop", "uv_inet_ntop", "uv_poll_stop", "uv_tcp_open",
         "uv_translate_sys_error",
+        "deflate", "deflateEnd", "deflateInit2_", "deflateReset", "inflate", "inflateEnd", "inflateInit2_", "inflateReset",
+        "fopencookie", "setvbuf",
     }
 )  # fmt: skip
 # What libuv calls for its loop, sockets, DNS lookups and child processes. An export in the program replaces it there too.
