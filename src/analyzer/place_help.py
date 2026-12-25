@@ -25,7 +25,10 @@ _LONGEST = 6
 
 
 def place_help(value: ASTNode | None, source: SemanticType, target: SemanticType, default: str | None) -> str | None:
-    """Say how to write a value that fits: the other sequence literal, the value inside, or a member of a union, else ``default``."""
+    """Say how to write a value that fits, else ``default``.
+
+    That is the other sequence literal, the value inside of a Result or an Option, or a member of a union.
+    """
     return _sequence_help(value, source, target) or _inner_help(source, target) or _union_help(source, target, default)
 
 
