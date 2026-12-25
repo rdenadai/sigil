@@ -32,6 +32,8 @@ typedef struct {
 
 typedef enum { RESOLVE, CONNECT, LISTEN } purpose;
 
+typedef struct attempt attempt;
+
 typedef struct {
     sigil_task *task;  /* NULL once cancelled */
     char *host;        /* NULL when it is not a usable name */
@@ -40,16 +42,26 @@ typedef struct {
     purpose purpose;
     const sigil_type_ops *string_ops; /* for the list of resolve */
     tls_settings *tls;                /* or NULL */
-    uint8_t busy;                     /* a native callback will still use this */
-    uv_req_t *waiting;                /* the request of that callback, before there is a stream */
+    uint8_t busy;                     /* the callback of `waiting` will still use this */
+    uv_req_t *waiting;
     struct addrinfo *addresses;
-    struct addrinfo *next;
-    sigil_stream *stream; /* the connection in progress */
-    int refusal; /* why the last addresses did not accept, or 0 */
+    struct addrinfo *next[2]; /* the first address of each family that connect did not try, or NULL */
+    uint8_t turn;             /* the family of the next attempt */
+    attempt *attempts;        /* in progress */
+    uv_timer_t *pause;        /* before the next attempt, or NULL */
+    sigil_stream *stream;     /* the connection, once an address accepted it */
+    int refusal;              /* why the addresses so far did not accept, or 0 */
     uv_work_t loading;
     uv_getaddrinfo_t request;
-    uv_connect_t connection;
 } lookup;
+
+/* A connection to one address of the name. Its callback frees it. */
+struct attempt {
+    uv_connect_t request;
+    lookup *search; /* NULL once nobody wants the connection */
+    sigil_stream *stream;
+    attempt *next;
+};
 
 static void free_lookup(lookup *search) {
     uv_freeaddrinfo(search->addresses);
@@ -137,11 +149,45 @@ static void set_port(const struct addrinfo *address, int32_t port) {
     }
 }
 
-static void connect_next(lookup *search);
+/* Try the addresses as RFC 8305 does: IPv6 and IPv4 take turns, in the order of the resolver, and an address that
+ * does not answer soon does not hold the next one. The first connection wins. */
+enum { ATTEMPT_DELAY_MILLISECONDS = 250 };
 
-static void connection_failed(lookup *search, int status) {
-    sigil_stream_abandon(search->stream);
-    search->stream = NULL;
+static struct addrinfo *next_of_family(struct addrinfo *address, int family) {
+    while (address != NULL && address->ai_family != family) address = address->ai_next;
+    return address;
+}
+
+static struct addrinfo *take_address(lookup *search) {
+    if (search->next[search->turn] == NULL) search->turn = !search->turn;
+    struct addrinfo *address = search->next[search->turn];
+    if (address == NULL) return NULL;
+    search->next[search->turn] = next_of_family(address->ai_next, address->ai_family);
+    search->turn = !search->turn;
+    return address;
+}
+
+static void free_pause(uv_handle_t *timer) {
+    free(timer);
+}
+
+static void end_pause(lookup *search) {
+    if (search->pause != NULL) uv_close((uv_handle_t *)search->pause, free_pause);
+    search->pause = NULL;
+}
+
+static void drop_attempts(lookup *search) {
+    end_pause(search);
+    while (search->attempts != NULL) {
+        attempt *dropped = search->attempts;
+        search->attempts = dropped->next;
+        dropped->search = NULL;
+        sigil_stream_abandon(dropped->stream);
+    }
+}
+
+static void address_failed(lookup *search, sigil_stream *stream, int status) {
+    sigil_stream_abandon(stream);
     if (search->refusal == 0 || is_unreachable(search->refusal)) search->refusal = status;
 }
 
@@ -153,7 +199,7 @@ static void give_connection(lookup *search) {
     sigil_task_complete(search->task, result);
 }
 
-/* The next address would be the same server, so a failure of its check is the end. */
+/* Another address would be the same server, so a failure of its check is the end. */
 static void greeted(void *owner, const failure *error) {
     lookup *search = owner;
     if (!error->happened) {
@@ -164,45 +210,82 @@ static void greeted(void *owner, const failure *error) {
     fail_lookup(search, error->why, error->message);
 }
 
-static void connected(uv_connect_t *connection, int status) {
-    lookup *search = connection->data;
-    search->busy = 0;
-    if (search->task == NULL) {
-        free_lookup(search);
-    } else if (status != 0) {
-        connection_failed(search, status);
-        connect_next(search);
-    } else if (search->tls != NULL) {
-        sigil_stream_secure(search->stream, search->tls->layer->open(search->tls, search->host));
-        sigil_stream_greet(search->stream, greeted, search);
+static void try_next(lookup *search);
+
+static void connected(uv_connect_t *request, int status) {
+    attempt *done = request->data;
+    lookup *search = done->search;
+    sigil_stream *stream = done->stream;
+    if (search != NULL) {
+        attempt **link = &search->attempts;
+        while (*link != done) link = &(*link)->next;
+        *link = done->next;
+    }
+    free(done);
+    if (search == NULL) return;
+    if (status != 0) {
+        address_failed(search, stream, status);
+        try_next(search);
+        return;
+    }
+    drop_attempts(search);
+    search->stream = stream;
+    if (search->tls != NULL) {
+        sigil_stream_secure(stream, search->tls->layer->open(search->tls, search->host));
+        sigil_stream_greet(stream, greeted, search);
     } else {
         give_connection(search);
     }
 }
 
-/* Try the addresses in the order of the resolver until one accepts the connection. */
-static void connect_next(lookup *search) {
-    while (search->next != NULL) {
-        struct addrinfo *item = search->next;
-        search->next = item->ai_next;
-        if (!usable(item)) continue;
-        set_port(item, search->port);
-        search->stream = sigil_stream_new_tcp();
-        sigil_stream_set_peer(search->stream, item->ai_addr);
-        search->connection.data = search;
-        uv_tcp_t *socket = (uv_tcp_t *)sigil_stream_handle(search->stream);
-        int status = uv_tcp_connect(&search->connection, socket, item->ai_addr, connected);
+static void pause_over(uv_timer_t *timer) {
+    try_next(timer->data);
+}
+
+static void start_pause(lookup *search) {
+    uv_timer_t *timer = search->pause = allocate(sizeof(*timer));
+    if (uv_timer_init(sigil_uv_loop(), timer) != 0) abort();
+    timer->data = search;
+    uv_timer_start(timer, pause_over, ATTEMPT_DELAY_MILLISECONDS, 0);
+}
+
+/* Start an attempt at the next address. After the last one, fail when no attempt is left. */
+static void try_next(lookup *search) {
+    end_pause(search);
+    struct addrinfo *address;
+    while ((address = take_address(search)) != NULL) {
+        set_port(address, search->port);
+        attempt *started = allocate(sizeof(*started));
+        started->search = search;
+        started->stream = sigil_stream_new_tcp();
+        sigil_stream_set_peer(started->stream, address->ai_addr);
+        started->request.data = started;
+        uv_tcp_t *socket = (uv_tcp_t *)sigil_stream_handle(started->stream);
+        int status = uv_tcp_connect(&started->request, socket, address->ai_addr, connected);
         if (status == 0) {
-            search->busy = 1;
+            started->next = search->attempts;
+            search->attempts = started;
+            if (search->next[0] != NULL || search->next[1] != NULL) start_pause(search);
             return;
         }
-        connection_failed(search, status);
+        address_failed(search, started->stream, status);
+        free(started);
     }
+    if (search->attempts != NULL) return;
     if (search->refusal == 0) {
         fail_lookup(search, because(NET_DNS_FAILED), "no usable address");
     } else {
         fail_lookup(search, sigil_net_cause(search->refusal), uv_strerror(search->refusal));
     }
+}
+
+static void start_attempts(lookup *search) {
+    struct addrinfo *first = search->addresses;
+    while (first != NULL && !usable(first)) first = first->ai_next;
+    search->next[0] = next_of_family(first, AF_INET6);
+    search->next[1] = next_of_family(first, AF_INET);
+    search->turn = first != NULL && first->ai_family == AF_INET;
+    try_next(search);
 }
 
 /* A listener has one address: the first of the resolver. */
@@ -231,7 +314,7 @@ static void finish_listen(lookup *search) {
 static void looked_up(uv_getaddrinfo_t *request, int status, struct addrinfo *addresses) {
     lookup *search = request->data;
     search->busy = 0;
-    search->addresses = search->next = addresses;
+    search->addresses = addresses;
     if (search->task == NULL) {
         free_lookup(search);
     } else if (status != 0) {
@@ -241,7 +324,7 @@ static void looked_up(uv_getaddrinfo_t *request, int status, struct addrinfo *ad
     } else if (search->purpose == LISTEN) {
         finish_listen(search);
     } else {
-        connect_next(search);
+        start_attempts(search);
     }
 }
 
@@ -306,12 +389,13 @@ static void start_lookup(sigil_task *task, void *env) {
 static void stop_lookup(void *env) {
     lookup *search = env;
     search->task = NULL;
-    if (search->stream != NULL) {
-        sigil_stream_abandon(search->stream);
-    } else {
+    if (search->busy) {
         /* A worker that already runs cannot stop; its result is discarded. */
         uv_cancel(search->waiting);
+        return;
     }
+    drop_attempts(search);
+    if (search->stream != NULL) sigil_stream_abandon(search->stream);
 }
 
 static lookup *new_lookup(purpose why, const sigil_string *host, int32_t port) {
