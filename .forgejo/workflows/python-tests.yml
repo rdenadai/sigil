@@ -96,7 +96,7 @@ jobs:
         run: |
           uv run python .forgejo/ci/check-mypy.py
 
-      - name: Verify native ASan prerequisites
+      - name: Verify native sanitizer prerequisites
         run: |
           for tool in opt llc; do
             if [[ "$(command -v "$tool")" != "$LLVM_BIN/$tool" ]]; then
@@ -110,12 +110,14 @@ jobs:
             fi
             printf '%s\n' "$version"
           done
-          asan=$(cc -print-file-name=libasan.so)
-          if [[ ! -f "$asan" ]]; then
-            printf 'AddressSanitizer runtime is unavailable: %s\n' "$asan" >&2
-            exit 1
-          fi
-          printf 'native ASan runtime: %s\n' "$asan"
+          for library in libasan.so libubsan.so; do
+            path=$(cc -print-file-name="$library")
+            if [[ ! -f "$path" ]]; then
+              printf 'sanitizer runtime is unavailable: %s\n' "$path" >&2
+              exit 1
+            fi
+            printf 'sanitizer runtime: %s\n' "$path"
+          done
 
       # Fast, native, and the two performance selections cover the whole suite.
       - name: Run fast tests

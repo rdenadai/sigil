@@ -52,3 +52,22 @@ def test_a_kept_program_still_runs_and_changed_code_is_built_again(
     program.write_text("define i32 @main() {\n  ret i32 0\n}\n")
     assert run_asan_binary(asan_binary(tmp_path, program)).returncode == 0
     assert len(list(kept.iterdir())) == 2
+
+
+@E2E_SKIP
+def test_undefined_behavior_of_the_runtime_ends_a_program(tmp_path: Path) -> None:
+    require_asan()
+    program = tmp_path / "program.ll"
+    # AddressSanitizer has nothing to say about a string at an odd address inside valid memory.
+    program.write_text(
+        "@memory = global [64 x i8] zeroinitializer, align 16\n"
+        "declare i64 @sigil_string_byte_length(i8*)\n"
+        "define i32 @main() {\n"
+        "  %text = getelementptr [64 x i8], [64 x i8]* @memory, i64 0, i64 1\n"
+        "  %length = call i64 @sigil_string_byte_length(i8* %text)\n"
+        "  ret i32 0\n}\n"
+    )
+    binary = asan_binary(tmp_path, program)
+    checked = subprocess.run([binary], env={}, capture_output=True, text=True, timeout=60, check=False)
+    assert checked.returncode == 99
+    assert "runtime error: member access within misaligned address" in checked.stderr
