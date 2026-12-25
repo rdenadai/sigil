@@ -191,6 +191,13 @@ sigil_list *sigil_encoding_part(const sigil_list *bytes, int64_t start, int64_t 
 /* Add the bytes from `start` up to `end` to another list. */
 void sigil_encoding_append_bytes(sigil_list *target, const sigil_list *source, int64_t start, int64_t end) {
     if (start < 0 || end > (int64_t)source->length || start >= end) return;
+    if (target == source) {
+        /* Its bytes move when it grows. */
+        sigil_list *copy = sigil_encoding_part(source, start, end - start, &source->ops);
+        if (!sigil_list_extend(target, copy)) sigil_abort_oom();
+        sigil_list_release(copy);
+        return;
+    }
     sigil_list part = *source;
     part.data = (uint8_t *)source->data + start;
     part.length = (uint64_t)(end - start);

@@ -477,11 +477,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     "std.http.wire": {
         "line_end": ({"data": _BYTES, "start": INT64}, INT64, "sigil_http_line_end"),
-        "append_bytes": (
-            {"target": _BYTES, "source": _BYTES, "start": INT64, "end": INT64},
-            NONE,
-            "sigil_http_append_bytes",
-        ),
+        "append_bytes": _APPEND_BYTES,
         "text_between": ({"data": _BYTES, "start": INT64, "end": INT64}, STRING, "sigil_string_decode_part"),
         "is_silent": ({"stream": TCP_STREAM}, BOOL, "sigil_stream_is_silent"),
     },
