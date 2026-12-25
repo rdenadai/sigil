@@ -45,7 +45,7 @@ class Math:
 `new` is the instance constructor; `Door.new(1)` is the same call as `Door(1)`. Its return type is implicitly `Self` when
 omitted. `-> Self` and the current class name are valid explicit return types;
 other return types are rejected. A missing or bare `return` in `new` returns
-`self`.
+`self`. In a parent constructor it ends only that constructor: the other parents and the body of the class still run.
 
 In the body of a class, `Self` also stands before a static member: `Self.empty()` and
 `Self.LIMIT` are those of the class that contains the code, with its own type arguments in a
@@ -346,6 +346,11 @@ allocate another parent object. An explicit `super(...)` must be the first
 effective statement in a derived `new`. Positional arguments are valid for
 single inheritance; multiple inheritance requires named arguments so each
 constructor in the MRO can consume its own values.
+
+The arguments are evaluated as in every other call: once, from left to right as they are
+written, and all of them before a parent runs. So `super(o=first(), m=second())` calls `first`,
+then `second`, then the parents in their order, also when `m` belongs to the first parent. The
+default of an omitted argument is evaluated when the constructor that declares it starts.
 
 ```sigil
 class Root:
