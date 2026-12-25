@@ -226,9 +226,12 @@ def merges_keys(target: SemanticType, source: SemanticType) -> bool:
     return bool(pairs) and has_keys and _merges_values(*pairs[0]) or any(merges_keys(*pair) for pair in pairs)
 
 
+_CHOICES = {ASTType.TERNARY_EXPRESSION, ASTType.MATCH_EXPRESSION}
+
+
 def _operands(node: ASTNode) -> list[ASTNode]:
     """Return the nodes that give an expression its value; the condition of a ternary does not."""
-    return node.children[1:] if node.type == ASTType.TERNARY_EXPRESSION else node.children
+    return arms_of(node) if node.type in _CHOICES else node.children
 
 
 def _without_options(kind: SemanticType) -> SemanticType:
@@ -275,7 +278,7 @@ def literal_only(node: ASTNode) -> bool:
     if node.type == ASTType.BINARY_EXPRESSION:
         if _operator(node) not in _ARITHMETIC:
             return False
-    elif node.type not in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION}:
+    elif node.type != ASTType.UNARY_EXPRESSION and node.type not in _CHOICES:
         return node.type in _NUMBER_LITERALS
     return all(literal_only(operand) for operand in _operands(node))
 
@@ -352,7 +355,10 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         while isinstance(kind, OptionType):
             kind = kind.inner
         kind = kind and (kind.wide or kind)
-        if literal_only(node):
+        if node.type == ASTType.MATCH_EXPRESSION:  # Each arm enters a union with its own type.
+            for arm in arms_of(node):
+                self._declare_wide_literal(arm, place, operand=operand)
+        elif literal_only(node):
             if isinstance(kind, UnionType) and is_floating(node):
                 kind = _literal_target(kind, FLOAT32)
             if kind in {FLOAT32, FLOAT64, COMPLEX}:
@@ -363,9 +369,6 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
                 self._declare_wide_literal(branch, place, operand=operand)
-        elif node.type == ASTType.MATCH_EXPRESSION:
-            for arm in node.children:
-                self._declare_wide_literal(arm.children[-1], place, operand=operand)
         elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)

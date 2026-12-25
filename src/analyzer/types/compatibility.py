@@ -152,7 +152,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         value = value.wide
     if isinstance(target, FunctionType) and isinstance(value, FunctionType):
         return (
-            target.effects == value.effects
+            # One that never blocks fits where one may. The other effects belong to a handler, so they have to be the same.
+            target.effects in (value.effects, value.effects | {"Blocking"})
             and (value.pure or not target.pure)
             and len(target.parameters) == len(value.parameters)
             and all(

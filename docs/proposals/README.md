@@ -142,7 +142,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [079](079-one-rule-for-get-and-remove.md) | One Rule for `get` and `remove` | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [080](080-more-collections.md) | More Collections | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [081](081-urls.md) | URLs | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [082](082-http.md) | HTTP | partial | 2026-12-25 | 2026-12-25 |  | |
+| [082](082-http.md) | HTTP | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [083](083-logging.md) | Logging | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [084](084-digests-and-passwords.md) | Digests and Passwords | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [085](085-binary-data.md) | Binary Data | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
