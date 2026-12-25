@@ -199,7 +199,7 @@ async fn next() -> Result[Option[Row], SqliteError]
   last row.
 - `last_id()` needs no `await`.
 
-[`21g-async-sqlite.sl`](../../examples/04-expert/21g-async-sqlite.sl) has all of this.
+[`21j-async-sqlite.sl`](../../examples/04-expert/21j-async-sqlite.sl) has all of this.
 
 ## Errors
 

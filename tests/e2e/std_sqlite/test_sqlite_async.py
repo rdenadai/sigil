@@ -1,4 +1,4 @@
-"""Native tests of `sqlite.connect`, the async form of docs/examples/04-expert/21g-async-sqlite.sl."""
+"""Native tests of `sqlite.connect`, the async form of docs/examples/04-expert/21j-async-sqlite.sl."""
 
 from __future__ import annotations
 

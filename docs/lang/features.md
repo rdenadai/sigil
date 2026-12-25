@@ -119,14 +119,17 @@ Designs without a guide page are in the
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
 | [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
+| [Time limits](std/time.md#time-limits-timeout) | [068](../proposals/068-time-limits.md) | [`21h-time-limits.sl`](../examples/04-expert/21h-time-limits.sl) | implemented |
 | [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Hex, base64, and UTF-8](std/encoding.md) | [062](../proposals/062-binary-and-text-encodings.md) | [`27-encodings.sl`](../examples/02-intermediate/27-encodings.sl) | implemented |
 | [JSON](std/json.md) | [063](../proposals/063-json.md) | [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl), [`28c-json-records.sl`](../examples/02-intermediate/28c-json-records.sl) | implemented |
 | [CSV](std/csv.md) | [066](../proposals/066-csv.md) | [`29-csv.sl`](../examples/02-intermediate/29-csv.sl) | implemented |
-| [SQLite](std/sqlite.md) | [078](../proposals/078-sqlite.md) | [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl), [`21g-async-sqlite.sl`](../examples/04-expert/21g-async-sqlite.sl) | implemented |
+| [SQLite](std/sqlite.md) | [078](../proposals/078-sqlite.md) | [`30-sqlite.sl`](../examples/02-intermediate/30-sqlite.sl), [`21j-async-sqlite.sl`](../examples/04-expert/21j-async-sqlite.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
+| [Worker pools](04-expert/16-workers.md#several-workers-for-one-queue) | [070](../proposals/070-worker-pools.md) | [`21i-worker-pools.sl`](../examples/04-expert/21i-worker-pools.sl) | implemented |
+| [TCP servers](std/net.md#servers) | [064](../proposals/064-tcp-servers.md) | [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl) | implemented |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
 | [Hot reload](04-expert/planned.md#hot-reload) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |
 

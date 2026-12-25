@@ -87,7 +87,7 @@ fn main() -> None:
 ```
 
 A missing key and a key with the value `None` then look the same. `'Bia' in nicknames`
-tells them apart. For a map with other values, `get(key)` alone is error `E0306`.
+tells them apart. `nicknames.get('Caio') == 'Cacá'` is true, and false for a missing key. For a map with other values, `get(key)` alone is error `E0306`.
 
 See [`08a-collection-operations.sl`](../../examples/02-intermediate/08a-collection-operations.sl)
 for both operations, or the

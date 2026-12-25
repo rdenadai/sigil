@@ -361,9 +361,11 @@ comparison_expression = bitwise_or_expression,
                         [ ordered_comparison_operator, bitwise_or_expression,
                           { ordered_comparison_operator, bitwise_or_expression }
                         | non_chained_comparison_operator, bitwise_or_expression
+                        | membership_operator, bitwise_or_expression, { range_operator, bitwise_or_expression }
                         | identity_operator, ( type | bitwise_or_expression ) ];
 ordered_comparison_operator = "<" | "<=" | ">" | ">=";
-non_chained_comparison_operator = "==" | "!=" | "in" | "∈" | "not" "in";
+non_chained_comparison_operator = "==" | "!=" | membership_operator;
+membership_operator = "in" | "∈" | "not" "in";
 identity_operator = "is" | "is" "not";
 (* The right operand of `is` is a type when it starts with a type keyword
    other than `None` (`int32`, `string`, `list`, `tuple`, `Callable`,

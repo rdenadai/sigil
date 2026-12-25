@@ -189,7 +189,8 @@ print(told(lost.commit()))
     run_with_asan(
         tmp_path,
         main(body),
-        "Busy: a transaction is open: use its methods until it ends\n" * 4
+        "Busy: a transaction is open: use its methods until it ends\n"
+        * 4
         + "[{n: 0}]\n1\nClosed: the transaction has ended\nClosed: the transaction has ended\n"
         "Constraint: FOREIGN KEY constraint failed\n"
         "Closed: the transaction has ended\nClosed: the transaction has ended\n[{n: 1}]\n"

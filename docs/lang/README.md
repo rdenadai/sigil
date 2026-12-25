@@ -100,7 +100,7 @@ Control over when and how a program runs.
 - [`std.worker`](std/worker.md): threads, and channels between them
 - [`std.testing`](std/testing.md): generators for property tests
 - [`std.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
-- [`std.net`](std/net.md): names and TCP clients
+- [`std.net`](std/net.md): names, TCP clients and servers
 
 ### [Tools](tools/README.md)
 

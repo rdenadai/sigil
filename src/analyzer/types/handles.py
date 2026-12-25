@@ -52,6 +52,14 @@ class TcpStreamType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class TcpListenerType(HandleType):
+    """A port at which std.net accepts clients."""
+
+    kind: ClassVar[str] = "TcpListener"
+    runtime: ClassVar[str] = "sigil_listener"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class ChildType(HandleType):
     """A child process that std.process started."""
 

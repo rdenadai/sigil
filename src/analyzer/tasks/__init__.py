@@ -31,6 +31,7 @@ from src.analyzer.types import (
     SemanticType,
     TaskType,
     TypeParameterType,
+    UnionType,
     UnknownType,
     JSON_NAME,
     is_json,
@@ -196,7 +197,11 @@ class TaskAnalyzerMixin:
         self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
     ) -> None:
         # Comparing an Option with None tests presence, not the handle itself.
-        if operator in {"==", "!="} and NONE in (left, right):
+        if (
+            operator in {"==", "!="}
+            and NONE in (left, right)
+            and not isinstance(right if left == NONE else left, UnionType)
+        ):
             return
         if kind := self._held_handle(left) or self._held_handle(right):
             self._raise_error(f"{kind} values have no ==", node, TypeMismatchError, code="E0300")

@@ -150,7 +150,7 @@ fn main() -> Result[None, Error]:
     print(try db.query_as[Server](whole))
     print(try db.query_as[Server](`{{whole}}, 'n' AS note`))
     print((try db.query_as[Named](whole)).get(0).text)
-    for sql in [{', '.join(wrong)}]:
+    for sql in [{", ".join(wrong)}]:
         print(told(db.query_as[Server](sql)))
     print(told(db.query_as[Server]('SELECT 1 AS name')))
     print(told(db.query_as[Server](whole.replace(', NULL AS old', ''))))

@@ -292,6 +292,7 @@ UNIT = "requires value in ['day', 'month']"
         ("string where 'a' <= value < 'c'", ["'a'", "'bz'"], ["'A'", "'c'", "'é'"]),
         ("int32 where value in [1, -2]", ["1", "-2"], ["5", "2"]),
         ("int32 where value in {1, 2}", ["2"], ["5"]),
+        ("int32 where value in (1, 2)", ["2"], ["5"]),
         ("int32 where value in (1..4)", ["1", "3"], ["0", "4"]),
         ("int32 where value in (1..=4)", ["1", "4"], ["0", "5"]),
         ("int32 where value in (4..1)", ["4", "2"], ["1", "5"]),

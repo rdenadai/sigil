@@ -119,7 +119,10 @@ def _compile_once(directory: Path, name: str, command: list[str], sources: list[
         # The other workers wait for these objects, so a few compilers can run at the same time.
         with ThreadPoolExecutor(3) as jobs:
             compiled = jobs.map(
-                lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=HANG_SECONDS), sources
+                lambda source: subprocess.run(
+                    [*command, "-c", source], cwd=directory, check=True, timeout=HANG_SECONDS
+                ),
+                sources,
             )
             list(compiled)
 
@@ -197,7 +200,8 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     """
     ir_text = program.read_text()
     uses_workers = "@sigil_worker_" in ir_text
-    uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in ("io", "net", "stream", "process", "sqlite"))
+    natives = ("io", "net", "listener", "stream", "process", "sqlite")
+    uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in natives)
     if "@sigil_task_" not in ir_text and not uses_io:
         return []
     runtime = _runtime_objects(*flags)
@@ -309,7 +313,9 @@ def _asan_is_available() -> bool:
 
 @lru_cache(maxsize=1)
 def _asan_pipeline() -> str:
-    version = subprocess.run(["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS).stdout
+    version = subprocess.run(
+        ["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS
+    ).stdout
     match = re.search(r"LLVM version (\d+)", version)
     if match is None:
         raise RuntimeError("Could not determine LLVM opt version")
