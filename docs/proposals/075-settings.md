@@ -1,15 +1,15 @@
 ---
 sep: 075
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Settings
 
-> **Status:** proposed. Answers #215. Uses the way in which [SEP-063](063-json.md) fills a record.
+> **Status:** accepted. Answers #215. Uses the way in which [SEP-063](063-json.md) fills a record.
 
 ## Motivation
 
@@ -124,9 +124,9 @@ TEXT="two\nlines"
 - **The arguments of the program as a fourth place.** They have a form of their own (`--port 80`),
   help texts, and commands. That is another module.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Read `.env` without being asked? | yes, only from the current directory, and the environment wins |
 | Suggest the right name for a typing mistake in `.env`? | yes, in the error for a missing field |
