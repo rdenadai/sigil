@@ -113,3 +113,20 @@ def test_a_new_name_has_the_type_of_the_value() -> None:
 
 def test_an_option_of_none_and_a_json_keep_their_types() -> None:
     analyze("if x is None:\n    return x\nlet y: Option[None] = x\nreturn y", "x: Option[None]", "Option[None]")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "if e is None:\n    return 0\nif e is Small:\n    return e.n\nreturn 1",
+        "if e is not Error:\n    return 0\nif e is Small:\n    return e.n\nreturn 1",
+        "return e is not None and e is Small ? e.n : 0",
+        "if e is None:\n    return 0\nreturn match e:\n    s: Small => s.n\n    _ => 1",
+        # A test that somebody wrote before the one for None was there.
+        "if e is None:\n    return 0\nif e is Error:\n    return 1\nreturn 2",
+    ],
+)
+def test_the_value_of_a_protocol_can_be_tested_for_a_record(body: str) -> None:
+    record = "record Small:\n    message: string\n    n: int32\n\n"
+    source = f"{record}fn f(e: Option[Error]) -> int32:\n{indent(body, '    ')}\n"
+    SemanticAnalyzer(Parser(Lexer("narrow.sl", source.splitlines()).tokenize()).parse()).analyze()
