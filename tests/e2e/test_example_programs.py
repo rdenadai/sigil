@@ -311,6 +311,15 @@ EXPECTED_OUTPUTS = {
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
         "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
     ),
+    "02-intermediate/30-urls.sl": (
+        "example.com\nsigil\n[sigil, new]\n"
+        "https://example.com/search?tag=sigil&tag=new&name=Ana%20%26%20Bia\n"
+        "https://example.com/help\nhttps://example.com/search?page=2\nhttps://docs.example.com/a/b\n"
+        "a%2Fb%20%C3%A9\na/b é\nfrom=S%C3%A3o%20Paulo&to=Rio\ncolor: red\ncolor: blue\nsize: 10 cm\n"
+        "[files, 2026/12, report]\nhttps://ana:***@example.com:8443/\n::1 on port 8080\n"
+        "expected a scheme, as 'https:' at position 0\nexpected %20 in the place of a space at position 22\n"
+        "expected a port from 1 to 65535 at position 19\n"
+    ),
     "02-intermediate/29-multi-map.sl": (
         "sent: 5 values\n  accept: text/html\n  accept: text/plain\n  host: example.com\n  cookie: theme=dark\n"
         "  cookie: lang=pt\ntext/html\nNone\nnone\n[theme=dark, lang=pt]\ntrue\n[theme=dark, lang=pt]\n[]\n"
