@@ -1,4 +1,4 @@
-"""Channels of std.worker: order, full channels, closing, handles that move, cancellation and traps.
+"""Channels of std.worker: order, full channels, closing, handles that are sent, cancellation and traps.
 
 docs/examples/04-expert/21f-workers.sl
 """
@@ -87,12 +87,15 @@ async fn blocked(tx: Sender[string]) -> Result[None, WorkerError]:
     return await worker.send(tx, 'waits')
 
 async fn blocked_send_without_receiver() -> Result[Result[None, WorkerError], WorkerError]:
-    let (tx, rx) = try worker.channel[string](1)
+    let (tx, started) = try with_a_worker()
     let sending = spawn(blocked(tx))
-    await io.sleep(1)
-    let started = try worker.spawn(drop_it, rx)
     try await worker.join(started)
     return Ok(await sending)
+
+# The worker has the only Receiver.
+fn with_a_worker() -> Result[tuple[Sender[string], Worker[None]], WorkerError]:
+    let (tx, rx) = try worker.channel[string](1)
+    return Ok((tx, try worker.spawn(drop_it, rx)))
 
 fn drop_it(rx: Receiver[string]) -> None:
     return None
@@ -147,7 +150,7 @@ def test_a_message_is_a_copy_from_the_time_of_the_call(tmp_path: Path) -> None:
     run_everywhere(tmp_path, IMPORTS + source, "([a], [a, b], [a, b, c])\n([a, b, c], [a, b, c])\n")
 
 
-def test_a_receiver_goes_to_one_worker(tmp_path: Path) -> None:
+def test_a_receiver_that_was_sent_keeps_working(tmp_path: Path) -> None:
     source = """async fn consume(rx: Receiver[string]) -> int32:
     let count = 0
     loop true:
@@ -157,24 +160,21 @@ def test_a_receiver_goes_to_one_worker(tmp_path: Path) -> None:
         count += 1
     return count
 
-async fn waiting(rx: Receiver[string]) -> None:
-    print(await worker.recv(rx))
-
 async fn main() -> Result[None, WorkerError]:
     let (tx, rx) = try worker.channel[string](4)
-    let task = spawn(waiting(rx))
+    let waiting = spawn(worker.recv(rx))
     await io.sleep(1)
     let consumer = try worker.spawn(consume, rx)
-    await task
-    print(await worker.recv(rx))
     for i in 0..20:
         try await worker.send(tx, `{i}`)
+    print(try await waiting)
+    let count = 1
     worker.close(tx)
-    print(try await worker.join(consumer))
+    count += await consume(rx)
+    print(count + try await worker.join(consumer))
     return Ok(None)
 """
-    moved = "Err(WorkerError { reason: Closed, message: recv: the receiver was sent to another worker })\n"
-    run_everywhere(tmp_path, IMPORTS + source, f"{moved}{moved}20\n")
+    run_everywhere(tmp_path, IMPORTS + source, "0\n20\n")
 
 
 def test_channels_go_through_channels_and_results(tmp_path: Path) -> None:

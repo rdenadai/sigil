@@ -1,15 +1,17 @@
 ---
 sep: 070
-status: accepted
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Worker Pools
 
-> **Status:** accepted. Answers #505 with one change to [SEP-045](045-workers-and-isolates.md).
+> **Status:** implemented. Answers #505 with one change to [SEP-045](045-workers-and-isolates.md).
+
+**Guide:** [Workers](../lang/04-expert/16-workers.md#several-workers-for-one-queue). **Example:** [`21i-worker-pools.sl`](../examples/04-expert/21i-worker-pools.sl).
 
 ## Motivation
 
@@ -17,9 +19,9 @@ A request that resizes an image stops all other requests of its thread. The work
 worker, and starting a thread for each request does not end well. A program needs a few workers
 that share a queue.
 
-Today it cannot have that. A channel has one receiver: when a second worker gets it, the first one
-loses it, and the second ends with `Closed`. The program must give each worker its own channel,
-and guess who will be free first.
+Before this SEP it could not have that. A channel had one receiver: when a second worker got it,
+the first one lost it, and its `recv` failed with `Closed`. The program had to give each worker its
+own channel, and guess who would be free first.
 
 ## Proposal
 
@@ -74,10 +76,25 @@ What a pool needs is there already:
   there and it is the only one that is free.
 - The messages of one sender leave the channel in their order. With several receivers they can be
   finished in another.
-- `send` gives `Closed` when the last receiver in all workers is gone.
-- A cancelled `recv` puts its message back at the front, and another receiver may take it.
+- `send` gives `Closed` when the last receiver in all workers is gone. The one that `main` keeps
+  after it started the workers counts too.
+- A message that a `recv` got and the program did not see goes back to its place in the queue, and
+  another receiver may take it. This holds for a cancelled `recv`, for one that nobody awaited, and
+  for the end of a worker by a trap.
 
-Programs of today keep their meaning, except one that relied on the error of the old receiver.
+Two kinds of older programs change. One relied on the error of the old receiver. The other gave its
+only receiver to a worker, kept the variable, and relied on `Closed` when that worker ended: its
+`send` now waits when the channel is full. The same holds for a pool whose workers have all failed.
+To get `Closed` there, make the channel in a function that starts the workers and returns only the
+`Sender`:
+
+```sigil
+fn start_pool(size: int32) -> Result[Sender[Job], WorkerError]:
+    let (jobs, inbox) = try worker.channel[Job](16)
+    for _ in 0..size:
+        let _ = try worker.spawn(work, inbox)
+    return Ok(jobs)
+```
 
 ### When a job fails
 
@@ -109,11 +126,13 @@ Sockets stay where they were accepted. Only the data of a job goes to the pool.
 
 ## Implementation notes
 
-- The queue already has a lock. It gets a list of the waiting receivers, from several event loops,
-  in place of one, and a count of receivers.
-- Tests: no message lost or given twice with 8 workers and 1,000,000 messages; cancel while a
-  message arrives; close with waiting receivers; the last receiver that ends by a trap; TSan and
-  ASan. The speed with one receiver must stay as it is.
+- The queue already had a lock and a list of the waiting receivers. It got a count of receivers in
+  place of a flag. A message goes to the receiver that waits longest.
+- Each message has a number, so one that comes back finds its place. Each worker knows the results
+  of `recv` that it holds, and gives back the ones that nobody saw when it traps.
+- Tests, in `tests/e2e/workers/test_pools.py`, with TSan and ASan: no message lost or given twice
+  with 8 workers; cancel while a message arrives; close with waiting receivers; the last receiver
+  that ends by a trap; messages on their way to a worker that traps.
 
 ## Alternatives considered
 

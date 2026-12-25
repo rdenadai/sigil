@@ -365,3 +365,74 @@ def test_the_condition_reads_an_imported_constant(tmp_path: Path, condition: str
     [(code, line, message)] = errors(tmp_path, f"{start}{broken}\n", **modules)
     assert (code, line) == ("E0401", 4)
     assert message.startswith(f"{broken} is not a valid Tested")
+
+
+@pytest.mark.parametrize(
+    ("clause", "good", "bad"),
+    [
+        ("part in ['day', 'month']", "'day', 1", "'days', 1"),
+        ("part in {'day', KIND}", "'week', 1", "'days', 1"),
+        ("part not in ['day']", "'days', 1", "'day', 1"),
+        ("part.len() < 4", "'day', 1", "'days', 1"),
+        ("n in (0..LIMIT)", "'day', 2", "'day', 3"),
+        ("n in [1, LIMIT]", "'day', 3", "'day', 2"),
+        ("part in ['day'] or n > 1", "'days', 2", "'days', 1"),
+    ],
+)
+def test_membership_in_a_contract(tmp_path: Path, clause: str, good: str, bad: str) -> None:
+    source = f"""\
+const LIMIT = 3
+const KIND = 'week'
+record Step:
+    part: string
+    n: int32
+    invariant {clause}
+class Clock:
+    pub fn new(part: string, n: int32):
+        requires {clause}
+        print(part)
+    pub fn turn(self, part: string, n: int32) -> None:
+        requires {clause}
+        print(part)
+    pub static fn of(part: string, n: int32) -> None:
+        requires {clause}
+        print(part)
+fn wait(part: string, n: int32) -> None:
+    requires {clause}
+    print(part)
+fn main() -> None:
+"""
+
+    def body(given: str) -> str:
+        part, n = given.split(", ")
+        return (
+            f"    wait({given})\n    wait(n={n}, part={part})\n    let clock = Clock({good})\n    let other = Clock({given})\n"
+            f"    clock.turn({given})\n    Clock.of({given})\n    print(Step {{ part: {part}, n: {n} }})\n"
+        )
+
+    assert errors(tmp_path, source + body(good)) == []
+    first = source.count("\n") + 1
+    call = "This call breaks the contract of '%s': requires " + clause
+    assert errors(tmp_path, source + body(bad)) == [
+        ("E0401", first, call.replace("%s", "wait")),
+        ("E0401", first + 1, call.replace("%s", "wait")),
+        ("E0401", first + 3, call.replace("%s", "new")),
+        ("E0401", first + 4, call.replace("%s", "turn")),
+        ("E0401", first + 5, call.replace("%s", "of")),
+        ("E0401", first + 6, f"This value breaks the contract of 'Step': invariant {clause}"),
+    ]
+
+
+def test_a_method_with_the_name_len_is_not_the_length_of_a_string(tmp_path: Path) -> None:
+    source = """\
+class Bag:
+    pub fn len(self) -> int64:
+        return 5
+fn f(bag: Bag, text: string) -> None:
+    requires bag.len() == 5
+    requires text.len() == 5
+    print(text)
+fn main() -> None:
+    f(Bag(), 'seven..')
+"""
+    assert errors(tmp_path, source) == [("E0401", 9, "This call breaks the contract of 'f': requires text.len() == 5")]
