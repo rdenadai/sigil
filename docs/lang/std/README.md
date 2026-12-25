@@ -21,6 +21,7 @@ with their signatures, their errors, and a small program.
 | [`std.time`](time.md) | measure time, read the clock, wait, and limit a wait | |
 | [`std.date`](date.md) | compute with days and months, and read and write dates in any time zone | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
+| [`std.stats`](stats.md) | summarize numbers, compare two rows of them, and measure distances | |
 | [`std.regex`](regex.md) | check, search, replace, and split a text by a pattern | |
 | [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.binary`](binary.md) | read and write numbers and text in bytes, as file formats and protocols do | |
