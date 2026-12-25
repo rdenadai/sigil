@@ -23,12 +23,11 @@ Run [`40-series.sl`](../../examples/02-intermediate/40-series.sl) for a complete
 
 ```text
 fn interpolate(x: Numbers, y: Numbers, at: float64 | Numbers, outside: Outside = Outside.Stop) -> as `at`
-fn integrate(y: Numbers, x: Numbers) -> float64
-fn integrate(y: Numbers, step: float64 = 1.0) -> float64
+fn integrate(y: Numbers, x: Option[Numbers] = None, step: float64 = 1.0) -> float64
 fn differences(values: Numbers) -> as `values`
 ```
 
-`Numbers` stands here for a `list[float64]` or a matrix of `float64`, `float32`, `int32`, or
+`Numbers` is the name of the module for a `list[float64]` or a matrix of `float64`, `float32`, `int32`, or
 `int8` with one dimension.
 
 - `interpolate` gives the value on the line between the two points beside `at`. `at` is one place

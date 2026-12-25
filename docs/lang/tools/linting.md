@@ -26,6 +26,7 @@ compiler errors instead and exits 1.
 | `L0003` | `unreachable-code` | the first statement after `return`, `break`, or `continue` |
 | `L0004` | `shadowed-variable` | a local that hides a local or parameter of an enclosing scope |
 | `L0005` | `duplicate-match-arm` | an arm an earlier unguarded arm already matches |
+| `L0006` | `unused-alias` | a [type alias](../02-intermediate/07-match.md#name-a-type) that nothing names |
 | `L0201` | `pure-candidate` | a function or method that could be declared [`pure`](../04-expert/12-pure-functions.md); off by default |
 | `L0401` | `comptime-candidate` | a call in a loop or in a module `const` that [`comptime`](../04-expert/18-comptime.md) could compute in the build |
 | `L0501` | `sql-template` | a value inside a template for the SQL of [`std.sqlite`](../std/sqlite.md#values), where a `?` belongs |

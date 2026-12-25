@@ -8,7 +8,7 @@ from std.collections import MultiMap
 from std.http.cookies import SameSite, cookie_line, new_cookies, sent_cookies
 from std.http.forms import FormData, is_kind, read_form
 from std.http.kinds import kind_of
-from std.http.wire import BodyReader, Headers, HttpError, HttpReason, append_all, failed, headers_of
+from std.http.wire import BodyReader, Fields, Headers, HttpError, HttpReason, append_all, failed, headers_of
 from std.fs import FileInfo
 from std.io import IoError, IoReason
 from std.json import FromJson, Json, JsonError, ToJson
@@ -156,7 +156,7 @@ export class Request(Message):
     pub url: Url = Url()
     pub client: Address
 
-    fn new(method: string, address: Union[string, Url], headers: Union[MultiMap[string, string], map[string, string]] = {}, body: Union[string, list[byte]] = '', client: Address = Address { host: '127.0.0.1', port: 0 }, reader: Option[BodyReader] = None, length: int64 = 0, limit: int64 = MAX_ANSWER):
+    fn new(method: string, address: Union[string, Url], headers: Fields = {}, body: Union[string, list[byte]] = '', client: Address = Address { host: '127.0.0.1', port: 0 }, reader: Option[BodyReader] = None, length: int64 = 0, limit: int64 = MAX_ANSWER):
         super(headers_of(headers), reader is None ? data_of(body).len() : length, data_of(body), reader, None, limit)
         self.method = method
         self.url := address_of(address)
@@ -176,7 +176,7 @@ export class Response(Message):
     # Where the answer came from, after all redirects
     pub url: Url
 
-    fn new(status: int32, headers: Union[MultiMap[string, string], map[string, string]] = {}, body: list[byte] = [], source: Option[Callable[Task[Result[Option[list[byte]], Error]]]] = None, length: int64 = -1, reader: Option[BodyReader] = None, url: Url = Url()):
+    fn new(status: int32, headers: Fields = {}, body: list[byte] = [], source: Option[Callable[Task[Result[Option[list[byte]], Error]]]] = None, length: int64 = -1, reader: Option[BodyReader] = None, url: Url = Url()):
         super(headers_of(headers), reader is None and source is None ? body.len() : length, body, reader, source, MAX_ANSWER)
         self.status = status
         self.url = url
@@ -214,34 +214,34 @@ fn address_of(address: Union[string, Url]) -> Url:
         Err(_) => start
 
 # With this type, unless the headers have one
-fn typed(kind: string, headers: Union[MultiMap[string, string], map[string, string]]) -> Headers:
+fn typed(kind: string, headers: Fields) -> Headers:
     let found = headers_of(headers)
     if not found.contains('content-type'):
         found.set('content-type', kind)
     return found
 
-export fn text(value: string, status: int32 = 200, headers: Union[MultiMap[string, string], map[string, string]] = {}) -> Response:
+export fn text(value: string, status: int32 = 200, headers: Fields = {}) -> Response:
     return Response(status, typed('text/plain; charset=utf-8', headers), encoding.utf8(value))
 
-export fn html(value: string, status: int32 = 200, headers: Union[MultiMap[string, string], map[string, string]] = {}) -> Response:
+export fn html(value: string, status: int32 = 200, headers: Fields = {}) -> Response:
     return Response(status, typed('text/html; charset=utf-8', headers), encoding.utf8(value))
 
-export fn bytes(value: list[byte], status: int32 = 200, headers: Union[MultiMap[string, string], map[string, string]] = {}) -> Response:
+export fn bytes(value: list[byte], status: int32 = 200, headers: Fields = {}) -> Response:
     return Response(status, typed('application/octet-stream', headers), value)
 
-export fn json[T: ToJson](value: T, status: int32 = 200, headers: Union[MultiMap[string, string], map[string, string]] = {}) -> Result[Response, JsonError]:
+export fn json[T: ToJson](value: T, status: int32 = 200, headers: Fields = {}) -> Result[Response, JsonError]:
     return Ok(Response(status, typed('application/json', headers), encoding.utf8(try format.dump(value))))
 
-export fn redirect(url: Union[string, Url], status: int32 = 303, headers: Union[MultiMap[string, string], map[string, string]] = {}) -> Response:
+export fn redirect(url: Union[string, Url], status: int32 = 303, headers: Fields = {}) -> Response:
     let found = headers_of(headers)
     found.set('location', url is string ? url : url.to_string())
     return Response(status, found)
 
-export fn stream(source: Callable[Task[Result[Option[list[byte]], Error]]], status: int32 = 200, headers: Union[MultiMap[string, string], map[string, string]] = {}) -> Response:
+export fn stream(source: Callable[Task[Result[Option[list[byte]], Error]]], status: int32 = 200, headers: Fields = {}) -> Response:
     return Response(status, typed('application/octet-stream', headers), source=source)
 
 # Opening and reading a file wait for the disk, each time for one piece at most.
-export fn file(path: string, status: int32 = 200, headers: Union[MultiMap[string, string], map[string, string]] = {}) -> Result[Response, IoError]:
+export fn file(path: string, status: int32 = 200, headers: Fields = {}) -> Result[Response, IoError]:
     let details = try file_details(path)
     # A pipe can wait for ever, and nothing has its size.
     if details.kind != 'file':

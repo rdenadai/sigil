@@ -76,7 +76,7 @@ def test_errors_say_the_name_and_not_the_union(tmp_path: Path, line: str, messag
 
 
 def test_a_program_cannot_declare_such_a_name(tmp_path: Path) -> None:
-    assert "The type 'Tree' needs a condition" in errors(tmp_path, "type Tree = Option[int32]\n")
+    assert "The type 'Tree' has no end" in errors(tmp_path, "type Tree = Union[int32, list[Tree]]\n")
 
 
 @pytest.mark.parametrize(

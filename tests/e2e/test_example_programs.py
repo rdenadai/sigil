@@ -133,6 +133,7 @@ EXPECTED_OUTPUTS = {
         "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
         "nothing\nwhat is a blob?\nless than nothing\n3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
     ),
+    "03-advanced/15i-type-aliases.sl": "point 1 2\npath of 2\n1\ncircle 3\ntext hello\n[(a, 1), (b, 2)]\n4\n",
     "03-advanced/15h-gadts.sl": (
         "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\n"
         "Same { left: Country, right: Country }\n"

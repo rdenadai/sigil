@@ -66,11 +66,13 @@ from src.analyzer.matrix.operators import MatrixOperatorAnalyzerMixin
 from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
 from src.analyzer.present_values import PresentValueAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
+from src.analyzer.type_aliases import TypeAliasMixin
 from src.analyzer.unions import UnionAnalyzerMixin
 from src.analyzer.workers import WorkerAnalyzerMixin
 
 
 class SemanticAnalyzer(
+    TypeAliasMixin,
     PredeclarationMixin,
     ClassHierarchyMixin,
     TypeCycleMixin,
@@ -242,6 +244,7 @@ class SemanticAnalyzer(
         self._predeclare_imports()
         if self.diagnostics:
             return self._finish()
+        self._predeclare_aliases()
         self._predeclare_effect_names()
         self._predeclare_protocols()
         self._predeclare_records()
@@ -257,6 +260,7 @@ class SemanticAnalyzer(
         self._lower_row_tails()
         self._predeclare_effects()
         self._predeclare_compile_time_values()
+        self._check_aliases()
         self._predeclare_effect_functions()
         self._bind_record_checks()
         self._bind_refinements()

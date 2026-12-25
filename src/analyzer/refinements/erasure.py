@@ -6,31 +6,40 @@ refined type gets the name that it has with the base type, and every table that 
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import fields
+from functools import cache
 from typing import Any
 
 from src.analyzer.refinements.types import erase
 from src.analyzer.symbols import RefinementSymbol
-from src.analyzer.type_parts import holds_refinement
+from src.analyzer.type_parts import direct_parts
 from src.analyzer.types import SemanticType, substitute_type
 
 _PLAIN = {str, int, bool, float, bytes, type(None)}
 
 
-def _parts(item: Any) -> Iterator[Any]:
-    kind = type(item)
+@cache
+def _slots(kind: type) -> tuple[str, ...]:
+    """The slots of a class, with those of its base classes."""
+    found: list[str] = []
+    for owner in kind.__mro__:
+        names = getattr(owner, "__slots__", ())
+        found += (names,) if isinstance(names, str) else names
+    return tuple(found)
+
+
+def _parts(item: Any) -> list[Any]:
+    kind: Any = type(item)
+    found: list[Any] = []
     # The result of an analysis is a dictionary with attributes.
     if isinstance(item, dict):
-        yield from item.keys()
-        yield from item.values()
+        found += [*item.keys(), *item.values()]
     elif kind in {list, tuple, set, frozenset}:
-        yield from item
+        found += item
     if kind.__module__.startswith("src."):
-        yield from getattr(item, "__dict__", {}).values()
-        for owner in kind.__mro__:
-            names = getattr(owner, "__slots__", ())
-            yield from (getattr(item, name, None) for name in ((names,) if isinstance(names, str) else names))
+        found += getattr(item, "__dict__", {}).values()
+        found += [getattr(item, name, None) for name in _slots(kind)]
+    return found
 
 
 def erase_refinements(analyses: dict[str, Any]) -> None:
@@ -46,6 +55,14 @@ def erase_refinements(analyses: dict[str, Any]) -> None:
     seen: dict[int, Any] = {}
     kinds: list[SemanticType] = []
     tables: list[dict[Any, Any] | set[Any]] = []
+    refined: dict[int, bool] = {}
+
+    def holds_refinement(kind: SemanticType) -> bool:
+        # The types of a program share their parts, so each of them is read once.
+        if (known := refined.get(id(kind))) is None:
+            known = refined[id(kind)] = kind.wide is not None or any(map(holds_refinement, direct_parts(kind)))
+        return known
+
     while pending:
         item = pending.pop()
         if type(item) in _PLAIN or id(item) in seen:

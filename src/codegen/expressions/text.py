@@ -280,8 +280,7 @@ class TextCodegenMixin:
         others = [
             (name, self._text_witness(name), self._source_type_name(ClassType(name)))
             for name in candidates
-            # `Box.string` is a layout of the class, but no object of type `Box[int32]` has it.
-            if name.split(".", 1)[0] != layout.split(".", 1)[0]
+            if name != layout
         ]
         others = [other for other in others if other[1] is not None or other[2] != own]
         if not others:

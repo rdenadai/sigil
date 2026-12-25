@@ -29,7 +29,7 @@ from src.analyzer.refinements.comptime_parts import ComptimePartsMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.static_values import STATIC_METHODS
 from src.analyzer.statements import INTEGER_LIMITS
-from src.analyzer.symbols import FunctionSymbol, RefinementSymbol, qualified_codegen_name
+from src.analyzer.symbols import AliasSymbol, FunctionSymbol, RefinementSymbol, qualified_codegen_name
 from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
     FLOAT32,
@@ -79,18 +79,29 @@ class RefinementAnalyzerMixin(ComptimePartsMixin):
 
         def declare(name: str) -> None:
             node = nodes[name]
-            base = str(node.metadata["base"].value)
             if name in open_names:
                 self._raise_error(f"The type '{name}' has no end: it is its own base", node, code="E0400")
             open_names.append(name)
+            base = str(self._written_base(node.metadata["base"]).value)
             if base in nodes and not self.current_scope.contains_local(base):
                 declare(base)
+                self._bind_aliases()
             open_names.pop()
             if not self.current_scope.contains_local(name):
                 self._declare_refinement(name, node)
 
         for name in nodes:
             declare(name)
+
+    def _written_base(self: Any, written: ASTNode) -> ASTNode:
+        """Return what a chain of aliases names."""
+        passed: list[object] = []
+        while isinstance(symbol := self.current_scope.lookup(str(written.value)), AliasSymbol):
+            if symbol.is_known or any(symbol is item for item in passed):
+                break
+            passed.append(symbol)
+            written = symbol.declaration.metadata["base"]
+        return written
 
     def _declare_refinement(self: Any, name: str, node: ASTNode) -> None:
         clause = node.metadata["where"]
