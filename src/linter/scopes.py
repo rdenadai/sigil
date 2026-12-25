@@ -1,4 +1,4 @@
-"""Name rules: unused-variable (L0001), unused-import (L0002), and shadowed-variable (L0004).
+"""Name rules: unused-variable (L0001), unused-import (L0002), shadowed-variable (L0004), and unused-alias (L0006).
 
 One walk over the parsed AST resolves names the way the analyzer scopes them: a block opens a scope, a binding is
 visible from its declaration on, and a nested function sees the bindings of the functions around it. Any name the
@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields, is_dataclass
 from typing import Any
 
-from src.linter.rules import SHADOWED_VARIABLE, UNUSED_IMPORT, UNUSED_VARIABLE, LintDiagnostic, Rule
+from src.linter.rules import SHADOWED_VARIABLE, UNUSED_ALIAS, UNUSED_IMPORT, UNUSED_VARIABLE, LintDiagnostic, Rule
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import _walk_ast_nodes
 
@@ -26,6 +26,7 @@ DECLARED_NAME_TYPES = {
     ASTType.CLASS_DECLARATION,
     ASTType.RECORD_DECLARATION,
     ASTType.REFINEMENT_DECLARATION,
+    ASTType.TYPE_ALIAS_DECLARATION,
     ASTType.ENUM_DECLARATION,
     ASTType.EFFECT_DECLARATION,
     ASTType.TEST_DECLARATION,
@@ -76,6 +77,11 @@ class NameRules:
 
     def run(self, program: list[ASTNode]) -> list[LintDiagnostic]:
         self.scopes.append({})
+        for statement in program:  # A type can stand before its declaration.
+            exported = statement.type == ASTType.EXPORT_DECLARATION and statement.value == "declaration"
+            alias = statement.children[0] if exported else statement
+            if alias.type == ASTType.TYPE_ALIAS_DECLARATION:
+                self.bind(alias.value, alias, None if exported else UNUSED_ALIAS)
         for statement in program:
             self.statement(statement)
         self.close(self.scopes.pop())
@@ -344,6 +350,8 @@ class NameRules:
         elif binding.rule is UNUSED_IMPORT and node is not None:
             finding = self.report(UNUSED_IMPORT, f"unused import `{binding.name}`", node, node.value[0])
             finding.fix = (binding.owner, node)
+        elif binding.rule is UNUSED_ALIAS:
+            self.report(UNUSED_ALIAS, f"unused type alias `{binding.name}`", node, binding.name)
         else:
             self.report(UNUSED_VARIABLE, f"unused variable `{binding.name}`", node, binding.name)
 

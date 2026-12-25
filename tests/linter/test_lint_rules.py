@@ -436,3 +436,13 @@ def test_a_value_in_the_text_of_sql_is_reported(tmp_path: Path) -> None:
         "    return Ok(None)\n"
     )
     assert lint(tmp_path, source) == [("sql-template", 7), ("sql-template", 11), ("sql-template", 12)]
+
+
+def test_an_alias_that_nothing_names_is_reported(tmp_path: Path) -> None:
+    # Coverage: docs/examples/03-advanced/15i-type-aliases.sl
+    source = (
+        "fn show(early: Early) -> None:\n    print(early is Part)\n\n"
+        "type Early = Union[Part, string]\ntype Part = int32\ntype Unused = Part\n"
+        "export type Public = int32\ntype _Quiet = int32\n\nfn main() -> None:\n    show(1)\n"
+    )
+    assert lint(tmp_path, source) == [("unused-alias", 6)]

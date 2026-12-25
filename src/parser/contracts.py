@@ -90,21 +90,26 @@ class ContractParserMixin(ParserBase):
         function.is_pure = function.is_lemma = True
         return lemma
 
-    def _refinement_declaration(self) -> ASTNode:
-        """Parse `type Port = int32 where 1 <= value <= 65535`; `where` is a keyword only here."""
+    def _type_declaration(self) -> ASTNode:
+        """Parse `type Port = int32 where value > 0`, or the alias `type Names = list[string]`.
+
+        `where` is a keyword only here.
+        """
         start = self._match({TokenKeyword.TYPE})
         name = self._match({TokenIdentifier.IDENTIFIER})
+        if (token := self._current_token()) is not None and token.type == TokenDelimiter.LBRACKET:
+            raise ParserError(
+                f"The type '{name.value}' cannot have parameters",
+                line=token.line,
+                column=token.column,
+                code="E0400",
+                help="Write the whole type after the `=`, or declare a record, an enum or a class with parameters",
+            )
         self._match({TokenOperator.EQUAL})
         base = self._parse_type()  # type: ignore[attr-defined]
         where = self._current_token()
         if where is None or where.type != TokenIdentifier.IDENTIFIER or where.value != "where":
-            raise ParserError(
-                f"The type '{name.value}' needs a condition",
-                line=start.line,
-                column=start.column,
-                code="E0400",
-                help=f"Write what every value satisfies, as in `type {name.value} = int32 where value > 0`",
-            )
+            return ASTNode(ASTType.TYPE_ALIAS_DECLARATION, name.value, [], start, {"base": base})
         self._advance()
         first = self.pos
         condition = self._expression()  # type: ignore[attr-defined]

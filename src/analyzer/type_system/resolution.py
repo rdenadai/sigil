@@ -8,6 +8,7 @@ from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.analyzer.matrix.elements import matrix_element_problem
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import (
+    AliasSymbol,
     ClassSymbol,
     EffectSymbol,
     EnumSymbol,
@@ -139,6 +140,8 @@ class TypeResolutionMixin:
             if symbol is None and type_name == "cstring":
                 return CSTRING
             self._reject_value_name(symbol, type_name, node)
+            if isinstance(symbol, AliasSymbol):
+                return self._alias_type(symbol)
             if isinstance(symbol, HandleSymbol) and symbol.type_parameters:
                 self._raise_error(f"Generic type '{type_name}' expects 1 argument(s), got 0", node, code="E0372")
             if symbol is None and type_name == "Matrix":
@@ -282,6 +285,8 @@ class TypeResolutionMixin:
         self._reject_value_name(symbol, type_name, node)
         self._reject_bare_generic(symbol, type_name, node)
         self._reject_static_protocol_value(symbol, node)
+        if isinstance(symbol, AliasSymbol):
+            return self._alias_type(symbol)
         return symbol.type
 
     def _reject_bare_type(self: Any, annotation: Any, node: ASTNode) -> None:
@@ -373,6 +378,8 @@ class TypeResolutionMixin:
             if symbol is None:
                 self._note_unknown_type(str(value), node)
                 return UnknownType(f"unknown type: {value}")
+            if isinstance(symbol, AliasSymbol):
+                return self._alias_type(symbol)
             return symbol.type
         if node.type == ASTType.NAMED_ARGUMENT:
             # Only a protocol has associated types to bind; its generic type reads the names itself.
