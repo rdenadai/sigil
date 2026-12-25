@@ -513,7 +513,7 @@ fn quoted(text: string) -> string:
     found.append(b'"')
     return encoding.from_utf8_lossy(found)
 
-# What follows turns a Json into a value of another type, and back. `src/analyzer/json_methods.py` has the function of
+# What follows turns a Json into a value of another type, and back. `src/analyzer/json_methods/` has the function of
 # each type, and the functions that `@derive` writes for a record call the rest.
 
 fn problem(message: string) -> JsonError:
@@ -694,7 +694,9 @@ fn fields_of(value: Json) -> Result[map[string, Json], JsonError]:
 fn field[T: FromJson](fields: map[string, Json], name: string) -> Result[T, JsonError]:
     return field_result(name, name in fields, T.from_json(fields.get(name)))
 
-fn read_field[T](fields: map[string, Json], name: string, read: Callable[Json, Result[T, JsonError]] & {}) -> Result[T, JsonError]:
+fn read_field[T](
+    fields: map[string, Json], name: string, read: Callable[Json, Result[T, JsonError]] & {}
+) -> Result[T, JsonError]:
     return field_result(name, name in fields, read(fields.get(name)))
 
 fn field_result[T](name: string, given: bool, found: Result[T, JsonError]) -> Result[T, JsonError]:
