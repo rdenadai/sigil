@@ -436,6 +436,9 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             wrapper = self._emit_omitted_default_call(node)
             if wrapper is not None:
                 return wrapper
+        read = node.metadata.get("junction_receiver_expression")
+        if read is not None:
+            node = self._cps_rebuild(node, receiver=self._rewrite_omitted_default_calls(read))
         children = [
             self._rewrite_omitted_default_calls(child) if isinstance(child, ASTNode) else child
             for child in node.children

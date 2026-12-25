@@ -21,7 +21,10 @@ class Users:
             self.users.append(user)
             return Ok(try http.json(user, status=201))
         if request.path() == '/users':
-            let limit = int64(request.url.query.get('limit', '10'))
+            # `parse` gives an Err for a wrong text. `int64(text)` would end the program, for any client to use.
+            let limit = match int64.parse(request.url.query.get('limit', '10')):
+                Ok(number) => number
+                Err(_) => 10
             let found: list[User] = []
             for user in self.users:
                 if found.len() < limit:

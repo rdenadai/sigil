@@ -172,6 +172,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/32b-verified-strings.sl`](04-expert/32b-verified-strings.sl) | Strings that `--verify` proves with z3 | passing |
 | [`04-expert/32c-lemmas.sl`](04-expert/32c-lemmas.sl) | `lemma fn`: proofs by induction that the solver cannot find alone | passing |
 | [`04-expert/33-comptime.sl`](04-expert/33-comptime.sl) | `comptime`: values, tables and records that the compiler computes, an array length from a function, and a fact that the build proves | passing |
+| [`04-expert/34-web-service/main.sl`](04-expert/34-web-service/main.sl) | A web service in four files: settings with a secret, a router with methods as handlers, JSON, a form, a file and a stream, SQLite, a password and a session, a log, time limits, and workers that share a port | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.

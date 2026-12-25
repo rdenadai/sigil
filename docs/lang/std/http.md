@@ -17,7 +17,8 @@ async fn main() -> Result[None, Error]:
 ```
 
 Run [`21m-http.sl`](../../examples/04-expert/21m-http.sl) for a server and its client in one
-program.
+program. [`34-web-service/`](../../examples/04-expert/34-web-service/main.sl) is a small service with
+a router, a login, SQLite, a log, and workers.
 
 ## The client
 
@@ -97,7 +98,8 @@ async fn main() -> Result[None, Error]:
 
 An `Err` becomes the answer 500 without a detail, and its message goes to stderr. The errors of a
 body are not yours to handle: give them back with `try`, and the answer is 400 for a text that is not
-the JSON you asked for, 413 for a body that is too long, and 408 for one that stopped coming.
+the JSON you asked for, with what is wrong as its text. It is 413 for a body that is too long, and
+408 for one that stopped coming.
 
 | Option | Default | |
 |---|---|---|

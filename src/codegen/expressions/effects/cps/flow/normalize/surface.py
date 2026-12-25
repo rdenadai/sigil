@@ -187,6 +187,13 @@ class SurfaceCPSCodegenMixin:
         return self._cps_surface_expression(node)
 
     def _cps_surface_expression(self, node, condition_first=True):
+        if node.type == ASTType.CLASS_MEMBER_ACCESS and (
+            "module_class_static_call" in node.metadata or "module_member_call" in node.metadata
+        ):
+            # In `module.Class.method(...)` only the call is evaluated, so nothing stands between it and its access.
+            while node.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
+                node.children = node.children[0].children
+            return node
         if node.type == ASTType.HANDLE_EXPRESSION and self._handle_computation_is_pure(node.children[0]):
             return node.children[0]  # No clause can run.
         if node.type == ASTType.PIPE_EXPRESSION and not self._handle_computation_is_pure(node):
