@@ -129,7 +129,8 @@ def test_codegen_lowers_static_array_len_and_get() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert 'call i8 @"sigil_array_get"' in ir_text
+    assert 'call i8 @".sigil.array.get.int32"' in ir_text
+    assert '@"sigil_array_get"' not in ir_text
 
 
 def test_codegen_lowers_builtin_len_for_static_array() -> None:
