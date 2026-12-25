@@ -94,6 +94,41 @@ def test_reading_in_pieces(tmp_path: Path) -> None:
     )
 
 
+def test_read_exact_gives_every_byte_or_an_error(tmp_path: Path) -> None:
+    out, _ = run(
+        tmp_path,
+        "let file = try fs.open(`{box}/file`)\n"
+        "print(try file.read_exact(3))\n"
+        "print(try file.read_exact(0))\n"
+        # The count reserves nothing.
+        "say(file.read_exact(9223372036854775807))\n"
+        "try file.seek(7)\n"
+        "say(file.read_exact(2))\n"
+        "say(file.read_exact(1))\n"
+        "say(file.read_exact(0))\n"
+        "say(file.read_exact(-1))\n"
+        "print((try (try fs.open('/dev/zero')).read_exact(200000)).len())\n"
+        "say((try fs.append(`{box}/file`)).read_exact(0))\n"
+        "try file.close()\n"
+        "say(file.read_exact(0))\n"
+        "let memory = io.buffer('abcd')\n"
+        "print(try memory.read_exact(3))\n"
+        "say(memory.read_exact(4))",
+        setup=two_lines,
+        functions=FUNCTIONS,
+    )
+    assert out == (
+        "[111, 110, 101]\n[]\n"
+        "InvalidData: read_exact 'BOX/file': expected 9223372036854775807 bytes but the data ends after 5\n"
+        "InvalidData: read_exact 'BOX/file': expected 2 bytes but the data ends after 1\n"
+        "InvalidData: read_exact 'BOX/file': expected 1 byte but the data ends after 0\nok\n"
+        "InvalidArgument: read_exact 'BOX/file': the count must not be negative\n200000\n"
+        "InvalidArgument: read_exact 'BOX/file': not open for reading\n"
+        "Closed: read_exact 'BOX/file': the file is closed\n"
+        "[97, 98, 99]\nInvalidData: read_exact: expected 4 bytes but the data ends after 1\n"
+    )
+
+
 def test_a_file_that_grows_is_read_on(tmp_path: Path) -> None:
     out, _ = run(
         tmp_path,

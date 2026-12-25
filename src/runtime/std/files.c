@@ -428,6 +428,32 @@ void sigil_file_read_bytes(sigil_file *file, const sigil_type_ops *byte_ops, val
     free(found.bytes);
 }
 
+/* `count` can come from the data, so read_block takes memory only for what is there. */
+void sigil_file_read_exact(sigil_file *file, int64_t count, const sigil_type_ops *byte_ops, value_result *result) {
+    *result = (value_result){0};
+    if (count < 0) {
+        result->error = sigil_file_path_error(because(IO_INVALID_ARGUMENT), "read_exact", file->name,
+                                              "the count must not be negative");
+        return;
+    }
+    block found = {0};
+    int error = prepare(file, FILE_READS);
+    if (error == 0) error = read_block(file, (size_t)count, &found);
+    if (error != 0) {
+        result->error = file_error(file, error, "read_exact");
+    } else if (found.length < (size_t)count) {
+        char reason[96];
+        snprintf(reason, sizeof(reason), "expected %lld byte%s but the data ends after %zu", (long long)count,
+                 count == 1 ? "" : "s", found.length);
+        result->error = sigil_file_path_error(because(IO_INVALID_DATA), "read_exact", file->name, reason);
+    } else {
+        result->ok = 1;
+        result->value = sigil_list_new(byte_ops, found.bytes, found.length);
+        if (result->value == NULL) sigil_abort_oom();
+    }
+    free(found.bytes);
+}
+
 void sigil_file_read_text(sigil_file *file, value_result *result) {
     *result = (value_result){0};
     block found = {0};

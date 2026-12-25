@@ -111,6 +111,7 @@ _STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] 
     "read_line": (_FILE, _io_result(OptionType(STRING)), "sigil_file_read_line"),
     "read_text": (_FILE, _io_result(STRING), "sigil_file_read_text"),
     "read_bytes": (_FILE, _io_result(_BYTES), "sigil_file_read_bytes"),
+    "read_exact": ({**_FILE, "count": INT64}, _io_result(_BYTES), "sigil_file_read_exact"),
     "lines": (_FILE, IteratorType(STRING), "sigil_file_lines"),
     "write": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write"),
     "write_line": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write_line"),
