@@ -42,6 +42,9 @@ RUNTIME_C_SYMBOLS = frozenset(
         "pthread_cond_destroy", "pthread_cond_init", "pthread_cond_signal", "pthread_cond_wait", "pthread_create",
         "pthread_mutex_destroy", "pthread_mutex_init", "pthread_mutex_lock", "pthread_mutex_unlock",
         "putc_unlocked", "sched_getaffinity", "vfprintf", "vsnprintf", "waitpid",
+        "accept4", "bind", "getsockname", "getsockopt", "htonl", "listen", "ntohs", "setsockopt", "socket", "strcpy",
+        "uv_idle_init", "uv_idle_start", "uv_idle_stop", "uv_inet_ntop", "uv_poll_init", "uv_poll_start", "uv_poll_stop",
+        "uv_tcp_open", "uv_translate_sys_error",
         "acos", "asin", "atan", "atan2", "ceil", "cos", "exp", "expm1", "floor", "log",
         "log10", "log1p", "log2", "pow", "rint", "sin", "sqrt", "tan", "trunc", "fmax",
     }
