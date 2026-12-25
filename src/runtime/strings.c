@@ -71,11 +71,11 @@ static sigil_string *string_handle(uint8_t *bytes, uint64_t byte_length, uint64_
 /* A text whose bytes the caller writes, before anything reads it. */
 sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length) {
     if (byte_length > SIZE_MAX - sizeof(sigil_string)) sigil_abort_oom();
-    /* The bytes follow the handle, so that a text is one allocation. */
+    /* The bytes follow the handle, so that a text is one allocation. An empty text has an address too, because memcpy and
+     * memcmp take no null pointer, not even for zero bytes. */
     sigil_string *value = malloc(sizeof(*value) + (size_t)byte_length);
     if (value == NULL) sigil_abort_oom();
-    uint8_t *bytes = byte_length > 0 ? (uint8_t *)(value + 1) : NULL;
-    *value = (sigil_string){bytes, byte_length, scalar_length, 1, SIGIL_BYTES_INSIDE};
+    *value = (sigil_string){(uint8_t *)(value + 1), byte_length, scalar_length, 1, SIGIL_BYTES_INSIDE};
     return value;
 }
 

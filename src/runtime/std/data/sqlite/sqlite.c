@@ -16,6 +16,16 @@ static char *copied_text(const sigil_string *value) {
     return (char *)copied(sigil_string_bytes(value), sigil_string_byte_length(value));
 }
 
+/* The connections of a worker. An open transaction would keep the file locked after a trap. */
+static _Thread_local connection *own_connections;
+
+static void close_own_connections(void) {
+    for (connection *one = own_connections; one != NULL; one = one->next_own) {
+        /* A thread of libuv still uses it when the trap came from a callback. */
+        if (!one->running) sigil_sqlite_close(one);
+    }
+}
+
 connection *sigil_sqlite_connection_new(const sigil_string *path, int32_t mode, int64_t wait, uint8_t wal) {
     connection *made = allocate(sizeof(*made));
     made->refcount = 1;
@@ -23,6 +33,13 @@ connection *sigil_sqlite_connection_new(const sigil_string *path, int32_t mode, 
     made->mode = strlen(made->path) == sigil_string_byte_length(path) ? mode : -1; /* no path has a 0 in it */
     made->wait = wait;
     made->wal = wal & 1;
+    if (sigil_in_worker()) {
+        sigil_workers->when_trapped(close_own_connections);
+        made->listed = 1;
+        made->next_own = own_connections;
+        if (own_connections != NULL) own_connections->previous_own = made;
+        own_connections = made;
+    }
     return made;
 }
 
@@ -31,8 +48,13 @@ void sigil_sqlite_connection_retain(connection *kept) {
 }
 
 void sigil_sqlite_connection_release(connection *dropped) {
+    if (sigil_release_tracer != NULL) return;
     if (dropped == NULL || --dropped->refcount != 0) return;
     sigil_sqlite_close(dropped);
+    if (dropped->listed) {
+        *(dropped->previous_own != NULL ? &dropped->previous_own->next_own : &own_connections) = dropped->next_own;
+        if (dropped->next_own != NULL) dropped->next_own->previous_own = dropped->previous_own;
+    }
     free(dropped->reading);
     free(dropped->path);
     free(dropped);
@@ -75,6 +97,7 @@ static void end(request *dropped) {
 }
 
 void sigil_sqlite_request_release(request *dropped) {
+    if (sigil_release_tracer != NULL) return;
     if (dropped == NULL || --dropped->refcount != 0) return;
     if (dropped->kind != REQUEST_END && (dropped->statement != NULL || dropped->transaction != 0)) end(dropped);
     for (uint64_t index = 0; index < dropped->parameter_count; ++index) {

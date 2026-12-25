@@ -260,6 +260,10 @@ program, and one prebuilt copy of the C runtime. Both otherwise take most of
 each test. `test_example_programs.py` keeps the shipped `python -m src.main`
 path covered.
 
+`run_with_asan` runs the program a second time, with AddressSanitizer for the
+program and the C runtime, and UndefinedBehaviorSanitizer for the C runtime.
+Repair what they report. A suppression needs the reason next to it.
+
 Set `SIGIL_ASAN_CACHE=<folder>` to keep the AddressSanitizer builds between
 local runs. A program whose IR, runtime and tools did not change skips the
 build, never the run. CI builds all of them. The folder only grows: delete it

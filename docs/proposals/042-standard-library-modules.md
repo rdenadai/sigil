@@ -331,7 +331,7 @@ use it on every keystroke.
 ### Diagnostics
 
 An error inside a shipped file shows `<std>/numbers/math.sl` as its file name. The
-name cannot be confused with a local `std/math.sl`, and it does not reveal the
+name cannot be confused with a local `std/numbers/math.sl`, and it does not reveal the
 installation folder. Such an error is a compiler bug.
 
 Errors in the user's call point at the call, with the Sigil signature:

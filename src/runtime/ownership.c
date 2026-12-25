@@ -12,6 +12,7 @@ const uint8_t sigil_vtable_marker = 0;
 const sigil_worker_hooks *sigil_workers;
 
 _Thread_local uint8_t sigil_change_refused;
+uint8_t (*sigil_release_tracer)(void *object);
 
 static void print_place(const char *file, sigil_place place) {
     if (place != 0) fprintf(stderr, "  --> %s:%u:%u\n", file, (unsigned)(place >> 32), (unsigned)place);
@@ -164,6 +165,7 @@ void sigil_class_release(void *object) {
         /* Before the object waits or loses its fields: code that runs until then must not get it back. */
         if (header & SIGIL_CLASS_WATCHED) sigil_weak_clear(object);
         if (destroying_object) {
+            if (sigil_release_tracer != NULL && sigil_release_tracer(object)) return;
             *(void **)object = pending_objects;
             pending_objects = object;
             return;

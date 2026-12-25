@@ -148,6 +148,7 @@ void sigil_shared_buffer_retain(sigil_shared_buffer *buffer) {
 }
 
 void sigil_shared_buffer_release(sigil_shared_buffer *buffer) {
+    if (sigil_release_tracer != NULL) return;
     if (buffer == NULL || --buffer->refcount > 0) return;
     shared_block *block = buffer->block;
     free(buffer);

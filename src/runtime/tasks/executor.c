@@ -123,6 +123,7 @@ void sigil_task_retain(sigil_task *task) {
 }
 
 void sigil_task_release(sigil_task *task) {
+    if (sigil_release_tracer != NULL) return;
     if (task == NULL) return;
     if (--task->refcount != 0) {
         /* Only the executor still holds a Task that a cancelled await started. Nobody can see it finish,
@@ -406,6 +407,35 @@ static uint64_t count_work(const sigil_task_scope *scope) {
         }
     }
     return count;
+}
+
+/* The started Tasks of a scope and of those inside it. */
+static void visit_members(const sigil_task_scope *scope, void (*visit)(sigil_task *task)) {
+    for (sigil_task *member = scope->members; member != NULL; member = member->member_next) {
+        for (const sigil_task_scope *inner = member->scope; inner != NULL; inner = inner->parent) {
+            visit_members(inner, visit);
+        }
+        visit(member);
+    }
+}
+
+static void forget_wait(sigil_task *task) {
+    if (task->start == NULL || task->state != SIGIL_TASK_WAITING) return;
+    task->state = SIGIL_TASK_CANCELLED;
+    task->stop(task->env);
+}
+
+void sigil_task_forget_waits(void) {
+    visit_members(&executor.root, forget_wait);
+}
+
+static void discard_stack(sigil_task *task) {
+    if (task->fiber != NULL) sigil_fiber_discard(task->fiber);
+    task->fiber = NULL;
+}
+
+void sigil_task_discard_stacks(void) {
+    visit_members(&executor.root, discard_stack);
 }
 
 uint64_t sigil_task_cancel_all(void) {

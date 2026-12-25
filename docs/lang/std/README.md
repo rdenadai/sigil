@@ -11,7 +11,7 @@ Tests, weak references, and refinement types.
 
 | Module | Use it to | Learn it in |
 |---|---|---|
-| [`std.language.testing`](language/testing.md) | make values for tests with parameters | [Testing](../02-intermediate/09-testing.md#property-tests) |
+| [`std.language.testing`](language/testing.md) | make values for tests with parameters, and allow a test its cycles | [Testing](../02-intermediate/09-testing.md#property-tests) |
 | [`std.language.refinement`](../04-expert/15-refinement-types.md) | read the error of `Port.from(x)`; imported for you | |
 | [`std.language.weak`](language/weak.md) | refer to an object without keeping it alive | [Classes](../02-intermediate/04-classes.md#objects-that-refer-to-each-other) |
 

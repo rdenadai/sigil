@@ -15,8 +15,9 @@ enum { FILE_READS = 1, FILE_WRITES = 2 };
 sigil_file *sigil_file_new(FILE *stream, const sigil_string *name, uint8_t access);
 
 /* Put another stream between the file and the system: it takes over the stream that this returns, and has no position.
- * It reports wrong content with one of these errno values, which no file of the system gives. */
-FILE *sigil_file_put_layer(sigil_file *file, FILE *layer);
+ * It reports wrong content with one of these errno values, which no file of the system gives. `failure` is its errno
+ * value, or 0; with one, the layer writes nothing more. */
+FILE *sigil_file_put_layer(sigil_file *file, FILE *layer, int *failure);
 enum { SIGIL_FILE_NOT_GZIP = 1 << 20, SIGIL_FILE_DAMAGED, SIGIL_FILE_CUT };
 
 /* Another descriptor of an open file, or -1 with errno: EBADF for a closed one. The two have one position, and `pread`

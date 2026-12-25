@@ -129,6 +129,9 @@ struct sigil_sqlite_connection {
     uint8_t (*submit)(request *); /* returns 0 when no loop runs any more */
     request *first, *last;
     uint8_t running;
+    /* In the list of its worker. */
+    uint8_t listed;
+    connection *previous_own, *next_own;
 };
 
 request *sigil_sqlite_new_request(connection *used, request_kind kind);

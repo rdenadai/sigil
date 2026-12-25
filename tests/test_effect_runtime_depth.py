@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.native_harness import ASAN_FLAGS
+
 resource = pytest.importorskip("resource", reason="POSIX stack limits are required")
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -336,8 +338,7 @@ def test_ancestor_release_keeps_descendant_alive(frame_program: Path, tmp_path: 
         [
             "cc",
             "-std=c11",
-            "-fsanitize=address",
-            "-fno-omit-frame-pointer",
+            *ASAN_FLAGS,
             "-no-pie",
             "-I",
             str(ROOT / "src/runtime"),

@@ -87,6 +87,8 @@ static void generator_release(void *source) {
     sigil_generator *generator = source;
     if (generator->running) die("generator released while running");
     if (generator->fiber != NULL && !generator->finished) {
+        /* The search for unreachable objects runs no code of the program. What the body holds counts as in use. */
+        if (sigil_release_tracer != NULL) return;
         /* Suspended at a yield: finish the body so it releases what it holds. */
         generator->released = 1;
         sigil_release_state state = sigil_class_release_suspend();

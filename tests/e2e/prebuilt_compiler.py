@@ -58,6 +58,9 @@ def use_objects(objects: Path) -> None:
     runtime_sources.env_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.ENV_RUNTIME_SOURCES
     ]
+    runtime_sources.test_object_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.TEST_OBJECT_SOURCES
+    ]
     runtime_sources.property_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in runtime_sources.PROPERTY_RUNTIME_SOURCES
     ]

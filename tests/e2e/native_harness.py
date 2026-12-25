@@ -91,7 +91,15 @@ ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
 TSAN_FLAGS = ("-fsanitize=thread", "-pthread")
 # A folder that keeps the instrumented programs between test runs. CI leaves it unset and builds all of them.
 ASAN_CACHE_ENV = "SIGIL_ASAN_CACHE"
-ASAN_FLAGS = ("-fsanitize=address", "-fno-omit-frame-pointer")
+# UndefinedBehaviorSanitizer checks the C runtime in the same programs. GCC leaves the conversion of a float that does not
+# fit out of `undefined`.
+UBSAN_FLAGS = (
+    "-fsanitize=undefined,float-cast-overflow",
+    "-fno-sanitize-recover=all",
+    "-include",
+    str(Path(__file__).with_name("ubsan_options.h")),
+)
+ASAN_FLAGS = ("-fsanitize=address", *UBSAN_FLAGS, "-fno-omit-frame-pointer")
 # A sanitizer finding exits 99, so a test that expects status 1 still sees it.
 # Only for a program or tool that hangs. A busy machine made the same program take 27 s instead of 5 s.
 HANG_SECONDS = 180
@@ -350,8 +358,12 @@ def run_program(
 
 @lru_cache(maxsize=1)
 def _asan_is_available() -> bool:
-    asan = subprocess.run(["cc", "-print-file-name=libasan.so"], capture_output=True, text=True, check=True)
-    return Path(asan.stdout.strip()).is_file()
+    """Whether the runtimes of AddressSanitizer and of UndefinedBehaviorSanitizer are there."""
+    for library in ("libasan.so", "libubsan.so"):
+        found = subprocess.run(["cc", f"-print-file-name={library}"], capture_output=True, text=True, check=True)
+        if not Path(found.stdout.strip()).is_file():
+            return False
+    return True
 
 
 @lru_cache(maxsize=1)
@@ -400,7 +412,7 @@ def require_asan() -> None:
     if sys.platform != "linux":
         pytest.skip("AddressSanitizer link flags are Linux-specific")
     if not _asan_is_available():
-        pytest.skip("AddressSanitizer runtime is unavailable")
+        pytest.skip("The runtime of AddressSanitizer or UndefinedBehaviorSanitizer is unavailable")
     if shutil.which("opt") is None:
         pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
 
@@ -408,7 +420,7 @@ def require_asan() -> None:
 @lru_cache(maxsize=1)
 def _asan_toolchain_key() -> bytes:
     """Digest of all that decides an instrumented program, except its IR: this build, the C runtime and the tools."""
-    digest = sha256(Path(__file__).read_bytes())
+    digest = sha256(Path(__file__).read_bytes() + Path(__file__).with_name("ubsan_options.h").read_bytes())
     runtime = ROOT / "src/runtime"
     for path in sorted(path for path in runtime.rglob("*") if path.suffix in {".c", ".h"}):
         digest.update(f"{path.relative_to(runtime)}\0".encode() + sha256(path.read_bytes()).digest())

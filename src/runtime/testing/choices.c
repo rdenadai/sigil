@@ -296,6 +296,9 @@ int32_t sigil_draw_choice(int32_t count) {
 
 /* Cases */
 
+/* In objects.c. */
+void sigil_test_finish(void);
+
 /* Called for each argument of a case, once it has its value. */
 void sigil_property_argument(const char *name, const shape *shape, const void *value) {
     if (shown_file == NULL || getpid() != status_owner) return;
@@ -366,6 +369,7 @@ int32_t sigil_property_run(int32_t argument_count, char **arguments, void (*run_
         first_refusal = 0;
         if (!replays) start_case(seed, index);
         run_case();
+        sigil_test_finish();
     }
     finish_run();
     return 0;

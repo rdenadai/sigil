@@ -68,6 +68,17 @@ weight says: `frequency([9, 1], [few, many])` uses `few` nine times out of ten.
 Pass the function itself, without parentheses. For a generator with arguments, pass
 a lambda: `list_of(lambda -> int32 & {Draw} => perform Draw.int32(1, 6))`.
 
+## Objects left behind
+
+```text
+fn allow_cycles() -> None
+```
+
+A test fails when it leaves
+[objects that nothing can reach](../../02-intermediate/09-testing.md#objects-left-behind).
+`allow_cycles()` lets this test, or this case of a test with parameters, pass with them.
+Outside a test it does nothing.
+
 ## Outside tests
 
 `Draw` is an ordinary [effect](../../04-expert/01-effects.md). A program can install
@@ -76,4 +87,4 @@ operations.
 
 [Standard library](../README.md)
 
-Designed in: [SEP-054: Property-Based Testing](../../../proposals/054-property-based-testing.md).
+Designed in: [SEP-054: Property-Based Testing](../../../proposals/054-property-based-testing.md), [SEP-092: Weak References](../../../proposals/092-weak-references.md).

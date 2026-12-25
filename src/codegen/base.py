@@ -67,6 +67,7 @@ class CodegenBase(LlvmTypeMixin):
         module_name: str | None = None,
         module_initializers: tuple[str, ...] = (),
         test_mode: bool = False,
+        tracks_objects: bool = False,
         ffi_init: bool = False,
         c_imports: dict[str, FunctionSymbol] | None = None,
         worker_program: bool = False,
@@ -74,7 +75,8 @@ class CodegenBase(LlvmTypeMixin):
         """Initialize code generation from a successful analysis result.
 
         In test mode the module's tests become functions and main runs the test selected by its argument;
-        otherwise test declarations are left out. With ``ffi_init`` the module defines the run-once initializer
+        otherwise test declarations are left out. With ``tracks_objects``, set for every module of a test program,
+        the runtime knows each object that lives. With ``ffi_init`` the module defines the run-once initializer
         that C exports call; the root module of a program with exports does. ``c_imports`` maps the wrapper name
         of every C import of the program to its symbol; by default the module knows only its own imports.
         ``worker_program`` is set for every module of a program that imports std.concurrent.worker.
@@ -98,6 +100,7 @@ class CodegenBase(LlvmTypeMixin):
         self._module_name = module_name
         self._module_initializers = module_initializers
         self._test_mode = test_mode
+        self._tracks_objects = tracks_objects
         self._ffi_init = ffi_init
         self._c_imports = c_imports
         self._worker_program = worker_program

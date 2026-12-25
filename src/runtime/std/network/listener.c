@@ -218,6 +218,7 @@ void sigil_listener_retain(sigil_listener *listener) {
 }
 
 void sigil_listener_release(sigil_listener *listener) {
+    if (sigil_release_tracer != NULL) return;
     if (listener == NULL || --listener->references != 0) return;
     ++listener->holds;
     close_socket(listener);

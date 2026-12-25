@@ -231,6 +231,13 @@ match await worker.join(started):
 | `InvalidArgument` | the capacity of the channel is not from 1 to 1048576, or a module variable of a worker calls `spawn` |
 | `Other { errno }` | the system has no thread, memory or file descriptors for a worker |
 
+What the worker had open is closed: files, sockets, databases and child processes. No
+`finally` runs, text that was not yet flushed to a file is lost, and an open
+transaction is undone. The memory of its objects stays until the program ends. So a
+program can start a worker again after a mistake, but it grows each time by what the
+worker had in memory: a worker with 100,000 small objects leaves about 16 MB. When
+that happens often, repair the mistake, or return an `Error` instead.
+
 A stack overflow, no memory left, and `process.exit` still end the whole program. The first
 prints `Runtime error: stack overflow in a Task, a generator or a worker`.
 

@@ -129,6 +129,7 @@ void sigil_stream_retain(sigil_stream *stream) {
 }
 
 void sigil_stream_release(sigil_stream *stream) {
+    if (sigil_release_tracer != NULL) return;
     if (stream == NULL || --stream->aliases != 0) return;
     if (stream->busy != 0) {
         stream->dropped = 1;

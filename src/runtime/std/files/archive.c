@@ -416,7 +416,7 @@ void sigil_archive_open_part(const sigil_file *whole, const sigil_string *name, 
         FILE *opened = sigil_layer_open(&made->functions);
         result->ok = 1;
         result->file = sigil_file_new(opened, name, FILE_READS);
-        sigil_file_put_layer(result->file, opened);
+        sigil_file_put_layer(result->file, opened, &made->failure);
         return;
     }
     close_part(made);

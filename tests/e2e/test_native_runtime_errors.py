@@ -378,3 +378,23 @@ def test_a_chain_that_uses_all_the_memory_says_so(
 
     assert (result.returncode, result.stdout) == (-signal.SIGABRT, "before\n"), result.stderr
     assert result.stderr == "Runtime error: out of memory\n"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # Counted in 64 bits, the first two sizes are 4 bytes and 1 byte.
+        "'abcd'.repeat(4611686018427387905).len()",
+        "'a'.pad_end(4611686018427387905, '\\u{1F600}').len()",
+        "(try random.secure_bytes(9223372036854775807)).len()",
+    ],
+)
+def test_a_size_that_no_memory_has_ends_the_program(tmp_path: Path, value: str) -> None:
+    source = (
+        "import std.numbers.random as random\nfrom std.numbers.random import RandomError\n\n"
+        f"fn main() -> Result[None, RandomError]:\n    print('before')\n    print({value})\n    return Ok(None)\n"
+    )
+    result = run_program(tmp_path, source, capture_native_output=True)
+
+    assert (result.returncode, result.stdout) == (-signal.SIGABRT, "before\n"), result.stderr
+    assert result.stderr == "Runtime error: out of memory\n"

@@ -25,8 +25,12 @@ def build(tmp_path: Path, source: str) -> Path:
     return tmp_path / "build/program"
 
 
-def run(binary: Path, *, stdin: str = "", timeout: int = 30) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([str(binary)], input=stdin, capture_output=True, text=True, check=False, timeout=timeout)
+def run(
+    binary: Path, *, stdin: str = "", timeout: int = 30, environment: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(binary)], input=stdin, capture_output=True, text=True, check=False, timeout=timeout, env=environment
+    )
 
 
 def run_everywhere(tmp_path: Path, source: str, expected: str, *, status: int = 0, stderr: str = "") -> None:
@@ -40,8 +44,8 @@ def run_everywhere(tmp_path: Path, source: str, expected: str, *, status: int = 
     run_with_tsan(tmp_path, expected, status=status, stderr=stderr)
 
 
-def run_with_tsan(tmp_path: Path, expected: str, *, status: int = 0, stderr: str = "") -> None:
-    """Run the program of an earlier build under ThreadSanitizer."""
+def run_with_tsan(tmp_path: Path, expected: str, *, status: int = 0, stderr: str | None = "") -> None:
+    """Run the program of an earlier build under ThreadSanitizer. `stderr` is None when its order can change."""
     require_tsan()
     raced = run_tsan([str(tsan_binary(tmp_path, tmp_path / "build/program.ll"))], tsan_environment(tmp_path))
-    assert raced == (status, expected, stderr)
+    assert raced == (status, expected, raced[2] if stderr is None else stderr), raced[2]

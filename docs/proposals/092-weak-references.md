@@ -1,16 +1,15 @@
 ---
 sep: 092
-status: partial
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented: 
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # Weak References
 
-> **Status:** partial. Answers #615. `Weak[T]` is implemented; the lint rule and the report
-> of `sigil test` are not.
+> **Status:** implemented. Answers #615.
 
 **Guide:** [`std.language.weak`](../lang/std/language/weak.md). **Example:** [`11e-weak-references.sl`](../examples/02-intermediate/11e-weak-references.sl).
 
@@ -97,7 +96,7 @@ leads back to itself would refuse each tree and each linked list. So there are t
 | What | When | Result |
 |---|---|---|
 | A lambda in a method captures `self` | always a cycle when the object keeps it | the error `E0381`, which exists ([SEP-007](007-functions.md)) |
-| One function makes both directions | almost always a cycle | the new lint rule `reference-cycle` (`L0502`) |
+| One function makes both directions | almost always a cycle | the lint rule `reference-cycle` (`L0502`) |
 | Anything else | only the running program knows | `sigil test` reports objects that are left |
 
 **The lint rule** looks at the writes in one function: a field of `a` gets `b`, or a collection
@@ -112,13 +111,38 @@ warning[L0502]: `child` and `self` refer to each other, so neither is ever freed
    = help: Give `parent` the type `Weak[Folder]`, and write `child.parent := Weak(self)`
 ```
 
-It says nothing about a cycle that is made in several functions. As for every rule, a project
-can set it to `deny`, and then it stops the build, or allow it at one line.
+`a` and `b` are variables or `self`, and a collection is a `list`, a `set` or a `map`. An object
+that gets itself is a cycle too. The rule says nothing about a cycle that is made in several
+functions, or by writes in different branches. It says nothing either when a variable got another
+object between the writes, or when the function gives the field another value later. As for every rule
+([SEP-036](036-linter.md)), a project can set it to `deny`, and then `sigil lint` fails, or allow it
+at one line.
 
 **The test report**: when a test ends, `sigil test` counts the objects that nothing in the
 program can reach any more and that are still there. It names their classes and how many, and
-the test fails. A test that wants such objects says so. A normal program does not count, and
-pays nothing.
+the test fails:
+
+```text
+2 objects are left that nothing can reach: 2 Folder
+help: objects that refer to each other are never freed; use `Weak` of std.language.weak for one direction, or call `allow_cycles()` of std.language.testing
+```
+
+The count includes what only such objects refer to, but no `Weak`, which keeps nothing alive. A test that wants them calls `allow_cycles()` of
+`std.language.testing`. In a test with parameters each case is checked on its own, so the runner looks for the
+smallest case that leaves objects. A test that fails for another reason shows only that. A normal
+program does not count, and pays nothing.
+
+What a module variable or a Task reaches is in use, and the objects of other workers are
+not counted. The report is about objects of classes: a function that holds a list with itself is not
+found, and what a paused generator, a Task, or the state of an effect holds counts as in use.
+
+The search may take five seconds. When it takes longer or fails, the test passes, and `sigil test` says
+so under its name, because silence would look like a test without cycles:
+
+```text
+test friends ... ok
+note: the search for objects that nothing can reach gave up: it took more than 5 seconds
+```
 
 ### Functions that hold their owner
 
@@ -146,8 +170,14 @@ self.on_change = lambda text => rename(me, text)     # does not keep self alive
   frees the object, or puts it in the queue of objects to free. `get` sees the address or
   nothing.
 - Each worker has its own table. No lock and no atomic operation is needed.
-- For the report of `sigil test`, the runtime keeps a list of the living objects in a build
-  for tests only. What a module variable or a waiting Task reaches is not a leak.
+- For the report of `sigil test`, the runtime keeps a table of the living objects in a build
+  for tests only (`src/runtime/testing/objects.c`). The code of each class says how to release the
+  fields of an object, and so which objects it refers to. The search releases the fields of every
+  living object and counts what each gets back. One that gets back less than its count has an owner
+  outside, and it and all it leads to are in use. This destroys the objects, so a forked process
+  does it. That process cannot act outside of its own memory: it has `/dev/null` in the place of every
+  open file, it never releases a file, a child process, a socket, a database, shared memory, a
+  worker or a Task, and it runs no code of the program. On Windows there is no report.
 
 ### Tests
 

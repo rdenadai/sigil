@@ -1,7 +1,6 @@
 # `std.language.weak`: Weak References
 
-**Status: partial.** The warning about objects that refer to each other, and the report
-of `sigil test`, are not there yet.
+**Status: implemented.**
 
 An object is freed when nothing refers to it any more. Two objects that refer to each
 other are never freed, and in a program that runs for months they fill the memory. A
@@ -80,6 +79,12 @@ fn listen(self) -> None:
 ```
 
 `rename` calls `get`, and does nothing when the object is gone.
+
+## Find the cycles of a program
+
+[`sigil lint`](../../tools/linting.md) warns when one function makes both directions
+(`reference-cycle`), and [`sigil test`](../../02-intermediate/09-testing.md#objects-left-behind)
+fails a test that leaves such objects behind.
 
 [Classes](../../02-intermediate/04-classes.md) | [Standard library](../README.md)
 
