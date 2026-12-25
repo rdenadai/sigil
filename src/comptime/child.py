@@ -1,13 +1,15 @@
-"""Run evaluated code: `python -m src.comptime.child` reads one job from stdin and writes the outcomes to stdout.
+"""Run evaluated code in a fork of the compiler, which has the modules that this needs, so nothing loads them again.
 
 The compiler starts this process so that nothing that evaluated code does can stop the compiler. Each expression runs
-in a fork of its own, with limits that the system enforces. A job is one line of JSON followed by LLVM IR, and the
-answer is a JSON list with an object for each expression: its `value`, or its `failure` with the text that it wrote.
+in a fork of its own, with limits that the system enforces. The answer is a JSON list with an object for each
+expression: its `value`, or its `failure` with the text that it wrote.
 """
 
 from __future__ import annotations
 
 import ctypes
+import faulthandler
+import gc
 import json
 import mmap
 import os
@@ -16,9 +18,11 @@ import select
 import signal
 import struct
 import sys
+import time
+import traceback
 from collections.abc import Callable
 from functools import cache
-from typing import Any
+from typing import Any, NoReturn
 
 from llvmlite import binding  # type: ignore[import-untyped]
 
@@ -158,13 +162,19 @@ def _run(job: dict[str, Any], expression: dict[str, Any], functions: list[Any], 
     return reader.read(expression["address"], expression["shape"])
 
 
-def _drained(pipes: list[int], limits: list[int]) -> list[bytes]:
-    """Read some pipes to their end, and keep the start of each."""
+def drained(pipes: list[int], limits: list[int], seconds: float | None = None) -> list[bytes]:
+    """Read some pipes to their end, and keep the start of each. TimeoutError when that takes longer than `seconds`."""
+    end = None if seconds is None else time.monotonic() + seconds
     found = {pipe: bytearray() for pipe in pipes}
     room = dict(zip(pipes, limits, strict=True))
     open_pipes = list(pipes)
     while open_pipes:
-        for pipe in select.select(open_pipes, [], [])[0]:
+        ready = select.select(open_pipes, [], [], None if end is None else max(end - time.monotonic(), 0))[0]
+        if not ready:
+            for pipe in open_pipes:
+                os.close(pipe)
+            raise TimeoutError
+        for pipe in ready:
             data = os.read(pipe, 65536)
             if not data:
                 open_pipes.remove(pipe)
@@ -196,7 +206,7 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
             os._exit(1)
     os.close(answer[1])
     os.close(text[1])
-    value, written = _drained([answer[0], text[0]], [_MAX_ANSWER, _MAX_TEXT])
+    value, written = drained([answer[0], text[0]], [_MAX_ANSWER, _MAX_TEXT])
     _, state, usage = os.wait4(child, 0)
     status = os.waitstatus_to_exitcode(state)
     seconds = usage.ru_utime + usage.ru_stime
@@ -228,22 +238,33 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
     }
 
 
-def main() -> None:
-    header, _, code = sys.stdin.buffer.read().partition(b"\n")
-    job = json.loads(header)
+def serve(job: dict[str, Any], code: str, answer: int, problem: int) -> NoReturn:
+    """Do a job in this process, a new fork, and end it. `answer` and `problem` are pipes to the compiler."""
+    try:
+        os.setsid()
+        faulthandler.disable()  # The compiler explains a signal itself.
+        gc.disable()  # It would copy the memory that this process shares with the compiler.
+        for output in (1, 2):
+            os.dup2(problem, output)
+        outcomes = json.dumps(_outcomes(job, code)).encode()
+        with os.fdopen(answer, "wb") as file:
+            file.write(outcomes)
+        os._exit(0)
+    except BaseException:
+        os.write(2, traceback.format_exc().encode())
+        os._exit(1)
+
+
+def _outcomes(job: dict[str, Any], code: str) -> list[Any]:
     binding.load_library_permanently(job["runtime"])
     binding.initialize_native_target()
     binding.initialize_native_asmprinter()
-    module = binding.parse_assembly(code.decode())
+    module = binding.parse_assembly(code)
     known = {function.name for function in module.functions if function.is_declaration}
     known |= {value.name for value in module.global_variables if value.is_declaration}
     missing = sorted(name for name in known if not name.startswith("llvm.") and not binding.address_of_symbol(name))
     if missing:
-        json.dump(
-            [{"failure": "missing", "text": missing[0], "steps": 0, "seconds": 0.0} for _ in job["expressions"]],
-            sys.stdout,
-        )
-        return
+        return [{"failure": "missing", "text": missing[0], "steps": 0, "seconds": 0.0} for _ in job["expressions"]]
     machine = binding.Target.from_default_triple().create_target_machine()
     engine = binding.create_mcjit_compiler(module, machine)
     engine.finalize_object()
@@ -263,8 +284,7 @@ def main() -> None:
         expression["address"] = engine.get_global_value_address(expression["name"])
         functions = [kind(engine.get_function_address(name)) for name in expression["functions"]]
         outcomes.append(_outcome(job, expression, functions, reader))
-    json.dump(outcomes, sys.stdout)
+    return outcomes
 
 
-if __name__ == "__main__":
-    main()
+__all__ = ["drained", "serve"]

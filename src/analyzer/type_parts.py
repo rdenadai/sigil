@@ -1,6 +1,8 @@
 """The types inside a type, for generic code of any shape."""
 
 from collections.abc import Iterator
+from functools import cache
+from typing import Any
 
 from src.analyzer.types import (
     NONE,
@@ -36,10 +38,17 @@ _PARTS = (
 _MOST_PARTS = 2_000
 
 
+@cache
+def _part_names(kind: type) -> tuple[str, ...]:
+    """The names of _PARTS that a class of types has. Each of them has slots, so its objects have no others."""
+    return tuple(name for name in _PARTS if hasattr(kind, name))
+
+
 def direct_parts(semantic_type: object) -> Iterator[SemanticType]:
     """Yield the types that a type is made of. `Json` has none here: it contains itself, and no type of a program."""
-    for attribute in _PARTS:
-        nested = getattr(semantic_type, attribute, None)
+    kind: Any = type(semantic_type)
+    for attribute in _part_names(kind):
+        nested = getattr(semantic_type, attribute)
         for value in nested if isinstance(nested, tuple) else (nested,):
             if isinstance(value, SemanticType) and semantic_type.name != JSON_NAME:  # type: ignore[attr-defined]
                 yield value

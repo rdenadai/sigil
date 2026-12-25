@@ -39,3 +39,5 @@ markers = [
     "performance: performance regression tests",
     "slow: larger performance regression tests",
 ]
+# The compiler has one thread when it forks to evaluate code. A worker of pytest-xdist has another one, which waits.
+filterwarnings = ["ignore:This process .* is multi-threaded, use of fork:DeprecationWarning"]

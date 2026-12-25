@@ -63,7 +63,9 @@ class HandleTypeOpsCodegenMixin:
             symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
             if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
                 continue
-            if candidate_name == static_layout or self._extends_class(symbol, base_symbol):
+            # `Box.string` is a layout of the class, but no object of type `Box[int32]` has it.
+            same_class = candidate_name.split(".", 1)[0] == static_name.split(".", 1)[0]
+            if candidate_name == static_layout or not same_class and self._extends_class(symbol, base_symbol):
                 candidates.append(candidate_name)
         return static_layout, candidates
 
