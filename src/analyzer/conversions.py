@@ -280,6 +280,41 @@ def literal_only(node: ASTNode) -> bool:
     return all(literal_only(operand) for operand in _operands(node))
 
 
+def sign_arms(node: ASTNode) -> None:
+    """Write `-(c ? 1 : 2)` as `c ? -1 : -2`, in place, when the values are only literals.
+
+    Each literal then takes a type with its sign, as `-1` does: a type such as `int8` holds `-128` and not `128`.
+    """
+    choice = node.children[0]
+    if node.value != TokenOperator.MINUS:
+        return
+    if choice.type == ASTType.UNARY_EXPRESSION:
+        sign_arms(choice)
+    if choice.type in _CHOICES and literal_only(choice):
+        _push_sign(node, choice)
+
+
+def _push_sign(node: ASTNode, choice: ASTNode) -> None:
+    """Turn a sign before a choice into the choice, with the sign before each of its values."""
+
+    def signed(value: ASTNode) -> ASTNode:
+        if value.type == ASTType.UNARY_EXPRESSION and value.value == TokenOperator.MINUS:
+            return value.children[0]
+        arm = ASTNode(ASTType.UNARY_EXPRESSION, node.value, [value], node.token)
+        if value.type in _CHOICES:
+            _push_sign(arm, value)
+        return arm
+
+    if choice.type == ASTType.TERNARY_EXPRESSION:
+        children = [choice.children[0], *map(signed, choice.children[1:])]
+    else:
+        children = [
+            ASTNode(arm.type, arm.value, [*arm.children[:-1], signed(arm.children[-1])], arm.token, arm.metadata)
+            for arm in choice.children
+        ]
+    node.type, node.value, node.children, node.metadata = choice.type, choice.value, children, choice.metadata
+
+
 def _wide_integer(node: ASTNode, operands: list[int | None]) -> int | None:
     """Compute integer arithmetic whose operands are known, when every value of it fits ``int64``."""
     left, right = operands
@@ -339,6 +374,12 @@ _KEEP_DECLARED_TYPE = frozenset({ASTType.MATCH_EXPRESSION, ASTType.TRY_EXPRESSIO
 class ConversionAnalyzerMixin(AnalyzerBase):
     """Rewrites expressions whose storage does not match their declared type."""
 
+    def _visit_UnaryExpression(self, node: ASTNode) -> ASTNode:
+        sign_arms(node)
+        if node.type != ASTType.UNARY_EXPRESSION:
+            return self._safe_visit(node)
+        return super()._visit_UnaryExpression(node)  # type: ignore[misc]
+
     def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None, *, operand: bool = False) -> None:
         """Let a numeric literal take the floating type its value is declared with.
 
@@ -346,6 +387,8 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         does not: its literals take the type of the operand they meet. A `match` keeps the type for its arms,
         and so does a node that has its value from one, but not as an `operand` of the value, as in `total += match ...`.
         """
+        if node.type == ASTType.UNARY_EXPRESSION:
+            sign_arms(node)
         if node.type in _KEEP_DECLARED_TYPE:
             node.metadata["declared_type"] = None if operand else kind
         place = kind
