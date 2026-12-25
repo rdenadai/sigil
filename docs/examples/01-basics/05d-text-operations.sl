@@ -22,8 +22,8 @@ fn main() -> None:
 
     # Lines of a table: `to_string` rounds, and the padding fills up to a width.
     let prices: map[string, float64] = {'tea': 3.5, 'coffee': 12.25}
-    for name in prices.keys():
-        let price: string = prices.get(name, 0.0).to_string(decimals=2)
+    for name, amount in prices:
+        let price = amount.to_string(decimals=2)
         print(`{name.pad_end(8, '.')}{price.pad_start(6)}`)
     print('-'.repeat(14))
 

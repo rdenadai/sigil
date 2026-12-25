@@ -316,8 +316,10 @@ The key and value types are independent, and every storable value type is
 supported. Key types must be hashable. Each key occurs once; when a literal
 repeats a key, the last value is kept. A map keeps the order in which its keys
 were first added. The methods are documented under
-[Map operations](#map-operations). Lazy map iteration yields immutable
-`Entry[K, V]` values in insertion order under SEP 028.
+[Map operations](#map-operations). `for key in m` visits the keys and
+`for key, value in m` the entries, in insertion order
+([SEP-006](006-control-flow.md#for)). Lazy map iteration, with `iter(m)` or in a
+pipeline, yields immutable `Entry[K, V]` values in the same order under SEP 028.
 
 ### Iterator invalidation
 

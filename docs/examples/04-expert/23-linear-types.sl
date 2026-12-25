@@ -32,9 +32,9 @@ class Transaction:
 
     @finishes
     pub fn commit(self) -> string:
-        for name in self.changes.keys():
+        for name, change in self.changes:
             let balance = self.bank.balances.get(name, 0)
-            self.bank.balances.set(name, balance + self.changes.get(name, 0))
+            self.bank.balances.set(name, balance + change)
         return 'done'
 
     @finishes

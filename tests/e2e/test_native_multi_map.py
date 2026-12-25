@@ -75,8 +75,8 @@ def test_keys_keep_their_order_and_a_loop_gives_each_value(tmp_path: Path) -> No
     held.add('b', 5)
     for entry in held:
         print(`{entry.key} {entry.value}`)
-    for index, entry in held:
-        print(`{index} {entry.key}`)
+    for key, value in held:
+        print(`{key} {value}`)
         break
     print([...held].len())
     held.remove('b')
@@ -85,7 +85,7 @@ def test_keys_keep_their_order_and_a_loop_gives_each_value(tmp_path: Path) -> No
     print(held == MultiMap[string, int32]({'b': [6], 'a': [2]}))
     return Ok(None)
 """
-    run_with_asan(tmp_path, IMPORT + source, "b 4\nb 5\na 2\n0 b\n3\n[(a, 2), (b, 6)]\ntrue\n")
+    run_with_asan(tmp_path, IMPORT + source, "b 4\nb 5\na 2\nb 4\n3\n[(a, 2), (b, 6)]\ntrue\n")
 
 
 @pytest.mark.parametrize("change", ["add('x', 9)", "add('new', 9)", "set('a', 9)", "remove('a')", "clear()"])

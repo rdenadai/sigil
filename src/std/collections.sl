@@ -646,7 +646,7 @@ export class PersistentSet[T]:
 
     pub fn to_set(self) -> set[T]:
         let items: set[T] = {}
-        for key in self.entries.to_map().keys():
+        for key in self.entries.to_map():
             items.add(key)
         return items
 
@@ -662,8 +662,8 @@ export class MultiMap[K, V]:
     entries: map[K, list[V]] = {}
 
     fn new(items: map[K, list[V]] = {}):
-        for key in items.keys():
-            for value in items.get(key, []):
+        for key, values in items:
+            for value in values:
                 self.add(key, value)
 
     pub static fn default() -> MultiMap[K, V]:
@@ -711,12 +711,12 @@ export class MultiMap[K, V]:
 
     pub fn to_list(self) -> list[Entry[K, V]]:
         let items: list[Entry[K, V]] = []
-        for key in self.entries.keys():
-            for value in self.entries.get(key, []):
+        for key, values in self.entries:
+            for value in values:
                 items.append((key, value))
         return items
 
     pub fn iter(self) -> Iterator[Entry[K, V]]:
-        for entry in iter(self.entries):
-            for value in iter(self.entries.get(entry.key, [])):
-                yield (entry.key, value)
+        for key, values in self.entries:
+            for value in values:
+                yield (key, value)

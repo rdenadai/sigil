@@ -445,8 +445,10 @@ A type parameter has what its bound requires. With `[T: Stringable]`, `list[T]`,
   `finally`. A loop that ends early releases the iterator, and a generator then runs
   its `finally` blocks.
 - A direct loop over a list, set, array, range, string, or tuple does not change. It
-  does not use an iterator and cannot fail. A map still needs `iter(m)` in a direct
-  loop; as `T: Iterable[Entry[K, V]]` it is iterable.
+  does not use an iterator and cannot fail, and neither does one over a map
+  ([SEP-006](006-control-flow.md#for)). As `T: Iterable[Entry[K, V]]` a map gives entries.
+- A loop with two names over an object whose `iter` gives `Iterator[Entry[K, V]]` gives the
+  key and the value, as a loop over a map does. With one name it gives the `Entry`.
 - An iterator is `Iterable`, and its `iter()` is the same cursor, not a new one.
 - When a collection changes while an iterator reads it, the next step gives
   `source_mutated`. This also holds for `reversed`.

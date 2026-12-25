@@ -138,11 +138,15 @@ loop releases it exactly once after normal fallthrough, `continue`, `break`,
 body return, or iterator-error propagation. The rule also applies to managed
 `Entry` values and transformed callback output. A two-binding form supplies a
 generated `int64` pull index and the current item; it is not tuple
-destructuring.
+destructuring. A pattern takes an item apart: `for (key, value) in iter(m)`
+([SEP-006](006-control-flow.md#for)).
 
 A loop over an object with `iter(self) -> Iterator[T]` is this loop over
 `value.iter()`, and so is a pipeline stage or a list spread of one
-([SEP-058](058-core-protocols.md#iteration)). `iter(cursor)` of an iterator gives the
+([SEP-058](058-core-protocols.md#iteration)). Where `iter` gives
+`Iterator[Entry[K, V]]`, as in `SortedMap`, a loop over the object with two bindings gives
+the key and the value, as a loop over a `map` does. The index of an entry comes from
+`for index, entry in value.iter()`. `iter(cursor)` of an iterator gives the
 same cursor. `reversed(source)` gives an iterator that starts at the last element.
 
 Existing direct `for` lowering over concrete sources may remain separate while

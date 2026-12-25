@@ -285,19 +285,22 @@ void sigil_map_release(sigil_map *map) {
 uint64_t sigil_map_len(const sigil_map *map) { return map == NULL ? 0 : map->length - map->holes.count; }
 uint64_t sigil_map_version(const sigil_map *map) { return map == NULL ? 0 : map->mutation_version; }
 
-uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
-                               uint64_t value_offset) {
-    if (map == NULL || destination == NULL || index >= sigil_map_len(map)) return 0;
+/* Copy the key of the entry at `index`, and its value when the loop has a name for it. */
+uint8_t sigil_map_entry_at(const sigil_map *map, uint64_t index, void *key, void *value) {
+    if (map == NULL || index >= sigil_map_len(map)) return 0;
     if (map->holes.count != 0) {
         if (sigil_holes_slow(&map->holes, map->length, map->index_capacity)) sigil_map_close(map);
         index = sigil_holes_find(&((sigil_map *)map)->holes, index);
     }
-    const uint8_t *key = sigil_map_at(map->keys, index, &map->key_ops);
-    const uint8_t *value = sigil_map_at(map->values, index, &map->value_ops);
-    uint8_t *entry = destination;
-    sigil_value_copy(&map->key_ops, entry + key_offset, key);
-    sigil_value_copy(&map->value_ops, entry + value_offset, value);
+    sigil_value_copy(&map->key_ops, key, sigil_map_at(map->keys, index, &map->key_ops));
+    if (value != NULL) sigil_value_copy(&map->value_ops, value, sigil_map_at(map->values, index, &map->value_ops));
     return 1;
+}
+
+uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
+                               uint64_t value_offset) {
+    uint8_t *entry = destination;
+    return entry != NULL && sigil_map_entry_at(map, index, entry + key_offset, entry + value_offset);
 }
 
 uint8_t sigil_map_key_contains(const sigil_map *map, const void *key) {

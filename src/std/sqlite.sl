@@ -224,8 +224,8 @@ fn bind_items(request: Request, items: list[Given]) -> None:
         bind(request, '', item)
 
 fn bind_fields(request: Request, fields: map[string, Given]) -> None:
-    for name in fields.keys():
-        bind(request, `:{name}`, fields.get(name))
+    for name, value in fields:
+        bind(request, `:{name}`, value)
 
 fn bind(request: Request, name: string, value: Given) -> None:
     match value:

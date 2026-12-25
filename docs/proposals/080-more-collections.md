@@ -52,7 +52,8 @@ fn main() -> None:
 | `LruCache[K, V]` | a limited memory of results, which forgets what was not used for longest | as a `map` |
 
 All have `len()`, `clear()`, `value in it` (keys, for the maps), a `for` loop, `==` by content,
-and `to_list()`, or `to_map()` for a map without repeated keys.
+and `to_list()`, or `to_map()` for a map without repeated keys. A loop over one of the maps with
+two names gives the key and the value ([SEP-006](006-control-flow.md#for)).
 
 ### `Deque`
 
