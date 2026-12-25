@@ -63,6 +63,12 @@ def test_reading_json_needs_no_writer(tmp_path: Path) -> None:
     assert "int32_to_json" in _kept(analyze(tmp_path, source.format("\n    print(int32(1).to_json())"))[1], "std.json")
 
 
+def test_a_derived_record_has_the_functions_that_its_code_calls(tmp_path: Path) -> None:
+    """As in docs/examples/02-intermediate/30-sqlite.sl; the compiler writes the calls, so the source has no names."""
+    source = "from std.sqlite import FromRow\n\n@derive(FromRow)\nrecord One:\n    name: string\n\nfn main() -> None:\n    print(1)\n"
+    assert {"field", "string_of"} <= _kept(analyze(tmp_path, source)[1], "std.sqlite")
+
+
 @pytest.mark.parametrize(
     ("line", "message"),
     [("path.joined('a')", "Unknown member 'joined' on module"), ("path.split_drive('a')", "module")],

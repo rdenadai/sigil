@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
-from src.analyzer.json_methods.functions import JSON_PROTOCOLS, MODULE as JSON_MODULE
+from src.analyzer.json_methods.functions import JSON_METHODS
 from src.analyzer.standard import standard_functions
 from src.lexer.token import Token
 from src.module_graph import ModuleGraph, declaration_of
@@ -22,7 +22,8 @@ _WORD = re.compile(r"\w+")
 _PRUNED = {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_DECLARATION}
 # The operations of a matrix find the functions of this module without a name in the source.
 _WHOLE = {"std.matrix"}
-_JSON_NAMES = {*JSON_PROTOCOLS, *JSON_PROTOCOLS.values()}
+# The protocols that `@derive` writes, with their methods, and the module with the functions that this code calls.
+_DERIVED = {name: module for method, (protocol, _, module) in JSON_METHODS.items() for name in (protocol, method)}
 
 
 def _words(node: ASTNode) -> set[str]:
@@ -105,12 +106,12 @@ def without_unused_std(graph: ModuleGraph) -> ModuleGraph:
         keep(name, module.of_natives)
         for statement in module.start:
             # The declarations of the protocols name their methods, and that is no use of them.
-            words = _words(statement) - (_JSON_NAMES if name == JSON_MODULE else set())
+            words = {word for word in _words(statement) if _DERIVED.get(word) != name}
             pending.append(([(name, {}), *module.imports], words))
     while pending:
         imports, words = pending.pop()
-        if JSON_MODULE in modules and not words.isdisjoint(_JSON_NAMES):
-            keep(JSON_MODULE, modules[JSON_MODULE].private)  # What `@derive` and the methods of a type call.
+        for source in {_DERIVED[word] for word in words & _DERIVED.keys()} & modules.keys():
+            keep(source, modules[source].private)  # What `@derive` and the methods of a type call.
         for source, names in imports:
             if source in modules:
                 keep(source, {names[word] for word in words & names.keys()} if names else words)
