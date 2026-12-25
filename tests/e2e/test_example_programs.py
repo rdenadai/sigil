@@ -35,6 +35,7 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/08g-map-methods.sl": 0,
     "02-intermediate/08h-empty-literals.sl": 0,
     "02-intermediate/08i-shared-objects.sl": 0,
+    "02-intermediate/08j-get-and-remove.sl": 0,
     "02-intermediate/09-ranges.sl": 0,
     "02-intermediate/10-pipe-operator.sl": 0,
     "02-intermediate/11-classes.sl": 0,
@@ -58,6 +59,7 @@ EXPECTED_EXIT_CODES = {
 }
 
 EXPECTED_OUTPUTS = {
+    "03-advanced/20-generics.sl": "[0.1, 0.25]\n",
     "01-basics/01-comments-and-layout.sl": "hello\n6\n",
     "01-basics/03-primitive-types.sl": (
         "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
@@ -97,6 +99,7 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08i-shared-objects.sl": "true\ntrue\n1\n0\n",
+    "02-intermediate/08j-get-and-remove.sl": "3\nNone\n0\nNone\n20\n0\n0\n20\n10\ntrue\nfalse\n7\nNone\nNone\n0\n",
     "02-intermediate/08g-map-methods.sl": "true\n3\ntrue\ntrue\ntrue\n20\n0\n[ana, caio]\n[10, 30]\n{}\n{3: [ant, bee], 4: [wasp]}\n",
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",

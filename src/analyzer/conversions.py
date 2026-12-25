@@ -67,9 +67,11 @@ COLLECTION_LITERALS = {
 }
 _ELEMENT_OPERATIONS = {
     "array.contains",
+    "array.get",
     "array.set",
     "list.append",
     "list.contains",
+    "list.get",
     "list.insert",
     "list.set",
     "map.contains",
@@ -267,14 +269,14 @@ def is_floating(node: ASTNode) -> bool:
     )
 
 
-def _literal_only(node: ASTNode) -> bool:
+def literal_only(node: ASTNode) -> bool:
     """Tell whether a value is made only of signed numeric literals, so no operand gives it a type."""
     if node.type == ASTType.BINARY_EXPRESSION:
         if _operator(node) not in _ARITHMETIC:
             return False
     elif node.type not in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION}:
         return node.type in _NUMBER_LITERALS
-    return all(_literal_only(operand) for operand in _operands(node))
+    return all(literal_only(operand) for operand in _operands(node))
 
 
 def _wide_integer(node: ASTNode, operands: list[int | None]) -> int | None:
@@ -349,7 +351,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         while isinstance(kind, OptionType):
             kind = kind.inner
         kind = kind and (kind.wide or kind)
-        if _literal_only(node):
+        if literal_only(node):
             if isinstance(kind, UnionType) and is_floating(node):
                 kind = _literal_target(kind, FLOAT32)
             if kind in {FLOAT32, FLOAT64, COMPLEX}:
@@ -372,7 +374,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         if (
             self._node_type(node) != FLOAT32
             or _literal_target(target, FLOAT32) not in {FLOAT64, COMPLEX}
-            or not _literal_only(node)
+            or not literal_only(node)
         ):
             return False
         pending = [node]

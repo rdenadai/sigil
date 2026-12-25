@@ -348,12 +348,14 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                     self._visit_declared(value, declared.get(id(value)))
         finally:
             self._expected_expression_type = previous_expected
+        arguments = self._call_argument_nodes(node, parameters, signature.parameter_names)
+        self._fit_number_literals(  # type: ignore[attr-defined]
+            [pair for pair in zip(parameters, arguments, strict=True) if pair[1] is not None], selected
+        )
         inferred: dict[str, SemanticType] = {}
         values = [
             (parameter, self._node_type(argument))
-            for parameter, argument in zip(
-                parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
-            )
+            for parameter, argument in zip(parameters, arguments, strict=True)
             if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children)
         ]
         for parameter, kind in values:
@@ -511,6 +513,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
         hints: dict[str, SemanticType] = {}
         lambdas: list[tuple[int, ASTNode, SemanticType]] = []
         seen: list[tuple[SemanticType, SemanticType]] = []
+        generic_values: list[tuple[SemanticType, ASTNode]] = []
         for argument in node.children:
             if argument.type == ASTType.SPREAD_EXPRESSION:
                 previous = self._expected_expression_type
@@ -547,10 +550,12 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
                 seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]
+                generic_values.append((generic, value))
                 try:
                     self._infer_type_arguments(generic, self._node_type(value), hints, value)  # type: ignore[attr-defined]
                 except SemanticError:
                     pass
+        hints = self._fit_number_literals(generic_values)  # type: ignore[attr-defined]
         if lambdas and seen:
             open_names = {
                 part.name for kind, _ in seen for part in component_types(kind) if isinstance(part, TypeParameterType)

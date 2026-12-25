@@ -139,7 +139,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [076](076-gzip.md) | Gzip | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [077](077-archives.md) | ZIP and TAR Archives | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [078](078-sqlite.md) | SQLite | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
-| [079](079-one-rule-for-get-and-remove.md) | One Rule for `get` and `remove` | accepted | 2026-12-25 | 2026-12-25 |  | |
+| [079](079-one-rule-for-get-and-remove.md) | One Rule for `get` and `remove` | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [080](080-more-collections.md) | More Collections | partial | 2026-12-25 | 2026-12-25 |  | |
 | [081](081-urls.md) | URLs | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [082](082-http.md) | HTTP | partial | 2026-12-25 | 2026-12-25 |  | |

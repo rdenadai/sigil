@@ -43,6 +43,6 @@ export async fn read_exact(stream: TcpStream, count: int64) -> Result[list[byte]
                 reason: NetReason.Closed,
                 message: `read_exact: expected {count} {count == 1 ? 'byte' : 'bytes'} but the peer finished after {found.len()}`
             })
-        for one in data ?? []:
-            found.append(one)
+        let piece = data ?? []
+        append_bytes(found, piece, 0, piece.len())
     return Ok(found)

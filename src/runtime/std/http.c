@@ -12,15 +12,6 @@ int64_t sigil_http_line_end(const sigil_list *data, int64_t start) {
     return found == NULL ? -1 : found - data->data;
 }
 
-/* Add the bytes from `start` up to `end` to another list. */
-void sigil_http_append_bytes(sigil_list *target, const sigil_list *source, int64_t start, int64_t end) {
-    if (start < 0 || end > (int64_t)source->length || start >= end) return;
-    sigil_list part = *source;
-    part.data = source->data + start;
-    part.length = (uint64_t)(end - start);
-    if (!sigil_list_extend(target, &part)) sigil_abort_oom();
-}
-
 /* Run the work to its end. A program without async has no event loop, so each call opens its own. A handler of its
  * server already runs in a Task, which waits as in any await. */
 void sigil_http_run(sigil_task *work) {

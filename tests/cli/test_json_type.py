@@ -95,10 +95,10 @@ def test_a_map_of_options_needs_no_fallback(tmp_path: Path, line: str) -> None:
     ("line", "message"),
     (
         (
-            "let made: map[string, int32] = {}\n    print(made.get('a'))",
-            "'get' expects 2 arguments, got 1: missing 'default'",
+            "let made: map[string, int32] = {}\n    let found: int32 = made.get('a')",
+            "Cannot assign Option[int32] to int32",
         ),
-        ("let made: map[string, Json] = {}\n    print(made.get(default=1))", "Missing required argument 'key'"),
+        ("let made: map[string, Json] = {}\n    print(made.get(fallback=1))", "Missing required argument 'key'"),
         ("let made: map[string, Json] = {}\n    print(made.get(1))", "Argument 1 expects string, got int32"),
         ("let made: map[string, Json] = {}\n    print(made.get('a', 1, 2))", "'get' expects 2 arguments, got 3"),
     ),

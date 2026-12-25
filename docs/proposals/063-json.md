@@ -107,7 +107,7 @@ Everything above works today, up to a fixed depth, with two exceptions.
    ([SEP-048](048-refinement-types.md)). If other types need it, a SEP of its own can open it.
 2. **`get` with one argument.** `map.get` always needed a fallback. For every map whose
    values are an `Option`, not only for JSON, the fallback becomes `None` when it is left out.
-   `get(key)` of any other map stays error E0306.
+   [SEP-079](079-one-rule-for-get-and-remove.md) then gave `get(key)` to every map.
 
 The rules that follow from the first point:
 

@@ -46,6 +46,10 @@ lose information. See
 - A numeric literal next to an operator takes the other operand's type when it
   fits, so `count + 1` stays `int64` for an `int64` count. See
   [operators](05-operators.md).
+- The same holds beside the other arguments of a generic call, of `min` and `max`, and beside
+  the other fields of a generic record: with a `float64` in `rate`, `min(0.1, rate)` compares two
+  `float64` values, in any order. Of two literals, the floating one decides: `max(3, 2.5)` is a
+  `float32`. A literal that does not fit is an error (`E0380`).
 - A floating literal takes the floating type its use expects: the declared type
   of a binding, a parameter, a returned value, a field, or a collection element,
   or the target of a cast. `let x: float64 = -0.1`, `float64(0.1)`, and

@@ -26,7 +26,7 @@ from src.analyzer.types import (
     TupleType,
     is_c_pointer,
 )
-from src.codegen.element_access import access_function, length_function
+from src.codegen.element_access import PLAIN_ELEMENTS, access_function, length_function
 from src.parser.schema import ASTNode
 
 
@@ -82,6 +82,16 @@ class BuiltinMemberCodegenMixin:
             status = self._emit_checked_member(name, receiver, slot)
             self._release_collection_operand(arguments[0], value, element)
             return self._builder.icmp_unsigned("==", status, ir.Constant(_FLAG, 1), name=f"{name}_changed")
+        if member.value == "get" and len(arguments) == 2:
+            index = self._emit_member_index(arguments[0])
+            fallback = self._store_member_operand(self._emit_fallback(arguments[1], element), element, "get_value")
+            slot = self._void_pointer(fallback)
+            if element in PLAIN_ELEMENTS:
+                self._builder.call(access_function(self, owner, "get", element), (receiver, index, slot))
+            else:
+                runtime = self._builtin_member_runtime(f"sigil_{owner}_get_or", _FLAG, _POINTER, _LENGTH, _POINTER)
+                self._builder.call(runtime, (receiver, index, slot))
+            return self._mark_owned_typeops_result(node, self._load_member_element(fallback, element))
         if member.value in {"get", "remove"}:
             name = "list_pop" if member.value == "remove" else f"{owner}_get"
             slot = self._entry_alloca(self._collection_element_llvm_type(element), f"{name}_value")
@@ -252,24 +262,37 @@ class BuiltinMemberCodegenMixin:
             raise self._error(f"Unknown map member '{member.value}'")
         runtime = self._builtin_member_runtime("sigil_map_get", _FLAG, _POINTER, _POINTER, _POINTER)
         key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_get_key")
-        fallback_type = self._substitute_type(self._node_semantic_type(arguments[1]), self._type_substitutions)
-        if isinstance(fallback_type, ResultType) and isinstance(value_type, ResultType) and fallback_type != value_type:
-            source = self._emit_expression(arguments[1])
-            fallback = self._prepare_destructuring_assignment_value(source, fallback_type, value_type)
-            if arguments[1].metadata.get("owned_typeops_result"):
-                self._release_expression_temporary(source, fallback_type)
-            elif not self._collection_operand_is_borrowed(arguments[1]):
-                self._release_managed(source, fallback_type)  # The conversion returns its own reference.
+        if len(arguments) == 1:
+            value_slot = self._entry_alloca(self._collection_element_llvm_type(value_type), "map_get_value")
+            # The runtime releases what the slot holds before it writes the value.
+            self._builder.store(ir.Constant(value_slot.type.pointee, None), value_slot)
         else:
-            fallback = self._emit_expression(arguments[1], value_type)
-            if self._collection_operand_is_borrowed(arguments[1]):
-                self._retain_managed(fallback, value_type)
-            elif arguments[1].metadata.get("owned_typeops_result"):
-                self._forget_expression_temporary(fallback)
-        value_slot = self._store_member_operand(fallback, value_type, "map_get_value")
-        self._builder.call(runtime, (receiver, key_slot, self._void_pointer(value_slot)))
+            value_slot = self._store_member_operand(
+                self._emit_fallback(arguments[1], value_type), value_type, "map_get_value"
+            )
+        found = self._builder.call(runtime, (receiver, key_slot, self._void_pointer(value_slot)))
         self._release_collection_operand(arguments[0], key, key_type)
+        if len(arguments) == 1:
+            return self._emit_member_option(node, found, value_slot, value_type)
         return self._mark_owned_typeops_result(node, self._load_member_element(value_slot, value_type))
+
+    def _emit_fallback(self: Any, argument: ASTNode, kind: SemanticType) -> ir.Value:
+        """Emit the fallback of `get` with a reference of its own."""
+        fallback_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)
+        if isinstance(fallback_type, ResultType) and isinstance(kind, ResultType) and fallback_type != kind:
+            source = self._emit_expression(argument)
+            fallback = self._prepare_destructuring_assignment_value(source, fallback_type, kind)
+            if argument.metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(source, fallback_type)
+            elif not self._collection_operand_is_borrowed(argument):
+                self._release_managed(source, fallback_type)  # The conversion returns its own reference.
+            return fallback
+        fallback = self._emit_expression(argument, kind)
+        if self._collection_operand_is_borrowed(argument):
+            self._retain_managed(fallback, kind)
+        elif argument.metadata.get("owned_typeops_result"):
+            self._forget_expression_temporary(fallback)
+        return fallback
 
     def _builtin_member_runtime(self: Any, name: str, returns: ir.Type, *parameters: ir.Type) -> ir.Function:
         return self.module.globals.get(name) or ir.Function(
