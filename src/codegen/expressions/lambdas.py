@@ -19,6 +19,7 @@ from src.parser.schema import ASTNode, ASTType
 class LambdasCodegenMixin(LocalGenericsCodegenMixin):
     _in_task_body: bool
     _constructor_inline: bool
+    _is_constructor: bool
 
     def _emit_local_function(
         self,
@@ -191,7 +192,8 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
         }
         self._bind_own_closure(node, body_nodes, function.args[0], task_factory or public)
         self._in_task_body = task_factory is not None
-        saved_inline, self._constructor_inline = self._constructor_inline, False
+        saved_constructor = self._constructor_inline, self._is_constructor
+        self._constructor_inline = self._is_constructor = False
         if signature.effects - {"Blocking"}:
             # Its continuations outlive this call, so it receives its captures, and itself for recursion, as values.
             itself = ir.Constant(self._callable_value_type(signature), None)  # type: ignore[attr-defined]
@@ -242,7 +244,7 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
                     self._builder.ret_void()
             else:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
-        self._constructor_inline = saved_inline
+        self._constructor_inline, self._is_constructor = saved_constructor
         (
             self._builder,
             self._locals,

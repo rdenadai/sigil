@@ -235,6 +235,7 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             if (
                 node.value.return_type_node is None
                 and node.value.return_type_name is None
+                and node.value.return_type == TokenAnnotationTypes.NONE
                 or node.value.return_type_name == "Self"
             ):
                 return_type = class_type
@@ -384,6 +385,18 @@ class FunctionAnalyzerMixin(AnalyzerBase):
         if not self._function_return_types:
             self._raise_error("Return outside function", node, code="E0370")
         expected = self._function_return_types[-1]
+        in_constructor = self._class_stack and self._current_function_name == "new"
+        if (
+            in_constructor
+            and node.children
+            and (node.children[0].type, node.children[0].value) != (ASTType.IDENTIFIER, "self")
+        ):
+            self._raise_error(
+                "A constructor returns the new object, and no other value",
+                node,
+                code="E0378",
+                help="Remove the value. To choose or reuse an object, write a static method that returns it",
+            )
         actual = NONE
         if self._class_stack and node.children == [] and expected == self._class_stack[-1].type:
             actual = expected
@@ -395,11 +408,7 @@ class FunctionAnalyzerMixin(AnalyzerBase):
         if is_main and not self._main_returns_status:
             valid_return = actual == NONE
         else:
-            valid_return = (
-                actual == expected
-                if self._class_stack and self._current_function_name == "new"
-                else self._is_assignable(expected, actual, node)
-            )
+            valid_return = actual == expected if in_constructor else self._is_assignable(expected, actual, node)
         if not valid_return and "contract_clause" in node.metadata:
             self._raise_error(
                 f"`{node.metadata['contract_clause']}` takes a bool, not {actual}",
@@ -420,7 +429,7 @@ class FunctionAnalyzerMixin(AnalyzerBase):
             )
         if node.children:
             self._convert_storage(value, expected)
-        if self._class_stack and self._current_function_name == "new":
+        if in_constructor:
             missing = {
                 name
                 for name, field in self._class_stack[-1].attributes.items()

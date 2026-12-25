@@ -51,6 +51,7 @@ fn main() -> None:
 | array, list, set, map, tuple | `[a, b]`, `{a: 1}`, `(1, true)`; strings inside have no quotes |
 | record | `Point { x: 1, y: 2 }` |
 | `Option` | the value, or `None` |
+| variable or field of type `None` | `None`; the result of a call that returns nothing is an error |
 | `Result` | `Ok(1)`, `Err(not found)` |
 | union | the value that it holds |
 | class with `to_string(self) -> string` | what the method returns |
