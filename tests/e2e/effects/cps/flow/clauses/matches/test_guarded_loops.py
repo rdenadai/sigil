@@ -253,9 +253,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("handler", "expected"), [("resume true", "1\n2\ncleanup\ncleanup\ncleanup\n1\n"), ("abort 9", "cleanup\n9\n")]
-)
+@pytest.mark.parametrize(("handler", "expected"), [("resume true", "1\n2\ncleanup\n1\n"), ("abort 9", "cleanup\n9\n")])
 def test_handler_for_match_guard_runs_finally(tmp_path: Path, handler: str, expected: str) -> None:
     run_with_asan(
         tmp_path,

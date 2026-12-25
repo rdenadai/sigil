@@ -10,6 +10,7 @@ from llvmlite import ir
 from .frames import (
     COMPLETED,
     CONTINUATION,
+    CONTINUING,
     COPIED,
     ENVIRONMENT,
     NEXT,
@@ -152,6 +153,11 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
         choice = self._builder.switch(self._builder.extract_value(current, 0), unwind)
         choice.add_case(RESUMING, resuming)
         choice.add_case(SUSPENDED, outward)
+        continuing = loop.append_basic_block("continuing")
+        choice.add_case(CONTINUING, continuing)
+        self._builder.position_at_end(continuing)
+        self._builder.store(self._builder.insert_value(current, SUSPENDED, 0), current_slot)
+        self._builder.branch(dispatch)
         self._builder.position_at_end(resuming)
         pushed = self._builder.extract_value(current, 2)
         frame = self._builder.bitcast(pushed, pending_type.as_pointer())

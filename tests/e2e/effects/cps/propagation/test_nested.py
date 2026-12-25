@@ -625,7 +625,7 @@ fn main() -> None:
         effect Choice.other() => resume 4
     print(result)
 """,
-        "1\n1\nowned:2\n",
+        "1\nowned:2\n",
     )
 
 
@@ -733,15 +733,15 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("clause", "outer", "result", "cleanups"),
     [
-        ("effect Choice.first() => resume 1", "effect Choice.second() => resume 2", 3, 3),
-        ("effect Choice.first():\n            let left: int32 = resume 1\n            let right: int32 = resume 2\n            return left + right", "effect Choice.second() => resume 2", 7, 7),
+        ("effect Choice.first() => resume 1", "effect Choice.second() => resume 2", 3, 1),
+        ("effect Choice.first():\n            let left: int32 = resume 1\n            let right: int32 = resume 2\n            return left + right", "effect Choice.second() => resume 2", 7, 3),
         ("effect Choice.first():\n            let left: int32 = resume 1\n            let right: int32 = resume 2\n            return left + right", "effect Choice.second():\n            let left: int32 = resume 2\n            let right: int32 = resume 3\n            return left + right", 32, 16),
     ],
 )
 def test_partial_handler_propagates_multistage_finally_to_outer(
     tmp_path: Path, clause: str, outer: str, result: int, cleanups: int
 ) -> None:
-    # An outer resume copies the request that `first` holds too, so its `finally` runs once more for each copy.
+    # An outer resume that copies takes the request that `first` holds too, so its `finally` runs once more for each copy.
     run_with_asan(
         tmp_path,
         """effect Choice:

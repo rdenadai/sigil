@@ -143,7 +143,7 @@ fn main() -> None:
             abort 9
     print(result)
 """,
-        "old 0\n2\nold 0\n2\n9\n",
+        "old 0\n2\n9\n",
     )
 
 

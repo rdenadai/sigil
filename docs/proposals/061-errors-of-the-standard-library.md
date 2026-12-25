@@ -66,7 +66,7 @@ export record IoError:
 | `NetError` | `NetReason` | `InvalidArgument`, `DnsFailed`, `ConnectionRefused`, `ConnectionReset`, `NetworkUnreachable`, `TimedOut`, `Closed`, `Backpressure`, `AddressInUse`, `PermissionDenied`, `Other` |
 | `ProcessError` | `ProcessReason` | `InvalidArgument`, `NotFound`, `PermissionDenied`, `Closed`, `Backpressure`, `Other` |
 | `SharedError` | `SharedReason` | `InvalidArgument`, `NotFound`, `AlreadyExists`, `PermissionDenied`, `Other` |
-| `WorkerError` | `WorkerReason` | `Trapped`, `Cancelled`, `Closed`, `InvalidArgument`, `Other` |
+| `WorkerError` | `WorkerReason` | `Trapped`, `Cancelled`, `Failed`, `Closed`, `InvalidArgument`, `Other` |
 | `MatrixError` | `MatrixReason` | `Ragged`, `Conversion`, `Overflow`, `Rank`, `Length`, `Shape`, `Size`, `Memory` |
 | `RandomError` | `RandomReason` | `InvalidArgument`, `Unavailable` |
 

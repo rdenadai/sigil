@@ -182,7 +182,7 @@ return abort {e}""",
         "{0}",
     ),
 }
-# Statements of a `finally` block, which runs for the resumed copy and for the original. Each prints the value.
+# Statements of a `finally` block, which runs for a resumed copy and for the original. Each prints the value.
 CLEANUPS = {
     "let": """let q = {e}
 print(q)""",
@@ -271,10 +271,13 @@ def test_a_finally_block_releases_what_its_statements_own(tmp_path: Path) -> Non
         source += f"fn do{index}(s: string) -> string & {{Ask}}:\n{HELD}    let log = Log()\n    try:\n"
         source += "        return perform Ask.ask('k')\n    finally:\n"
         source += block(CLEANUPS[name], PRODUCERS[producer], 8)
-        for clause, result, runs in (("resume s", "k", 2), ("abort 'end'", "end", 1)):
-            call = f"{clause.split()[0]}{index}"
+        for clause, result, runs in (
+            ("let r = resume s\n            return r", "k", 2),
+            ("return abort 'end'", "end", 1),
+        ):
+            call = f"do{index}_{runs}"
             source += f"fn {call}s(s: string) -> string:\n    return handle do{index}(s):\n"
-            source += f"        effect Ask.ask(s) => {clause}\n{REPLIES}"
+            source += f"        effect Ask.ask(s):\n            {clause}\n{REPLIES}"
             main += f"    print(`{name} of {producer}: {{{call}s('s')}}`)\n"
             expected += "s!\n" * runs + f"{name} of {producer}: {result}\n"
     run_with_asan(tmp_path, source + main, expected)

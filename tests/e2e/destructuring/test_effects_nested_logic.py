@@ -663,7 +663,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize(
     ("action", "expected"),
-    [("abort 8", "cleanup\n8\n"), ("resume 2", "subject:2\ncleanup\ncleanup\n3\n")],
+    [("abort 8", "cleanup\n8\n"), ("resume 2", "subject:2\ncleanup\n3\n")],
 )
 def test_effectful_match_guard_runs_finally(tmp_path: Path, action: str, expected: str) -> None:
     run_with_asan(

@@ -46,7 +46,7 @@ class _Ended(Exception):
 
 
 class _State:
-    """The variables, the `finally` blocks that are pending, and a copy of both for each suspension."""
+    """The variables, the `finally` blocks that are pending, and a copy of both at a suspension."""
 
     def __init__(self, handle):
         self.values, self.pending, self.frames, self.printed = {}, [], [], []
@@ -54,7 +54,9 @@ class _State:
 
     def perform(self, text):
         self.frames.append((dict(self.values), list(self.pending)))
-        return self.handle(text, self)
+        answer = self.handle(text, self)
+        self.frames.pop()  # The last `resume` of the clause continues the frame itself.
+        return answer
 
     def release_frames(self):
         # A frame that is released runs the cleanups it was suspended in, with the values it holds.

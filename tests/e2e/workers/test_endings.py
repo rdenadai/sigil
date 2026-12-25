@@ -228,7 +228,7 @@ async fn main() -> Result[None, WorkerError]:
     print(try await worker.join(try worker.spawn(parent, 'grandchild')))
     return Ok(None)
 """
-    run_everywhere(tmp_path, source, "grandchild\nOk(grandchild)\n")
+    run_everywhere(tmp_path, source, "grandchild\ngrandchild\n")
 
 
 def test_several_tasks_join_one_worker_and_share_the_result(tmp_path: Path) -> None:
