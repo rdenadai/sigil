@@ -51,17 +51,17 @@ waits for it. `success` is true for exit code 0.
 
 ```text
 async fn start(program: string, args: list[string] = [], cwd: Option[string] = None,
-    env: map[string, string] = {}, inherit_env: bool = true, stdin: string = 'inherit',
-    stdout: string = 'inherit', stderr: string = 'inherit',
+    env: map[string, string] = {}, inherit_env: bool = true, stdin: Stdio = Stdio.Inherit,
+    stdout: Stdio = Stdio.Inherit, stderr: Stdio = Stdio.Inherit,
     kill_on_drop: bool = false) -> Result[Child, ProcessError]
 async fn wait(child: Child) -> Result[ExitStatus, ProcessError]
 fn kill(child: Child, signal: int32) -> Result[None, ProcessError]
 fn pid(child: Child) -> int32
 ```
 
-`stdin`, `stdout`, and `stderr` are each one of the literals `'inherit'`,
-`'pipe'`, and `'null'`; anything else is error `E0346`. Every `wait` returns the
-same status. The signals have names:
+`Stdio` is an enum. `Inherit` shares the stream of your program, `Pipe` gives a
+[pipe](#pipes) to it, and `Null` reads nothing and drops what is written. Every
+`wait` returns the same status. The signals have names:
 
 ```text
 const SIGHUP: int32

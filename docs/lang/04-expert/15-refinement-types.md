@@ -54,14 +54,17 @@ contract violated: Port requires 1 <= value <= 65535
   blame: conversion
 ```
 
-For a value from a short list, use `in`. A typo then does not compile:
+For a number or a text from a short list, use `in`. A wrong one then does not compile:
 
 ```sigil
-type TimeUnit = string where value in ['day', 'month', 'year']
+type KeySize = int32 where value in [128, 192, 256]
 
-let part: TimeUnit = 'dayz'
-# error[E0401]: 'dayz' is not a valid TimeUnit: requires value in ['day', 'month', 'year']
+let size: KeySize = 200
+# error[E0401]: 200 is not a valid KeySize: requires value in [128, 192, 256]
 ```
+
+For names that your program makes up, such as the parts of a date, use an
+[enum](../03-advanced/08-enums.md).
 
 ## Use it as the base type
 

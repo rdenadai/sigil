@@ -4,7 +4,7 @@
 
 import std.encoding as encoding
 import std.process as process
-from std.process import Pipe, ProcessError
+from std.process import Pipe, ProcessError, Stdio
 
 async fn main() -> Result[None, ProcessError]:
     # run waits for the child and keeps what it wrote.
@@ -21,7 +21,7 @@ async fn main() -> Result[None, ProcessError]:
     print(encoding.from_utf8_lossy(counted.stdout).trim())
 
     # start returns once the child runs; its pipes carry bytes both ways.
-    let child = try await process.start('cat', stdin='pipe', stdout='pipe')
+    let child = try await process.start('cat', stdin=Stdio.Pipe, stdout=Stdio.Pipe)
     let input = process.stdin(child)
     if input is Pipe:
         try await process.write(input, encoding.utf8('ping'))
