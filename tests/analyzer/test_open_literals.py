@@ -191,7 +191,7 @@ _NO_LIST = "Cannot infer the type of '[]'"
         ("let a = " + _match("None", "None"), "Every arm of the match is None"),
         ("let a = n == 1 ? None : None", "Ternary result cannot be none"),
         ("let (a, b) = (1, [])", _NO_LIST),
-        ("let a = Ok([])", "Cannot infer the type of 'a' from an empty literal"),
+        ("let a = Ok([])", "Cannot infer the error type of 'Ok'"),
         ("let a = Box([])", "Cannot infer the type of 'a' from an empty literal"),
         ("let a = Pair { first: [], second: [] }", "Cannot infer the type of 'a' from an empty literal"),
         ("print(`{[]}`)", _NO_LIST),

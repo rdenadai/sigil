@@ -72,3 +72,31 @@ def test_a_specialization_adds_no_code_to_the_others(tmp_path: Path) -> None:
 
     alone, among_others = operations(("int64",)), operations(("int64", "string", "bool"))
     assert alone and alone == among_others
+
+
+@pytest.mark.performance
+def test_a_specialization_has_one_set_of_functions(tmp_path: Path) -> None:
+    """The layout `Box.int64` and the type `Box[int64]` are one type, in fields, protocols, and methods too."""
+    source = """protocol Named:
+    fn name(self) -> string
+
+class Box[T]:
+    pub items: list[T] = []
+    pub inner: Option[Box[T]] = None
+
+    pub fn name(self) -> string:
+        return `{self.items}`
+
+fn main() -> None:
+    let box = Box[int64]()
+    box.inner := Box[int64]()
+    let named: Named = box
+    print([box] == [box])
+    print([named.name()])
+"""
+    program = tmp_path / "main.sl"
+    program.write_text(source)
+    graph = load_module_graph(program, Parser(Lexer("main.sl", source.splitlines()).tokenize()).parse())
+    ir = compile_module_graph(graph, analyze_module_graph(graph))
+    names = set(re.findall(r'^define [^@]*@"?[^"\n(]*\.sigil\.typeops\.(Box[^"\n(]*)"?\(', ir, re.M))
+    assert {name.partition("]")[0] for name in names} == {"Box[int64"}

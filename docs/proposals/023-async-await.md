@@ -29,14 +29,14 @@ eventual result `T`; a call produces a cold `Task[T]`. `await task` is an
 expression valid only inside `async fn`:
 
 ```sigil
-from std.io import sleep, IoError
+from std.io import IoError, write_text
 
-async fn pause() -> Result[None, IoError]:
-    return await sleep(10)
+async fn save(path: string) -> Result[None, IoError]:
+    return await write_text(path, 'done')
 
 async fn main() -> Result[None, IoError]:
-    let first: Task[Result[None, IoError]] = spawn(pause())
-    let second: Task[Result[None, IoError]] = spawn(pause())
+    let first: Task[Result[None, IoError]] = spawn(save('a.txt'))
+    let second: Task[Result[None, IoError]] = spawn(save('b.txt'))
     try await first
     try await second
     return Ok(None)
@@ -123,7 +123,9 @@ async function only to drop its Task never runs the body, which is almost
 always a mistake. `await` it, `spawn` it, or discard it explicitly with
 `let _ = f()`. `let _` binds no name, so it can repeat in one scope, and it
 drops its value at once ([SEP-002](002-variables.md#semantics)). A
-`spawn(...)` statement is not a discard: the Task is already scheduled.
+`spawn(...)` statement is not a discard: the Task is already scheduled. When the
+Task gives a `Result`, the statement is error `E0437`, because nobody can see its
+`Err` ([SEP-018](018-result-and-try.md#discarded-results)).
 
 Arguments, including defaults for omitted parameters, are evaluated when the
 async function is called, before the cold Task is created. A default's effects
@@ -153,9 +155,10 @@ stopped at the OS level may finish internally, but its result is discarded
 safely and cannot resume cancelled code. SEP-040 owns I/O shutdown and reactor
 lifecycle.
 
-Only `async main` and `handle` scopes join children. Cancelling a Task does
-not cancel children it spawned outside a `handle`; those children belong to
-the nearest enclosing `handle` scope, or to `async main`. An async `handle`
+Only `async main`, `handle` scopes, and `tasks.group`
+([SEP-093](093-groups-of-tasks.md)) join children. Cancelling a Task does
+not cancel children it spawned outside of these two; those children belong to
+the nearest enclosing `handle` scope or group, or to `async main`. An async `handle`
 waits without blocking the executor thread for children spawned under it; its
 effect handlers remain valid until those children complete or are cancelled,
 including children spawned during due cleanup. Normal exit joins until both
@@ -286,7 +289,7 @@ Future work, outside the Linux implementation:
 - `await` in `finally`: rejected. `spawn` in `finally`: allowed.
 - `await` inside a `handle` expression: rejected (see Effects across Task
   boundaries).
-- Discarded cold Task statement: error `E0309`.
+- Discarded cold Task statement: error `E0309`; discarded `Result`: error `E0437`.
 
 ## See also
 

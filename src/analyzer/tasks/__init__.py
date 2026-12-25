@@ -70,7 +70,9 @@ STATEMENT_BLOCKS = frozenset(
     }
 )
 DISCARDED_TASK = "E0309"
+DISCARDED_RESULT = "E0437"
 EXPRESSION_STATEMENT = "expression_statement"
+MATCH_ARM_VALUE = "match_arm"
 DEFERRED_HANDLE_COMPARISON = "deferred_handle_comparison"
 DEFERRED_HANDLE_PROTOCOL_VALUE = "deferred_handle_protocol_value"
 TASK_SOURCES = frozenset(
@@ -101,6 +103,14 @@ class TaskAnalyzerMixin:
                 code=DISCARDED_TASK,
                 note="Calling an async function creates a cold Task; its body runs only when awaited or spawned",
                 help="await it, spawn it, or discard it explicitly with 'let _ = ...'",
+            )
+        if _discards_result(node, self.node_types.get(id(node))):
+            place = "`let _ = match ...`" if node.metadata[EXPRESSION_STATEMENT] == MATCH_ARM_VALUE else "`let _ = ...`"
+            self._raise_error(
+                "A failure would go unseen: this Result is discarded",
+                node,
+                code=DISCARDED_RESULT,
+                help=f"Pass the error on with `try`, look at it with `match`, or discard it on purpose with {place}",
             )
         return result
 
@@ -380,6 +390,17 @@ def _discards_task(node: ASTNode) -> bool:
     return node.metadata.get(EXPRESSION_STATEMENT, False) and node.type in TASK_SOURCES and not _spawned(node)
 
 
+def _discards_result(node: ASTNode, semantic_type: SemanticType | None) -> bool:
+    """True for a statement that drops a Result, or the only handle of a spawned Task that gives one."""
+    if isinstance(semantic_type, TaskType) and _spawned(node):
+        semantic_type = semantic_type.result
+    return (
+        isinstance(semantic_type, ResultType)
+        and node.metadata.get(EXPRESSION_STATEMENT, False)
+        and node.type in TASK_SOURCES
+    )
+
+
 def _spawned(node: ASTNode) -> bool:
     """True when every value the expression can produce comes from builtin spawn."""
     if node.type == ASTType.TERNARY_EXPRESSION:
@@ -410,10 +431,11 @@ def _tag_expression_statements(body: list[Any]) -> None:
         node = pending.pop()
         if not isinstance(node, ASTNode):
             continue
+        mark = MATCH_ARM_VALUE if node.type == ASTType.MATCH_STATEMENT else True
         for statements in _statement_lists(node):
             for statement in statements:
                 if isinstance(statement, ASTNode):
-                    statement.metadata[EXPRESSION_STATEMENT] = True
+                    statement.metadata[EXPRESSION_STATEMENT] = mark
         pending.extend(node.children)
         if isinstance(node.value, ASTNode):
             pending.append(node.value)

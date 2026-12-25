@@ -40,6 +40,16 @@ class, write the type arguments: `Box[int32].of(3)`. It cannot use `self` or `su
 (`E0361`), and the defaults of the parameters of `new` cannot either: they run before
 there is an object.
 
+A class with no members of its own has `pass` as its body:
+
+```sigil
+class Shape:
+    pass
+
+class Square(Shape):
+    pub side: int32 = 1
+```
+
 The order of the members does not matter: a method may call one that the class
 declares later. Functions and methods may also use a class that follows them in
 the file.
@@ -134,6 +144,27 @@ This prints `bird: kiwi has 2 legs`, `cat has 3 legs`, and `animal`. `legs`
 has an initializer, so the constructor changes it with `:=`; `=` only fills a
 field that has no value yet. See
 [`16-implicit-self-and-positional-super.sl`](../../examples/02-intermediate/16-implicit-self-and-positional-super.sl).
+
+## Objects that refer to each other
+
+An object is freed when nothing refers to it any more. When a parent holds its children and
+each child holds its parent, neither is ever freed. Give one side a `Weak`, which refers to
+an object and does not keep it alive:
+
+```sigil
+from std.weak import Weak
+
+class Folder:
+    pub parent: Weak[Folder] = Weak[Folder]()
+    pub children: list[Folder] = []
+
+    pub fn add(self, child: Folder) -> None:
+        child.parent := Weak(self)
+        self.children.append(child)
+```
+
+`folder.parent.get()` is the parent, or `None` when it is gone. See [`std.weak`](../std/weak.md)
+and [`11e-weak-references.sl`](../../examples/02-intermediate/11e-weak-references.sl).
 
 ## Modifiers
 

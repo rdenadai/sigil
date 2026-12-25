@@ -84,6 +84,7 @@ from src.analyzer.types.handles import (
     TcpListenerType,
     TcpStreamType,
     WorkerHandleType,
+    WeakCellType,
     WorkerType,
 )
 from src.analyzer.types.substitution import TO_BASE, EnumType, substitute_type
@@ -155,6 +156,7 @@ __all__ = [
     "UnionType",
     "UnknownType",
     "WorkerHandleType",
+    "WeakCellType",
     "WorkerType",
     "builtin_print_suffix",
     "can_assign",

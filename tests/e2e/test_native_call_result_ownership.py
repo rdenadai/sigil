@@ -113,7 +113,7 @@ print(keys.contains(item.key()))""",
 item.key()
 item.items()
 item.copy()
-item.result()
+let _ = item.result()
 print(len(item.name) == 2 ? item.key() : item.name)
 let option: Option[string] = item.copy().key()
 let first = 'a'

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
 
 from src.module_graph import INVALID, ModuleGraphError
 from src.packages.version import VersionRange
@@ -29,6 +30,7 @@ class PackageError(ModuleGraphError):
 class Dependency:
     """One `[dependencies]` entry: a path, a git repository, or a version from a registry index.
 
+    `folder` is the folder of the package in its git repository, None for the top.
     `index` is the URL of the registry that the entry names; None for a registry version means the default index.
     """
 
@@ -41,6 +43,7 @@ class Dependency:
     line: int | None = None
     registry: str | None = None
     index: str | None = None
+    folder: str | None = None
 
     @property
     def from_registry(self) -> bool:
@@ -49,8 +52,16 @@ class Dependency:
     @property
     def git_source(self) -> str:
         """The lock source of this git dependency, without the commit."""
-        query = f"?tag={self.tag}" if self.tag is not None else f"?rev={self.rev}" if self.rev is not None else ""
-        return f"git+{self.git}{query}"
+        source = f"git+{self.git}"
+        if self.folder is not None:
+            source += f"?folder={quote(self.folder)}"
+        reference = f"tag={self.tag}" if self.tag is not None else f"rev={self.rev}" if self.rev is not None else None
+        return source if reference is None else f"{source}{self.source_separator}{reference}"
+
+    @property
+    def source_separator(self) -> str:
+        """What comes before the tag or the revision in `git_source`."""
+        return "?" if self.folder is None else "&"
 
 
 @dataclass(frozen=True, slots=True)

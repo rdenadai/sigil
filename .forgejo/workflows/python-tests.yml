@@ -121,12 +121,14 @@ jobs:
 
       # Fast, native, and the two performance selections cover the whole suite.
       - name: Run fast tests
+        id: fast
         run: |
           COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" -n auto --maxprocesses=8 \
             --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
+      # One run shows the failures of both, so a failed fast test does not hide the native ones.
       - name: Run native tests
-        if: env.NATIVE == 'true'
+        if: ${{ !cancelled() && env.NATIVE == 'true' && steps.fast.outcome != 'skipped' }}
         run: |
           echo "CPUs: $(nproc)"
           COVERAGE_FILE=.coverage.native SIGIL_ASAN_LOG=asan-runs.log \

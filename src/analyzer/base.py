@@ -345,6 +345,8 @@ class AnalyzerBase(
             part = pending.pop()
             if id(part) in self.node_types:
                 self._require_known(self.node_types[id(part)])
+                if part.type == ASTType.CALL_EXPRESSION and part.value in {"Ok", "Err"}:
+                    self._reject_open_result(part)  # type: ignore[attr-defined]
             pending.extend(part.children)
         self._reject_open_literal(node, name)  # type: ignore[attr-defined]
 

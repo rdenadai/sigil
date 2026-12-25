@@ -112,7 +112,6 @@ Protocols that `File` and `Buffer` satisfy, for functions that take either:
 ## Async functions
 
 ```text
-async fn sleep(milliseconds: int64) -> Result[None, IoError]
 async fn read_line() -> Result[Option[string], IoError]
 async fn read_bytes(path: string) -> Result[list[byte], IoError]
 async fn read_text(path: string) -> Result[string, IoError]
@@ -120,9 +119,6 @@ async fn write_bytes(path: string, data: list[byte], atomic: bool = false) -> Re
 async fn write_text(path: string, text: string, atomic: bool = false) -> Result[None, IoError]
 ```
 
-- `sleep` gives `InvalidArgument` for a negative duration. `sleep(0)` lets the
-  other ready Tasks run first. [`time.sleep`](time.md#waiting) takes a `Duration`
-  instead of a number, and needs no `try`.
 - `read_line` gives `None` at the end of the input. Tasks that wait at the same
   time get one line each, in order. A line that a cancelled Task was waiting for
   goes to the next reader; one that had already arrived is lost with the Task.

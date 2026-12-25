@@ -203,7 +203,8 @@ fn main() -> None:
 
 def test_effects_tasks_and_generators(tmp_path: Path) -> None:
     source = f"""\
-from std.io import sleep, IoError
+import std.time as time
+from std.io import IoError
 
 {ASK}
 fn work() -> int32 & {{Ask}}:
@@ -232,7 +233,7 @@ async fn wait() -> Result[int32, IoError]:
     loop i < 2:
         invariant i <= 2
         decreases 2 - i
-        try await sleep(1)
+        await time.sleep(time.milliseconds(1))
         i += 1
     return Ok(i)
 

@@ -32,7 +32,9 @@ from src.comptime.instrument import LAYOUT, MAX_DEPTH, STEPS_EXIT, TRACE_CALLS, 
 _MAX_ANSWER = 64 * 1024 * 1024
 _MAX_TEXT = 4096
 # What the instrumented code writes: the steps that are left, how many calls are open, a trap, and the first calls.
-_TRACE_BYTES = 16 + 4 * TRACE_CALLS
+_TIMES = 16 + 4 * TRACE_CALLS
+# Behind them, two float64 of `_run`: the processor time when the evaluated code began, and when it ended.
+_TRACE_BYTES = _TIMES + 16
 _TOO_LARGE = 3
 _TOO_DEEP = 4
 _POINTER = ctypes.sizeof(ctypes.c_void_p)
@@ -153,11 +155,13 @@ def _run(job: dict[str, Any], expression: dict[str, Any], functions: list[Any], 
             _limit(resource.RLIMIT_AS, int(file.read().split()[0]) * resource.getpagesize() + job["memory"])
     # Processor time, so that the other programs of the machine do not decide what a build accepts.
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
+    struct.pack_into("d", job["trace_memory"], _TIMES, time.process_time())
     signal.setitimer(signal.ITIMER_PROF, seconds)
     for function in functions:
         function()
     ctypes.CDLL(None).fflush(None)
     signal.setitimer(signal.ITIMER_PROF, 0)
+    struct.pack_into("d", job["trace_memory"], _TIMES + 8, time.process_time())
     reader.fields = expression["fields"]
     return reader.read(expression["address"], expression["shape"])
 
@@ -189,6 +193,7 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
     trace = job["trace_memory"]
     allowed = min(job["steps"], job["total_steps"])
     struct.pack_into("qii", trace, 0, allowed, 0, 0)
+    struct.pack_into("dd", trace, _TIMES, 0.0, 0.0)
     answer, text = os.pipe(), os.pipe()
     child = os.fork()
     if child == 0:
@@ -209,7 +214,9 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
     value, written = drained([answer[0], text[0]], [_MAX_ANSWER, _MAX_TEXT])
     _, state, usage = os.wait4(child, 0)
     status = os.waitstatus_to_exitcode(state)
-    seconds = usage.ru_utime + usage.ru_stime
+    # The start and the end of the fork take longer in a larger compiler, and are not the time of the code.
+    began, ended = struct.unpack_from("dd", trace, _TIMES)
+    seconds = max((ended or usage.ru_utime + usage.ru_stime) - began, 0.0)
     job["seconds"] -= seconds
     left, open_calls, reason = struct.unpack_from("qii", trace, 0)
     used = allowed - max(left, 0)

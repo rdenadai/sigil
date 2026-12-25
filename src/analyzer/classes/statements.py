@@ -469,6 +469,14 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         """Analyze and register a class attribute."""
         declaration = node.value
         attr_type = self._attribute_type(node)
+        if attr_type == NONE and declaration.declared_type is None and node.children[0].token is None:
+            self._raise_error(
+                f"Class field '{declaration.name}' requires a type",
+                node,
+                TypeMismatchError,
+                code="E0373",
+                help=f"Declare its type, as in `{declaration.name}: int32`",
+            )
         value, initializer_effects = (
             self._capture_initializer_effects(node.children[0], attr_type) if node.children else (None, frozenset())
         )

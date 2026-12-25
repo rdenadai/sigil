@@ -365,9 +365,11 @@ const B = comptime endless()
 def test_the_time_limit_counts_only_the_evaluation(
     tmp_path: Path, runner: Runner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The start of the child process and its code generation take 0.4 seconds or more. The fork for each evaluation counts,
-    # and on a loaded machine two of them took more than 0.1.
-    monkeypatch.setattr(evaluate, "SECONDS", 0.3)
+    # The start of the child process and its code generation take 0.4 seconds or more, and a fork for each evaluation
+    # takes longer in a large process, such as a compiler with a large program.
+    ballast = bytearray(500_000_000)
+    ballast[::4096] = b"x" * len(ballast[::4096])
+    monkeypatch.setattr(evaluate, "SECONDS", 0.01)
     source = f"{SQUARE}const A = comptime square(3)\nconst B = comptime square(int64(A) + 1)\n"
     assert reported(tmp_path, runner, source + MAIN) == []
 
