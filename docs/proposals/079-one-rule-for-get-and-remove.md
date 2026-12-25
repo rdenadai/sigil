@@ -1,15 +1,15 @@
 ---
 sep: 079
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # One Rule for `get` and `remove`
 
-> **Status:** proposed. Answers #193. Completes [SEP-009](009-collections.md).
+> **Status:** accepted. Answers #193. Completes [SEP-009](009-collections.md).
 
 ## Motivation
 
@@ -81,8 +81,8 @@ Nothing changes for programs of today.
 - **`list.remove` with an `Option`.** The same.
 - **Other names**, such as `try_get`. Two names for one question.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | `list.get(index, fallback)`, or leave lists as they are? | add it: it is what `map.get` does |
