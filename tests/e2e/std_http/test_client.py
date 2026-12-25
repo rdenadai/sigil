@@ -28,6 +28,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 # The first argument names what to do, the second one is the base of the URLs, and the third one is another server.
 PROGRAM = """import std.env as env
 import std.http as http
+import std.io as io
 import std.time as time
 from std.http import Client, HttpError, Response
 from std.json import FromJson
@@ -76,7 +77,7 @@ async fn send(base: string) -> Result[None, Error]:
     return Ok(None)
 
 async fn follow(base: string, other: string) -> Result[None, Error]:
-    let secrets = {'Authorization': 'token', 'Cookie': 'a=b', 'X-A': 'c'}
+    let secrets = {'Authorization': 'token', 'Cookie': 'a=b', 'Host': 'mine', 'X-A': 'c'}
     for path in ['/same', '/other', '/301', '/303', '/307', '/loop', '/long', '/ftp', '/bad', '/nowhere']:
         let answer = await http.post(`{base}{path}`, text='hello', headers=secrets, redirects=3)
         print(`{path} {shown(answer)}`)
@@ -120,6 +121,14 @@ async fn cuts(base: string, count: int64) -> Result[None, Error]:
             print(`{way} {at} {found}`)
     return Ok(None)
 
+# Each server has its own address.
+async fn many(port: string) -> Result[None, Error]:
+    let api = Client()
+    for number in 1..251:
+        let _ = try await (try await api.get(`http://127.0.0.{number}:{port}/`)).text()
+    let _ = await io.read_line()
+    return Ok(None)
+
 async fn limits(base: string) -> Result[None, Error]:
     let started = time.monotonic()
     print(shown(await http.get(`{base}/silent`, timeout=time.milliseconds(300))))
@@ -142,6 +151,20 @@ async fn limits(base: string) -> Result[None, Error]:
     cancel(lost)
     return Ok(None)
 
+async fn pieces(base: string) -> Result[None, Error]:
+    let answer = try await http.get(base)
+    let total: int64 = 0
+    let largest: int64 = 0
+    loop:
+        let piece = try await answer.read()
+        if piece is None:
+            break
+        total += (piece ?? []).len()
+        largest := max(largest, (piece ?? []).len())
+    print(total)
+    print(largest)
+    return Ok(None)
+
 async fn main() -> Result[None, Error]:
     let what = env.args().get(0)
     let base = env.args().get(1)
@@ -154,10 +177,14 @@ async fn main() -> Result[None, Error]:
         try await keep(base)
     if what == 'repeat':
         try await repeat(base)
+    if what == 'many':
+        try await many(other)
     if what == 'cuts':
         try await cuts(base, int64(other))
     if what == 'limits':
         try await limits(base)
+    if what == 'pieces':
+        try await pieces(base)
     if what == 'show':
         for url in env.args():
             if url.starts_with('http'):
@@ -198,10 +225,12 @@ def read_request(client: socket.socket) -> str:
 
 
 @contextmanager
-def serving(answer: Callable[[str, socket.socket], object], tls: ssl.SSLContext | None = None) -> Iterator[Peer]:
+def serving(
+    answer: Callable[[str, socket.socket], object], tls: ssl.SSLContext | None = None, host: str = "127.0.0.1"
+) -> Iterator[Peer]:
     """`answer` gets the target of a request, and gives the bytes to send, or something false to end the connection."""
     peer = Peer()
-    listener = socket.create_server(("127.0.0.1", 0))
+    listener = socket.create_server((host, 0))
     peer.base = f"{'https' if tls else 'http'}://127.0.0.1:{listener.getsockname()[1]}"
 
     def work(client: socket.socket) -> None:
@@ -315,10 +344,11 @@ def test_redirects(binary: Path) -> None:
         f"/nowhere 302 {base}/nowhere",
     ]
     assert lines[10:12] == [f"302 {base}/same", f"200 {base}/end"]
-    # A redirect to another server keeps the body, but no secret.
+    # A redirect to another server keeps the body, but no secret, and not the name of the first one.
     away = other.requests[0]
     assert away.startswith("POST /end ") and away.endswith("hello") and "x-a: c" in away
     assert "token" not in away and "cookie" not in away
+    assert f"host: {other.base.removeprefix('http://')}\r\n" in away and "host: mine" in peer.requests[0]
     ends = [request for request in peer.requests if " /end " in request]
     assert [request.split(" ")[0] for request in ends[:4]] == ["GET", "GET", "GET", "POST"]
     assert all("authorization: token" in request and "cookie: a=b" in request for request in ends[:4])
@@ -362,6 +392,23 @@ def test_a_connection_that_ends_when_it_is_used_again(binary: Path) -> None:
         lines = ask(binary, "repeat", peer.base)
     assert lines == ["ok", f"200 {peer.base}/lost", "ok", "Connection: the connection ended in the middle of a message"]
     assert [request.split(" ")[0] for request in peer.requests] == ["GET", "GET", "GET", "GET", "POST"]
+
+
+def test_a_client_of_many_servers(binary: Path) -> None:
+    def answer(target: str, client: socket.socket) -> bytes:
+        client.sendall(whole("ok"))
+        time.sleep(0.1)
+        return b""
+
+    with serving(answer, host="0.0.0.0") as peer:
+        command = [str(binary), "many", peer.base, peer.base.rsplit(":")[-1]]
+        pipe = subprocess.PIPE
+        with subprocess.Popen(command, stdin=pipe, stdout=pipe, stderr=pipe, text=True) as program:
+            while peer.connections < 250 and program.poll() is None:
+                time.sleep(0.05)
+            # It drops those that their server has closed, now and then.
+            assert len(os.listdir(f"/proc/{program.pid}/fd")) < 200
+            assert program.communicate("\n", timeout=20) == ("", "") and program.returncode == 0
 
 
 @pytest.mark.parametrize(
@@ -443,6 +490,16 @@ def test_answers_in_gzip(binary: Path) -> None:
         lines = ask(binary, "show", *(f"{peer.base}/{number}" for number in range(len(messages))))
     assert lines[:4] == ["200 " + "a long text " * 1000] * 2 + ["200 "] * 2
     assert [line.split(":")[0] for line in lines[4:]] == ["200 BadMessage", "200 BadMessage", "200 TooLarge"]
+
+
+def test_a_packed_body_becomes_plain_in_small_pieces(binary: Path) -> None:
+    packed = gzip.compress(bytes(50_000_000), 9)
+    head = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(packed)
+    with serving(lambda target, _: head + packed) as peer:
+        total, largest = ask(binary, "pieces", peer.base)
+    # The limit of a body counts a piece only when it is in memory. This one arrives in one read.
+    assert int(total) == 50_000_000
+    assert int(largest) < 5_000_000
 
 
 def test_limits_of_the_client(binary: Path) -> None:

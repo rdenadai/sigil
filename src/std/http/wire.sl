@@ -26,7 +26,12 @@ export record HttpError:
 
 export const MAX_LINE: int64 = 8192
 export const MAX_HEADERS: int64 = 65536
+const MAX_NAMES: int64 = 200
 const PIECE: int64 = 65536
+# How much of a packed body becomes plain at once. A byte gives up to 1032, and the limit of a body sees them after that.
+const PACKED_PIECE: int64 = 4096
+# The size of a chunk and what follows it, which nobody reads and no limit of a body counts
+const MAX_SIZE_LINE: int64 = 256
 
 # A MultiMap whose names ignore the case. They are in lower case.
 @derive(Cloneable)
@@ -124,6 +129,10 @@ export class Connection:
         return Ok(self.at < self.data.len() or try await self.more())
 
     async fn more(self) -> Result[bool, HttpError]:
+        # A client can be quiet for long, and there are many of them.
+        if self.at == self.data.len():
+            self.data := []
+            self.at := 0
         let found = try await within(net.read(self.stream, int32(PIECE)), self.left())
         if found is None:
             return Ok(false)
@@ -204,17 +213,35 @@ export async fn read_head(connection: Connection) -> Result[Head, HttpError]:
         start := try await connection.line(MAX_LINE)
     let headers = Headers()
     let left = MAX_HEADERS
+    let count: int64 = 0
     loop:
         let line = try await connection.line(left)
         if line == '':
             return Ok(Head(start, headers))
+        # Names that share their place in the map make each one slower than the last.
+        count += 1
+        if count > MAX_NAMES:
+            return Err(failed(HttpReason.TooLarge, `more than {MAX_NAMES} headers`))
         left -= encoding.utf8(line).len() + 2
         let colon = line.find(':') ?? -1
         let data = encoding.utf8(line)
         # A space before the colon, or at the start for a line that goes on, is no part of a name.
         if colon < 1 or not is_token(text_between(data, 0, colon)):
             return Err(refused('a header has a wrong name'))
-        headers.add(text_between(data, 0, colon), text_between(data, colon + 1, data.len()).trim())
+        headers.add(text_between(data, 0, colon), trimmed(data, colon + 1))
+
+# HTTP has two kinds of blanks. With the others of Unicode, a length means nothing to the program in front of this one.
+fn trimmed(data: list[byte], from_place: int64) -> string:
+    let start = from_place
+    let end = data.len()
+    loop start < end and is_blank(data.get(start)):
+        start += 1
+    loop start < end and is_blank(data.get(end - 1)):
+        end -= 1
+    return text_between(data, start, end)
+
+pure fn is_blank(letter: byte) -> bool:
+    return letter == b' ' or letter == b'\t'
 
 export pure fn is_token(text: string) -> bool:
     for letter in encoding.utf8(text):
@@ -245,6 +272,9 @@ export class BodyReader:
     pub at_end: Option[Callable[None]] = None
     # Gives the plain bytes of a piece. None at the end asks whether something is missing.
     pub unpack: Option[Callable[Option[list[byte]], Result[list[byte], HttpError]]] = None
+    # What came and is still packed, from `packed_at` on
+    packed: list[byte] = []
+    packed_at: int64 = 0
 
     fn new(connection: Connection, kind: BodyEnd, length: int64 = 0):
         self.connection = connection
@@ -264,10 +294,18 @@ export class BodyReader:
         let unpack = self.unpack
         if unpack is Callable[Option[list[byte]], Result[list[byte], HttpError]]:
             loop:
-                let packed = try await self.next_packed()
-                let plain = try unpack(packed)
-                if packed is None:
-                    return Ok(None)
+                if self.packed_at == self.packed.len():
+                    let found = try await self.next_packed()
+                    if found is None:
+                        let _ = try unpack(None)
+                        return Ok(None)
+                    self.packed := found ?? []
+                    self.packed_at := 0
+                let part: list[byte] = []
+                let end = min(self.packed_at + PACKED_PIECE, self.packed.len())
+                append_bytes(part, self.packed, self.packed_at, end)
+                self.packed_at := end
+                let plain = try unpack(part)
                 # The first bytes of a text can be too few to read any of it.
                 if plain.len() > 0:
                     return Ok(plain)
@@ -310,7 +348,7 @@ export class BodyReader:
         if self.in_chunk and (try await self.connection.line(2)) != '':
             return Err(refused('a chunk is longer than its size'))
         self.in_chunk := true
-        self.left := try chunk_size(try await self.connection.line(MAX_LINE))
+        self.left := try chunk_size(try await self.connection.line(MAX_SIZE_LINE))
         if self.left == 0:
             # The headers after the last chunk come too late for everybody who used the others.
             let left = MAX_HEADERS
@@ -341,7 +379,7 @@ fn chunk_size(line: string) -> Result[int64, HttpError]:
 export fn has_token(headers: Headers, name: string, token: string) -> bool:
     for value in headers.get_all(name):
         for word in value.split(','):
-            if lower(word.trim()) == token:
+            if lower(trimmed(encoding.utf8(word), 0)) == token:
                 return true
     return false
 

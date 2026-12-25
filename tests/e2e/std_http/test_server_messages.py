@@ -8,7 +8,9 @@ from __future__ import annotations
 import http.client
 import re
 import shutil
+import socket
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -27,6 +29,9 @@ from std.json import FromJson, ToJson
 @derive(FromJson, ToJson)
 record User:
     name: string
+
+async fn piece_of(request: Request) -> Result[Option[list[byte]], Error]:
+    return Ok(try await request.read())
 
 async fn answer(request: Request) -> Result[Response, Error]:
     let path = request.path()
@@ -47,6 +52,8 @@ async fn answer(request: Request) -> Result[Response, Error]:
                 break
             size += (piece ?? []).len()
         return Ok(http.text(`{size}`))
+    if path == '/echo':
+        return Ok(http.stream(lambda => piece_of(request)))
     if path == '/twice':
         let first = try await request.text()
         return Ok(http.text(match await request.text():
@@ -153,6 +160,22 @@ def test_a_body_that_nobody_reads(server: Server) -> None:
     assert answer.count(b"HTTP/1.1 ") == 1 and b"connection: close" in answer
 
 
+def test_bytes_after_the_last_request(server: Server) -> None:
+    text = b"a" * 90_000
+    with socket.socket() as client:
+        # The end of the answer has to wait in the server.
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        client.settimeout(20)
+        client.connect(("127.0.0.1", server.port))
+        client.sendall(POST + b"Content-Length: 90000\r\n" + LAST + text + b"x" * 100_000)
+        time.sleep(0.3)
+        # A connection that ends with bytes that nobody read takes that end with it.
+        answer = read_all(client)
+    assert (
+        answer.count(b"HTTP/1.1 ") == 1 and text in answer and answer.endswith(b"content-length=90000|connection=close")
+    )
+
+
 REFUSED = {
     "length and chunks": POST + b"Content-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
     "chunks and length": POST + b"Transfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n",
@@ -166,6 +189,8 @@ REFUSED = {
     "a length that does not fit": POST + b"Content-Length: 18446744073709551621\r\n\r\nabcde",
     "another coding": POST + b"Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
     "a wrong coding": POST + b"Transfer-Encoding: xchunked\r\n\r\n0\r\n\r\n",
+    "a length after another space": POST + b"Content-Length:\xc2\xa05\r\n\r\nabcde",
+    "a coding after another space": POST + b"Transfer-Encoding:\xe2\x80\x83chunked\r\n\r\n0\r\n\r\n",
     "two codings": POST + b"Transfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n0\r\n\r\n",
     "a coding with a control character": POST + b"Transfer-Encoding: \x0bchunked\r\n\r\n0\r\n\r\n",
     "chunks in HTTP/1.0": b"POST /show HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
@@ -189,6 +214,9 @@ REFUSED = {
     "a wrong method": b"G(T /show HTTP/1.1\r\nHost: h\r\n\r\n",
     "no slash": b"GET show HTTP/1.1\r\nHost: h\r\n\r\n",
     "a wrong escape": b"GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n",
+    "a fragment": b"GET /a#b HTTP/1.1\r\nHost: h\r\n\r\n",
+    "an address that is not UTF-8": b"GET /\xff HTTP/1.1\r\nHost: h\r\n\r\n",
+    "an address with a user": b"GET http://a@h/show HTTP/1.1\r\nHost: h\r\n\r\n",
     "a request for a proxy": b"CONNECT h:443 HTTP/1.1\r\nHost: h\r\n\r\n",
     "TLS": bytes.fromhex("16030100f1010000ed0303") + b"\n",
 }
@@ -200,6 +228,7 @@ CHUNKS = {
     "a space": b" 3\r\nabc\r\n0\r\n\r\n",
     "a size that does not fit": b"10000000000000003\r\nabc\r\n0\r\n\r\n",
     "more bytes than the size": b"3\r\nabcd\r\n0\r\n\r\n",
+    "a long extension": b"3;" + b"a" * 1000 + b"\r\nabc\r\n0\r\n\r\n",
     "a size without CR": b"3\nabc\r\n0\r\n\r\n",
     "a chunk without CR": b"3\r\nabc\n0\r\n\r\n",
 }
@@ -226,6 +255,9 @@ def test_limits(server: Server) -> None:
     endless = GET + b"X: " + b"a" * 100000
     for message in (line, many, endless):
         assert talk(server.port, message).startswith(b"HTTP/1.1 431 ")
+    # Names that share their place in a map make each one slower than the last.
+    names = b"".join(b"X-%d:\r\n" % number for number in range(201))
+    assert talk(server.port, GET + names + LAST).startswith(b"HTTP/1.1 431 ")
     longest = b"GET /show?" + b"a" * 8160 + b" HTTP/1.1\r\nHost: h\r\n"
     assert talk(server.port, longest + header * 12 + LAST).startswith(b"HTTP/1.1 200 ")
 
@@ -261,6 +293,14 @@ def test_a_client_that_asks_first(server: Server) -> None:
     # A handler that does not want the body answers at once.
     answer = talk(server.port, b"POST /x HTTP/1.1\r\nHost: h\r\n" + ask + b"\r\n")
     assert answer.startswith(b"HTTP/1.1 404 ") and b"connection: close" in answer
+
+
+def test_a_body_that_the_answer_reads(server: Server) -> None:
+    ask = b"POST /echo HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n"
+    assert talk(server.port, ask + LAST + b"ab").endswith(b"\r\n\r\n02\r\nab\r\n0\r\n\r\n")
+    # After the start of the answer it is too late to ask the client for the body.
+    answer = talk(server.port, ask + b"Expect: 100-continue\r\n" + LAST + b"ab")
+    assert answer.count(b"HTTP/1.1 ") == 1 and answer.endswith(b"\r\n\r\n02\r\nab\r\n0\r\n\r\n")
 
 
 def test_answers(server: Server) -> None:
