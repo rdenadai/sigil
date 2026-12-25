@@ -1,15 +1,15 @@
 ---
 sep: 083
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # Logging
 
-> **Status:** proposed. Answers #336.
+> **Status:** accepted. Answers #336.
 
 ## Motivation
 
@@ -76,9 +76,9 @@ fn main() -> None:
 - **A buffer or a thread that writes later.** Faster, and the last lines before a crash, which
   matter most, are gone.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | The standard error output, or the standard output? | the error output: the other one belongs to the result of a tool |
 | Fewer levels? | these four; a fatal error is `error` and then the end |
