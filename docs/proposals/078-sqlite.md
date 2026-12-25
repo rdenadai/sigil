@@ -1,15 +1,15 @@
 ---
 sep: 078
-status: proposed
+status: accepted
 proposed: 2026-12-25
-approved:
+approved: 2026-12-25
 implemented:
 superseded-by:
 ---
 
 # SQLite
 
-> **Status:** proposed. Answers #345.
+> **Status:** accepted. Answers #345.
 
 ## Motivation
 
@@ -156,9 +156,9 @@ for one that does not fit, `Closed`, or `Other`. The message never shows the val
 - **Rows by position**, `row.get(0)`. It breaks when somebody adds a column.
 - **Queries built from methods**, as an ORM does. That is a package.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | `wal`: off, or on? | off: one file, and nothing to know. The guide says when to turn it on |
 | `migrate` in this module? | yes: every program needs it, and it is small |
