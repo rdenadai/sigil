@@ -561,7 +561,10 @@ complex_literal = ( integer_literal | float_literal ), "i";
 boolean_literal = "true" | "false";
 none_literal = "None";
 ellipsis_literal = "...";
-string_literal = single_quote, { character | escape }, single_quote;
+string_literal = single_quote, { character | escape }, single_quote | raw_string_literal;
+(* A text in which `\` is a plain character: r'\d+'. It ends at the next quote of the kind that starts it. *)
+raw_string_literal = "r", single_quote, ? characters except a single quote ?, single_quote
+                   | "r", double_quote, ? characters except a double quote ?, double_quote;
 char_literal = "c", single_quote, { character | escape }, single_quote;
 byte_literal = "b", single_quote, { character | escape }, single_quote;
 string_template = backtick, { character | interpolation }, backtick;
@@ -670,6 +673,7 @@ character = ? any source character except quote, backtick, or newline ?;
 escape = "\\", ? escaped character ?;
 
 single_quote = "'";
+double_quote = ? the character U+0022 ?;
 backtick = "`";
 comma = ",";
 colon = ":";

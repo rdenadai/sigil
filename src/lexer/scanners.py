@@ -364,6 +364,17 @@ def match_string_literal(i: int, line: str) -> tuple[str, int]:
     raise _syntax_error("Unterminated string literal", i)
 
 
+def match_raw_string_literal(i: int, line: str) -> tuple[str, int]:
+    """Match ``r'...'`` or ``r"..."``, whose ``\\`` is a plain character, and return its text and its end.
+
+    The text is that of the same literal without the ``r``, so later stages know only one kind.
+    """
+    end = line.find(line[i + 1], i + 2)
+    if end < 0:
+        raise _syntax_error("Unterminated string literal", i)
+    return line[i + 2 : end].replace("\\", "\\\\").replace("'", "\\'"), end + 1
+
+
 def match_string_interpolation(i: int, line: str) -> tuple[str, int]:
     """Match a backtick template starting at ``line[i]`` (must be `` ` ``).
 
@@ -496,6 +507,7 @@ __all__ = [
     "match_float_literal",
     "match_integer_literal",
     "match_numeric_literal",
+    "match_raw_string_literal",
     "match_special_literal",
     "match_string_interpolation",
     "match_string_interpolation_internals",

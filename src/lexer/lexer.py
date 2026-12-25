@@ -25,6 +25,7 @@ from src.lexer.scanners import (
     match_byte_literal,
     match_char_literal,
     match_numeric_literal,
+    match_raw_string_literal,
     match_special_literal,
     match_string_interpolation,
     match_string_interpolation_internals,
@@ -239,12 +240,13 @@ class Lexer:
                 i = new_i
                 continue
 
-            # String Literals. _match_string_literal returns a tuple or raises;
-            # on raise we record the error and skip the rest of the line so the
-            # caller does not fall through to the unknown-character branch.
-            if ch == "'":
+            # String Literals, also raw ones: r'...' and r"...". The matchers return a
+            # tuple or raise; on raise we record the error and skip the rest of the line
+            # so the caller does not fall through to the unknown-character branch.
+            is_raw = ch == "r" and line[i + 1 : i + 2] in {"'", '"'}
+            if ch == "'" or is_raw:
                 try:
-                    lexeme, new_i = self._match_string_literal(i, line)
+                    lexeme, new_i = (match_raw_string_literal if is_raw else self._match_string_literal)(i, line)
                 except SyntaxError as exc:
                     self._record_scanner_error(exc, column_offset)
                     i = L
