@@ -363,6 +363,10 @@ EXPECTED_OUTPUTS = {
         "1.25\n1.6666666666666667\n1\ntrue\n5\n7\n[[0.3999999999999999],\n [1.5999999999999996]]\nvirginica\n"
         "[[4],\n [2]]\n[[4.5, 6, 3]]\n"
     ),
+    "02-intermediate/37-clusters.sl": (
+        "row 0, distance 0.54\nrow 3, distance 2.60\n3\n[0, 0, 1, 0, 1]\n[[4, 47],\n [32, 105]]\n77.8\ntrue\n1\n"
+        "[0, 0, 1, 0, 2]\n"
+    ),
     "02-intermediate/37-logging.sl": (
         'false\n"info","message":"listening","port":8080}\n"warn","message":"disk almost full","free_mb":120}\n'
         '"debug","message":"started","request":"a81f","password":"***"}\n'

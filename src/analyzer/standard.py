@@ -82,7 +82,7 @@ DATABASE_CONNECTION = SqliteConnectionType(qualified_codegen_name("std.sqlite", 
 DATABASE_REQUEST = SqliteRequestType(qualified_codegen_name("std.sqlite", "Request"))
 # The functions of these modules compute in float64. A list[int64] would become a list[float64] and lose the last digits
 # of large values, so they refuse it.
-FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats",))
+FLOAT_MODULES = tuple(module_codegen_prefix(module) for module in ("std.stats", "std.cluster"))
 _BYTES = CollectionType("list", BYTE)
 # What SQLite stores. A program can also write a bool, which becomes 0 or 1.
 DATABASE_VALUE = OptionType(UnionType((INT64, FLOAT64, STRING, _BYTES)))

@@ -101,6 +101,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/35-methods-as-values.sl`](02-intermediate/35-methods-as-values.sl) | Methods as values: of an object, a class, a protocol, and a type of the language, also `async` and with effects | passing |
 | [`02-intermediate/36-fuzzy/main.sl`](02-intermediate/36-fuzzy/main.sl) | The package `fuzzy`: sets with soft edges, and rules that give one number | passing |
 | [`02-intermediate/36-statistics.sl`](02-intermediate/36-statistics.sl) | `std.stats`: mean, median, quantiles, a sample, correlation, and distances between rows; `median` and `quantile` of a matrix | passing |
+| [`02-intermediate/37-clusters.sl`](02-intermediate/37-clusters.sl) | `std.cluster`: the nearest rows, groups with `kmeans`, and the best of some seeds | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |

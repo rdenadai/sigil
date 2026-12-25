@@ -100,6 +100,7 @@ Control over when and how a program runs.
 - [`std.date`](std/date.md): dates, patterns, and time zones
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.stats`](std/stats.md): statistics, and distances between points
+- [`std.cluster`](std/cluster.md): the nearest rows, and groups of rows
 - [`std.regex`](std/regex.md): search a text for a pattern
 - [`std.encoding`](std/encoding.md): hex, base64, and UTF-8
 - [`std.binary`](std/binary.md): numbers and text in bytes
