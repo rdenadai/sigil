@@ -251,8 +251,8 @@ generics need no rule of their own.
 - A class cannot derive the two. Its fields are private and its `new` can do more than fill them,
   so its author decides the form.
 - A record cannot hold an object (E0381), so a class with the two methods is a part of a document next to
-  records, not inside one. `Date` is the exception that [SEP-067](067-dates.md) needs: its objects never
-  change, like the collections of `std.collections`.
+  records, not inside one. `Date` ([SEP-067](067-dates.md)) and `Secret` ([SEP-075](075-settings.md)) are the
+  exceptions: their objects never change, like the collections of `std.collections`.
 - A record cannot contain itself, not even through `Option` or `list` (E0379). A tree is a `Json`.
 - Generic code does not check a refinement, so `parse_as[Port]` and `parse_as[Box[Port]]` are errors. A
   field of the type `Port`, `list[Port]`, `Option[Port]`, or `map[string, Port]` is checked.

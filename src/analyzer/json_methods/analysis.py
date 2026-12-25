@@ -39,15 +39,16 @@ from src.parser.schema import ASTNode, ASTType
 
 from src.analyzer.json_methods.records import OPEN_FIELDS, RecordWriter
 from src.analyzer.json_methods.rows import RowWriter, has_column
+from src.analyzer.json_methods.settings import SettingsWriter, has_text
 from src.analyzer.json_methods.functions import (
     DERIVED_JSON,
-    JSON_ERROR,
+    JSON_ERRORS,
     JSON_METHODS,
     JSON_PROTOCOLS,
     JSON_SCALARS,
     MODULE,
-    SQLITE,
-    SQLITE_ERROR,
+    JSON_STATIC,
+    RECORD_ONLY,
     json_signature,
     part_of,
 )
@@ -72,7 +73,9 @@ def _annotated_type(kind: SemanticType) -> SemanticType:
     return _UNTYPED if kind == NONE else kind
 
 
-_ROW_TYPES = (ClassType, RecordType, TypeParameterType, UnknownType)
+_RECORD_TYPES = (ClassType, RecordType, TypeParameterType, UnknownType)
+_SOURCES = {"from_row": "A row becomes", "from_settings": "Settings are"}
+_WRITERS = {"from_row": RowWriter, "from_settings": SettingsWriter}
 # The metadata of a function that was written for a record.
 _RECORD = "json_record"
 
@@ -105,8 +108,7 @@ class JsonAnalyzerMixin:
     def _has_json_method(self: Any, method: str) -> bool:
         """Tell whether this file or one that it imports has the module with the functions of a method."""
         module = JSON_METHODS[method][2]
-        error = SQLITE_ERROR if module == SQLITE else JSON_ERROR
-        return module in self.modules or self._lookup_symbol_by_codegen_name(error) is not None
+        return module in self.modules or self._lookup_symbol_by_codegen_name(JSON_ERRORS[module]) is not None
 
     def _names_json_protocol(self: Any, name: ASTNode) -> str | None:
         """Return which of the protocols with such a method a name means here."""
@@ -120,8 +122,8 @@ class JsonAnalyzerMixin:
 
     def _json_problem(self: Any, kind: SemanticType, method: str) -> _Problem | None:
         """Say why a type does not have one of the methods, or return None when it has it."""
-        if method == "from_row" and not isinstance(base_type(kind), _ROW_TYPES):
-            return f"A row becomes a record, and not a value of type {kind}", None
+        if method in RECORD_ONLY and not isinstance(base_type(kind), _RECORD_TYPES):
+            return f"{_SOURCES[method]} a record, and not a value of type {kind}", None
         if kind.wide is not None:
             if method == "to_json":
                 return self._json_problem(kind.wide, method)
@@ -172,6 +174,9 @@ class JsonAnalyzerMixin:
         if method == "from_row":
             fits = isinstance(kind, UnknownType) or has_column(kind)
             return None if fits else (f"SQLite has no value for the type {kind}", None)
+        if method == "from_settings":
+            fits = isinstance(kind, UnknownType) or has_text(kind)
+            return None if fits else (f"The text of a setting does not become a value of type {kind}", None)
         while method == "from_json" and holds_refinement(kind) and (kind.wide or part_of(kind)):
             kind = kind.wide or part_of(kind)[1]  # type: ignore[index]
         return self._json_problem(kind, method)
@@ -179,7 +184,7 @@ class JsonAnalyzerMixin:
     def _class_json_problem(self: Any, kind: SemanticType, method: str) -> _Problem | None:
         symbol = self._type_symbol(base_type(kind))
         found = self._find_method(symbol, method) if isinstance(symbol, ClassSymbol) else None
-        static = method == "from_json"
+        static = method in JSON_STATIC
         if found is None or found.is_static != static or not isinstance(found.type, FunctionType):
             name = getattr(symbol, "name", kind)
             return f"The class '{name}' has no method '{method}'", f"Declare `{JSON_METHODS[method][1]}` in '{name}'"
@@ -317,17 +322,20 @@ class JsonAnalyzerMixin:
                         f"{'A' if noun == 'class' else 'An'} {noun} cannot derive {name.value}",
                         name,
                         code="E0410",
-                        help=f"Declare `{JSON_METHODS[JSON_PROTOCOLS[self._names_json_protocol(name)]][1]}` in the class"
+                        help="Declare a record"
+                        if "Settings" in found
+                        else f"Declare `{JSON_METHODS[JSON_PROTOCOLS[self._names_json_protocol(name)]][1]}` in the class"
                         if noun == "class"
                         else "Write a function that gives the text of each variant, and one that reads it",
                     )
             symbol = self.current_scope.lookup(node.value)
-            if (row := found.get("FromRow")) is not None and symbol.type_parameters:
+            closed = next((protocol for protocol in found if JSON_PROTOCOLS[protocol] in RECORD_ONLY), None)
+            if closed is not None and symbol.type_parameters:
                 self._raise_error(
-                    "A record with type parameters cannot derive FromRow",
-                    row,
+                    f"A record with type parameters cannot derive {closed}",
+                    found[closed],
                     code="E0410",
-                    note="The columns of a table have the types that SQLite knows",
+                    note="The columns of a table have the types that SQLite knows" if closed == "FromRow" else None,
                 )
             node.metadata[DERIVED_JSON] = found
             node.metadata[DERIVE] = tuple(name for name in names if name not in found.values())
@@ -339,15 +347,15 @@ class JsonAnalyzerMixin:
             finally:
                 self._pop_type_parameters()
             untyped = (field for field, kind in zip(node.children, kinds, strict=True) if kind == _UNTYPED)
-            if "FromRow" in found and (field := next(untyped, None)) is not None:
+            if closed is not None and (field := next(untyped, None)) is not None:
                 self._raise_error(
-                    f"Field '{symbol.name}.{field.value.name}' needs a type, which decides what its column can have",
+                    f"Field '{symbol.name}.{field.value.name}' needs a type, which decides what its {'column' if closed == 'FromRow' else 'text'} can have",
                     field,
                     code="E0410",
                 )
             for protocol, name in found.items():
                 method = JSON_PROTOCOLS[protocol]
-                writer = RowWriter if method == "from_row" else RecordWriter
+                writer = _WRITERS.get(method, RecordWriter)
                 helpers = self.modules[writer.module].codegen_symbols
                 functions = getattr(writer(symbol, kinds, helpers), method)(name.token)
                 for function in functions:

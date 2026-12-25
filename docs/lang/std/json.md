@@ -137,8 +137,9 @@ class Color:
 
 Now `json.parse_as[list[Color]]` and `json.dump(color)` work. The two limits of every record hold here too:
 
-- A field cannot hold an object of a class (`E0381`). The exception is a
-  [`Date`](date.md#dates-in-documents), which is its text in the document.
+- A field cannot hold an object of a class (`E0381`). The exceptions are a
+  [`Date`](date.md#dates-in-documents), which is its text in the document, and a
+  [`Secret`](settings.md#secrets), which is `***`.
 - A record cannot contain itself, not even in an `Option` or a `list` (`E0379`). Use a `Json` for a tree.
 
 A function asks for the protocols with a bound, as in `fn save[T: ToJson](value: T)`. A list or a
