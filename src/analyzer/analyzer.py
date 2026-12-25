@@ -23,6 +23,7 @@ from src.analyzer.effects import EffectsAnalyzerMixin
 from src.analyzer.ffi import ForeignFunctionAnalyzerMixin
 from src.analyzer.generators import GeneratorAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
+from src.analyzer.json_methods.analysis import JsonAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
 from src.analyzer.ownership import OwnershipAnalyzerMixin
 from src.analyzer.program import ClassHierarchyMixin, PredeclarationMixin, TypeCycleMixin
@@ -110,6 +111,7 @@ class SemanticAnalyzer(
     ReceiverAliasAnalyzerMixin,
     StaticFieldAnalyzerMixin,
     ConstructorAnalyzerMixin,
+    JsonAnalyzerMixin,
     DeriveAnalyzerMixin,
     ExpressionAnalyzerMixin,
     StatementAnalyzerMixin,
@@ -247,6 +249,7 @@ class SemanticAnalyzer(
         self._resolve_result_types()
         self._mark_statements()
         self._lower_loop_contracts()
+        self._add_json_functions()
         self._add_derived_methods()
         self._lower_contracts()
         self._lower_row_tails()

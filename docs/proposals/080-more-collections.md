@@ -1,6 +1,6 @@
 ---
 sep: 080
-status: accepted
+status: partial
 proposed: 2026-12-25
 approved: 2026-12-25
 implemented:
@@ -9,7 +9,10 @@ superseded-by:
 
 # More Collections
 
-> **Status:** accepted. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
+> **Status:** partial: `MultiMap` works, the other collections and the changes of lists are not
+> implemented. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
+
+**Guide:** [`std.collections`](../lang/std/collections.md#multimap). **Example:** [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl).
 
 ## Motivation
 
@@ -99,6 +102,12 @@ They have the methods of `map` and `set`, always in the order of the keys, and:
 | `set(key, value)` | `None`: this value in place of all others |
 | `remove(key)` | `list[V]`: takes all of them out |
 
+- `MultiMap[K, V]({'accept': ['a', 'b']})`: a map of lists fills it, and the lists are copied. A
+  key with an empty list is left out.
+- `len()` counts the values. `to_list()` and a loop give one entry for each value: the keys in the
+  order in which they came, each with its values together. `set` keeps the place of the key.
+- `==` does not look at the order of the keys, as for a `map`, but at that of the values of a key.
+
 ### `LruCache`
 
 `LruCache[K, V](limit=1000)` has `get(key)`, `set(key, value)`, and `remove(key)` of a `map`.
@@ -140,6 +149,9 @@ let place = numbers.search(42)                    # in a sorted list
 ## Implementation notes
 
 - In Sigil, in `std.collections`. `SortedMap` is a B-tree. `sort(by=)` computes each key once.
+- `get(key)` gives an `Option[V]` and `get(key, fallback)` a `V`. A method of a class has one type,
+  so the module declares the second one as a private `get_or`, and the compiler calls it for a
+  `get` with two arguments. Only classes of `std.collections` have this.
 - In stages: lists and `Deque`; `PriorityQueue`; `MultiMap`, which HTTP needs; `SortedMap` and
   `SortedSet`; `LruCache`.
 - Tests: random steps against a simple list or map ([SEP-054](054-property-based-testing.md)),

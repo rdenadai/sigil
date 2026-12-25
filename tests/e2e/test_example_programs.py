@@ -217,6 +217,12 @@ EXPECTED_OUTPUTS = {
         "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
         "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\nInvalidArgument\n"
     ),
+    "02-intermediate/29-dates.sl": (
+        "2026-12-24T21:30:00-03:00\n24/12/2026 21:30\n24 de dezembro de 2026\n2026-12-25T00:30:00Z\n"
+        "2026-12-25T09:30:00-03:00\nMon 21 Dec\n31\n2027-02-24\n2028-02-29\n34\n2027-02-28\ntrue\n"
+        "Thursday, 24 December 2026\ncannot read '31/02/2026' as DD/MM/YYYY: February 2026 has 28 days\n"
+        "in 3 days\nhá 2 horas\n"
+    ),
     "02-intermediate/28b-json-documents.sl": (
         "Hello, Ana!\n"
         "Hello, nobody!\n"
@@ -235,6 +241,59 @@ EXPECTED_OUTPUTS = {
         "NaN has no JSON form\n"
         "[80, 443]\n"
     ),
+    "02-intermediate/28c-json-records.sl": (
+        "Server { name: web, address: Address { host: ::1, port: 80 }, note: None, tags: [] }\n"
+        '{"name":"web","address":{"host":"::1","port":80},"note":null,"tags":[]}\n'
+        "[\n"
+        "  {\n"
+        '    "host": "::1",\n'
+        '    "port": 80\n'
+        "  }\n"
+        "]\n"
+        "address: the field is missing\n"
+        "address.host: expected a text but got null\n"
+        "address.port: Port requires 1 <= value <= 65535\n"
+        "tags[1]: expected a text but got 2\n"
+        "Range breaks its invariant low <= high\n"
+        "high: an int32 cannot hold 3000000000\n"
+        '{"warm":["red","orange"]}\n'
+        "[1]: a color is a text\n"
+    ),
+    "02-intermediate/28d-toml-documents.sl": (
+        "Shop\n"
+        "2026-12-24\n"
+        "8080\n"
+        "[User { name: Ana, admin: false }, User { name: Caio, admin: true }]\n"
+        'title = "Shop"\n'
+        "\n"
+        "[server]\n"
+        "port = 8080\n"
+        'hosts = ["a.example", "b.example"]\n'
+        "\n"
+        "[[user]]\n"
+        'name = "Ana"\n'
+        "admin = false\n"
+        "\n"
+        "[[user]]\n"
+        'name = "Caio"\n'
+        "admin = true\n"
+        "\n"
+        "limits = [1, 0.5]\n"
+        "\n"
+        "[log]\n"
+        'level = "info"\n'
+        "\n"
+        "80\n"
+        "line 1, column 16: expected the end of the line but got a text\n"
+        'line 2, column 1: the key "title" has a value already\n'
+        "server.hosts[1]: expected a text but got 2\n"
+    ),
+    "02-intermediate/29-csv.sl": (
+        "Souza, Bia\nnobody\nline 2, column 1: expected 2 fields but got 1\n"
+        "line 2, column 1: this quote is never closed\n[a, b;c]\n[two\nlines]\n"
+        'name,age,tall\n"Ana ""Lu""",41,true\n"Bia, the 2nd",,\n\n1,2.5\n,\n\n'
+        "name,age\nAna,41\nBia,18\n\nline 3, column 1: expected 2 fields but got 1\n"
+    ),
     "02-intermediate/28-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
@@ -251,6 +310,11 @@ EXPECTED_OUTPUTS = {
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
         "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
+    ),
+    "02-intermediate/29-multi-map.sl": (
+        "sent: 5 values\n  accept: text/html\n  accept: text/plain\n  host: example.com\n  cookie: theme=dark\n"
+        "  cookie: lang=pt\ntext/html\nNone\nnone\n[theme=dark, lang=pt]\ntrue\n[theme=dark, lang=pt]\n[]\n"
+        "changed: 2 values\n  accept: image/png\n  host: example.com\nfalse\n[ant, bee, cat]\n[horse, tiger]\n"
     ),
     "02-intermediate/24b-matrix-arithmetic.sl": (
         "[[10, 25, 40],\n [55, 70, 85]]\n[[11, 22, 33],\n [41, 52, 63]]\n[[10, 20, 30],\n [400, 500, 600]]\n"

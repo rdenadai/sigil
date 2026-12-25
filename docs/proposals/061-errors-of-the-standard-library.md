@@ -77,8 +77,8 @@ export record IoError:
 - **`message` is for a person.** It names the operation and the path. A program decides by
   the `reason`, never by the text.
 - **`RefinementError`** has one reason only, so it keeps `type_name` and `message`.
-- **`JsonError`** ([SEP-063](063-json.md)) has a line and a column and no reason: a program does the
-  same for every wrong text.
+- **`JsonError`** ([SEP-063](063-json.md)) and **`TomlError`** ([SEP-065](065-toml.md)) have a line, a column, and the path of a field, and no
+  reason: a program does the same for every wrong text.
 
 ### The rule for a new error in `std`
 

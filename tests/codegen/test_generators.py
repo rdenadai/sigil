@@ -51,17 +51,17 @@ def test_generator_call_builds_a_frame_and_an_iterator() -> None:
 def test_generator_body_returns_a_result_and_finishes_on_release() -> None:
     body = function_body(generate(COUNTER), '"sigil__counter.generator"')
 
-    assert body.startswith('define {i8, i8, %"sigil.class.PipelineError"*} @"sigil__counter.generator"(i8* %".1", i32')
+    assert body.startswith('define {i8, i8, %"sigil.record.sigil_module_3_std_4_core___PipelineError"} @"sigil__counter.generator"(i8* %".1", i32')
     assert body.count('call i8 @"sigil_generator_yield"') == 1
     assert "generator_released:" in body
-    assert 'insertvalue {i8, i8, %"sigil.class.PipelineError"*} zeroinitializer, i8 1, 0' in body
-    assert 'ret {i8, i8, %"sigil.class.PipelineError"*}' in body
+    assert 'insertvalue {i8, i8, %"sigil.record.sigil_module_3_std_4_core___PipelineError"} zeroinitializer, i8 1, 0' in body
+    assert 'ret {i8, i8, %"sigil.record.sigil_module_3_std_4_core___PipelineError"}' in body
 
 
 def test_generator_entry_reports_a_failed_body() -> None:
     entry = function_body(generate(COUNTER), '"sigil__counter.generator.entry"')
 
-    assert 'call {i8, i8, %"sigil.class.PipelineError"*} @"sigil__counter.generator"' in entry
+    assert 'call {i8, i8, %"sigil.record.sigil_module_3_std_4_core___PipelineError"} @"sigil__counter.generator"' in entry
     assert 'call void @"sigil_generator_fail"' in entry
 
 

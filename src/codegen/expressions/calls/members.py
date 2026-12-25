@@ -8,6 +8,7 @@ from src.analyzer.core_methods import ARITHMETIC
 from src.analyzer.iterables import as_list
 from src.analyzer.expressions.builtin_members import has_builtin_methods
 from src.analyzer.expressions.text import PROVIDED_METHODS
+from src.analyzer.json_methods import json_function
 from src.codegen.expressions.lifetimes import REPLACED_CALLEE, REPLACED_RECEIVER, keep_value
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
@@ -349,6 +350,8 @@ class MemberAccessCodegenMixin:
             self._release_call_temporaries(temporaries)
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return result
+        if "json_receiver" in member.metadata and json_function(receiver_type, "to_json") is not None:  # type: ignore[arg-type]
+            return self._emit_to_json(node, receiver, receiver_type)  # type: ignore[attr-defined]
         if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:

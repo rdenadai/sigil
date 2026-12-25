@@ -91,7 +91,7 @@ these examples in one program.
 and Unicode strings whose loop value is `char`. Use `iter(map)` to loop over map
 entries. A tuple with a fixed number of elements, such as `(1, 'a')`, is not a
 sequence: take it apart with `let (number, letter) = ...`. Iterator errors
-require a `Result[..., PipelineError]` return type and propagate through the enclosing
+require a `Result[..., PipelineError]` or `Result[..., Error]` return type and propagate through the enclosing
 function or `try` handler.
 
 A second name gives the position, counted from 0. It is an `int64` for a string

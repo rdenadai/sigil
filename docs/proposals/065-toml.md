@@ -1,15 +1,17 @@
 ---
 sep: 065
-status: accepted
+status: implemented
 proposed: 2026-12-24
 approved: 2026-12-24
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # TOML
 
-> **Status:** accepted. Answers #210 with the API of [SEP-063](063-json.md), which comes first.
+> **Status:** implemented. Answers #210 with the API of [SEP-063](063-json.md), which comes first.
+
+**Guide:** [`std.toml`](../lang/std/toml.md). **Example:** [`28d-toml-documents.sl`](../examples/02-intermediate/28d-toml-documents.sl).
 
 ## Motivation
 
@@ -69,7 +71,7 @@ The reader accepts TOML 1.0, the version of `sigil.toml`, and nothing more.
   `Date` (SEP-067, #208).
 - At most 128 levels, as in JSON. The keys keep the order of the file.
 
-`TomlError` has `message`, `line`, and `column`, with the rules of `JsonError`.
+`TomlError` has `message`, `line`, `column`, and `path`, with the rules of `JsonError`.
 
 ### Writing
 
@@ -101,12 +103,18 @@ let config = try toml.parse_as[Config](text)
 `FromJson` and `ToJson` are those of stage 2 of [SEP-063](063-json.md). They work on the same
 values, so a record that reads JSON reads TOML, and `@derive` learns nothing new.
 `parse_as[T: FromJson](text)` gives `Result[T, TomlError]`, and `dump` takes a `ToJson` that gives
-a table; any other is an error.
+a table; any other is an error when the program runs, because `to_json` gives a `Json` of any form.
+
+The error of a value has its `path`, and 0 as line and column. Its words are those of `std.json`, so
+a table is called an object there: `server: expected an object but got 3`.
 
 ## Implementation notes
 
-- `src/std/toml.sl` in Sigil. Every function is `pure`, so `comptime toml.parse(...)` works.
-- What both modules need, such as positions, the text of numbers, and the escapes, has one place.
+- `src/std/toml.sl` in Sigil. `parse` is declared `pure`. For the other two the compiler decides it at
+  each call, as in `std.json`, because the methods of a class can do anything.
+- What both modules need has one place, `src/std/document.sl`: positions, numbers, and quoted text.
+  The guide has no page for it, because no program needs it.
+- An array of tables counts as two levels of the 128: the list, and the table in it.
 - The compiler keeps its own reader for `sigil.toml`, which is Python.
 - Tests: the cases of `toml-test`, valid and invalid; round trips from a property test, also
   against the reader of Python; memory checks on errors in the middle of a deep value.
@@ -127,6 +135,8 @@ a table; any other is an error.
 |---|---|
 | Dates and times in the map: text, or a `Date`? | text, as in JSON: the values stay the same type `Json`, and `dump` then writes them in quotes |
 | A field that is `None` in `dump`: left out, or an error? | left out |
+| The error of a value in `parse_as`: line and column, or the path? | the path, as in JSON: the values no longer know their place |
+| The end of a line in a text of several lines | always `\n`, also when the file has `\r\n` |
 
 ## Not included
 

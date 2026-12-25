@@ -6,7 +6,7 @@ from src.analyzer.base import AnalyzerBase
 from src.analyzer.conversions import is_floating
 from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.types import COMPLEX, STRING, OptionType, ResultType, UnionType, can_assign
+from src.analyzer.types import COMPLEX, STRING, OptionType, ResultType, SemanticType, UnionType, can_assign
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -36,6 +36,12 @@ class ConversionExpressionAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError, code="E0300")
         self._record_type(node, target)
         return node
+
+    def _takes_error(self, expected: SemanticType, error: SemanticType, node: ASTNode) -> bool:
+        """Report whether a function whose errors are `expected` can return this one."""
+        if is_protocol_value(expected):
+            return self._is_assignable(expected, error, node)  # type: ignore[attr-defined]
+        return can_assign(expected, error)
 
     def _visit_TryExpression(self, node: ASTNode) -> ASTNode:
         if self._in_finally and not self._finally_catch_depth:
@@ -75,11 +81,7 @@ class ConversionExpressionAnalyzerMixin(AnalyzerBase):
                 )
             expected = self._function_return_types[-1]
             into_protocol = is_protocol_value(expected.error)
-            if not (
-                self._is_assignable(expected.error, value_type.error, node)  # type: ignore[attr-defined]
-                if into_protocol
-                else can_assign(expected.error, value_type.error)
-            ):
+            if not self._takes_error(expected.error, value_type.error, node):
                 self._raise_error(
                     "try expression error type is incompatible with enclosing Result",
                     node,
