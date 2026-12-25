@@ -42,6 +42,12 @@ def test_the_contracts_of_a_class_go_with_it(tmp_path: Path, module: str) -> Non
     compile_module_graph(graph, analyses)
 
 
+def test_a_class_with_contracts_goes_with_them(tmp_path: Path) -> None:
+    graph, analyses = analyze(tmp_path, "import std.date as date\n\nfn main() -> None:\n    print(1)\n")
+    assert _kept(analyses, "std.date") == set()
+    compile_module_graph(graph, analyses)
+
+
 @pytest.mark.parametrize(
     ("source", "module", "kept"),
     [

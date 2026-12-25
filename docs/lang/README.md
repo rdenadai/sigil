@@ -91,6 +91,7 @@ Control over when and how a program runs.
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.json`](std/json.md): read and write JSON as maps and lists
 - [`std.csv`](std/csv.md): read and write CSV
+- [`std.url`](std/url.md): read, change, and write URLs
 - [`std.sqlite`](std/sqlite.md): keep data in a SQLite database
 - [`std.toml`](std/toml.md): read and write TOML, the format of configuration files
 - [`std.time`](std/time.md): durations, clocks, and waiting
