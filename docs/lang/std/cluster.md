@@ -40,20 +40,20 @@ the same, for example `(points - points.mean(axis=0)) / points.std(axis=0)`.
 ## Neighbors
 
 ```text
-fn nearest(points: Matrix, to: Numbers, count: int64 = 1, kind: Distance = Distance.Euclidean) -> list[Neighbor]
+fn nearest(points: AnyMatrix, to: Numbers, count: int64 = 1, kind: Distance = Distance.Euclidean) -> list[Neighbor]
 ```
 
 `nearest` gives the `count` rows that are nearest to a point, the nearest first. A `Neighbor` is a
 record with the `row` and its `distance`. [`Distance`](stats.md#distances) is the enum of
 `std.stats`. The function looks at each row, which is fast for 100,000 of them.
 
-`Numbers` stands here for a `list[float64]` or a matrix of `float64`, `float32`, `int32`, or
-`int8`, and `Matrix` for these matrices.
+`Numbers` is the name of the module for a `list[float64]` or a matrix of `float64`, `float32`, `int32`, or
+`int8`, and `AnyMatrix` for one of these matrices.
 
 ## Groups
 
 ```text
-fn kmeans(points: Matrix, count: int64, seed: int64 = 0, rounds: int64 = 300) -> Clusters
+fn kmeans(points: AnyMatrix, count: int64, seed: int64 = 0, rounds: int64 = 300) -> Clusters
 
 class Clusters:
     labels: list[int64]

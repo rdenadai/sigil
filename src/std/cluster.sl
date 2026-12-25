@@ -4,8 +4,10 @@ import std.math as math
 import std.matrix as matrix
 import std.random as random
 import std.stats as stats
-from std.matrix.numbers import columns, numbers_of, rows, scale_of, size, vector
+from std.matrix.numbers import AnyMatrix, Numbers, columns, numbers_of, rows, scale_of, size, vector
 from std.stats import Distance
+
+export AnyMatrix, Numbers
 
 # A row of the points, and how far away it is
 export record Neighbor:
@@ -30,9 +32,7 @@ export class Clusters:
         self.finished = finished
 
     # The group whose center is nearest to a new point
-    pub fn label(
-        self, point: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-    ) -> int64:
+    pub fn label(self, point: Numbers) -> int64:
         requires size(point) == columns(self.centers)
         let place = row_of(point)
         check_finite(place)
@@ -42,8 +42,8 @@ export class Clusters:
 
 # The nearest rows, the nearest first. Of two that are equally near, the lower row comes first.
 export fn nearest(
-    points: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
-    to: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
+    points: AnyMatrix,
+    to: Numbers,
     count: int64 = 1,
     kind: Distance = Distance.Euclidean
 ) -> list[Neighbor]:
@@ -62,7 +62,7 @@ export fn nearest(
 
 # Groups whose rows are near their center. The same `seed` gives the same groups.
 export fn kmeans(
-    points: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
+    points: AnyMatrix,
     count: int64,
     seed: int64 = 0,
     rounds: int64 = 300
@@ -212,7 +212,5 @@ fn check_finite(m: Matrix[float64]) -> None:
     assert math.is_finite(m.min()) and math.is_finite(m.max())
 
 # A matrix with one row
-fn row_of(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> Matrix[float64]:
+fn row_of(values: Numbers) -> Matrix[float64]:
     return vector(values).reshape([1, size(values)])

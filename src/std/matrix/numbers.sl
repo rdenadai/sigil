@@ -4,7 +4,11 @@ module std.matrix.numbers
 import std.math as math
 import std.matrix as matrix
 
-export fn size(values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
+# A matrix of numbers, and numbers in any of the forms that the functions take
+export type AnyMatrix = Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
+export type Numbers = Union[list[float64], AnyMatrix]
+
+export fn size(values: Numbers) -> int64:
     return match values:
         numbers: list[float64] => numbers.len()
         m: Matrix[float64] => m.size()
@@ -12,25 +16,23 @@ export fn size(values: Union[list[float64], Matrix[float64], Matrix[float32], Ma
         m: Matrix[int32] => m.size()
         m: Matrix[int8] => m.size()
 
-export fn shape_of(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> list[int64]:
+export fn shape_of(m: AnyMatrix) -> list[int64]:
     return match m:
         m: Matrix[float64] => m.shape()
         m: Matrix[float32] => m.shape()
         m: Matrix[int32] => m.shape()
         m: Matrix[int8] => m.shape()
 
-export fn rows(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
+export fn rows(m: AnyMatrix) -> int64:
     return shape_of(m).get(0)
 
 # The length of a row, or -1 without rows and columns
-export fn columns(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> int64:
+export fn columns(m: AnyMatrix) -> int64:
     let shape = shape_of(m)
     return shape.len() == 2 ? shape.get(1) : -1
 
 # In one dimension
-export fn vector(
-    values: Union[list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
-) -> Matrix[float64]:
+export fn vector(values: Numbers) -> Matrix[float64]:
     let numbers = match values:
         numbers: list[float64] => matrix_of(numbers)
         m: Matrix[float64] => m
@@ -42,7 +44,7 @@ export fn vector(
 export fn matrix_of(numbers: list[float64]) -> Matrix[float64]:
     return made(matrix.from_list[float64](numbers))
 
-export fn numbers_of(m: Union[Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]) -> Matrix[float64]:
+export fn numbers_of(m: AnyMatrix) -> Matrix[float64]:
     return made(
         match m:
             m: Matrix[float64] => Ok(m)
