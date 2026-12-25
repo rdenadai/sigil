@@ -49,11 +49,12 @@ def resolve(
     warn: Callable[[str], None] = lambda message: None,
     *,
     verify_lock: bool = False,
+    locked_only: bool = False,
     members: Sequence[tuple[Manifest, Path]] = (),
 ) -> Resolution:
     """Resolve `manifest`, whose relative paths and lock file belong to the folder `base`.
 
-    For a workspace, `members` replaces it with the manifests that share the lock file, each with its folder. With `verify_lock`, every locked registry package is checked against its index, even when it is cached.
+    For a workspace, `members` replaces it with the manifests that share the lock file, each with its folder. With `verify_lock`, every locked registry package is checked against its index, even when it is cached. With `locked_only`, nothing that the lock does not name is fetched: such a package says in `missing` how the lock differs.
     """
     pins: dict[str, Version] = {}
     warned: set[str] = set()
@@ -65,7 +66,8 @@ def resolve(
 
     for _ in range(MAX_RESTARTS):
         try:
-            return _Resolver(base, lock, fetcher, pins, warn_once, verify_lock).run(members or [(manifest, base)])
+            resolver = _Resolver(base, lock, fetcher, pins, warn_once, verify_lock, locked_only)
+            return resolver.run(members or [(manifest, base)])
         except _Restart as restart:
             pins[restart.name] = restart.version
     raise PackageError("dependency resolution did not settle", manifest.display, code=CONFLICT)
@@ -89,9 +91,11 @@ class _Resolver:
         pins: dict[str, Version],
         warn: Callable[[str], None],
         verify_lock: bool = False,
+        locked_only: bool = False,
     ) -> None:
         self.base = base
         self.verify_lock = verify_lock
+        self.locked_only = locked_only
         self.lock = lock
         self.fetcher = fetcher
         self.pins = pins
@@ -206,7 +210,7 @@ class _Resolver:
             assert commit is not None and checksum is not None
             folder = cached_tree(checksum, self.fetcher.cache if self.fetcher else None)
             if checksum.startswith(OLD_CHECKSUM_PREFIX):
-                if self.fetcher is None:
+                if self.fetcher is None or self.locked_only:
                     hint = f"sigil.lock uses an older checksum format; {FETCH_HINT} to lock it again"
                     return Package(dependency.name, None, dependency.git_source, None, None, (), hint), None, None
                 # The locked commit still pins the files; only their checksum is computed again.
@@ -221,9 +225,8 @@ class _Resolver:
                         origin,
                         NOT_FETCHED,
                     )
-        elif self.fetcher is None:
-            hint = f"package '{dependency.name}' has no matching lock entry; {FETCH_HINT}"
-            return Package(dependency.name, None, dependency.git_source, None, None, (), hint), None, None
+        elif self.fetcher is None or self.locked_only:
+            return self._unlocked(dependency, origin, dependency.git_source), None, None
         else:
             commit, version = self._choose_commit(dependency, origin)
             checksum, folder = self._materialize(dependency, origin, commit)
@@ -233,6 +236,19 @@ class _Resolver:
             text = format_version(version) if version else None
             return Package(dependency.name, text, source, checksum, None, (), hint), None, None
         return self._fetched_package(dependency, origin, version, source, checksum, folder)
+
+    def _unlocked(self, dependency: Dependency, origin: _Origin, source: str) -> Package:
+        """A package that the lock file does not name, or names in a way that `dependency` does not accept."""
+        entry = self.lock.get(dependency.name)
+        if not self.locked_only:
+            hint = f"package '{dependency.name}' has no matching lock entry; {FETCH_HINT}"
+        elif entry is None:
+            hint = f"'{dependency.name}' is not locked"
+        else:
+            wanted = f"{dependency.version.text} from {source}" if dependency.version is not None else source
+            manifest = os.path.relpath(origin.display, self.base) if os.path.isabs(origin.display) else origin.display
+            hint = f"'{dependency.name}' is locked as {entry.label}, but {manifest} requires {wanted}"
+        return Package(dependency.name, None, source, None, None, (), hint)
 
     def _fetched_package(
         self,
@@ -277,9 +293,8 @@ class _Resolver:
             url, _, commit = locked.repository.rpartition("#")
             entry = IndexEntry(locked.version, url, "", commit, locked.checksum)
             source = locked.source
-        elif self.fetcher is None:
-            hint = f"package '{dependency.name}' has no matching lock entry; {FETCH_HINT}"
-            return Package(dependency.name, None, f"registry+{index}", None, None, (), hint), None, None
+        elif self.fetcher is None or self.locked_only:
+            return self._unlocked(dependency, origin, f"registry+{index}"), None, None
         else:
             index_commit, entries = self._index(dependency, origin, index)
             entry = self._choose_entry(dependency, origin, index, entries)
@@ -460,6 +475,8 @@ class _Resolver:
 
     def _check_same(self, dependency: Dependency, origin: _Origin, existing: Package) -> None:
         """One version per package: a second requirement must accept the package already chosen."""
+        # The source of a package without a lock entry has no commit, and its version is not known.
+        chosen_from = existing.source.rpartition("#")[0] or existing.source
         if dependency.path is not None:
             wanted = self._path_source(dependency, origin)[0]
             accepted = existing.source == wanted
@@ -468,22 +485,22 @@ class _Resolver:
             assert dependency.version is not None
             wanted = f"{dependency.version.text} from the index {index or '(none configured)'}"
             version = parse_version(existing.version) if existing.version else None
-            same_index = existing.source.rpartition("#")[0] == f"registry+{index}" or existing.source == "registry"
+            same_index = chosen_from in (f"registry+{index}", "registry")
             accepted = same_index and (version is None or version in dependency.version)
             if not accepted and same_index and index is not None:
                 self._restart_with_common_version(dependency, origin, index)
         elif dependency.tag is not None or dependency.rev is not None:
             wanted = dependency.git_source
-            accepted = existing.source.rpartition("#")[0] == wanted
+            accepted = chosen_from == wanted
         else:
             assert dependency.version is not None
             wanted = f"{dependency.git} {dependency.version.text}"
             version = parse_version(existing.version) if existing.version else None
-            chosen_from = existing.source.rpartition("#")[0]
             same_repository = chosen_from == dependency.git_source or chosen_from.startswith(
                 (f"{dependency.git_source}?tag=", f"{dependency.git_source}?rev=")
             )
-            accepted = same_repository and version is not None and version in dependency.version
+            unknown = existing.version is None and existing.missing is not None
+            accepted = same_repository and (unknown or (version is not None and version in dependency.version))
             if not accepted and chosen_from == dependency.git_source:
                 self._restart_with_common_version(dependency, origin)
         if not accepted:
@@ -498,7 +515,7 @@ class _Resolver:
 
     def _restart_with_common_version(self, dependency: Dependency, origin: _Origin, index: str = "") -> None:
         """Online, look for a version that every range of `dependency` accepts and start again with it."""
-        if self.fetcher is None:
+        if self.fetcher is None or self.locked_only:
             return
         if dependency.git is None:
             entries = self.indexes.get(dependency.name)
