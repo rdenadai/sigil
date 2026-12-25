@@ -2109,3 +2109,47 @@ export fn box[T](value: T) -> Box[T]:
     )
 
     assert (result.returncode, result.stdout) == (0, "b\n"), result.stderr
+
+
+def test_a_bound_of_an_imported_method_needs_no_import(tmp_path: Path) -> None:
+    """The protocol is that of the module of the class, also when the program has its own one of that name."""
+    (tmp_path / "base.sl").write_text(
+        "export protocol Named:\n    fn name(self) -> string:\n        ...\n", encoding="utf-8"
+    )
+    (tmp_path / "lib.sl").write_text(
+        """from base import Named
+
+export class Box:
+    pub fn call[T: Named](self, value: T) -> string:
+        return value.name()
+
+    pub static fn of[T: Named](value: T) -> string:
+        return value.name()
+""",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        """from lib import Box
+
+protocol Named:
+    fn size(self) -> int32:
+        ...
+
+class Crate(Box):
+    pub fn two(self) -> int32:
+        return 2
+
+class Cat:
+    pub fn name(self) -> string:
+        return 'cat'
+
+fn main() -> None:
+    print(Box().call(Cat()))
+    print(Box().call[Cat](Cat()))
+    print(Box.of(Cat()))
+    print(Crate().call(Cat()))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "cat\n" * 4
