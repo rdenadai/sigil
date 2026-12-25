@@ -466,6 +466,7 @@ void sigil_worker_retain(sigil_worker *worker) {
 }
 
 void sigil_worker_release(sigil_worker *worker) {
+    if (sigil_release_tracer != NULL) return;
     if (worker == NULL || --worker->refcount > 0) return;
     worker_state *state = worker->state;
     free(worker);

@@ -308,6 +308,7 @@ void sigil_file_retain(sigil_file *file) {
 }
 
 void sigil_file_release(sigil_file *file) {
+    if (sigil_release_tracer != NULL) return;
     if (file == NULL || --file->refcount != 0) return;
     /* A standard stream keeps its buffer, which other handles and `print` use, until the program ends. */
     if (!file->standard) close_stream(file);

@@ -528,6 +528,13 @@ void sigil_class_retain(void *object);
 #define SIGIL_CLASS_WATCHED (UINT64_C(1) << 62)
 void sigil_weak_clear(void *object);
 void sigil_class_release(void *object);
+/* Set in the process that looks for unreachable objects of a test (testing/objects.c). It gets each object that would be
+ * destroyed inside the release of another one, and returns whether the object must stay.
+ *
+ * The program goes on in another process. So where it is set, nothing may be released that reaches outside of the memory
+ * of this process, or that runs code of the program: a file, a child process, a thread, a Task. What such a value holds
+ * then counts as in use. tests/e2e/test_native_search_isolation.py knows the releases that need no check. */
+extern uint8_t (*sigil_release_tracer)(void *object);
 sigil_release_state sigil_class_release_suspend(void);
 void sigil_class_release_restore(sigil_release_state state);
 void sigil_class_refuse_frozen(const char *file, sigil_place place);

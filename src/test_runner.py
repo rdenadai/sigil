@@ -40,6 +40,8 @@ from src.properties import CASE_SECONDS, DEFAULT_CASES, PropertyReport, Property
 # A top-level `test` followed by a string literal starts a test declaration.
 TEST_DECLARATION_LINE = re.compile(r"^test\s+'", re.MULTILINE)
 TEST_TIMEOUT = 60
+# What the runtime writes when it could not look for unreachable objects; see testing/objects.c.
+GAVE_UP = re.compile(r"^note: the search for objects that nothing can reach gave up: .*$", re.MULTILINE)
 SCHEMA_VERSION = "sigilc.tests/1"
 
 
@@ -452,6 +454,8 @@ def _run_selected(
             outcomes.append(outcome)
             cases = f" ({outcome.report.cases} cases)" if outcome.passed and outcome.report is not None else ""
             print(f"test {outcome.name} ... {'ok' if outcome.passed else 'FAILED'}{cases}", file=out, flush=True)
+            if outcome.passed and (note := GAVE_UP.search(outcome.stderr)):
+                print(note[0], file=out, flush=True)
             stopped = fail_fast and not outcome.passed
             if stopped:
                 break

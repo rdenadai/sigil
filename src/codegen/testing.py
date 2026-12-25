@@ -6,8 +6,8 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.symbols import module_initializer_name
-from src.analyzer.types import BOOL
+from src.analyzer.symbols import WEAK, module_initializer_name
+from src.analyzer.types import BOOL, ClassType
 from src.codegen.expressions.comparisons import emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
@@ -24,10 +24,20 @@ class TestingCodegenMixin:
             text = f"{text}\n  --> {token.filename}:{token.line}:{token.column}"
         return self._emit_string(text)
 
-    def _assert_runtime(self: Any, name: str, parameters: tuple[ir.Type, ...]) -> ir.Function:
+    def _test_runtime(self: Any, name: str, parameters: tuple[ir.Type, ...]) -> ir.Function:
         return self.module.globals.get(name) or ir.Function(
             self.module, ir.FunctionType(ir.VoidType(), parameters), name=name
         )
+
+    def _emit_object_begins(self: Any, builder: ir.IRBuilder, instance: ir.Value, class_name: str) -> None:
+        """Tell the runtime of a test program about a new object, by the name of its class in the source."""
+        # A Weak is only noise in a report: it keeps nothing alive.
+        if not self._tracks_objects or class_name.partition(".")[0] == WEAK:
+            return
+        pointer = ir.IntType(8).as_pointer()
+        begins = self._test_runtime("sigil_test_object_begins", (pointer, pointer))
+        name = self._static_string(self._source_type_name(ClassType(class_name)))
+        builder.call(begins, (builder.bitcast(instance, pointer), name))
 
     def _emit_assert_comparison(self: Any, node: ASTNode) -> ir.Value:
         """Lower assert_eq/assert_ne: evaluate each operand once, compare, and report both on failure."""
@@ -53,16 +63,16 @@ class TestingCodegenMixin:
         self._builder.cbranch(passed, continue_block, fail_block)
         self._builder.position_at_end(fail_block)
         pointer = ir.IntType(8).as_pointer()
-        report = self._assert_runtime("sigil_assert_report", (pointer,))
+        report = self._test_runtime("sigil_assert_report", (pointer,))
         self._builder.call(report, (self._assertion_message(node, str(node.value)),))
         if all(self._has_text(kind) for kind in types):
             tracked = list(self._expression_temporaries)
-            label = self._assert_runtime("sigil_assert_label", (pointer,))
+            label = self._test_runtime("sigil_assert_label", (pointer,))
             for operand, text in zip(operands, ("  left:  ", "  right: "), strict=True):
                 self._builder.call(label, (self._emit_string(text),))
                 self._emit_builtin_print(ASTNode(ASTType.CALL_EXPRESSION, "print", [operand], operand.token))
             self._expression_temporaries = tracked
-        self._builder.call(self._assert_runtime("sigil_assert_abort", ()), ())
+        self._builder.call(self._test_runtime("sigil_assert_abort", ()), ())
         self._builder.unreachable()
         self._builder.position_at_end(continue_block)
         for operand in operands:
@@ -79,9 +89,9 @@ class TestingCodegenMixin:
         self._builder.cbranch(matched, continue_block, fail_block)
         self._builder.position_at_end(fail_block)
         pointer = ir.IntType(8).as_pointer()
-        report = self._assert_runtime("sigil_assert_report", (pointer,))
+        report = self._test_runtime("sigil_assert_report", (pointer,))
         self._builder.call(report, (self._assertion_message(node, "assert_matches"),))
-        label = self._assert_runtime("sigil_assert_label", (pointer,))
+        label = self._test_runtime("sigil_assert_label", (pointer,))
         if self._has_text(kind):
             # The report reads the value through a hidden local, like assert_eq.
             name = ".sigil.assert.value"
@@ -97,7 +107,7 @@ class TestingCodegenMixin:
             del self._locals[name]
         if (pattern_text := node.metadata.get("pattern_text")) is not None:
             self._builder.call(label, (self._emit_string(f"  pattern: {pattern_text}\n"),))
-        self._builder.call(self._assert_runtime("sigil_assert_abort", ()), ())
+        self._builder.call(self._test_runtime("sigil_assert_abort", ()), ())
         self._builder.unreachable()
         self._builder.position_at_end(continue_block)
         self._release_expression_temporaries(temporaries)
@@ -141,6 +151,7 @@ class TestingCodegenMixin:
             symbol = self._analysis["symbols"][test.value.name]
             # A test takes only the environment argument of every callable, and has none.
             self._builder.call(self.module.globals[symbol.codegen_name], (ir.Constant(pointer, None),))
+            self._builder.call(self._test_runtime("sigil_test_finish", ()), ())
             self._builder.ret(ir.Constant(int32, 0))
 
 

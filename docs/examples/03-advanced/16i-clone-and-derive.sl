@@ -90,7 +90,7 @@ fn main() -> None:
     print(clone([1, 2]) == [1, 2])
 
     let root = Folder('root')
-    root.parent := root
+    root.parent := root  # sigil-lint: allow(reference-cycle)
     print(clone(root).parent is None)
 
     print(Box(2) < Box(3))
