@@ -51,6 +51,7 @@ def _cps_sequence_pure_expression(self, expression, types):
             )
             and member.type == ASTType.CALL_EXPRESSION
             and member.value in {"get", "len", "contains"}
+            and len(member.children) < 2  # A fallback gives a value that the caller owns.
             and all(self._cps_sequence_pure_expression(argument, types) for argument in member.children)
         )
     held = expression.metadata.get("junction_receiver_expression")

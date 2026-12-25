@@ -76,7 +76,7 @@ PersistentVector[T]
   contains(x) -> bool         reversed() -> Iterator[T]
 
 PersistentMap[K, V]
-  new(items: map[K, V])       len() -> int64        get(k, fallback) -> V
+  new(items: map[K, V])       len() -> int64        get(k) -> Option[V]
   set(k, v) -> PersistentMap[K, V]                  remove(k) -> PersistentMap[K, V]
   contains(k) -> bool         to_map() -> map[K, V] iter() -> Iterator[Entry[K, V]]
 
@@ -356,7 +356,7 @@ Settled when the SEP was accepted (2026-12-23):
   only `std.collections` can reach them.
 - **No `PersistentList`.** `PersistentVector` covers its uses, and a cons list
   can be added later without a change to the others.
-- **`set` and `get(k, fallback)` on maps**, not `put` and an `Option`: the
+- **`set` and `get(k, fallback)` on maps**, not `put`: the
   names and signatures are those of `map`.
 - **`iter` of a map gives `Entry[K, V]`**, as `map` does. A tuple would hold a
   frozen copy of the value ([SEP-009](009-collections.md)), so a list in the map

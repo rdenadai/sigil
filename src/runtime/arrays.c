@@ -143,6 +143,13 @@ uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destinat
     return 1;
 }
 
+/* The slot holds the fallback, which stays there when nothing has this index. */
+uint8_t sigil_array_get_or(const sigil_array *array, uint64_t index, void *slot) {
+    if (index >= sigil_array_len(array)) return 0;
+    if (array->ops.release != NULL) array->ops.release(slot);
+    return sigil_array_get(array, index, slot);
+}
+
 uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
     if (array == NULL || value == NULL || index >= array->length || sigil_refuse_change(array->frozen, array->held, "array")) return 0;
     uint8_t *destination = array_at(array, index);
