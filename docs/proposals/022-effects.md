@@ -187,7 +187,8 @@ let read_name: Callable[string, string] & {IO} = ask
 The value names a declared effectful function, not an effect operation itself;
 operations are invoked with `perform`. `Callable[P, R] & {E}` describes a
 callable whose invocation may perform `E`. Assignments and indirect calls
-preserve/check that set; effects are invariant across callable assignments.
+preserve/check that set; effects are invariant across callable assignments, with one exception: a
+function that never blocks fits a `Callable[P, R] & {Blocking}`, as it does for an overriding method.
 Bare `Callable[P, R]` has no user effects and does not block. It can still
 print or write module state; the empty clause `Callable[P, R] & {}` rules that
 out too ([SEP-046](046-pure-functions.md)).

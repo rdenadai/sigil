@@ -1,5 +1,8 @@
 #include "internal.h"
 
+#include <errno.h>
+#include <sys/socket.h>
+
 /* Reading the byte streams of std.net and std.process (SEP-040, SEP-044). */
 
 /* Result[Option[list[byte]], NetError] */
@@ -264,4 +267,31 @@ sigil_task *sigil_stream_read_all(sigil_stream *stream, const sigil_type_ops *by
     reader *waiting = new_reader(stream, CHUNK, byte_ops);
     waiting->collect = 1;
     return sigil_task_new_native(start_read, stop_read, waiting, release_reader, release_all_bytes);
+}
+
+/* TLS has bytes of its own, such as the tickets that a server sends after the greeting. They are taken here, and are no
+ * data. */
+static uint8_t is_secure_and_silent(sigil_stream *stream, int descriptor) {
+    tls_session *session = stream->tls.session;
+    tls_problem problem;
+    uint8_t byte;
+    size_t count;
+    if (!stream->tls.greeted || stream->tls.broken.happened || stream->first_reader != NULL) return 0;
+    for (;;) {
+        ssize_t arrived = recv(descriptor, chunk_buffer, CHUNK, MSG_DONTWAIT);
+        uint8_t is_empty = arrived < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+        if (arrived > 0) session->layer->receive(session, chunk_buffer, (size_t)arrived);
+        if (session->layer->read(session, &byte, 1, &count, &problem) != TLS_WAITS || count != 0) return 0;
+        if (arrived <= 0) return is_empty;
+    }
+}
+
+/* Whether the connection is open and no data waits to be read. After a no, the stream is only good for a close. */
+uint8_t sigil_stream_is_silent(sigil_stream *stream) {
+    int descriptor;
+    uint8_t byte;
+    if (stream->state != OPEN || stream->at_eof || stream->read_failure != 0) return 0;
+    if (uv_fileno((const uv_handle_t *)&stream->handle, &descriptor) != 0) return 0;
+    if (stream->tls.session != NULL) return is_secure_and_silent(stream, descriptor);
+    return recv(descriptor, &byte, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
 }
