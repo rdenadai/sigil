@@ -1,18 +1,17 @@
 ---
 sep: 080
-status: partial
+status: implemented
 proposed: 2026-12-25
 approved: 2026-12-25
-implemented:
+implemented: 2026-12-25
 superseded-by:
 ---
 
 # More Collections
 
-> **Status:** partial: `MultiMap` works, the other collections and the changes of lists are not
-> implemented. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
+> **Status:** implemented. Answers #346. Follows the rule of SEP-079 (#193) for `get` and `remove`.
 
-**Guide:** [`std.collections`](../lang/std/collections.md#multimap). **Example:** [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl).
+**Guide:** [`std.collections`](../lang/std/collections.md), [list methods](../lang/02-intermediate/01-collections.md#list-methods). **Example:** [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl), [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl), [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl).
 
 ## Motivation
 
@@ -77,7 +76,9 @@ and `to_list()`, or `to_map()` for a map without repeated keys.
 | `first()` | `Option[T]`: leaves it there |
 
 Of two that are equal, the one that came first goes first. A loop gives them in no order; take
-them out for that. The value that `by` gives is computed once, when the item is added.
+them out for that. The value that `by` gives is computed once, when the item is added. Two queues are
+equal when they would give equal items in the same order. There is no `clone`, because the function
+`by` has no copy.
 
 ### `SortedMap` and `SortedSet`
 
@@ -89,6 +90,9 @@ They have the methods of `map` and `set`, always in the order of the keys, and:
 | `pop_first()`, `pop()` | the same, and takes it out |
 | `between(start, end)` | those from `start` to before `end` |
 | `starting_with(prefix)` | for keys that are a `string`: all that begin so |
+
+Two keys are the same when they are equal in order, so a `compare` that gives 0 decides, and not
+`equals`. A `SortedMap` also has `keys()` and `values()`.
 
 `starting_with` completes what somebody types, and is the reason why there is no `Trie`.
 
@@ -111,7 +115,8 @@ They have the methods of `map` and `set`, always in the order of the keys, and:
 ### `LruCache`
 
 `LruCache[K, V](limit=1000)` has `get(key)`, `set(key, value)`, and `remove(key)` of a `map`.
-`get` and `set` count as a use.
+`get` and `set` count as a use, and `key in cache` does not. `to_map()` and a loop start with the entry
+that was not used for longest. The limit is at least 1.
 
 ### Lists
 
@@ -126,7 +131,8 @@ let place = numbers.search(42)                    # in a sorted list
 | `search(value)` | `Option[int64]`: the first position of a value in a **sorted** list, found by halving |
 | `pop_first()` | `Option[T]`, slow for a long list. For a queue, take a `Deque` |
 
-`by` may give a tuple, to sort by one thing and then another.
+`by` may give a tuple, to sort by one thing and then another. It performs no effect and cannot change
+the list. A descending sort keeps the order of equal items too. `search` needs an ascending order.
 
 ### Rules
 
@@ -152,8 +158,13 @@ let place = numbers.search(42)                    # in a sorted list
 - `get(key)` gives an `Option[V]` and `get(key, fallback)` a `V`. A method of a class has one type,
   so the module declares the second one as a private `get_or`, and the compiler calls it for a
   `get` with two arguments. Only classes of `std.collections` have this.
-- In stages: lists and `Deque`; `PriorityQueue`; `MultiMap`, which HTTP needs; `SortedMap` and
-  `SortedSet`; `LruCache`.
+- The type that `by` gives is no type parameter of `PriorityQueue[T]`, and a constructor has none of
+  its own. So `PriorityQueue` is an abstract class, and the compiler writes `PriorityQueue[T](...)` as
+  a call of its private static method `ranked[K: Comparable]`, with `lambda item => item` for a `by`
+  that is left out. The type argument has to be written, and no class can extend it.
+- The compiler accepts `starting_with` only when the keys are a `string`: the class takes every key
+  with an order, so it cannot say that itself.
+- A `Deque` is two lists, one for each end. When one is empty, it takes half of the other.
 - Tests: random steps against a simple list or map ([SEP-054](054-property-based-testing.md)),
   ASan, and the cost for 1,000,000 items.
 

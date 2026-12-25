@@ -151,6 +151,20 @@ async fn limits(base: string) -> Result[None, Error]:
     cancel(lost)
     return Ok(None)
 
+async fn pieces(base: string) -> Result[None, Error]:
+    let answer = try await http.get(base)
+    let total: int64 = 0
+    let largest: int64 = 0
+    loop:
+        let piece = try await answer.read()
+        if piece is None:
+            break
+        total += (piece ?? []).len()
+        largest := max(largest, (piece ?? []).len())
+    print(total)
+    print(largest)
+    return Ok(None)
+
 async fn main() -> Result[None, Error]:
     let what = env.args().get(0)
     let base = env.args().get(1)
@@ -169,6 +183,8 @@ async fn main() -> Result[None, Error]:
         try await cuts(base, int64(other))
     if what == 'limits':
         try await limits(base)
+    if what == 'pieces':
+        try await pieces(base)
     if what == 'show':
         for url in env.args():
             if url.starts_with('http'):
@@ -474,6 +490,16 @@ def test_answers_in_gzip(binary: Path) -> None:
         lines = ask(binary, "show", *(f"{peer.base}/{number}" for number in range(len(messages))))
     assert lines[:4] == ["200 " + "a long text " * 1000] * 2 + ["200 "] * 2
     assert [line.split(":")[0] for line in lines[4:]] == ["200 BadMessage", "200 BadMessage", "200 TooLarge"]
+
+
+def test_a_packed_body_becomes_plain_in_small_pieces(binary: Path) -> None:
+    packed = gzip.compress(bytes(50_000_000), 9)
+    head = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(packed)
+    with serving(lambda target, _: head + packed) as peer:
+        total, largest = ask(binary, "pieces", peer.base)
+    # The limit of a body counts a piece only when it is in memory. This one arrives in one read.
+    assert int(total) == 50_000_000
+    assert int(largest) < 5_000_000
 
 
 def test_limits_of_the_client(binary: Path) -> None:
