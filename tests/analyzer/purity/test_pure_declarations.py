@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from src.analyzer.purity.program import PurityAnalysis
 from tests.analyzer.purity import programs
 
 
@@ -20,6 +21,17 @@ def analyze_program(tmp_path: Path) -> Callable[..., dict[str, Any]]:
 @pytest.fixture
 def purity_errors(tmp_path: Path) -> Callable[..., list[tuple[str | None, int | None, str]]]:
     return partial(programs.errors, tmp_path)
+
+
+def test_pure_scalar_constant_read_does_not_solve_the_whole_program(
+    purity_errors: Callable[..., list[tuple[str | None, int | None, str]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forbidden(_: PurityAnalysis) -> None:
+        pytest.fail("a read of a scalar constant triggered whole-program analysis")
+
+    monkeypatch.setattr(PurityAnalysis, "solve_everything", forbidden)
+    assert purity_errors("const TOP: int32 = 10\npure fn top() -> int32:\n    return TOP\n") == []
 
 
 DECLARATIONS = """extern 'C' fn abs(x: int32) -> int32 & {}
