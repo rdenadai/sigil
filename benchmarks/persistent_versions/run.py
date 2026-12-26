@@ -1,4 +1,9 @@
-"""Measure paired PersistentVector and list updates with live snapshots."""
+"""Compare `PersistentVector` with a list, when only the last version matters and when every version is kept.
+
+    python benchmarks/persistent_versions/run.py --updates 1 1024 --output versions.json
+
+Needs Linux and the GNU linker, which count the allocations. See ../README.md.
+"""
 
 from __future__ import annotations
 
@@ -7,144 +12,99 @@ import os
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
-from random import Random
+from random import sample
 from statistics import median
 from tempfile import TemporaryDirectory
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 
-from run import measured, metadata  # noqa: E402
+from run import measured, metadata, positive  # noqa: E402
 
-FLAGS = ["--optimize"]
+WRAPPED = ",".join(f"--wrap={name}" for name in ("malloc", "calloc", "realloc", "free"))
+FLAGS = ["--optimize", f"--link-arg={HERE / 'allocations.c'}", f"--link-arg=-Wl,{WRAPPED}"]
 SCHEMA = "sigil.benchmarks.persistent_versions/1"
-REPRESENTATIONS = ("vector", "list")
+KINDS = ("vector", "list")
+NUMBERS = ("update_ns", "read_ns", "allocations", "added_bytes")
 
 
-def model(size: int, rounds: int, updates: int, retention: str) -> tuple[int, int, int]:
-    """Compute the checksum without holding any old versions."""
-    initial = size * (size - 1) // 2
-    if updates == size:
-        # Each dense pass overwrites the whole collection with its generation.
-        older = initial + size * rounds * (rounds - 1) // 2 if retention == "many" else 0
-        return size * rounds, older, rounds if retention == "many" else 0
+def model(size: int, rounds: int, updates: int, versions: str) -> str:
+    """The sum of the last version, the sum of all older ones, and their number."""
     stride = size // updates
-    values = {}
-    total = initial
-    history = 0
+    values = list(range(size))
+    older = 0
     for step in range(rounds):
-        if retention == "many":
-            history += total
+        older += sum(values)
         for index in range(step % stride, updates * stride, stride):
-            total += step + 1 - values.get(index, index)
             values[index] = step + 1
-    return total, history, rounds if retention == "many" else 0
+    return f"{sum(values)} {older} {rounds}" if versions == "many" else f"{sum(values)} 0 0"
 
 
-def compile_program(representation: str, scratch: Path) -> Path:
-    build = scratch / representation
-    source = HERE / f"{representation}.sl"
-    measured(
-        [sys.executable, "-m", "src.main", str(source), "--build-dir", str(build), *FLAGS],
-        ROOT,
-        scratch / "compile.txt",
-    )
-    return build / representation
+def compile_program(kind: str, scratch: Path) -> Path:
+    command = [sys.executable, "-m", "src.main", str(HERE / f"{kind}.sl"), "--build-dir", str(scratch / kind), *FLAGS]
+    measured(command, ROOT, scratch / "compile.txt")
+    return scratch / kind / kind
 
 
-def run_sample(program: Path, args: list[str], expected: tuple[int, int, int], scratch: Path) -> dict:
+def run(program: Path, arguments: list[str], expected: str, scratch: Path) -> dict[str, int]:
     output = scratch / "run.txt"
-    sample = measured([str(program), *args], scratch, output)
-    text = output.read_text().strip()
-    try:
-        elapsed, initial, retained, final, previous, versions = map(int, text.split())
-    except ValueError:
-        raise SystemExit(f"{program.name} {args} printed an invalid sample: {text!r}") from None
-    actual = final, previous, versions
-    if actual != expected:
-        raise SystemExit(f"{program.name} {args} printed {actual!r}; the model says {expected!r}")
-    if args[-1] == "rss" and (initial <= 0 or retained <= 0):
-        raise SystemExit(f"{program.name} could not sample VmRSS from /proc/self/status: {text!r}")
-    return {
-        **sample,
-        "update_ns": elapsed,
-        "initial_rss_bytes": None if initial < 0 else initial * 1024,
-        "retained_rss_bytes": None if retained < 0 else retained * 1024,
-    }
+    measured([str(program), *arguments], scratch, output)
+    numbers, sums = output.read_text().splitlines()
+    if sums != expected:
+        raise SystemExit(f"{program.name} {' '.join(arguments)} printed {sums!r}; the model says {expected!r}")
+    return dict(zip(NUMBERS, map(int, numbers.split()), strict=True))
 
 
-def positive(value: str) -> int:
-    count = int(value)
-    if count < 1:
-        raise ValueError("expected a positive integer")
-    return count
-
-
-def print_summary(workloads: dict[str, dict], floor: float) -> None:
-    print(f"{'scenario':16} {'type':8} {'updates':>10} {'retained RSS':>15} {'peak RSS':>13}")
-    for name, workload in workloads.items():
-        for representation, samples in workload["measurements"].items():
-            elapsed = median(sample["update_ns"] for sample in samples) / 1e6
-            retained = "n/a"
-            if samples[0]["retained_rss_bytes"] is not None:
-                value = median(sample["retained_rss_bytes"] for sample in samples) / 2**20
-                retained = f"{value:.1f} MiB"
-            peak = median(sample["peak_bytes"] for sample in samples)
-            shown = f"< {floor / 2**20:.1f} MiB" if peak <= floor else f"{peak / 2**20:.1f} MiB"
-            print(f"{name:16} {representation:8} {elapsed:7.2f} ms {retained:>15} {shown:>13}")
+def show(report: dict[str, Any]) -> None:
+    size, rounds = report["size"], report["rounds"]
+    print(f"{size} elements, {rounds} rounds, load {median(report['metadata']['load']):.1f}")
+    print(f"{'updates':>8} {'versions':9}{'':8}{'ns/update':>11}{'allocs/round':>14}{'KiB/round':>11}{'ns/read':>9}")
+    for case in report["cases"]:
+        for kind in KINDS:
+            update, read, calls, added = (median(each[name] for each in case[kind]) for name in NUMBERS)
+            print(
+                f"{case['updates']:8} {case['versions']:9}{kind:8}{update / rounds / case['updates']:11.1f}"
+                f"{calls / rounds:14.1f}{added / rounds / 1024:11.1f}{read / size:9.1f}"
+            )
 
 
 def main() -> None:
-    parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--size", type=positive, default=32768)
-    parser.add_argument("--rounds", type=positive, default=64)
-    parser.add_argument("--repeats", type=positive, default=5)
-    parser.add_argument("--density", choices=("sparse", "dense"))
-    parser.add_argument("--retention", choices=("one", "many"))
-    parser.add_argument("--output", type=Path)
+    parser = ArgumentParser(description="Compare PersistentVector with a list.")
+    parser.add_argument("--size", type=positive, default=32768, help="elements (default: 32768)")
+    parser.add_argument("--rounds", type=positive, default=64, help="versions that are made (default: 64)")
+    parser.add_argument("--updates", type=positive, nargs="+", help="elements that change in each round")
+    parser.add_argument("--repeats", type=positive, default=5, help="samples of each measure (default: 5)")
+    parser.add_argument("--output", type=Path, help="write the samples and the metadata to this JSON file")
     options = parser.parse_args()
-    report_workloads = {}
-    cases = {}
-    rss = "rss" if sys.platform == "linux" and Path("/proc/self/status").is_file() else "no-rss"
-    for density in (options.density,) if options.density else ("sparse", "dense"):
-        for retention in (options.retention,) if options.retention else ("one", "many"):
-            updates = options.size if density == "dense" else min(8, options.size)
-            expected = model(options.size, options.rounds, updates, retention)
-            name = f"{density}-{retention}"
-            cases[name] = ([str(options.size), str(options.rounds), str(updates), retention, rss], expected)
-            report_workloads[name] = {
-                "writes_per_round": updates,
-                "final_sum": expected[0],
-                "history_sum": expected[1],
-                "retained_versions": expected[2],
-                "measurements": {label: [] for label in REPRESENTATIONS},
-            }
-    rng = Random(557)
-    with TemporaryDirectory(prefix="sigil-persistent-versions-") as folder:
+    # One element, some, one in each leaf of 32, and all.
+    counts = options.updates or [1, 64, max(options.size // 32, 1), options.size]
+    if max(counts) > options.size:
+        parser.error("--updates cannot be more than --size")
+    cases: list[dict[str, Any]] = [
+        {"updates": updates, "versions": versions, "vector": [], "list": []}
+        for updates in counts
+        for versions in ("one", "many")
+    ]
+    with TemporaryDirectory(prefix="sigil-versions-") as folder:
         scratch = Path(folder)
-        programs = {label: compile_program(label, scratch) for label in REPRESENTATIONS}
-        floor = measured(["true"], scratch, scratch / "true.txt")["peak_bytes"]
-        about = metadata(ROOT, FLAGS, floor)
+        programs = {kind: compile_program(kind, scratch) for kind in KINDS}
+        expected = [model(options.size, options.rounds, case["updates"], case["versions"]) for case in cases]
         loads = []
         for _ in range(options.repeats):
-            loads.append(os.getloadavg()[0])
-            for name in rng.sample(list(cases), len(cases)):
-                argv, expected = cases[name]
-                for label in rng.sample(REPRESENTATIONS, len(REPRESENTATIONS)):
-                    sample = run_sample(programs[label], argv, expected, scratch)
-                    report_workloads[name]["measurements"][label].append(sample)
-    report = {
-        "schema": SCHEMA,
-        "metadata": {**about, "load": loads},
-        "size": options.size,
-        "rounds": options.rounds,
-        "repeats": options.repeats,
-        "workloads": report_workloads,
-    }
-    print_summary(report_workloads, floor)
+            loads.append(round(os.getloadavg()[0], 2))
+            for number in sample(range(len(cases)), len(cases)):
+                case = cases[number]
+                arguments = [str(options.size), str(options.rounds), str(case["updates"]), case["versions"]]
+                for kind in sample(KINDS, len(KINDS)):
+                    case[kind].append(run(programs[kind], arguments, expected[number], scratch))
+        floor = measured(["true"], scratch, scratch / "true.txt")["peak_bytes"]
+        about = {**metadata(ROOT, FLAGS[:1], floor), "load": loads}
+    report = {"schema": SCHEMA, "metadata": about, "size": options.size, "rounds": options.rounds, "cases": cases}
+    show(report)
     if options.output:
-        options.output.write_text(json.dumps(report, indent=2) + "\n")
+        options.output.write_text(json.dumps(report, indent=1) + "\n")
 
 
 if __name__ == "__main__":

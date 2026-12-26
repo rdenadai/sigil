@@ -74,29 +74,43 @@ Here `noise` means that the middle halves of the two sets of samples overlap, or
 runner also times a fixed piece of Python in each round, and `--compare` warns when that one or the load changed. Even
 so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 of 22 times, up to 1.33.
 
-## Retained vector versions
+## Versions of a collection
 
-The persistent-vector study pairs `PersistentVector[int64]` with `list[int64]` on the same updates and snapshot
-checks. Run it separately from the compiler comparison above:
+`persistent_versions/` compares a `PersistentVector[int64]` with a `list[int64]` that is cloned for each version to keep:
 
 ```sh
-uv run python benchmarks/persistent_versions/run.py --output /tmp/sigil-persistent-versions.json
+uv run python benchmarks/persistent_versions/run.py
+uv run python benchmarks/persistent_versions/run.py --size 1000000 --rounds 16 --updates 1 1000 --output versions.json
 ```
 
-Sparse and dense runs differ in how many elements change per logical version. With one live version, both
-implementations can update their current value. With many live versions, the list makes one copy per saved
-version and the vector can share unchanged tree nodes. Both check the final contents and the contents of saved
-versions after the updates. The timed interval includes the writes and, in the retained case, saving each
-previous generation. Initial construction and snapshot validation run outside that interval.
+Each round changes some elements, `updates`, spread over the collection. With `one` version nothing else holds the
+collection, and with `many` each round first keeps the version before it. The program checks every element of every
+version at the end, and the runner checks their sums against a model in Python.
 
-On Linux the runner reads `VmRSS` before and after the updates, while every saved version and the final value
-are still live. It also records the whole-process peak and the runner's measurement floor. Use the two
-`VmRSS` readings to see how much resident memory changed during a run. They include allocator and runtime
-memory. On platforms without `/proc/self/status`, the runner reports only the process peak.
+The columns are the time of an update with its share of the copies, the allocations and the memory that a round adds,
+and the time of a `get`. `allocations.c` counts, so these two numbers are the same in every run; it needs Linux and
+the GNU linker. A vector that is updated in place allocates nothing:
 
-A dense batch can take both vector paths. When a saved version holds the current vector, the next write must
-produce a separate version. Later writes in the batch can use the in-place method on the new vector. That
-method can still copy a shared node or leaf.
+```text
+32768 elements, 64 rounds, load 3.2
+ updates versions           ns/update  allocs/round  KiB/round  ns/read
+       1 one      vector        118.2           0.0        0.0     44.4
+       1 one      list            9.5           0.0        0.0      0.9
+       1 many     vector       1920.4          22.1        1.8     45.4
+       1 many     list       184979.2           2.1      260.1      0.9
+      64 one      vector         87.0           0.0        0.0     45.9
+      64 one      list            8.6           0.0        0.0      0.9
+      64 many     vector        737.4         304.1       42.1     45.3
+      64 many     list         2904.7           2.1      260.1      0.9
+    1024 one      vector         91.0           0.0        0.0     47.1
+    1024 one      list            2.6           0.0        0.0      0.9
+    1024 many     vector        453.7        3183.1      454.6     46.2
+    1024 many     list          190.3           2.1      260.1      0.9
+   32768 one      vector        100.7           0.0        0.0     50.2
+   32768 one      list            2.6           0.0        0.0      0.9
+   32768 many     vector        115.2        3183.1      454.6     50.4
+   32768 many     list            8.6           2.1      260.1      0.9
+```
 
 ## Example
 
