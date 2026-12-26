@@ -5,6 +5,7 @@ from analyzer_records import signed_integer_literal
 from analyzer_symbols import Annotation, Signature
 from codegen_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
+from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from codegen_records import LoweredRecord, record_layouts, record_type
 from codegen_types import available, c_parameter_type, c_return_type, element_storage_type, floating, list_element, llvm_type, payload_type, sum_parts, width
@@ -98,13 +99,16 @@ class ScalarFunction:
 
     fn guard(self, predicate: string, reason: string, token: Token) -> None:
         let label = self.next_label()
-        let place = (token.line << 32) | token.column
         self.lines.append(`    br i1 {predicate}, label %trap{label}, label %continue{label}`)
         self.lines.append(`trap{label}:`)
+        self.trap(reason, token)
+        self.lines.append(`continue{label}:`)
+
+    fn trap(self, reason: string, token: Token) -> None:
+        let place = (token.line << 32) | token.column
         self.lines.append(`    call void @sigil_trap_report(ptr @{reason}, ptr @{self.source_label}, i64 {place})`)
         self.lines.append('    call void @sigil_stop(i32 -2)')
         self.lines.append('    unreachable')
-        self.lines.append(`continue{label}:`)
 
     fn node_kind(self, node: Node) -> string:
         let info = self.kinds.get(key(node.kind, node.token, node.value))

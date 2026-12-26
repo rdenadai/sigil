@@ -107,6 +107,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         sections.append(declaration)
     for declaration in list_runtime():
         sections.append(declaration)
+    for instruction in list_access_ir():
+        sections.append(instruction)
     let constants: map[string, string] = {}
     for operator in ['sadd', 'ssub', 'smul']:
         for ty in ['i8', 'i32', 'i64']:

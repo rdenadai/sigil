@@ -41,7 +41,8 @@
         let more = self.output(`icmp ult i64 {index}, {length}`)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
-        let _ = self.output(`call i8 @sigil_list_get(ptr {owned.value}, i64 {index}, ptr {storage})`)
+        let access = list_access_name(element, 'get')
+        let _ = self.output(`call i8 @{access}(ptr {owned.value}, i64 {index}, ptr {storage})`)
         let value = self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: self.needs_storage(element) }
         let bindings = node.children.get(0).children
