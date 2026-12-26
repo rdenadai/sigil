@@ -12,8 +12,7 @@
                 continue
             let child = annotated ? node.children.get(1) : first
             let operand = try self.expression(child)
-            let moved = try self.coerce(operand, storage.kind, child)
-            let value = self.retain(Operand { kind: storage.kind, value: moved, owned: operand.owned })
+            let value = self.retain(try self.convert(operand, storage.kind, child))
             self.lines.append(`    store {self.layouts.llvm_type(storage.kind)} {value}, ptr {storage.address}`)
         self.lines.append('    ret void')
         return Ok(self.defined_function(`void {initializer}()`, self.lines))

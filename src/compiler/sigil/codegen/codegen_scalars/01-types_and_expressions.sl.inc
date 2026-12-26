@@ -2,14 +2,16 @@ import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import SortArguments, collection_argument, sort_arguments
 from analyzer_ffi import is_c_pointer
+from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_scalars import integer_literal
-from analyzer_records import EnumLayout, signed_integer_literal
-from analyzer_symbols import Annotation, Signature
+from analyzer_records import EnumLayout, RecordField, signed_integer_literal
+from analyzer_symbols import Annotation, ProtocolWitness, Signature
 from codegen_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from codegen_objects import LoweredClass, class_symbol, class_type
+from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_VALUE, protocol_box_table, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_layouts, record_type
 from codegen_types import LoweredTypes, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
 from lexer_core import Token
@@ -141,7 +143,28 @@ class ScalarFunction:
         if narrowed != stored.kind and stored.kind == `Option[{narrowed}]`:
             let value = self.output(`extractvalue {ty} {loaded}, 1`)
             return Operand { kind: narrowed, value: value }
+        if (narrowed != stored.kind and self.layouts.protocols.get(stored.kind) is LoweredProtocol and
+            (self.layouts.records.get(narrowed) is LoweredRecord or self.layouts.objects.get(narrowed) is LoweredClass)):
+            return self.protocol_unbox(Operand { kind: stored.kind, value: loaded }, narrowed)
         return Operand { kind: stored.kind, value: loaded }
+
+    fn convert(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
+        if operand.kind == target:
+            return Ok(operand)
+        let protocol_layout = self.layouts.protocols.get(target)
+        if protocol_layout is LoweredProtocol:
+            return self.convert_protocol(operand, target, protocol_layout, node)
+        if target.starts_with('Option['):
+            if operand.kind == 'none':
+                return Ok(Operand { kind: target, value: 'zeroinitializer' })
+            let inner = sum_parts(target).get(0)
+            let payload = try self.convert(operand, inner, node)
+            let ty = self.layouts.llvm_type(target)
+            let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 true, 0`)
+            let value = self.output(`insertvalue {ty} {tagged}, {self.layouts.payload_type(inner)} {payload.value}, 1`)
+            return Ok(Operand { kind: target, value: value, owned: payload.owned })
+        let value = try self.coerce(operand, target, node)
+        return Ok(Operand { kind: target, value: value, owned: operand.owned })
 
     fn coerce(self, operand: Operand, target: string, node: Node) -> Result[string, CodegenError]:
         if operand.kind == target:
@@ -149,14 +172,6 @@ class ScalarFunction:
         let source_class = self.layouts.objects.get(operand.kind)
         if source_class is LoweredClass and source_class.source.order.contains(target):
             return Ok(operand.value)
-        if target.starts_with('Option['):
-            if operand.kind == 'none':
-                return Ok('zeroinitializer')
-            let inner = sum_parts(target).get(0)
-            let value = try self.coerce(operand, inner, node)
-            let ty = self.layouts.llvm_type(target)
-            let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 true, 0`)
-            return Ok(self.output(`insertvalue {ty} {tagged}, {self.layouts.payload_type(inner)} {value}, 1`))
         if operand.kind == 'string' or target == 'string':
             return Err(unsupported(node))
         let original = width(operand.kind)
@@ -319,8 +334,7 @@ class ScalarFunction:
             let child = part.children.get(0)
             let field = layout.fields.get(index).kind
             let operand = try self.expression(child)
-            let adjusted = try self.coerce(operand, field, child)
-            let value = self.snapshot(Operand { kind: field, value: adjusted, owned: operand.owned })
+            let value = self.snapshot(try self.convert(operand, field, child))
             aggregate := self.output(`insertvalue {ty} {aggregate}, {self.layouts.llvm_type(field)} {value}, {index}`)
             self.lines.append(`    store {ty} {aggregate}, ptr {temporary}`)
         let _ = self.managed_slots.pop()
@@ -332,6 +346,9 @@ class ScalarFunction:
             return self.object_member(receiver, member, token, receiver_class)
         if is_c_pointer(receiver.kind):
             return self.pointer_access(receiver, member)
+        let protocol_layout = self.layouts.protocols.get(receiver.kind)
+        if protocol_layout is LoweredProtocol:
+            return self.protocol_member(receiver, protocol_layout, member, token)
         if list_element(receiver.kind) != '':
             return self.list_member(receiver, member, token)
         if self.layouts.reference_family(receiver.kind) in ['map', 'set']:
@@ -595,10 +612,10 @@ class ScalarFunction:
             let part = invocation.children.get(index)
             let argument = try self.expression(part)
             let kind = index < fixed ? target.parameter_types.get(index) : argument.kind
-            let value = try self.coerce(argument, kind, part)
-            if (foreign or argument.owned) and self.needs_storage(argument.kind):
-                let _ = self.hold_temporary(Operand { kind: argument.kind, value: self.retain(argument), owned: true })
-            values.append(Operand { kind: kind, value: value })
+            let converted = try self.convert(argument, kind, part)
+            if self.needs_storage(converted.kind):
+                self.hold_temporary(Operand { ...converted, value: self.retain(converted), owned: true })
+            values.append(converted)
         if target.native_intrinsic != '':
             let result = try self.native_call(target, values, node)
             self.release_temporaries(start)
@@ -631,9 +648,13 @@ class ScalarFunction:
     fn option_type_test(self, node: Node, selected: string) -> Result[Operand, CodegenError]:
         let subject = try self.expression(node.children.get(0))
         let parts = sum_parts(subject.kind)
-        if parts.len() != 1 or parts.get(0) != selected:
+        let present = ''
+        if self.layouts.protocols.get(subject.kind) is LoweredProtocol:
+            present := self.protocol_matches(subject, selected)
+        else if parts.len() == 1 and parts.get(0) == selected:
+            present := self.output(`extractvalue {self.layouts.llvm_type(subject.kind)} {subject.value}, 0`)
+        else:
             return Err(unsupported(node))
-        let present = self.output(`extractvalue {self.layouts.llvm_type(subject.kind)} {subject.value}, 0`)
         self.release(subject)
         let matches = node.value == 'is not' ? self.output(`xor i1 {present}, true`) : present
         return Ok(Operand { kind: 'bool', value: matches })

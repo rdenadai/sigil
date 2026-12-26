@@ -34,6 +34,8 @@
             return self.union_pattern(pattern, subject, names)
         if pattern.kind == 'RangePattern':
             return self.range_pattern(pattern, subject)
+        if self.testable_protocol(subject) and pattern.kind in ['TypePattern', 'StructPattern']:
+            return self.protocol_pattern(pattern, subject, names)
         if pattern.kind == 'StructPattern':
             return self.record_pattern(pattern, subject, names)
         let family = self.records.base(subject)
@@ -129,7 +131,8 @@
             if family == 'tuple':
                 if not self.fixed_tuple_matchable(part):
                     return false
-            else if self.classes.get(family) is None and part not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
+            else if (self.classes.get(family) is None and not self.testable_protocol(part) and
+                     part not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
                 return false
         return true
 

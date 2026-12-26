@@ -59,7 +59,7 @@
         self.emit_task_factory(sections, factory, joined, fields, signature.parameter_types, frame_type, entry, drop_frame, drop_value)
         self.emit_task_callbacks(sections, body, entry, drop_frame, drop_value, kind, frame_type, signature.parameter_types)
         if root:
-            self.emit_async_entry(sections, factory, kind, initialize_environment, initializers)
+            try self.emit_async_entry(sections, factory, kind, initialize_environment, initializers)
         return Ok(sections)
 
     fn task_storage(self, ty: string) -> string:
@@ -137,7 +137,7 @@
                 sections.append(line)
 
     fn emit_async_entry(self, sections: list[string], factory: string, kind: string, initialize_environment: bool,
-                        initializers: list[string]) -> None:
+                        initializers: list[string]) -> Result[None, CodegenError]:
         self.lines := []
         self.entry := true
         let parameters = self.initialize_entry(initialize_environment, initializers)
@@ -155,12 +155,14 @@
         self.lines.append('    ret i32 1')
         self.lines.append('main_ready:')
         let returned = '0'
-        if kind == 'int32':
+        if kind != 'none':
             let boxed = self.output(`load ptr, ptr {slot}`)
-            returned := self.output(`load i32, ptr {boxed}`)
+            let value = self.output(`load {self.layouts.llvm_type(kind)}, ptr {boxed}`)
+            returned := kind == 'int32' ? value : try self.main_result_status(Operand { kind: kind, value: value })
         self.release(owned)
         self.release_function_values()
         let result = self.output(`call i32 @sigil_task_exit_status(i32 {returned})`)
         self.lines.append(`    ret i32 {result}`)
         for line in self.defined_function(`i32 @main({', '.join(parameters)})`, self.lines):
             sections.append(line)
+        return Ok(None)

@@ -1,7 +1,14 @@
     fn needs_storage(self, kind: string) -> bool:
-        return self.layouts.reference_family(kind) != '' or self.layouts.records.get(kind) is LoweredRecord or sum_parts(kind).len() > 0 or kind.starts_with('tuple[')
+        return (self.layouts.reference_family(kind) != '' or self.layouts.records.get(kind) is LoweredRecord or
+                self.layouts.protocols.get(kind) is LoweredProtocol or sum_parts(kind).len() > 0 or kind.starts_with('tuple['))
 
     fn track_value(self, operand: Operand, retaining: bool) -> None:
+        if self.layouts.protocols.get(operand.kind) is LoweredProtocol:
+            let operation = retaining ? 'retain' : 'release'
+            let data = self.protocol_part(operand, 0)
+            let witness = self.protocol_part(operand, 1)
+            self.lines.append(`    call void @sigil_protocol_{operation}(ptr {data}, ptr {witness})`)
+            return
         let family = self.layouts.reference_family(operand.kind)
         if family != '':
             let operation = retaining ? 'retain' : 'release'

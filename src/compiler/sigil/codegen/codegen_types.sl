@@ -1,6 +1,8 @@
 from analyzer_ffi import is_c_pointer
 from analyzer_records import EnumLayout
+from analyzer_symbols import ProtocolWitness
 from codegen_objects import LoweredClass
+from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
 from codegen_records import LoweredRecord, record_type
 from codegen_unit import CompileUnit
 
@@ -80,6 +82,8 @@ export class LoweredTypes:
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
     pub process_handles: map[string, string] = {}
+    pub protocols: map[string, LoweredProtocol] = {}
+    pub witnesses: map[string, ProtocolWitness] = {}
 
     fn new(records: map[string, LoweredRecord], units: list[CompileUnit]):
         self.records = records
@@ -90,6 +94,9 @@ export class LoweredTypes:
             for layout in unit.analysis.records.local_enums:
                 if layout.generics.names.len() == 0:
                     self.enums.set(layout.name, layout)
+            for name, layout in unit.analysis.records.protocols:
+                if layout.generics.names.len() == 0 and self.protocols.get(name) is None:
+                    self.protocols.set(name, LoweredProtocol(layout, name))
             for handle_kind in unit.analysis.records.native_handles:
                 if handle_kind == 'sigil_module_3_std_5_files_2_io___FileHandle':
                     self.file_handles.add(handle_kind)
@@ -97,6 +104,20 @@ export class LoweredTypes:
                     self.process_handles.set(handle_kind, 'process_child')
                 else if handle_kind == 'sigil_module_3_std_6_system_7_process___Pipe':
                     self.process_handles.set(handle_kind, 'stream')
+        for layout in self.protocols.values():
+            let pending: list[string] = []
+            for parent in layout.source.parents:
+                pending.append(parent)
+            let seen: set[string] = {}
+            loop pending.len() > 0:
+                let parent = pending.pop() ?? ''
+                if not seen.add(parent):
+                    continue
+                let ancestor = self.protocols.get(parent)
+                if ancestor is LoweredProtocol and not layout.parents.contains(ancestor.name):
+                    layout.parents.append(ancestor.name)
+                    for above in ancestor.source.parents:
+                        pending.append(above)
 
     pub fn reference_family(self, kind: string) -> string:
         if kind == 'string':
@@ -135,7 +156,8 @@ export class LoweredTypes:
         let item = iterator_element(kind)
         if item != '':
             return self.available(item)
-        if scalar(kind) or is_c_pointer(kind) or self.records.get(kind) is LoweredRecord or self.reference_family(kind) != '':
+        if (scalar(kind) or is_c_pointer(kind) or self.records.get(kind) is LoweredRecord or
+            self.protocols.get(kind) is LoweredProtocol or self.reference_family(kind) != ''):
             return true
         if kind.starts_with('tuple['):
             for part in tuple_parts(kind):
@@ -175,6 +197,8 @@ export class LoweredTypes:
         return kind == 'none' ? 'i8' : self.llvm_type(kind)
 
     pub fn llvm_type(self, kind: string) -> string:
+        if self.protocols.get(kind) is LoweredProtocol:
+            return PROTOCOL_VALUE
         if self.reference_family(kind) != '':
             return 'ptr'
         if kind.starts_with('tuple['):

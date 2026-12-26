@@ -163,6 +163,71 @@
     fn testable_protocol(self, kind: string) -> bool:
         return kind == 'sigil_module_3_std_8_language_4_core___Error' or self.records.protocol_layout(kind) is not None
 
+    fn protocol_display(self, kind: string) -> string:
+        return kind == 'sigil_module_3_std_8_language_4_core___Error' ? 'Error' : self.records.shown(kind)
+
+    fn protocol_test_arguments(self, written: Node) -> bool:
+        if written.kind != 'TypeAnnotation' or written.children.len() != 0 or self.records.named_type(written.value):
+            return true
+        let record_layout = self.records.get(written.value)
+        let class_name = self.records.class_types.get(written.value, written.value)
+        let class_layout = self.classes.get(class_name)
+        let count = record_layout is RecordLayout ? record_layout.generics.names.len() :
+            (class_layout is ClassLayout ? class_layout.generics.names.len() : 0)
+        if count == 0:
+            return true
+        let arguments: list[string] = []
+        for _ in 0..count:
+            arguments.append('int32')
+        let backtick = '`'
+        let name = written.value
+        self.error(written.token, 'E0322', `The test for '{name}' needs its type arguments`,
+            note='A protocol value does not say which ones to use',
+            help=`Write them, such as {backtick}{name}[{', '.join(arguments)}]{backtick}, or {backtick}{name} \{ ... \}: {name}[...]{backtick} in a pattern`)
+        return false
+
+    fn held_type_display(self, written: Node, kind: string) -> string:
+        if written.children.len() != 0:
+            return type_source(written)
+        let record_layout = self.records.get(kind)
+        if record_layout is RecordLayout:
+            return record_layout.source_name
+        let class_layout = self.classes.get(self.records.base(kind))
+        if class_layout is ClassLayout:
+            return class_layout.node.value
+        let enumeration = self.records.enum_type(kind)
+        return enumeration is EnumLayout ? enumeration.source_name : self.records.shown(kind)
+
+    fn protocol_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
+        let named = pattern.kind == 'TypePattern'
+        let written = named ? pattern.children.get(1) : Node('TypeAnnotation', pattern.value, pattern.token, [])
+        if not named and not self.protocol_test_arguments(written):
+            return false
+        let concrete = self.annotation(written)
+        if concrete == '':
+            return false
+        let layout = self.records.get(concrete)
+        let known_class = self.classes.get(self.records.base(concrete)) is ClassLayout
+        let subject_name = self.protocol_display(subject)
+        let concrete_name = self.held_type_display(written, concrete)
+        if layout is not RecordLayout and not known_class:
+            self.error(written.token, 'E0322', `A value of protocol {subject_name} cannot be tested for {concrete_name}`,
+                note='A protocol value holds an object of a class, or a record',
+                help=`Test for a class or a record that conforms to {subject_name}`)
+            return false
+        let failure = self.records.value_conformance(concrete, subject, self.active_generics)
+        if failure != '':
+            self.error(written.token, 'E0322', `A value of protocol {subject_name} never holds {concrete_name}`,
+                note=failure, help=`Test for a type that conforms to {subject_name}`)
+            return false
+        self.annotate(pattern, concrete, '@protocol-pattern', concrete, selects_member=true)
+        if named:
+            return self.check_pattern(pattern.children.get(0), concrete, names)
+        if layout is RecordLayout:
+            return self.record_pattern_fields(pattern, concrete, layout, names)
+        self.skip(pattern.token)
+        return false
+
     fn type_test(self, node: Node, type_node: Node) -> string:
         let subject = node.children.get(0)
         let narrowed = subject.kind == 'Identifier' ? self.narrowed.get(self.lookup(subject.value), '') : ''
@@ -181,8 +246,8 @@
         if requested == '':
             return ''
         if protocol_value:
-            let actual_name = held == 'sigil_module_3_std_8_language_4_core___Error' ? 'Error' : self.records.shown(held)
-            let requested_name = self.records.shown(requested)
+            let actual_name = self.protocol_display(held)
+            let requested_name = self.held_type_display(type_node, requested)
             if self.records.get(requested) is None and self.classes.get(self.records.base(requested)) is None:
                 self.error(type_node.token, 'E0322', `A value of protocol {actual_name} cannot be tested for {requested_name}`,
                            note='A protocol value holds an object of a class, or a record',

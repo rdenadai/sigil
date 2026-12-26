@@ -82,20 +82,11 @@
                 self.lines.append('    ret void')
                 return Ok(true)
             if node.children.len() == 0:
-                self.release_function_values()
-                self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
+                try self.emit_return_value(Operand { kind: 'none', value: '0' })
             else:
                 let child = node.children.get(0)
                 let operand = try self.expression(child)
-                if self.returns == 'none':
-                    self.release(operand)
-                    self.release_function_values()
-                    self.lines.append('    ret void')
-                    return Ok(true)
-                let converted = try self.coerce(operand, self.returns, child)
-                let value = self.retain(Operand { kind: self.returns, value: converted, owned: operand.owned })
-                self.release_function_values()
-                self.lines.append(`    ret {self.layouts.llvm_type(self.returns)} {value}`)
+                try self.emit_return_value(try self.convert(operand, self.returns, child))
             return Ok(true)
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
             let first = node.children.get(0)
@@ -107,8 +98,7 @@
                 self.release(operand)
                 return Ok(false)
             let kind = self.node_kind(node)
-            let value = try self.coerce(operand, kind, child)
-            self.bind(node.value, Operand { kind: kind, value: value, owned: operand.owned })
+            self.bind(node.value, try self.convert(operand, kind, child))
             return Ok(false)
         if node.kind == 'ConditionalStatement':
             return self.conditional(node)
@@ -168,8 +158,7 @@
         let spelling = node.token.kind
         let lowered = spelling in ['=', ':='] ? self.expression(child) : self.compound_identifier(node, slot.kind)
         let operand = try lowered
-        let converted = try self.coerce(operand, slot.kind, child)
-        let value = self.retain(Operand { kind: slot.kind, value: converted, owned: operand.owned })
+        let value = self.retain(try self.convert(operand, slot.kind, child))
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
         self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
@@ -227,7 +216,7 @@
 
     pub fn lower(self, signature: Signature, initialize_environment: bool, initializers: list[string]) -> Result[list[string], CodegenError]:
         self.entry := signature.name == 'main'
-        self.returns := self.entry ? 'int32' : signature.return_type
+        self.returns := signature.return_type
         let parameters: list[string] = []
         if self.entry:
             for parameter in self.initialize_entry(initialize_environment, initializers):
@@ -235,7 +224,8 @@
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
         try self.lower_body(signature)
-        let header = `{self.layouts.llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
+        let result = self.entry ? 'i32' : self.layouts.llvm_type(self.returns)
+        let header = `{result} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
         return Ok(self.defined_function(header, self.lines))
 
     fn initialize_entry(self, initialize_environment: bool, initializers: list[string]) -> list[string]:
@@ -249,10 +239,9 @@
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
-            if self.returns != 'none' and not (self.entry and signature.return_type == 'none'):
+            if self.returns != 'none':
                 return Err(CodegenError { message: `Native codegen cannot return from {signature.name}` })
-            self.release_function_values()
-            self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
+            try self.emit_return_value(Operand { kind: 'none', value: '0' })
         return Ok(None)
 
     fn bind_parameters(self, signature: Signature) -> list[string]:

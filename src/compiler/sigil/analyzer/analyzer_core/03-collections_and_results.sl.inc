@@ -475,9 +475,6 @@
             return given.get(0)
         let required = self.records.arguments(self.expected_return).get(1)
         if required == 'sigil_module_3_std_8_language_4_core___Error':
-            if self.records.contains_class(given.get(1)):
-                self.skip(node.token)
-                return ''
             let reason = given.get(1) == PIPELINE_ERROR_KIND ? '' : self.records.error_conformance(given.get(1))
             if reason != '':
                 self.error(node.token, 'E0305', reason)

@@ -12,8 +12,7 @@
         let part = sum_parts(kind).get(success ? 0 : 1)
         let child = node.children.get(0)
         let operand = try self.expression(child)
-        let stored = try self.coerce(operand, part, child)
-        let value = self.retain(Operand { kind: part, value: stored, owned: operand.owned })
+        let value = self.retain(try self.convert(operand, part, child))
         return Ok(Operand { kind: kind, value: self.pack_result(kind, value, success), owned: true })
 
     fn try_result(self, node: Node) -> Result[Operand, CodegenError]:
@@ -21,7 +20,7 @@
         let operand = try self.expression(child)
         let found = sum_parts(operand.kind)
         let wanted = sum_parts(self.returns)
-        if found.len() != 2 or wanted.len() != 2 or found.get(1) != wanted.get(1) or self.entry:
+        if found.len() != 2 or wanted.len() != 2:
             return Err(unsupported(node))
         let ty = self.layouts.llvm_type(operand.kind)
         let label = self.next_label()
@@ -30,17 +29,16 @@
         self.lines.append(`    br i1 {ok}, label %try_ok{label}, label %try_err{label}`)
         self.lines.append(`try_err{label}:`)
         let failed = self.output(`extractvalue {ty} {operand.value}, 2`)
-        let error = self.retain(Operand { kind: found.get(1), value: failed, owned: operand.owned })
-        let returned = self.pack_result(self.returns, error, success=false)
-        self.unwind(0)
-        self.lines.append(`    ret {self.layouts.llvm_type(self.returns)} {returned}`)
+        let error = Operand { kind: found.get(1), value: failed, owned: operand.owned }
+        let converted = try self.convert(error, wanted.get(1), node)
+        let returned = self.pack_result(self.returns, self.retain(converted), success=false)
+        try self.emit_return_value(Operand { kind: self.returns, value: returned, owned: true })
         self.lines.append(`try_ok{label}:`)
         let success = self.output(`extractvalue {ty} {operand.value}, 1`)
         return Ok(Operand { kind: found.get(0), value: success, owned: operand.owned })
 
     fn store_choice(self, slot: string, kind: string, operand: Operand, node: Node, join_label: string) -> Result[None, CodegenError]:
-        let converted = try self.coerce(operand, kind, node)
-        let held = self.retain(Operand { kind: kind, value: converted, owned: operand.owned })
+        let held = self.retain(try self.convert(operand, kind, node))
         self.lines.append(`    store {self.layouts.llvm_type(kind)} {held}, ptr {slot}`)
         self.lines.append(`    br label %{join_label}`)
         return Ok(None)

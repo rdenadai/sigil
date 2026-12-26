@@ -36,10 +36,10 @@
             let part = node.children.get(index)
             let argument = try self.expression(part)
             let kind = signature.parameter_types.get(index)
-            let value = try self.coerce(argument, kind, part)
-            if self.needs_storage(argument.kind):
-                self.hold_temporary(Operand { kind: argument.kind, value: self.retain(argument), owned: true })
-            values.append(Operand { kind: kind, value: value })
+            let converted = try self.convert(argument, kind, part)
+            if self.needs_storage(converted.kind):
+                self.hold_temporary(Operand { ...converted, value: self.retain(converted), owned: true })
+            values.append(converted)
         return Ok(values)
 
     fn object_invoke(self, callee: string, kind: string, values: list[Operand], receiver: string = '') -> Operand:
@@ -90,6 +90,9 @@
         else:
             return Err(unsupported(node))
         let member = target.children.get(receiver_expression ? 1 : 0)
+        let protocol_layout = self.layouts.protocols.get(receiver.kind)
+        if protocol_layout is LoweredProtocol:
+            return self.assign_protocol_field(receiver, protocol_layout, member, node)
         let layout = self.layouts.objects.get(receiver.kind)
         if layout is not LoweredClass or member.kind != 'ClassMemberAccess' or member.children.len() != 0:
             return Err(unsupported(target))
@@ -102,8 +105,7 @@
         let child = node.children.get(1)
         let operand = try self.expression(child)
         let slot = self.object_field(held, layout, index)
-        let adjusted = try self.coerce(operand, slot.kind, child)
-        let value = Operand { kind: slot.kind, value: adjusted, owned: operand.owned }
+        let value = try self.convert(operand, slot.kind, child)
         self.check_object_writable(held, value, node.token)
         self.store_object_field(slot, value)
         # Expressions returning the new value must hold it across release of the receiver.
@@ -180,9 +182,8 @@
             let field = layout.fields.get(index)
             if field.initialized:
                 let child = field.node.children.get(field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
-                let operand = try self.expression(child)
-                let value = try self.coerce(operand, field.kind, child)
-                self.store_object_field(self.object_field(holder, layout, index), Operand { kind: field.kind, value: value, owned: operand.owned })
+                let value = try self.convert(try self.expression(child), field.kind, child)
+                self.store_object_field(self.object_field(holder, layout, index), value)
         let parameters: list[string] = []
         let result = instance
         let constructor = layout.source.methods.get('new')

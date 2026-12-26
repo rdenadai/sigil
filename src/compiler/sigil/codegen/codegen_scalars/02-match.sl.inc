@@ -42,8 +42,7 @@
         let body = arm.children.get(arm.children.len() - 1)
         if slot != '':
             let value = try self.expression(body)
-            let converted = try self.coerce(value, kind, body)
-            let held = self.retain(Operand { kind: kind, value: converted, owned: value.owned })
+            let held = self.retain(try self.convert(value, kind, body))
             self.lines.append(`    store {self.layouts.llvm_type(kind)} {held}, ptr {slot}`)
         else if body.kind == 'CallExpression' and body.value == 'print':
             try self.statement(body)
@@ -59,6 +58,12 @@
         if pattern.kind == 'WildcardPattern':
             return Ok(None)
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
+        if (self.layouts.protocols.get(value.kind) is LoweredProtocol and annotation is Annotation and
+            annotation.reference_module == '@protocol-pattern'):
+            let kind = annotation.reference_name
+            self.require_pattern(self.protocol_matches(value, kind), rejected)
+            let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
+            return self.test_pattern(inner, self.protocol_unbox(value, kind), rejected, names)
         let enumeration = self.layouts.enums.get(value.kind)
         if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
             return self.test_enum_pattern(pattern, value, rejected, names, enumeration, annotation.variant)

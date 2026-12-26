@@ -1,4 +1,8 @@
     fn snapshot(self, operand: Operand) -> string:
+        if self.layouts.protocols.get(operand.kind) is LoweredProtocol:
+            let copy = self.output(`call {PROTOCOL_VALUE} @.sigil.protocol.snapshot({PROTOCOL_VALUE} {operand.value})`)
+            self.release(operand)
+            return copy
         let object_layout = self.layouts.objects.get(operand.kind)
         if object_layout is LoweredClass and not object_layout.source.is_abstract:
             let factory = class_symbol(operand.kind, 'frozen_copy')
@@ -39,6 +43,8 @@
             return 'true'
         if self.layouts.enums.get(kind) is EnumLayout:
             return self.equal_enums(left, right)
+        if self.layouts.protocols.get(kind) is LoweredProtocol:
+            return self.output(`call i1 @.sigil.protocol.equals({PROTOCOL_VALUE} {left}, {PROTOCOL_VALUE} {right})`)
         let object_layout = self.layouts.objects.get(kind)
         if object_layout is LoweredClass:
             let compare = object_layout.defines_equality() ? class_symbol(kind, 'equals') : '@.sigil.class.same_identity'

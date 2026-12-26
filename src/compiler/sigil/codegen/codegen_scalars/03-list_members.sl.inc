@@ -44,8 +44,8 @@
             self.hold_temporary(list_value)
             let slot = self.entry_slot(self.layouts.element_storage_type(element))
             for item in node.children:
-                let value = try self.expression(item)
-                self.store_element(slot, element, try self.coerce(value, element, item))
+                let value = try self.convert(try self.expression(item), element, item)
+                self.store_element(slot, element, value.value)
                 let status = self.output(`call i8 @sigil_list_append(ptr {pointer}, ptr {slot})`)
                 self.release(value)
                 self.check_status(status, item.token)
@@ -102,8 +102,8 @@
         let slot = self.entry_slot(self.layouts.element_storage_type(element))
         if name in ['append', 'contains']:
             let argument = member.children.get(0)
-            let value = try self.expression(argument)
-            self.store_element(slot, element, try self.coerce(value, element, argument))
+            let value = try self.convert(try self.expression(argument), element, argument)
+            self.store_element(slot, element, value.value)
             let status = self.output(`call i8 @sigil_list_{name}(ptr {list_value}, ptr {slot})`)
             self.release(value)
             if name == 'contains':
@@ -117,17 +117,16 @@
         let arguments = `ptr {list_value}, i64 {index}, ptr {slot}`
         if name == 'get' and member.children.len() == 2:
             let fallback = member.children.get(1)
-            let value = try self.expression(fallback)
-            let coerced = try self.coerce(value, element, fallback)
-            self.store_element(slot, element, self.retain(Operand { kind: element, value: coerced, owned: value.owned }))
+            let value = try self.convert(try self.expression(fallback), element, fallback)
+            self.store_element(slot, element, self.retain(value))
             let access = list_access_name(element, 'get')
             let get_or = access == 'sigil_list_get' ? 'sigil_list_get_or' : access
             let _ = self.output(`call i8 @{get_or}({arguments})`)
             return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
         if name in ['set', 'insert']:
             let item = member.children.get(1)
-            let value = try self.expression(item)
-            self.store_element(slot, element, try self.coerce(value, element, item))
+            let value = try self.convert(try self.expression(item), element, item)
+            self.store_element(slot, element, value.value)
             let access = name == 'set' ? list_access_name(element, 'set') : 'sigil_list_insert'
             let status = self.output(`call i8 @{access}({arguments})`)
             self.release(value)

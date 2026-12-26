@@ -4,10 +4,8 @@
             self.output(`call i64 @sigil_{family}_len(ptr {receiver.value})`)
 
     fn element_argument(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let value = try self.expression(node)
-        let adjusted = try self.coerce(value, kind, node)
-        let owning = self.retain(Operand { kind: kind, value: adjusted, owned: value.owned })
-        return Ok(Operand { kind: kind, value: owning, owned: self.needs_storage(kind) })
+        let value = try self.convert(try self.expression(node), kind, node)
+        return Ok(Operand { ...value, value: self.retain(value), owned: self.needs_storage(kind) })
 
     fn hashed_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let mapping = map_parts(kind)

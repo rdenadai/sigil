@@ -77,7 +77,7 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
             continue
         if not direct_signature(signature, layouts):
             return Err(CodegenError { message: `Native codegen has no lowering for signature of {signature.name}` })
-        if signature.name == 'main' and signature.return_type not in ['none', 'int32']:
+        if signature.name == 'main' and not supported_main_result(signature.return_type):
             return Err(CodegenError { message: 'Native codegen cannot lower this main result' })
         if signature.name == 'main' and not is_entry:
             return Err(CodegenError { message: `Only the entry module can declare main: '{unit.filename}'` })
@@ -216,6 +216,10 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         for line in enum_runtime():
             sections.append(line)
         emit_enum_constants(layouts, sections)
+    if layouts.protocols.len() != 0:
+        sections.append(global_text('.protocol_field_write', 'a record field cannot be assigned through a protocol'))
+        for line in protocol_runtime():
+            sections.append(line)
     sections.append('declare void @sigil_iterator_retain(ptr)')
     sections.append('declare void @sigil_iterator_release(ptr)')
     if layouts.file_handles.len() != 0:
@@ -263,6 +267,9 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             initializers.append(module_initializer(unit.analysis.module_name))
     for unit in units:
         try emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, sections)
+    if layouts.witnesses.len() != 0:
+        let witnesses = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
+        try witnesses.emit_protocol_witnesses(sections)
     if element_types.len() > 0:
         let operations = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
         for kind in element_types:
