@@ -70,7 +70,7 @@ fn main() -> int32:
     ("source", "message"),
     [
         ("fn main() -> int32:\n    return false\n", "Cannot return bool"),
-        ("fn main():\n    print('a')\n", "Native codegen has no lowering for StringLiteral"),
+        ("fn main():\n    let values = ['a']\n", "Native codegen has no lowering for ListLiteral"),
     ],
 )
 def test_native_codegen_rejects_invalid_or_unimplemented_programs(
@@ -83,3 +83,97 @@ def test_native_codegen_rejects_invalid_or_unimplemented_programs(
     assert build.returncode == 2
     assert message in build.stdout
     assert not output.exists()
+
+
+@pytest.mark.e2e
+def test_native_codegen_links_a_source_project(native_codegen: Path, tmp_path: Path) -> None:
+    entry = tmp_path / "main.sl"
+    helper = tmp_path / "helper.sl"
+    base = tmp_path / "base.sl"
+    entry.write_text(
+        """import helper as stage
+from base import double
+fn main():
+    print(stage.answer())
+    print(double(5))
+    print('Sigil\\nLLVM \\u{1f642}')
+"""
+    )
+    helper.write_text(
+        "module helper\nfrom base import double as twice\nexport fn answer() -> int32:\n    return twice(21)\n"
+    )
+    base.write_text("module base\nexport fn double(value: int32) -> int32:\n    return value * 2\n")
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "compile-object", entry, output],
+        text=True,
+        capture_output=True,
+        timeout=20,
+        env={**os.environ, "PATH": ""},
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "42\n10\nSigil\nLLVM 🙂\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_compiles_scalar_casts_and_floor_division(native_codegen: Path, tmp_path: Path) -> None:
+    source = """fn halve(value: float64) -> float64:
+    return value * 0.5
+fn main():
+    let negative = -7
+    print(negative // 3)
+    print(negative % 3)
+    print(halve(7) / 2)
+    print(bool(2))
+    print(int32(-2.9))
+    print(false and (1 // negative == 0))
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "-3\n2\n1.75\ntrue\n-2\nfalse\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_owns_text_across_function_and_loop_boundaries(native_codegen: Path, tmp_path: Path) -> None:
+    source = """fn greet(value: string, count: int32) -> string:
+    return `start {value}: {count}`
+fn main():
+    let text = 'Sigil'
+    let index = 0
+    loop index < 3:
+        index := index + 1
+        let rendered = greet(text, index)
+        if index == 1:
+            continue
+        print(rendered)
+        text := rendered
+        if index == 2:
+            break
+    print(text == 'start Sigil: 2')
+    print(text)
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "start Sigil: 2\ntrue\nstart Sigil: 2\n",
+        "",
+    )

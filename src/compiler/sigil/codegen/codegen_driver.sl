@@ -1,28 +1,16 @@
-from analyzer_core import ScalarAnalysis
 from codegen_errors import CodegenError
-from codegen_integer import emit_integer_ir
 from codegen_llvm import llvm_object
-from lexer_core import scan, source_lines
-from parser_core import Parser
+from codegen_project import load_project
+from codegen_scalars import emit_scalar_ir
+from codegen_unit import analyze_source, parse_source
 
-export fn emit_object(source: string, destination: string) -> Result[None, CodegenError]:
-    let lexed = scan(source_lines(source))
-    if lexed.errors.len() != 0:
-        let issue = lexed.errors.get(0)
-        return Err(CodegenError { message: `{issue.line}:{issue.column}: {issue.message}` })
-    let parsed = Parser(lexed.tokens).parse()
-    if parsed.errors.len() != 0:
-        let issue = parsed.errors.get(0)
-        return Err(CodegenError { message: `{issue.token.line}:{issue.token.column}: {issue.message}` })
-    let analyzed = ScalarAnalysis()
-    analyzed.capture_types := true
-    analyzed.analyze(parsed.nodes)
-    if analyzed.errors.len() != 0:
-        let issue = analyzed.errors.get(0)
-        return Err(CodegenError { message: `{issue.token.line}:{issue.token.column} {issue.code}: {issue.message}` })
-    let missing = analyzed.unsupported
-    if missing is not None:
-        let at = missing ?? parsed.nodes.get(0).token
-        return Err(CodegenError { message: `{at.line}:{at.column}: Native analyzer has no implementation for this feature` })
-    let ir = try emit_integer_ir(parsed.nodes, analyzed.annotations, analyzed.signatures, '<stdin>')
-    return llvm_object(ir, destination)
+export fn emit_object(source: string, filename: string, destination: string) -> Result[None, Error]:
+    let unit = try analyze_source(try parse_source(source, filename), filename, '', {})
+    let ir = try emit_scalar_ir([unit])
+    return Ok(try llvm_object(ir, destination))
+
+export fn compile_object(filename: string, destination: string) -> Result[None, Error]:
+    if not filename.ends_with('.sl'):
+        return Err(CodegenError { message: 'Native codegen requires a .sl source file' })
+    let ir = try emit_scalar_ir(try load_project(filename))
+    return Ok(try llvm_object(ir, destination))

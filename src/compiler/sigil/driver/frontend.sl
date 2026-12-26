@@ -3,7 +3,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from analyzer_graph import analyze_graph
-from codegen_driver import emit_object
+from codegen_driver import compile_object, emit_object
 from codegen_errors import CodegenError
 from lexer_core import Token, scan, source_lines
 from parser_ast import Node
@@ -76,9 +76,26 @@ fn input_packet() -> Result[string, Error]:
 
 const packet = input_packet()
 
-fn codegen_failure(issue: CodegenError) -> int32:
+fn codegen_failure(issue: Error) -> int32:
     print(issue.message)
     return 2
+
+fn object_status(source: string, filename: string, destination: string) -> int32:
+    if source.len() > 10485760:
+        return codegen_failure(CodegenError { message: 'Native codegen source exceeds the size limit' })
+    return match emit_object(source, filename, destination):
+        Ok(_) => 0
+        Err(issue) => codegen_failure(issue)
+
+fn compile_before_executor() -> int32:
+    let args = env.args()
+    if args.len() != 3 or args.get(0) != 'compile-object':
+        return 0
+    return match compile_object(args.get(1), args.get(2)):
+        Ok(_) => 0
+        Err(issue) => codegen_failure(issue)
+
+const project_status = compile_before_executor()
 
 async fn main() -> Result[None, Error]:
     let args = env.args()
@@ -90,13 +107,11 @@ async fn main() -> Result[None, Error]:
         else if mode == 'semantic-wire' and detail == '-':
             process.exit(try await analyze_graph(try packet, in_memory=true))
         else if mode == 'emit-object':
-            let generated = emit_object(try packet, detail)
-            let status = match generated:
-                Ok(_) => 0
-                Err(issue) => codegen_failure(issue)
-            process.exit(status)
+            process.exit(object_status(try packet, '<stdin>', detail))
         else:
             process.exit(2)
+    else if args.len() == 3 and args.get(0) == 'compile-object':
+        process.exit(project_status)
     else:
         process.exit(2)
     return Ok(None)

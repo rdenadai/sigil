@@ -42,7 +42,7 @@ fn message(slot: ptr[cstring], operation: string) -> CodegenError:
 
 fn optimize(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte]) -> Result[None, CodegenError]:
     unsafe:
-        let _ = snprintf(scratch, 16, '%s', 'default<O2>')
+        let _ = snprintf(scratch, 16, '%s', 'default<O3>')
         let options = LLVMCreatePassBuilderOptions()
         let status = LLVMRunPasses(module_ref, scratch, machine, options)
         LLVMDisposePassBuilderOptions(options)

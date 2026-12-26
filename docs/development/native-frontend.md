@@ -65,12 +65,16 @@ Build the driver against the LLVM shared library for x86-64. Give its
 ```sh
 uv run python -m src.frontend.build --llvm-library /path/to/libLLVM.so build/sigil-native
 build/sigil-native emit-object build/example.o < example.sl
+build/sigil-native compile-object example.sl build/example.o
 ```
 
-The first codegen pass covers `int32` functions, local variables, calls, control
-flow and checked addition, subtraction and multiplication. It emits an object
-that uses the existing Sigil C runtime. The same driver also offers the
-experimental frontend commands described above.
+The experimental backend covers scalar functions, checked integer operations,
+floating-point arithmetic, control flow, strings and string interpolation. The
+`compile-object` command resolves imports among local `.sl` files, including
+aliases and transitive imports. Both commands emit an object that links with
+the existing Sigil C runtime. Use `SIGIL_NATIVE_CODEGEN` to run the native
+codegen tests against the resulting compiler executable. The same executable
+also offers the experimental frontend commands described above.
 
 For performance comparisons, run the Python reference and the native driver on
 the same inputs, target and LLVM optimization settings. Record compile time
