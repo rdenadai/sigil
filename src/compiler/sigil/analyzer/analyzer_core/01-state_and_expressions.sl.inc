@@ -465,6 +465,8 @@ export class ScalarAnalysis:
                 return ''
             let wanted = types.get(position)
             let actual = self.expression_type(argument, wanted)
+            if self.records.base(result) == 'Task' and self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
+                return self.junction_task_error(node.token)
             if actual != '' and not self.can_store(wanted, actual, argument):
                 self.error(argument.token, 'E0307', `Argument {position + 1} expects {wanted}, got {actual}`)
         self.annotate(node, result, binding_index=index)
@@ -479,6 +481,11 @@ export class ScalarAnalysis:
             let source = self.expression_type(operand, target == 'float64' ? '@wide-float' : '')
             if source == '':
                 return ''
+            if target == 'string' and source.contains('$'):
+                let signature = self.current_signature
+                if signature is Signature and not signature.text_casts.contains(source):
+                    signature.text_casts.append(source)
+                continue
             if target == 'complex' and source == 'complex':
                 self.error(node.token, 'E0300', 'Cannot use complex as a complex component')
                 return ''

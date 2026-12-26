@@ -116,7 +116,11 @@
         if variadic:
             let storage = self.records.apply_type('list', [self.records.arguments(kind).get(0)])
             self.annotate(source, storage, '@storage-conversion', kind)
-        let iterator = self.records.base(kind) == 'Iterator'
+        let object_iterator = self.core_class_method(kind, 'iter')
+        let custom_iteration = (object_iterator is ClassMethod and not object_iterator.is_static and
+                                object_iterator.signature.parameters.len() == 0 and
+                                self.records.base(object_iterator.signature.return_type) == 'Iterator')
+        let iterator = self.records.base(kind) == 'Iterator' or custom_iteration
         let consumer_runs = self.generator_type() != '' and first_yield(node.children.get(2).children) is not None
         if iterator:
             if self.finally_depth != 0:
@@ -124,6 +128,9 @@
                 return
             if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:
                 self.error(node.token, 'E0369', 'Iterator loops require a return type Result[..., PipelineError] or Result[..., Error]')
+                return
+            if custom_iteration:
+                self.skip(source.token)
                 return
         if consumer_runs and mapping:
             self.skip(node.token)
@@ -251,7 +258,7 @@
             self.destructure(node)
         else if node.kind == 'AssignmentExpression':
             let _ = self.expression_type(node)
-        else if (node.kind in ['CallExpression', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'PipeExpression'] or
+        else if (node.kind in ['CallExpression', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
             let result = self.expression_type(node)
             if node.kind != 'MatchStatement':

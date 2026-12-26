@@ -61,6 +61,11 @@
             if issue is AnalysisIssue:
                 let _ = self.annotation_issue(issue)
 
+    fn check_generator_blocking(self, signature: Signature) -> None:
+        if signature.generator_element != '' and signature.blocking:
+            self.error(signature.token, 'E0328', 'A generator cannot call a function with effects {Blocking}',
+                       note='Pulling a value from an Iterator cannot block or perform an effect')
+
     fn validate_blocking_calls(self) -> None:
         infer_blocking(self.blocking_calls)
         self.validate_blocking_overrides()
@@ -76,9 +81,10 @@
             if use.method.blocking:
                 self.error(use.token, use.code, use.message)
         for signature in self.signatures:
-            if signature.generator_element != '' and signature.blocking:
-                self.error(signature.token, 'E0328', 'A generator cannot call a function with effects {Blocking}',
-                           note='Pulling a value from an Iterator cannot block or perform an effect')
+            self.check_generator_blocking(signature)
+        for layout in self.class_order:
+            for method in layout.methods.values():
+                self.check_generator_blocking(method.signature)
         for call in self.blocking_calls:
             if not call.callee.blocking:
                 continue

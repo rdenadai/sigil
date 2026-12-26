@@ -130,6 +130,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                     let signature = method.signature
                     if signature.blocking:
                         print('\t'.join(['METHOD_BLOCKING', hex_text(layout.name), hex_text(name)]))
+                    if signature.generator_element != '':
+                        print('\t'.join(['METHOD_GENERATOR', hex_text(layout.name), hex_text(name), hex_text(signature.generator_element)]))
                     let line = ['CLASS_METHOD', hex_text(layout.name), hex_text(name), hex_text(signature.return_type),
                                 hex_text(method.is_static ? 'static' : 'instance'), hex_text(method.public ? 'public' : 'private'),
                                 hex_text(method.explicit_self ? 'explicit-self' : '')]

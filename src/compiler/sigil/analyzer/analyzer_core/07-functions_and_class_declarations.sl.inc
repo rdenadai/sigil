@@ -215,8 +215,13 @@
         signature.class_callable := true
         signature.class_bindings := bound
         signature.class_instantiation := receiver
+        signature.asynchronous := template.asynchronous
+        signature.generator_element := self.records.substitute(template.generator_element, bound)
+        signature.effects := template.effects
         for kind in template.print_uses:
             signature.print_uses.append(self.records.substitute(kind, bound))
+        for kind in template.text_casts:
+            signature.text_casts.append(self.records.substitute(kind, bound))
         for kind in template.type_uses:
             signature.type_uses.append(self.records.substitute(kind, bound))
         signature.finish_parameter := template.finish_parameter
@@ -250,16 +255,27 @@
     fn declare_class_method(self, layout: ClassLayout, member: Node) -> None:
         let fn_node = member.children.get(1)
         let header = fn_node.children
+        if header.len() == 0 or header.get(0).kind != 'Parameters':
+            # An undecorated routine with no parameters or type clauses carries its body directly.
+            let anchor = fn_node.token
+            header := [Node('Parameters', '++', anchor, []), Node('ReturnType', '', anchor, []),
+                       Node('Block', '', anchor, fn_node.children), Node('TypeParameters', '', anchor, []),
+                       Node('EffectList', '', anchor, [])]
         let params = header.get(0)
-        if params.kind != 'Parameters':
-            self.skip(member.token)
-            return
         let static_method = class_modifier(member, 'STATIC')
         let effects = header.get(4)
-        if params.value not in ['++', '+pure+'] or effects.children.len() != 0:
+        let asynchronous = params.value.starts_with('async+')
+        let constructor = member.value == 'new'
+        if asynchronous and effects.children.len() != 0:
+            self.error(member.token, 'E0374', 'async functions cannot declare effects',
+                       help='Handle the effects inside the async function body')
+            return
+        if constructor and asynchronous:
+            self.error(member.token, 'E0374', `Constructor 'new' cannot be async`)
+            return
+        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or effects.children.len() != 0:
             self.skip(member.token)
             return
-        let constructor = member.value == 'new'
         let method_types = self.generic_names(header.get(3), member.token)
         if constructor and method_types.names.len() != 0:
             self.skip(member.token)
@@ -321,10 +337,27 @@
         if member.value in ['clone', 'to_json']:
             self.skip(member.token)
             return
-        let signature = Signature(member.value, member.token, parameters, kinds, constructor ? layout.self_kind : result, body, method_types)
+        let generated = first_yield(body)
+        let element = ''
+        if generated is Node:
+            if asynchronous:
+                self.error(generated.token, 'E0326', 'yield is not allowed in an async function')
+                return
+            if constructor or self.records.base(result) != 'Iterator':
+                self.error(generated.token, 'E0326', `A function containing yield must return Iterator[T], not {self.records.shown(result)}`,
+                           help='Declare the return type as Iterator[T]')
+                return
+            element := self.records.arguments(result).get(0)
+            if element == 'none':
+                self.error(member.token, 'E0326', 'A generator cannot produce None values')
+                return
+        let output = asynchronous ? self.records.apply_type('Task', [result]) : constructor ? layout.self_kind : result
+        let signature = Signature(member.value, member.token, parameters, kinds, output, body, method_types)
+        signature.asynchronous := asynchronous
+        signature.generator_element := element
         signature.finish_parameter := finishing ? 'self' : ''
         signature.class_callable := true
-        signature.pure := params.value == '+pure+' or effects.value == 'explicit'
+        signature.pure := params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit'
         let method = ClassMethod(member, signature, is_static=static_method, public=class_modifier(member, 'PUB'),
                                  explicit_self=explicit_self)
         method.is_abstract := abstract_body

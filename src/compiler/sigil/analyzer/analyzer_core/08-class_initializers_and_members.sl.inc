@@ -345,7 +345,7 @@
                         self.skip(member.token)
                         return ''
                     let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
-                    self.track_blocking_call(node, method.signature)
+                    self.track_blocking_call(member, method.signature)
                     let root = node
                     loop root.kind == 'ReceiverMember':
                         root := root.children.get(0)

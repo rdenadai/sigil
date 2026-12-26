@@ -157,6 +157,8 @@
             let actual = actual_types.get(selected)
             let wanted = signature.parameter_types.get(part)
             if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
+                if self.records.base(signature.return_type) == 'Task':
+                    return self.junction_task_error(node.token)
                 if (parent_call or parent_pool or signature.class_callable or signature.name != node.value or has_defaults or
                         not self.junction_argument_fits(wanted, actual, 0)):
                     self.skip(value.token)
@@ -194,6 +196,11 @@
             self.annotate(node, result, '@junction-call', ','.join(indices))
             return result
         return signature.return_type
+
+    fn junction_task_error(self, token: Token) -> string:
+        self.error(token, 'E0382', 'The call would start one Task for each member of the junction, and nothing can await them',
+                   help='Keep the values in a list, and loop over it with one Task for each value')
+        return ''
 
     fn junction_argument_fits(self, target: string, source: string, depth: int64) -> bool:
         if depth >= 32:
@@ -572,6 +579,14 @@
         return result
 
     fn validate_print_uses(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:
+        for kind in signature.text_casts:
+            let cast = self.records.substitute(kind, bindings)
+            if not cast.contains('$') and (self.records.holds_task(cast) or self.holds_cursor(cast) or self.records.contains_callable(cast)):
+                self.error(token, 'E0300', `Cannot cast {self.records.shown(cast)} to string`)
+                return false
+            let caller = self.current_signature
+            if caller is Signature and cast.contains('$') and not caller.text_casts.contains(cast):
+                caller.text_casts.append(cast)
         for kind in signature.print_uses:
             let printed = self.records.substitute(kind, bindings)
             if self.records.holds_task(printed) or self.holds_cursor(printed):

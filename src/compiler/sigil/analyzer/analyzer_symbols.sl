@@ -73,6 +73,7 @@ export class Signature:
     pub class_instantiation: string = ''
     pub type_uses: list[string] = []
     pub print_uses: list[string] = []
+    pub text_casts: list[string] = []
     pub asynchronous: bool = false
     pub blocking: bool = false
     pub generator_element: string = ''

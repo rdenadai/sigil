@@ -126,6 +126,8 @@ def native_class_symbols(tables, bodies, namespaced, types):
                     symbol.declaration.children.append(declaration)
                 else:
                     declaration = declarations[name]
+                if name in data["generator_methods"]:
+                    declaration.metadata["generator_element"] = wire_type(data["generator_methods"][name], types)
                 params = declaration.value.fn.params
                 if explicit_self:
                     receiver = symbol.type

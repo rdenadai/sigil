@@ -214,7 +214,8 @@
             return
         let params = parts.get(0)
         let effect_list = parts.get(4)
-        if params.value not in ['++', '+pure+'] or effect_list.children.len() != 0 or parts.get(3).children.len() != 0:
+        let asynchronous = params.value.starts_with('async+')
+        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or effect_list.children.len() != 0 or parts.get(3).children.len() != 0:
             self.skip(method.token)
             return
         if not static_method and (params.children.len() == 0 or params.children.get(0).value != 'self'):
@@ -249,8 +250,10 @@
         if output not in ['$Self', 'Option[$Self]'] and output.contains('$Self'):
             self.skip(method.token)
             return
-        let signature = Signature(method.value, method.token, parameters, kinds, output, [], self.empty_generics)
-        signature.pure := params.value == '+pure+' or effect_list.value == 'explicit'
+        let produced = asynchronous ? self.records.apply_type('Task', [output]) : output
+        let signature = Signature(method.value, method.token, parameters, kinds, produced, [], self.empty_generics)
+        signature.asynchronous := asynchronous
+        signature.pure := params.value in ['+pure+', 'async+pure+'] or effect_list.value == 'explicit'
         let requirement = ClassMethod(method, signature, is_static=static_method, public=true, explicit_self=not static_method)
         let existing = layout.methods.get(method.value)
         if existing is ClassMethod and not self.same_protocol_method(existing, requirement):

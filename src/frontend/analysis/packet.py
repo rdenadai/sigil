@@ -169,6 +169,7 @@ def native_tables(graph, packet):
                     "methods": {},
                     "static_fields": {},
                     "blocking_methods": set(),
+                    "generator_methods": {},
                 }
             elif operation == "CLASS_BASE_TYPES":
                 qualified, *bases = map(decode, fields)
@@ -180,6 +181,9 @@ def native_tables(graph, packet):
                     abstract=flag == "abstract",
                     method_parameters={},
                 )
+            elif operation == "METHOD_GENERATOR":
+                qualified, method, element = map(decode, fields)
+                table["classes"][qualified]["generator_methods"][method] = element
             elif operation == "METHOD_BLOCKING":
                 qualified, method = map(decode, fields)
                 table["classes"][qualified]["blocking_methods"].add(method)

@@ -445,3 +445,37 @@ fn main() -> Result[None, PipelineError]:
     captured = capfd.readouterr()
     assert captured.out == "42\n43\n[3, 4]\n"
     assert captured.err == ""
+
+
+@pytest.mark.e2e
+def test_native_async_and_generator_methods(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """protocol Answer:
+    async fn get(self) -> int32
+class Reader:
+    pub async fn get(self) -> int32:
+        return 42
+class Numbers:
+    pub fn values(self) -> Iterator[int32]:
+        yield 1
+        yield 2
+fn numbers() -> Result[None, PipelineError]:
+    let source = Numbers()
+    for value in source.values():
+        print(value)
+    return Ok(None)
+async fn main() -> Result[None, PipelineError]:
+    let reader: Answer = Reader()
+    print(await reader.get())
+    try numbers()
+    return Ok(None)
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "42\n1\n2\n"
+    assert captured.err == ""

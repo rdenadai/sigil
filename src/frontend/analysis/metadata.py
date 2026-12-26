@@ -315,7 +315,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 **unit.ast,
                 "body": body,
                 "inherited_bodies": [],
-                "uses_generators": bool(table["generators"]),
+                "uses_generators": bool(table["generators"])
+                or any(item["generator_methods"] for item in table["classes"].values()),
                 "module_record_symbols": record_symbols,
                 "module_protocol_symbols": module_protocols,
                 "module_class_symbols": class_symbols,
