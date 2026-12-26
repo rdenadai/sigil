@@ -507,6 +507,8 @@
         let failure = self.records.validate_bounds(signature.generics, bindings, self.active_generics, node.token)
         if failure is AnalysisIssue:
             return self.annotation_issue(failure)
+        if signature.generics.bounds.len() > 0:
+            self.bound_checks.append(BoundUse(signature.generics, bindings, self.active_generics, node.token))
         let recursive = (signature.module_name == self.module_name and signature.name == self.scope or
                         (signature.class_constructor and self.records.base(signature.return_type) == self.current_class))
         if recursive and self.records.grows_recursively(signature.generics.names, bindings):
@@ -625,6 +627,22 @@
                 return true
         return false
 
+    fn class_text_operand(self, node: Node, kind: string) -> bool:
+        if self.classes.get(self.records.base(kind)) is None:
+            return false
+        let method = self.core_class_method(kind, 'to_string')
+        if method is not ClassMethod:
+            return true
+        if not self.records.has_core_method(kind, 'to_string'):
+            return false
+        self.track_blocking_call(node, method.signature)
+        if node.kind not in ['Identifier', 'ClassMemberAccess']:
+            self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0307',
+                `'{self.records.shown(kind)}.to_string' performs Blocking, so its value needs a name`))
+        else:
+            self.class_text_uses.append(ClassTextUse(node, method.signature, kind))
+        return true
+
     fn print_type(self, node: Node) -> string:
         let arguments: list[Node] = []
         let anchors: list[Token] = []
@@ -663,7 +681,7 @@
         if self.records.junction(kind) and not kind.contains('$') and not self.records.junction_printable(kind):
             self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind)}'`)
             return ''
-        if self.classes.get(self.records.base(kind)) is not None and self.records.has_core_method(kind, 'to_string'):
+        if self.class_text_operand(value, kind):
             return 'none'
         if (not self.records.junction(kind) and self.records.contains_junction(kind) or
                 self.records.contains_class(kind) or self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):

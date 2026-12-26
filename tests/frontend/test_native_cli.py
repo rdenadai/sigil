@@ -388,3 +388,35 @@ fn main():
     captured = capfd.readouterr()
     assert captured.out == "1\n(2,)\ntrue\n1\n2\n"
     assert captured.err == ""
+
+
+@pytest.mark.e2e
+def test_native_infers_blocking_methods_and_text(native_frontend: None, tmp_path: Path) -> None:
+    from subprocess import run
+
+    source = tmp_path / "main.sl"
+    built = tmp_path / "build"
+    source.write_text(
+        """class Reader:
+    fn read(self) -> string:
+        return input()
+class Named:
+    fn to_string(self) -> string:
+        return input()
+fn forward(value: Reader) -> string:
+    return value.read()
+fn main():
+    let item = Named()
+    print(forward(Reader()))
+    print(item)
+    print(string(item))
+    print(`value {item}`)
+"""
+    )
+
+    assert main(["build", "--build-dir", str(built), str(source)]) == 0
+    result = run(
+        [str(built / "main")], input="first\nsecond\nthird\nfourth\n", text=True, capture_output=True, check=True
+    )
+    assert result.stdout == "first\nsecond\nthird\nvalue fourth\n"
+    assert result.stderr == ""

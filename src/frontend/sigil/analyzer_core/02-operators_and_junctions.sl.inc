@@ -261,6 +261,15 @@
                 return left == 'int64' ? 'float64' : 'float32'
         return left
 
+    fn core_class_method(self, kind: string, name: string) -> Option[ClassMethod]:
+        let owner = self.records.root_method(kind, name)
+        return owner is ClassLayout ? owner.methods.get(name) : None
+
+    fn require_nonblocking_method(self, kind: string, name: string, token: Token, code: string, message: string) -> None:
+        let method = self.core_class_method(kind, name)
+        if method is ClassMethod:
+            self.checked_methods.append(CheckedMethodUse(method.signature, token, code, message))
+
     fn compare_classes(self, node: Node, left: string, right: string, equality: bool) -> string:
         let receiver = self.classes.get(self.records.base(left))
         let other = self.classes.get(self.records.base(right))
@@ -268,16 +277,19 @@
             self.skip(node.token)
             return ''
         if equality:
-            for layout in [receiver, other]:
+            for layout in (receiver.name == other.name ? [receiver] : [receiver, other]):
                 if self.records.root_method(layout.self_kind, 'equals') is not None and not self.records.has_core_method(layout.self_kind, 'equals'):
                     let display = self.records.shown(layout.self_kind)
                     self.error(node.token, 'E0300', `Cannot compare values of type {display}`,
                         note=`'{layout.node.value}.equals' does not have the signature that the built-in operation calls`,
                         help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
                     return ''
+                let display = self.records.shown(layout.self_kind)
+                self.require_nonblocking_method(layout.self_kind, 'equals', node.token, 'E0300', `Cannot compare values of type {display}`)
             if left == right or self.records.class_as(left, other.name) == right or self.records.class_as(right, receiver.name) == left:
                 return 'bool'
         else if left == right and self.records.has_core_method(left, 'compare'):
+            self.require_nonblocking_method(left, 'compare', node.token, 'E0300', `Cannot compare {left} with {right}`)
             return 'bool'
         else if left == right:
             let name = receiver.node.value
@@ -493,7 +505,8 @@
     fn sequence_type(self, node: Node, expected: string) -> string:
         let family = node.kind == 'ArrayLiteral' ? 'array' : 'list'
         let hint = ''
-        if self.records.base(expected) == family:
+        let expected_family = self.records.base(expected)
+        if expected_family == family or (family == 'list' and expected_family == 'array'):
             let element = self.records.arguments(expected).get(0)
             if not element.contains('$'):
                 hint := element
@@ -618,6 +631,7 @@
                     if method is ClassMethod and not method.is_static:
                         let signature = self.member_signature(kind, owner, method)
                         if signature.parameters.len() == 0 and signature.return_type == 'string':
+                            self.track_blocking_call(part, method.signature)
                             continue
             if kind == 'none' or self.records.is_callable_kind(kind):
                 self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)

@@ -4,7 +4,7 @@ from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod
 from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, valid_byte_literal, char_escape_problem
 from analyzer_collections import collection_method, mutates_collection
-from analyzer_blocking import BlockingEdge, FunctionReference, infer_blocking
+from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_pointer, is_c_scalar
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
@@ -36,6 +36,10 @@ export class ScalarAnalysis:
     pub effect_catalog: map[string, EffectOperations] = {}
     effect_coverage: list[HandlerCoverage] = []
     blocking_calls: list[BlockingEdge] = []
+    bound_checks: list[BoundUse] = []
+    checked_methods: list[CheckedMethodUse] = []
+    class_text_uses: list[ClassTextUse] = []
+    protocol_placements: list[ProtocolPlacement] = []
     function_references: list[FunctionReference] = []
     pub class_order: list[ClassLayout] = []
     current_class: string = ''
@@ -472,6 +476,8 @@ export class ScalarAnalysis:
                 self.error(node.token, 'E0300', 'Cannot use complex as a complex component')
                 return ''
             if not castable(source, target):
+                if target == 'string' and self.class_text_operand(operand, source):
+                    continue
                 if target == 'string' or target == 'bool':
                     if source != 'complex' and source != 'none' and self.records.base(source) != source:
                         self.skip(node.token)
@@ -553,6 +559,7 @@ export class ScalarAnalysis:
             if failure != '':
                 self.error(anchor, 'E0305', failure)
                 return
+            self.protocol_placements.append(ProtocolPlacement(concrete, target, self.active_generics, anchor))
         let witness = ProtocolWitness { concrete: concrete, requirement: target }
         if self.protocol_witnesses.contains(witness):
             return

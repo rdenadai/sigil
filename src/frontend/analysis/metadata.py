@@ -494,6 +494,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             elif owner == "@junction-tags":
                 roles = wire_type(reference, types)
                 node.metadata["junction_resolved_member_types"] = roles.elements
+            elif owner == "@class-text":
+                node.metadata["native_effectful_text"] = True
             elif owner == "@template":
                 node.metadata["native_template"] = True
             elif owner == "@text-member":
@@ -566,7 +568,16 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 original = node.metadata["resolved_symbol"].type
             returns = analysis["node_types"][id(node)]
             kinds = tuple(wire_type(kind, types) for kind in parameters)
-            specialized = FunctionType(original.name, kinds, returns, original.parameter_names, original.defaults)
+            specialized = FunctionType(
+                original.name,
+                kinds,
+                returns,
+                original.parameter_names,
+                original.defaults,
+                effects=original.effects,
+                default_effects=original.default_effects,
+                pure=original.pure,
+            )
             node.metadata["specialized_signature"] = specialized
             node.metadata["resolved_type_arguments"] = tuple(wire_type(kind, types) for kind in arguments)
             node.metadata["default_type_substitutions"] = {
@@ -639,6 +650,13 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                         node.metadata.update(callee_effects=symbol.type.effects, performed_effects=symbol.type.effects)
                 if node.value in BUILTINS and symbol is None:
                     node.metadata.update(resolved_symbol=analysis["symbols"][node.value], is_builtin_call=True)
+        for node in list(analysis.typed_nodes.values()):
+            if node.metadata.pop("native_effectful_text", False):
+                operand = ASTNode(node.type, node.value, node.children, node.token, node.metadata)
+                analysis.typed_nodes[id(operand)] = operand
+                node_types[id(operand)] = node_types[id(node)]
+                node.type, node.value, node.children, node.metadata = ASTType.STRING_TEMPLATE, None, [operand], {}
+                node_types[id(node)] = STRING
         for target, widened, original_type in storage_conversions[name].values():
             original = ASTNode(target.type, target.value, target.children, target.token, target.metadata)
             analysis.typed_nodes[id(original)] = original

@@ -1,0 +1,285 @@
+    fn arity_error(self, node: Node, signature: Signature, supplied: int64) -> None:
+        let expected = signature.parameters.len()
+        let missing: list[string] = []
+        if supplied < expected:
+            for part in supplied..expected:
+                missing.append(`'{signature.parameters.get(part).value}'`)
+        let detail = missing.len() == 0 ? '' : `: missing {', '.join(missing)}`
+        self.error(node.token, 'E0306', `'{node.value}' expects {expected} arguments, got {supplied}{detail}`)
+
+    fn blocking_input(self, node: Node) -> string:
+        if node.children.len() != 0:
+            self.error(node.token, 'E0306', 'input expects 0 arguments')
+            return ''
+        if self.in_async_function():
+            self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task',
+                       help='Await io.read_line() from std.files.io instead of calling input()')
+            return ''
+        if self.checking_default or self.lambda_depth > 0 or self.current_signature is None and self.current_class != '':
+            self.skip(node.token)
+            return ''
+        let current = self.current_signature
+        if current is Signature:
+            current.blocking := true
+        return 'string'
+
+    fn track_blocking_call(self, node: Node, callee: Signature) -> None:
+        let current = self.current_signature
+        if current is Signature:
+            self.blocking_calls.append(BlockingEdge(current, callee, node.token,
+                                                      not self.checking_default and self.lambda_depth == 0))
+        else if self.current_class != '':
+            self.function_references.append(FunctionReference(callee, node.token))
+
+    fn validate_blocking_overrides(self) -> None:
+        for layout in self.class_order:
+            for candidate in layout.methods.values():
+                let name = candidate.node.value
+                if not candidate.signature.blocking or name == 'new':
+                    continue
+                let owner = self.find_class_owner(layout, name, true, inherited=true)
+                if owner is ClassLayout:
+                    let previous = owner.methods.get(name)
+                    if previous is ClassMethod and not previous.signature.blocking:
+                        self.error(candidate.node.token, 'E0375', `Override '{name}' adds effects to base method`)
+
+    fn validate_bounds_after_effects(self) -> None:
+        for layout in self.class_order:
+            let parents = layout.node.children.get(1).children
+            for index in 0..layout.base_types.len():
+                let issue = self.records.type_bound_issue(layout.base_types.get(index), layout.generics, parents.get(index).token)
+                if issue is AnalysisIssue:
+                    let _ = self.annotation_issue(issue)
+        for kind in self.annotated_classes.keys():
+            let token = self.annotated_classes.get(kind)
+            if token is Token:
+                let issue = self.records.type_bound_issue(kind, self.empty_generics, token)
+                if issue is AnalysisIssue:
+                    let _ = self.annotation_issue(issue)
+        for use in self.bound_checks:
+            let issue = self.records.validate_bounds(use.generics, use.bindings, use.active, use.token)
+            if issue is AnalysisIssue:
+                let _ = self.annotation_issue(issue)
+
+    fn validate_blocking_calls(self) -> None:
+        infer_blocking(self.blocking_calls)
+        self.validate_blocking_overrides()
+        self.validate_bounds_after_effects()
+        for placement in self.protocol_placements:
+            let failure = self.records.value_conformance(placement.concrete, placement.requirement, placement.generics)
+            if failure != '':
+                self.error(placement.token, 'E0305', failure)
+        for use in self.class_text_uses:
+            if use.method.blocking:
+                self.annotate(use.node, use.kind, '@class-text')
+        for use in self.checked_methods:
+            if use.method.blocking:
+                self.error(use.token, use.code, use.message)
+        for signature in self.signatures:
+            if signature.generator_element != '' and signature.blocking:
+                self.error(signature.token, 'E0328', 'A generator cannot call a function with effects {Blocking}',
+                           note='Pulling a value from an Iterator cannot block or perform an effect')
+        for call in self.blocking_calls:
+            if not call.callee.blocking:
+                continue
+            if not call.precise:
+                self.skip(call.token)
+            else if call.caller.asynchronous:
+                self.error(call.token, 'E0374', 'Blocking call in async fn would stop every Task',
+                           help='The call reads input, uses files, or computes for long. Await io.read_line(), io.read_text() or io.write_text() instead, or do it in a worker')
+        for reference in self.function_references:
+            if reference.assignment and reference.target.blocking:
+                let described = ''.join([reference.target.name, ' & {Blocking}'])
+                self.error(reference.token, 'E0300', `Cannot assign {described} to callable`)
+        if self.errors.len() == 0:
+            for reference in self.function_references:
+                if reference.target.blocking:
+                    self.skip(reference.token)
+
+    fn call_type(self, node: Node, expected_result: string = '') -> string:
+        let binding = self.lookup(node.value)
+        if binding >= 0 and self.records.is_callable_kind(self.bindings.get(binding).type_name):
+            return self.callable_value(node, binding)
+        let index = self.functions.get(node.value, -1)
+        if node.value == 'super' and self.current_class != '':
+            return self.super_constructor(node)
+        if (index < 0 and binding < 0 and node.value == 'ptr' and not self.records.named_type(node.value) and
+            not self.records.contains(node.value) and self.records.class_types.get(node.value) is None):
+            return self.pointer_constructor(node)
+        if index < 0 and self.lookup(node.value) < 0:
+            if self.records.named_type(node.value):
+                let target = match self.records.alias_type(node.value):
+                    Ok(kind) => kind
+                    Err(issue) => self.annotation_issue(issue)
+                if target in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'] and node.children.len() == 1:
+                    let operand = node.children.get(0)
+                    if operand.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+                        self.skip(node.token)
+                        return ''
+                    let inferred = self.cast_expression(Node('CastExpression', target.upper(), node.token, [operand]))
+                    self.annotate(node, inferred, '@alias-cast', target)
+                    return inferred
+                self.error(node.token, 'E0364', `'{node.value}' names a type, not a function`)
+                return ''
+            let layout = self.classes.get(self.records.class_types.get(node.value, ''))
+            if layout is ClassLayout:
+                return self.construct_class(node, layout, expected_result)
+        if index < 0 and self.lookup(node.value) < 0:
+            let imported = self.imported_functions.get(node.value)
+            if imported is Signature:
+                self.track_blocking_call(node, imported)
+                let inferred = self.call_signature(node, imported, expected_result)
+                self.annotate(node, inferred, imported.module_name, imported.name)
+                return inferred
+        if index < 0 and (node.value == 'Ok' or node.value == 'Err') and self.lookup(node.value) < 0:
+            return self.result_constructor(node, expected_result)
+        if index < 0 and binding < 0 and node.value in ['spawn', 'cancel']:
+            return self.task_builtin(node)
+        if index < 0 and node.value == 'input' and binding < 0:
+            return self.blocking_input(node)
+        if index < 0 and node.value == 'print' and self.lookup(node.value) < 0:
+            return self.print_type(node)
+        if index < 0 and node.value == 'range' and binding < 0:
+            return self.builtin_range(node)
+        if index < 0 and binding < 0 and node.value in ['iter', 'next', 'take', 'skip', 'to_list']:
+            for argument in node.children:
+                if argument.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:
+                    self.skip(argument.token)
+                    return ''
+            return self.iterator_call(node)
+        if index < 0 and binding < 0 and node.value in ['abs', 'min', 'max']:
+            return self.numeric_builtin(node)
+        if index < 0 and binding < 0 and node.value in ['assert_eq', 'assert_ne']:
+            return self.assert_comparison(node)
+        if index < 0 and node.value == 'len' and self.module_name != '' and self.lookup(node.value) < 0:
+            if node.children.len() == 1:
+                let argument = self.expression_type(node.children.get(0))
+                if argument == 'string' or argument == 'tuple[]' or self.records.base(argument) in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
+                    return 'int64'
+            self.skip(node.token)
+            return ''
+        if index < 0 or self.lookup(node.value) >= 0 or node.value == 'main':
+            self.skip(node.token)
+            return ''
+        let signature = self.signatures.get(index)
+        self.track_blocking_call(node, signature)
+        self.statics.depend(`function:{signature.name}`)
+        let inferred = self.call_signature(node, signature, expected_result)
+        if self.module_name != '':
+            self.annotate(node, inferred, self.module_name, signature.name)
+        return inferred
+
+    fn numeric_builtin(self, node: Node) -> string:
+        let name = node.value
+        let expected: int64 = name == 'abs' ? 1 : 2
+        let arguments: list[Node] = []
+        let kinds: list[string] = []
+        let spread = false
+        for argument in node.children:
+            if argument.kind == 'NamedArgument':
+                self.error(argument.token, 'E0306', `'{name}' takes no named arguments`)
+                return ''
+            if argument.kind == 'TypeArguments':
+                self.skip(argument.token)
+                return ''
+            if argument.kind == 'SpreadExpression':
+                spread := true
+                let value = argument.children.get(0)
+                if value.kind != 'TupleLiteral':
+                    self.skip(argument.token)
+                    return ''
+                if name == 'abs' and node.children.len() == 1 and value.children.len() != 1:
+                    self.error(argument.token, 'E0300', 'abs spread requires a one-element tuple')
+                    return ''
+                let tuple_kind = self.expression_type(value)
+                if tuple_kind == '':
+                    return ''
+                let parts = self.records.arguments(tuple_kind)
+                for index in 0..parts.len():
+                    arguments.append(value.children.get(index))
+                    kinds.append(parts.get(index))
+            else:
+                arguments.append(argument)
+                kinds.append(self.expression_type(argument))
+        if arguments.len() != expected:
+            self.error(node.token, 'E0306', `{name} expects {expected} argument(s), got {arguments.len()}`,
+                       help=`Provide {expected} arguments`)
+            return ''
+        if kinds.contains(''):
+            return ''
+        let left = kinds.get(0)
+        if name == 'abs':
+            if not numeric_type(left) or left == 'complex':
+                self.error(node.token, 'E0307', `abs expects a numeric argument, got {self.records.shown(left)}`)
+                return ''
+            if spread:
+                self.annotate(node, left, '@builtin-spread')
+            return left
+        let right = kinds.get(1)
+        if left != right and numeric_type(left) and numeric_type(right):
+            if spread:
+                self.skip(node.token)
+                return ''
+            let lhs = arguments.get(0)
+            let rhs = arguments.get(1)
+            let common = argument_rank(lhs) <= argument_rank(rhs) ? left : right
+            if self.can_place_numeric_literals(common, left, lhs) and self.can_place_numeric_literals(common, right, rhs):
+                if not self.place_numeric_literals(common, left, lhs) or not self.place_numeric_literals(common, right, rhs):
+                    return ''
+                left := common
+                right := common
+        for kind in [left, right]:
+            if self.records.has_core_method(kind, 'compare'):
+                let display = self.records.shown(kind)
+                let message = `{name} expects values that have an order, got {display}`
+                let method = self.core_class_method(kind, 'compare')
+                if method is ClassMethod and method.signature.blocking:
+                    self.error(node.token, 'E0307', message)
+                    return ''
+                self.require_nonblocking_method(kind, 'compare', node.token, 'E0307', message)
+            if not self.records.orderable(kind, self.active_generics):
+                let display = self.records.shown(kind)
+                let text = `{name} expects values that have an order, got {display}`
+                if kind.starts_with('$'):
+                    self.error(node.token, 'E0307', text, note=`'{display}' can be a type without an order`,
+                               help=`Declare it as [{display}: Comparable]`)
+                    return ''
+                if self.records.contains(kind) or self.records.enum_type(kind) is not None:
+                    self.error(node.token, 'E0307', text, help=''.join(['Write `@derive(Comparable)` before ', '\'', self.records.base(display), '\'']))
+                    return ''
+                if self.records.contains_class(kind) or self.records.protocol_layout(kind) is not None:
+                    self.skip(node.token)
+                    return ''
+                self.error(node.token, 'E0307', text)
+                return ''
+        if left != right:
+            self.error(node.token, 'E0307', `{name} expects arguments with the same type`)
+            return ''
+        if spread:
+            self.annotate(node, left, '@builtin-spread')
+        return left
+
+    fn pointer_constructor(self, node: Node) -> string:
+        let parameters = node.children.len()
+        if parameters == 0:
+            self.skip(node.token)
+            return ''
+        let arguments = node.children.get(parameters - 1)
+        if arguments.kind != 'TypeArguments' or arguments.children.len() != 1:
+            self.skip(node.token)
+            return ''
+        let pointee = self.annotation(arguments.children.get(0))
+        if pointee == '':
+            return ''
+        let kind = self.records.apply_type('ptr', [pointee])
+        if parameters > 1:
+            let source = node.children.get(0)
+            let valid = parameters == 2 and source.kind not in ['NamedArgument', 'SpreadExpression']
+            let actual = valid ? self.expression_type(source) : ''
+            if not valid or actual != '' and not is_c_pointer(actual):
+                self.error(node.token, 'E0354', `{kind}(...) takes no argument, for a null pointer, or one C pointer to convert`)
+                return ''
+            if actual == '':
+                return ''
+        self.annotate(node, kind, '@c-pointer-constructor')
+        return kind

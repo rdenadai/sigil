@@ -141,6 +141,7 @@ def native_class_symbols(tables, bodies, namespaced, types):
                     wire_type(returns, types),
                     parameters,
                     tuple(p.default for p in params),
+                    effects=frozenset({"Blocking"}) if name in data["blocking_methods"] else frozenset(),
                     pure=declaration.value.fn.is_pure,
                 )
                 generic, abstract = data["method_parameters"][name]
@@ -217,6 +218,9 @@ def native_class_callable(node, semantic, dispatch, target, receiver_name, class
                 signature.returns,
                 signature.parameter_names[1:],
                 signature.defaults[1:],
+                effects=signature.effects,
+                default_effects=signature.default_effects[1:],
+                pure=signature.pure,
             )
         node.metadata["specialized_signature"] = signature
     else:
@@ -231,6 +235,9 @@ def native_class_callable(node, semantic, dispatch, target, receiver_name, class
                 signature.returns,
                 signature.parameter_names[1:],
                 signature.defaults[1:],
+                effects=signature.effects,
+                default_effects=signature.default_effects[1:],
+                pure=signature.pure,
             )
         node.metadata["resolved_method_owner"] = receiver.name_of_base(cls)
         if dispatch == "@super":

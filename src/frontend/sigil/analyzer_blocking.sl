@@ -1,5 +1,6 @@
 from lexer_core import Token
-from analyzer_symbols import Signature
+from parser_ast import Node
+from analyzer_symbols import GenericParameters, Signature
 
 export class BlockingEdge:
     pub caller: Signature
@@ -16,9 +17,35 @@ export class BlockingEdge:
 export class FunctionReference:
     pub target: Signature
     pub token: Token
+    pub assignment: bool
 
-    fn new(target: Signature, token: Token):
+    fn new(target: Signature, token: Token, assignment: bool = false):
         self.target = target
+        self.token = token
+        self.assignment = assignment
+
+export class CheckedMethodUse:
+    pub method: Signature
+    pub token: Token
+    pub code: string
+    pub message: string
+
+    fn new(method: Signature, token: Token, code: string, message: string):
+        self.method = method
+        self.token = token
+        self.code = code
+        self.message = message
+
+export class ProtocolPlacement:
+    pub concrete: string
+    pub requirement: string
+    pub generics: GenericParameters
+    pub token: Token
+
+    fn new(concrete: string, requirement: string, generics: GenericParameters, token: Token):
+        self.concrete = concrete
+        self.requirement = requirement
+        self.generics = generics
         self.token = token
 
 export fn infer_blocking(edges: list[BlockingEdge]) -> None:
@@ -29,3 +56,25 @@ export fn infer_blocking(edges: list[BlockingEdge]) -> None:
             if edge.callee.blocking and not edge.caller.blocking and not edge.caller.asynchronous:
                 edge.caller.blocking := true
                 changed := true
+
+export class BoundUse:
+    pub generics: GenericParameters
+    pub bindings: map[string, string]
+    pub active: GenericParameters
+    pub token: Token
+
+    fn new(generics: GenericParameters, bindings: map[string, string], active: GenericParameters, token: Token):
+        self.generics = generics
+        self.bindings = bindings
+        self.active = active
+        self.token = token
+
+export class ClassTextUse:
+    pub node: Node
+    pub method: Signature
+    pub kind: string
+
+    fn new(node: Node, method: Signature, kind: string):
+        self.node = node
+        self.method = method
+        self.kind = kind

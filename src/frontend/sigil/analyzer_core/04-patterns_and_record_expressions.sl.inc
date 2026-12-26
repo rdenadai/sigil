@@ -610,6 +610,21 @@
             return target
         return actual
 
+    fn literal_field_default(self, node: Node) -> bool:
+        if node.kind == 'CallExpression' and node.value not in ['Ok', 'Err']:
+            return false
+        if node.kind not in ['IntegerLiteral', 'FloatLiteral', 'StringLiteral', 'BooleanLiteral', 'NoneLiteral',
+            'ByteLiteral', 'CharLiteral', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'SetLiteral',
+            'MapLiteral', 'MapEntry', 'Parenthesized', 'BinaryExpression', 'LogicalExpression', 'RangeExpression',
+            'UnaryExpression', 'CallExpression']:
+            return false
+        if node.kind == 'UnaryExpression' and node.token.kind not in ['-', 'NOT', '~']:
+            return false
+        for child in node.children:
+            if not self.literal_field_default(child):
+                return false
+        return true
+
     fn define_record(self, node: Node, layout: RecordLayout) -> None:
         for member in node.children:
             if member.kind == 'TypeParameters':
@@ -632,10 +647,10 @@
             let has_default = not written or member.children.len() == 2
             if has_default:
                 let initializer = member.children.get(written ? 1 : 0)
-                if initializer.kind != 'IntegerLiteral' and initializer.kind != 'FloatLiteral' and initializer.kind != 'StringLiteral' and initializer.kind != 'BooleanLiteral':
+                if not self.literal_field_default(initializer):
                     self.skip(initializer.token)
                     return
-                let actual = self.expression_type(initializer)
+                let actual = self.expression_type(initializer, kind)
                 if actual == '':
                     return
                 if kind.contains('$'):

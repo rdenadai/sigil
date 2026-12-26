@@ -307,6 +307,7 @@
                     let described = ''.join([candidate.name, ' & {', ', '.join(names), '}'])
                     self.error(node.token, 'E0300', `Cannot assign {described} to callable`)
                     return
+                self.function_references.append(FunctionReference(candidate, node.token, assignment=true))
         if self.records.base(written) == 'array' and initializer.kind == 'ArrayLiteral':
             let length = self.records.arguments(written).get(1)
             if string(initializer.children.len()) != length:
