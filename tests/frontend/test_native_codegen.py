@@ -11,6 +11,7 @@ from src.analyzer import SemanticAnalyzer
 from src.cli.toolchain import LinkOptions
 from src.lexer import Lexer
 from src.parser import Parser
+from src.runtime_sources import RuntimeParts
 
 
 @pytest.fixture
@@ -78,6 +79,8 @@ fn main() -> int32:
             "extern 'C' fn abs(value: int32) -> int32\nfn main():\n    print(abs(-1))\n",
             "needs an unsafe: block",
         ),
+        ("import std.language.core\nfn main():\n    return\n", "every module sees the protocols"),
+        ("import std.formats.document\nfn main():\n    return\n", "unknown standard module 'std.formats.document'"),
     ],
 )
 def test_native_codegen_rejects_invalid_or_unimplemented_programs(
@@ -124,6 +127,75 @@ fn main():
     assert compiler.link_program(output, executable, tmp_path, LinkOptions())
     execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
     assert (execution.returncode, execution.stdout, execution.stderr) == (0, "42\n10\nSigil\nLLVM 🙂\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_loads_bundled_environment_module(native_codegen: Path, tmp_path: Path) -> None:
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        """import std.system.env as environment
+from std.system.env import get as lookup
+fn main():
+    let args = environment.args()
+    print(len(args))
+    print(args.get(0))
+    print(lookup('SIGIL_NATIVE_TEST_PRESENT') ?? 'absent')
+    print(lookup('SIGIL_NATIVE_TEST_MISSING') ?? 'absent')
+"""
+    )
+    shadow = tmp_path / "std" / "system" / "env.sl"
+    shadow.parent.mkdir(parents=True)
+    shadow.write_text("fn args() -> int32:\n    return 999\n")
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "compile-object", entry, output],
+        text=True,
+        capture_output=True,
+        timeout=20,
+        env={**os.environ, "PATH": ""},
+        cwd=tmp_path,
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), RuntimeParts(environment=True))
+    env = {**os.environ, "SIGIL_NATIVE_TEST_PRESENT": "λ"}
+    env.pop("SIGIL_NATIVE_TEST_MISSING", None)
+    execution = subprocess.run([executable, "argument"], text=True, capture_output=True, timeout=15, env=env)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "1\nargument\nλ\nabsent\n", "")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("invalid_bounds", [False, True], ids=["result", "failed-assertion"])
+def test_native_codegen_links_standard_math_functions_and_constants(
+    native_codegen: Path, tmp_path: Path, invalid_bounds: bool
+) -> None:
+    source = """import std.numbers.math as math
+from std.numbers.math import PI as circle
+fn main():
+    print(math.sqrt(81.0))
+    print(math.clamp(12.0, 0.0, 10.0))
+    print(math.radians(180.0) > 3.14)
+    print(circle == math.PI)
+    print(math.is_finite(math.INFINITY))
+"""
+    if invalid_bounds:
+        source += "    print(math.clamp(0.0, 2.0, 1.0))\n"
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert execution.stdout == "9\n10\ntrue\ntrue\nfalse\n"
+    if invalid_bounds:
+        assert execution.returncode != 0
+        assert execution.stderr == "assertion failed: assert(low <= high)\n  --> <std>/numbers/math.sl:17:5\n"
+    else:
+        assert (execution.returncode, execution.stderr) == (0, "")
 
 
 @pytest.mark.e2e

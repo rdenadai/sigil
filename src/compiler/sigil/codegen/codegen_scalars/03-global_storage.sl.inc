@@ -1,0 +1,56 @@
+    fn lower_globals(self, nodes: list[Node], initializer: string) -> Result[list[string], CodegenError]:
+        for node in nodes:
+            let storage = self.global_slots.get(qualified(self.scope, node.value))
+            if storage is not StorageSlot:
+                return Err(unsupported(node))
+            let first = node.children.get(0)
+            let annotated = first.kind == 'TypeAnnotation'
+            if annotated and node.children.len() == 1:
+                if storage.kind == 'string':
+                    let empty = self.literal_text('')
+                    self.lines.append(`    store ptr {empty.value}, ptr {storage.address}`)
+                continue
+            let child = annotated ? node.children.get(1) : first
+            let operand = try self.expression(child)
+            let moved = try self.coerce(operand, storage.kind, child)
+            let value = self.retain(Operand { kind: storage.kind, value: moved, owned: operand.owned })
+            self.lines.append(`    store {llvm_type(storage.kind)} {value}, ptr {storage.address}`)
+        self.lines.append('    ret void')
+        return Ok(self.defined_function(`void {initializer}()`, self.lines))
+
+    fn release_function_values(self) -> None:
+        self.unwind(0)
+        if self.entry:
+            for slot in self.global_slots.values():
+                if self.needs_storage(slot.kind):
+                    self.release_slot(slot)
+
+    fn assertion(self, node: Node) -> Result[bool, CodegenError]:
+        let token = node.token
+        let end = node.children.get(1).token
+        let lines: list[string] = []
+        for line in token.line..=end.line:
+            let content = self.unit.source.get(line - 1)
+            let start = line == token.line ? token.column - 1 : 0
+            let stop = line == end.line ? end.end_column - 1 : content.len()
+            lines.append(content.slice(start, stop).trim())
+        let text = `{' '.join(lines)}\n  --> {self.unit.filename}:{token.line}:{token.column}`
+        let message = `.assert.{encoding.hex(encoding.utf8(text))}`
+        self.constants.set(message, text)
+        let condition = try self.condition(node.children.get(0))
+        let label = self.next_label()
+        self.lines.append(`    br i1 {condition}, label %assert_ready{label}, label %assert_failed{label}`)
+        self.lines.append(`assert_failed{label}:`)
+        self.lines.append(`    call void @sigil_assert_fail(ptr @{message})`)
+        self.lines.append('    unreachable')
+        self.lines.append(`assert_ready{label}:`)
+        return Ok(false)
+
+    fn defined_function(self, header: string, body: list[string]) -> list[string]:
+        let instructions = [`define {header} \{`, 'entry:']
+        for allocation in self.allocations:
+            instructions.append(allocation)
+        for instruction in body:
+            instructions.append(instruction)
+        instructions.append('}')
+        return instructions

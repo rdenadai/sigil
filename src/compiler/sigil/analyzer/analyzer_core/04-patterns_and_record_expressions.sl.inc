@@ -290,6 +290,8 @@
                 let returns = self.records.substitute(required.signature.return_type, bindings)
                 let signature = Signature(required.signature.name, required.node.token, required.signature.parameters,
                                           parameters, returns, [], self.empty_generics)
+                signature.blocking := required.signature.blocking
+                self.track_blocking_call(member, signature)
                 let checked = self.call_signature(member, signature, '')
                 self.annotate(member, checked, '@bound-method', layout.name, variant=self.records.apply_type('tuple', parameters))
                 return checked

@@ -90,6 +90,8 @@
                 self.skip(member.token)
                 return ''
             let signature = Signature(member.value, member.token, method.signature.parameters, parameters, returns, [], self.empty_generics)
+            signature.blocking := method.signature.blocking
+            self.track_blocking_call(node, signature)
             let output = self.call_signature(member, signature, '')
             self.annotate(member, output, '@protocol-method', receiver)
             self.annotate(node, output, binding_index=binding)

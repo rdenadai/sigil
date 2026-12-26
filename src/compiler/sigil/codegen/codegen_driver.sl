@@ -1,12 +1,10 @@
 from codegen_errors import CodegenError
 from codegen_llvm import llvm_object
-from codegen_project import load_project
+from codegen_project import load_project, load_project_text
 from codegen_scalars import emit_scalar_ir
-from codegen_unit import analyze_source, parse_source
 
 export fn emit_object(source: string, filename: string, destination: string) -> Result[None, Error]:
-    let unit = try analyze_source(try parse_source(source, filename), filename, '', {})
-    let ir = try emit_scalar_ir([unit])
+    let ir = try emit_scalar_ir(try load_project_text(filename, source))
     return Ok(try llvm_object(ir, destination))
 
 export fn compile_object(filename: string, destination: string) -> Result[None, Error]:

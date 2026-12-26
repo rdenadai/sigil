@@ -13,6 +13,33 @@ fn global_text(name: string, value: string) -> string:
 fn element_operations(kind: string) -> string:
     return `.sigil.element.{encoding.hex(encoding.utf8(kind))}`
 
+fn module_initializer(name: string) -> string:
+    return `@.sigil_init_{encoding.hex(encoding.utf8(name))}`
+
+fn global_declarations(unit: CompileUnit) -> list[Node]:
+    let declarations: list[Node] = []
+    for parsed in unit.nodes:
+        let node = parsed.kind == 'ExportDeclaration' and parsed.value == 'declaration' ? parsed.children.get(0) : parsed
+        if node.kind in ['ConstantDeclaration', 'VariableDeclaration']:
+            declarations.append(node)
+    return declarations
+
+fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: map[string, LoweredRecord],
+                    globals: map[string, StorageSlot], sections: list[string]) -> Result[None, CodegenError]:
+    let types: map[string, string] = {}
+    for binding in unit.analysis.bindings:
+        if binding.scope == 'module':
+            types.set(binding.name, binding.type_name)
+    for node in nodes:
+        let kind = types.get(node.value, '')
+        if not available(kind, layouts):
+            return Err(unsupported(node))
+        let name = qualified(unit.analysis.module_name, node.value)
+        let address = `@.sigil_global_{encoding.hex(encoding.utf8(name))}`
+        globals.set(name, StorageSlot { kind: kind, address: address })
+        sections.append(`{address} = internal global {llvm_type(kind)} zeroinitializer`)
+    return Ok(None)
+
 fn list_runtime() -> list[string]:
     return ['%sigil.type_ops = type { i64, i64, i8, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i8 }',
             'declare ptr @sigil_list_new(ptr, ptr, i64)',
@@ -28,6 +55,9 @@ fn list_runtime() -> list[string]:
 
 fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: map[string, LoweredRecord], is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
+        if signature.native_intrinsic != '':
+            functions.set(qualified(unit.analysis.module_name, signature.name), signature)
+            continue
         if (signature.effects.len() != 0 or signature.blocking or signature.asynchronous or
             signature.generics.names.len() != 0 or
             (signature.return_type != 'none' and not available(signature.return_type, layouts))):
@@ -44,19 +74,28 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
 
 fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: map[string, string],
              layouts: map[string, LoweredRecord], element_types: set[string],
-             sections: list[string]) -> Result[None, CodegenError]:
+             native_declarations: map[string, string], globals: map[string, StorageSlot],
+             initializers: list[string], sections: list[string]) -> Result[None, CodegenError]:
+    let declarations = global_declarations(unit)
+    if declarations.len() != 0:
+        let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+        let lowered = try emitter.lower_globals(declarations, module_initializer(unit.analysis.module_name))
+        for line in lowered:
+            sections.append(line)
     for parsed in unit.nodes:
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
         let node = parsed.kind == 'ExportDeclaration' ? parsed.children.get(0) : parsed
-        if node.kind in ['RecordDeclaration', 'ExternWrapper']:
+        if node.kind in ['RecordDeclaration', 'ExternWrapper', 'ConstantDeclaration', 'VariableDeclaration']:
             continue
         if node.kind not in ['FunctionDeclaration', 'MainDeclaration']:
             return Err(unsupported(node))
         let signature = functions.get(qualified(unit.analysis.module_name, node.value))
         if signature is not Signature:
             return Err(unsupported(node))
-        let lowered = try ScalarFunction(unit, functions, constants, layouts, element_types).lower(signature)
+        let initialize_environment = functions.get(qualified('std.system.env', 'args')) is Signature
+        let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+        let lowered = try emitter.lower(signature, initialize_environment, initializers)
         for line in lowered:
             sections.append(line)
     return Ok(None)
@@ -79,6 +118,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                     'declare void @sigil_trap_report(ptr, ptr, i64)', 'declare void @sigil_stop(i32)',
                     'declare void @sigil_runtime_error(ptr, i64, i64, i32, ptr, i64)',
                     'declare void @sigil_out_of_memory()',
+                    'declare void @sigil_stack_watch()', 'declare void @sigil_env_start(i32, ptr)',
+                    'declare void @sigil_assert_fail(ptr)',
                     'declare void @sigil_print_i32(i32)', 'declare void @sigil_print_i64(i64)',
                     'declare void @sigil_print_bool(i32)', 'declare void @sigil_print_char(i32)',
                     'declare void @sigil_print_f32(float)', 'declare void @sigil_print_f64(double)',
@@ -103,8 +144,6 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             if prior != declaration:
                 return Err(CodegenError { message: `Conflicting C declarations for {name}` })
             external.set(name, declaration)
-    for declaration in external.values():
-        sections.append(declaration)
     for declaration in list_runtime():
         sections.append(declaration)
     for instruction in list_access_ir():
@@ -121,10 +160,19 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             types.append(llvm_type(field.kind))
         sections.append(`{record_type(name)} = type \{ {', '.join(types)} \}`)
     let element_types: set[string] = {}
+    let globals: map[string, StorageSlot] = {}
+    let initializers: list[string] = []
     for unit in units:
-        try emit_unit(unit, functions, constants, layouts, element_types, sections)
+        let nodes = global_declarations(unit)
+        if nodes.len() != 0:
+            try register_globals(unit, nodes, layouts, globals, sections)
+            initializers.append(module_initializer(unit.analysis.module_name))
+    for unit in units:
+        try emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, sections)
+    for declaration in external.values():
+        sections.append(declaration)
     if element_types.len() > 0:
-        let operations = ScalarFunction(units.get(last), functions, constants, layouts, element_types)
+        let operations = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
         for kind in element_types:
             operations.emit_element_operations(kind)
         for line in operations.lines:

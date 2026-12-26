@@ -9,7 +9,7 @@
 
     fn portable_type(self, kind: string) -> bool:
         let base = self.records.base(kind)
-        if self.classes.get(base) is not None:
+        if self.classes.get(base) is not None or self.records.native_handles.contains(base):
             return true
         if base == 'array':
             return self.portable_type(self.records.arguments(kind).get(0))
@@ -160,6 +160,7 @@
                     for kind in signature.parameter_types:
                         self.records.import_type(kind, exported.layouts)
                     self.records.import_type(signature.return_type, exported.layouts)
+                    self.track_blocking_call(member, signature)
                     let result = self.call_signature(member, signature, expected)
                     self.annotate(member, result, signature.module_name, signature.name)
                     self.annotate(node, result, signature.module_name, signature.name)
@@ -233,6 +234,16 @@
         if nodes.len() == 0:
             return
         let anchor = nodes.get(0).token
+        if self.module_name == 'std.files.io':
+            self.register_file_io(anchor)
+            return
+        if self.module_name == 'std.system.process':
+            self.register_process(anchor)
+            return
+        if self.module_name == 'std.files.path':
+            let result = self.records.apply_type('Result', ['string', 'sigil_module_3_std_5_files_2_io___IoError'])
+            self.register_std_native(anchor, 'working_dir', 'sigil_fs_current_dir', [], [], result)
+            return
         if self.module_name == 'std.system.env':
             let strings = self.records.apply_type('list', ['string'])
             let values = self.records.apply_type('map', ['string', 'string'])

@@ -38,12 +38,12 @@ def register_protocols(module, table, body, types, names, scope):
             child.value.fn.name: child for child in declaration.children if child.type == ASTType.PROTOCOL_METHOD
         }
         methods = {}
-        for method, (returns, static, pure, parameters, raw_kinds) in descriptor["methods"].items():
+        for method, (returns, static, pure, parameters, raw_kinds, effects) in descriptor["methods"].items():
             kinds = tuple(wire_type(raw, types) for raw in raw_kinds)
             if not static:
                 kinds = (TypeParameterType("Self"), *kinds)
                 parameters = ("self", *parameters)
-            signature = FunctionType(method, kinds, wire_type(returns, types), parameters, pure=pure)
+            signature = FunctionType(method, kinds, wire_type(returns, types), parameters, pure=pure, effects=effects)
             methods[method] = FunctionSymbol(
                 method, signature, signature=signature, is_static=static, declaration=entries.get(method)
             )

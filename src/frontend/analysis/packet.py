@@ -152,6 +152,7 @@ def native_tables(graph, packet):
                     purity == "pure",
                     tuple(map(decode, requirements[::2])),
                     tuple(map(decode, requirements[1::2])),
+                    frozenset({"Blocking"}) if purity == "blocking" else frozenset(),
                 )
             elif operation in {"RECORD", "PRELUDE_RECORD"}:
                 local, qualified, *parameters = map(decode, fields)

@@ -45,12 +45,43 @@ def test_native_check_does_not_create_files(
     assert set(tmp_path.iterdir()) == {source, helper}
 
 
+def test_native_check_resolves_standard_file_and_process_apis(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from std.files.io import buffer
+import std.system.process as process
+from std.system.process import Child, Pipe
+async fn collect() -> Result[None, process.ProcessError]:
+    let child: Child = try await process.start('fixture')
+    let output: Option[Pipe] = process.stdout(child)
+    let status = try await process.wait(child)
+    return Ok(None)
+fn main():
+    let output = buffer('text')
+    print(output.size())
+    print(process.id())
+"""
+    )
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    assert json.loads(capsys.readouterr().out)["diagnostics"] == []
+
+
 @pytest.mark.parametrize(
     ("contents", "line", "code", "stage"),
     [
         ("fn main():\n    let n: bool = 1\n", 2, "E0300", "analyzer"),
         ("fn main():\n    let n =\n", 2, None, "parser"),
         ('fn main():\n    print("hello")\n', 2, None, "lexer"),
+        (
+            "protocol Reader:\n    fn read(self) -> string & {Blocking}:\n        ...\n"
+            "async fn read(reader: Reader) -> string:\n    return reader.read()\nfn main():\n    return\n",
+            5,
+            "E0374",
+            "analyzer",
+        ),
     ],
 )
 def test_native_check_diagnostics(
@@ -82,10 +113,52 @@ def test_native_run_with_module(native_frontend: None, capfd: pytest.CaptureFixt
     assert captured.err == ""
 
 
-@pytest.mark.e2e
-def test_native_runs_qualified_pipes(
+def test_native_check_rejects_qualified_blocking_calls(
     native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
+    (tmp_path / "inputs.sl").write_text("export fn read() -> string:\n    return input()\n")
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "import inputs as streams\nasync fn collect() -> string:\n    return streams.read()\nfn main():\n    return\n"
+    )
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    diagnostics = json.loads(capfd.readouterr().out)["diagnostics"]
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"], diagnostic["endColumn"]) == (
+        "E0374",
+        3,
+        20,
+        24,
+    )
+
+
+@pytest.mark.e2e
+def test_native_protocol_allows_a_nonblocking_implementation(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """protocol Reader:
+    fn read(self) -> string & {Blocking}:
+        ...
+class FixedReader:
+    pub fn read(self) -> string:
+        return 'ready'
+fn main():
+    let reader: Reader = FixedReader()
+    print(reader.read())
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert (captured.out, captured.err) == ("ready\n", "")
+
+
+@pytest.mark.e2e
+def test_native_runs_qualified_pipes(native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     (tmp_path / "arithmetic.sl").write_text("export fn double(value: int32) -> int32:\n    return value * 2\n")
     source = tmp_path / "main.sl"
     source.write_text(

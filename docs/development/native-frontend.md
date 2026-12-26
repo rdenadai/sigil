@@ -79,11 +79,14 @@ Lists use the existing runtime for storage, element ownership and indexed
 operations. List elements can hold other lists, and record fields take frozen
 copies of lists. A `for` loop can use a list, a range expression, or a direct
 call to `range`.
-The `compile-object` command resolves imports among local `.sl` files, including
-aliases and transitive imports. Both commands emit an object that links with
-the existing Sigil C runtime. Use `SIGIL_NATIVE_CODEGEN` to run the native
-codegen tests against the resulting compiler executable. The same executable
-also offers the experimental frontend commands described above.
+Both object commands resolve local `.sl` modules and standard modules, including
+aliases and transitive imports. The bootstrap embeds the standard sources and
+prelude in the executable, so a project's `std` directory cannot replace them.
+Standard module code generation is available for the operations covered by the
+native backend. Both commands emit an object that links with the existing Sigil C
+runtime. Use `SIGIL_NATIVE_CODEGEN` to run the native codegen tests against the
+resulting compiler executable. The same executable also offers the experimental
+frontend commands described above.
 
 For performance comparisons, run the Python reference and the native driver on
 the same inputs, target and LLVM optimization settings. Record compile time

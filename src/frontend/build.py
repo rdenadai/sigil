@@ -9,7 +9,23 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from src.module_graph import STD_MODULE_ROOT
+
 SOURCES = Path(__file__).resolve().parents[1] / "compiler" / "sigil"
+
+_SOURCE_ESCAPE = str.maketrans({"\\": r"\\", "'": r"\'", "\n": r"\n", "\r": r"\r", "\t": r"\t", "\0": r"\0"})
+
+
+def bundle_standard_sources(destination: Path) -> None:
+    """Embed the same standard module sources that the Python compiler loads."""
+    lines = ["export fn standard_source(name: string) -> Option[string]:", "    return match name:"]
+    for path in sorted(STD_MODULE_ROOT.rglob("*.sl")):
+        parts = path.relative_to(STD_MODULE_ROOT).with_suffix("").parts
+        name = ".".join(("std", *parts))
+        source = path.read_bytes().decode("utf-8").translate(_SOURCE_ESCAPE)
+        lines.append(f"        '{name}' => '{source}'")
+    lines.append("        _ => None")
+    (destination / "codegen_stdlib.sl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
@@ -27,6 +43,8 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
                     (destination / f"{path.name}.sl").write_bytes(
                         b"\n".join(fragment.read_bytes() for fragment in fragments)
                     )
+    if llvm:
+        bundle_standard_sources(destination)
 
 
 def main() -> int:

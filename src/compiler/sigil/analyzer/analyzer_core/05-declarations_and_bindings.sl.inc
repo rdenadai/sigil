@@ -195,12 +195,13 @@
             let returns = self.records.substitute(signature.return_type, bindings)
             let substituted = Signature(name, signature.token, signature.parameters, parameters, returns, [], signature.generics)
             substituted.pure := signature.pure
+            substituted.blocking := signature.blocking
             let inherited = ClassMethod(method.node, substituted, is_static=method.is_static, public=true, explicit_self=method.explicit_self)
             let existing = target.methods.get(name)
             if existing is ClassMethod and not self.same_protocol_method(existing, inherited):
                 self.skip(token)
                 return
-            if existing is None or inherited.signature.pure:
+            if existing is None or inherited.signature.pure or existing is ClassMethod and existing.signature.blocking and not inherited.signature.blocking:
                 target.methods.set(name, inherited)
 
     fn define_requirement(self, layout: RecordLayout, method: Node) -> None:
@@ -215,9 +216,15 @@
         let params = parts.get(0)
         let effect_list = parts.get(4)
         let asynchronous = params.value.starts_with('async+')
-        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or effect_list.children.len() != 0 or parts.get(3).children.len() != 0:
+        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or parts.get(3).children.len() != 0:
             self.skip(method.token)
             return
+        let blocking = false
+        for declared_effect in effect_list.children:
+            if declared_effect.value != 'Blocking':
+                self.skip(declared_effect.token)
+                return
+            blocking := true
         if not static_method and (params.children.len() == 0 or params.children.get(0).value != 'self'):
             self.error(method.token, 'E0386', `Protocol method '{method.value}' must declare 'self' as its first parameter`)
             return
@@ -253,12 +260,13 @@
         let produced = asynchronous ? self.records.apply_type('Task', [output]) : output
         let signature = Signature(method.value, method.token, parameters, kinds, produced, [], self.empty_generics)
         signature.asynchronous := asynchronous
-        signature.pure := params.value in ['+pure+', 'async+pure+'] or effect_list.value == 'explicit'
+        signature.blocking := blocking
+        signature.pure := not blocking and (params.value in ['+pure+', 'async+pure+'] or effect_list.value == 'explicit')
         let requirement = ClassMethod(method, signature, is_static=static_method, public=true, explicit_self=not static_method)
         let existing = layout.methods.get(method.value)
         if existing is ClassMethod and not self.same_protocol_method(existing, requirement):
             self.skip(method.token)
-        else if existing is None or requirement.signature.pure:
+        else if existing is None or requirement.signature.pure or existing is ClassMethod and existing.signature.blocking and not blocking:
             layout.methods.set(method.value, requirement)
 
     fn stored_pointer_error(self, owner: string, kind: string, token: Token) -> None:

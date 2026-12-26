@@ -77,14 +77,14 @@
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
         if node.kind == 'ReturnStatement':
             if node.children.len() == 0:
-                self.unwind(0)
+                self.release_function_values()
                 self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
             else:
                 let child = node.children.get(0)
                 let operand = try self.expression(child)
                 let converted = try self.coerce(operand, self.returns, child)
                 let value = self.retain(Operand { kind: self.returns, value: converted, owned: operand.owned })
-                self.unwind(0)
+                self.release_function_values()
                 self.lines.append(`    ret {llvm_type(self.returns)} {value}`)
             return Ok(true)
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
@@ -99,6 +99,8 @@
             return Ok(false)
         if node.kind == 'ConditionalStatement':
             return self.conditional(node)
+        if node.kind == 'AssertStatement':
+            return self.assertion(node)
         if node.kind == 'UnsafeBlock':
             return self.block(node.children, scoped=false)
         if node.kind == 'LoopStatement':
@@ -112,7 +114,7 @@
             self.lines.append(`    br label %{target}`)
             return Ok(true)
         if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
-            let slot = self.values.get(node.children.get(0).value)
+            let slot = self.local_or_global(node.children.get(0).value)
             if slot is not StorageSlot or node.token.kind not in ['=', ':=']:
                 return Err(unsupported(node))
             let child = node.children.get(1)
@@ -189,10 +191,18 @@
         self.release_temporaries(start)
         return Ok(Operand { kind: 'string', value: result, owned: true })
 
-    pub fn lower(self, signature: Signature) -> Result[list[string], CodegenError]:
+    pub fn lower(self, signature: Signature, initialize_environment: bool, initializers: list[string]) -> Result[list[string], CodegenError]:
         self.entry := signature.name == 'main'
         self.returns := self.entry ? 'int32' : signature.return_type
         let parameters: list[string] = []
+        if self.entry:
+            self.lines.append('    call void @sigil_stack_watch()')
+            if initialize_environment:
+                parameters.append('i32 %argc')
+                parameters.append('ptr %argv')
+                self.lines.append('    call void @sigil_env_start(i32 %argc, ptr %argv)')
+            for initializer in initializers:
+                self.lines.append(`    call void {initializer}()`)
         for index in 0..signature.parameters.len():
             let name = `%p{index}`
             let kind = signature.parameter_types.get(index)
@@ -202,12 +212,7 @@
         if not returned:
             if signature.return_type != 'none':
                 return Err(CodegenError { message: `Native codegen cannot return from {signature.name}` })
-            self.unwind(0)
+            self.release_function_values()
             self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
-        let instructions = [`define {llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)}) \{`, 'entry:']
-        for allocation in self.allocations:
-            instructions.append(allocation)
-        for instruction in self.lines:
-            instructions.append(instruction)
-        instructions.append('}')
-        return Ok(instructions)
+        let header = `{llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
+        return Ok(self.defined_function(header, self.lines))

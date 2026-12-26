@@ -73,6 +73,7 @@ export class RecordLayouts:
     pub class_layouts: map[string, ClassLayout] = {}
     pub class_generics: map[string, GenericParameters] = {}
     pub class_bases: map[string, list[string]] = {}
+    pub native_handles: set[string] = {}
     applications: map[string, AppliedRecord] = {}
     finite: set[string] = {}
     empty_bindings: map[string, string] = {}
@@ -152,6 +153,8 @@ export class RecordLayouts:
             for argument in shape.arguments:
                 self.import_type(argument, source)
         let base = self.base(kind)
+        if source.native_handles.contains(base):
+            self.native_handles.add(base)
         if self.enums.get(base) is None:
             let enumeration = source.enum_type(base)
             if enumeration is EnumLayout:

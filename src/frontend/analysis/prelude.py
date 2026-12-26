@@ -18,9 +18,11 @@ def native_prelude_protocols(tables, types, concrete_symbols):
                 for field, raw in descriptor["fields"].items()
             }
             methods = {}
-            for method, (returns, _, pure, names, raw_parameters) in descriptor["methods"].items():
+            for method, (returns, _, pure, names, raw_parameters, effects) in descriptor["methods"].items():
                 parameters = (TypeParameterType("Self"), *(wire_type(raw, types) for raw in raw_parameters))
-                signature = FunctionType(method, parameters, wire_type(returns, types), ("self", *names), pure=pure)
+                signature = FunctionType(
+                    method, parameters, wire_type(returns, types), ("self", *names), pure=pure, effects=effects
+                )
                 methods[method] = FunctionSymbol(method, signature, signature=signature)
             protocols[name] = ProtocolSymbol(
                 local, kind, codegen_name=name, attributes=attributes, methods=methods, parents=()

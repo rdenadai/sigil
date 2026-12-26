@@ -24,7 +24,7 @@ fn parse_tree(contents: string) -> Result[list[Node], Error]:
         return Err(IoError { reason: IoReason.InvalidData, message: issue.message })
     return Ok(parsed.nodes)
 
-fn catalog(nodes: list[Node]) -> map[string, Node]:
+export fn prelude_catalog(nodes: list[Node]) -> map[string, Node]:
     let entries: map[string, Node] = {}
     for node in nodes:
         if node.kind == 'ExportDeclaration' and node.value == 'declaration':
@@ -70,7 +70,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                     if requirement is ClassMethod:
                         let signature = requirement.signature
                         let method = ['PROTOCOL_METHOD', hex_text(name), hex_text(method_name), hex_text(signature.return_type),
-                                      requirement.is_static ? 'static' : 'instance', signature.pure ? 'pure' : 'ordinary']
+                                      requirement.is_static ? 'static' : 'instance',
+                                      signature.blocking ? 'blocking' : signature.pure ? 'pure' : 'ordinary']
                         for index in 0..signature.parameters.len():
                             method.append(hex_text(signature.parameters.get(index).value))
                             method.append(hex_text(signature.parameter_types.get(index)))
@@ -230,7 +231,7 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
     if lines.len() < 2 or lines.get(0) != 'sigil-native-analysis/1':
         print('Invalid native module analysis plan')
         return Ok(2)
-    let prelude = catalog(try await read_tree(lines.get(1), in_memory))
+    let prelude = prelude_catalog(try await read_tree(lines.get(1), in_memory))
     let modules: map[string, ModuleExports] = {}
     let prelude_exports = ModuleExports()
     for name in prelude.keys():

@@ -89,6 +89,10 @@ fn object_status(source: string, filename: string, destination: string) -> int32
 
 fn compile_before_executor() -> int32:
     let args = env.args()
+    if args.len() == 2 and args.get(0) == 'emit-object':
+        return match packet:
+            Ok(source) => object_status(source, '<stdin>', args.get(1))
+            Err(issue) => codegen_failure(issue)
     if args.len() != 3 or args.get(0) != 'compile-object':
         return 0
     return match compile_object(args.get(1), args.get(2)):
@@ -107,7 +111,7 @@ async fn main() -> Result[None, Error]:
         else if mode == 'semantic-wire' and detail == '-':
             process.exit(try await analyze_graph(try packet, in_memory=true))
         else if mode == 'emit-object':
-            process.exit(object_status(try packet, '<stdin>', detail))
+            process.exit(project_status)
         else:
             process.exit(2)
     else if args.len() == 3 and args.get(0) == 'compile-object':

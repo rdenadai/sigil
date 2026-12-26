@@ -55,24 +55,31 @@ class ScalarFunction:
     constants: map[string, string]
     loops: list[LoopLabels] = []
     values: map[string, StorageSlot] = {}
+    global_slots: map[string, StorageSlot]
     returns: string = ''
     entry: bool = false
     kinds: map[string, Annotation] = {}
     layouts: map[string, LoweredRecord]
     scope: string = ''
     source_label: string = ''
+    unit: CompileUnit
     signatures: map[string, Signature]
     element_types: set[string]
+    native_declarations: map[string, string]
     cursor: int64 = 0
 
     fn new(unit: CompileUnit, signatures: map[string, Signature], constants: map[string, string],
-           layouts: map[string, LoweredRecord], element_types: set[string]):
+           layouts: map[string, LoweredRecord], element_types: set[string], native_declarations: map[string, string],
+           global_slots: map[string, StorageSlot]):
         self.layouts = layouts
         self.scope := unit.analysis.module_name
         self.source_label := `.source.{encoding.hex(encoding.utf8(unit.filename))}`
         self.signatures = signatures
         self.constants = constants
         self.element_types = element_types
+        self.native_declarations = native_declarations
+        self.global_slots = global_slots
+        self.unit = unit
         self.constants.set(self.source_label, unit.filename)
         for annotation in unit.analysis.annotations:
             let id = key(annotation.kind, annotation.token, annotation.value)
@@ -113,6 +120,16 @@ class ScalarFunction:
     fn node_kind(self, node: Node) -> string:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         return info is Annotation ? info.inferred : ''
+
+    fn local_or_global(self, name: string) -> Option[StorageSlot]:
+        let lexical = self.values.get(name)
+        return lexical is StorageSlot ? lexical : self.global_slots.get(qualified(self.scope, name))
+
+    fn referenced_global(self, node: Node) -> Option[StorageSlot]:
+        let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is Annotation and info.reference_module != '' and not info.reference_module.starts_with('@'):
+            return self.global_slots.get(qualified(info.reference_module, info.reference_name))
+        return None
 
     fn coerce(self, operand: Operand, target: string, node: Node) -> Result[string, CodegenError]:
         if operand.kind == target:
@@ -175,7 +192,8 @@ class ScalarFunction:
         if node.kind == 'CoalesceExpression':
             return self.coalesce(node, kind)
         if node.kind == 'Identifier':
-            let stored = self.values.get(node.value)
+            let lexical = self.local_or_global(node.value)
+            let stored = lexical is StorageSlot ? lexical : self.referenced_global(node)
             if stored is not StorageSlot:
                 return Err(unsupported(node))
             let loaded = self.output(`load {llvm_type(stored.kind)}, ptr {stored.address}`)
@@ -199,8 +217,12 @@ class ScalarFunction:
                     return Ok(Operand { kind: kind, value: 'null' })
                 let converted = try self.expression(node.children.get(0))
                 return Ok(Operand { kind: kind, value: converted.value })
-        if node.kind == 'ClassMemberAccess' and self.values.get(node.value) is StorageSlot:
-            let stored = self.values.get(node.value)
+        if node.kind == 'ClassMemberAccess':
+            let imported = self.referenced_global(node)
+            if imported is StorageSlot:
+                let value = self.output(`load {llvm_type(imported.kind)}, ptr {imported.address}`)
+                return Ok(Operand { kind: imported.kind, value: value })
+            let stored = self.local_or_global(node.value)
             if stored is StorageSlot and (is_c_pointer(stored.kind) or self.layouts.get(stored.kind) is not None or list_element(stored.kind) != ''):
                 let value = self.output(`load {llvm_type(stored.kind)}, ptr {stored.address}`)
                 return self.member_access(Operand { kind: stored.kind, value: value }, node.children.get(0), node.token)
@@ -577,6 +599,10 @@ class ScalarFunction:
             if argument.owned and self.needs_storage(argument.kind):
                 let _ = self.hold_temporary(argument)
             values.append(Operand { kind: kind, value: value })
+        if target.native_intrinsic != '':
+            let result = try self.native_call(target, values, node)
+            self.release_temporaries(start)
+            return Ok(result)
         for argument in values:
             let value = argument.value
             if foreign and argument.kind == 'string':
