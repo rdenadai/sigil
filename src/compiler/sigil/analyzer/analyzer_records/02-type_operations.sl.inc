@@ -1,4 +1,6 @@
     pub fn contains_complex(self, kind: string, seen: set[string] = {}) -> bool:
+        if kind == JSON_TYPE:
+            return false
         if kind == 'complex':
             return true
         if seen.contains(kind) or self.specialization_grows(kind):
@@ -36,7 +38,8 @@
     pub fn apply_type(self, name: string, arguments: list[string]) -> string:
         if arguments.len() == 0 and name != 'tuple':
             return name
-        let kind = `{name}[{', '.join(arguments)}]`
+        let json = name == 'Option' and arguments.len() == 1 and arguments.get(0) == JSON_PAYLOAD
+        let kind = json ? JSON_TYPE : `{name}[{', '.join(arguments)}]`
         if self.applications.get(kind) is None:
             let depth: int64 = 1
             let parts: int64 = 1
@@ -59,6 +62,8 @@
         return self.conformance(actual, 'Error', GenericParameters())
 
     pub fn contains_class(self, kind: string) -> bool:
+        if kind == JSON_TYPE:
+            return false
         if self.class_ancestors.get(self.base(kind)) is not None:
             return true
         for argument in self.arguments(kind):
@@ -283,6 +288,8 @@
         return ''
 
     pub fn stores_c_pointer(self, kind: string) -> bool:
+        if kind == JSON_TYPE:
+            return false
         if is_c_pointer(kind):
             return true
         let family = self.base(kind)
@@ -293,6 +300,8 @@
         return false
 
     pub fn collection_key_issue(self, kind: string, token: Token) -> Option[AnalysisIssue]:
+        if kind == JSON_TYPE:
+            return None
         let family = self.base(kind)
         if family in ['map', 'set']:
             let key = self.arguments(kind).get(0)
@@ -340,12 +349,14 @@
 
     pub fn is_callable_kind(self, kind: string) -> bool:
         let family = self.base(kind)
-        return family == 'Callable' or family == 'Lambda' or family.starts_with('fn:')
+        return family in ['Callable', 'PureCallable', 'Lambda'] or family.starts_with('fn:')
 
     fn same_callable_type(self, left: string, right: string) -> bool:
         if left == right:
             return true
         if not (self.is_callable_kind(left) and self.is_callable_kind(right)):
+            return false
+        if self.base(left) == 'PureCallable' and self.base(right) != 'PureCallable':
             return false
         let a = self.arguments(left)
         let b = self.arguments(right)
@@ -357,6 +368,8 @@
         return true
 
     pub fn contains_callable(self, kind: string) -> bool:
+        if kind == JSON_TYPE:
+            return false
         if self.is_callable_kind(kind):
             return true
         for item in self.arguments(kind):
@@ -365,6 +378,8 @@
         return false
 
     pub fn shown(self, kind: string, source_types: bool = false) -> string:
+        if kind == JSON_TYPE:
+            return 'Json'
         let name = self.union_aliases.get(kind)
         if name is string:
             return name
@@ -384,7 +399,7 @@
                 if enumeration is EnumLayout:
                     return enumeration.source_name
             return describe_record_type(kind)
-        if shape.base == 'Callable':
+        if shape.base in ['Callable', 'PureCallable']:
             return 'callable'
         if shape.base == 'Lambda':
             return '<lambda>'
@@ -503,7 +518,7 @@
                     return Err(AnalysisIssue { token: node.token, code: 'E0300', message: `Union cannot include None: {kind}` })
                 for part in self.arguments(kind):
                     if (self.contains_class(part) or self.protocol_layout(part) is not None or
-                            self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all', 'Callable']):
+                            self.is_callable_kind(part) or self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']):
                         return Err(AnalysisIssue { token: node.token, code: '', message: '' })
                 return Ok(kind)
             if node.children.len() == 0 and self.resolving_names.len() != 0 and builtin_protocol(name):
@@ -536,8 +551,9 @@
             if name == 'CALLABLE' and node.children.len() != 0:
                 let end = node.children.len()
                 let effects = node.children.get(end - 1)
+                let pure_callback = effects.kind == 'EffectList' and effects.value == 'explicit'
                 if effects.kind == 'EffectList':
-                    if effects.children.len() != 0 or effects.value != '':
+                    if effects.children.len() != 0:
                         return Err(AnalysisIssue { token: effects.token, code: '', message: '' })
                     end -= 1
                 if end == 0:
@@ -545,7 +561,7 @@
                 let kinds: list[string] = []
                 for index in 0..end:
                     kinds.append(try self.annotation(node.children.get(index), parameters, aliases, self_type))
-                return Ok(self.apply_type('Callable', kinds))
+                return Ok(self.apply_type(pure_callback ? 'PureCallable' : 'Callable', kinds))
             if name in ['ANY', 'ALL'] and node.children.len() > 0:
                 let members: list[string] = []
                 for child in node.children:
@@ -673,6 +689,8 @@
         return bound
 
     pub fn substitute(self, template: string, bindings: map[string, string]) -> string:
+        if template == JSON_TYPE:
+            return template
         let direct = bindings.get(template)
         if direct is not None:
             return direct ?? template
@@ -685,6 +703,8 @@
         return template
 
     pub fn infer(self, template: string, actual: string, fixed: map[string, string], found: map[string, string]) -> string:
+        if template == JSON_TYPE:
+            return ''
         if template.slice(0, 1) == '$':
             if fixed.get(template) is not None:
                 return ''
@@ -717,6 +737,8 @@
         return false
 
     fn expands(self, start: string, kind: string, substitutions: map[string, string], path: set[string], nested: bool) -> bool:
+        if kind == JSON_TYPE:
+            return false
         if kind == start:
             return nested
         if path.contains(kind):

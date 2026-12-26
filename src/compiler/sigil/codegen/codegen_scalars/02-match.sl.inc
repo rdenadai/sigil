@@ -1,8 +1,10 @@
     fn emit_match(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let start = self.managed_slots.len()
-        let subject = try self.expression(node.children.get(0))
-        if self.needs_storage(subject.kind):
-            let _ = self.hold_temporary(Operand { kind: subject.kind, value: self.retain(subject), owned: true })
+        let evaluated = try self.expression(node.children.get(0))
+        if self.needs_storage(evaluated.kind):
+            let _ = self.hold_temporary(Operand { ...evaluated, value: self.retain(evaluated), owned: true })
+        # The temporary owns the subject while each arm borrows its bindings.
+        let subject = Operand { ...evaluated, owned: false }
         let group = self.next_label()
         let join_label = `match_join{group}`
         let result_type = self.layouts.llvm_type(kind)

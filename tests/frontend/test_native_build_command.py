@@ -293,6 +293,7 @@ def test_native_union_collections_own_and_compare_payloads(
 
 type Key = Union[int64, string]
 type Item = Union[Key, Entry]
+type Group = Union[list[string], bool]
 
 fn saved() -> map[Key, Item]:
     let result: map[Key, Item] = {}
@@ -325,8 +326,60 @@ fn main() -> None:
     let entries: set[Key] = {number, '1', number}
     print(len(entries))
     print(number in entries)
+    let groups: map[string, Option[Group]] = { 'items': [`item-{len(values)}`] }
+    let cloned = groups.clone()
+    match cloned.get('items'):
+        items: list[string] => print(items.get(0))
+        _ => print('missing')
+    print(groups == cloned)
 """,
         encoding="utf-8",
     )
     ran = invoke(standalone_linker, source, "run", str(source))
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "record-39 item-39\n-42\ntrue\n2\ntrue\n", "")
+    assert (ran.returncode, ran.stdout, ran.stderr) == (
+        0,
+        "record-39 item-39\n-42\ntrue\n2\ntrue\nitem-41\ntrue\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_precondition_reports_the_caller(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    (tmp_path / "limits.sl").write_text(
+        """module limits
+
+export pure fn scale(value: int32, factor: int32 = 2) -> int32:
+    requires value >= 0, 'value must be nonnegative'
+    requires factor > 0
+    requires value + 1 > 0
+    return value * factor
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from limits import scale
+import std.system.env as env
+
+fn main() -> None:
+    for argument in env.args():
+        print(scale(int32(argument)))
+""",
+        encoding="utf-8",
+    )
+    accepted = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "21")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "42\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "-1")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert rejected.stderr == (
+        "contract violated: requires value >= 0: value must be nonnegative\n"
+        "  --> limits.sl:4:5\n"
+        "  caller: main.sl:6:15\n"
+        "  blame: caller\n"
+    )
+
+    overflow = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "2147483647")
+    assert overflow.returncode != 0
+    assert "integer overflow" in overflow.stderr
+    assert "inside contract: requires value + 1 > 0\n  --> limits.sl:6:5" in overflow.stderr

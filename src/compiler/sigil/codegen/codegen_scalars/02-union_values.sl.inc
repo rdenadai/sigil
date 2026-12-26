@@ -1,8 +1,9 @@
     fn union_kind(self, kind: string) -> string:
         if kind.starts_with('Union['):
             return kind
-        if kind.starts_with('Option[Union['):
-            return sum_parts(kind).get(0)
+        let payload = option_part(kind)
+        if payload.starts_with('Union['):
+            return payload
         return ''
 
     fn union_member_index(self, parts: list[string], kind: string) -> int64:
@@ -77,8 +78,8 @@
             return self.tagged_member(variant, target, index)
         if target.starts_with('Union['):
             return self.retag_union(variant, target)
-        if inner != value.kind and target.starts_with('Option['):
-            let part = sum_parts(target).get(0)
+        let part = option_part(target)
+        if inner != value.kind and part != '':
             let narrowed = self.union_payload(variant, part)
             let outer = self.layouts.llvm_type(target)
             let tagged = self.output(`insertvalue {outer} zeroinitializer, i1 {self.union_tag(value)}, 0`)

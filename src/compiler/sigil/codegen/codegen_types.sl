@@ -1,6 +1,6 @@
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_ffi import is_c_pointer
-from analyzer_records import EnumLayout, RecordField, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
+from analyzer_records import EnumLayout, RecordField, JSON_TYPE, JSON_PAYLOAD, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
 from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass, specialize_class
@@ -49,9 +49,15 @@ export fn task_result(kind: string) -> string:
 export fn element_storage_type(kind: string) -> string:
     return kind == 'bool' ? 'i8' : scalar_llvm_type(kind)
 
+export fn option_part(kind: string) -> string:
+    if kind == JSON_TYPE:
+        return JSON_PAYLOAD
+    return kind.starts_with('Option[') and kind.ends_with(']') ? kind.slice(7, kind.len() - 1) : ''
+
 export fn sum_parts(kind: string) -> list[string]:
-    if kind.starts_with('Option[') and kind.ends_with(']'):
-        return [kind.slice(7, kind.len() - 1)]
+    let payload = option_part(kind)
+    if payload != '':
+        return [payload]
     if not kind.starts_with('Result[') or not kind.ends_with(']'):
         return []
     return type_arguments(kind, 7)
@@ -295,6 +301,8 @@ export class LoweredTypes:
         return self.process_handles.get(kind, '')
 
     pub fn available(self, kind: string) -> bool:
+        if kind == JSON_TYPE:
+            return true
         let element = list_element(kind)
         if element != '':
             return self.available(element)

@@ -1,3 +1,4 @@
+import std.files.path as path
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import SortArguments, collection_argument, sort_arguments
@@ -16,7 +17,7 @@ from analyzer_text_literals import byte_literal_value
 from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_HASH_SLOT, CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
-from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
+from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, option_part, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -78,6 +79,7 @@ class ScalarFunction:
     specializations: map[string, SpecializedCall] = {}
     substitutions: map[string, string] = {}
     specialized_label: string = ''
+    contract_caller: string = 'null'
     layouts: LoweredTypes
     scope: string = ''
     source_label: string = ''
@@ -177,7 +179,7 @@ class ScalarFunction:
         let source = self.union_payload(Operand { kind: stored.kind, value: loaded }, narrowed)
         if source.kind != stored.kind:
             return source
-        if narrowed != stored.kind and stored.kind == `Option[{narrowed}]`:
+        if narrowed != '' and option_part(stored.kind) == narrowed:
             let value = self.output(`extractvalue {ty} {loaded}, 1`)
             return Operand { kind: narrowed, value: value }
         if (narrowed != stored.kind and self.layouts.protocols.get(stored.kind) is LoweredProtocol and
@@ -195,7 +197,7 @@ class ScalarFunction:
         let protocol_layout = self.layouts.protocols.get(target)
         if protocol_layout is LoweredProtocol:
             return self.convert_protocol(operand, target, protocol_layout, node)
-        if target.starts_with('Option['):
+        if option_part(target) != '':
             return self.convert_option(operand, target, node)
         let value = try self.coerce(operand, target, node)
         return Ok(Operand { kind: target, value: value, owned: operand.owned })
@@ -713,6 +715,8 @@ class ScalarFunction:
                 c_text.append(value)
             let ty = foreign ? c_parameter_type(argument.kind) : self.layouts.llvm_type(argument.kind)
             arguments.append(`{ty} {value}`)
+        if self.has_precondition(target):
+            self.mark_contract_call(node)
         let result_type = foreign ? c_return_type(target.return_type) : self.layouts.llvm_type(target.return_type)
         let function_type = target.c_variadic ? ` {c_variadic_type(target.parameter_types)}` : ''
         let call = `call {result_type}{function_type} {callee}({', '.join(arguments)})`
@@ -779,8 +783,8 @@ class ScalarFunction:
             let same = self.equal_values(left.kind, left.value, right.value)
             return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         if predicate in ['eq', 'ne'] and left.kind != right.kind:
-            let left_tagged = left.kind.starts_with('Union[') or left.kind.starts_with('Option[')
-            let right_tagged = right.kind.starts_with('Union[') or right.kind.starts_with('Option[')
+            let left_tagged = left.kind.starts_with('Union[') or option_part(left.kind) != ''
+            let right_tagged = right.kind.starts_with('Union[') or option_part(right.kind) != ''
             let left_wide = left_tagged and self.unit.analysis.records.accepts(left.kind, right.kind)
             let right_wide = right_tagged and self.unit.analysis.records.accepts(right.kind, left.kind)
             if left_wide or right_wide:

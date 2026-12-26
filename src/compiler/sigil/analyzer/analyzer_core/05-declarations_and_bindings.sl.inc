@@ -793,7 +793,7 @@
             return
         if family not in ['Union', 'Option']:
             return
-        if family == 'Option' and selected == 'none' and keep:
+        if held == JSON_TYPE and selected == 'none' or family == 'Option' and selected == 'none' and keep:
             return
         let wanted = self.records.base(selected) == 'Union' ? self.records.arguments(selected) : [selected]
         let members: list[string] = []

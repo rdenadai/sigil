@@ -13,7 +13,7 @@ from analyzer_purity import PurityFailure, prove_pure, purity_site
 from analyzer_ownership import analyze_owned_body
 from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
-from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
+from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, JSON_TYPE, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
 from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, type_name
 
 from analyzer_standard_math import math_intrinsics
@@ -563,6 +563,12 @@ export class ScalarAnalysis:
         if interface_layout is RecordLayout and interface_layout.name == self.records.base(needed):
             if needed != actual:
                 self.place_protocol(value, actual, needed, interface_layout, placement ?? value.token)
+            return true
+        if (self.records.base(needed) == 'PureCallable' and
+            (self.records.base(actual).starts_with('fn:') or self.records.base(actual) == 'Lambda') and
+            self.records.arguments(needed) == self.records.arguments(actual)):
+            # This callable still needs a contextual purity proof before it can occupy this slot.
+            self.skip(value.token)
             return true
         if self.records.accepts(target, actual):
             if target != actual and self.records.base(target) == 'tuple...' and self.records.base(actual) in ['tuple', 'tuple...']:

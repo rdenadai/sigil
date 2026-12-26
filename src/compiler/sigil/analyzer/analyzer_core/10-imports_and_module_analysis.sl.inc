@@ -9,7 +9,7 @@
 
     fn portable_type(self, kind: string) -> bool:
         let base = self.records.base(kind)
-        if self.classes.get(base) is not None or self.records.native_handles.contains(base) or kind == 'cstring':
+        if kind == JSON_TYPE or self.classes.get(base) is not None or self.records.native_handles.contains(base) or kind == 'cstring':
             return true
         # The compiler installs these canonical protocol layouts in every module.
         if base in ['sigil_module_3_std_8_language_4_core___Error', 'sigil_module_3_std_8_language_4_core___Stringable']:
@@ -242,6 +242,10 @@
         if nodes.len() == 0:
             return
         let anchor = nodes.get(0).token
+        if self.module_name == 'std.formats.json':
+            self.records.install_json()
+            self.exports.named_types.set('Json', JSON_TYPE)
+            return
         if self.module_name == 'std.files.io':
             self.register_file_io(anchor)
             return
@@ -494,6 +498,8 @@
         return 'none'
 
     fn missing_test_generator(self, kind: string) -> string:
+        if kind == JSON_TYPE:
+            return kind
         if kind in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
             return ''
         let family = self.records.base(kind)

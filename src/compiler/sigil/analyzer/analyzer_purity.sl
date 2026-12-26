@@ -68,6 +68,8 @@ class PurityProof:
             return scalar(kind) or kind == 'list[byte]' ? None : PurityFailure { token: node.token }
         if node.kind == 'TypeAnnotation':
             return None
+        if node.kind == 'ContractClause' and node.value == 'requires':
+            return self.node(node.children.get(0), locals, globals, fields, visiting)
         if node.kind == 'ClassMemberAccess':
             if node.children.len() != 1:
                 return PurityFailure { token: node.token }

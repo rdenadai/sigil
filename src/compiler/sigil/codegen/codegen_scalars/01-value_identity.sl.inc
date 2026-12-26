@@ -13,7 +13,7 @@
     fn compare_identity(self, node: Node, left: Operand, right: Operand) -> Result[string, CodegenError]:
         if left.kind == 'none' or right.kind == 'none':
             let other = left.kind == 'none' ? right : left
-            if other.kind.starts_with('Option['):
+            if option_part(other.kind) != '':
                 let tag = self.output(`extractvalue {self.layouts.llvm_type(other.kind)} {other.value}, 0`)
                 return Ok(self.output(`xor i1 {tag}, true`))
             return Ok(other.kind == 'none' ? 'true' : 'false')

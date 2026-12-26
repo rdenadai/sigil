@@ -16,7 +16,7 @@
     fn convert_option(self, operand: Operand, kind: string, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == 'none':
             return Ok(Operand { kind: kind, value: 'zeroinitializer' })
-        if not operand.kind.starts_with('Option['):
+        if option_part(operand.kind) == '':
             return self.present_option(kind, operand, node)
         let source = self.layouts.llvm_type(operand.kind)
         let target = self.layouts.llvm_type(kind)

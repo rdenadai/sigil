@@ -113,6 +113,8 @@
             return Ok(false)
         if node.kind == 'AssertStatement':
             return self.assertion(node)
+        if node.kind == 'ContractClause':
+            return self.precondition(node)
         if node.kind == 'UnsafeBlock':
             return self.block(node.children, scoped=false)
         if node.kind == 'LoopStatement':
@@ -262,6 +264,9 @@
         return initialize_environment ? ['i32 %argc', 'ptr %argv'] : []
 
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
+        if self.has_precondition(signature):
+            self.native_declarations.set('sigil_contract_take_call', 'declare ptr @sigil_contract_take_call()')
+            self.contract_caller := self.output('call ptr @sigil_contract_take_call()')
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
             if self.returns != 'none':

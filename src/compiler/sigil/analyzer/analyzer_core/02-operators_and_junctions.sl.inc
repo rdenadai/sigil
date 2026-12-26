@@ -567,7 +567,7 @@
         return result
 
     fn collection_placement(self, target: string, actual: string, value: Node) -> string:
-        if target.starts_with('Union[') or target.starts_with('Option[Union['):
+        if target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union['):
             if self.can_store(target, actual, value):
                 return target
             self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
@@ -580,7 +580,7 @@
         let expected_family = self.records.base(expected)
         if expected_family == family or (family == 'list' and expected_family == 'array'):
             let element = self.records.arguments(expected).get(0)
-            if not element.contains('$'):
+            if node.children.len() == 0 or not element.contains('$'):
                 hint := element
         let element = hint
         for item in node.children:

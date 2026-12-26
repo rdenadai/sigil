@@ -250,11 +250,51 @@
         self.annotate(node, 'none')
         return all_return
 
+    # This proof accepts only expressions whose values and operators have no user-defined effects.
+    fn scalar_contract(self, node: Node) -> bool:
+        if node.kind == 'Identifier':
+            let index = self.lookup(node.value)
+            if index < 0:
+                return false
+            let binding = self.bindings.get(index)
+            return (binding.parameter or not binding.mutable) and text_scalar(binding.type_name)
+        if node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+            return false
+        if node.kind not in ['IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'ByteLiteral', 'CharLiteral',
+                             'StringLiteral', 'Parenthesized', 'UnaryExpression', 'LogicalExpression',
+                             'BinaryExpression', 'ChainedComparisonExpression', 'TernaryExpression']:
+            return false
+        for child in node.children:
+            if not self.scalar_contract(child):
+                return false
+        return true
+
+    fn check_precondition(self, node: Node) -> None:
+        let signature = self.current_signature
+        if signature is Signature and signature.name == 'main':
+            self.error(node.token, 'E0400', '`main` has no caller, so it takes no contract')
+            return
+        if (node.value != 'requires' or signature is not Signature or signature.asynchronous or
+            signature.generator_element != '' or self.current_class != ''):
+            self.skip(node.token)
+            return
+        let condition = node.children.get(0)
+        let kind = self.expression_type(condition)
+        let tick = '`'
+        if kind != '' and not self.records.accepts('bool', kind):
+            self.error(condition.token, 'E0300', `{tick}{node.value}{tick} takes a bool, not {kind}`)
+        else if kind != '' and not self.scalar_contract(condition):
+            self.skip(node.token)
+        else if kind != '':
+            self.apply_condition_facts(condition, true)
+
     fn statement(self, node: Node) -> bool:
         if self.constructor and node.kind == 'MatchStatement':
             self.skip(node.token)
             return false
-        if node.kind == 'TypeAliasDeclaration':
+        if node.kind == 'ContractClause':
+            self.check_precondition(node)
+        else if node.kind == 'TypeAliasDeclaration':
             if self.scope != '' or self.parent_scopes.len() != 0:
                 self.error(node.token, 'E0400', `The type '{node.value}' has to be declared outside of functions`)
         else if node.kind == 'OwnedDeclaration':

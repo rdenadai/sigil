@@ -8,6 +8,10 @@ from analyzer_symbols import AnalysisIssue, Binding, GenericParameters, Signatur
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
 
+# Json has a closed, recursive layout. Its name is the leaf spelling used in its list and map members.
+export const JSON_TYPE = 'sigil_module_3_std_7_formats_4_json___Json'
+export const JSON_PAYLOAD = `Union[bool, float64, int64, list[{JSON_TYPE}], map[string, {JSON_TYPE}], string]`
+
 export const MAX_SPECIALIZATION_DEPTH: int64 = 32
 export const MAX_SPECIALIZATION_PARTS: int64 = 2000
 
@@ -107,6 +111,13 @@ export class RecordLayouts:
     foreign_layouts: map[string, RecordLayout] = {}
     enums: map[string, EnumLayout] = {}
     variant_owners: map[string, EnumLayout] = {}
+
+    pub fn install_json() -> None:
+        let items = self.apply_type('list', [JSON_TYPE])
+        let entries = self.apply_type('map', ['string', JSON_TYPE])
+        let payload = self.union_type(['bool', 'float64', 'int64', items, entries, 'string'])
+        let _ = self.apply_type('Option', [payload])
+        self.resolved_names.set('Json', JSON_TYPE)
 
     pub fn named_type(self, name: string) -> bool:
         return self.named_types.get(name) is not None or self.resolved_names.get(name) is not None
@@ -403,6 +414,8 @@ export class RecordLayouts:
         return None
 
     pub fn type_bound_issue(self, kind: string, active: GenericParameters, token: Token) -> Option[AnalysisIssue]:
+        if kind == JSON_TYPE:
+            return None
         if self.applications.len() == 0:
             return None
         let shape = self.applications.get(kind)
@@ -644,6 +657,8 @@ export class RecordLayouts:
         return self.base(kind) in ['any', 'all']
 
     pub fn contains_junction(self, kind: string) -> bool:
+        if kind == JSON_TYPE:
+            return false
         if self.junction(kind):
             return true
         for part in self.arguments(kind):
@@ -719,6 +734,8 @@ export class RecordLayouts:
             None => []
 
     pub fn has_open_enum(self, kind: string) -> bool:
+        if kind == JSON_TYPE:
+            return false
         let arguments = self.arguments(kind)
         if self.enum_type(kind) is not None and arguments.contains('Unknown'):
             return true
@@ -728,6 +745,8 @@ export class RecordLayouts:
         return false
 
     pub fn growing_enum_field(self, kind: string, owner: EnumLayout) -> bool:
+        if kind == JSON_TYPE:
+            return false
         let arguments = self.arguments(kind)
         if self.base(kind) == owner.name and owner.generics.names.len() > 0:
             let bound: map[string, string] = {}
