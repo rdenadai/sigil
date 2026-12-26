@@ -1,6 +1,7 @@
 """The functions that get and set the numbers of an array or a list, against the C runtime that they replace."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +20,8 @@ from tests.e2e.native_harness import (
     ROOT,
     _runtime_objects,
     require_asan,
+    run_program,
+    run_with_asan,
 )
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -126,16 +129,17 @@ def test_every_operation_leaves_the_state_that_the_runtime_leaves(tmp_path: Path
     codegen = SimpleNamespace(module=module, _collection_element_llvm_type=lambda element: C_TYPES[element][1])
     driver = [DRIVER]
     checks = []
-    for owner in HEADERS:
-        make = "sigil_array_new(&ops, start, length)" if owner == "array" else "sigil_list_new(&ops, start, length)"
+    # The driver makes arrays of 5 elements, once with a type that says it.
+    for owner, length in (("array", None), ("array", 5), ("list", None)):
+        make = f"sigil_{owner}_new(&ops, start, length)"
         for element, (c_type, _) in C_TYPES.items():
-            names = [f"{operation}_{owner}_{element}" for operation in ("get", "set")]
+            names = [f"{operation}_{owner}{length or ''}_{element}" for operation in ("get", "set")]
             for operation, name in zip(("get", "set"), names, strict=True):
-                function = access_function(codegen, owner, operation, element)
+                function = access_function(codegen, owner, operation, element, length)
                 wrapper = ir.Function(module, function.function_type, name=name)
                 builder = ir.IRBuilder(wrapper.append_basic_block("entry"))
                 builder.ret(builder.call(function, wrapper.args))
-            driver.append(f"DIFFERENTIAL({owner}, {c_type}, equal_{owner}_{element}, {', '.join(names)}, {make})\n")
+            driver.append(f"DIFFERENTIAL({owner}, {c_type}, equal_{names[0]}, {', '.join(names)}, {make})\n")
             checks.append(f"check_{names[0]}()")
     for owner in HEADERS:
         length = length_function(module, owner)
@@ -168,3 +172,61 @@ def test_every_operation_leaves_the_state_that_the_runtime_leaves(tmp_path: Path
             timeout=HANG_SECONDS,
         )
         assert result.returncode == 0, (command[0], result.stderr[-2000:])
+
+
+def test_a_loop_that_writes_elements_reads_the_header_once(tmp_path: Path) -> None:
+    source = """
+        import std.system.env as env
+
+        fn main() -> None:
+            let rounds = env.args().len() + 40
+            let values: array[int64, 4] = ![1, 2, 3, 4]
+            let first = values.get(0)
+            values.set(1, first)
+            for round in 0..rounds:
+                for i in 0..4:
+                    values.set(i, (values.get(i) + 3) % 1000)
+            print(values.get(3))
+    """
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=True)
+    assert (result.returncode, result.stdout) == (0, "124\n"), result.stderr
+    optimized = (tmp_path / "build" / "program_opt.ll").read_text()
+    main = optimized[optimized.index("@main(") :]
+    # Two writes before the loops could stay in the first block; the loops have more than ten.
+    assert len(re.findall(r"load i8, ptr", main)) <= 2
+
+
+def test_optimized_loops_see_every_change_of_a_collection(tmp_path: Path) -> None:
+    source = """
+        fn grow(values: list[int64], value: int64) -> None:
+            values.append(value)
+
+        fn shift(left: array[int64, 4], right: array[int64, 4]) -> None:
+            for i in 0..3:
+                left.set(i + 1, right.get(i) + 1)
+
+        fn same(values: list[int64], other: list[int64]) -> int64:
+            let total: int64 = 0
+            for i in 0..12:
+                other.set(i, values.get(i) + 1)
+                if i % 3 == 0:
+                    grow(values, i)
+                total += values.get(i) + other.len()
+            return total
+
+        fn main() -> None:
+            let fixed: array[int64, 4] = ![5, 0, 0, 0]
+            shift(fixed, fixed)
+            print(fixed.get(3))
+            let values: list[int64] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+            print(same(values, values))
+            print(values.len())
+            let words: array[float64, 3] = ![1.0, 2.0, 3.0]
+            let sum: float64 = 0.0
+            for word in words:
+                sum += word
+                words.set(2, 10.0)
+            print(sum)
+            values.set(13, 0)
+    """
+    run_with_asan(tmp_path, source, "8\n204\n13\n13\n", exit_code=1, optimize=True)

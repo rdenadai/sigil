@@ -35,21 +35,40 @@ FIELDS = {
 PLAIN_ELEMENTS = frozenset({BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64})
 
 
-def access_function(codegen: Any, owner: str, operation: str, element: SemanticType) -> ir.Function:
+def access_function(
+    codegen: Any, owner: str, operation: str, element: SemanticType, length: int | None = None
+) -> ir.Function:
     """The function that gets or sets an element by its index, with the arguments and the status of the runtime.
 
-    `owner` is "array", "list" or "set"; the elements of a set always go through the runtime.
+    `owner` is "array", "list" or "set"; the elements of a set always go through the runtime. `length` is the one
+    that the type of an array gives, which every value of the type has, so the access does not read it.
     """
     signature = ir.FunctionType(_FLAG, (_POINTER, _LENGTH, _POINTER))
     if owner not in HEADERS or element not in PLAIN_ELEMENTS:
         return _declared(codegen.module, f"sigil_{owner}_{operation}", _FLAG, signature.args)
-    name = f".sigil.{owner}.{operation}.{element}"
+    name = f".sigil.{owner}.{operation}.{element}" + (f".{length}" if length is not None else "")
     function = codegen.module.globals.get(name)
     if function is None:
         function = _new_inline_function(codegen.module, name, signature)
         layout = codegen._collection_element_llvm_type(element)
-        _emit_access(function, owner, operation, layout)
+        _emit_access(function, owner, operation, layout, length)
     return function
+
+
+def _place(module: ir.Module, access: ir.Instruction, owner: str, place: str) -> ir.Value:
+    """Tell the optimizer which part of an array an instruction reads or writes, as TBAA metadata.
+
+    The fields of a header and the elements are never the same memory, so a loop that writes elements does not have to
+    read the header again. All elements have one place, since two element types could follow each other in the same
+    memory. A call, and an access without a place, can still change everything. Lists have no places: their loops gain
+    less than 5% (see #514).
+    """
+    if owner != "array":
+        return access
+    root = module.add_metadata(["sigil array"])
+    kind = module.add_metadata([place, root, _LENGTH(0)])
+    access.set_metadata("tbaa", module.add_metadata([kind, kind, _LENGTH(0)]))
+    return access
 
 
 def length_function(module: ir.Module, owner: str) -> ir.Function:
@@ -67,8 +86,9 @@ def length_function(module: ir.Module, owner: str) -> ir.Function:
     return function
 
 
-def _emit_access(function: ir.Function, owner: str, operation: str, layout: ir.Type) -> None:
+def _emit_access(function: ir.Function, owner: str, operation: str, layout: ir.Type, fixed: int | None) -> None:
     collection, index, slot = function.args
+    module = function.module
     entry, bounds, access = (function.append_basic_block(name) for name in ("entry", "bounds", "access"))
     builder = ir.IRBuilder(entry)
     invalid = function.append_basic_block("invalid")
@@ -76,7 +96,7 @@ def _emit_access(function: ir.Function, owner: str, operation: str, layout: ir.T
     builder.cbranch(missing, invalid, bounds)
 
     builder.position_at_end(bounds)
-    length = builder.load(_field(builder, collection, owner, "length"), name="length")
+    length = _load_field(builder, collection, owner, "length") if fixed is None else _LENGTH(fixed)
     accepted = builder.icmp_unsigned("<", index, length, name="in_bounds")
     # Array writes check bounds before mutability in C. List writes report a refused mutation even out of bounds.
     if operation == "set" and owner == "array":
@@ -86,7 +106,7 @@ def _emit_access(function: ir.Function, owner: str, operation: str, layout: ir.T
         accepted = ir.IntType(1)(1)
     if operation == "set":
         for name in ("frozen", "held"):
-            state = builder.load(_field(builder, collection, owner, name), name=name)
+            state = _load_field(builder, collection, owner, name)
             accepted = builder.and_(accepted, builder.icmp_unsigned("==", state, state.type(0)))
     refused = function.append_basic_block("refused") if operation == "set" else invalid
     builder.cbranch(accepted, access, refused)
@@ -97,25 +117,30 @@ def _emit_access(function: ir.Function, owner: str, operation: str, layout: ir.T
     if operation == "set":
         builder.position_at_end(refused)
         runtime = _declared(function.module, f"sigil_{owner}_set", _FLAG, function.function_type.args)
-        builder.ret(builder.call(runtime, function.args))
+        status = builder.call(runtime, function.args)
+        # The runtime refuses for the same reason, and reports it. With a constant the optimizer knows that the program
+        # ends here, so a loop does not go on after a call that could change the array.
+        builder.ret(_FLAG(0) if owner == "array" else status)
 
     builder.position_at_end(access)
-    data = builder.load(_field(builder, collection, owner, "data"), name="data")
+    data = _load_field(builder, collection, owner, "data")
     stored = builder.gep(builder.bitcast(data, layout.as_pointer()), (index,), inbounds=True, name="stored")
     slot = builder.bitcast(slot, layout.as_pointer())
     if operation == "get":
-        builder.store(builder.load(stored, name="element"), slot)
+        builder.store(_place(module, builder.load(stored, name="element"), owner, "element"), slot)
     else:
         value = builder.load(slot, name="value")
-        previous = builder.load(stored, name="previous")
-        builder.store(value, stored)
+        previous = _place(module, builder.load(stored, name="previous"), owner, "element")
+        _place(module, builder.store(value, stored), owner, "element")
         # Like `equals` of the element type: -0.0 is 0.0, and NaN is always another value.
         if isinstance(layout, (ir.FloatType, ir.DoubleType)):
             changed = builder.fcmp_unordered("!=", previous, value, name="changed")
         else:
             changed = builder.icmp_unsigned("!=", previous, value, name="changed")
-        version = _field(builder, collection, owner, "mutation_version")
-        builder.store(builder.add(builder.load(version), builder.zext(changed, _LENGTH)), version)
+        version = _load_field(builder, collection, owner, "mutation_version")
+        version = builder.add(version, builder.zext(changed, _LENGTH))
+        field = _field(builder, collection, owner, "mutation_version")
+        _place(module, builder.store(version, field), owner, "mutation_version")
     builder.ret(_FLAG(1))
 
 
@@ -126,6 +151,10 @@ def _is_null(builder: ir.IRBuilder, collection: ir.Value) -> ir.Value:
 def _field(builder: ir.IRBuilder, collection: ir.Value, owner: str, name: str) -> ir.Value:
     header = builder.bitcast(collection, HEADERS[owner].as_pointer())
     return builder.gep(header, (_FIELD(0), _FIELD(FIELDS[owner][name])), inbounds=True)
+
+
+def _load_field(builder: ir.IRBuilder, collection: ir.Value, owner: str, name: str) -> ir.Value:
+    return _place(builder.module, builder.load(_field(builder, collection, owner, name), name=name), owner, name)
 
 
 def _declared(module: ir.Module, name: str, returns: ir.Type, parameters: tuple[ir.Type, ...]) -> ir.Function:
