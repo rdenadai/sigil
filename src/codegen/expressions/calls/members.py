@@ -289,9 +289,9 @@ class MemberAccessCodegenMixin:
         else:
             if slot is None and active_capture is not None:
                 receiver_type = active_capture[1]
-            if receiver_name in self._default_values:  # type: ignore[has-type]
-                receiver = self._default_values[receiver_name]
-                receiver_type = self._default_types.get(receiver_name)
+            if receiver_name in self._default_values:  # type: ignore[attr-defined]
+                receiver = self._default_values[receiver_name]  # type: ignore[attr-defined]
+                receiver_type = self._default_types.get(receiver_name)  # type: ignore[attr-defined]
             elif slot is not None:
                 receiver = self._builder.load(slot, name=str(node.value))
             elif receiver_name in self._active_captures:
@@ -323,40 +323,16 @@ class MemberAccessCodegenMixin:
         ):
             self._retain_managed(receiver, receiver_type)
             self._track_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
-            arguments, temporaries = self._emit_call_arguments(
-                member.children,
-                member.metadata.get("bound_arguments"),
-                member.metadata.get("bound_argument_names"),
-                member.metadata.get("bound_argument_defaults"),
-                argument_types=member.metadata.get("bound_argument_types"),
-                source_indices=member.metadata.get("bound_argument_source_indices"),
-                default_type_substitutions=member.metadata.get("default_type_substitutions"),
-                call=member,
-            )
-            types = member.metadata["bound_argument_types"]
-            synthetic = []
-            previous_defaults = self._default_values
-            self._default_values = dict(previous_defaults)
-            for index, (value, kind) in enumerate(zip(arguments, types, strict=True)):
-                argument = ASTNode(type=ASTType.IDENTIFIER, value=f"$collection_spread_{index}")
-                self._analysis["node_types"][self._keep_synthetic_node(argument)] = kind  # type: ignore[attr-defined]
-                self._default_values[str(argument.value)] = value
-                synthetic.append(argument)
-            call = ASTNode(type=member.type, value=member.value, children=synthetic, token=member.token)
-            call.metadata = {**member.metadata, "bound_arguments": synthetic}
-            access = ASTNode(type=node.type, value=node.value, children=[call], token=node.token)
-            access.metadata = dict(node.metadata)
-            try:
+            with self._spread_arguments(member) as arguments:  # type: ignore[attr-defined]
+                call = ASTNode(type=member.type, value=member.value, children=arguments, token=member.token)
+                call.metadata = {**member.metadata, "bound_arguments": arguments}
+                access = ASTNode(type=node.type, value=node.value, children=[call], token=node.token)
+                access.metadata = dict(node.metadata)
                 result = self._emit_member_access(
                     access, receiver, receiver_type, receiver_slot_override, borrowed_result=borrowed_result
                 )
-            finally:
-                self._default_values = previous_defaults
-                for argument in synthetic:
-                    self._analysis["node_types"].pop(id(argument), None)
-            if access.metadata.get("owned_typeops_result"):
-                node.metadata["owned_typeops_result"] = True
-            self._release_call_temporaries(temporaries)
+                if access.metadata.get("owned_typeops_result"):
+                    node.metadata["owned_typeops_result"] = True
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return result
         if "json_receiver" in member.metadata and json_function(receiver_type, "to_json") is not None:  # type: ignore[arg-type]

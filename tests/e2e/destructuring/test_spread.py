@@ -754,3 +754,199 @@ fn main() -> None:
 """,
         "first 1\nsecond 2\n7\n",
     )
+
+
+def test_a_spread_gives_the_argument_of_a_provided_method(tmp_path):
+    """`equals`, `compare` and the arithmetic methods of built-in types, records and derived classes."""
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn num(k: int32) -> int32:
+        ...
+
+record Point:
+    name: string
+    tags: list[string]
+
+@derive(Comparable, Cloneable)
+class Level:
+    pub n: int32
+    pub label: string
+    fn new(n: int32, label: string):
+        self.n = n
+        self.label = label
+
+class Own:
+    pub n: int32 = 3
+    pub fn compare(self, other: Own) -> int32:
+        return self.n - other.n
+
+enum Light:
+    Red
+    Named { text: string }
+
+fn text(n: int32) -> string:
+    return `text number {n}`
+
+fn order[T: Comparable](a: T, b: T) -> int32:
+    let one = (b,)
+    return a.compare(...one)
+
+fn same[T: Equatable](a: T, b: T) -> bool:
+    return a.equals(...(b,))
+
+fn total[T: Addable](a: T, b: T) -> T:
+    return a.add(...(b,))
+
+fn pair_of(n: int32) -> tuple[tuple[int32, string]]:
+    print('called')
+    return ((n, text(n)),)
+
+fn ask() -> int32 & {Ask}:
+    let one = (perform Ask.num(3),)
+    return (5).compare(...one) + (5).compare(...(perform Ask.num(9),)) * 10
+
+fn main():
+    let one = (7,)
+    print((5).compare(...one))
+    print((5).compare(...(5,)))
+    print(1.5.compare(...(0.5,)))
+    print(text(1).compare(...(text(2),)))
+    let pair = (2, text(2))
+    print(pair.compare(...(pair,)))
+    print(pair.compare(...pair_of(1)))
+    print(pair.equals(...pair_of(2)))
+    let point = Point { name: text(3), tags: [text(4)] }
+    print(point.equals(...(Point { name: text(3), tags: [text(4)] },)))
+    print(point.equals(...(point,)))
+    let level = Level(1, text(5))
+    print(level.compare(...(Level(2, text(5)),)))
+    print(level.equals(...(Level(1, text(5)),)))
+    print(Own().compare(...(Own(),)))
+    print(Light.Named { text: text(1) }.equals(...(Light.Named { text: text(1) },)))
+    let maybe: Option[string] = text(8)
+    print(maybe.equals(...(maybe,)))
+    print([text(1)].equals(...([text(1)],)))
+    print((5).add(...one))
+    print((5).subtract(other=7))
+    print((2, 3).equals(...((2, 3),), ...()))
+    print((5).negate(...()))
+    print(order(text(1), text(2)))
+    print(order(3, 2))
+    print(same(pair, pair))
+    print(same(point, point))
+    print(total(3, 4))
+    print(handle ask():
+        effect Ask.num(k) => resume k
+    )
+""",
+        """-1
+0
+1
+-1
+0
+called
+1
+called
+true
+true
+true
+-1
+false
+0
+true
+true
+true
+12
+-2
+true
+-5
+-1
+1
+true
+true
+7
+-9
+""",
+    )
+
+
+def test_a_provided_method_keeps_what_a_spread_gives(tmp_path):
+    """The argument converts, replaces the receiver, or fails before the call."""
+    run_with_asan(
+        tmp_path,
+        """@derive(Addable)
+record Vec:
+    x: int32
+    y: int32
+
+@derive(Comparable, Addable)
+class Coin:
+    pub n: int32
+    fn new(n: int32):
+        self.n = n
+
+class Holder[T: Comparable]:
+    pub value: T
+    fn new(value: T):
+        self.value = value
+    pub fn before(self, other: T) -> bool:
+        let one = (other,)
+        return self.value.compare(...one) < 0
+
+fn text(n: int32) -> string:
+    return `text number {n}`
+
+fn failing(n: int32) -> Result[tuple[string], string]:
+    if n > 1:
+        return Err(text(n))
+    return Ok((text(n),))
+
+fn tried(n: int32) -> Result[bool, string]:
+    let words = [text(1)]
+    return Ok(words.get(0).equals(...(try failing(n))))
+
+fn main():
+    let small: int32 = 4
+    let wide: int64 = 5
+    print(wide.compare(...(small,)))
+    print(wide.add(...(small,)))
+    let maybe: Option[string] = text(8)
+    print(maybe.equals(...(text(8),)))
+    print(maybe.equals(...(None,)))
+    let s = text(1)
+    print(s.equals(...((s := text(9)),)))
+    print(s)
+    let pair = (1, text(1))
+    print(pair.equals(...((pair := (1, text(2))),)))
+    print(pair)
+    print(Vec { x: 1, y: 2 }.add(...(Vec { x: 3, y: 4 },)))
+    print(Coin(3).add(...(Coin(4),)).n)
+    print(Holder(text(1)).before(text(2)))
+    print(Holder((1, text(1))).before((0, text(2))))
+    print(tried(1))
+    print(tried(2))
+    let other: Option[tuple[int32, string]] = pair
+    print(other?.equals(...(pair,)) ?? false)
+    let u: Union[int32, string] = text(3)
+    print(u.equals(...(text(3),)))
+    pair.equals(...(pair,))
+""",
+        """1
+9
+true
+false
+false
+text number 9
+false
+(1, text number 2)
+Vec { x: 4, y: 6 }
+7
+true
+false
+Ok(true)
+Err(text number 2)
+true
+true
+""",
+    )
