@@ -10,7 +10,8 @@ superseded-by:
 # Decompositions
 
 > **Status:** proposed. Answers [#667](https://git.rdenadai.dev/rdenadai/sigil/issues/667). Extends
-> [SEP-089](089-linear-algebra.md).
+> [SEP-089](089-linear-algebra.md). Needs the kernels of SEP-097
+> ([#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666)).
 
 ## Motivation
 
@@ -82,36 +83,54 @@ ask `rank`, or look at the small `values` of `svd`.
 
 The input is a matrix of `float64`, `float32`, `int32`, or `int8`, as in the rest of the module. `cholesky`
 keeps `float32`. The fields of the three records are always `Matrix[float64]`: the work is done in
-`float64` anyway, and a record has one type for each field. For a smaller one, `convert`. `complex` is a
-compile-time error for now. The last digits can differ between computers.
+`float64` anyway, and a record has one type for each field. For a smaller one, `convert`. `complex` comes
+[later](#complex-numbers). The last digits can differ between computers.
 
-## Our own C, or LAPACK
+## Written in Sigil
 
-LAPACK is the library behind NumPy for this. We wrote the four functions as an experiment in plain C, and
-compared them with the LAPACK in OpenBLAS 0.3.29. One thread, square matrices, on an Intel i7-8750H with other
-work running:
+All four functions are Sigil code, and no library is needed. We wrote them as an experiment, about 240 lines, and
+compared them with LAPACK, the library behind NumPy (in OpenBLAS 0.3.29). One thread, square matrices, on an Intel
+i7-8750H with other work running:
 
 | Rows | `cholesky` | `qr` | `eigh` | `svd` |
 |---|---|---|---|---|
-| 10 | 1 / 0.6 µs | 2 / 4 µs | 6 / 9 µs | 14 / 16 µs |
-| 100 | 0.09 / 0.03 ms | 0.33 / 0.29 ms | 1.0 / 0.8 ms | 5 / 1.4 ms |
-| 300 | 1.4 / 0.4 ms | 9 / 3.5 ms | 23 / 8 ms | 135 / 16 ms |
-| 1000 | 48 / 11 ms | 0.33 / 0.09 s | 1.3 / 0.28 s | 8.6 / 0.5 s |
+| 10 | 1 / 1 µs | 2 / 5 µs | 5 / 12 µs | 15 / 20 µs |
+| 100 | 0.07 / 0.03 ms | 0.4 / 0.3 ms | 1.3 / 0.9 ms | 7 / 1.7 ms |
+| 300 | 3 / 0.6 ms | 14 / 4 ms | 34 / 11 ms | 0.22 / 0.02 s |
+| 1000 | 0.07 / 0.01 s | 0.65 / 0.11 s | 1.7 / 0.23 s | 11 / 0.6 s |
 
-Each cell is our C / LAPACK. The parts of our `cholesky`, `qr`, and `eigh` were as exact as numbers of
-`float64` allow. For `svd` we compared only the largest value, which was the same in 12 digits.
+Each cell is Sigil / LAPACK.
 
-| | C of our own | LAPACK by SEP-094 |
-|---|---|---|
-| To install | nothing | OpenBLAS, about 45 MB, for who builds and for who runs the program |
-| Speed | within 0.2 ms up to 100 rows, and 4 ms for `svd` | 3 to 5 times faster for 1000 rows, and 17 times for `svd` |
-| Code of ours | about 350 lines of C, estimated from the experiment, beside the 413 of SEP-089 | about 200 lines around it: copies, because LAPACK reads columns and overwrites its input, 32-bit sizes, work space, and its error codes |
-| Rules of this page | written directly | the signs, the order, NaN, and the check of symmetry stay our work |
-| `complex` | a second version of everything | there already |
+- **As exact as LAPACK.** Directions were at right angles, and the parts gave `a` back, up to the last digits of
+  a `float64`. All values of `svd` agreed with LAPACK in 12 digits or more.
+- **Fast enough for what the module is for.** Most matrices here have few columns: points, measurements, features.
+  Up to 100 rows nobody notices a difference. For 1000 rows `svd` takes seconds, and the guide says so.
+- **They have to be optimized.** In a normal build they were 2 to 7 times slower. So their loops are kernels, as in
+  SEP-097: built once, always optimized, and linked like the C runtime.
 
-**Recommendation: C of our own.** Most matrices here have few columns: points, measurements, features. There
-it is as fast, and nobody installs anything. The functions do not name a library, so LAPACK can come
-later behind the same names. It is worth it when somebody needs 1000 rows many times, or `complex`.
+### How it is built
+
+| Layer | Where |
+|---|---|
+| the functions, their checks, records, and errors | `src/std/numbers/linalg.sl`, ordinary Sigil |
+| the loops | `src/std/numbers/kernels/`, with `ptr[float64]` in `unsafe:` |
+| the address of the elements of a matrix | one new internal function of the standard library. A program cannot call it |
+
+Integers and `float32` are converted to `float64` first, as today, so one version of each kernel is enough.
+
+### Complex numbers
+
+They no longer wait for a library. When `complex` is an element of a matrix (SEP-095), each function can get a second
+kernel for it. The names and the rules stay the same: `transpose` becomes the transposed conjugate, and "symmetric"
+means equal to that. Until then a complex matrix is a compile-time error. This proposal does the real numbers
+first.
+
+### The functions that exist
+
+`solve`, `inverse`, `determinant`, `rank`, `least_squares`, and `norm` are 413 lines of C. **They should move to Sigil
+later, one at a time, and not in this proposal.** They work and are well tested, and a program would notice nothing. The
+reasons to move them are one language for the whole module, and complex numbers: a new version is better written in
+Sigil. The rule for each: the same tests pass, and it is not slower.
 
 ## Complete example
 
@@ -154,20 +173,25 @@ fn main() -> Result[None, Error]:
 
 ## Implementation notes
 
-- `src/runtime/matrix/` gets a second file. `cholesky` works row by row. `qr` uses the reflections that
-  `least_squares` has already, without exchanging columns. `eigh` makes three diagonals and turns them
-  into one (QL with shifts). `svd` starts with `qr`, and then turns pairs of columns until all are at
-  right angles (Jacobi), which also keeps the digits of small values.
+- `cholesky` works row by row. `qr` uses reflections, as `least_squares` does, without exchanging columns.
+  `eigh` makes three diagonals and turns them into one (QL with shifts). `svd` starts with `qr`, and then turns
+  pairs of columns until all are at right angles (Jacobi), which also keeps the digits of small values.
 - `svd` of a matrix with more columns than rows takes the transposed matrix, and exchanges `left` and
   `right`.
 - Both `eigh` and `svd` repeat a step until nothing changes. A limit ends the program with a message
   and not with a wrong answer. The experiment needed at most 13 rounds of `svd`.
+- The sums of a product use eight places at a time, which the processor can add side by side. Without that, `cholesky`
+  took more than twice as long for 1000 rows.
+- [#679](https://git.rdenadai.dev/rdenadai/sigil/issues/679) comes first, so that the kernels can use `for`.
 - Tests: known matrices, products of the parts against `a`, columns at right angles, Hilbert matrices,
   columns that repeat, values that repeat, units from `1e-200` to `1e200`, and every row of the tables
   above. ASan runs with all of them.
 
 ## Alternatives considered
 
+- **LAPACK.** 4 to 7 times faster for 1000 rows, and about 20 times for `svd`. It needs a library of about 45 MB to build and
+  to run a program. The signs, the order, NaN, and the check of symmetry would stay our work.
+- **C of our own.** The same speed, and one more part of the standard library that is not Sigil.
 - **Tuples**, as in NumPy: `let q, r = linalg.qr(a)`. With `svd` everyone has to look up the order. A name
   says it.
 - **An option for the full shapes** of `qr` and `svd`. The extra columns are any directions at right angles
@@ -192,7 +216,8 @@ fn main() -> Result[None, Error]:
 
 | Question | Recommendation |
 |---|---|
-| C of our own, or LAPACK? | our own now, and LAPACK later for large matrices and `complex` |
+| Move `solve` and the others from C to Sigil? | yes, but later and one at a time |
+| Is `svd` with 11 seconds for 1000 rows good enough for the start? | yes. A faster way exists, probably a few times the work of `eigh`, with more code and less exact small values |
 | The name `eigh`? It is short and known from NumPy, but the `h` says little | `eigh`: who needs it will search for that name |
 | All four at once? | yes. If one has to wait, `svd` is the most work and the most useful, and `qr` the least asked for |
 
