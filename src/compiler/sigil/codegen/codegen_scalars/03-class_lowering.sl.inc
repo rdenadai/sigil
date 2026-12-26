@@ -80,6 +80,10 @@
         else:
             return Err(unsupported(node))
         let member = target.children.get(receiver_expression ? 1 : 0)
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+            let field = Node(member.kind, member.value, member.token, [])
+            receiver := try self.member_access(receiver, field, member.token)
+            member := member.children.get(0)
         let protocol_layout = self.layouts.protocols.get(receiver.kind)
         if protocol_layout is LoweredProtocol:
             return self.assign_protocol_field(receiver, protocol_layout, member, node)

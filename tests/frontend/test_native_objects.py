@@ -67,6 +67,35 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_holds_nested_field_targets_across_rhs_calls(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub value: int32
+    fn new(value: int32):
+        self.value = value
+class Box:
+    pub child: Counter
+    fn new(child: Counter):
+        self.child = child
+fn swap(box: Box, new_child: Counter) -> int32:
+    box.child := new_child
+    return 7
+fn main():
+    let original = Counter(3)
+    let replacement = Counter(50)
+    let box = Box(original)
+    box.child.value += swap(box, replacement)
+    print(original.value)
+    print(box.child.value)
+    box.child.value := 2
+    print(replacement.value)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "10\n50\n2\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_manages_classes_across_modules(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "store.sl").write_text(
         """module store
