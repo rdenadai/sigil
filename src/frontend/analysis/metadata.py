@@ -532,6 +532,9 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     ASTType.LOGICAL_EXPRESSION, TokenOperator(reference), node.children, node.token
                 )
             elif owner == "@c-pointer-constructor":
+                if key[0] == "IndexedCall":
+                    node.value = "ptr"
+                    node.metadata.pop("junction_callable_receiver_expression", None)
                 node.metadata["c_pointer_constructor"] = True
             elif owner == "@protocol-method":
                 receiver = wire_type(reference, types)

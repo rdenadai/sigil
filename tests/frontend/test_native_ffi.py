@@ -38,8 +38,12 @@ fn main():
         format_into(buffer, 64, 'plain é')
         c.puts(buffer)
         let copied = string(c.strchr(buffer, 97))
+        let reinterpreted = ptr[cstring](buffer)
+        print(reinterpreted.is_null())
         c.free(buffer)
     print(copied)
+    let empty = ptr[cstring]()
+    print(empty.is_null())
 """
     )
     return entry
@@ -78,7 +82,7 @@ def test_native_codegen_lowers_variadic_c_calls(
     )
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
-        "-7|5000000000|-1.50|item 7|é\nitem 7|item 9\nplain é\nain é\n",
+        "-7|5000000000|-1.50|item 7|é\nitem 7|item 9\nplain é\nfalse\nain é\ntrue\n",
         "",
     )
 
@@ -89,7 +93,7 @@ def test_native_frontend_preserves_the_variadic_c_signature(
 ) -> None:
     assert main(["run", str(c_formatting_project)]) == 0
     result = capfd.readouterr()
-    assert (result.out, result.err) == ("-7|5000000000|-1.50|item 7|é\nplain é\nain é\n", "")
+    assert (result.out, result.err) == ("-7|5000000000|-1.50|item 7|é\nplain é\nfalse\nain é\ntrue\n", "")
 
 
 def test_qualified_c_import_is_only_callable(
@@ -130,6 +134,7 @@ fn main():
 @pytest.mark.parametrize(
     ("declaration", "call", "message"),
     [
+        ("", "let wrong = ptr[cstring](1)", "E0354: ptr[cstring](...) takes no argument"),
         (
             "extern 'C' fn printf(pattern: string, ...) -> int32",
             "printf('%d', true)",

@@ -574,10 +574,17 @@
 
     fn indexed_call(self, node: Node, expected: string) -> string:
         let target = node.children.get(node.children.len() - 1)
+        if target.kind != 'IndexExpression':
+            self.skip(node.token)
+            return ''
         let callee = target.children.get(0)
         let index = target.children.get(1)
+        if callee.kind != 'Identifier' or index.kind != 'Identifier' or index.children.len() != 0 or self.lookup(callee.value) >= 0:
+            self.skip(node.token)
+            return ''
         let signature = self.functions.get(callee.value, -1)
-        if target.kind != 'IndexExpression' or callee.kind != 'Identifier' or index.kind != 'Identifier' or index.children.len() != 0 or signature < 0 or self.signatures.get(signature).generics.names.len() == 0 or self.lookup(callee.value) >= 0:
+        let pointer = callee.value == 'ptr' and self.builtin_pointer_name()
+        if not pointer and (signature < 0 or self.signatures.get(signature).generics.names.len() == 0):
             self.skip(node.token)
             return ''
         # A bare bracket name was kept as an index by the parser. The callee
@@ -587,4 +594,6 @@
         for position in 0..(node.children.len() - 1):
             arguments.append(node.children.get(position))
         arguments.append(Node('TypeArguments', '', callee.token, [written]))
+        if pointer:
+            return self.pointer_constructor(Node('CallExpression', callee.value, node.token, arguments), origin=node)
         return self.call_type(Node('CallExpression', callee.value, callee.token, arguments), expected)

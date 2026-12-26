@@ -229,7 +229,7 @@ class ScalarFunction:
                 let count = self.list_length(receiver.value)
                 self.release(receiver)
                 return Ok(Operand { kind: 'int64', value: count })
-        if node.kind == 'CallExpression' and node.value == 'ptr' and is_c_pointer(kind):
+        if node.kind in ['CallExpression', 'IndexedCall'] and is_c_pointer(kind):
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@c-pointer-constructor':
                 if node.children.len() == 1:

@@ -160,8 +160,7 @@
         let index = self.functions.get(node.value, -1)
         if node.value == 'super' and self.current_class != '':
             return self.super_constructor(node)
-        if (index < 0 and binding < 0 and node.value == 'ptr' and not self.records.named_type(node.value) and
-            not self.records.contains(node.value) and self.records.class_types.get(node.value) is None):
+        if node.value == 'ptr' and self.builtin_pointer_name():
             return self.pointer_constructor(node)
         if index < 0 and self.lookup(node.value) < 0:
             if self.records.named_type(node.value):
@@ -318,7 +317,13 @@
             self.annotate(node, left, '@builtin-spread')
         return left
 
-    fn pointer_constructor(self, node: Node) -> string:
+    fn builtin_pointer_name(self) -> bool:
+        return (self.lookup('ptr') < 0 and self.functions.get('ptr', -1) < 0 and not self.imported_name('ptr') and
+                not self.records.named_type('ptr') and not self.records.contains('ptr') and
+                self.records.class_types.get('ptr') is None and self.records.enum_type('ptr') is None and
+                self.records.protocol_layout('ptr') is None)
+
+    fn pointer_constructor(self, node: Node, origin: Option[Node] = None) -> string:
         let parameters = node.children.len()
         if parameters == 0:
             self.skip(node.token)
@@ -340,5 +345,5 @@
                 return ''
             if actual == '':
                 return ''
-        self.annotate(node, kind, '@c-pointer-constructor')
+        self.annotate(origin ?? node, kind, '@c-pointer-constructor')
         return kind
