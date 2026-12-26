@@ -135,6 +135,8 @@ fn array_runtime() -> list[string]:
 
 fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: LoweredTypes, is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
+        if unit.analysis.tests.get(signature.name) is not None:
+            continue
         if signature.native_intrinsic != '' or signature.generics.names.len() != 0:
             functions.set(qualified(unit.analysis.module_name, signature.name), signature)
             continue
@@ -226,7 +228,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             continue
         let declaration = source_declaration(parsed)
         let node = declaration.kind == 'ExternWrapper' ? declaration.children.get(declaration.children.len() - 1) : declaration
-        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'TypeAliasDeclaration', 'ProtocolDeclaration', 'ExternDeclaration',
+        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'TypeAliasDeclaration', 'ProtocolDeclaration', 'ExternDeclaration', 'TestDeclaration',
                         'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             continue
         if node.kind == 'ClassDeclaration':
