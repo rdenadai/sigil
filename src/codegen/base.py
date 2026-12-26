@@ -10,6 +10,7 @@ from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, qualified_codegen_name
+from src.codegen.class_counts import define_class_counts
 from src.codegen.expressions.effects.cps.flow.normalize.names import name_locals_apart
 from src.codegen.expressions.lifetimes import mark_replaced_reads
 from src.codegen.expressions.lowering.intrinsics import emit_native_function
@@ -442,6 +443,7 @@ class CodegenBase(LlvmTypeMixin):
             self._emit_worker_module()  # type: ignore[attr-defined]
         self._extend_native_arguments()  # type: ignore[attr-defined]
         self._move_stack_slots_to_entry()
+        define_class_counts(self.module)
         return str(self.module)
 
     @property

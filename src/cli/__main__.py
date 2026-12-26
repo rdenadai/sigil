@@ -1,5 +1,3 @@
-import sys
+from src.cli.leave import sigil
 
-from src.cli import main
-
-sys.exit(main())
+sigil()

@@ -7,8 +7,8 @@ requires-python = ">=3.13"
 dependencies = ["llvmlite>=0.45.1,<0.46"]
 
 [project.scripts]
-sigil = "src.cli:main"
-sigilc = "src.main:main"
+sigil = "src.cli.leave:sigil"
+sigilc = "src.cli.leave:sigilc"
 
 [build-system]
 requires = ["uv_build>=0.8.17,<0.14"]

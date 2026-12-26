@@ -197,6 +197,7 @@ WORKLOADS: dict[str, tuple[Callable[[int], str], int, int]] = {
     "matrix_product": (matrix_product, 12, 400),
     "nbody": (nbody, 100, 150000),
     "objects": (objects, 5, 10000),
+    "objects_scalar": (objects, 5, 10000),
     "results": (results, 1000, 20000000),
     "sort_search": (sort_search, 500, 700000),
     "text_parse": (text_parse, 200, 300000),

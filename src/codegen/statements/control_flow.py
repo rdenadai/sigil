@@ -469,7 +469,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         runtime_element_type = self._collection_element_llvm_type(array_type.element)
         element_slot = self._entry_alloca(runtime_element_type, "for_array_element")
-        array_runtime = access_function(self, "array", "get", array_type.element)
+        array_runtime = access_function(self, "array", "get", array_type.element, array_type.length)
         found = self._builder.call(
             array_runtime,
             (self._builder.load(array_slot), current_index, self._void_pointer(element_slot)),
