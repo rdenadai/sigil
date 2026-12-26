@@ -160,8 +160,8 @@
                 self.skip(member.token)
                 return
             else:
-                required_layout.add(RecordField { name: member.value, kind: kind, has_default: false,
-                    mutable: not class_modifier(member, 'CONST') })
+                # A named protocol field is a mutable requirement in the current language.
+                required_layout.add(RecordField { name: member.value, kind: kind, has_default: false, mutable: true })
 
     fn same_protocol_method(self, first: ClassMethod, second: ClassMethod) -> bool:
         return (first.is_static == second.is_static and first.signature.return_type == second.signature.return_type and
@@ -543,6 +543,36 @@
         let _ = self.known_integers.remove(index)
         return target
 
+    fn protocol_assignment(self, node: Node, left: Node, receiver: string, layout: RecordLayout, binding: int64) -> string:
+        let member = left.children.get(0)
+        if member.children.len() != 0:
+            self.skip(left.token)
+            return ''
+        if not self.bindings.get(binding).mutable:
+            self.error(left.token, 'E0366', `Cannot assign through constant variable '{left.value}'`)
+            return ''
+        let field = layout.field(member.value)
+        if field is not RecordField:
+            self.error(left.token, 'E0362', `Unknown protocol field '{member.value}'`)
+            return ''
+        if not field.mutable:
+            self.error(left.token, 'E0366', `Cannot assign to constant protocol field '{member.value}'`)
+            return ''
+        let target = self.records.substitute(field.kind, self.records.bindings(layout, receiver))
+        let value = node.children.get(1)
+        let actual = self.expression_type(value, target)
+        if actual == '':
+            return ''
+        if node.token.kind not in ['=', ':=']:
+            if self.compound_scalar(node, value, binding, target, actual) == '':
+                return ''
+        else if not self.can_store(target, actual, value):
+            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
+            return ''
+        self.annotate(member, target)
+        self.annotate(left, target, binding_index=binding)
+        return target
+
     fn assignment(self, node: Node) -> string:
         let left = node.children.get(0)
         if self.lambda_depth != 0:
@@ -556,6 +586,9 @@
                 let origin = self.lookup(left.value)
                 if origin >= 0:
                     let receiver = self.bindings.get(origin).type_name
+                    let interface_layout = self.records.protocol_layout(receiver)
+                    if interface_layout is RecordLayout:
+                        return self.protocol_assignment(node, left, receiver, interface_layout, origin)
                     let layout = self.classes.get(self.records.base(receiver))
                     if layout is ClassLayout:
                         return self.class_assignment(node, left, layout, origin, receiver)

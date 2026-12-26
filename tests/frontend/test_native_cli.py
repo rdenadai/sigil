@@ -338,3 +338,27 @@ fn main():
         "41\n🙂\n"
     )
     assert captured.err == ""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("field_modifier", ["", "const "])
+def test_native_writes_through_a_protocol(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path, field_modifier: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        f"""protocol Counted:
+    {field_modifier}value: int32
+class Counter:
+    pub value: int32 = 1
+fn main():
+    let item: Counted = Counter()
+    item.value += 41
+    print(item.value)
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "42\n"
+    assert captured.err == ""
