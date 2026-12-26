@@ -1,0 +1,600 @@
+from lexer_core import Token
+from parser_ast import Node
+from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, class_modifier, eager_static_value, merge_class_orders
+from analyzer_text import text_method, text_scalar
+from analyzer_collections import collection_method, mutates_collection
+from analyzer_blocking import BlockingEdge, FunctionReference, infer_blocking
+from analyzer_effects import EffectOperations, HandlerCoverage
+from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_scalar
+from analyzer_flow import block_falls_through, loop_has_break, loop_never_exits, loop_repeated_names
+from analyzer_purity import PurityFailure, prove_pure
+from analyzer_ownership import analyze_owned_body
+from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
+from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
+from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal
+from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, plain_byte, type_name
+
+from analyzer_standard_math import math_intrinsics
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, Signature
+
+export class ScalarAnalysis:
+    pub bindings: list[Binding] = []
+    pub errors: list[AnalysisIssue] = []
+    open_results: list[AnalysisIssue] = []
+    open_variants: list[OpenVariant] = []
+    pub unsupported: Option[Token] = None
+    module_names: map[string, int64] = {}
+    local_names: map[string, int64] = {}
+    narrowed: map[int64, string] = {}
+    pub signatures: list[Signature] = []
+    pub records: RecordLayouts = RecordLayouts()
+    pub classes: map[string, ClassLayout] = {}
+    pub effect_catalog: map[string, EffectOperations] = {}
+    effect_coverage: list[HandlerCoverage] = []
+    blocking_calls: list[BlockingEdge] = []
+    function_references: list[FunctionReference] = []
+    pub class_order: list[ClassLayout] = []
+    current_class: string = ''
+    constructor: bool = false
+    unsafe_depth: int64 = 0
+    finally_depth: int64 = 0
+    try_scope_depth: int64 = 0
+    before_instance: bool = false
+    conditional_value_depth: int64 = 0
+    lambda_depth: int64 = 0
+    receiver_aliases: set[int64] = {}
+    receiver_callables: set[int64] = {}
+    current_signature: Option[Signature] = None
+    checking_default: bool = false
+    assigned_fields: set[string] = {}
+    initialized_fields: set[string] = {}
+    super_anchor: Option[Token] = None
+    pub module_name: string = ''
+    pub modules: map[string, ModuleExports] = {}
+    pub exports: ModuleExports = ModuleExports()
+    pub annotations: list[Annotation] = []
+    pub call_placements: list[CallPlacement] = []
+    pub specialized_calls: list[SpecializedCall] = []
+    self_kind: string = ''
+    statics: StaticInitialization = StaticInitialization()
+    pub capture_types: bool = false
+    imported_values: map[string, Binding] = {}
+    imported_functions: map[string, Signature] = {}
+    module_paths: map[string, string] = {}
+    namespace_paths: set[string] = {}
+    imported_types: set[string] = {}
+    functions: map[string, int64] = {}
+    finish_parameters: map[string, string] = {}
+    scope: string = ''
+    expected_return: string = ''
+    empty_generics: GenericParameters = GenericParameters()
+    active_generics: GenericParameters = GenericParameters()
+    parent_scopes: list[LexicalScope] = []
+    loop_depth: int64 = 0
+    known_integers: map[int64, int64] = {}
+
+    fn skip(self, token: Token) -> None:
+        if self.unsupported is None:
+            self.unsupported := token
+
+    fn error(self, token: Token, code: string, message: string, note: string = '', help: string = '') -> None:
+        self.errors.append(AnalysisIssue { token: token, code: code, message: describe_record_type(message), note: note, help: help })
+
+    fn lookup(self, name: string) -> int64:
+        if self.scope != '' or self.parent_scopes.len() > 0:
+            let local_index = self.local_names.get(name, -1)
+            if local_index >= 0:
+                return local_index
+        let depth = self.parent_scopes.len()
+        loop depth > 0:
+            depth -= 1
+            let outer = self.parent_scopes.get(depth).names.get(name, -1)
+            if outer >= 0:
+                return outer
+        return self.module_names.get(name, -1)
+
+    fn annotate(self, node: Node, inferred: string, reference_module: string = '', reference_name: string = '', binding_index: int64 = -1, variant: string = '', selects_member: bool = false) -> None:
+        if self.capture_types and inferred != '':
+            self.annotations.append(Annotation { kind: node.kind, token: node.token, value: node.value,
+                                                inferred: inferred, reference_module: reference_module, reference_name: reference_name,
+                                                binding_index: binding_index, variant: variant, selects_member: selects_member })
+
+    fn expression_type(self, node: Node, expected: string = '') -> string:
+        let conditional = self.constructor and node.kind in ['CoalesceExpression', 'LogicalExpression', 'TernaryExpression', 'MatchExpression']
+        if conditional:
+            self.conditional_value_depth += 1
+        let inferred = self.infer_expression(node, expected)
+        if conditional:
+            self.conditional_value_depth -= 1
+        self.annotate(node, inferred)
+        return inferred
+
+    fn infer_expression(self, node: Node, expected: string) -> string:
+        if node.kind == 'IntegerLiteral':
+            let value = integer_literal(node.value)
+            if value is None:
+                self.skip(node.token)
+                return ''
+            return fits_int32(value ?? 0) ? 'int32' : 'int64'
+        if node.kind == 'FloatLiteral':
+            let kind = expected in ['@wide-float', 'float64'] ? 'float64' : 'float32'
+            if finite_decimal(node.value) or fitting_decimal(node.value, kind):
+                return kind
+            self.skip(node.token)
+            return ''
+        if node.kind == 'BooleanLiteral':
+            return 'bool'
+        if node.kind == 'ByteLiteral':
+            if node.value.contains('\\'):
+                self.skip(node.token)
+                return ''
+            if plain_byte(node.value):
+                return 'byte'
+            self.error(node.token, 'E0380', 'byte literal must decode to exactly one byte')
+            return ''
+        if node.kind == 'CharLiteral':
+            if node.value.contains('\\'):
+                self.skip(node.token)
+                return ''
+            let count = 0
+            for _ in node.value:
+                count += 1
+            if count != 1:
+                self.error(node.token, 'E0380', 'char literal must decode to exactly one character')
+                return ''
+            return 'char'
+        if node.kind == 'ComplexLiteral':
+            if finite_decimal(node.value.slice(0, node.value.len() - 1)):
+                return 'complex'
+            self.skip(node.token)
+            return ''
+        if node.kind == 'StringLiteral' and not node.value.contains('\\'):
+            return 'string'
+        if node.kind == 'NoneLiteral':
+            return 'none'
+        if node.kind == 'Parenthesized' and node.children.len() == 1:
+            return self.infer_expression(node.children.get(0), expected)
+        if node.kind == 'CallExpression':
+            return self.call_type(node, expected)
+        if node.kind == 'CastExpression':
+            return self.cast_expression(node)
+        if node.kind == 'IndexedCall':
+            return self.indexed_call(node, expected)
+        if node.kind == 'RecordLiteral':
+            return self.record_literal(node, expected)
+        if node.kind == 'LambdaExpression':
+            return self.lambda_type(node, expected)
+        if node.kind == 'ClassMemberAccess' and node.children.len() >= 1:
+            if self.before_instance and node.value in ['self', 'super']:
+                self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                return ''
+            if node.value == 'super' and self.current_class != '':
+                return self.super_method(node, expected)
+            let receiver = self.lookup(node.value)
+            if receiver >= 0 and node.children.len() == 1:
+                let kind = self.bindings.get(receiver).type_name
+                let layout = self.classes.get(self.records.base(kind))
+                if layout is ClassLayout:
+                    return self.class_member(node, layout, node.children.get(0), receiver, receiver_kind=kind, expected=expected)
+                return kind == '' ? '' : self.value_member(node, kind, node.children.get(0), receiver)
+            let class_name = self.records.class_types.get(node.value, '')
+            let layout = self.classes.get(class_name)
+            if layout is ClassLayout:
+                return self.class_namespace(node, node, layout, expected)
+            let enumeration = self.enum_access(node, expected)
+            if enumeration is not None:
+                return enumeration ?? ''
+            if node.children.len() == 1 and (self.module_paths.get(node.value) is not None or self.namespace_paths.contains(node.value)):
+                return self.module_member(node, expected)
+        if node.kind == 'ReceiverMember':
+            let receiver = self.expression_type(node.children.get(0))
+            let layout = self.classes.get(self.records.base(receiver))
+            if layout is ClassLayout:
+                return self.class_member(node, layout, node.children.get(1), -1, receiver_kind=receiver, expected=expected)
+            return receiver == '' ? '' : self.value_member(node, receiver, node.children.get(1), -1)
+        if node.kind == 'Identifier' and node.children.len() == 0:
+            if self.before_instance and node.value == 'self':
+                self.error(node.token, 'E0361', `Undefined variable 'self'`)
+                return ''
+            if self.constructor and node.value == 'self' and self.constructor_missing().len() != 0:
+                self.skip(node.token)
+            let binding = self.lookup(node.value)
+            if binding >= 0:
+                let original = self.bindings.get(binding).type_name
+                let inferred = self.narrowed.get(binding, original)
+                self.annotate(node, inferred, inferred == original ? '' : '@narrowed', binding_index=binding)
+                return inferred
+            let imported = self.imported_values.get(node.value)
+            if imported is Binding:
+                self.annotate(node, imported.type_name, imported.module_name, imported.name)
+                return imported.type_name
+            let index = self.functions.get(node.value, -1)
+            if self.records.named_type(node.value):
+                self.error(node.token, 'E0300', `'{node.value}' names a type, not a value`)
+                return ''
+            let candidate = index < 0 ? self.imported_functions.get(node.value) : self.signatures.get(index)
+            if candidate is Signature and candidate.effects.len() > 0:
+                self.skip(node.token)
+                return ''
+            if candidate is Signature and candidate.c_import_name != '':
+                self.error(node.token, 'E0337', `C function '{candidate.c_import_name}' can only be called directly`,
+                           help='Write a function that calls it in an unsafe: block, and use that function as the value')
+                return ''
+            if candidate is Signature and candidate.generics.names.len() == 0 and node.value != 'main':
+                self.function_references.append(FunctionReference(candidate, node.token))
+                let types: list[string] = []
+                for kind in candidate.parameter_types:
+                    types.append(kind)
+                types.append(candidate.return_type)
+                let kind = self.records.apply_type(`fn:{candidate.name}`, types)
+                self.annotate(node, kind, candidate.module_name, candidate.name)
+                return kind
+        if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
+            return self.binary_type(node, expected)
+        if node.kind == 'ChainedComparisonExpression':
+            return self.chained_comparison(node)
+        if node.kind == 'UnaryExpression':
+            return self.unary_type(node, expected in ['@wide-float', 'float64'] and self.literal_arithmetic(node) ? '@wide-float' : '')
+        if node.kind == 'RangeExpression':
+            return self.range_type(node)
+        if node.kind == 'StringTemplate':
+            return self.string_template(node)
+        if node.kind == 'JunctionLiteral':
+            return self.junction_literal(node, expected)
+        if node.kind in ['ListLiteral', 'ArrayLiteral']:
+            return self.sequence_type(node, expected)
+        if node.kind == 'TupleLiteral':
+            return self.tuple_type(node, expected)
+        if node.kind == 'MatrixLiteral':
+            return self.matrix_literal(node, expected)
+        if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
+            return self.hash_collection_type(node, expected)
+        if node.kind == 'IndexExpression':
+            let source = self.expression_type(node.children.get(0))
+            if self.records.junction(source):
+                let index = self.expression_type(node.children.get(1))
+                if index == '':
+                    return ''
+                if not integer_type(index):
+                    self.error(node.token, 'E0300', 'Junction index must be an integer')
+                    return ''
+                return source
+            if self.records.base(source) in ['tuple', 'list', 'map', 'set', 'array']:
+                self.error(node.token, 'E0381', 'Indexing is currently supported only for junctions')
+                return ''
+            self.skip(node.token)
+            return ''
+        if node.kind == 'CoalesceExpression':
+            return self.coalesce_expression(node)
+        if node.kind == 'TryExpression':
+            return self.try_expression(node, expected)
+        if node.kind == 'AwaitExpression':
+            return self.await_task(node)
+        if node.kind == 'PerformExpression':
+            return self.perform_effect(node)
+        if node.kind == 'HandleExpression':
+            return self.handle_effect(node, expected)
+        if node.kind in ['ResumeExpression', 'AbortExpression']:
+            let verb = node.kind == 'ResumeExpression' ? 'resume' : 'abort'
+            self.error(node.token, 'E0375', `{verb} requires a handler clause`)
+            return ''
+        if node.kind == 'SafeMemberExpression':
+            return self.safe_member_expression(node)
+        if node.kind == 'TernaryExpression':
+            return self.conditional_value(node, expected)
+        if node.kind == 'MatchExpression' or node.kind == 'MatchStatement':
+            return self.match_value(node, expected)
+        if node.kind == 'TypeTest':
+            return self.type_test(node)
+        if node.kind == 'AssignmentExpression':
+            return self.assignment(node)
+        self.skip(node.token)
+        return ''
+
+    fn lambda_capture_problem(self, body: Node, parameters: list[Node]) -> string:
+        if self.lookup('self') < 0 or self.current_class == '':
+            return ''
+        let shadowed: set[string] = {}
+        for parameter in parameters:
+            shadowed.add(parameter.value)
+        let pending = [body]
+        loop pending.len() > 0:
+            let child = pending.pop()
+            if child is Node:
+                if child.kind in ['Identifier', 'ClassMemberAccess', 'CallExpression'] and not shadowed.contains(child.value):
+                    let index = self.lookup(child.value)
+                    if child.value in ['self', 'super'] or self.receiver_aliases.contains(index):
+                        return 'Lambdas cannot capture self because this creates an uncollectable cycle'
+                    if self.receiver_callables.contains(index):
+                        return `Lambdas cannot capture '{child.value}', a 'callable' taken from self: it can hold self, which creates an uncollectable cycle`
+                for nested in child.children:
+                    pending.append(nested)
+        return ''
+
+    fn track_receiver_alias(self, destination: int64, kind: string, initializer: Node) -> None:
+        if self.current_class == '':
+            return
+        let origin = initializer.kind in ['Identifier', 'ClassMemberAccess'] ? self.lookup(initializer.value) : -1
+        let receiver = origin >= 0 and (initializer.value == 'self' or self.receiver_aliases.contains(origin))
+        let same_receiver = receiver and initializer.kind == 'Identifier'
+        let captures_callable = self.records.is_callable_kind(kind) and (receiver or self.receiver_callables.contains(origin))
+        let _ = self.receiver_aliases.remove(destination)
+        let _ = self.receiver_callables.remove(destination)
+        if same_receiver:
+            self.receiver_aliases.add(destination)
+        if captures_callable:
+            self.receiver_callables.add(destination)
+
+    fn lambda_type(self, node: Node, expected: string) -> string:
+        let parts = node.children
+        let params = parts.get(0)
+        let returns = parts.get(1).children
+        let body = parts.get(2).children
+        let effects = parts.get(4)
+        if (parts.get(3).children.len() != 0 or params.value != '' or effects.value != '' or
+                effects.children.len() != 0 or body.len() != 1 or self.constructor):
+            self.skip(node.token)
+            return ''
+        let capture_problem = self.lambda_capture_problem(body.get(0), params.children)
+        if capture_problem != '':
+            self.error(node.token, 'E0381', capture_problem)
+            return ''
+        let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        let contextual = self.records.is_callable_kind(target) ? self.records.arguments(target) : []
+        let types: list[string] = []
+        for index in 0..params.children.len():
+            let param = params.children.get(index)
+            if param.children.len() != 1:
+                self.skip(param.token)
+                return ''
+            let type_node = param.children.get(0)
+            let kind = ''
+            if type_node.kind == 'Unannotated':
+                if index + 1 >= contextual.len():
+                    self.error(node.token, 'E0373', `Cannot infer the type of parameter '{param.value}'`)
+                    return ''
+                kind := contextual.get(index)
+                if kind.starts_with('$') and not self.active_generics.names.contains(kind.slice(1, kind.len())):
+                    self.skip(node.token)
+                    return ''
+            else:
+                kind := self.annotation(type_node)
+                if kind == '':
+                    return ''
+            types.append(kind)
+        let result = returns.len() != 0 ? self.annotation(returns.get(0)) : contextual.len() != 0 ? contextual.get(contextual.len() - 1) : ''
+        if returns.len() != 0 and result == '':
+            return ''
+        if result.starts_with('$') and not self.active_generics.names.contains(result.slice(1, result.len())):
+            result := ''
+        self.enter_scope()
+        self.lambda_depth += 1
+        let scope = self.scope
+        self.scope := `{scope}.lambda`
+        for index in 0..params.children.len():
+            let param = params.children.get(index)
+            let kind = types.get(index)
+            if self.local_names.get(param.value, -1) >= 0:
+                self.error(node.token, 'E0360', `Parameter '{param.value}' already declared`)
+            self.local_names.set(param.value, self.bindings.len())
+            self.bindings.append(Binding { name: param.value, type_name: kind, mutable: true, parameter: true,
+                                           scope: self.scope, token: param.token })
+        let value = body.get(0)
+        let inferred = self.expression_type(value, result)
+        self.scope := scope
+        self.lambda_depth -= 1
+        self.leave_scope()
+        if inferred == '':
+            return ''
+        if result != '' and result != 'none' and not self.can_store(result, inferred, value):
+            self.error(value.token, 'E0300', `Cannot return {self.records.shown(inferred)} from lambda returning {self.records.shown(result)}`)
+            return ''
+        types.append(result == '' ? inferred : result)
+        return self.records.apply_type('Lambda', types)
+
+    fn callable_value(self, node: Node, index: int64) -> string:
+        let symbol = self.bindings.get(index)
+        let types = self.records.arguments(symbol.type_name)
+        let count = types.len() - 1
+        let result = types.get(count)
+        if node.children.len() < count:
+            self.skip(node.token)
+            return ''
+        if node.children.len() > count:
+            self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {node.children.len()}`)
+            return ''
+        for position in 0..count:
+            let argument = node.children.get(position)
+            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+                self.skip(argument.token)
+                return ''
+            let wanted = types.get(position)
+            let actual = self.expression_type(argument, wanted)
+            if actual != '' and not self.can_store(wanted, actual, argument):
+                self.error(argument.token, 'E0307', `Argument {position + 1} expects {wanted}, got {actual}`)
+        self.annotate(node, result, binding_index=index)
+        return result
+
+    fn cast_expression(self, node: Node) -> string:
+        let target = type_name(node.value)
+        if target == '':
+            self.skip(node.token)
+            return ''
+        for operand in node.children:
+            let source = self.expression_type(operand, target == 'float64' ? '@wide-float' : '')
+            if source == '':
+                return ''
+            if target == 'complex' and source == 'complex':
+                self.error(node.token, 'E0300', 'Cannot use complex as a complex component')
+                return ''
+            if not castable(source, target):
+                if target == 'string' or target == 'bool':
+                    if source != 'complex' and source != 'none' and self.records.base(source) != source:
+                        self.skip(node.token)
+                        return ''
+                self.error(node.token, 'E0300', `Cannot cast {source} to {target}`)
+                return ''
+        return target
+
+    fn integer_constant(self, node: Node) -> Option[int64]:
+        if node.kind == 'IntegerLiteral':
+            return integer_literal(node.value)
+        if node.kind == 'Identifier':
+            let index = self.lookup(node.value)
+            if index < 0:
+                return None
+            let constant = self.bindings.get(index).integer_value
+            return constant is not None ? constant : self.known_integers.get(index)
+        if node.kind == 'UnaryExpression' and (node.token.kind == '-' or node.token.kind == '+'):
+            let inner = self.integer_constant(node.children.get(0))
+            return node.token.kind == '+' or inner is None ? inner : -(inner ?? 0)
+        if node.kind == 'BinaryExpression':
+            let lhs = self.integer_constant(node.children.get(0))
+            let rhs = self.integer_constant(node.children.get(1))
+            let a = lhs ?? 0
+            let b = rhs ?? 0
+            if lhs is None or rhs is None or not fits_int32(a) or not fits_int32(b):
+                return None
+            return match node.token.kind:
+                '+' => a + b
+                '-' => a - b
+                '*' => a * b
+                '//' => b == 0 ? None : a // b
+                '%' => b == 0 ? None : a % b
+                _ => None
+        return None
+
+    fn fixed_integer(self, node: Node) -> bool:
+        if node.kind == 'Identifier':
+            let index = self.lookup(node.value)
+            return index >= 0 and not self.bindings.get(index).mutable
+        for child in node.children:
+            if not self.fixed_integer(child):
+                return false
+        return true
+
+    fn can_store(self, target: string, actual: string, value: Node) -> bool:
+        if self.records.accepts(target, actual):
+            return true
+        if (target == 'int8' and (actual == 'int32' or actual == 'int64') or target == 'int32' and actual == 'int64') and self.fixed_integer(value):
+            let number = self.integer_constant(value)
+            return number is not None and fits_integer(target, number ?? 0)
+        return false
+
+    fn fits_narrow_literal(self, kind: string, node: Node, anchor: Option[Token] = None) -> bool:
+        if kind != 'int8' and kind != 'int32':
+            return true
+        let value = signed_integer_literal(node)
+        if value is None or fits_integer(kind, value ?? 0):
+            return true
+        self.error(anchor ?? node.token, 'E0380', `Value {value ?? 0} out of range for {kind}`)
+        return false
+
+    fn unary_type(self, node: Node, expected: string = '') -> string:
+        if node.token.kind in ['++', '--']:
+            let operand = node.children.get(0)
+            let layout = self.static_target(operand)
+            if layout is ClassLayout:
+                return self.static_assignment(node, operand, layout)
+            if operand.kind == 'Identifier':
+                return self.postfix_scalar(node, operand)
+        let kind = self.expression_type(node.children.get(0), expected)
+        if kind == '':
+            return ''
+        return self.unary_result(node, kind, 0)
+
+    fn postfix_scalar(self, node: Node, operand: Node) -> string:
+        let index = self.lookup(operand.value)
+        if index < 0:
+            self.skip(operand.token)
+            return ''
+        let binding = self.bindings.get(index)
+        let kind = binding.type_name
+        if not binding.mutable or kind == 'complex' or not numeric_type(kind):
+            self.skip(node.token)
+            return ''
+        self.annotate(operand, kind, binding_index=index)
+        let old = self.known_integers.get(index)
+        if old is not None and fits_int32(old ?? 0):
+            let result = (old ?? 0) + (node.token.kind == '++' ? int64(1) : int64(-1))
+            self.known_integers.set(index, result)
+        else:
+            let _ = self.known_integers.remove(index)
+        return kind
+
+    fn unary_result(self, node: Node, kind: string, depth: int64) -> string:
+        if self.records.junction(kind):
+            if depth >= 32 or node.token.kind in ['++', '--', '+']:
+                self.skip(node.token)
+                return ''
+            let results: list[string] = []
+            for member in self.records.arguments(kind):
+                let result = self.unary_result(node, member, depth + 1)
+                if result == '':
+                    return ''
+                results.append(result)
+            return self.records.apply_type(self.records.base(kind), results)
+        if node.token.kind == 'NOT':
+            if kind != 'bool':
+                self.error(node.token, 'E0300', `Unary 'not' requires bool`)
+                return ''
+            return 'bool'
+        if node.token.kind == '~':
+            if kind == 'byte' or not integer_type(kind):
+                self.error(node.token, 'E0300', `Unary '~' requires integer operand`)
+                return ''
+            return kind
+        if node.token.kind == '+' and numeric_type(kind):
+            return kind
+        if node.token.kind == '-' and kind == 'byte':
+            self.error(node.token, 'E0300', `Unary '-' requires signed numeric operand`)
+            return ''
+        if node.token.kind == '-' and (numeric_type(kind) or self.records.covers(kind, 'Negatable', self.active_generics)):
+            return kind
+        if node.token.kind == '-' and kind.slice(0, 1) == '$':
+            self.error(node.token, 'E0300', `Unary operator requires numeric operand, got {kind}`)
+            return ''
+        self.skip(node.token)
+        return ''
+
+    fn optional_comparison_hint(self, kind: string, operand: Node) -> string:
+        if self.records.base(kind) != 'Option':
+            return ''
+        let payload = self.records.arguments(kind).get(0)
+        if payload == 'int8' and operand.kind == 'JunctionLiteral':
+            return '@call:int8'
+        if self.records.base(payload) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
+            return payload
+        return ''
+
+    fn supports_comparing_tasks(self, kind: string, token: Token) -> bool:
+        let signature = self.current_signature
+        if signature is Signature and kind.contains('$') and not signature.comparison_uses.contains(kind):
+            signature.comparison_uses.append(kind)
+        if self.records.holds_task(kind):
+            self.error(token, 'E0300', 'Task values have no ==')
+            return false
+        return true
+
+    fn membership_type(self, node: Node, needle: Node, container: Node) -> string:
+        let held = self.expression_type(container)
+        if held == '':
+            return ''
+        let family = self.records.base(held)
+        let element = held == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array'] ? self.records.arguments(held).get(0) : ''
+        if element == '' or self.records.contains_class(element):
+            self.skip(node.token)
+            return ''
+        let actual = self.expression_type(needle, element)
+        if actual == '':
+            return ''
+        if family == 'map' or family == 'set':
+            if not self.check_key_conversion(element, actual, needle):
+                return ''
+        if not self.supports_comparing_tasks(actual, node.token) or not self.supports_comparing_tasks(element, node.token):
+            return ''
+        let integer_range = family == 'range' and integer_type(actual)
+        if not integer_range and not self.can_store(element, actual, needle):
+            self.error(node.token, 'E0300', `Cannot check membership of {actual} in {held}`)
+            return ''
+        return 'bool'

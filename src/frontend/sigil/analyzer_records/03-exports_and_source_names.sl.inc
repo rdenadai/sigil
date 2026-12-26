@@ -1,0 +1,121 @@
+fn type_source(node: Node) -> string:
+    if node.kind == 'TypeNamedArgument':
+        return `{node.value}={type_source(node.children.get(0))}`
+    let name = node.token.kind == 'IDENTIFIER' ? node.value : node.token.value
+    if node.children.len() == 0:
+        return name
+    let arguments: list[string] = []
+    for argument in node.children:
+        arguments.append(type_source(argument))
+    return `{name}[{', '.join(arguments)}]`
+
+fn builtin_protocol(name: string) -> bool:
+    return match name:
+        'Stringable' => true
+        'Equatable' => true
+        'Hashable' => true
+        'Comparable' => true
+        'Sized' => true
+        'Addable' => true
+        'Subtractable' => true
+        'Multipliable' => true
+        'Divisible' => true
+        'Negatable' => true
+        'Error' => true
+        _ => false
+
+fn bound_failure(kind: string, protocol_name: string) -> string:
+    return `Type '{kind}' does not conform to protocol '{protocol_name}'`
+
+export fn describe_record_type(kind: string) -> string:
+    return kind.replace('$', '')
+
+export class ModuleExports:
+    pub c_imports: map[string, Signature] = {}
+    pub values: map[string, Binding] = {}
+    pub functions: map[string, Signature] = {}
+    pub record_types: map[string, string] = {}
+    pub named_types: map[string, string] = {}
+    pub class_names: map[string, string] = {}
+    pub class_catalog: map[string, ClassLayout] = {}
+    pub other_names: set[string] = {}
+    pub incomplete: bool = false
+    pub layouts: RecordLayouts = RecordLayouts()
+
+export fn signed_integer_literal(node: Node) -> Option[int64]:
+    if node.kind == 'IntegerLiteral':
+        return integer_literal(node.value)
+    if node.kind == 'UnaryExpression' and (node.token.kind == '-' or node.token.kind == '+'):
+        let operand = signed_integer_literal(node.children.get(0))
+        if operand is not None:
+            return node.token.kind == '-' ? -(operand ?? 0) : operand
+    return None
+
+fn numeric_literal_kind(node: Node) -> int32:
+    if node.kind == 'IntegerLiteral':
+        return 3
+    if node.kind == 'FloatLiteral':
+        return 1
+    if node.kind == 'UnaryExpression' or node.kind == 'Parenthesized':
+        return numeric_literal_kind(node.children.get(0))
+    if node.kind == 'MatchExpression' and node.children.len() > 1:
+        let kind: int32 = 3
+        for index in 1..node.children.len():
+            let arm = node.children.get(index)
+            let value = arm.children.get(arm.children.len() - 1)
+            let arm_kind = numeric_literal_kind(value)
+            if arm_kind == 0:
+                return 0
+            kind := min(kind, arm_kind)
+        return kind
+    if node.kind == 'TernaryExpression' or node.kind == 'BinaryExpression':
+        let ternary = node.kind == 'TernaryExpression'
+        let operator = node.token.kind
+        if not ternary and operator != '+' and operator != '-' and operator != '*' and operator != '/' and operator != '//' and operator != '%' and operator != '**':
+            return 0
+        let left = numeric_literal_kind(node.children.get(ternary ? 1 : 0))
+        let right = numeric_literal_kind(node.children.get(ternary ? 2 : 1))
+        if left == 0 or right == 0:
+            return 0
+        return operator == '/' or left == 1 or right == 1 ? 1 : 3
+    return 0
+
+export fn argument_rank(value: Node) -> int32:
+    if value.kind in ['ListLiteral', 'SetLiteral', 'ArrayLiteral', 'TupleLiteral', 'MapLiteral', 'MapEntry']:
+        let rank: int32 = 4
+        for child in value.children:
+            if child.kind not in ['StringLiteral', 'BooleanLiteral', 'CharLiteral', 'NoneLiteral', 'ByteLiteral']:
+                rank := min(rank, argument_rank(child))
+        return rank == 4 ? 0 : rank
+    let kind = numeric_literal_kind(value)
+    if kind == 3:
+        let number = signed_integer_literal(value)
+        if number is not None and not fits_int32(number ?? 0):
+            return 2
+    return kind
+
+fn contains_empty_literal(node: Node) -> bool:
+    if node.kind not in ['ListLiteral', 'SetLiteral', 'MapLiteral', 'ArrayLiteral', 'TupleLiteral', 'MapEntry']:
+        return false
+    if node.children.len() == 0:
+        return node.kind != 'TupleLiteral'
+    for child in node.children:
+        if contains_empty_literal(child):
+            return true
+    return false
+
+export fn record_argument_order(arguments: list[Node], count: int64) -> list[int64]:
+    if count <= 1:
+        return count == 0 ? [] : [0]
+    # Stable ordering matches the reference analyzer: nonnumeric values decide
+    # types before floating, wide integer and ordinary integer literals.
+    let ranks: list[int32] = []
+    for index in 0..count:
+        let value = arguments.get(index).children.get(0)
+        ranks.append(contains_empty_literal(value) ? 4 : argument_rank(value))
+    let order: list[int64] = []
+    for rank in 0..5:
+        for index in 0..ranks.len():
+            if ranks.get(index) == rank:
+                order.append(index)
+    return order

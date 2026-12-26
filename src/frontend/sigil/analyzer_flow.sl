@@ -1,0 +1,158 @@
+from parser_ast import Node
+
+record LoopExits:
+    break_reachable: bool = false
+    next_reachable: bool = true
+
+fn constant_condition(condition: Node, value: string) -> bool:
+    return condition.kind == 'BooleanLiteral' and condition.value == value
+
+fn block_exits(body: list[Node]) -> LoopExits:
+    let break_reachable = false
+    let next_reachable = true
+    for statement in body:
+        if not next_reachable:
+            break
+        let exits = statement_exits(statement)
+        break_reachable := break_reachable or exits.break_reachable
+        next_reachable := exits.next_reachable
+    return LoopExits { break_reachable: break_reachable, next_reachable: next_reachable }
+
+fn statement_exits(node: Node) -> LoopExits:
+    if node.kind == 'BreakStatement':
+        return LoopExits { break_reachable: true, next_reachable: false }
+    if node.kind == 'ContinueStatement' or node.kind == 'ReturnStatement':
+        return LoopExits { next_reachable: false }
+    if node.kind == 'LoopStatement' and loop_never_exits(node):
+        return LoopExits { next_reachable: false }
+    if node.kind == 'TryStatement':
+        let protected = block_exits(node.children.get(0).children)
+        let breaks = protected.break_reachable
+        let falls = protected.next_reachable
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if clause.kind == 'FinallyClause':
+                let cleanup = block_exits(clause.children)
+                if not cleanup.next_reachable:
+                    return cleanup
+                breaks := breaks or cleanup.break_reachable
+            else:
+                let recovery = block_exits(clause.children.get(clause.children.len() - 1).children)
+                breaks := breaks or recovery.break_reachable
+                falls := falls or recovery.next_reachable
+        return LoopExits { break_reachable: breaks, next_reachable: falls }
+    if node.kind != 'ConditionalStatement':
+        return LoopExits {}
+    let break_reachable = false
+    let next_reachable = false
+    for branch in node.children:
+        let body = branch.children
+        let final_branch = branch.kind == 'ElseStatement'
+        if not final_branch:
+            let condition = branch.children.get(0)
+            if constant_condition(condition, 'false'):
+                continue
+            final_branch := constant_condition(condition, 'true')
+            body := branch.children.get(1).children
+        let exits = block_exits(body)
+        break_reachable := break_reachable or exits.break_reachable
+        next_reachable := next_reachable or exits.next_reachable
+        if final_branch:
+            return LoopExits { break_reachable: break_reachable, next_reachable: next_reachable }
+    return LoopExits { break_reachable: break_reachable }
+
+export fn loop_never_exits(node: Node) -> bool:
+    let condition = node.children.get(0).children
+    let infinite = condition.len() == 0 or constant_condition(condition.get(0), 'true')
+    return infinite and not block_exits(node.children.get(1).children).break_reachable
+
+
+export fn block_falls_through(body: list[Node]) -> bool:
+    return block_exits(body).next_reachable
+
+export fn loop_has_break(body: list[Node]) -> bool:
+    return block_exits(body).break_reachable
+
+fn assignment_names(node: Node, names: set[string]) -> None:
+    if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
+        names.add(node.children.get(0).value)
+    if node.kind == 'DestructuringAssignment':
+        let targets = [node.children.get(1)]
+        loop targets.len() > 0:
+            let target = targets.pop()
+            if target is Node:
+                if target.kind in ['Identifier', 'IdentifierPattern', 'RestPattern']:
+                    names.add(target.value)
+                for part in target.children:
+                    targets.append(part)
+    for child in node.children:
+        assignment_names(child, names)
+
+fn add_names(target: set[string], source: set[string]) -> None:
+    for name in source:
+        target.add(name)
+
+record LoopWrites:
+    next_names: set[string]
+    continue_names: set[string]
+    falls_through: bool = true
+    continues: bool = false
+
+fn block_writes(body: list[Node]) -> LoopWrites:
+    let next_names: set[string] = {}
+    let continue_names: set[string] = {}
+    let continues = false
+    for node in body:
+        let writes = statement_writes(node)
+        if writes.continues:
+            continues := true
+            add_names(continue_names, next_names)
+            add_names(continue_names, writes.continue_names)
+        if not writes.falls_through:
+            return LoopWrites { next_names: {}, continue_names: continue_names, falls_through: false, continues: continues }
+        add_names(next_names, writes.next_names)
+    return LoopWrites { next_names: next_names, continue_names: continue_names, continues: continues }
+
+fn statement_writes(node: Node) -> LoopWrites:
+    let next_names: set[string] = {}
+    let continue_names: set[string] = {}
+    if node.kind == 'ContinueStatement':
+        return LoopWrites { next_names: next_names, continue_names: continue_names, falls_through: false, continues: true }
+    if node.kind in ['BreakStatement', 'ReturnStatement', 'AbortExpression']:
+        return LoopWrites { next_names: next_names, continue_names: continue_names, falls_through: false }
+    if node.kind != 'ConditionalStatement':
+        assignment_names(node, next_names)
+        return LoopWrites { next_names: next_names, continue_names: continue_names, falls_through: not (node.kind == 'LoopStatement' and loop_never_exits(node)) }
+    let tested: set[string] = {}
+    let falls_through = false
+    let continues = false
+    let has_else = false
+    for branch in node.children:
+        let body = branch.children
+        if branch.kind == 'ElseStatement':
+            has_else := true
+        else:
+            assignment_names(branch.children.get(0), tested)
+            body := branch.children.get(1).children
+        let branch_writes = block_writes(body)
+        if branch_writes.falls_through:
+            add_names(next_names, tested)
+            add_names(next_names, branch_writes.next_names)
+            falls_through := true
+        if branch_writes.continues:
+            add_names(continue_names, tested)
+            add_names(continue_names, branch_writes.continue_names)
+            continues := true
+    if not has_else:
+        add_names(next_names, tested)
+    return LoopWrites { next_names: next_names, continue_names: continue_names,
+                        falls_through: falls_through or not has_else, continues: continues }
+
+export fn loop_repeated_names(body: list[Node], condition: list[Node]) -> set[string]:
+    let writes = block_writes(body)
+    let repeated: set[string] = {}
+    add_names(repeated, writes.next_names)
+    add_names(repeated, writes.continue_names)
+    for expression in condition:
+        assignment_names(expression, repeated)
+    return repeated

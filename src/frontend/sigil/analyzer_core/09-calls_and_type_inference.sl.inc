@@ -1,0 +1,614 @@
+    fn builtin_range(self, node: Node) -> string:
+        for argument in node.children:
+            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+                self.skip(argument.token)
+                return ''
+        let count = node.children.len()
+        if count < 1 or count > 3:
+            self.error(node.token, 'E0306', `range expects 1, 2, or 3 arguments, got {count}`)
+            return ''
+        let result = 'int32'
+        for index in 0..count:
+            let argument = node.children.get(index)
+            let kind = self.expression_type(argument)
+            if kind == '':
+                return ''
+            if kind not in ['int32', 'int64']:
+                self.skip(argument.token)
+                return ''
+            if index == 2:
+                let step = self.integer_constant(argument)
+                if step is not None and (step ?? 1) == 0:
+                    self.error(argument.token, 'E0380', 'range step cannot be zero')
+                    return ''
+            if kind == 'int64':
+                result := kind
+        return self.records.apply_type('range', [result])
+
+    fn call_signature(self, node: Node, signature: Signature, expected_result: string, parent_call: bool = false,
+                      parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None) -> string:
+        if signature.c_import_name != '' and self.unsafe_depth == 0:
+            self.error(node.token, 'E0353', `The call of the C function '{signature.c_import_name}' needs an unsafe: block`,
+                       help='The compiler cannot see what C does with its arguments; mark the call with unsafe:')
+            return ''
+        for effect_name in signature.effects:
+            if self.finally_depth != 0 and effect_name != 'Blocking':
+                self.error(node.token, 'E0375', 'finally cannot suspend')
+                return ''
+            if not self.require_effect(effect_name, node.token):
+                return ''
+        let arguments: list[Node] = []
+        let written_types = explicit_types
+        for argument in node.children:
+            if argument.kind == 'TypeArguments':
+                written_types := argument
+            else if argument.kind != 'SourceEnd':
+                arguments.append(argument)
+        let type_count = signature.generics.names.len()
+        if written_types is Node and written_types.children.len() != type_count:
+            let noun = signature.class_constructor ? 'Class' : 'Function'
+            let message = signature.class_constructor and type_count == 0 ? `Class '{node.value}' is not generic` : `{noun} '{node.value}' expects {type_count} type argument(s), got {written_types.children.len()}`
+            self.error(node.token, 'E0372', message)
+            return ''
+        let supplied = arguments.len()
+        let expected = signature.parameters.len()
+        let has_defaults = false
+        for param in signature.parameters:
+            if param.children.len() > 1:
+                has_defaults := true
+        let has_named = false
+        for argument in arguments:
+            if argument.kind == 'NamedArgument':
+                has_named := true
+            else if argument.kind == 'SpreadExpression':
+                self.skip(argument.token)
+                return ''
+        let exact_arity = not has_named and not has_defaults and not parent_pool
+        if type_count == 0 and exact_arity and supplied != expected:
+            self.arity_error(node, signature, supplied)
+            return signature.return_type
+        let bound: list[int64] = []
+        let actual_types: list[string] = []
+        for _ in 0..expected:
+            bound.append(-1)
+        let position: int64 = 0
+        let source_index: int64 = 0
+        let named_seen = false
+        for argument in arguments:
+            let value = argument
+            let parameter = position
+            if argument.kind == 'NamedArgument':
+                named_seen := true
+                parameter := -1
+                let candidate: int64 = 0
+                for named in signature.parameters:
+                    if named.value == argument.value:
+                        parameter := candidate
+                        break
+                    candidate += 1
+                if parameter < 0:
+                    let noun = parent_pool ? 'super argument' : 'argument'
+                    self.error(argument.token, 'E0363', `Unknown {noun} '{argument.value}'`)
+                    return signature.return_type
+                if bound.get(parameter) >= 0:
+                    self.error(argument.token, 'E0363', `Argument '{argument.value}' was provided more than once`)
+                    return signature.return_type
+                value := argument.children.get(0)
+            else:
+                if named_seen:
+                    self.error(argument.token, 'E0363', 'Positional argument cannot follow named argument')
+                    return signature.return_type
+                if position >= expected:
+                    if exact_arity and type_count != 0:
+                        break
+                    self.error(node.token, 'E0306', `Function expects at most {expected} arguments`)
+                    return signature.return_type
+                position += 1
+            if type_count == 0:
+                let wanted = signature.parameter_types.get(parameter)
+                let placed = value.kind == 'JunctionLiteral' and numeric_type(wanted) ? `@call:{wanted}` : wanted
+                actual_types.append(self.expression_type(value, placed))
+            bound.set(parameter, source_index)
+            source_index += 1
+        if type_count != 0:
+            let type_arguments = match written_types:
+                written: Node => written.children
+                None => []
+            return self.specialize_call(node, signature, arguments, bound, type_arguments, expected_result, exact_arity)
+        if self.capture_types and parent_call:
+            let names: list[string] = []
+            let types: list[string] = []
+            let owners: list[string] = []
+            let placement: list[int64] = []
+            for index in 0..signature.parameters.len():
+                let position = bound.get(index)
+                if parent_pool and position < 0:
+                    continue
+                names.append(signature.parameters.get(index).value)
+                types.append(signature.parameter_types.get(index))
+                owners.append(parent_owners.get(index))
+                placement.append(position)
+            self.call_placements.append(CallPlacement { kind: node.kind, token: node.token, value: node.value,
+                                                        positions: placement, names: names, types: types, owners: owners })
+        else if self.capture_types and signature.class_callable:
+            self.capture_specialized_call(node, bound, [], signature.parameter_types, signature.class_bindings)
+        else if self.capture_types and (has_named or has_defaults):
+            self.call_placements.append(CallPlacement { kind: node.kind, token: node.token, value: node.value, positions: bound })
+        let distributed: list[int64] = []
+        let routed: list[string] = []
+        for part in 0..expected:
+            let selected = bound.get(part)
+            if selected < 0:
+                let param = signature.parameters.get(part)
+                if param.children.len() == 1:
+                    let noun = parent_pool ? 'super argument' : 'argument'
+                    self.error(node.token, 'E0306', `Missing required {noun} '{param.value}'`)
+                    break
+                continue
+            let argument = arguments.get(selected)
+            let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+            let actual = actual_types.get(selected)
+            let wanted = signature.parameter_types.get(part)
+            if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
+                if (parent_call or parent_pool or signature.class_callable or signature.name != node.value or has_defaults or
+                        not self.junction_argument_fits(wanted, actual, 0)):
+                    self.skip(value.token)
+                    return ''
+                distributed.append(part)
+                routed.append(actual)
+                continue
+            if (wanted == 'int8' or wanted == 'int32') and actual != '':
+                if not self.fits_narrow_literal(wanted, value):
+                    break
+                if wanted == 'int8' and self.can_store(wanted, actual, value):
+                    continue
+            if floating_type(wanted) and integer_type(actual) and signed_integer_literal(value) is not None:
+                continue
+            if actual != '' and not self.records.accepts(wanted, actual):
+                let message = parent_pool ? `Super argument '{signature.parameters.get(part).value}' type mismatch` : `Argument {part + 1} expects {self.records.shown(wanted)}, got {self.records.shown(actual)}`
+                let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(part).value}' is declared as {wanted}`
+                let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
+                self.error(value.token, 'E0307', message, note=note, help=help)
+                break
+        if distributed.len() != 0:
+            let result = self.junction_call_result(routed, signature.return_type, 0)
+            if result == '':
+                self.skip(node.token)
+                return ''
+            let indices: list[string] = []
+            for index in distributed:
+                indices.append(string(index))
+            self.annotate(node, result, '@junction-call', ','.join(indices))
+            return result
+        return signature.return_type
+
+    fn junction_argument_fits(self, target: string, source: string, depth: int64) -> bool:
+        if depth >= 32:
+            return false
+        if self.records.junction(source):
+            for member in self.records.arguments(source):
+                if not self.junction_argument_fits(target, member, depth + 1):
+                    return false
+            return true
+        return self.records.accepts(target, source)
+
+    fn junction_call_result(self, arguments: list[string], returns: string, depth: int64) -> string:
+        if depth >= 32:
+            return ''
+        let mode = ''
+        for part in arguments:
+            if self.records.junction(part):
+                mode := self.records.base(part)
+                break
+        if mode == '':
+            return returns
+        let members: list[string] = []
+        if not self.junction_call_combinations(arguments, returns, depth, 0, [], members):
+            return ''
+        return self.records.apply_type(mode, members)
+
+    fn junction_call_combinations(self, arguments: list[string], returns: string, depth: int64,
+                                  parameter: int64, selected: list[string], output: list[string]) -> bool:
+        if output.len() >= 1024:
+            return false
+        if parameter == arguments.len():
+            let result = self.junction_call_result(selected, returns, depth + 1)
+            if result == '':
+                return false
+            output.append(result)
+            return true
+        let given = arguments.get(parameter)
+        let alternatives = self.records.junction(given) ? self.records.arguments(given) : [given]
+        for part in alternatives:
+            selected.append(part)
+            let done = self.junction_call_combinations(arguments, returns, depth, parameter + 1, selected, output)
+            let _ = selected.pop()
+            if not done:
+                return false
+        return true
+
+    fn generic_numeric_rank(self, kind: string, value: Node) -> int32:
+        if numeric_type(kind) or self.records.base(kind) in ['array', 'list', 'set', 'tuple', 'map']:
+            return argument_rank(value)
+        return 4
+
+    fn collect_numeric_hints(self, pattern: string, actual: string, value: Node,
+                             hints: map[string, string], ranks: map[string, int32]) -> None:
+        if pattern.starts_with('$'):
+            let rank = self.generic_numeric_rank(actual, value)
+            if rank < ranks.get(pattern, 4):
+                hints.set(pattern, actual)
+                ranks.set(pattern, rank)
+            return
+        let family = self.records.base(pattern)
+        if family != self.records.base(actual) or family not in ['list', 'set', 'array', 'tuple', 'map']:
+            return
+        let templates = self.records.arguments(pattern)
+        let kinds = self.records.arguments(actual)
+        if templates.len() != kinds.len():
+            return
+        if value.kind in ['ListLiteral', 'SetLiteral', 'ArrayLiteral']:
+            for child in value.children:
+                self.collect_numeric_hints(templates.get(0), kinds.get(0), child, hints, ranks)
+        else if value.kind == 'TupleLiteral' and value.children.len() == kinds.len():
+            for index in 0..kinds.len():
+                self.collect_numeric_hints(templates.get(index), kinds.get(index), value.children.get(index), hints, ranks)
+        else if value.kind == 'MapLiteral':
+            for entry in value.children:
+                if entry.kind == 'MapEntry':
+                    for index in 0..2:
+                        self.collect_numeric_hints(templates.get(index), kinds.get(index), entry.children.get(index), hints, ranks)
+        else:
+            for index in 0..kinds.len():
+                self.collect_numeric_hints(templates.get(index), kinds.get(index), value, hints, ranks)
+
+    fn can_place_numeric_literals(self, target: string, actual: string, value: Node) -> bool:
+        if target == actual:
+            return true
+        if numeric_type(target) and numeric_type(actual):
+            return (target in ['int8', 'int32', 'int64', 'float32', 'float64'] and argument_rank(value) > 0 and
+                    (floating_type(target) or integer_type(actual)))
+        let family = self.records.base(target)
+        if family != self.records.base(actual):
+            return false
+        let kinds = self.records.arguments(actual)
+        let wants = self.records.arguments(target)
+        if kinds.len() != wants.len():
+            return false
+        if value.kind in ['ListLiteral', 'SetLiteral', 'ArrayLiteral'] and family in ['list', 'set', 'array']:
+            if family == 'array' and kinds.get(1) != wants.get(1):
+                return false
+            for child in value.children:
+                if not self.can_place_numeric_literals(wants.get(0), kinds.get(0), child):
+                    return false
+            return true
+        if value.kind == 'TupleLiteral' and family == 'tuple' and value.children.len() == kinds.len():
+            for index in 0..kinds.len():
+                if not self.can_place_numeric_literals(wants.get(index), kinds.get(index), value.children.get(index)):
+                    return false
+            return true
+        if value.kind == 'MapLiteral' and family == 'map' and kinds.get(0) == wants.get(0):
+            for entry in value.children:
+                if entry.kind != 'MapEntry' or not self.can_place_numeric_literals(wants.get(1), kinds.get(1), entry.children.get(1)):
+                    return false
+            return true
+        return false
+
+    fn place_numeric_literals(self, target: string, actual: string, value: Node) -> bool:
+        if target == actual:
+            return true
+        if numeric_type(target) and numeric_type(actual):
+            if value.kind == 'MatchExpression':
+                for index in 1..value.children.len():
+                    let arm = value.children.get(index)
+                    if not self.place_numeric_literals(target, actual, arm.children.get(arm.children.len() - 1)):
+                        return false
+            else if value.kind == 'TernaryExpression':
+                if (not self.place_numeric_literals(target, actual, value.children.get(1)) or
+                    not self.place_numeric_literals(target, actual, value.children.get(2))):
+                    return false
+            else:
+                let placed = self.adapt_junction_operand(value, actual, target)
+                if placed != target:
+                    if placed != '':
+                        self.skip(value.token)
+                    return false
+                return true
+        else:
+            let wants = self.records.arguments(target)
+            let kinds = self.records.arguments(actual)
+            for index in 0..value.children.len():
+                let node = value.children.get(index)
+                if value.kind == 'MapLiteral':
+                    if not self.place_numeric_literals(wants.get(1), kinds.get(1), node.children.get(1)):
+                        return false
+                else:
+                    let position = value.kind == 'TupleLiteral' ? index : 0
+                    if not self.place_numeric_literals(wants.get(position), kinds.get(position), node):
+                        return false
+        self.annotate(value, target, '@junction-number')
+        return true
+
+    fn fit_int8_expression(self, value: Node, sign: int64, anchor: Token) -> Option[bool]:
+        if value.kind == 'Parenthesized' and value.children.len() == 1:
+            return self.fit_int8_expression(value.children.get(0), sign, anchor)
+        if value.kind == 'UnaryExpression' and value.token.kind in ['+', '-']:
+            return self.fit_int8_expression(value.children.get(0), value.token.kind == '-' ? -sign : sign, anchor)
+        if value.kind == 'TernaryExpression':
+            let left = self.fit_int8_expression(value.children.get(1), sign, anchor)
+            if left is None or not (left ?? false):
+                return left
+            return self.fit_int8_expression(value.children.get(2), sign, anchor)
+        if value.kind == 'MatchExpression':
+            for index in 1..value.children.len():
+                let arm = value.children.get(index)
+                let result = arm.children.get(arm.children.len() - 1)
+                let fits = self.fit_int8_expression(result, sign, result.token)
+                if fits is None or not (fits ?? false):
+                    return fits
+            return true
+        let number = self.integer_constant(value)
+        if number is None:
+            return None
+        let actual = sign * (number ?? 0)
+        if not fits_integer('int8', actual):
+            self.error(anchor, 'E0380', `Value {actual} out of range for int8`)
+            return false
+        return true
+
+    fn fit_generic_argument(self, target: string, actual: string, value: Node) -> string:
+        if target == 'int8' and integer_type(actual) and argument_rank(value) >= 2:
+            let fits = self.fit_int8_expression(value, 1, value.token)
+            if fits is bool:
+                return fits ? target : ''
+        if target == 'list[int8]' and self.records.base(actual) == 'list' and value.kind == 'ListLiteral':
+            for item in value.children:
+                if signed_integer_literal(item) is None:
+                    return actual
+                if not self.fits_narrow_literal('int8', item):
+                    return ''
+            return target
+        if (target != actual and self.records.base(target) in ['list', 'array', 'set', 'tuple', 'map'] and
+            self.can_place_numeric_literals(target, actual, value)):
+            return self.place_numeric_literals(target, actual, value) ? target : ''
+        return self.record_numeric_literal(target, actual, value)
+
+    fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool) -> string:
+        for kind in signature.parameter_types:
+            if self.records.contains_junction(kind):
+                self.skip(node.token)
+                return ''
+        let bindings: map[string, string] = {}
+        let fixed: map[string, string] = {}
+        let explicit = type_arguments.len() != 0
+        for index in 0..type_arguments.len():
+            let kind = self.annotation(type_arguments.get(index))
+            if kind == '':
+                return ''
+            let key = `${signature.generics.names.get(index)}`
+            fixed.set(key, kind)
+            bindings.set(key, kind)
+        let actual_types: list[string] = []
+        let dependent: list[int64] = []
+        let numeric_hints: map[string, string] = {}
+        let numeric_ranks: map[string, int32] = {}
+        let contextual: map[string, string] = {}
+        if not explicit and expected != '':
+            let _ = self.records.infer(signature.return_type, expected, fixed, contextual)
+        for index in 0..positions.len():
+            let position = positions.get(index)
+            let actual = ''
+            if position >= 0:
+                let written = signature.parameter_types.get(index)
+                let argument = arguments.get(position)
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let is_empty = value.kind in ['SetLiteral', 'ListLiteral', 'MapLiteral'] and value.children.len() == 0
+                if not explicit and (value.kind == 'LambdaExpression' or is_empty and written.contains('$')):
+                    dependent.append(index)
+                    actual_types.append('')
+                    continue
+                actual := self.expression_type(value, self.records.substitute(written, bindings))
+                if actual == '':
+                    return ''
+                if not explicit:
+                    self.collect_numeric_hints(written, actual, value, numeric_hints, numeric_ranks)
+            actual_types.append(actual)
+        if not explicit:
+            for index in 0..positions.len():
+                let actual = actual_types.get(index)
+                if actual == '':
+                    continue
+                let written = signature.parameter_types.get(index)
+                let argument = arguments.get(positions.get(index))
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let inferred_hint = self.records.substitute(written, numeric_hints)
+                let dominant = inferred_hint.contains('$') ? '' : inferred_hint
+                let suggested = contextual.get(written, '')
+                let numeric_hint = compatible(suggested, dominant) ? suggested : dominant
+                let placed = self.fit_generic_argument(numeric_hint, actual, value)
+                if placed == '':
+                    return ''
+                actual_types.set(index, placed)
+                let conflict = self.records.infer(written, placed, fixed, bindings)
+                if conflict != '':
+                    self.error(node.token, 'E0373', conflict)
+                    return ''
+            for index in dependent:
+                let argument = arguments.get(positions.get(index))
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let template = signature.parameter_types.get(index)
+                let inferred = self.records.substitute(template, bindings)
+                let wanted = self.records.substitute(inferred, contextual)
+                let actual = self.expression_type(value, wanted)
+                if actual == '':
+                    return ''
+                actual_types.set(index, actual)
+                let conflict = self.records.infer(template, actual, fixed, bindings)
+                if conflict != '':
+                    self.error(argument.token, 'E0373', conflict)
+                    return ''
+            let missing: set[string] = {}
+            for name in signature.generics.names:
+                let key = `${name}`
+                if bindings.get(key, '') == '':
+                    let hint = contextual.get(key, '')
+                    if hint != '' and (signature.class_callable or not hint.contains('$')):
+                        bindings.set(key, hint)
+                    else:
+                        missing.add(key)
+            for index in 0..positions.len():
+                let actual = actual_types.get(index)
+                if actual == '' or actual == 'none' or self.records.base(actual) == 'Option':
+                    continue
+                let written = signature.parameter_types.get(index)
+                if self.records.base(written) != 'Option':
+                    continue
+                let payload = self.records.arguments(written).get(0)
+                if missing.contains(payload):
+                    let conflict = self.records.infer(payload, actual, fixed, bindings)
+                    if conflict != '':
+                        self.error(node.token, 'E0373', conflict)
+                        return ''
+        for name in signature.generics.names:
+            if bindings.get(`${name}`, '') == '':
+                self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`)
+                return ''
+        for key in bindings.keys():
+            let kind = bindings.get(key, '')
+            if not signature.class_callable and self.records.contains_class(kind):
+                let supported = false
+                for bound in signature.generics.bounds.get(key.slice(1, key.len()), []):
+                    let interface_layout = self.records.protocol_layout(bound)
+                    if interface_layout is RecordLayout and interface_layout.methods.len() > 0:
+                        supported := true
+                if not supported:
+                    self.skip(node.token)
+                    return ''
+        let failure = self.records.validate_bounds(signature.generics, bindings, self.active_generics, node.token)
+        if failure is AnalysisIssue:
+            return self.annotation_issue(failure)
+        let recursive = (signature.module_name == self.module_name and signature.name == self.scope or
+                        (signature.class_constructor and self.records.base(signature.return_type) == self.current_class))
+        if recursive and self.records.grows_recursively(signature.generics.names, bindings):
+            self.error(node.token, 'E0379', `Generic specialization of '{signature.name}' recursively expands type arguments`)
+            return ''
+        for kind in signature.type_uses:
+            let checked = self.records.collection_key_issue(self.records.substitute(kind, bindings), node.token)
+            if checked is AnalysisIssue:
+                return self.annotation_issue(checked)
+        for kind in signature.comparison_uses:
+            let compared = self.records.substitute(kind, bindings)
+            if not self.supports_comparing_tasks(compared, node.token):
+                return ''
+        for kind in signature.print_uses:
+            let printed = self.records.substitute(kind, bindings)
+            if self.records.holds_task(printed) or self.holds_range(printed):
+                self.error(node.token, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
+                return ''
+            if self.records.junction(printed) and not self.records.junction_printable(printed):
+                self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(printed)}'`)
+                return ''
+        let result = self.checked_collection(self.records.substitute(signature.return_type, bindings), node.token)
+        if result == '':
+            return ''
+        if exact_arity and arguments.len() != positions.len():
+            self.arity_error(node, signature, arguments.len())
+            return result
+        for index in 0..positions.len():
+            let position = positions.get(index)
+            if position < 0:
+                let parameter = signature.parameters.get(index)
+                if parameter.children.len() == 1:
+                    self.error(node.token, 'E0306', `Missing required argument '{parameter.value}'`)
+                    return ''
+                continue
+            let wanted = self.records.substitute(signature.parameter_types.get(index), bindings)
+            let argument = arguments.get(position)
+            let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+            let actual = actual_types.get(index)
+            if wanted == 'int8' and not self.fits_narrow_literal(wanted, value):
+                return ''
+            let placed = self.record_numeric_literal(wanted, actual, value)
+            if not self.can_store(wanted, placed, value):
+                let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(index).value}' is declared as {wanted}`
+                let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
+                self.error(value.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`, note=note, help=help)
+                return ''
+        if self.capture_types:
+            let resolved: list[string] = []
+            let types: list[string] = []
+            for name in signature.generics.names:
+                resolved.append(bindings.get(`${name}`, ''))
+            for kind in signature.parameter_types:
+                types.append(self.records.substitute(kind, bindings))
+            for key in signature.class_bindings.keys():
+                if bindings.get(key) is None:
+                    bindings.set(key, signature.class_bindings.get(key, ''))
+            self.capture_specialized_call(node, positions, resolved, types, bindings)
+        return result
+
+    fn capture_specialized_call(self, node: Node, positions: list[int64], arguments: list[string],
+                          types: list[string], substitutions: map[string, string]) -> None:
+        let bindings: list[string] = []
+        for key in substitutions.keys():
+            bindings.append(key.slice(1, key.len()))
+            bindings.append(substitutions.get(key, ''))
+        self.specialized_calls.append(SpecializedCall { kind: node.kind, token: node.token, value: node.value,
+                                                                positions: positions, arguments: arguments, types: types,
+                                                                bindings: bindings })
+
+    fn holds_range(self, kind: string) -> bool:
+        if self.records.base(kind) == 'range':
+            return true
+        if self.records.base(kind) not in ['list', 'array', 'tuple', 'set', 'map']:
+            return false
+        for part in self.records.arguments(kind):
+            if self.holds_range(part):
+                return true
+        return false
+
+    fn print_type(self, node: Node) -> string:
+        let arguments: list[Node] = []
+        let anchors: list[Token] = []
+        for child in node.children:
+            if child.kind == 'SpreadExpression':
+                let spread = child.children.get(0)
+                if spread.kind != 'TupleLiteral':
+                    self.skip(child.token)
+                    return ''
+                if node.children.len() == 1 and spread.children.len() != 1:
+                    self.error(child.token, 'E0300', 'print spread requires a one-element tuple')
+                    return ''
+                for item in spread.children:
+                    arguments.append(item)
+                    anchors.append(child.token)
+            else:
+                arguments.append(child)
+                anchors.append(child.token)
+        if arguments.len() != 1:
+            self.error(node.token, 'E0306', `print expects 1 argument(s), got {arguments.len()}`)
+            return ''
+        let value = arguments.get(0)
+        if value.kind == 'NamedArgument' or value.kind == 'SpreadExpression':
+            self.skip(value.token)
+            return ''
+        let first_variant = self.open_variants.len()
+        let kind = self.expression_type(value)
+        if self.records.has_open_enum(kind):
+            if first_variant < self.open_variants.len():
+                let opened = self.open_variants.get(first_variant)
+                self.error(opened.token, 'E0373', `Cannot infer the type of '{opened.label}'`)
+            else:
+                self.skip(value.token)
+            return ''
+        let signature = self.current_signature
+        if signature is Signature and kind.contains('$') and not signature.print_uses.contains(kind):
+            signature.print_uses.append(kind)
+        if self.records.junction(kind) and not kind.contains('$') and not self.records.junction_printable(kind):
+            self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind)}'`)
+            return ''
+        if (not self.records.junction(kind) and self.records.contains_junction(kind) or
+                self.records.contains_class(kind) or self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_range(kind)):
+            self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)
+            return ''
+        return kind == '' ? '' : 'none'

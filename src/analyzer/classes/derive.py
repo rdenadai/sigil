@@ -10,15 +10,14 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from typing import Any
 
+from src.analyzer.generated_source import parse_generated
 from src.analyzer.core_methods import ARITHMETIC, NEW_FROM_FIELDS
 from src.analyzer.json_methods import JSON_METHODS, JSON_PROTOCOLS
 from src.analyzer.schema import SemanticError
 from src.analyzer.static_values import has_declared_default
 from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import EnumType, GenericType, RecordType, SemanticType
-from src.lexer import Lexer
 from src.lexer.token import Token
-from src.parser import Parser
 from src.parser.decorators.statements import DERIVE
 from src.parser.schema import ASTNode, ASTType
 
@@ -98,7 +97,7 @@ def _written(method: str, name: str, fields: list[str], token: Token, *, overrid
     kind = "static fn" if method == "default" else "override fn" if overrides else "fn"
     header = f"    pub {kind} {method}{_SIGNATURES[method]}:"
     lines = ["class Derived:", header, *(f"        {line}" for line in _body(method, name, fields))]
-    node = Parser(Lexer("<derive>", lines).tokenize(), lines).parse()["body"][0].children[0]
+    node = parse_generated("<derive>", lines)["body"][0].children[0]
     pending = [node]
     while pending:
         item = pending.pop()

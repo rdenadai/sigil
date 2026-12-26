@@ -1,0 +1,461 @@
+    fn imported_name(self, name: string) -> bool:
+        return (self.imported_functions.get(name) is not None or self.imported_values.get(name) is not None or
+                self.module_paths.get(name) is not None or self.namespace_paths.contains(name) or self.imported_types.contains(name))
+
+    fn import_conflict(self, name: string) -> bool:
+        return self.imported_name(name) or name in ['print', 'input', 'range', 'iter', 'next', 'take', 'skip', 'transform',
+                                                   'filter', 'to_list', 'reduce', 'each', 'Ok', 'Err', 'len', 'abs',
+                                                   'hash', 'clone', 'reversed', 'min', 'max', 'spawn', 'cancel', 'Stringable']
+
+    fn portable_type(self, kind: string) -> bool:
+        let base = self.records.base(kind)
+        if self.classes.get(base) is not None:
+            return true
+        if base == 'array':
+            return self.portable_type(self.records.arguments(kind).get(0))
+        if base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'range', 'Task', 'any', 'all', 'Union'] or self.records.contains(kind) or self.records.enum_type(kind) is not None:
+            for argument in self.records.arguments(kind):
+                if not self.portable_type(argument):
+                    return false
+            return true
+        return kind in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'complex', 'string'] or kind.starts_with('$')
+
+    fn import_symbol(self, alias: string, item: Node, exported: ModuleExports, address: string) -> None:
+        let name = item.value
+        let fn_symbol = exported.functions.get(name)
+        let binding = exported.values.get(name)
+        let record_type = exported.record_types.get(name, '')
+        let class_type = exported.class_names.get(name, '')
+        let named_type = exported.named_types.get(name, '')
+        if (fn_symbol is None and binding is None and record_type == '' and class_type == '' and named_type == '' and
+                not exported.other_names.contains(name)):
+            if exported.incomplete:
+                self.skip(item.token)
+            else:
+                self.error(item.token, 'E0362', `Unknown symbol '{name}' in module '{address}'`)
+            return
+        if self.import_conflict(alias):
+            self.error(item.token, 'E0360', `Import '{alias}' conflicts with an existing name`)
+            return
+        if named_type != '':
+            self.records.import_named_type(alias, named_type, exported.layouts)
+            self.imported_types.add(alias)
+        else if fn_symbol is Signature:
+            for kind in fn_symbol.parameter_types:
+                self.records.import_type(kind, exported.layouts)
+            self.records.import_type(fn_symbol.return_type, exported.layouts)
+            self.imported_functions.set(alias, fn_symbol)
+        else if binding is Binding:
+            self.records.import_type(binding.type_name, exported.layouts)
+            self.imported_values.set(alias, binding)
+        else:
+            self.imported_types.add(alias)
+            if class_type != '':
+                self.records.class_types.set(alias, class_type)
+            if record_type != '':
+                self.records.import_alias(alias, record_type, exported.layouts)
+
+    fn import_record_namespace(self, alias: string, exported: ModuleExports) -> None:
+        for name in exported.named_types.keys():
+            self.records.import_named_type(`{alias}.{name}`, exported.named_types.get(name, ''), exported.layouts)
+        for name in exported.class_names.keys():
+            self.records.class_types.set(`{alias}.{name}`, exported.class_names.get(name, ''))
+        for name in exported.record_types.keys():
+            self.records.import_alias(`{alias}.{name}`, exported.record_types.get(name, ''), exported.layouts)
+
+    fn import_class_catalog(self, exported: ModuleExports) -> None:
+        for qualified in exported.class_catalog.keys():
+            let layout = exported.class_catalog.get(qualified)
+            if layout is not ClassLayout or self.classes.get(qualified) is not None:
+                continue
+            self.classes.set(qualified, layout)
+            let ancestors: list[string] = []
+            for index in 1..layout.order.len():
+                ancestors.append(layout.order.get(index))
+            self.records.class_ancestors.set(qualified, ancestors)
+            self.records.class_generics.set(qualified, layout.generics)
+            self.records.class_layouts.set(qualified, layout)
+            self.records.class_bases.set(qualified, layout.base_types)
+            for kind in layout.base_types:
+                self.records.import_type(kind, exported.layouts)
+            self.records.import_type(layout.self_kind, exported.layouts)
+            for name in layout.fields.keys():
+                let field = layout.fields.get(name)
+                if field is ClassField:
+                    self.records.import_type(field.kind, exported.layouts)
+            for name in layout.static_fields.keys():
+                let field = layout.static_fields.get(name)
+                if field is ClassField:
+                    self.records.import_type(field.kind, exported.layouts)
+            for name in layout.methods.keys():
+                let method = layout.methods.get(name)
+                if method is ClassMethod:
+                    let signature = method.signature
+                    self.records.import_type(signature.return_type, exported.layouts)
+                    for kind in signature.parameter_types:
+                        self.records.import_type(kind, exported.layouts)
+
+    fn import_module(self, node: Node) -> None:
+        let address = node.value
+        let exported = self.modules.get(address)
+        if exported is None or self.module_name == '':
+            self.skip(node.token)
+            return
+        if exported is ModuleExports:
+            self.import_class_catalog(exported)
+            if node.children.len() > 0 and node.children.get(0).kind == 'ImportedName':
+                let initial = self.errors.len()
+                for item in node.children:
+                    let alias = item.children.len() == 0 ? item.value : item.children.get(0).value
+                    self.import_symbol(alias, item, exported, address)
+                    if self.errors.len() != initial:
+                        break
+                return
+            if node.children.len() > 0:
+                let alias = node.children.get(0).value
+                if self.import_conflict(alias):
+                    self.error(node.token, 'E0360', `Import '{alias}' conflicts with an existing name`)
+                    return
+                self.module_paths.set(alias, address)
+                self.import_record_namespace(alias, exported)
+                return
+            let prefix = ''
+            for part in address.split('.'):
+                prefix := prefix == '' ? part : `{prefix}.{part}`
+                if self.import_conflict(prefix) and not self.namespace_paths.contains(prefix) and self.module_paths.get(prefix, '') != prefix:
+                    self.error(node.token, 'E0360', `Import '{prefix}' conflicts with an existing name`)
+                    return
+                if prefix != address:
+                    self.namespace_paths.add(prefix)
+            self.module_paths.set(address, address)
+            self.import_record_namespace(address, exported)
+
+    fn module_member(self, node: Node, expected: string) -> string:
+        let path = node.value
+        let member = node.children.get(0)
+        loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
+            let next = `{path}.{member.value}`
+            let layout = self.classes.get(self.records.class_types.get(next, ''))
+            if layout is ClassLayout:
+                return self.class_namespace(node, member, layout, expected)
+            if self.module_paths.get(next) is None and not self.namespace_paths.contains(next):
+                self.skip(member.token)
+                return ''
+            path := next
+            member := member.children.get(0)
+        let address = self.module_paths.get(path, '')
+        let exported = self.modules.get(address)
+        if exported is ModuleExports:
+            if member.kind == 'CallExpression':
+                let layout = self.classes.get(exported.class_names.get(member.value, ''))
+                if layout is ClassLayout:
+                    let result = self.construct_class(member, layout, expected)
+                    self.annotate(node, result, '@new', layout.name)
+                    return result
+                let signature = exported.functions.get(member.value)
+                if signature is Signature:
+                    for kind in signature.parameter_types:
+                        self.records.import_type(kind, exported.layouts)
+                    self.records.import_type(signature.return_type, exported.layouts)
+                    let result = self.call_signature(member, signature, expected)
+                    self.annotate(member, result, signature.module_name, signature.name)
+                    self.annotate(node, result, signature.module_name, signature.name)
+                    return result
+            else if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+                let binding = exported.values.get(member.value)
+                if binding is Binding:
+                    self.records.import_type(binding.type_name, exported.layouts)
+                    self.annotate(member, binding.type_name, binding.module_name, binding.name)
+                    self.annotate(node, binding.type_name, binding.module_name, binding.name)
+                    return binding.type_name
+            if not exported.incomplete and not exported.other_names.contains(member.value) and exported.functions.get(member.value) is None and exported.values.get(member.value) is None and exported.record_types.get(member.value) is None and exported.class_names.get(member.value) is None:
+                self.error(node.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`)
+                return ''
+        self.skip(member.token)
+        return ''
+
+    fn publish_pattern(self, pattern: Node) -> None:
+        if pattern.kind in ['IdentifierPattern', 'RestPattern', 'ShorthandPattern']:
+            if pattern.value != '_':
+                self.publish(pattern.value, pattern.token)
+            return
+        for child in pattern.children:
+            self.publish_pattern(child)
+
+    fn publish(self, name: string, token: Token) -> None:
+        if self.records.named_type(name):
+            let kind = match self.records.alias_type(name):
+                Ok(underlying) => underlying
+                Err(issue) => self.annotation_issue(issue)
+            if kind != '' and self.portable_type(kind):
+                self.exports.named_types.set(name, kind)
+            else:
+                self.exports.other_names.add(name)
+            return
+        let local_index = self.module_names.get(name, -1)
+        let binding = local_index < 0 ? self.imported_values.get(name) : self.bindings.get(local_index)
+        if binding is Binding:
+            if self.portable_type(binding.type_name):
+                self.exports.values.set(name, binding)
+            else:
+                self.exports.other_names.add(name)
+            return
+        let index = self.functions.get(name, -1)
+        let candidate = index < 0 ? self.imported_functions.get(name) : self.signatures.get(index)
+        if candidate is Signature:
+            let portable = self.portable_type(candidate.return_type)
+            for kind in candidate.parameter_types:
+                portable := self.portable_type(kind) and portable
+            if portable and candidate.generics.bounds.len() == 0:
+                self.exports.functions.set(name, candidate)
+            else:
+                self.exports.other_names.add(name)
+            return
+        let class_type = self.records.class_types.get(name)
+        if class_type is string:
+            self.exports.class_names.set(name, class_type)
+            return
+        let layout = self.records.get(name)
+        let enumeration = self.records.enum_type(name)
+        if layout is RecordLayout and layout.generics.bounds.len() == 0:
+            self.exports.record_types.set(name, layout.name)
+        else if enumeration is EnumLayout:
+            self.exports.record_types.set(name, enumeration.name)
+        else if self.records.protocol_layout(name) is not None or self.imported_types.contains(name) or layout is RecordLayout:
+            self.exports.other_names.add(name)
+        else if self.unsupported is None and self.errors.len() == 0:
+            self.error(token, 'E0361', `Cannot export unknown name '{name}'`)
+
+    fn install_standard_intrinsics(self, nodes: list[Node]) -> None:
+        if self.module_name != 'std.numbers.math' or nodes.len() == 0:
+            return
+        let anchor = nodes.get(0).token
+        for entry in math_intrinsics():
+            let parameters: list[Node] = []
+            let kinds: list[string] = []
+            for name in entry.parameters:
+                parameters.append(Node('Parameter', name, anchor, [Node('TypeAnnotation', 'FLOAT64', anchor, [])]))
+                kinds.append('float64')
+            let signature = Signature(entry.name, anchor, parameters, kinds, 'float64', [], self.empty_generics)
+            signature.module_name := self.module_name
+            signature.native_intrinsic := entry.implementation
+            self.functions.set(entry.name, self.signatures.len())
+            self.signatures.append(signature)
+            self.exports.functions.set(entry.name, signature)
+
+    pub fn install_prelude(self, catalog: map[string, Node]) -> None:
+        self.records.prelude := catalog
+        let error_node = catalog.get('Error')
+        if error_node is Node:
+            let name = 'sigil_module_3_std_8_language_4_core___Error'
+            self.records.declare_protocol(name, error_node.token, self.empty_generics, 'Error')
+            let layout = self.records.protocol_layout(name)
+            if layout is RecordLayout:
+                self.define_protocol(error_node, layout)
+        let pipeline = catalog.get('PipelineError')
+        if pipeline is Node:
+            let name = 'sigil_module_3_std_8_language_4_core___PipelineError'
+            self.records.declare(name, pipeline.token, self.empty_generics)
+            let layout = self.records.get(name)
+            if layout is RecordLayout:
+                self.define_record(pipeline, layout)
+
+    fn check_purity(self, signature: Signature, scope: string, fields: map[string, string]) -> None:
+        let failure = prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings)
+        if failure is PurityFailure:
+            if failure.description == '':
+                self.skip(failure.token)
+            else:
+                self.error(failure.token, 'E0390', `'{signature.name}' is declared pure but {failure.description}`,
+                           note=failure.note, help='Remove the statement, or drop `pure`')
+
+    fn check_purity_promises(self) -> None:
+        for signature in self.signatures:
+            if signature.pure:
+                self.check_purity(signature, signature.name, {})
+        for layout in self.class_order:
+            let fields: map[string, string] = {}
+            for name in layout.fields.keys():
+                let field = layout.fields.get(name)
+                if field is ClassField:
+                    fields.set(name, field.kind)
+            for name in layout.methods.keys():
+                let method = layout.methods.get(name)
+                if method is not ClassMethod:
+                    continue
+                if name != 'new':
+                    let inherited = self.find_class_owner(layout, name, true, inherited=true)
+                    if inherited is ClassLayout:
+                        let base = inherited.methods.get(name)
+                        if base is ClassMethod and base.signature.pure and not method.signature.pure:
+                            self.skip(method.node.token)
+                            continue
+                if method.signature.pure and not method.is_abstract:
+                    self.check_purity(method.signature, `{layout.node.value}.{name}`, fields)
+
+    fn strip_finishes(self, node: Node) -> Node:
+        if node.kind == 'ClassDeclaration':
+            let contents: list[Node] = []
+            for item in node.children:
+                if item.kind == 'FinishingMethod':
+                    let member = item.children.get(0)
+                    let modifiers = member.children.get(0)
+                    let function_node = member.children.get(1)
+                    contents.append(Node(member.kind, member.value, member.token,
+                                         [modifiers, function_node, Node('FinishingReceiver', '', item.token, [])]))
+                else:
+                    contents.append(item)
+            return Node(node.kind, node.value, node.token, contents)
+        if node.kind != 'FinishesAttribute':
+            return node
+        let subject = node.children.get(1)
+        if subject.kind == 'ExportDeclaration':
+            self.skip(node.token)
+            return node
+        self.finish_parameters.set(subject.value, node.children.get(0).children.get(0).value)
+        return subject
+
+    fn check_owned_body(self, signature: Signature, scope: string) -> None:
+        let result = analyze_owned_body(signature, self.bindings, self.signatures, self.records, scope)
+        let issue = result.issue
+        let unsupported = result.unsupported
+        if issue is AnalysisIssue:
+            self.errors.append(issue)
+        else if unsupported is Token:
+            self.skip(unsupported)
+
+    fn check_owned_bodies(self) -> None:
+        for signature in self.signatures:
+            self.check_owned_body(signature, signature.name)
+        for layout in self.class_order:
+            for name in layout.methods.keys():
+                let method = layout.methods.get(name)
+                if method is ClassMethod:
+                    self.check_owned_body(method.signature, `{layout.node.value}.{name}`)
+
+    fn check_finish_overrides(self, layout: ClassLayout) -> None:
+        for name in layout.methods.keys():
+            let method = layout.methods.get(name)
+            if method is not ClassMethod or method.signature.finish_parameter == '':
+                continue
+            let has_parent = false
+            let inherited_finisher = false
+            for index in 1..layout.order.len():
+                let ancestor = self.classes.get(layout.order.get(index))
+                if ancestor is ClassLayout:
+                    let previous = ancestor.methods.get(name)
+                    if previous is ClassMethod:
+                        has_parent := true
+                        inherited_finisher := inherited_finisher or previous.signature.finish_parameter != ''
+            if has_parent and not inherited_finisher:
+                self.error(method.node.token, 'E0377', `Override '{name}' has @finishes, and the method that it replaces does not`,
+                           help=`Mark '{name}' in the base class; every override then ends the object`)
+
+    pub fn analyze(self, source: list[Node]) -> None:
+        self.install_standard_intrinsics(source)
+        if self.module_name != '':
+            self.exports.layouts := self.records
+            self.exports.class_catalog := self.classes
+        let nodes: list[Node] = []
+        for node in source:
+            if self.module_name != '' and node.kind == 'ImportStatement':
+                self.import_module(node)
+            else if self.module_name != '' and node.kind == 'ExportDeclaration' and node.value == 'declaration':
+                nodes.append(self.strip_finishes(node.children.get(0)))
+            else if self.module_name == '' or node.kind != 'ModuleDeclaration':
+                nodes.append(self.strip_finishes(node))
+        for node in nodes:
+            if node.kind == 'TypeAliasDeclaration':
+                if self.records.named_type(node.value) or self.imported_name(node.value):
+                    self.error(node.token, 'E0360', `Type '{node.value}' already declared`)
+                    return
+                self.records.declare_alias(node)
+        self.register_effect_names(nodes)
+        self.declare_classes(nodes)
+        self.register_layouts(nodes)
+        if self.errors.len() != 0 or self.unsupported is not None:
+            return
+        for node in nodes:
+            if node.kind == 'TypeAliasDeclaration':
+                let resolved = self.records.alias_type(node.value)
+                let valid = match resolved:
+                    Ok(_) => true
+                    Err(issue) => self.annotation_issue(issue) != ''
+                if not valid:
+                    return
+        for node in nodes:
+            if node.kind == 'EffectDeclaration':
+                self.declare_effect(node)
+        for layout in self.class_order:
+            self.set_generic_bounds(layout.node.children.get(0), layout.node.token, layout.generics)
+        for layout in self.class_order:
+            self.resolve_class_order(layout)
+        for layout in self.class_order:
+            self.declare_class_members(layout)
+        for layout in self.class_order:
+            self.validate_class(layout)
+            self.validate_abstract_methods(layout)
+            self.check_finish_overrides(layout)
+            if self.errors.len() == 0:
+                self.validate_abstract_super(layout)
+        if self.errors.len() == 0 and self.unsupported is None:
+            for layout in self.class_order:
+                self.inherit_constructor(layout)
+        for node in nodes:
+            if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':
+                self.register(node)
+            else if node.kind == 'ExternWrapper':
+                self.register_extern(node)
+        if self.errors.len() != 0 or self.unsupported is not None:
+            return
+        if self.module_name == '':
+            for layout in self.class_order:
+                for name in layout.static_fields.keys():
+                    let field = layout.static_fields.get(name)
+                    if field is ClassField and field.eager:
+                        self.report_static_binding(field)
+        for node in nodes:
+            if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':
+                self.statics.context := `function:{node.value}`
+                self.function_body(self.signatures.get(self.functions.get(node.value, 0)))
+                self.statics.context := ''
+            else if node.kind == 'ClassDeclaration':
+                let layout = self.classes.get(self.records.class_types.get(node.value, ''))
+                if layout is ClassLayout:
+                    self.class_body(layout)
+                else:
+                    self.skip(node.token)
+            else if self.module_name != '' and node.kind == 'ExportDeclaration' and node.value == 'names':
+                for item in node.children:
+                    self.publish(item.value, item.token)
+            else if node.kind == 'EnumDeclaration' and self.records.enum_type(node.value) is None:
+                self.skip(node.token)
+            else if node.kind != 'RecordDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'ExternWrapper' and node.kind != 'EffectDeclaration':
+                let name = `statement:{node.token.line}:{node.token.column}`
+                self.statics.roots.append(StaticRoot { name: name, token: node.token })
+                self.statics.context := name
+                let _ = self.statement(node)
+                self.statics.context := ''
+        if self.module_name != '':
+            for node in source:
+                if node.kind == 'ExportDeclaration' and node.value == 'declaration':
+                    let declaration = node.children.get(0)
+                    if declaration.kind == 'DestructuringDeclaration':
+                        self.publish_pattern(declaration.children.get(1))
+                    else:
+                        self.publish(declaration.value, declaration.token)
+        if self.errors.len() == 0 and self.unsupported is None:
+            self.validate_blocking_calls()
+            self.check_owned_bodies()
+            if self.module_name != '':
+                self.check_purity_promises()
+            self.validate_static_initialization()
+            for layout in self.records.ordered:
+                let path: set[string] = {}
+                let recursive = self.records.cycle(layout.name, path)
+                if recursive != '':
+                    self.error(layout.token, 'E0379', `Recursive record field involving '{recursive}'`)
+                    break
+        if self.errors.len() == 0:
+            for issue in self.open_results:
+                self.errors.append(issue)

@@ -1,0 +1,88 @@
+import std.files.io as io
+import std.formats.encoding as encoding
+import std.system.env as env
+import std.system.process as process
+from analyzer_graph import analyze_graph
+from lexer_core import Token, scan, source_lines
+from parser_ast import Node
+from parser_core import Parser
+
+fn hex_text(value: string) -> string:
+    return encoding.hex(encoding.utf8(value))
+
+fn add_reverse(pending: list[Node], nodes: list[Node]) -> None:
+    let count = nodes.len()
+    loop count > 0:
+        count -= 1
+        pending.append(nodes.get(count))
+
+fn write_ast(nodes: list[Node], source: string) -> Result[None, Error]:
+    let output = io.buffer()
+    let _ = try output.write_line(hex_text(source))
+    let _ = try output.write_line(nodes.len().to_string())
+    let pending: list[Node] = []
+    add_reverse(pending, nodes)
+    loop pending.len() > 0:
+        let node = pending.pop()
+        if node is Node:
+            let token = node.token
+            let fields = [node.kind, hex_text(node.value), token.kind, hex_text(token.value), token.line.to_string(),
+                          token.column.to_string(), token.end_column.to_string(), node.children.len().to_string()]
+            let _ = try output.write_line('\t'.join(fields))
+            add_reverse(pending, node.children)
+    let text = try output.text()
+    print(text.slice(0, text.len() - 1))
+    return Ok(None)
+
+fn write_tokens(tokens: list[Token], include: bool) -> None:
+    print(include ? tokens.len() : 0)
+    if include:
+        for token in tokens:
+            let kind = token.kind == 'TEMPLATE_TEXT' ? 'STRING' : token.kind
+            print('\t'.join([kind, hex_text(token.value), token.line.to_string(), token.column.to_string(),
+                              token.end_column.to_string()]))
+
+fn parse_source(source: string, tokens: bool) -> Result[int32, Error]:
+    print('sigil-native-parse/1')
+    let scanner = scan(source_lines(source))
+    write_tokens(scanner.tokens, tokens and scanner.errors.len() == 0)
+    if scanner.errors.len() != 0:
+        for error in scanner.errors:
+            print('\t'.join(['LEX', error.line.to_string(), error.column.to_string(), error.message]))
+        return Ok(1)
+    let parsed = Parser(scanner.tokens).parse()
+    if parsed.errors.len() != 0:
+        let ends: map[string, int64] = {}
+        for token in scanner.tokens:
+            ends.set(`{token.line}:{token.column}`, token.end_column)
+        for issue in parsed.errors:
+            let token = issue.token
+            let end = ends.get(`{token.line}:{token.column}`, 0)
+            print('\t'.join(['PARSE_SPAN', token.line.to_string(), token.column.to_string(),
+                              end.to_string(), issue.code, hex_text(issue.message)]))
+        return Ok(1)
+    try write_ast(parsed.nodes, source)
+    return Ok(0)
+
+# Read the source before the executor starts. The frontend receives one request per process.
+fn input_packet() -> Result[string, Error]:
+    if env.args().len() != 2:
+        return Ok('')
+    return Ok(try io.stdin().read_text())
+
+const packet = input_packet()
+
+async fn main() -> Result[None, Error]:
+    let args = env.args()
+    if args.len() == 2:
+        let mode = args.get(0)
+        let detail = args.get(1)
+        if mode == 'parse-wire' and detail in ['ast', 'tokens']:
+            process.exit(try parse_source(try packet, detail == 'tokens'))
+        else if mode == 'semantic-wire' and detail == '-':
+            process.exit(try await analyze_graph(try packet, in_memory=true))
+        else:
+            process.exit(2)
+    else:
+        process.exit(2)
+    return Ok(None)

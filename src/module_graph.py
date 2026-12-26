@@ -284,6 +284,7 @@ def load_module_graph(
     display: Callable[[Path], str] | None = None,
     packages: Resolution | None = None,
     paths_by_name: dict[str, Path] | None = None,
+    parse_dependency: Callable[[Path, bytes, str], dict[str, Any]] | None = None,
 ) -> ModuleGraph:
     """Load imports and return modules in dependency initialization order.
 
@@ -568,6 +569,13 @@ def load_module_graph(
         except (OSError, UnicodeError) as error:
             detail = error.strerror if name.startswith("std.") and isinstance(error, OSError) else str(error)
             raise ModuleGraphError(f"cannot read module: {detail or 'file validation failed'}", filename) from None
+        if parse_dependency is not None:
+            try:
+                ast = parse_dependency(path, contents, filename)
+            except ExceptionGroup as error:
+                attach_filename(error, filename)
+                raise
+            return ast, len(contents), sha256(contents).hexdigest()
         try:
             lines = source.splitlines()
             tokens = Lexer(filename=filename, lines=lines).tokenize()

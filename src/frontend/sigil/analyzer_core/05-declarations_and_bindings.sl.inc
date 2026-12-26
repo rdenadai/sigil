@@ -1,0 +1,603 @@
+    fn register_layouts(self, nodes: list[Node]) -> None:
+        for node in nodes:
+            if node.kind == 'EnumDeclaration':
+                self.register_enum(node)
+                continue
+            if node.kind != 'RecordDeclaration' and node.kind != 'ProtocolDeclaration':
+                continue
+            let generics = self.generic_names(node.children.get(0), node.token)
+            if node.kind == 'RecordDeclaration':
+                if self.records.named_type(node.value) or self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.imported_name(node.value):
+                    self.error(node.token, 'E0360', `Record '{node.value}' already declared`)
+                    return
+                self.records.declare(node.value, node.token, generics, self.record_identity(node.value))
+            else:
+                if self.records.protocol_layout(node.value) is not None:
+                    self.skip(node.token)
+                    return
+                self.records.declare_protocol(node.value, node.token, generics)
+        for node in nodes:
+            if node.kind == 'ProtocolDeclaration':
+                let required_layout = self.records.protocol_layout(node.value)
+                if required_layout is RecordLayout:
+                    self.define_protocol(node, required_layout)
+            else if node.kind == 'RecordDeclaration':
+                let layout = self.records.get(node.value)
+                if layout is RecordLayout:
+                    self.set_generic_bounds(node.children.get(0), node.token, layout.generics)
+        for node in nodes:
+            if node.kind == 'RecordDeclaration':
+                let layout = self.records.get(node.value)
+                if layout is RecordLayout:
+                    self.define_record(node, layout)
+            else if node.kind == 'EnumDeclaration' and node.children.len() != 0:
+                let enumeration = self.records.enum_type(node.value)
+                if enumeration is EnumLayout:
+                    for index in 1..node.children.len():
+                        let variant = node.children.get(index)
+                        let layout = self.records.get(variant.value)
+                        if layout is RecordLayout:
+                            self.define_record(variant, layout)
+                            for field in layout.fields:
+                                if self.records.growing_enum_field(field.kind, enumeration):
+                                    self.error(node.token, 'E0379', `The type of field '{field.name}' of '{variant.value}' has no end`)
+                                    return
+
+    fn register_enum(self, node: Node) -> None:
+        let header = node.children.get(0)
+        for parameter in header.children:
+            if parameter.children.len() > 0:
+                return
+        for index in 1..node.children.len():
+            for child in node.children.get(index).children:
+                if child.kind == 'VariantResult':
+                    return
+        if self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.imported_name(node.value):
+            self.error(node.token, 'E0360', `Enum '{node.value}' already declared`)
+            return
+        let generics = self.generic_names(header, node.token)
+        let enumeration = self.records.declare_enum(node.value, self.record_identity(node.value), generics)
+        for index in 1..node.children.len():
+            let variant = node.children.get(index)
+            let parts = variant.value.split('.')
+            let name = parts.get(parts.len() - 1)
+            if enumeration.records.get(name) is not None:
+                self.error(variant.token, 'E0360', `Variant '{variant.value}' already declared`)
+                return
+            let canonical = self.module_name == '' ? variant.value : `{enumeration.name}::{name}`
+            self.records.declare(variant.value, variant.token, generics, canonical)
+            self.records.add_variant(enumeration, name, canonical)
+
+    fn record_identity(self, name: string) -> string:
+        if self.module_name == '':
+            return name
+        let address = self.module_name == '$entry' ? '0entry' : self.module_name
+        let parts = ['sigil_module_']
+        for segment in address.split('.'):
+            parts.append(`{segment.len()}_{segment}_`)
+        parts.append(`__{name}`)
+        return ''.join(parts)
+
+    fn define_protocol(self, node: Node, required_layout: RecordLayout) -> None:
+        if node.children.get(1).children.len() != 0:
+            self.skip(node.token)
+            return
+        for parameter in node.children.get(0).children:
+            if parameter.children.len() != 0:
+                self.skip(parameter.token)
+                return
+        for member in node.children:
+            if member.kind in ['TypeParameters', 'Parents', 'EmptyMember']:
+                continue
+            if member.kind == 'ProtocolMethod':
+                self.define_requirement(required_layout, member)
+                continue
+            if member.kind != 'ProtocolField' or member.children.len() == 0 or member.children.get(0).kind != 'TypeAnnotation' or required_layout.field(member.value) is not None:
+                self.skip(member.token)
+                return
+            let kind = self.annotation(member.children.get(0), required_layout.generics)
+            if kind == '':
+                return
+            required_layout.add(RecordField { name: member.value, kind: kind, has_default: false })
+
+    fn define_requirement(self, layout: RecordLayout, method: Node) -> None:
+        let parts = method.children.get(1).children
+        let static_method = class_modifier(method, 'STATIC')
+        if parts.len() != 5:
+            if not static_method:
+                self.error(method.token, 'E0386', `Protocol method '{method.value}' must declare 'self' as its first parameter`)
+            else:
+                self.skip(method.token)
+            return
+        let params = parts.get(0)
+        let effect_list = parts.get(4)
+        if params.value not in ['++', '+pure+'] or effect_list.children.len() != 0 or parts.get(3).children.len() != 0:
+            self.skip(method.token)
+            return
+        if not static_method and (params.children.len() == 0 or params.children.get(0).value != 'self'):
+            self.error(method.token, 'E0386', `Protocol method '{method.value}' must declare 'self' as its first parameter`)
+            return
+        if layout.methods.get(method.value) is not None or layout.field(method.value) is not None:
+            self.skip(method.token)
+            return
+        let scope = GenericParameters()
+        for name in layout.generics.names:
+            scope.names.append(name)
+        scope.names.append('Self')
+        let parameters: list[Node] = []
+        let kinds: list[string] = []
+        for index in (static_method ? 0 : 1)..params.children.len():
+            let parameter = params.children.get(index)
+            if parameter.children.len() != 1:
+                self.skip(parameter.token)
+                return
+            let kind = self.annotation(parameter.children.get(0), scope)
+            if kind == '':
+                return
+            if kind != '$Self' and kind.contains('$Self'):
+                self.skip(parameter.token)
+                return
+            parameters.append(parameter)
+            kinds.append(kind)
+        let returns = parts.get(1).children
+        let output = returns.len() == 0 ? 'none' : self.annotation(returns.get(0), scope)
+        if output == '':
+            return
+        if output not in ['$Self', 'Option[$Self]'] and output.contains('$Self'):
+            self.skip(method.token)
+            return
+        let signature = Signature(method.value, method.token, parameters, kinds, output, [], self.empty_generics)
+        signature.pure := params.value == '+pure+' or effect_list.value == 'explicit'
+        let requirement = ClassMethod(method, signature, is_static=static_method, public=true, explicit_self=not static_method)
+        layout.methods.set(method.value, requirement)
+
+    fn declaration(self, node: Node) -> None:
+        if node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1:
+            let result = self.expression_type(node.children.get(0))
+            if result != '':
+                let hidden = `_.{node.token.line}.{node.token.column}`
+                self.bind_declaration(node, result, None, binding_name=hidden)
+            return
+        if node.value == '_' or node.children.len() == 0:
+            self.skip(node.token)
+            return
+        let scoped = self.scope != '' or self.parent_scopes.len() > 0
+        let names = scoped ? self.local_names : self.module_names
+        if not scoped and (self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.records.class_types.get(node.value) is not None):
+            self.skip(node.token)
+            return
+        if names.get(node.value, -1) >= 0 or (not scoped and (self.functions.get(node.value, -1) >= 0 or self.imported_name(node.value))):
+            self.error(node.token, 'E0360', `Variable '{node.value}' already declared in this scope`)
+            return
+        let first = node.children.get(0)
+        let annotated = first.kind == 'TypeAnnotation'
+        let written = annotated ? self.annotation(first) : ''
+        if annotated and written == '':
+            return
+        if annotated and node.children.len() != 2:
+            if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'string']:
+                self.bind_declaration(node, written, integer_type(written) ? 0 : None)
+                return
+            let declared_base = self.records.base(written)
+            if declared_base == 'Option' or declared_base == 'Result':
+                self.error(node.token, 'E0300', `'{node.value}' needs a value: a name of type {self.records.shown(written)} cannot start without one`)
+            else:
+                self.skip(first.token)
+            return
+        let initializer = annotated ? node.children.get(1) : first
+        if initializer.kind == 'Identifier' and self.records.is_callable_kind(written) and self.lookup(initializer.value) < 0:
+            let position = self.functions.get(initializer.value, -1)
+            if position >= 0:
+                let candidate = self.signatures.get(position)
+                if candidate.effects.len() > 0:
+                    let names: list[string] = []
+                    for name in candidate.effects:
+                        names.append(name)
+                    names.sort()
+                    let described = ''.join([candidate.name, ' & {', ', '.join(names), '}'])
+                    self.error(node.token, 'E0300', `Cannot assign {described} to callable`)
+                    return
+        if self.records.base(written) == 'array' and initializer.kind == 'ArrayLiteral':
+            let length = self.records.arguments(written).get(1)
+            if string(initializer.children.len()) != length:
+                self.error(node.token, 'E0380', `Array literal has length {initializer.children.len()}, expected {length}`)
+                return
+        let first_variant = self.open_variants.len()
+        let first_result = self.open_results.len()
+        let diagnostics = self.errors.len()
+        let actual = self.expression_type(initializer, written)
+        if actual == '':
+            if self.errors.len() > diagnostics:
+                let issue = self.errors.get(diagnostics)
+                if initializer.kind == 'HandleExpression' or issue.code in ['E0375', 'E0380']:
+                    self.bind_declaration(node, '', None)
+            return
+        if self.records.has_open_enum(actual):
+            if not annotated and first_variant < self.open_variants.len():
+                let opened = self.open_variants.get(first_variant)
+                self.error(opened.token, 'E0373', `Cannot infer the type of '{node.value}' from a variant`)
+            else:
+                self.skip(initializer.token)
+            self.bind_declaration(node, '', None)
+            return
+        if self.records.base(written) == 'Option' and self.records.arguments(written).get(0) == 'int8' and signed_integer_literal(initializer) is not None:
+            if not self.fits_narrow_literal('int8', initializer):
+                return
+            actual := 'int8'
+        if floating_type(written) and integer_type(actual) and signed_integer_literal(initializer) is not None:
+            actual := written
+        if not annotated and (actual == 'Unknown' or (self.records.base(actual) == 'Result' and self.records.arguments(actual).contains('Unknown'))):
+            if first_result < self.open_results.len():
+                self.errors.append(self.open_results.get(first_result))
+            else:
+                self.error(node.token, 'E0373', 'Inferred value has no concrete type (Unknown)')
+            self.bind_declaration(node, '', None)
+            return
+        let inferred = actual == 'none' and initializer.kind == 'NoneLiteral' ? self.records.apply_type('Option', ['Unknown']) : actual
+        let declared = annotated ? written : inferred
+        if self.records.merges_collection_keys(declared, actual):
+            self.error(initializer.token, 'E0300', `Converting {actual} to {declared} can merge different keys`)
+            return
+        let cycle = self.records.frozen_class_cycle(declared)
+        if cycle != '':
+            self.error(node.token, 'E0379', `Recursive class field involving '{cycle}'`)
+            return
+        let number = integer_type(actual) and integer_type(declared) ? self.integer_constant(initializer) : None
+        if number is not None and not fits_integer(declared, number ?? 0):
+            let value = number ?? 0
+            self.error(node.token, 'E0380', `Value {value} out of range for {declared}`)
+            self.bind_declaration(node, declared, None)
+            return
+        else if not self.can_store(declared, actual, initializer):
+            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(declared)}`)
+        self.bind_declaration(node, declared, number)
+        self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)
+
+    fn bind_declaration(self, node: Node, declared: string, number: Option[int64], immutable_pattern: bool = false, binding_name: string = '') -> None:
+        let name = binding_name == '' ? node.value : binding_name
+        let scope = self.scope != '' ? self.scope : 'module'
+        let index = self.bindings.len()
+        let scoped = self.scope != '' or self.parent_scopes.len() > 0
+        let shadowing = self.try_scope_depth != 0 and scoped and name != '_' and self.lookup(name) >= 0
+        let local_name = shadowing ? `.sigil.block.{node.token.line}.{node.token.column}.{name}` : ''
+        if scoped:
+            self.local_names.set(name, index)
+        else:
+            self.module_names.set(name, index)
+        let immutable = immutable_pattern or node.kind == 'ConstantDeclaration'
+        if not immutable and number is not None and scoped:
+            self.known_integers.set(index, number ?? 0)
+        self.bindings.append(Binding {
+            name: name,
+            type_name: declared,
+            scope: scope,
+            token: node.token,
+            mutable: not immutable,
+            integer_value: immutable ? number : None,
+            module_name: scoped ? '' : self.module_name,
+            local_name: local_name
+        })
+        self.annotate(node, declared, binding_index=index)
+
+    fn destructure(self, node: Node) -> None:
+        let value = node.children.get(0)
+        let pattern = node.children.get(1)
+        let pending = [value]
+        loop pending.len() != 0:
+            let part = pending.pop()
+            if part is Node:
+                if part.kind == 'AssignmentExpression' or part.kind == 'Identifier' and part.value == 'self':
+                    # These sources require snapshots or alias tracking while the aggregate is evaluated.
+                    self.skip(part.token)
+                    return
+                for child in part.children:
+                    pending.append(child)
+        let kind = self.expression_type(value)
+        if kind == '':
+            return
+        if kind == 'none':
+            self.error(node.token, 'E0373', 'Destructuring None requires a concrete type')
+            return
+        let leaves: list[DestructuredLeaf] = []
+        let names: set[string] = {}
+        if not self.destructured_leaves(pattern, kind, leaves, names):
+            return
+        let replacing = node.kind == 'DestructuringAssignment'
+        let scoped = self.scope != '' or self.parent_scopes.len() > 0
+        let occupied = scoped ? self.local_names : self.module_names
+        for leaf in leaves:
+            let target = leaf.pattern
+            let cycle = self.records.frozen_class_cycle(leaf.kind)
+            if cycle != '':
+                let token = target.kind == 'RestPattern' ? pattern.token : target.token
+                self.error(token, 'E0379', `Recursive class field involving '{cycle}'`)
+                return
+            if replacing:
+                let index = self.lookup(target.value)
+                if index < 0:
+                    self.error(target.token, 'E0361', `Cannot assign to unresolved variable '{target.value}'`)
+                    return
+                let binding = self.bindings.get(index)
+                if not binding.mutable:
+                    self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
+                    return
+                if not self.records.accepts(binding.type_name, leaf.kind):
+                    # Assignment may contextualize a numeric literal inside an aggregate.
+                    self.skip(target.token)
+                    return
+                if self.records.merges_collection_keys(binding.type_name, leaf.kind):
+                    self.error(target.token, 'E0300', `Converting {leaf.kind} to {binding.type_name} can merge different keys`)
+                    return
+                let _ = self.known_integers.remove(index)
+                let _ = self.narrowed.remove(index)
+                self.annotate(target, leaf.kind, binding_index=index)
+            else:
+                if occupied.get(target.value) is not None:
+                    self.error(target.token, 'E0360', `Variable '{target.value}' already declared in this scope`)
+                    return
+                if not scoped and (self.functions.get(target.value) is not None or self.imported_name(target.value) or
+                                  self.records.contains(target.value)):
+                    self.skip(target.token)
+                    return
+                self.bind_declaration(target, leaf.kind, None, immutable_pattern=node.value == 'const')
+
+    fn destructured_leaves(self, pattern: Node, kind: string, leaves: list[DestructuredLeaf], names: set[string]) -> bool:
+        if pattern.kind == 'WildcardPattern' or pattern.value == '_':
+            self.annotate(pattern, kind)
+            return true
+        if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'RestPattern']:
+            if names.contains(pattern.value):
+                self.error(pattern.token, 'E0360', `Pattern name '{pattern.value}' is bound more than once`)
+                return false
+            if kind == 'none':
+                self.skip(pattern.token)
+                return false
+            names.add(pattern.value)
+            leaves.append(DestructuredLeaf(pattern, kind))
+            return true
+        self.annotate(pattern, kind)
+        if pattern.kind == 'TuplePattern':
+            return self.destructured_tuple(pattern, kind, leaves, names)
+        if pattern.kind == 'StructPattern':
+            return self.destructured_record(pattern, kind, leaves, names)
+        self.skip(pattern.token)
+        return false
+
+    fn destructured_tuple(self, pattern: Node, kind: string, leaves: list[DestructuredLeaf], names: set[string]) -> bool:
+        let children = pattern.children
+        let count = children.len()
+        let rest = count > 0 and children.get(count - 1).kind == 'RestPattern'
+        let prefix = rest ? count - 1 : count
+        let types = self.records.arguments(kind)
+        if self.records.base(kind) != 'tuple' or prefix > types.len() or not rest and prefix != types.len():
+            self.error(pattern.token, 'E0376', 'Tuple pattern does not match subject tuple')
+            return false
+        for index in 0..prefix:
+            if not self.destructured_leaves(children.get(index), types.get(index), leaves, names):
+                return false
+        if not rest:
+            return true
+        let tail: list[string] = []
+        for index in prefix..types.len():
+            tail.append(types.get(index))
+        return self.destructured_leaves(children.get(prefix), self.records.apply_type('tuple', tail), leaves, names)
+
+    fn destructured_record(self, pattern: Node, kind: string, leaves: list[DestructuredLeaf], names: set[string]) -> bool:
+        let symbol = self.records.get(kind)
+        let written = self.records.get(pattern.value)
+        if self.records.contains_class(kind) or self.records.enum_type(kind) is not None:
+            self.skip(pattern.token)
+            return false
+        if symbol is not RecordLayout or written is not RecordLayout or symbol.name != written.name:
+            self.error(pattern.token, 'E0376', 'Record pattern does not match subject')
+            return false
+        let seen: set[string] = {}
+        let arguments = self.records.bindings(symbol, kind)
+        for field in pattern.children:
+            if field.kind == 'RestPattern':
+                self.skip(field.token)
+                return false
+            let name = field.value
+            if seen.contains(name):
+                self.error(field.token, 'E0360', `Record field '{name}' appears more than once`)
+                return false
+            seen.add(name)
+            let member = symbol.field(name)
+            if member is not RecordField:
+                self.error(field.token, 'E0308', `Unknown record field '{name}'`)
+                return false
+            if not self.destructured_leaves(field.children.get(0), self.records.substitute(member.kind, arguments), leaves, names):
+                return false
+        return true
+
+    fn compound_scalar(self, node: Node, operand: Node, index: int64, target: string, actual: string) -> string:
+        let spelling = node.token.kind
+        if not numeric_type(target) or not numeric_type(actual) or spelling not in ['+=', '-=', '*=', '/=', '//=', '%=']:
+            self.skip(node.token)
+            return ''
+        let operation = spelling.slice(0, spelling.len() - 1)
+        let token = Token { ...node.token, kind: operation, value: operation }
+        let expression = Node('BinaryExpression', operation, token, node.children)
+        let result = self.scalar_binary(expression, target, actual)
+        if result == '':
+            return ''
+        if not self.records.accepts(target, result):
+            self.error(node.token, 'E0300', `Cannot assign {result} to {target}`)
+            return ''
+        let _ = self.known_integers.remove(index)
+        return target
+
+    fn assignment(self, node: Node) -> string:
+        let left = node.children.get(0)
+        if self.lambda_depth != 0:
+            self.skip(node.token)
+            return ''
+        if left.kind != 'Identifier':
+            let target = self.static_target(left)
+            if target is ClassLayout:
+                return self.static_assignment(node, left, target)
+            if left.kind == 'ClassMemberAccess' and left.children.len() == 1:
+                let origin = self.lookup(left.value)
+                if origin >= 0:
+                    let receiver = self.bindings.get(origin).type_name
+                    let layout = self.classes.get(self.records.base(receiver))
+                    if layout is ClassLayout:
+                        return self.class_assignment(node, left, layout, origin, receiver)
+                if origin >= 0 and self.records.contains(self.bindings.get(origin).type_name):
+                    let member = left.children.get(0)
+                    if member.children.len() == 0:
+                        let actual = self.expression_type(node.children.get(1))
+                        if actual != '':
+                            let layout = self.records.get(self.bindings.get(origin).type_name)
+                            if layout is RecordLayout and layout.field(member.value) is not None:
+                                self.error(left.token, 'E0366', `Cannot assign to immutable record field '{member.value}'`)
+                            else:
+                                let _ = self.record_member(self.bindings.get(origin).type_name, member, left.token)
+                        return ''
+            self.skip(node.token)
+            return ''
+        let index = self.lookup(left.value)
+        if index < 0:
+            self.skip(left.token)
+            return ''
+        let target = self.bindings.get(index)
+        self.annotate(left, target.type_name, binding_index=index)
+        let value = node.children.get(1)
+        let actual = self.expression_type(value, target.type_name)
+        if node.token.kind == ':=' and actual != '':
+            self.track_receiver_alias(index, target.type_name, value)
+        let _ = self.narrowed.remove(index)
+        if actual == '':
+            return ''
+        if not target.mutable:
+            self.error(left.token, 'E0366', `Cannot assign to constant variable '{left.value}'`)
+            return ''
+        if node.token.kind == '=':
+            self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
+            return ''
+        if node.token.kind != ':=':
+            return self.compound_scalar(node, value, index, target.type_name, actual)
+        if target.type_name == 'int8' and not self.fits_narrow_literal(target.type_name, value, node.token):
+            return ''
+        if self.records.base(target.type_name) == 'Option' and self.records.arguments(target.type_name).get(0) == 'Unknown':
+            if actual == 'none':
+                return target.type_name
+            if self.parent_scopes.len() > 0:
+                self.skip(node.token)
+                return ''
+            let closed = self.records.base(actual) == 'Option' ? actual : self.records.apply_type('Option', [actual])
+            self.bindings.set(index, Binding { ...target, type_name: closed })
+            return closed
+        if self.records.merges_collection_keys(target.type_name, actual):
+            self.error(value.token, 'E0300', `Converting {actual} to {target.type_name} can merge different keys`)
+            return ''
+        if not self.can_store(target.type_name, actual, value):
+            self.error(node.token, 'E0300', `Cannot assign {actual} to {target.type_name}`)
+            return ''
+        let number = integer_type(target.type_name) ? self.integer_constant(value) : None
+        let _ = self.known_integers.remove(index)
+        if number is not None and target.scope != 'module':
+            self.known_integers.set(index, number ?? 0)
+        return target.type_name
+
+    fn statements(self, nodes: list[Node]) -> bool:
+        let exits = false
+        for node in nodes:
+            let returns = self.statement(node)
+            exits := exits or returns
+        return exits
+
+    fn enter_scope(self) -> None:
+        self.known_integers := {}
+        self.parent_scopes.append(LexicalScope(self.local_names))
+        self.local_names := {}
+
+    fn leave_scope(self) -> None:
+        self.known_integers := {}
+        let left = self.parent_scopes.pop()
+        match left:
+            enclosing: LexicalScope => self.restore_scope(enclosing)
+            None => None
+
+    fn scoped_statements(self, body: list[Node]) -> bool:
+        self.enter_scope()
+        let exits = self.statements(body)
+        self.leave_scope()
+        return exits
+
+    fn restore_scope(self, enclosing: LexicalScope) -> None:
+        self.local_names := enclosing.names
+
+    fn copy_narrowing(self, source: map[int64, string]) -> map[int64, string]:
+        let copied: map[int64, string] = {}
+        for index in source.keys():
+            copied.set(index, source.get(index, ''))
+        return copied
+
+    fn common_narrowing(self, outcomes: list[map[int64, string]]) -> map[int64, string]:
+        let common: map[int64, string] = {}
+        if outcomes.len() == 0:
+            return common
+        let first = outcomes.get(0)
+        for index in first.keys():
+            let kind = first.get(index, '')
+            let same = true
+            for state in outcomes:
+                if state.get(index, '') != kind:
+                    same := false
+                    break
+            if same:
+                common.set(index, kind)
+        return common
+
+    fn apply_condition_facts(self, condition: Node, truth: bool) -> None:
+        if condition.kind == 'Parenthesized':
+            self.apply_condition_facts(condition.children.get(0), truth)
+            return
+        if condition.kind == 'UnaryExpression' and condition.token.kind == 'NOT':
+            self.apply_condition_facts(condition.children.get(0), not truth)
+            return
+        if condition.kind == 'LogicalExpression' and ((condition.token.kind == 'AND' and truth) or
+                                                      (condition.token.kind == 'OR' and not truth)):
+            for part in condition.children:
+                self.apply_condition_facts(part, truth)
+            return
+        let subject = condition
+        let selected = ''
+        let keep = truth
+        if condition.kind == 'TypeTest':
+            subject := condition.children.get(0)
+            selected := self.annotation(condition.children.get(1))
+            keep := truth != (condition.value == 'is not')
+        else if condition.token.kind in ['==', '!=', 'IS'] and condition.children.len() == 2:
+            let left = condition.children.get(0)
+            let right = condition.children.get(1)
+            if left.kind == 'NoneLiteral' or right.kind == 'NoneLiteral':
+                subject := left.kind == 'NoneLiteral' ? right : left
+                selected := 'none'
+                keep := truth != (condition.token.kind == '!=' or condition.value == 'is not')
+        if subject.kind != 'Identifier' or selected == '':
+            return
+        let index = self.lookup(subject.value)
+        if index < 0:
+            return
+        let symbol = self.bindings.get(index)
+        if symbol.scope == 'module':
+            return
+        let held = self.narrowed.get(index, symbol.type_name)
+        let family = self.records.base(held)
+        if family not in ['Union', 'Option']:
+            return
+        if family == 'Option' and selected == 'none' and keep:
+            return
+        let wanted = self.records.base(selected) == 'Union' ? self.records.arguments(selected) : [selected]
+        let members: list[string] = []
+        for member in self.union_members(held):
+            if wanted.contains(member) == keep:
+                members.append(member)
+        let absent = family == 'Option' and wanted.contains('none') == keep
+        let narrowed_kind = members.len() == 0 ? absent ? 'none' : '' : members.len() == 1 ? members.get(0) : self.records.union_type(members)
+        if absent and members.len() > 0:
+            narrowed_kind := self.records.apply_type('Option', [narrowed_kind])
+        if narrowed_kind != '':
+            self.narrowed.set(index, narrowed_kind)
