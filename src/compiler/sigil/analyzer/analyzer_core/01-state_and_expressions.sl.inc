@@ -210,6 +210,9 @@ export class ScalarAnalysis:
                 return enumeration ?? ''
             if node.children.len() == 1 and (self.module_paths.get(node.value) is not None or self.namespace_paths.contains(node.value)):
                 return self.module_member(node, expected)
+            let primitive = type_name(node.token.kind)
+            if primitive != '' and primitive != 'complex' and node.children.len() == 1:
+                return self.primitive_static_member(node, primitive, expected)
         if node.kind == 'ReceiverMember':
             let receiver = self.expression_type(node.children.get(0))
             let layout = self.classes.get(self.records.base(receiver))

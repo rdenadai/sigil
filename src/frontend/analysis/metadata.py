@@ -1,6 +1,7 @@
 """Assemble the LLVM input from the Sigil analyzer packet."""
 
 from src.analyzer.result import AnalysisResult
+from src.analyzer.static_values import static_signature
 from src.analyzer.symbols import (
     CFunction,
     ClassSymbol,
@@ -557,6 +558,12 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 node.metadata["native_template"] = True
             elif owner == "@provided-text":
                 node.metadata["provided_method"] = wire_type(reference, types)
+            elif owner == "@primitive-static":
+                kind = wire_type(reference, types)
+                if node.type == ASTType.CALL_EXPRESSION:
+                    node.metadata["native_callable_signature"] = static_signature(kind, str(node.value))
+                else:
+                    node.metadata["static_type"] = kind
             elif owner == "@text-member":
                 receiver = wire_type(reference, types)
                 family = "float" if receiver in {FLOAT32, FLOAT64} else reference

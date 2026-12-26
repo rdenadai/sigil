@@ -221,6 +221,8 @@ class ScalarFunction:
         let object_call = self.kinds.get(key(node.kind, node.token, node.value))
         if object_call is Annotation and object_call.reference_module in ['@new', '@static-receiver']:
             return self.object_call(node, object_call)
+        if object_call is Annotation and object_call.reference_module == '@primitive-static':
+            return self.primitive_static_value(node, object_call.reference_name, kind)
         if node.kind == 'IntegerLiteral':
             let number = integer_literal(node.value)
             if number is not int64:

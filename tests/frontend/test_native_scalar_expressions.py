@@ -1,0 +1,45 @@
+"""Exercise scalar type members and chained comparisons in the Sigil frontend."""
+
+from pathlib import Path
+
+import pytest
+
+from src.cli import main
+from tests.frontend.test_native_objects import build_and_run
+
+
+PRIMITIVE_SOURCE = r"""fn main():
+    print(float64.parse(text='12.5'))
+    print(byte.parse('256'))
+    print(bool.parse('true'))
+    print(char.parse('🙂'))
+    print(int32.parse('1\02'))
+    print(string.parse('hello'))
+    print(int64.lowest())
+    print(int8.highest())
+    print(float32.lowest())
+    print(bool.default())
+    print(string.default().len())
+"""
+PRIMITIVE_OUTPUT = (
+    "Ok(12.5)\nErr(cannot parse '256' as byte)\nOk(true)\nOk(U+1F642)\n"
+    "Err(cannot parse string containing NUL as int32)\nOk(hello)\n-9223372036854775808\n127\n-inf\nfalse\n0\n"
+)
+
+
+@pytest.mark.e2e
+def test_native_codegen_calls_scalar_static_members(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(PRIMITIVE_SOURCE)
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, PRIMITIVE_OUTPUT, "")
+
+
+@pytest.mark.e2e
+def test_native_frontend_passes_scalar_static_members_to_llvm(
+    native_frontend: None, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(PRIMITIVE_SOURCE)
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert (captured.out, captured.err) == (PRIMITIVE_OUTPUT, "")
