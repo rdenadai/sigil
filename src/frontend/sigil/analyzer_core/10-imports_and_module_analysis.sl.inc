@@ -242,6 +242,9 @@
             self.register_intrinsic(Signature('get', anchor, [parameter], ['string'], maybe, [], self.empty_generics), 'sigil_env_get')
             self.register_intrinsic(Signature('vars', anchor, [], [], values, [], self.empty_generics), 'sigil_env_vars')
             return
+        if self.module_name == 'std.formats.encoding':
+            self.register_encoders(anchor)
+            return
         if self.module_name != 'std.numbers.math':
             return
         for entry in math_intrinsics():
@@ -253,12 +256,35 @@
             let signature = Signature(entry.name, anchor, parameters, kinds, 'float64', [], self.empty_generics)
             self.register_intrinsic(signature, entry.implementation)
 
-    fn register_intrinsic(self, signature: Signature, implementation: string) -> None:
+    fn register_encoders(self, anchor: Token) -> None:
+        let bytes = self.records.apply_type('list', ['byte'])
+        let bytes_result = self.records.apply_type('Result', [bytes, 'int64'])
+        let text_result = self.records.apply_type('Result', ['string', 'int64'])
+        self.register_encoder(anchor, 'utf8', 'sigil_string_encode_utf8', ['text'], ['string'], bytes)
+        self.register_encoder(anchor, 'from_utf8_lossy', 'sigil_string_decode_utf8', ['data'], [bytes], 'string')
+        self.register_encoder(anchor, 'hex', 'sigil_encoding_hex', ['data'], [bytes], 'string')
+        self.register_encoder(anchor, 'hex_bytes', 'sigil_encoding_from_hex', ['text'], ['string'], bytes_result, exported=false)
+        self.register_encoder(anchor, 'base64_text', 'sigil_encoding_base64', ['data', 'url'], [bytes, 'bool'], 'string', exported=false)
+        self.register_encoder(anchor, 'base64_bytes', 'sigil_encoding_from_base64', ['text', 'url'], ['string', 'bool'], bytes_result, exported=false)
+        self.register_encoder(anchor, 'utf8_text', 'sigil_encoding_from_utf8', ['data'], [bytes], text_result, exported=false)
+
+    fn register_encoder(self, anchor: Token, name: string, implementation: string, names: list[string],
+                        kinds: list[string], returns: string, exported: bool = true) -> None:
+        let parameters: list[Node] = []
+        for index in 0..names.len():
+            let annotation = Node('TypeAnnotation', kinds.get(index), anchor, [])
+            parameters.append(Node('Parameter', names.get(index), anchor, [annotation]))
+        let signature = Signature(name, anchor, parameters, kinds, returns, [], self.empty_generics)
+        signature.pure := true
+        self.register_intrinsic(signature, implementation, exported=exported)
+
+    fn register_intrinsic(self, signature: Signature, implementation: string, exported: bool = true) -> None:
         signature.module_name := self.module_name
         signature.native_intrinsic := implementation
         self.functions.set(signature.name, self.signatures.len())
         self.signatures.append(signature)
-        self.exports.functions.set(signature.name, signature)
+        if exported:
+            self.exports.functions.set(signature.name, signature)
 
     pub fn install_prelude(self, catalog: map[string, Node]) -> None:
         self.records.prelude := catalog
@@ -557,6 +583,15 @@
                 self.statics.context := `function:{node.value}`
                 self.function_body(self.signatures.get(self.functions.get(node.value, 0)))
                 self.statics.context := ''
+            else if node.kind == 'ClassDeclaration':
+                let layout = self.classes.get(self.records.class_types.get(node.value, ''))
+                if layout is ClassLayout:
+                    self.class_body(layout)
+                else:
+                    self.skip(node.token)
+            else if self.module_name != '' and node.kind == 'ExportDeclaration' and node.value == 'names':
+                for item in node.children:
+                    self.publish(item.value, item.token)
             else if node.kind == 'TestDeclaration':
                 self.analyze_test(node)
             else if node.kind == 'ClassDeclaration':

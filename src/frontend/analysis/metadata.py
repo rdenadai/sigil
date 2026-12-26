@@ -173,7 +173,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
         unit = graph.modules[name]
         if (
             name.startswith("std.")
-            and name not in {"std.numbers.math", "std.system.env"}
+            and name not in {"std.formats.encoding", "std.numbers.math", "std.system.env"}
             and not (matrix_error_only and name == MATRIX_MODULE)
         ):
             raise NativeUnsupported(f"LLVM metadata for standard module {name!r} is unavailable")

@@ -310,3 +310,31 @@ fn main():
     captured = capfd.readouterr()
     assert captured.out == "answer\n42\n"
     assert captured.err == ""
+
+
+@pytest.mark.e2e
+def test_native_encoding_wrappers_and_intrinsics(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        r"""import std.formats.encoding as enc
+fn main():
+    let octets = enc.utf8('A\n')
+    print(enc.hex(octets))
+    print(enc.base64(octets))
+    print(enc.from_utf8(octets))
+    print(enc.from_hex('gg'))
+    print(enc.hex([b'\x41']))
+    print(c'\u{1f642}')
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == (
+        "410a\nQQo=\nOk(A\n)\n"
+        "Err(EncodingError { message: from_hex: expected a digit at position 0 but got 'g', position: 0 })\n"
+        "41\n🙂\n"
+    )
+    assert captured.err == ""

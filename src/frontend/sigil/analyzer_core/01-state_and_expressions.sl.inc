@@ -2,6 +2,7 @@ from lexer_core import Token
 from parser_ast import Node
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, class_modifier, eager_static_value, merge_class_orders
 from analyzer_text import text_method, text_scalar
+from analyzer_text_literals import string_escape_problem, valid_byte_literal, char_escape_problem
 from analyzer_collections import collection_method, mutates_collection
 from analyzer_blocking import BlockingEdge, FunctionReference, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
@@ -13,7 +14,7 @@ from analyzer_ownership import analyze_owned_body
 from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
 from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
-from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, plain_byte, type_name
+from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, type_name
 
 from analyzer_standard_math import math_intrinsics
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
@@ -133,22 +134,17 @@ export class ScalarAnalysis:
         if node.kind == 'BooleanLiteral':
             return 'bool'
         if node.kind == 'ByteLiteral':
-            if node.value.contains('\\'):
-                self.skip(node.token)
-                return ''
-            if plain_byte(node.value):
+            if valid_byte_literal(node.value):
                 return 'byte'
             self.error(node.token, 'E0380', 'byte literal must decode to exactly one byte')
             return ''
         if node.kind == 'CharLiteral':
-            if node.value.contains('\\'):
+            let problem = char_escape_problem(node.value)
+            if problem == '@unicode-name':
                 self.skip(node.token)
                 return ''
-            let count = 0
-            for _ in node.value:
-                count += 1
-            if count != 1:
-                self.error(node.token, 'E0380', 'char literal must decode to exactly one character')
+            if problem != '':
+                self.error(node.token, 'E0380', problem)
                 return ''
             return 'char'
         if node.kind == 'ComplexLiteral':
@@ -156,7 +152,11 @@ export class ScalarAnalysis:
                 return 'complex'
             self.skip(node.token)
             return ''
-        if node.kind == 'StringLiteral' and not node.value.contains('\\'):
+        if node.kind == 'StringLiteral':
+            let problem = string_escape_problem(node.value)
+            if problem != '':
+                self.error(node.token, 'E0380', `string literal has an {problem}`)
+                return ''
             return 'string'
         if node.kind == 'NoneLiteral':
             return 'none'
