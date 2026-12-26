@@ -73,6 +73,35 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
             ["analyzer"],
         ),
         ("fn copy[T](value: T) -> T:\n    return clone(value)\n", None, ["analyzer"]),
+        (
+            "fn missing[T](value: T) -> T:\n    return T.empty()\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "protocol Named:\n    fn name(self) -> string\n"
+            "fn wrong[T: Named](value: T) -> string:\n    return T.name()\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "protocol Batch:\n    fn merge(self, other: list[Self]) -> int32\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "protocol Batch:\n    fn copy(self) -> list[Self]\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "protocol Transformer:\n    fn apply(self, operation: Callable[Self, Self]) -> Self\n",
+            None,
+            ["analyzer"],
+        ),
+        ("protocol Batch:\n    copies: list[Self]\n", None, ["analyzer"]),
+        ("protocol Echo[Selfish]:\n    fn echo(self, other: Selfish) -> Selfish\n", None, []),
+        ("fn wrong() -> Option[Self]:\n    return None\n", None, ["analyzer"]),
         ("fn main():\n    let value: Equatable = 1\n", None, ["analyzer"]),
         ("class Plain:\n    pub n: int32 = 1\nfn main():\n    let value: Equatable = Plain()\n", None, ["analyzer"]),
         (

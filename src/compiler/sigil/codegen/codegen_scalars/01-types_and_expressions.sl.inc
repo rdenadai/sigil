@@ -14,7 +14,7 @@ from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from analyzer_text_literals import byte_literal_value
 from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_HASH_SLOT, CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
-from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_tag, protocol_witness_name
+from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
 from lexer_core import Token
@@ -240,7 +240,7 @@ class ScalarFunction:
             if node.kind == 'ClassMemberAccess':
                 return self.super_method_call(node)
         let object_call = self.kinds.get(key(node.kind, node.token, node.value))
-        if object_call is Annotation and object_call.reference_module in ['@new', '@static-receiver']:
+        if object_call is Annotation and object_call.reference_module in ['@new', '@static-receiver', '@bound-static']:
             return self.object_call(node, object_call)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)

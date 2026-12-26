@@ -352,6 +352,46 @@
         self.skip(member.token)
         return ''
 
+    fn bound_method_signature(self, layout: RecordLayout, bound: string, method: ClassMethod, receiver: string) -> Signature:
+        let bindings = self.records.protocol_bindings(layout, bound, receiver)
+        let declared = method.signature
+        let parameters: list[string] = []
+        for kind in declared.parameter_types:
+            parameters.append(self.records.substitute(kind, bindings))
+        let returns = self.records.substitute(declared.return_type, bindings)
+        let signature = Signature(declared.name, declared.token, declared.parameters, parameters, returns, [], self.empty_generics)
+        signature.blocking := declared.blocking
+        signature.asynchronous := declared.asynchronous
+        return signature
+
+    fn generic_static_member(self, node: Node, expected: string) -> string:
+        let member = node.children.get(0)
+        let receiver = `${node.value}`
+        for bound in self.active_generics.bounds.get(node.value, []):
+            let layout = self.records.protocol_layout(bound)
+            if layout is not RecordLayout:
+                continue
+            let method = layout.methods.get(member.value)
+            if method is not ClassMethod:
+                continue
+            if not method.is_static:
+                self.error(member.token, 'E0368', `Method '{member.value}' must be called on a value of type '{node.value}'`)
+                return ''
+            if member.kind != 'CallExpression':
+                self.skip(member.token)
+                return ''
+            let signature = self.bound_method_signature(layout, bound, method, receiver)
+            self.track_blocking_call(member, signature)
+            let result = self.call_signature(member, signature, expected)
+            self.annotate(member, result, '@bound-static', bound, variant=receiver)
+            self.annotate(node, result, '@bound-static', receiver, variant=receiver)
+            return result
+        let signature = `static fn {member.value}(...)`
+        let tick = '`'
+        self.error(member.token, 'E0362', `Type parameter '{node.value}' has no static method '{member.value}'`,
+                   help=`Give '{node.value}' a bound that requires {tick}{signature}{tick}`)
+        return ''
+
     fn generic_member(self, receiver: string, member: Node, anchor: Token) -> string:
         if member.kind == 'CallExpression':
             let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
@@ -365,19 +405,11 @@
                 if required.signature.pure and self.current_signature is Signature and (self.current_signature ?? required.signature).pure:
                     self.skip(member.token)
                     return ''
-                let bindings = self.records.bindings(layout, bound)
-                bindings.set('$Self', receiver)
-                let parameters: list[string] = []
-                for kind in required.signature.parameter_types:
-                    parameters.append(self.records.substitute(kind, bindings))
-                let returns = self.records.substitute(required.signature.return_type, bindings)
-                let signature = Signature(required.signature.name, required.node.token, required.signature.parameters,
-                                          parameters, returns, [], self.empty_generics)
-                signature.blocking := required.signature.blocking
+                let signature = self.bound_method_signature(layout, bound, required, receiver)
                 self.track_blocking_call(member, signature)
                 let checked = self.call_signature(member, signature, '')
                 let dispatch = self.records.is_equality_requirement(required) ? '@bound-equality' : '@bound-method'
-                self.annotate(member, checked, dispatch, layout.name, variant=self.records.apply_type('tuple', parameters))
+                self.annotate(member, checked, dispatch, layout.name, variant=self.records.apply_type('tuple', signature.parameter_types))
                 return checked
             if member.value == 'compare' and bounds.contains('Comparable'):
                 return self.provided_compare(member, receiver)
@@ -517,10 +549,8 @@
 
     fn annotation(self, node: Node, scope: Option[GenericParameters] = None) -> string:
         let generics = scope ?? self.active_generics
-        if node.kind == 'TypeAnnotation' and node.value == 'SELF_TYPE' and node.children.len() == 0 and self.current_class != '':
-            self.annotate(node, self.self_kind)
-            return self.self_kind
-        let result = self.records.annotation(self.resolve_array_lengths(node), generics.names, generics.aliases)
+        let receiver = self.current_class == '' ? '' : self.self_kind
+        let result = self.records.annotation(self.resolve_array_lengths(node), generics.names, generics.aliases, receiver)
         let inferred = match result:
             Ok(kind) => self.static_protocol_value(node, kind) ? '' : self.annotated_type(kind, generics, node.token)
             Err(problem) => self.annotation_issue(problem)

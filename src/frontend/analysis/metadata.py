@@ -596,6 +596,27 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 node.metadata["native_template"] = True
             elif owner == "@provided-text":
                 node.metadata["provided_method"] = wire_type(reference, types)
+            elif owner == "@bound-static":
+                if node.type == ASTType.CALL_EXPRESSION:
+                    requirement = wire_type(reference, types)
+                    base = requirement.base if isinstance(requirement, GenericType) else requirement
+                    protocol_symbol = module_protocols[base.name]
+                    substitutions = (
+                        dict(zip(base.type_parameters, requirement.arguments, strict=True))
+                        if isinstance(requirement, GenericType)
+                        else {}
+                    )
+                    receiver = wire_type(variant, types)
+                    substitutions["Self"] = receiver
+                    signature = substitute_type(protocol_symbol.methods[str(node.value)].type, substitutions)
+                    node.metadata.update(
+                        receiver_type=receiver,
+                        specialized_signature=signature,
+                        native_callable_signature=signature,
+                        default_type_substitutions=substitutions,
+                    )
+                else:
+                    node.metadata["static_type"] = wire_type(reference, types)
             elif owner == "@primitive-static":
                 kind = wire_type(reference, types)
                 if node.type == ASTType.CALL_EXPRESSION:

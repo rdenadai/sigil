@@ -148,7 +148,12 @@
             if member.kind != 'ProtocolField' or member.children.len() == 0 or member.children.get(0).kind != 'TypeAnnotation':
                 self.skip(member.token)
                 return
-            let kind = self.annotation(member.children.get(0), required_layout.generics)
+            let written = member.children.get(0)
+            if self.mentions_protocol_self(written):
+                let display = type_source(written)
+                self.error(member.token, 'E0386', `Protocol '{required_layout.source_name}' field '{member.value}' uses unsupported nested Self type '{display}'`)
+                return
+            let kind = self.annotation(written, required_layout.generics)
             if kind == '':
                 return
             let previous = required_layout.field(member.value)
@@ -162,6 +167,14 @@
             else:
                 # A named protocol field is a mutable requirement in the current language.
                 required_layout.add(RecordField { name: member.value, kind: kind, has_default: false, mutable: true })
+
+    fn mentions_protocol_self(self, node: Node) -> bool:
+        if node.kind == 'TypeAnnotation' and node.value == 'SELF_TYPE':
+            return true
+        for child in node.children:
+            if self.mentions_protocol_self(child):
+                return true
+        return false
 
     fn same_protocol_method(self, first: ClassMethod, second: ClassMethod) -> bool:
         return (first.is_static == second.is_static and first.signature.return_type == second.signature.return_type and
@@ -242,11 +255,13 @@
             if parameter.children.len() != 1:
                 self.skip(parameter.token)
                 return
-            let kind = self.annotation(parameter.children.get(0), scope)
+            let annotation = parameter.children.get(0)
+            let kind = self.annotation(annotation, scope)
             if kind == '':
                 return
-            if kind != '$Self' and kind.contains('$Self'):
-                self.skip(parameter.token)
+            if not static_method and kind != '$Self' and self.mentions_protocol_self(annotation):
+                let written = type_source(annotation)
+                self.error(method.token, 'E0386', `Protocol '{layout.source_name}' method '{method.value}' uses unsupported nested Self type '{written}'`)
                 return
             parameters.append(parameter)
             kinds.append(kind)
@@ -254,8 +269,9 @@
         let output = returns.len() == 0 ? 'none' : self.annotation(returns.get(0), scope)
         if output == '':
             return
-        if output not in ['$Self', 'Option[$Self]'] and output.contains('$Self'):
-            self.skip(method.token)
+        if not static_method and returns.len() > 0 and output not in ['$Self', 'Option[$Self]'] and self.mentions_protocol_self(returns.get(0)):
+            let written = type_source(returns.get(0))
+            self.error(method.token, 'E0386', `Protocol '{layout.source_name}' method '{method.value}' uses unsupported nested Self type '{written}'`)
             return
         let produced = asynchronous ? self.records.apply_type('Task', [output]) : output
         let signature = Signature(method.value, method.token, parameters, kinds, produced, [], self.empty_generics)

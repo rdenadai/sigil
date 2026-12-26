@@ -513,9 +513,14 @@ export class RecordLayouts:
             return `Record '{layout.name}' cannot conform to protocol '{protocol_name}' with methods`
         return bound_failure(actual, protocol_name)
 
+    pub fn protocol_bindings(self, layout: RecordLayout, kind: string, receiver: string) -> map[string, string]:
+        let bound: map[string, string] = {'$Self': receiver}
+        for name, argument in self.bindings(layout, kind):
+            bound.set(name, argument)
+        return bound
+
     fn check_class_methods(self, layout: ClassLayout, actual: string, required_layout: RecordLayout, required: string) -> string:
-        let expected = self.bindings(required_layout, required)
-        expected.set('$Self', actual)
+        let expected = self.protocol_bindings(required_layout, required, actual)
         for name in required_layout.methods.keys():
             let requirement = required_layout.methods.get(name)
             if requirement is not ClassMethod:

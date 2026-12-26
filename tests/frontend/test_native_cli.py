@@ -706,6 +706,40 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_protocol_metadata_for_static_and_self_methods(
+    native_frontend: None, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.delenv("SIGIL_NATIVE_CODEGEN", raising=False)
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """protocol Factory:
+    static fn make(amount: int32) -> Self
+protocol Reading:
+    amount: int32
+    fn again(self) -> Self
+class Meter:
+    pub amount: int32
+    fn new(amount: int32):
+        self.amount = amount
+    pub static fn make(amount: int32) -> Self:
+        return Meter(amount)
+    pub fn again(self) -> Self:
+        return self
+fn create[T: Factory](amount: int32) -> T:
+    return T.make(amount=amount)
+fn main():
+    let reader: Reading = create[Meter](42)
+    let result = reader.again()
+    print(result.amount)
+""",
+        encoding="utf-8",
+    )
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert (captured.out, captured.err) == ("42\n", "")
+
+
+@pytest.mark.e2e
 def test_native_c_pointer_null_check(native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     source = tmp_path / "main.sl"
     source.write_text("fn main():\n    let pointer = ptr[byte]()\n    print(pointer.is_null())\n")

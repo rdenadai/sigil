@@ -224,6 +224,61 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_protocol_reboxes_self_and_optional_self(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Counted:
+    count: int32
+protocol Copyable(Counted):
+    fn again(self) -> Self
+    fn maybe(self, present: bool) -> Option[Self]
+class Box[T]:
+    pub count: int32
+    value: T
+    fn new(count: int32, value: T):
+        self.count = count
+        self.value = value
+    pub fn again(self) -> Self:
+        return self
+    pub fn maybe(self, present: bool) -> Option[Self]:
+        if present:
+            return Box(self.count + 1, self.value)
+        return None
+fn into_parent(value: Copyable) -> Counted:
+    return value.again()
+fn optional(present: bool) -> Option[Copyable]:
+    let value: Copyable = Box(9, 'kept')
+    return value.maybe(present)
+fn main():
+    let original: Copyable = Box(6, 'shared')
+    let alias = into_parent(original)
+    alias.count := 7
+    print(original.count)
+    let found = optional(true)
+    let missing = optional(false)
+    print(match found:
+        None => 0
+        copy: Copyable => copy.count)
+    print(missing is None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\n10\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_calls_static_protocol_requirements_in_documented_example(native_codegen: Path, tmp_path: Path) -> None:
+    example = Path(__file__).resolve().parents[2] / "docs/examples/03-advanced/16d-protocol-parents.sl"
+    (tmp_path / "main.sl").write_bytes(example.read_bytes())
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
 def test_native_codegen_reports_a_class_error_from_async_main(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """class Failure:

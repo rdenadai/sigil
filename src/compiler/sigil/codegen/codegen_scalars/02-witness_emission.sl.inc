@@ -37,7 +37,7 @@
                     if actual is not ClassMethod or not self.witness_method_matches(concrete_class, required.signature, actual):
                         return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
                     self.emit_protocol_class_method(sections, adapter, witness, concrete_class.method_slot(method_name),
-                                                    required.signature, actual.signature)
+                                                    required.signature, actual.signature, layout.name)
                     entries.append(`ptr {adapter}`)
                 else if method_name == 'equals' and required.signature.parameter_types == ['$Self'] and required.signature.return_type == 'bool':
                     self.emit_protocol_record_equals(sections, adapter, witness, equality)
@@ -62,7 +62,8 @@
     fn witness_method_matches(self, concrete: LoweredClass, required: Signature, method: ClassMethod) -> bool:
         let actual = method.signature
         if (method.is_static or actual.asynchronous or actual.generics.names.len() != 0 or
-            actual.return_type != required.return_type or actual.parameter_types.len() != required.parameter_types.len()):
+            actual.return_type != protocol_return_kind(required.return_type, concrete.source.name) or
+            actual.parameter_types.len() != required.parameter_types.len()):
             return false
         for index in 0..required.parameter_types.len():
             let expected = required.parameter_types.get(index)
@@ -72,7 +73,7 @@
         return true
 
     fn emit_protocol_class_method(self, sections: list[string], adapter: string, witness: string, slot: int64,
-                                  required: Signature, signature: Signature) -> None:
+                                  required: Signature, signature: Signature, protocol_kind: string) -> None:
         self.lines := []
         let parameters = ['ptr %data']
         let arguments: list[Operand] = []
@@ -86,10 +87,26 @@
             arguments.append(Operand { kind: kind, value: data })
         let callee = self.object_dispatch('%data', slot)
         let result = self.object_invoke(callee, signature.return_type, arguments, '%data')
-        let ty = self.layouts.llvm_type(result.kind)
-        self.lines.append(result.kind == 'none' ? '    ret void' : `    ret {ty} {result.value}`)
+        let kind = protocol_return_kind(required.return_type, protocol_kind)
+        let ty = self.layouts.llvm_type(kind)
+        let value = self.rebox_protocol_result(result, required.return_type, protocol_kind, witness)
+        self.lines.append(kind == 'none' ? '    ret void' : `    ret {ty} {value}`)
         for line in self.defined_function(`internal {ty} {adapter}({', '.join(parameters)})`, self.lines):
             sections.append(line)
+
+    fn rebox_protocol_result(self, result: Operand, declared: string, protocol_kind: string, witness: string) -> string:
+        if declared == '$Self':
+            return self.protocol_pair(protocol_kind, result.value, witness, result.owned).value
+        if declared == 'Option[$Self]':
+            let actual_type = self.layouts.llvm_type(result.kind)
+            let tag = self.output(`extractvalue {actual_type} {result.value}, 0`)
+            let data = self.output(`extractvalue {actual_type} {result.value}, 1`)
+            let pair = self.protocol_pair(protocol_kind, data, witness, result.owned)
+            let payload = self.output(`select i1 {tag}, {PROTOCOL_VALUE} {pair.value}, {PROTOCOL_VALUE} zeroinitializer`)
+            let ty = self.layouts.llvm_type(protocol_return_kind(declared, protocol_kind))
+            let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 {tag}, 0`)
+            return self.output(`insertvalue {ty} {tagged}, {PROTOCOL_VALUE} {payload}, 1`)
+        return result.value
 
     fn protocol_self_data(self, value: string, witness: string) -> string:
         return self.output(`call ptr @.sigil.protocol.require_self({PROTOCOL_VALUE} {value}, ptr {witness})`)

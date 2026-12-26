@@ -82,13 +82,13 @@
             let types: list[string] = []
             for kind in method.signature.parameter_types:
                 types.append(kind == '$Self' ? receiver.kind : kind)
-            let call = Signature(member.value, member.token, method.signature.parameters, types,
-                                 method.signature.return_type, [], method.signature.generics)
+            let returns = protocol_return_kind(method.signature.return_type, receiver.kind)
+            let call = Signature(member.value, member.token, method.signature.parameters, types, returns, [], method.signature.generics)
             let arguments = try self.call_arguments(member, call, self.scope, '')
             let data = self.protocol_part(held, 0)
             let table = self.protocol_part(held, 1)
             let callee = self.protocol_slot(table, index)
-            let result = self.object_invoke(callee, method.signature.return_type, arguments, data)
+            let result = self.object_invoke(callee, returns, arguments, data)
             self.release_temporaries(start)
             return Ok(result)
         let field = layout.source.field(member.value)

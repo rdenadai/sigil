@@ -474,14 +474,19 @@
                     return true
         return false
 
-    pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {}) -> Result[string, AnalysisIssue]:
+    pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},
+                      self_type: string = '') -> Result[string, AnalysisIssue]:
         if node.kind == 'TypeAnnotation':
             let name = node.value
             if node.children.len() == 0:
+                if name == 'SELF_TYPE' and self_type != '':
+                    return Ok(self_type)
                 let source_name = name == 'SELF_TYPE' ? 'Self' : name
                 let parameter = aliases.get(source_name, source_name)
                 if parameters.contains(parameter):
                     return Ok(`${parameter}`)
+                if name == 'SELF_TYPE':
+                    return Err(AnalysisIssue { token: node.token, code: 'E0371', message: `'Self' is only valid inside a class` })
                 let primitive = name == 'NONE' ? 'none' : type_name(name)
                 if primitive != '':
                     return Ok(primitive)
@@ -492,7 +497,7 @@
             if name == 'UNION' and node.children.len() != 0:
                 let members: list[string] = []
                 for child in node.children:
-                    members.append(try self.annotation(child, parameters, aliases))
+                    members.append(try self.annotation(child, parameters, aliases, self_type))
                 let kind = self.union_type(members)
                 if self.arguments(kind).contains('none'):
                     return Err(AnalysisIssue { token: node.token, code: 'E0300', message: `Union cannot include None: {kind}` })
@@ -513,7 +518,7 @@
                 for argument in node.children:
                     if argument.kind == 'TypeNamedArgument':
                         return Err(AnalysisIssue { token: argument.token, code: '', message: '' })
-                    arguments.append(try self.annotation(argument, parameters, aliases))
+                    arguments.append(try self.annotation(argument, parameters, aliases, self_type))
                 return Ok(self.apply_type(protocol_name, arguments))
             let object_type = self.class_types.get(name)
             if object_type is string:
@@ -526,7 +531,7 @@
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {node.children.len()}` })
                 let arguments: list[string] = []
                 for argument in node.children:
-                    arguments.append(try self.annotation(argument, parameters, aliases))
+                    arguments.append(try self.annotation(argument, parameters, aliases, self_type))
                 return Ok(self.apply_type(object_type, arguments))
             if name == 'CALLABLE' and node.children.len() != 0:
                 let end = node.children.len()
@@ -539,15 +544,15 @@
                     return Err(AnalysisIssue { token: node.token, code: '', message: '' })
                 let kinds: list[string] = []
                 for index in 0..end:
-                    kinds.append(try self.annotation(node.children.get(index), parameters, aliases))
+                    kinds.append(try self.annotation(node.children.get(index), parameters, aliases, self_type))
                 return Ok(self.apply_type('Callable', kinds))
             if name in ['ANY', 'ALL'] and node.children.len() > 0:
                 let members: list[string] = []
                 for child in node.children:
-                    members.append(try self.annotation(child, parameters, aliases))
+                    members.append(try self.annotation(child, parameters, aliases, self_type))
                 return Ok(self.apply_type(name.lower(), members))
             if name == 'ARRAY' and node.children.len() == 2:
-                let element = try self.annotation(node.children.get(0), parameters, aliases)
+                let element = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 let shape = node.children.get(1)
                 let expression = shape.children.get(0)
                 let value = shape.value == '' ? signed_integer_literal(expression) : int64(shape.value)
@@ -562,7 +567,7 @@
                 return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Type 'tuple' needs type arguments, as in {tick}tuple[int32, string]{tick}` })
             if name == 'TUPLE':
                 if node.children.len() == 2 and node.children.get(1).value == 'ELLIPSIS':
-                    let element = try self.annotation(node.children.get(0), parameters, aliases)
+                    let element = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                     return Ok(self.apply_type('tuple...', [element]))
                 for argument in node.children:
                     if argument.value == 'ELLIPSIS':
@@ -573,7 +578,7 @@
                 for child in node.children:
                     if name == 'TUPLE' and child.kind == 'EmptyTypeArguments':
                         continue
-                    elements.append(try self.annotation(child, parameters, aliases))
+                    elements.append(try self.annotation(child, parameters, aliases, self_type))
                 return Ok(self.apply_type(name.lower(), elements))
             if name == 'cstring' and node.children.len() == 0 and not self.contains(name):
                 return Ok('cstring')
@@ -581,20 +586,20 @@
                 if node.children.len() != 1:
                     let action = node.children.len() == 0 ? 'requires a' : 'expects one'
                     return Err(AnalysisIssue { token: node.token, code: 'E0333', message: `ptr {action} target type: ptr[T]` })
-                let pointee = try self.annotation(node.children.get(0), parameters, aliases)
+                let pointee = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 return Ok(self.apply_type('ptr', [pointee]))
             if name == 'Matrix' and self.class_types.get(name) is None and not self.contains(name):
                 if node.children.len() > 1:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Matrix expects one element type, got {node.children.len()}` })
-                let element = node.children.len() == 0 ? 'float64' : try self.annotation(node.children.get(0), parameters, aliases)
+                let element = node.children.len() == 0 ? 'float64' : try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 if not element.starts_with('$') and element not in ['bool', 'int8', 'int32', 'int64', 'float32', 'float64']:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `A matrix holds bool, int8, int32, int64, float32 or float64, not {element}` })
                 return Ok(self.apply_type('Matrix', [element]))
             if name == 'Iterator' and node.children.len() == 1:
-                let kind = try self.annotation(node.children.get(0), parameters, aliases)
+                let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 return Ok(self.apply_type('Iterator', [kind]))
             if name == 'range' and node.children.len() == 1:
-                let kind = try self.annotation(node.children.get(0), parameters, aliases)
+                let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 if kind not in ['int8', 'int32', 'int64', 'byte']:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'Range values require integer bounds' })
                 return Ok(self.apply_type('range', [kind]))
@@ -605,7 +610,7 @@
                         if child.children.len() != 0:
                             return Err(AnalysisIssue { token: node.token, code: 'E0374', message: 'Task types cannot carry effects' })
                     else:
-                        arguments.append(try self.annotation(child, parameters, aliases))
+                        arguments.append(try self.annotation(child, parameters, aliases, self_type))
                 if arguments.len() == 0:
                     return Err(AnalysisIssue { token: node.token, code: 'E0374', message: 'Task requires a result type: Task[T]' })
                 if arguments.len() != 1:
@@ -626,7 +631,7 @@
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {count}` })
                 let arguments: list[string] = []
                 for argument in node.children:
-                    arguments.append(try self.annotation(argument, parameters, aliases))
+                    arguments.append(try self.annotation(argument, parameters, aliases, self_type))
                 return Ok(self.apply_type(name, arguments))
             let enumeration = self.enum_type(name)
             if enumeration is EnumLayout:
@@ -636,7 +641,7 @@
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {supplied}` })
                 let arguments: list[string] = []
                 for argument in node.children:
-                    arguments.append(try self.annotation(argument, parameters, aliases))
+                    arguments.append(try self.annotation(argument, parameters, aliases, self_type))
                 return Ok(self.apply_type(enumeration.name, arguments))
             let layout = self.get(name)
             if layout is RecordLayout:
@@ -652,7 +657,7 @@
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {required} argument(s), got {supplied}` })
                 let kinds: list[string] = []
                 for argument in node.children:
-                    kinds.append(try self.annotation(argument, parameters, aliases))
+                    kinds.append(try self.annotation(argument, parameters, aliases, self_type))
                 return Ok(self.apply_type(layout.name, kinds))
         return Err(AnalysisIssue { token: node.token, code: '', message: '' })
 

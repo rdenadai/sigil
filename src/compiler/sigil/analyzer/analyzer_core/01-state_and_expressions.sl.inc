@@ -202,6 +202,8 @@ export class ScalarAnalysis:
                 if kind != declared:
                     self.annotate(node, result, '@narrowed', binding_index=receiver, variant=kind)
                 return result
+            if receiver < 0 and node.children.len() == 1 and self.active_generics.names.contains(node.value):
+                return self.generic_static_member(node, expected)
             let class_name = self.records.class_types.get(node.value, '')
             let layout = self.classes.get(class_name)
             if layout is ClassLayout:
@@ -573,8 +575,8 @@ export class ScalarAnalysis:
             self.skip(node.token)
             return
         for method in interface_layout.methods.values():
-            if (method.is_static or method.signature.pure or method.signature.return_type.contains('$Self') or
-                (method.signature.parameter_types.contains('$Self') and method.signature.asynchronous)):
+            if (method.is_static or method.signature.pure or method.signature.asynchronous and
+                (method.signature.return_type.contains('$Self') or method.signature.parameter_types.contains('$Self'))):
                 self.skip(node.token)
                 return
         if not checked:

@@ -78,7 +78,6 @@
         return kind
 
     fn protocol_member(self, node: Node, receiver: string, member: Node, interface_layout: RecordLayout, binding: int64) -> string:
-        let arguments = self.records.bindings(interface_layout, receiver)
         if member.kind == 'CallExpression':
             let method = interface_layout.methods.get(member.value)
             if method is not ClassMethod:
@@ -88,15 +87,10 @@
                     return result
                 self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
                 return ''
-            let parameters: list[string] = []
-            for kind in method.signature.parameter_types:
-                parameters.append(kind == '$Self' ? receiver : self.records.substitute(kind, arguments))
-            let returns = self.records.substitute(method.signature.return_type, arguments)
-            if method.is_static or returns.contains('$Self'):
+            if method.is_static or method.signature.asynchronous and method.signature.return_type.contains('$Self'):
                 self.skip(member.token)
                 return ''
-            let signature = Signature(member.value, member.token, method.signature.parameters, parameters, returns, [], self.empty_generics)
-            signature.blocking := method.signature.blocking
+            let signature = self.bound_method_signature(interface_layout, receiver, method, receiver)
             self.track_blocking_call(node, signature)
             let output = self.call_signature(member, signature, '')
             self.annotate(member, output, '@protocol-method', receiver)
@@ -109,7 +103,7 @@
         if member.children.len() != 0:
             self.skip(member.token)
             return ''
-        let kind = self.records.substitute(field.kind, arguments)
+        let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
         self.annotate(member, kind)
         self.annotate(node, kind, binding_index=binding)
         return kind

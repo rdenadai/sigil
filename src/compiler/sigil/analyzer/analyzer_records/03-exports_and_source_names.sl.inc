@@ -14,7 +14,8 @@ export fn type_source(node: Node) -> string:
         return name
     let arguments: list[string] = []
     for argument in node.children:
-        arguments.append(type_source(argument))
+        if argument.kind != 'EffectList':
+            arguments.append(type_source(argument))
     return `{name}[{', '.join(arguments)}]`
 
 fn builtin_protocol(name: string) -> bool:
