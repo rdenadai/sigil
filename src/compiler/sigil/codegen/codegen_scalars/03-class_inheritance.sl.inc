@@ -13,7 +13,10 @@
         let stored = self.values.get('self')
         if info is not Annotation or info.reference_module != '@super' or stored is not StorageSlot:
             return Err(unsupported(node))
-        let ancestor = self.layouts.objects.get(info.reference_name)
+        let current = self.layouts.object_layout(stored.kind)
+        if current is not LoweredClass:
+            return Err(unsupported(node))
+        let ancestor = self.layouts.object_layout(current.projections.get(info.reference_name, info.reference_name))
         if ancestor is not LoweredClass:
             return Err(unsupported(node))
         let method = ancestor.source.methods.get(member.value)
@@ -23,7 +26,8 @@
         let receiver = self.hold_argument(self.load_slot(stored, ancestor.source.name))
         let instance = Operand { ...receiver, kind: ancestor.source.name }
         let callee = class_symbol(ancestor.source.name, `method.{member.value}`)
-        let arguments = try self.call_arguments(member, method.signature, ancestor.source.module_name, callee, instance)
+        let arguments = try self.call_arguments(member, method.signature, ancestor.source.module_name, callee, instance,
+                                                bindings=method.signature.class_bindings)
         let result = self.object_invoke(callee, method.signature.return_type, arguments, instance.value)
         self.release_temporaries(start)
         return Ok(result)
@@ -32,10 +36,10 @@
         let stored = self.values.get('self')
         if not self.constructing or stored is not StorageSlot:
             return Err(unsupported(node))
-        let source = self.layouts.objects.get(stored.kind)
+        let source = self.layouts.object_layout(stored.kind)
         if source is not LoweredClass:
             return Err(unsupported(node))
-        let parent = self.layouts.objects.get(source.parent_constructor)
+        let parent = self.layouts.object_layout(source.parent_constructor)
         if parent is not LoweredClass:
             return Err(unsupported(node))
         let constructor = parent.source.methods.get('new')
@@ -47,7 +51,7 @@
         let callee = class_symbol(parent.source.name, 'method.new')
         let implicit_parent = implicit ? parent : None
         let values = try self.call_arguments(node, constructor.signature, parent.source.module_name, callee,
-                                             instance, implicit_parent, forward_parameters)
+                                             instance, implicit_parent, forward_parameters, bindings=constructor.signature.class_bindings)
         let result = self.object_invoke(callee, 'none', values, stored.address)
         self.release_temporaries(start)
         return Ok(result)
@@ -63,6 +67,7 @@
         return Err(unsupported(parameter))
 
     fn lower_field_default(self, layout: LoweredClass, field: ClassField) -> Result[list[string], CodegenError]:
+        self.substitutions := layout.bindings
         let receiver = Operand { kind: layout.source.name, value: '%self' }
         let slot = self.entry_slot('ptr')
         self.lines.append(`    store ptr {receiver.value}, ptr {slot}`)

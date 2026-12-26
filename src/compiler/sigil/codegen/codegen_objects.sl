@@ -1,5 +1,7 @@
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
+from analyzer_records import RecordLayouts
+from analyzer_symbols import Signature
 
 export const CLASS_SNAPSHOT_SLOT: int64 = 1
 export const CLASS_NAME_SLOT: int64 = 2
@@ -7,6 +9,8 @@ export const CLASS_TEXT_SLOT: int64 = 3
 
 export class LoweredClass:
     pub source: ClassLayout
+    pub bindings: map[string, string]
+    pub projections: map[string, string]
     pub fields: list[ClassField] = []
     pub field_owners: list[string] = []
     pub methods: map[string, ClassLayout] = {}
@@ -15,8 +19,10 @@ export class LoweredClass:
     indices: map[string, int64] = {}
     slots: map[string, int64] = {}
 
-    fn new(source: ClassLayout, catalog: map[string, ClassLayout]):
+    fn new(source: ClassLayout, catalog: map[string, ClassLayout], bindings: map[string, string], projections: map[string, string]):
         self.source = source
+        self.bindings = bindings
+        self.projections = projections
         for ancestor in 1..source.order.len():
             let owner = catalog.get(source.order.get(ancestor))
             if owner is ClassLayout and owner.methods.get('new') is ClassMethod:
@@ -72,6 +78,36 @@ export class LoweredClass:
         let method = self.method('hash')
         return (method is ClassMethod and not method.is_static and not method.is_abstract and not method.signature.asynchronous and
                 method.signature.parameter_types.len() == 0 and method.signature.return_type == 'int64')
+
+export fn specialize_class(template: ClassLayout, kind: string, bindings: map[string, string], records: RecordLayouts) -> ClassLayout:
+    let concrete = ClassLayout(template.node, kind)
+    concrete.module_name := template.module_name
+    concrete.self_kind := kind
+    concrete.is_abstract := template.is_abstract
+    concrete.static_fields := template.static_fields
+    if bindings.len() == 0:
+        concrete.fields := template.fields
+        concrete.methods := template.methods
+        return concrete
+    for name, field in template.fields:
+        let field_type = records.substitute(field.kind, bindings)
+        concrete.fields.set(name, ClassField(field.node, field_type, field.initialized, field.constant, field.public))
+    for name, method in template.methods:
+        let declared = method.signature
+        let parameter_types: list[string] = []
+        for parameter in declared.parameter_types:
+            parameter_types.append(records.substitute(parameter, bindings))
+        let returns = records.substitute(declared.return_type, bindings)
+        let signature = Signature(declared.name, declared.token, declared.parameters, parameter_types, returns, declared.body, declared.generics)
+        signature.asynchronous := declared.asynchronous
+        signature.effects := declared.effects
+        signature.generator_element := declared.generator_element
+        signature.class_bindings := bindings
+        let specialized = ClassMethod(method.node, signature, method.is_static, method.public, method.explicit_self)
+        specialized.synthetic := method.synthetic
+        specialized.is_abstract := method.is_abstract
+        concrete.methods.set(name, specialized)
+    return concrete
 
 export fn class_type(name: string) -> string:
     return `%class.{encoding.hex(encoding.utf8(name))}`

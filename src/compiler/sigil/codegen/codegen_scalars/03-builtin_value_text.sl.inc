@@ -87,7 +87,7 @@
         if enumeration is EnumLayout:
             self.write_enum_text(enumeration, address)
             return Ok(None)
-        if self.layouts.objects.get(kind) is LoweredClass:
+        if self.layouts.object_layout(kind) is LoweredClass:
             self.write_object_text(address)
             return Ok(None)
         if kind.starts_with('tuple['):

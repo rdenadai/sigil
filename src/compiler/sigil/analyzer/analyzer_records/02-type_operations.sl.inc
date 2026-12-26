@@ -19,7 +19,7 @@
 
     pub fn specialization_grows(self, kind: string) -> bool:
         let shape = self.applications.get(kind)
-        return shape is AppliedRecord and (shape.depth > 32 or shape.parts > 2000)
+        return shape is AppliedRecord and (shape.depth > MAX_SPECIALIZATION_DEPTH or shape.parts > MAX_SPECIALIZATION_PARTS)
 
     pub fn union_type(self, parts: list[string]) -> string:
         let members: list[string] = []
@@ -44,9 +44,9 @@
                 let inner = self.applications.get(argument)
                 if inner is AppliedRecord:
                     depth := max(depth, inner.depth + 1)
-                    parts := min(2001, parts + inner.parts)
+                    parts := min(MAX_SPECIALIZATION_PARTS + 1, parts + inner.parts)
                 else:
-                    parts := min(2001, parts + 1)
+                    parts := min(MAX_SPECIALIZATION_PARTS + 1, parts + 1)
             self.applications.set(kind, AppliedRecord(name, arguments, depth, parts))
         return kind
 

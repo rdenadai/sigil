@@ -3,7 +3,7 @@
             let copy = self.output(`call {PROTOCOL_VALUE} @.sigil.protocol.snapshot({PROTOCOL_VALUE} {operand.value})`)
             self.release(operand)
             return copy
-        let object_layout = self.layouts.objects.get(operand.kind)
+        let object_layout = self.layouts.object_layout(operand.kind)
         if object_layout is LoweredClass:
             let copy = self.output(`call ptr @.sigil.class.snapshot(ptr {operand.value})`)
             self.release(operand)
@@ -44,7 +44,7 @@
             return self.equal_enums(left, right)
         if self.layouts.protocols.get(kind) is LoweredProtocol:
             return self.output(`call i1 @.sigil.protocol.equals({PROTOCOL_VALUE} {left}, {PROTOCOL_VALUE} {right})`)
-        let object_layout = self.layouts.objects.get(kind)
+        let object_layout = self.layouts.object_layout(kind)
         if object_layout is LoweredClass:
             let compare = object_layout.defines_equality() ? class_symbol(kind, 'equals') : '@.sigil.class.same_identity'
             return self.output(`call i1 {compare}(ptr {left}, ptr {right})`)

@@ -172,7 +172,7 @@ class ScalarFunction:
             let value = self.output(`extractvalue {ty} {loaded}, 1`)
             return Operand { kind: narrowed, value: value }
         if (narrowed != stored.kind and self.layouts.protocols.get(stored.kind) is LoweredProtocol and
-            (self.layouts.records.get(narrowed) is LoweredRecord or self.layouts.objects.get(narrowed) is LoweredClass)):
+            (self.layouts.records.get(narrowed) is LoweredRecord or self.layouts.object_layout(narrowed) is LoweredClass)):
             return self.protocol_unbox(Operand { kind: stored.kind, value: loaded }, narrowed)
         return Operand { kind: stored.kind, value: loaded }
 
@@ -190,7 +190,7 @@ class ScalarFunction:
     fn coerce(self, operand: Operand, target: string, node: Node) -> Result[string, CodegenError]:
         if operand.kind == target:
             return Ok(operand.value)
-        let source_class = self.layouts.objects.get(operand.kind)
+        let source_class = self.layouts.object_layout(operand.kind)
         if source_class is LoweredClass and source_class.source.order.contains(target):
             return Ok(operand.value)
         if operand.kind == 'string' or target == 'string':
@@ -355,7 +355,7 @@ class ScalarFunction:
         return Err(unsupported(node))
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
-        let receiver_class = self.layouts.objects.get(receiver.kind)
+        let receiver_class = self.layouts.object_layout(receiver.kind)
         if receiver_class is LoweredClass:
             return self.object_member(receiver, member, token, receiver_class)
         if is_c_pointer(receiver.kind):

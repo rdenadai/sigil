@@ -14,7 +14,8 @@
                 return Err(unsupported(member))
             let callee_name = class_symbol(owner.name, `method.{member.value}`)
             let instance = Operand { ...held, kind: owner.name }
-            let values = try self.call_arguments(member, method.signature, owner.module_name, callee_name, instance)
+            let values = try self.call_arguments(member, method.signature, owner.module_name, callee_name, instance,
+                                                 bindings=method.signature.class_bindings)
             let callee = self.object_dispatch(held.value, layout.method_slot(member.value))
             let result = self.object_invoke(callee, method.signature.return_type, values, held.value)
             self.release_temporaries(start)
@@ -41,24 +42,31 @@
         return Operand { kind: kind, value: self.output(call), owned: self.needs_storage(kind) }
 
     fn object_call(self, node: Node, annotation: Annotation) -> Result[Operand, CodegenError]:
-        let layout = self.layouts.objects.get(annotation.reference_name)
+        let creating = annotation.reference_module == '@new'
+        let kind = self.resolve_kind(creating ? annotation.inferred : annotation.variant)
+        let layout = self.layouts.object_layout(kind == '' ? annotation.reference_name : kind)
         if layout is not LoweredClass:
             return Err(unsupported(node))
         let invocation = node
-        loop invocation.kind == 'ClassMemberAccess' and invocation.children.len() == 1:
+        loop invocation.kind == 'ClassMemberAccess' and invocation.children.len() > 0:
             invocation := invocation.children.get(0)
-        if invocation.kind != 'CallExpression':
+        if invocation.kind not in ['CallExpression', 'IndexedCall']:
             return Err(unsupported(node))
-        let creating = annotation.reference_module == '@new'
-        let method = layout.source.methods.get(creating ? 'new' : invocation.value)
-        let callee = class_symbol(layout.source.name, creating ? 'factory' : `method.{invocation.value}`)
+        let info = self.kinds.get(key(invocation.kind, invocation.token, invocation.value))
+        let owner = layout
+        if not creating and info is Annotation and info.reference_module == '@method':
+            let projected = self.layouts.object_layout(layout.projections.get(info.reference_name, layout.source.name))
+            if projected is not LoweredClass:
+                return Err(unsupported(node))
+            owner := projected
+        let method = owner.source.methods.get(creating ? 'new' : invocation.value)
+        let callee = class_symbol(owner.source.name, creating ? 'factory' : `method.{invocation.value}`)
         if method is not ClassMethod:
-            if creating and invocation.children.len() == 0:
-                return Ok(self.object_invoke(callee, layout.source.name, []))
-            return Err(unsupported(node))
+            return creating ? Ok(self.object_invoke(callee, layout.source.name, [])) : Err(unsupported(node))
         let start = self.managed_slots.len()
-        let values = try self.call_arguments(invocation, method.signature, layout.source.module_name, callee)
-        let result = self.object_invoke(callee, method.signature.return_type, values)
+        let values = try self.call_arguments(invocation, method.signature, owner.source.module_name, callee,
+                                             bindings=method.signature.class_bindings)
+        let result = self.object_invoke(callee, creating ? layout.source.name : method.signature.return_type, values)
         self.release_temporaries(start)
         return Ok(result)
 
@@ -73,7 +81,7 @@
             receiver := try self.expression(target.children.get(0))
         else if binding is StorageSlot:
             let info = self.kinds.get(key(target.kind, target.token, target.value))
-            let narrowed = info is Annotation and info.reference_module == '@field-target' and info.variant != '' ? info.variant : binding.kind
+            let narrowed = info is Annotation and info.reference_module == '@field-target' and info.variant != '' ? self.resolve_kind(info.variant) : binding.kind
             receiver := self.load_slot(binding, narrowed)
         else:
             return Err(unsupported(node))
@@ -85,7 +93,7 @@
         let protocol_layout = self.layouts.protocols.get(receiver.kind)
         if protocol_layout is LoweredProtocol:
             return self.assign_protocol_field(receiver, protocol_layout, member, node)
-        let layout = self.layouts.objects.get(receiver.kind)
+        let layout = self.layouts.object_layout(receiver.kind)
         if layout is not LoweredClass or member.kind != 'ClassMemberAccess' or member.children.len() != 0:
             return Err(unsupported(target))
         let index = layout.field_index(member.value)
@@ -124,6 +132,7 @@
 
     fn lower_method(self, layout: LoweredClass, method: ClassMethod) -> Result[list[string], CodegenError]:
         let signature = method.signature
+        self.substitutions := layout.bindings
         self.constructing := signature.name == 'new'
         self.returns := self.constructing ? 'none' : signature.return_type
         let parameters: list[string] = []

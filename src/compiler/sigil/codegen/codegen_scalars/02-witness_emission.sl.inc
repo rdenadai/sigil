@@ -4,7 +4,7 @@
             let layout = self.layouts.protocols.get(binding.requirement)
             let concrete = binding.concrete
             let concrete_record = self.layouts.records.get(concrete)
-            let concrete_class = self.layouts.objects.get(concrete)
+            let concrete_class = self.layouts.object_layout(concrete)
             if layout is not LoweredProtocol or (concrete_record is not LoweredRecord and concrete_class is not LoweredClass):
                 return Err(CodegenError { message: `Native codegen cannot emit a protocol witness for {concrete} as {binding.requirement}` })
             let tag = self.register_protocol_tag(concrete)
@@ -72,7 +72,7 @@
                            read: string, write: string) -> Result[None, CodegenError]:
         self.lines := []
         let ty = self.layouts.llvm_type(field.kind)
-        let object_layout = self.layouts.objects.get(concrete)
+        let object_layout = self.layouts.object_layout(concrete)
         let record_layout = self.layouts.records.get(concrete)
         let access = ''
         let writable = false

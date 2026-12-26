@@ -82,3 +82,106 @@ def test_native_analyzer_resolves_document_reflection_and_generic_templates(nati
     assert b"UNSUPPORTED\t" not in reply.stdout
     assert b"SEMANTIC\t" not in reply.stdout
     assert f"INTRINSIC\t{'variant_at'.encode().hex()}\t".encode() in reply.stdout
+
+
+@pytest.mark.e2e
+def test_native_codegen_specializes_class_layouts_and_methods(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "boxes.sl").write_text(
+        """module boxes
+
+export class Box[T]:
+    pub value: T
+    pub saved: Option[T] = None
+
+    fn new(value: T):
+        self.value = value
+
+    pub static fn of(value: T) -> Box[T]:
+        return Box[T](value)
+
+    pub static fn as_text(value: T) -> string:
+        return `value={value}`
+
+    pub fn remember(self, other: T = self.value) -> T:
+        self.saved := other
+        return other
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from boxes import Box
+import boxes as b
+
+enum Mode:
+    Read
+    Write
+
+fn main():
+    let count = Box[int32](5)
+    let text = b.Box[string].of(`test-{42}`)
+    let mode = Box[Mode](Mode.Write)
+    print(count.remember())
+    print(text.remember())
+    print(mode.remember())
+    text.value := 'changed'
+    print(text.saved)
+    print(text.remember(other='second'))
+    print(Box[int32].as_text(7))
+    print(b.Box[string].as_text('text'))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "5\ntest-42\nWrite\ntest-42\nsecond\nvalue=7\nvalue=text\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_projects_generic_parent_layouts(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """abstract class Base[T]:
+    pub original: T
+
+    fn new(original: T):
+        self.original = original
+
+    pub fn label(self) -> string:
+        return `base={self.original}`
+
+    pub fn active(self) -> T:
+        pass
+
+class Tagged[T](Base[T]):
+    pub current: T
+
+    fn new(current: T):
+        super(current)
+        self.current = current
+
+    pub override fn label(self) -> string:
+        return `{super.label()}; tag={self.current}`
+
+    pub override fn active(self) -> T:
+        return self.current
+
+class TextTag(Tagged[string]):
+    fn new(current: string):
+        super(current)
+
+fn show(value: Base[string]) -> string:
+    return `{value.label()} ({value.active()})`
+
+fn main():
+    let first = TextTag(`text-{7}`)
+    first.current := 'fresh'
+    print(show(first))
+    print(Tagged[int64](9000000000).label())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "base=text-7; tag=fresh (fresh)\nbase=9000000000; tag=9000000000\n",
+        "",
+    )

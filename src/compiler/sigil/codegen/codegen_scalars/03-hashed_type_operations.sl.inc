@@ -9,7 +9,7 @@
         if family == 'enum':
             hashed := self.output(`call i64 @sigil_enum_hash(ptr {value})`)
         else:
-            let layout = self.layouts.objects.get(kind)
+            let layout = self.layouts.object_layout(kind)
             if layout is LoweredClass and layout.defines_equality():
                 let callee = class_symbol(kind, 'method.hash')
                 let previous = self.output('call i8 @sigil_hash_leave()')

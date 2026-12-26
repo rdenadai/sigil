@@ -210,6 +210,9 @@ def lower_static_fields(body, table, classes, module, types, node_types):
 def native_class_callable(node, semantic, dispatch, target, receiver_name, classes, types):
     cls = classes[target]
     if dispatch == "@new":
+        indexed = node.metadata.pop("junction_callable_receiver_expression", None)
+        if indexed is not None:
+            node.value = indexed.children[0].value
         node.metadata.update(resolved_symbol=cls, codegen_name=cls.codegen_name)
         method = cls.methods.get("new")
         signature = method.type if method is not None else FunctionType("new", (), semantic)

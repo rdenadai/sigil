@@ -31,7 +31,7 @@
         for parent in layout.parents:
             self.layouts.witnesses.set(protocol_witness_name(parent, operand.kind),
                 ProtocolWitness { concrete: operand.kind, requirement: parent })
-        if self.layouts.objects.get(operand.kind) is LoweredClass:
+        if self.layouts.object_layout(operand.kind) is LoweredClass:
             return Ok(self.protocol_pair(target, operand.value, witness, operand.owned))
         if self.layouts.records.get(operand.kind) is not LoweredRecord:
             return Err(unsupported(node))

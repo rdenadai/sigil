@@ -125,7 +125,7 @@ fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool
 
 fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Signature], constants: map[string, string],
               layouts: LoweredTypes, element_types: set[string], native_declarations: map[string, string],
-              globals: map[string, StorageSlot], sections: list[string]) -> Result[None, CodegenError]:
+              globals: map[string, StorageSlot], sections: list[string], class_types: list[string]) -> Result[None, CodegenError]:
     if layout.source.bases.len() > 1 or layout.source.static_fields.len() != 0:
         return Err(unsupported(layout.source.node))
     let types = ['i64', 'ptr', 'i64']
@@ -133,7 +133,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
         if not layouts.available(field.kind):
             return Err(unsupported(field.node))
         types.append(layouts.llvm_type(field.kind))
-    sections.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
+    class_types.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
     for field in layout.source.fields.values():
         if field.initialized:
             let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
@@ -186,10 +186,9 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
                         'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration', 'DestructuringAssignment']:
             continue
         if node.kind == 'ClassDeclaration':
-            let layout = layouts.objects.get(unit.analysis.records.class_types.get(node.value, ''))
-            if layout is not LoweredClass:
+            let name = unit.analysis.records.class_types.get(node.value, '')
+            if not layouts.is_class_template(name) and layouts.object_layout(name) is None:
                 return Err(unsupported(node))
-            try emit_class(unit, layout, functions, constants, layouts, element_types, native_declarations, globals, sections)
             continue
         if node.kind not in ['FunctionDeclaration', 'MainDeclaration']:
             return Err(unsupported(node))
@@ -214,7 +213,9 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         try register_unit(units.get(index), functions, layouts, index == last)
     if last < 0 or functions.get(qualified(units.get(last).analysis.module_name, 'main')) is None:
         return Err(CodegenError { message: 'Native codegen requires a main function' })
-    let sections = [global_text('.integer_overflow', 'integer overflow'),
+    # LLVM must see the sized class type before parsing a field address.
+    let class_types: list[string] = []
+    let sections = ['', global_text('.integer_overflow', 'integer overflow'),
                     global_text('.abs_overflow', 'abs: integer overflow'),
                     global_text('.zero_divisor', 'division by zero'),
                     global_text('.invalid_shift', 'the shift count is negative, or not less than the number of bits'),
@@ -246,7 +247,7 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                     'declare ptr @sigil_format_i64(i64)', 'declare ptr @sigil_format_f32(float)',
                     'declare ptr @sigil_format_f64(double)']
     let external: map[string, string] = { 'free': 'declare void @free(ptr)', 'calloc': 'declare ptr @calloc(i64, i64)' }
-    if layouts.objects.len() != 0:
+    if layouts.has_classes():
         for line in class_runtime():
             sections.append(line)
     if layouts.enums.len() != 0:
@@ -304,21 +305,32 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         if nodes.len() != 0:
             try register_globals(unit, nodes, layouts, globals, sections)
             initializers.append(module_initializer(unit.analysis.module_name))
-    let modules: map[string, CompileUnit] = {}
     for unit in units:
-        modules.set(unit.analysis.module_name, unit)
         let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, sections):
             Ok(_) => ''
             Err(problem) => problem.message
         if failure != '':
             return Err(CodegenError { message: `{unit.filename}: {failure}` })
+    let next_class: int64 = 0
     let next_specialized: int64 = 0
     let next_default: int64 = 0
-    loop next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len():
+    loop next_class < layouts.pending_objects.len() or next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len():
+        if next_class < layouts.pending_objects.len():
+            let layout = layouts.pending_objects.get(next_class)
+            next_class += 1
+            let unit = layouts.modules.get(layout.source.module_name)
+            if unit is not CompileUnit:
+                return Err(unsupported(layout.source.node))
+            let failure = match emit_class(unit, layout, functions, constants, layouts, element_types, external, globals, sections, class_types):
+                Ok(_) => ''
+                Err(issue) => issue.message
+            if failure != '':
+                return Err(CodegenError { message: `{unit.filename}: {failure}` })
+            continue
         if next_specialized < layouts.specializations.len():
             let specialized = layouts.specializations.get(next_specialized)
             next_specialized += 1
-            let unit = modules.get(specialized.signature.module_name)
+            let unit = layouts.modules.get(specialized.signature.module_name)
             if unit is not CompileUnit:
                 return Err(CodegenError { message: `No source module for specialization of {specialized.signature.name}` })
             let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
@@ -327,7 +339,7 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             continue
         let default = layouts.defaults.get(next_default)
         next_default += 1
-        let unit = modules.get(default.scope)
+        let unit = layouts.modules.get(default.scope)
         if unit is not CompileUnit:
             return Err(CodegenError { message: `No source module for argument default in {default.scope}` })
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
@@ -349,5 +361,6 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         sections.append(declaration)
     for name, value in constants:
         sections.append(global_text(name, value))
+    sections.set(0, '\n'.join(class_types))
     sections.append('')
     return Ok('\n'.join(sections))

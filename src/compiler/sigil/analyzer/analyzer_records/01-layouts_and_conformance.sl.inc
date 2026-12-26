@@ -5,6 +5,9 @@ from parser_ast import Node
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, numeric_type, type_name
 from analyzer_symbols import AnalysisIssue, Binding, GenericParameters, Signature
 
+export const MAX_SPECIALIZATION_DEPTH: int64 = 32
+export const MAX_SPECIALIZATION_PARTS: int64 = 2000
+
 export record RecordField:
     name: string
     kind: string

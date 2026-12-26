@@ -1,8 +1,9 @@
+from analyzer_classes import ClassLayout
 from analyzer_ffi import is_c_pointer
-from analyzer_records import EnumLayout
+from analyzer_records import EnumLayout, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
 from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression
-from codegen_objects import LoweredClass
+from codegen_objects import LoweredClass, specialize_class
 from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
 from codegen_records import LoweredRecord, record_type
 from codegen_unit import CompileUnit
@@ -77,6 +78,26 @@ fn type_arguments(kind: string, start: int64) -> list[string]:
         parts.append(kind.slice(first, index).trim())
     return parts
 
+# A concrete type may have been built in a different module's type table.
+fn finite_specialization(kind: string) -> bool:
+    let depth: int64 = 0
+    let parts: int64 = 1
+    for index in 0..kind.len():
+        let symbol = kind.slice(index, index + 1)
+        if symbol == '[':
+            depth += 1
+            if depth > MAX_SPECIALIZATION_DEPTH:
+                return false
+            if kind.slice(index + 1, index + 2) != ']':
+                parts += 1
+        else if symbol == ']':
+            depth -= 1
+        else if symbol == ',':
+            parts += 1
+        if parts > MAX_SPECIALIZATION_PARTS:
+            return false
+    return true
+
 export fn iterator_element(kind: string) -> string:
     return kind.starts_with('Iterator[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
 
@@ -92,7 +113,11 @@ export class FunctionSpecialization:
 
 export class LoweredTypes:
     pub records: map[string, LoweredRecord]
-    pub objects: map[string, LoweredClass] = {}
+    objects: map[string, LoweredClass] = {}
+    object_sources: map[string, ClassLayout] = {}
+    concrete_sources: map[string, ClassLayout] = {}
+    pub pending_objects: list[LoweredClass] = []
+    pub modules: map[string, CompileUnit] = {}
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
     pub process_handles: map[string, string] = {}
@@ -110,9 +135,9 @@ export class LoweredTypes:
     fn new(records: map[string, LoweredRecord], units: list[CompileUnit]):
         self.records = records
         for unit in units:
+            self.modules.set(unit.analysis.module_name, unit)
             for layout in unit.analysis.class_order:
-                if layout.generics.names.len() == 0:
-                    self.objects.set(layout.name, LoweredClass(layout, unit.analysis.classes))
+                self.object_sources.set(layout.name, layout)
             for layout in unit.analysis.records.local_enums:
                 if layout.generics.names.len() == 0:
                     self.enums.set(layout.name, layout)
@@ -141,6 +166,50 @@ export class LoweredTypes:
                     for above in ancestor.source.parents:
                         pending.append(above)
 
+    pub fn has_classes(self) -> bool:
+        return self.object_sources.len() != 0
+
+    pub fn is_class_template(self, name: string) -> bool:
+        let template = self.object_sources.get(name)
+        return template is ClassLayout and template.generics.names.len() > 0
+
+    pub fn object_layout(self, kind: string) -> Option[LoweredClass]:
+        let loaded = self.objects.get(kind)
+        if loaded is LoweredClass:
+            return loaded
+        let bracket = kind.find('[') ?? -1
+        let base = bracket < 0 ? kind : kind.slice(0, bracket)
+        let template = self.object_sources.get(base)
+        if template is not ClassLayout:
+            return None
+        let arguments = bracket < 0 ? [] : type_arguments(kind, bracket + 1)
+        if arguments.len() != template.generics.names.len() or (bracket >= 0 and (kind.contains('$') or not finite_specialization(kind))):
+            return None
+        let unit = self.modules.get(template.module_name)
+        if unit is not CompileUnit:
+            return None
+        let bindings: map[string, string] = {}
+        for index in 0..arguments.len():
+            bindings.set(`${template.generics.names.get(index)}`, arguments.get(index))
+        let records = unit.analysis.records
+        let concrete = specialize_class(template, kind, bindings, records)
+        let projections: map[string, string] = { base: kind }
+        for parent in template.base_types:
+            let parent_kind = records.substitute(parent, bindings)
+            let lowered = self.object_layout(parent_kind)
+            if lowered is not LoweredClass:
+                return None
+            concrete.bases.append(parent_kind)
+            for ancestor, projected in lowered.projections:
+                projections.set(ancestor, projected)
+        for ancestor in template.order:
+            concrete.order.append(projections.get(ancestor, ancestor))
+        self.concrete_sources.set(kind, concrete)
+        let layout = LoweredClass(concrete, self.concrete_sources, bindings, projections)
+        self.objects.set(kind, layout)
+        self.pending_objects.append(layout)
+        return layout
+
     pub fn register_specialization(self, specialization: FunctionSpecialization) -> None:
         if self.specialization_labels.add(specialization.label):
             self.specializations.append(specialization)
@@ -168,7 +237,7 @@ export class LoweredTypes:
             return 'task'
         if iterator_element(kind) != '':
             return 'iterator'
-        if self.objects.get(kind) is LoweredClass:
+        if self.object_layout(kind) is LoweredClass:
             return 'class'
         if self.enums.get(kind) is EnumLayout:
             return 'enum'
@@ -220,7 +289,7 @@ export class LoweredTypes:
                 if not self.hashable(field.kind):
                     return false
             return true
-        let object_layout = self.objects.get(kind)
+        let object_layout = self.object_layout(kind)
         if object_layout is LoweredClass:
             return not object_layout.defines_equality() or object_layout.defines_hash()
         let fixed_tuple = kind.starts_with('tuple[')

@@ -168,7 +168,7 @@
         self.error(member.token, 'E0367', `Field '{name}' read before constructor initialization`)
         return false
 
-    fn construct_class(self, node: Node, layout: ClassLayout, expected: string = '', written: Option[Node] = None) -> string:
+    fn construct_class(self, node: Node, layout: ClassLayout, expected: string = '', written: Option[Node] = None, origin: Option[Node] = None) -> string:
         self.depend_on_class(layout)
         if layout.is_abstract:
             self.error(node.token, 'E0377', `Cannot construct abstract class '{layout.node.value}'`)
@@ -192,7 +192,7 @@
                             self.error(node.token, 'E0378', `Class '{layout.node.value}' has required fields but no constructor`)
                             return ''
         let hint = expected == '' and layout.name == self.current_class ? layout.self_kind : expected
-        let result = self.call_signature(node, signature, hint, explicit_types=written)
+        let result = self.call_signature(node, signature, hint, explicit_types=written, origin=origin)
         if result != '':
             for ancestor in layout.order:
                 let owner = self.classes.get(ancestor)
@@ -204,7 +204,7 @@
                             let checked = self.records.collection_key_issue(self.records.substitute(field.kind, substitutions), node.token)
                             if checked is AnalysisIssue:
                                 return self.annotation_issue(checked)
-        self.annotate(node, result, '@new', layout.name)
+        self.annotate(origin ?? node, result, '@new', layout.name)
         return result
 
     fn super_constructor(self, node: Node) -> string:
@@ -373,7 +373,7 @@
                                                      obligation_anchor=root.token)
                     self.annotate(member, result, '@method', owner.name, variant=receiver)
                     if on_class:
-                        self.annotate(node, result, '@static-receiver', layout.name)
+                        self.annotate(node, result, '@static-receiver', layout.name, variant=receiver)
                     else:
                         self.annotate(node, result, binding_index=binding)
                     return result
@@ -603,7 +603,10 @@
         let index_in_module = self.functions.get(callee.value, -1)
         let signature = index_in_module < 0 ? self.imported_functions.get(callee.value) : self.signatures.get(index_in_module)
         let pointer = callee.value == 'ptr' and self.builtin_pointer_name()
-        if not pointer and (signature is not Signature or signature.generics.names.len() == 0):
+        let class_name = signature is None ? self.records.class_types.get(callee.value, '') : ''
+        let layout = self.classes.get(class_name)
+        if (not pointer and (signature is not Signature or signature.generics.names.len() == 0) and
+            (layout is not ClassLayout or layout.generics.names.len() == 0)):
             self.skip(node.token)
             return ''
         # A bare bracket name was kept as an index by the parser. The callee
@@ -615,11 +618,13 @@
         arguments.append(Node('TypeArguments', '', callee.token, [written]))
         if pointer:
             return self.pointer_constructor(Node('CallExpression', callee.value, node.token, arguments), origin=node)
+        let call = Node('CallExpression', callee.value, callee.token, arguments)
+        if layout is ClassLayout:
+            return self.construct_class(call, layout, expected, origin=node)
         if signature is Signature:
             self.track_blocking_call(node, signature)
             if index_in_module >= 0:
                 self.statics.depend(`function:{signature.name}`)
-            let call = Node('CallExpression', callee.value, callee.token, arguments)
             let inferred = self.call_signature(call, signature, expected, origin=node)
             self.annotate(node, inferred, signature.module_name, signature.name)
             return inferred
