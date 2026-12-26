@@ -40,6 +40,7 @@ from src.analyzer.types import (
     TaskType,
     TupleType,
 )
+from src.analyzer.types.substitution import substitute_type
 from src.analyzer.unions import NarrowedSymbol
 from src.frontend.analysis.classes import (
     bind_native_arguments,
@@ -549,7 +550,38 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 protocol = module_protocols[base.name]
                 method = protocol.methods[str(node.value)]
                 node.metadata["resolved_method_owner"] = protocol.name
-                node.metadata["specialized_signature"] = method.type
+                substitutions = {"Self": receiver}
+                signature = substitute_type(method.type, substitutions)
+                node.metadata["specialized_signature"] = signature
+                node.metadata["default_type_substitutions"] = substitutions
+                node.metadata["native_callable_signature"] = FunctionType(
+                    signature.name,
+                    signature.parameters[1:],
+                    signature.returns,
+                    signature.parameter_names[1:],
+                    signature.defaults[1:],
+                    signature.effects,
+                )
+            elif owner in {"@provided-hash", "@provided-equals"}:
+                receiver = wire_type(reference, types)
+                if owner == "@provided-hash" and len(node.children) == 1:
+                    operand = node.children[0]
+                    call = ASTNode(ASTType.CALL_EXPRESSION, "hash", [], node.token, {"provided_method": receiver})
+                    node.type = ASTType.CLASS_MEMBER_ACCESS
+                    node.value = f"__hash_receiver_{node.token.line}_{node.token.column}"
+                    node.children = [call]
+                    node.metadata["junction_receiver_expression"] = operand
+                    node_types[id(call)] = semantic
+                else:
+                    node.metadata["provided_method"] = receiver
+                    if owner == "@provided-equals":
+                        node.metadata["native_callable_signature"] = FunctionType(
+                            "equals", (receiver,), BOOL, ("other",)
+                        )
+            elif owner == "@bound-equality":
+                parameters = wire_type(variant, types).elements
+                names = ("other",) if parameters else ()
+                node.metadata["native_callable_signature"] = FunctionType(str(node.value), parameters, semantic, names)
             elif owner == "@task-builtin":
                 node.metadata.update(task_builtin=reference, is_builtin_call=True)
             elif owner == "@junction-call":

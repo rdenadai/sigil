@@ -307,6 +307,7 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         emit_enum_constants(layouts, sections)
     if layouts.protocols.len() != 0:
         sections.append(global_text('.protocol_field_write', 'a record field cannot be assigned through a protocol'))
+        sections.append(global_text('.protocol_self_mismatch', 'the two values of a protocol method have different types'))
         for line in protocol_runtime():
             sections.append(line)
     sections.append('declare void @sigil_iterator_retain(ptr)')

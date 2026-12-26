@@ -13,7 +13,7 @@ from analyzer_purity import PurityFailure, prove_pure
 from analyzer_ownership import analyze_owned_body
 from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
-from analyzer_records import CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
+from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
 from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, type_name
 
 from analyzer_standard_math import math_intrinsics
@@ -574,13 +574,13 @@ export class ScalarAnalysis:
             return
         for method in interface_layout.methods.values():
             if (method.is_static or method.signature.pure or method.signature.return_type.contains('$Self') or
-                method.signature.parameter_types.contains('$Self')):
+                (method.signature.parameter_types.contains('$Self') and method.signature.asynchronous)):
                 self.skip(node.token)
                 return
         if not checked:
-            let failure = self.records.value_conformance(concrete, target, self.active_generics)
-            if failure != '':
-                self.error(anchor, 'E0305', failure)
+            let failure = self.protocol_value_issue(concrete, target, self.active_generics, anchor)
+            if failure is AnalysisIssue:
+                let _ = self.annotation_issue(failure)
                 return
             self.protocol_placements.append(ProtocolPlacement(concrete, target, self.active_generics, anchor))
         let witness = ProtocolWitness { concrete: concrete, requirement: target }

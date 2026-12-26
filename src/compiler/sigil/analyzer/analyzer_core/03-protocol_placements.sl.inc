@@ -1,0 +1,37 @@
+    fn protocol_value_issue(self, concrete: string, target: string, generics: GenericParameters, token: Token) -> Option[AnalysisIssue]:
+        if target in [CORE_EQUATABLE, CORE_HASHABLE]:
+            let protocol_name = target == CORE_HASHABLE ? 'Hashable' : 'Equatable'
+            let base = self.records.base(concrete)
+            let class_layout = self.classes.get(base)
+            if class_layout is ClassLayout:
+                if self.records.root_method(concrete, 'equals') is None:
+                    let declaration = '`fn equals(self, other: Self) -> bool`'
+                    return AnalysisIssue { token: token, code: 'E0305', message: `Protocol 'Equatable' requires method 'equals'`,
+                                           help: `Declare {declaration} in '{class_layout.node.value}'` }
+                if target == CORE_HASHABLE and self.records.root_method(concrete, 'hash') is None:
+                    let declaration = '`fn hash(self) -> int64`'
+                    return AnalysisIssue { token: token, code: 'E0305', message: `Protocol 'Hashable' requires method 'hash'`,
+                                           help: `Declare {declaration} in '{class_layout.node.value}'` }
+            else if self.records.get(concrete) is None and self.records.protocol_layout(concrete) is None:
+                let name = self.records.shown(concrete, source_types=true)
+                let conforms = (self.records.equatable_value(concrete) and
+                                (target == CORE_EQUATABLE or self.records.hashable(concrete, generics, 0)))
+                if conforms:
+                    return self.unboxed_protocol_issue(name, protocol_name, token)
+                return AnalysisIssue { token: token, code: 'E0305', message: `Type '{name}' does not conform to protocol '{protocol_name}'`,
+                                       help: `Provide a type that satisfies protocol '{protocol_name}'` }
+        let failure = self.records.value_conformance(concrete, target, generics)
+        if failure != '':
+            return AnalysisIssue { token: token, code: 'E0305', message: failure }
+        let interface_layout = self.records.protocol_layout(target)
+        if (interface_layout is RecordLayout and self.classes.get(self.records.base(concrete)) is None and
+            self.records.get(concrete) is None and self.records.protocol_layout(concrete) is None and
+            self.records.provides_equality_requirements(concrete, interface_layout, generics)):
+            return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true), interface_layout.source_name, token)
+        return None
+
+    fn unboxed_protocol_issue(self, name: string, protocol_name: string, token: Token) -> AnalysisIssue:
+        return AnalysisIssue { token: token, code: 'E0305',
+            message: `A value of type {name} cannot become a value of protocol '{protocol_name}'`,
+            note: `{name} conforms to '{protocol_name}' as a bound only: a protocol value holds an object or a record`,
+            help: `Take the value with a type parameter: [T: {protocol_name}]` }

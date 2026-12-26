@@ -376,7 +376,8 @@
                 signature.blocking := required.signature.blocking
                 self.track_blocking_call(member, signature)
                 let checked = self.call_signature(member, signature, '')
-                self.annotate(member, checked, '@bound-method', layout.name, variant=self.records.apply_type('tuple', parameters))
+                let dispatch = self.records.is_equality_requirement(required) ? '@bound-equality' : '@bound-method'
+                self.annotate(member, checked, dispatch, layout.name, variant=self.records.apply_type('tuple', parameters))
                 return checked
             if member.value == 'compare' and bounds.contains('Comparable'):
                 return self.provided_compare(member, receiver)
@@ -385,9 +386,9 @@
                     return 'string'
                 self.skip(member.token)
                 return ''
-            if member.value == 'equals' and self.records.covers(receiver, 'Equatable', self.active_generics):
+            if member.value == 'equals' and self.records.covers(receiver, CORE_EQUATABLE, self.active_generics):
                 return self.equality_member(member, receiver)
-            if member.value == 'hash' and self.records.covers(receiver, 'Hashable', self.active_generics):
+            if member.value == 'hash' and self.records.covers(receiver, CORE_HASHABLE, self.active_generics):
                 return self.equality_member(member, receiver)
         if member.kind == 'ClassMemberAccess':
             let field = self.records.bounded_field(receiver, member.value, self.active_generics)

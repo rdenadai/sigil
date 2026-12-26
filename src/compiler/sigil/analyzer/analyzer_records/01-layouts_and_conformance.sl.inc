@@ -5,6 +5,9 @@ from parser_ast import Node
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, numeric_type, type_name
 from analyzer_symbols import AnalysisIssue, Binding, GenericParameters, Signature
 
+export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
+export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
+
 export const MAX_SPECIALIZATION_DEPTH: int64 = 32
 export const MAX_SPECIALIZATION_PARTS: int64 = 2000
 
@@ -213,6 +216,15 @@ export class RecordLayouts:
     pub fn protocol_layout(self, kind: string) -> Option[RecordLayout]:
         return self.protocols.get(self.base(kind))
 
+    pub fn value_protocol_name(self, name: string) -> string:
+        if self.protocols.get(name) is not None or self.class_types.get(name) is not None or self.get(name) is not None or self.enum_type(name) is not None:
+            return name
+        let builtin = match name:
+            'Equatable' => CORE_EQUATABLE
+            'Hashable' => CORE_HASHABLE
+            _ => ''
+        return self.protocols.get(builtin) is RecordLayout ? builtin : name
+
     pub fn read_bound(self, node: Node, scope: GenericParameters, owner: Token) -> Result[string, AnalysisIssue]:
         let alias = try self.alias_type(node.value)
         let name = alias == '' ? node.value : alias
@@ -263,7 +275,10 @@ export class RecordLayouts:
         let pending = [provided]
         loop pending.len() > 0:
             let current = pending.pop() ?? provided
-            if current == expected or (match_family and self.base(current) == expected) or (current == 'Hashable' and expected == 'Equatable'):
+            let actual_core = self.core_equality_name(current)
+            let expected_core = self.core_equality_name(expected)
+            if (current == expected or match_family and self.base(current) == expected or
+                actual_core != '' and (actual_core == expected_core or actual_core == 'Hashable' and expected_core == 'Equatable')):
                 return current
             if seen.contains(current):
                 continue
@@ -417,7 +432,7 @@ export class RecordLayouts:
         if actual.slice(0, 1) == '$':
             return self.covers(actual, required, active) ? '' : bound_failure(actual, protocol_name)
         if self.protocol_layout(actual) is not None:
-            let expected = self.protocol_layout(required)
+            let expected = self.protocol_layout(self.value_protocol_name(required))
             if expected is RecordLayout:
                 for method in expected.methods.values():
                     for parameter in method.signature.parameter_types:
@@ -449,11 +464,14 @@ export class RecordLayouts:
             if object_layout is ClassLayout:
                 let fields = self.check_class_fields(object_layout, actual, required_layout, required)
                 return fields != '' ? fields : self.check_class_methods(object_layout, actual, required_layout, required)
+            let has_methods = self.provides_equality_requirements(actual, required_layout, active)
             if layout is RecordLayout:
-                if required_layout.methods.len() > 0:
-                    return `Record '{layout.source_name}' cannot conform to protocol '{required_layout.name}' with methods`
+                if required_layout.methods.len() > 0 and not has_methods:
+                    return `Record '{layout.source_name}' cannot conform to protocol '{required_layout.source_name}' with methods`
                 return self.check_fields(layout, actual, required_layout, required)
-            return bound_failure(actual, protocol_name)
+            if has_methods and required_layout.fields.len() == 0:
+                return ''
+            return bound_failure(actual, required_layout.source_name)
         if protocol_name in ['Error', 'sigil_module_3_std_8_language_4_core___Error']:
             if object_layout is ClassLayout:
                 let shape = RecordLayout('Error', object_layout.node.token, GenericParameters())
@@ -513,7 +531,7 @@ export class RecordLayouts:
                         owner_kind := self.class_as(actual, ancestor)
                         break
             if implementation is not ClassMethod:
-                return `Protocol '{required_layout.name}' requires method '{name}'`
+                return `Protocol '{required_layout.source_name}' requires method '{name}'`
             if implementation.is_static != requirement.is_static:
                 let dispatch = requirement.is_static ? 'static' : 'non-static'
                 return `Protocol '{required_layout.name}' requires a {dispatch} method '{name}'`
@@ -522,13 +540,14 @@ export class RecordLayouts:
             if given.blocking and not wanted.blocking:
                 return `Protocol '{required_layout.name}' method '{name}' adds effects`
             let binding = self.class_bindings(owner_kind)
-            let mismatch = `Protocol '{required_layout.name}' method '{name}' has incompatible signature`
+            let mismatch = `Protocol '{required_layout.source_name}' method '{name}' has incompatible signature`
             if wanted.parameters.len() != given.parameters.len() or given.generics.names.len() != 0:
                 return mismatch
             for index in 0..wanted.parameters.len():
                 let wanted_type = self.substitute(wanted.parameter_types.get(index), expected)
                 let given_type = self.substitute(given.parameter_types.get(index), binding)
-                if wanted_type != given_type or wanted.parameters.get(index).value != given.parameters.get(index).value:
+                let takes_base = wanted.parameter_types.get(index) == '$Self' and self.class_as(actual, self.base(given_type)) == given_type
+                if (wanted_type != given_type and not takes_base) or wanted.parameters.get(index).value != given.parameters.get(index).value:
                     return mismatch
             if self.substitute(wanted.return_type, expected) != self.substitute(given.return_type, binding):
                 return mismatch
@@ -570,9 +589,11 @@ export class RecordLayouts:
     pub fn hashable(self, kind: string, active: GenericParameters, depth: int64, open_field: bool = false) -> bool:
         if depth >= 32:
             return false
+        if self.protocol_layout(kind) is RecordLayout:
+            return true
         if kind.slice(0, 1) == '$':
             # A field of an open record has no concrete storage type yet.
-            return open_field or self.covers(kind, 'Hashable', active)
+            return open_field or self.covers(kind, CORE_HASHABLE, active)
         let shape = self.base(kind)
         if self.class_layouts.get(shape) is not None:
             if self.root_method(kind, 'equals') is None:

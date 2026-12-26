@@ -73,6 +73,19 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
             ["analyzer"],
         ),
         ("fn copy[T](value: T) -> T:\n    return clone(value)\n", None, ["analyzer"]),
+        ("fn main():\n    let value: Equatable = 1\n", None, ["analyzer"]),
+        ("class Plain:\n    pub n: int32 = 1\nfn main():\n    let value: Equatable = Plain()\n", None, ["analyzer"]),
+        (
+            "class EqualOnly:\n    pub fn equals(self, other: Self) -> bool:\n        return true\n"
+            "fn main():\n    let value: Hashable = EqualOnly()\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "record Thing:\n    items: list[int32]\nfn main():\n    let value: Hashable = Thing { items: [1] }\n",
+            None,
+            ["analyzer"],
+        ),
         ("fn main():\n    print(hash())\n", None, ["analyzer"]),
         ("fn main():\n    print(hash([1]))\n", None, ["analyzer"]),
         ("fn main():\n    print(hash(...(1,)))\n", None, ["analyzer"]),

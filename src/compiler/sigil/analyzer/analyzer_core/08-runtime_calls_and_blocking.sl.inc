@@ -74,9 +74,9 @@
         self.validate_blocking_overrides()
         self.validate_bounds_after_effects()
         for placement in self.protocol_placements:
-            let failure = self.records.value_conformance(placement.concrete, placement.requirement, placement.generics)
-            if failure != '':
-                self.error(placement.token, 'E0305', failure)
+            let failure = self.protocol_value_issue(placement.concrete, placement.requirement, placement.generics, placement.token)
+            if failure is AnalysisIssue:
+                let _ = self.annotation_issue(failure)
         for use in self.class_text_uses:
             if use.method.blocking:
                 self.annotate(use.node, use.kind, '@class-text')

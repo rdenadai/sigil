@@ -682,6 +682,30 @@ async fn main() -> Result[None, Error]:
 
 
 @pytest.mark.e2e
+def test_native_protocol_metadata_for_equality(
+    native_frontend: None, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.delenv("SIGIL_NATIVE_CODEGEN", raising=False)
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """record Key:
+    value: int32
+fn same(a: Equatable, b: Equatable) -> bool:
+    return a.equals(other=b)
+fn main():
+    let first: Hashable = Key { value: 1 }
+    let second: Hashable = Key { value: 1 }
+    print(same(first, second))
+    print(first.hash() == hash(second))
+""",
+        encoding="utf-8",
+    )
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert (captured.out, captured.err) == ("true\ntrue\n", "")
+
+
+@pytest.mark.e2e
 def test_native_c_pointer_null_check(native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     source = tmp_path / "main.sl"
     source.write_text("fn main():\n    let pointer = ptr[byte]()\n    print(pointer.is_null())\n")

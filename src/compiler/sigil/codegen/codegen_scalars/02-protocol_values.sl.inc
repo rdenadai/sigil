@@ -79,7 +79,12 @@
             let start = self.managed_slots.len()
             let held = Operand { ...receiver, value: self.retain(receiver), owned: true }
             self.hold_temporary(held)
-            let arguments = try self.call_arguments(member, method.signature, self.scope, '')
+            let types: list[string] = []
+            for kind in method.signature.parameter_types:
+                types.append(kind == '$Self' ? receiver.kind : kind)
+            let call = Signature(member.value, member.token, method.signature.parameters, types,
+                                 method.signature.return_type, [], method.signature.generics)
+            let arguments = try self.call_arguments(member, call, self.scope, '')
             let data = self.protocol_part(held, 0)
             let table = self.protocol_part(held, 1)
             let callee = self.protocol_slot(table, index)

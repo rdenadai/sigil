@@ -10,6 +10,8 @@ fn hashed_runtime() -> list[string]:
                         'declare ptr @sigil_map_keys(ptr)', 'declare ptr @sigil_map_values(ptr)',
                         'declare i8 @sigil_set_get(ptr, i64, ptr)',
                         'declare i8 @sigil_set_add(ptr, ptr)', 'declare i8 @sigil_set_discard(ptr, ptr)']
+    for family in ['list', 'array', 'map', 'set']:
+        declarations.append(`declare i64 @sigil_{family}_hash(ptr)`)
     for family in ['map', 'set']:
         declarations.append(`declare ptr @sigil_{family}_copy_frozen(ptr)`)
         declarations.append(`declare void @sigil_{family}_retain(ptr)`)

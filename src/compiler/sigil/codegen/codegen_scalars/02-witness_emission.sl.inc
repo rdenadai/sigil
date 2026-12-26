@@ -8,28 +8,44 @@
             if layout is not LoweredProtocol or (concrete_record is not LoweredRecord and concrete_class is not LoweredClass):
                 return Err(CodegenError { message: `Native codegen cannot emit a protocol witness for {concrete} as {binding.requirement}` })
             let tag = self.register_protocol_tag(concrete)
+            let equality_tag = tag
             let snapshot = '@.sigil.protocol.share_box'
             let equality = `{witness}.equals`
+            let hasher = 'null'
             if concrete_class is LoweredClass:
                 snapshot := '@.sigil.class.snapshot'
-                equality := '@.sigil.class.equal'
+                equality_tag := concrete_class.equality_root == '' ? 'null' : class_symbol(concrete_class.equality_root, 'equality_root')
+                equality := equality_tag == 'null' ? '@.sigil.class.same_identity' : '@.sigil.class.equal'
+                hasher := equality_tag == 'null' ? '@.sigil.class.identity_hash' : '@.sigil.class.hash'
             else if concrete_record is LoweredRecord:
                 if boxes.add(concrete):
                     let table = protocol_box_table(concrete)
                     let operations = element_operations(concrete)
                     sections.append(`{table} = private constant [2 x ptr] [ptr @sigil_enum_destroy, ptr @{operations}]`)
                 self.emit_boxed_equality(sections, equality, concrete)
-            let entries = [`ptr {tag}`, `ptr {snapshot}`, `ptr {equality}`]
+                if self.layouts.hashable(concrete, payload=true):
+                    hasher := `{witness}.hash`
+                    self.emit_boxed_hash(sections, hasher, concrete)
+            let entries = [`ptr {tag}`, `ptr {snapshot}`, `ptr {equality}`, `ptr {hasher}`, `ptr {equality_tag}`]
             for method_name in layout.methods:
                 let required = layout.source.methods.get(method_name)
-                let actual = concrete_class is LoweredClass ? concrete_class.method(method_name) : None
-                if (required is not ClassMethod or actual is not ClassMethod or concrete_class is not LoweredClass or actual.is_static or
-                    actual.signature.asynchronous or actual.signature.generics.names.len() != 0 or
-                    actual.signature.parameter_types != required.signature.parameter_types or actual.signature.return_type != required.signature.return_type):
-                    return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
                 let adapter = `{witness}.method.{encoding.hex(encoding.utf8(method_name))}`
-                self.emit_protocol_class_method(sections, adapter, concrete_class.method_slot(method_name), actual.signature)
-                entries.append(`ptr {adapter}`)
+                if required is not ClassMethod or required.is_static or required.signature.asynchronous:
+                    return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
+                if concrete_class is LoweredClass:
+                    let actual = concrete_class.method(method_name)
+                    if actual is not ClassMethod or not self.witness_method_matches(concrete_class, required.signature, actual):
+                        return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
+                    self.emit_protocol_class_method(sections, adapter, witness, concrete_class.method_slot(method_name),
+                                                    required.signature, actual.signature)
+                    entries.append(`ptr {adapter}`)
+                else if method_name == 'equals' and required.signature.parameter_types == ['$Self'] and required.signature.return_type == 'bool':
+                    self.emit_protocol_record_equals(sections, adapter, witness, equality)
+                    entries.append(`ptr {adapter}`)
+                else if method_name == 'hash' and required.signature.parameter_types.len() == 0 and required.signature.return_type == 'int64' and hasher != 'null':
+                    entries.append(`ptr {hasher}`)
+                else:
+                    return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
             for field in layout.source.fields:
                 let suffix = encoding.hex(encoding.utf8(field.name))
                 let read = `{witness}.read.{suffix}`
@@ -43,20 +59,55 @@
             sections.append(`{witness} = private constant [{entries.len()} x ptr] [{', '.join(entries)}]`)
         return Ok(None)
 
-    fn emit_protocol_class_method(self, sections: list[string], adapter: string, slot: int64, signature: Signature) -> None:
+    fn witness_method_matches(self, concrete: LoweredClass, required: Signature, method: ClassMethod) -> bool:
+        let actual = method.signature
+        if (method.is_static or actual.asynchronous or actual.generics.names.len() != 0 or
+            actual.return_type != required.return_type or actual.parameter_types.len() != required.parameter_types.len()):
+            return false
+        for index in 0..required.parameter_types.len():
+            let expected = required.parameter_types.get(index)
+            let given = actual.parameter_types.get(index)
+            if given != expected and (expected != '$Self' or not concrete.source.order.contains(given)):
+                return false
+        return true
+
+    fn emit_protocol_class_method(self, sections: list[string], adapter: string, witness: string, slot: int64,
+                                  required: Signature, signature: Signature) -> None:
         self.lines := []
         let parameters = ['ptr %data']
         let arguments: list[Operand] = []
         for index in 0..signature.parameter_types.len():
             let kind = signature.parameter_types.get(index)
             let name = `%p{index}`
-            parameters.append(`{self.layouts.llvm_type(kind)} {name}`)
-            arguments.append(Operand { kind: kind, value: name })
+            let needs_witness = required.parameter_types.get(index) == '$Self'
+            let parameter_type = needs_witness ? PROTOCOL_VALUE : self.layouts.llvm_type(kind)
+            parameters.append(`{parameter_type} {name}`)
+            let data = needs_witness ? self.protocol_self_data(name, witness) : name
+            arguments.append(Operand { kind: kind, value: data })
         let callee = self.object_dispatch('%data', slot)
         let result = self.object_invoke(callee, signature.return_type, arguments, '%data')
         let ty = self.layouts.llvm_type(result.kind)
         self.lines.append(result.kind == 'none' ? '    ret void' : `    ret {ty} {result.value}`)
         for line in self.defined_function(`internal {ty} {adapter}({', '.join(parameters)})`, self.lines):
+            sections.append(line)
+
+    fn protocol_self_data(self, value: string, witness: string) -> string:
+        return self.output(`call ptr @.sigil.protocol.require_self({PROTOCOL_VALUE} {value}, ptr {witness})`)
+
+    fn emit_protocol_record_equals(self, sections: list[string], adapter: string, witness: string, equality: string) -> None:
+        self.lines := []
+        let other = self.protocol_self_data('%other', witness)
+        let result = self.output(`call i1 {equality}(ptr %data, ptr {other})`)
+        self.lines.append(`    ret i1 {result}`)
+        for line in self.defined_function(`internal i1 {adapter}(ptr %data, {PROTOCOL_VALUE} %other)`, self.lines):
+            sections.append(line)
+
+    fn emit_boxed_hash(self, sections: list[string], name: string, concrete: string) -> None:
+        self.lines := []
+        let value = self.boxed_record('%data', concrete)
+        let hashed = self.hash_value(concrete, value)
+        self.lines.append(`    ret i64 {hashed}`)
+        for line in self.defined_function(`internal i64 {name}(ptr %data)`, self.lines):
             sections.append(line)
 
     fn emit_boxed_equality(self, sections: list[string], name: string, concrete: string) -> None:

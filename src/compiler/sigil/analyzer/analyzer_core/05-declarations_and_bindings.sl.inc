@@ -93,7 +93,7 @@
         for parent in node.children.get(1).children:
             let name = parent.value
             let display = type_source(parent)
-            let layout = self.records.protocol_layout(name)
+            let layout = self.records.protocol_layout(self.records.value_protocol_name(name))
             if layout is not RecordLayout:
                 if self.records.contains(name) or self.records.class_types.get(name) is not None or self.records.enum_type(name) is not None or parent.token.kind != 'IDENTIFIER':
                     self.error(parent.token, 'E0372', `Protocol '{node.value}' can extend only protocols, and '{display}' is not one`)
@@ -104,7 +104,7 @@
                 return
             let read = self.records.read_bound(parent, required_layout.generics, parent.token)
             let kind = match read:
-                Ok(applied) => applied
+                Ok(applied) => self.records.value_protocol_name(applied)
                 Err(problem) => self.annotation_issue(problem)
             if kind == '':
                 return

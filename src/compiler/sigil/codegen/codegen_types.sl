@@ -323,24 +323,28 @@ export class LoweredTypes:
                 return false
         return true
 
-    pub fn hashable(self, kind: string) -> bool:
-        if scalar(kind) or kind == 'none' or self.enums.get(kind) is EnumLayout:
+    pub fn hashable(self, kind: string, payload: bool = false) -> bool:
+        if scalar(kind) or kind == 'none' or self.enums.get(kind) is EnumLayout or self.protocols.get(kind) is LoweredProtocol:
+            return true
+        if kind.starts_with('array['):
+            return self.hashable(array_parts(kind).get(0), payload)
+        if payload and self.reference_family(kind) in ['list', 'map', 'set']:
             return true
         let layout = self.record_layout(kind)
         if layout is LoweredRecord:
             for field in layout.fields:
-                if not self.hashable(field.kind):
+                if not self.hashable(field.kind, payload):
                     return false
             return true
         let object_layout = self.object_layout(kind)
         if object_layout is LoweredClass:
-            return object_layout.equality_root == '' or (object_layout.has_core_hash and object_layout.method('hash') is ClassMethod)
+            return payload or object_layout.equality_root == '' or (object_layout.has_core_hash and object_layout.method('hash') is ClassMethod)
         let fixed_tuple = kind.starts_with('tuple[')
         let children = fixed_tuple ? tuple_parts(kind) : sum_parts(kind)
         if children.len() == 0:
             return fixed_tuple
         for part in children:
-            if not self.hashable(part):
+            if not self.hashable(part, payload):
                 return false
         return true
 

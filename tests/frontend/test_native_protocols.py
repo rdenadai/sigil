@@ -1,6 +1,7 @@
 """Check that the Sigil backend preserves protocol dispatch and error ownership."""
 
 from pathlib import Path
+import signal
 import subprocess
 
 import pytest
@@ -89,6 +90,136 @@ fn main():
         0,
         "entry name 2\nlive name 2\nsnapshot name 1\n7\n",
         "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_protocol_equality_and_hashing_witnesses(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Numbered:
+    number: int32
+class Base:
+    pub number: int32 = 1
+class Key(Base):
+    pub fn equals(self, other: Self) -> bool:
+        return self.number == other.number
+    pub fn hash(self) -> int64:
+        return int64(self.number)
+class Child(Key):
+    pub marked: bool = false
+record Point:
+    number: int32
+fn agree(a: Equatable, b: Equatable) -> bool:
+    return a.equals(b)
+protocol Same:
+    fn equals(self, other: Self) -> bool
+fn compare[T: Same](a: T, b: T) -> bool:
+    return a.equals(other=b)
+fn main():
+    let a: Hashable = Key()
+    let b: Hashable = Key()
+    let child: Hashable = Child()
+    let c: Hashable = Point { number: 1 }
+    let d: Hashable = Point { number: 1 }
+    print(a.equals(b))
+    print(agree(c, d))
+    print(a == child)
+    print(a == c)
+    print(a.hash())
+    print(c.hash() == hash(d))
+    print({a, b, child, c, d}.len())
+    let names = {child: 'class', c: 'record'}
+    print(names.get(a, 'missing'))
+    print(names.get(d, 'missing'))
+    let base: Base = Child()
+    let original: Numbered = base
+    let direct: Numbered = Key()
+    print(original == direct)
+    print(direct.hash())
+    print(compare([Key()], [Key()]))
+    print(compare(Point { number: 1 }, Point { number: 2 }))
+    print(compare(Key(), Key()))
+    let mutable_key = Key()
+    let key: Hashable = mutable_key
+    let snapshot = (key, 0)
+    mutable_key.number := 2
+    let saved = match snapshot:
+        (item, _) => item
+    print(saved.hash())
+    print(key.hash())
+    print(saved == a)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "true\ntrue\ntrue\nfalse\n1\ntrue\n2\nclass\nrecord\nfalse\n1\ntrue\nfalse\ntrue\n1\n2\ntrue\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_protocol_hashes_record_collection_payloads(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Named:
+    name: int32
+record Sample:
+    name: int32
+    values: list[int32]
+fn main():
+    let a: Named = Sample { name: 1, values: [2, 3] }
+    let b: Named = Sample { name: 1, values: [2, 3] }
+    print(a == b)
+    print(hash(a) == hash(b))
+    print(hash(a))
+    print({a, b}.len())
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\ntrue\n976732806265772126\n1\n", "")
+
+
+@pytest.mark.e2e
+def test_native_user_protocol_does_not_change_builtin_hashable_bound(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Equatable:
+    fn balance(self) -> int32
+fn hash(text: string) -> int32:
+    return text.len() == 1 ? 1 : 0
+fn both[T: Hashable](value: T) -> bool:
+    return value.equals(value)
+fn main():
+    print(hash('a') + 1)
+    print(both(1))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_protocol_self_checks_the_concrete_type(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Base:
+    pub fn equals(self, other: Self) -> bool:
+        return true
+class Child(Base):
+    pub marked: bool = false
+fn main():
+    let left: Equatable = Base()
+    let right: Equatable = Child()
+    print(left.equals(right))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        -signal.SIGILL,
+        "",
+        "Runtime error: the two values of a protocol method have different types\n",
     )
 
 

@@ -48,6 +48,8 @@
         return self.hash_value(kind, field)
 
     fn hash_value(self, kind: string, value: string) -> string:
+        if self.layouts.protocols.get(kind) is LoweredProtocol:
+            return self.output(`call i64 @.sigil.protocol.hash({PROTOCOL_VALUE} {value})`)
         let family = self.layouts.reference_family(kind)
         if family == 'string':
             return self.output(`call i64 @sigil_string_hash(ptr {value})`)
@@ -55,6 +57,8 @@
             return self.output(`call i64 @.sigil.class.hash(ptr {value})`)
         if family == 'enum':
             return self.hash_enum(value)
+        if family in ['list', 'array', 'map', 'set']:
+            return self.output(`call i64 @sigil_{family}_hash(ptr {value})`)
         let ty = self.layouts.llvm_type(kind)
         if floating(kind):
             let bit_type = kind == 'float32' ? 'i32' : 'i64'

@@ -5,6 +5,9 @@ export const ERROR_PROTOCOL = 'sigil_module_3_std_8_language_4_core___Error'
 
 # All protocol values share the runtime's object-and-witness representation.
 export const PROTOCOL_VALUE = '{ ptr, ptr }'
+export const PROTOCOL_HASH_SLOT: int64 = 3
+export const PROTOCOL_EQUALITY_TAG_SLOT: int64 = 4
+const PROTOCOL_HEADER_SLOTS: int64 = 5
 
 export class LoweredProtocol:
     pub source: RecordLayout
@@ -17,8 +20,8 @@ export class LoweredProtocol:
         self.source = source
         self.name = name
         self.methods := source.methods.keys()
-        # Slots 0, 1 and 2 contain the type tag, snapshot and equality.
-        let index: int64 = 3
+        # The witness header holds the concrete tag, snapshot, equality, hash and equality tag.
+        let index = PROTOCOL_HEADER_SLOTS
         for method in self.methods:
             self.slots.set(method, index)
             index += 1
@@ -32,7 +35,7 @@ export class LoweredProtocol:
     pub fn parent_slot(self, name: string) -> int64:
         for index in 0..self.parents.len():
             if self.parents.get(index) == name:
-                return 3 + self.methods.len() + 2 * self.source.fields.len() + index
+                return PROTOCOL_HEADER_SLOTS + self.methods.len() + 2 * self.source.fields.len() + index
         return -1
 
 export fn protocol_tag(concrete: string) -> string:

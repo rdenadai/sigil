@@ -93,7 +93,7 @@
         let retain = managed ? `@{name}.retain` : 'null'
         let release = managed ? `@{name}.release` : 'null'
         let copy_owns = managed ? 1 : 0
-        let hash_callback = self.layouts.hashable(kind) ? `@{name}.hash` : 'null'
+        let hash_callback = self.layouts.hashable(kind, payload=true) ? `@{name}.hash` : 'null'
         self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr null, ptr @{name}.equals, ptr {hash_callback}, ptr @{name}.equals, i8 1 \}`)
         if managed:
             self.lines.append(`define internal void @{name}.copy(ptr %target, ptr %source) \{`)

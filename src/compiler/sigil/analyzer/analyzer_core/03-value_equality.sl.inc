@@ -17,7 +17,7 @@
             return ''
         if not self.check_hashed_value(kind, node.token):
             return ''
-        self.annotate(node, 'int64', '@provided-hash')
+        self.annotate(node, 'int64', '@provided-hash', kind)
         return 'int64'
 
     fn check_hashed_value(self, kind: string, token: Token) -> bool:
@@ -49,5 +49,5 @@
             return ''
         let spread = not hashing and member.children.len() == 1 and member.children.get(0).kind == 'SpreadExpression'
         let result = spread ? self.single_operand_spread(member, receiver, signature) : self.call_signature(member, signature, '')
-        self.annotate(member, result, hashing ? '@provided-hash' : '@provided-equals')
+        self.annotate(member, result, hashing ? '@provided-hash' : '@provided-equals', receiver)
         return result

@@ -82,13 +82,17 @@
         if member.kind == 'CallExpression':
             let method = interface_layout.methods.get(member.value)
             if method is not ClassMethod:
-                self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.name}'`)
+                if member.value in ['equals', 'hash'] and interface_layout.field(member.value) is None:
+                    let result = self.equality_member(member, receiver)
+                    self.annotate(node, result, binding_index=binding)
+                    return result
+                self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
                 return ''
             let parameters: list[string] = []
             for kind in method.signature.parameter_types:
-                parameters.append(self.records.substitute(kind, arguments))
+                parameters.append(kind == '$Self' ? receiver : self.records.substitute(kind, arguments))
             let returns = self.records.substitute(method.signature.return_type, arguments)
-            if method.is_static or returns.contains('$Self') or parameters.contains('$Self'):
+            if method.is_static or returns.contains('$Self'):
                 self.skip(member.token)
                 return ''
             let signature = Signature(member.value, member.token, method.signature.parameters, parameters, returns, [], self.empty_generics)
@@ -100,7 +104,7 @@
             return output
         let field = interface_layout.field(member.value)
         if field is not RecordField:
-            self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.name}'`)
+            self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
             return ''
         if member.children.len() != 0:
             self.skip(member.token)

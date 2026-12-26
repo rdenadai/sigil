@@ -75,7 +75,7 @@
             return kind
         if family in ['map', 'set', 'list', 'Task'] or self.is_callable_kind(kind):
             return kind
-        if family in ['tuple', 'tuple...', 'Option', 'Result', 'Union']:
+        if family in ['array', 'tuple', 'tuple...', 'Option', 'Result', 'Union']:
             for argument in self.arguments(kind):
                 let failure = self.unhashable_part(argument, seen)
                 if failure != '':
@@ -377,6 +377,9 @@
                 let record_layout = self.get(kind)
                 if record_layout is RecordLayout:
                     return record_layout.source_name
+                let interface_layout = self.protocol_layout(kind)
+                if interface_layout is RecordLayout:
+                    return interface_layout.source_name
                 let enumeration = self.enum_type(kind)
                 if enumeration is EnumLayout:
                     return enumeration.source_name
@@ -500,8 +503,9 @@
                 return Ok(kind)
             if node.children.len() == 0 and self.resolving_names.len() != 0 and builtin_protocol(name):
                 return Ok(name)
-            let interface_layout = self.protocol_layout(name)
-            if interface_layout is RecordLayout and interface_layout.name == name:
+            let protocol_name = self.value_protocol_name(name)
+            let interface_layout = self.protocol_layout(protocol_name)
+            if interface_layout is RecordLayout and interface_layout.name == protocol_name:
                 let arity = interface_layout.generics.names.len()
                 if node.children.len() != arity:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {node.children.len()}` })
@@ -510,7 +514,7 @@
                     if argument.kind == 'TypeNamedArgument':
                         return Err(AnalysisIssue { token: argument.token, code: '', message: '' })
                     arguments.append(try self.annotation(argument, parameters, aliases))
-                return Ok(self.apply_type(name, arguments))
+                return Ok(self.apply_type(protocol_name, arguments))
             let object_type = self.class_types.get(name)
             if object_type is string:
                 for argument in node.children:

@@ -330,6 +330,15 @@
                 let layout = self.records.protocol_layout(name)
                 if layout is RecordLayout:
                     self.define_protocol(entry, layout)
+        for source_name in ['Equatable', 'Hashable']:
+            let entry = catalog.get(source_name)
+            if entry is Node:
+                let canonical = source_name == 'Equatable' ? CORE_EQUATABLE : CORE_HASHABLE
+                self.records.declare_protocol(canonical, entry.token, self.empty_generics)
+                let layout = self.records.protocol_layout(canonical)
+                if layout is RecordLayout:
+                    layout.source_name := source_name
+                    self.define_protocol(entry, layout)
         let pipeline = catalog.get('PipelineError')
         if pipeline is Node:
             let name = 'sigil_module_3_std_8_language_4_core___PipelineError'
