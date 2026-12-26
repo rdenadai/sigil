@@ -14,12 +14,15 @@ from src.runtime_sources import RuntimeParts
 @pytest.mark.e2e
 def test_native_codegen_builds_and_runs_control_flow(native_codegen: Path, tmp_path: Path) -> None:
     program = """fn choose(value: int32) -> int32:
-    if value < 0:
-        return 0 - value
-    else if value == 0:
-        return 1
-    else:
-        return value
+    loop:
+        for _ in 0..1:
+            break
+        if value < 0:
+            return 0 - value
+        else if value == 0:
+            return 1
+        else:
+            return value
 fn main() -> int32:
     let count = 0
     let total = 0

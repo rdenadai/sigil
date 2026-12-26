@@ -72,6 +72,9 @@
         if not finished:
             self.lines.append(`    br label %{labels.entry}`)
         self.lines.append(`{labels.exit}:`)
+        if loop_never_exits(node):
+            self.lines.append('    unreachable')
+            return Ok(true)
         return Ok(false)
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
