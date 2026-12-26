@@ -17,7 +17,7 @@ existing LLVM backend to emit programs. The bootstrap itself uses the Python
 compiler so it can start from a checkout without a native executable.
 
 The Sigil compiler sources live under `src/compiler/sigil`, with separate directories
-for the lexer, parser, analyzer and driver. The bootstrap joins each module's
+for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
 numbered `.sl.inc` fragments in order in a temporary build workspace.
 
 The test suite for the native CLI disables the Python lexer, parser, semantic
@@ -25,18 +25,37 @@ analyzer, and graph analyzer. It covers module imports, JSON diagnostics, and
 program and test execution through LLVM. The remaining semantic parity work is tracked in
 [Forgejo #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
 
-## Self-hosted compiler target
+## Final goal for the self-hosted compiler
 
-The lexer, parser, analyzer and code generator will compile together into one
-Sigil executable. The analyzer will pass the annotated AST to the code generator
-in the same process. The code generator will use the LLVM C API to verify and
-optimize the module and emit a target object. The existing runtime and system
-linker participate in turning that object into a program.
+The lexer, parser, analyzer and code generator are written entirely in Sigil and
+live in separate directories under `src/compiler/sigil`. They compile together
+into one executable. The normal compile path passes the source, syntax tree and
+semantic metadata between stages in memory. The code generator calls the LLVM C
+API in the same process to verify and optimize each module and emit the target
+object. The existing Sigil runtime and platform linker turn the objects into
+programs.
 
-The Python compiler builds the initial Sigil executable during the transition.
-Once the native compiler supports its own sources, the bootstrap will build a
-second compiler with the first, then compare diagnostics, emitted programs and
-the results of a self-build. The distributed compiler will run without Python.
+The Python toolchain builds the first native compiler during the transition.
+The first native compiler then builds a second compiler from the same source.
+The distributed compiler uses the native pipeline by default and runs without
+Python or llvmlite. The bootstrap remains versioned and reproducible.
+
+### Completion criteria
+
+- Match the reference compiler for tokens, ASTs, diagnostic messages and source
+  positions, type checking, module and package resolution, CLI behavior, and
+  the behavior of generated programs. Run successful and failing cases with
+  the Python frontend and code generator disabled on the native path.
+- Complete a self-build and compare the second compiler with the first on the
+  same corpus and bootstrap sources. Record reproducible behavior and compiler
+  equivalence before changing the default.
+- Run the full Python regression and differential suites while porting compiler
+  modules. After parity, port language tests to Sigil and run them with the
+  native compiler.
+- Use the Python suite as the benchmark baseline. With identical input, target,
+  LLVM version and optimization settings, measure compilation through object
+  emission, link time, generated-program runtime and peak RSS. Record evidence
+  and any regressions in Forgejo #466.
 
 ### Experimental native object emission
 
