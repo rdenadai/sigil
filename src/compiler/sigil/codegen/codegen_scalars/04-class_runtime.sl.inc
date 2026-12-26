@@ -1,0 +1,17 @@
+fn class_runtime() -> list[string]:
+    return ['%sigil.class_header = type { i64, ptr, i64 }',
+            'declare i64 @sigil_class_new_id()', 'declare void @sigil_class_refuse_frozen(ptr, i64)',
+            'declare void @sigil_class_retain(ptr)', 'declare void @sigil_class_release(ptr)',
+            'declare ptr @sigil_snapshot_enter(ptr)', 'declare void @sigil_snapshot_leave(ptr)',
+            'define internal i1 @.sigil.class.same_identity(ptr %left, ptr %right) {',
+            'entry:', '    %same = icmp eq ptr %left, %right',
+            '    br i1 %same, label %identical, label %check',
+            'identical:', '    ret i1 true', 'check:',
+            '    %missing.left = icmp eq ptr %left, null', '    %missing.right = icmp eq ptr %right, null',
+            '    %missing = or i1 %missing.left, %missing.right',
+            '    br i1 %missing, label %absent, label %values',
+            'absent:', '    ret i1 false', 'values:',
+            '    %address.left = getelementptr inbounds %sigil.class_header, ptr %left, i32 0, i32 2',
+            '    %address.right = getelementptr inbounds %sigil.class_header, ptr %right, i32 0, i32 2',
+            '    %id.left = load i64, ptr %address.left', '    %id.right = load i64, ptr %address.right',
+            '    %equal = icmp eq i64 %id.left, %id.right', '    ret i1 %equal', '}']

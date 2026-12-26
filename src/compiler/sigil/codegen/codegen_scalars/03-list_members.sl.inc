@@ -4,7 +4,7 @@
         return slot
 
     fn hold_temporary(self, value: Operand) -> string:
-        let ty = llvm_type(value.kind)
+        let ty = self.layouts.llvm_type(value.kind)
         let slot = self.entry_slot(ty)
         self.lines.append(`    store {ty} {value.value}, ptr {slot}`)
         self.managed_slots.append(StorageSlot { kind: value.kind, address: slot })
@@ -24,10 +24,10 @@
 
     fn store_element(self, slot: string, kind: string, value: string) -> None:
         let data = kind == 'bool' ? self.output(`zext i1 {value} to i8`) : value
-        self.lines.append(`    store {element_storage_type(kind)} {data}, ptr {slot}`)
+        self.lines.append(`    store {self.layouts.element_storage_type(kind)} {data}, ptr {slot}`)
 
     fn load_element(self, slot: string, kind: string) -> string:
-        let value = self.output(`load {element_storage_type(kind)}, ptr {slot}`)
+        let value = self.output(`load {self.layouts.element_storage_type(kind)}, ptr {slot}`)
         return kind == 'bool' ? self.output(`trunc i8 {value} to i1`) : value
 
     fn list_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
@@ -42,7 +42,7 @@
         let list_value = Operand { kind: kind, value: pointer, owned: true }
         if node.children.len() > 0:
             self.hold_temporary(list_value)
-            let slot = self.entry_slot(element_storage_type(element))
+            let slot = self.entry_slot(self.layouts.element_storage_type(element))
             for item in node.children:
                 let value = try self.expression(item)
                 self.store_element(slot, element, try self.coerce(value, element, item))
@@ -99,7 +99,7 @@
             return Ok(Operand { kind: 'none', value: '' })
         if name in ['pop', 'pop_first']:
             return self.list_pop(receiver, member.value, element, token)
-        let slot = self.entry_slot(element_storage_type(element))
+        let slot = self.entry_slot(self.layouts.element_storage_type(element))
         if name in ['append', 'contains']:
             let argument = member.children.get(0)
             let value = try self.expression(argument)
@@ -139,7 +139,7 @@
         return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
 
     fn list_pop(self, receiver: Operand, name: string, element: string, token: Token) -> Result[Operand, CodegenError]:
-        let ty = element_storage_type(element)
+        let ty = self.layouts.element_storage_type(element)
         let slot = self.entry_slot(ty)
         self.lines.append(`    store {ty} zeroinitializer, ptr {slot}`)
         let operation = name == 'pop' ? 'pop_last' : 'pop_first'
@@ -147,8 +147,8 @@
         self.check_status(status, token)
         let present = self.output(`icmp eq i8 {status}, 1`)
         let kind = `Option[{element}]`
-        let option_ty = llvm_type(kind)
+        let option_ty = self.layouts.llvm_type(kind)
         let payload = self.load_element(slot, element)
         let tagged = self.output(`insertvalue {option_ty} zeroinitializer, i1 {present}, 0`)
-        let value = self.output(`insertvalue {option_ty} {tagged}, {llvm_type(element)} {payload}, 1`)
+        let value = self.output(`insertvalue {option_ty} {tagged}, {self.layouts.llvm_type(element)} {payload}, 1`)
         return Ok(Operand { kind: kind, value: value, owned: true })

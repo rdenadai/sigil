@@ -24,7 +24,7 @@ fn global_declarations(unit: CompileUnit) -> list[Node]:
             declarations.append(node)
     return declarations
 
-fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: map[string, LoweredRecord],
+fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: LoweredTypes,
                     globals: map[string, StorageSlot], sections: list[string]) -> Result[None, CodegenError]:
     let types: map[string, string] = {}
     for binding in unit.analysis.bindings:
@@ -32,12 +32,12 @@ fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: map[string, L
             types.set(binding.name, binding.type_name)
     for node in nodes:
         let kind = types.get(node.value, '')
-        if not available(kind, layouts):
+        if not layouts.available(kind):
             return Err(unsupported(node))
         let name = qualified(unit.analysis.module_name, node.value)
         let address = `@.sigil_global_{encoding.hex(encoding.utf8(name))}`
         globals.set(name, StorageSlot { kind: kind, address: address })
-        sections.append(`{address} = internal global {llvm_type(kind)} zeroinitializer`)
+        sections.append(`{address} = internal global {layouts.llvm_type(kind)} zeroinitializer`)
     return Ok(None)
 
 fn list_runtime() -> list[string]:
@@ -70,27 +70,73 @@ fn text_runtime() -> list[string]:
             'declare i8 @sigil_char_is_digit(i32)', 'declare i8 @sigil_char_is_space(i32)',
             'declare ptr @sigil_float_fixed(double, i64)']
 
-fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: map[string, LoweredRecord], is_entry: bool) -> Result[None, CodegenError]:
+fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: LoweredTypes, is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
         if signature.native_intrinsic != '':
             functions.set(qualified(unit.analysis.module_name, signature.name), signature)
             continue
-        if (signature.effects.len() != 0 or signature.blocking or signature.asynchronous or
-            signature.generics.names.len() != 0 or
-            (signature.return_type != 'none' and not available(signature.return_type, layouts))):
+        if not direct_signature(signature, layouts):
             return Err(CodegenError { message: `Native codegen has no lowering for signature of {signature.name}` })
         if signature.name == 'main' and signature.return_type not in ['none', 'int32']:
             return Err(CodegenError { message: 'Native codegen cannot lower this main result' })
         if signature.name == 'main' and not is_entry:
             return Err(CodegenError { message: `Only the entry module can declare main: '{unit.filename}'` })
         for parameter in signature.parameter_types:
-            if not available(parameter, layouts):
+            if not layouts.available(parameter):
                 return Err(CodegenError { message: `Native codegen cannot lower parameter type {parameter}` })
         functions.set(qualified(unit.analysis.module_name, signature.name), signature)
     return Ok(None)
 
+fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
+    if signature.asynchronous or signature.generics.names.len() != 0 or signature.generator_element != '':
+        return false
+    for requirement in signature.effects:
+        if requirement != 'Blocking':
+            return false
+    return signature.return_type == 'none' or layouts.available(signature.return_type)
+
+fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Signature], constants: map[string, string],
+              layouts: LoweredTypes, element_types: set[string], native_declarations: map[string, string],
+              globals: map[string, StorageSlot], sections: list[string]) -> Result[None, CodegenError]:
+    if layout.source.bases.len() != 0 or layout.source.static_fields.len() != 0:
+        return Err(unsupported(layout.source.node))
+    let types = ['i64', 'ptr', 'i64']
+    for field in layout.fields:
+        if not layouts.available(field.kind):
+            return Err(unsupported(field.node))
+        types.append(layouts.llvm_type(field.kind))
+    sections.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
+    for method in layout.source.methods.values():
+        if method.is_abstract:
+            continue
+        if not direct_signature(method.signature, layouts):
+            return Err(unsupported(method.node))
+        for parameter in method.signature.parameter_types:
+            if not layouts.available(parameter):
+                return Err(unsupported(method.node))
+        let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+        for line in try emitter.lower_method(layout, method):
+            sections.append(line)
+    if not layout.source.is_abstract:
+        let factory = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+        for line in try factory.lower_factory(layout):
+            sections.append(line)
+        let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+        for line in emitter.lower_destroy(layout):
+            sections.append(line)
+        for line in emitter.lower_vtable(layout):
+            sections.append(line)
+        let snapshot = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+        for line in snapshot.lower_frozen_copy(layout):
+            sections.append(line)
+        if layout.defines_equality():
+            let equality = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+            for line in equality.lower_equality(layout):
+                sections.append(line)
+    return Ok(None)
+
 fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: map[string, string],
-             layouts: map[string, LoweredRecord], element_types: set[string],
+             layouts: LoweredTypes, element_types: set[string],
              native_declarations: map[string, string], globals: map[string, StorageSlot],
              initializers: list[string], sections: list[string]) -> Result[None, CodegenError]:
     let declarations = global_declarations(unit)
@@ -103,7 +149,13 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
         let node = parsed.kind == 'ExportDeclaration' ? parsed.children.get(0) : parsed
-        if node.kind in ['RecordDeclaration', 'ExternWrapper', 'ConstantDeclaration', 'VariableDeclaration']:
+        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternWrapper', 'ConstantDeclaration', 'VariableDeclaration']:
+            continue
+        if node.kind == 'ClassDeclaration':
+            let layout = layouts.objects.get(unit.analysis.records.class_types.get(node.value, ''))
+            if layout is not LoweredClass:
+                return Err(unsupported(node))
+            try emit_class(unit, layout, functions, constants, layouts, element_types, native_declarations, globals, sections)
             continue
         if node.kind not in ['FunctionDeclaration', 'MainDeclaration']:
             return Err(unsupported(node))
@@ -119,7 +171,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
 
 export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenError]:
     let functions: map[string, Signature] = {}
-    let layouts = record_layouts(units)
+    let layouts = LoweredTypes(record_layouts(units), units)
     let last = units.len() - 1
     for index in 0..units.len():
         try register_unit(units.get(index), functions, layouts, index == last)
@@ -155,7 +207,19 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                     'declare ptr @sigil_format_bool(i32)', 'declare ptr @sigil_format_i32(i32)',
                     'declare ptr @sigil_format_i64(i64)', 'declare ptr @sigil_format_f32(float)',
                     'declare ptr @sigil_format_f64(double)']
-    let external: map[string, string] = { 'free': 'declare void @free(ptr)' }
+    let external: map[string, string] = { 'free': 'declare void @free(ptr)', 'calloc': 'declare ptr @calloc(i64, i64)' }
+    if layouts.objects.len() != 0:
+        for line in class_runtime():
+            sections.append(line)
+    if layouts.enums.len() != 0:
+        for line in enum_runtime():
+            sections.append(line)
+        emit_enum_constants(layouts, sections)
+    sections.append('declare void @sigil_iterator_retain(ptr)')
+    sections.append('declare void @sigil_iterator_release(ptr)')
+    if layouts.file_handles.len() != 0:
+        sections.append('declare void @sigil_file_retain(ptr)')
+        sections.append('declare void @sigil_file_release(ptr)')
     for signature in functions.values():
         let name = signature.c_import_name
         if name != '':
@@ -179,12 +243,12 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
     for operator in ['sadd', 'ssub', 'smul']:
         for ty in ['i8', 'i32', 'i64']:
             sections.append(`declare \{ {ty}, i1 \} @llvm.{operator}.with.overflow.{ty}({ty}, {ty})`)
-    for name, record_layout in layouts:
+    for name, record_layout in layouts.records:
         let types: list[string] = []
         for field in record_layout.fields:
-            if not available(field.kind, layouts):
+            if not layouts.available(field.kind):
                 return Err(CodegenError { message: `Native codegen cannot lower record field type {field.kind}` })
-            types.append(llvm_type(field.kind))
+            types.append(layouts.llvm_type(field.kind))
         sections.append(`{record_type(name)} = type \{ {', '.join(types)} \}`)
     let element_types: set[string] = {}
     let globals: map[string, StorageSlot] = {}

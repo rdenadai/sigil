@@ -54,8 +54,8 @@
     fn sort_key_adapter(self, element: string, result: string) -> string:
         let name = `.sigil.sort_key.{encoding.hex(encoding.utf8(qualified(element, result)))}`
         if self.native_declarations.get(name) is None:
-            let input = llvm_type(element)
-            let output_type = llvm_type(result)
+            let input = self.layouts.llvm_type(element)
+            let output_type = self.layouts.llvm_type(result)
             let definition = [`define internal i8 @{name}(ptr %function, ptr %environment, ptr %element, ptr %key) \{`,
                               `    %value = load {input}, ptr %element`,
                               `    %order = call {output_type} %function({input} %value)`,

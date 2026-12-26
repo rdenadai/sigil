@@ -1,0 +1,135 @@
+"""Exercise class ownership and standard runtime handles in the Sigil backend."""
+
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+from src import main as compiler
+from src.cli.toolchain import LinkOptions
+from src.runtime_sources import RuntimeParts
+
+
+def build_and_run(native_codegen: Path, root: Path, *, files: bool = False) -> subprocess.CompletedProcess[str]:
+    destination = root / "program.o"
+    built = subprocess.run(
+        [native_codegen, "compile-object", root / "main.sl", destination],
+        text=True,
+        capture_output=True,
+        timeout=30,
+        env={**os.environ, "PATH": ""},
+    )
+    assert (built.returncode, built.stdout, built.stderr) == (0, "", "")
+    executable = root / "program"
+    assert compiler.link_program(destination, executable, root, LinkOptions(), RuntimeParts(files=files), sanitize=True)
+    return subprocess.run(
+        [executable],
+        text=True,
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:exitcode=99"},
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_manages_classes_across_modules(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "store.sl").write_text(
+        """module store
+export class Cell:
+    pub name: string
+    pub history: list[string] = []
+    fn new(self, name: string):
+        self.name = name
+        if name == 'redirect':
+            self := Cell('replacement')
+        return self
+    pub fn change(self, next_name: string) -> string:
+        self.history.append(self.name)
+        self.name := next_name
+        return self.name
+    pub fn equals(self, other: Self) -> bool:
+        return self.name == other.name
+    pub static fn make(suffix: string) -> Cell:
+        return Cell(`cell-{suffix}`)
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """import store as api
+fn change(item: api.Cell) -> string:
+    return item.change(`{item.name}!`)
+fn main():
+    let cell = api.Cell.make('λ')
+    let copies = [cell]
+    let same = copies.get(0)
+    let saved = (cell,)
+    let snapshot = match saved:
+        (item,) => item
+    print(change(same))
+    print(cell.name)
+    print(cell.history.get(0))
+    print(snapshot.name)
+    print(snapshot.history.len())
+    print(cell is snapshot)
+    print(copies.contains(api.Cell.make('λ!')))
+    print(cell == api.Cell.make('λ!'))
+    let another = api.Cell.make('second')
+    print(another.history.len())
+    let redirected = api.Cell('redirect')
+    print(redirected.name)
+"""
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "cell-λ!\ncell-λ!\ncell-λ\ncell-λ\n0\nfalse\ntrue\ntrue\n0\nreplacement\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_rejects_writes_through_frozen_class_aliases(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Cell:
+    pub name: string = 'original'
+fn main():
+    let saved = (Cell(),)
+    let frozen = match saved:
+        (item,) => item
+    frozen.name := 'changed'
+"""
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "cannot change a frozen object" in result.stderr
+    assert result.stderr.endswith(":7:17\n")
+
+
+@pytest.mark.e2e
+def test_native_codegen_runs_standard_file_buffer(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.files.io as io
+fn main():
+    let contents = io.buffer('λ')
+    print(contents.size())
+    print(match contents.text():
+        Ok(text) => text
+        Err(issue) => issue.message
+    )
+    contents.clear()
+    print(contents.size())
+    print(match contents.write_bytes([byte(255)]):
+        Ok(_) => true
+        Err(_) => false
+    )
+    print(match contents.text():
+        Ok(_) => false
+        Err(issue) => issue.reason == io.IoReason.InvalidData
+    )
+"""
+    )
+
+    result = build_and_run(native_codegen, tmp_path, files=True)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\nλ\n0\ntrue\ntrue\n", "")

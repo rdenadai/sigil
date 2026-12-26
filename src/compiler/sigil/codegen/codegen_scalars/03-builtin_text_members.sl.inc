@@ -38,7 +38,7 @@
                 _ => 'string'
             let operand = try self.expression(child)
             let converted = try self.coerce(operand, kind, child)
-            parameters.append(`{llvm_type(kind)} {converted}`)
+            parameters.append(`{self.layouts.llvm_type(kind)} {converted}`)
             if index == 0 and kind == 'int64':
                 number := converted
             if self.needs_storage(kind):
@@ -53,7 +53,7 @@
         let runtime = method == 'len' ? 'scalar_length' : method
         let result_kind = annotation.inferred
         let found_index = method in ['find', 'find_last']
-        let output_type = result_kind == 'bool' ? 'i8' : found_index ? 'i64' : llvm_type(result_kind)
+        let output_type = result_kind == 'bool' ? 'i8' : found_index ? 'i64' : self.layouts.llvm_type(result_kind)
         let result = self.output(`call {output_type} @sigil_string_{runtime}({', '.join(parameters)})`)
         if method in ['split', 'replace']:
             self.check_text_argument(result, `string.{method}`, '0', 0, 0, token)
@@ -67,7 +67,7 @@
         if found_index:
             let found = self.output(`icmp sge i64 {result}, 0`)
             let position = self.output(`select i1 {found}, i64 {result}, i64 0`)
-            let ty = llvm_type(result_kind)
+            let ty = self.layouts.llvm_type(result_kind)
             let tag = self.output(`insertvalue {ty} zeroinitializer, i1 {found}, 0`)
             return Ok(Operand { kind: result_kind, value: self.output(`insertvalue {ty} {tag}, i64 {position}, 1`) })
         return Ok(Operand { kind: result_kind, value: result, owned: self.needs_storage(result_kind) })

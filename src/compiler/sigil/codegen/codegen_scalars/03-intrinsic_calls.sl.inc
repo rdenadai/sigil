@@ -1,14 +1,14 @@
     fn native_call(self, target: Signature, values: list[Operand], node: Node) -> Result[Operand, CodegenError]:
         let kind = target.return_type
-        if kind != 'none' and not available(kind, self.layouts):
+        if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         let callee = target.native_intrinsic
         let parameters: list[string] = []
         let arguments: list[string] = []
         for value in values:
-            if not available(value.kind, self.layouts):
+            if not self.layouts.available(value.kind):
                 return Err(unsupported(node))
-            let ty = llvm_type(value.kind)
+            let ty = self.layouts.llvm_type(value.kind)
             parameters.append(ty)
             arguments.append(`{ty} {value.value}`)
         if callee.starts_with('llvm.'):
@@ -18,14 +18,16 @@
         let parts = sum_parts(kind)
         let returned = parts.len() == 2 ? parts.get(0) : kind
         let option = sum_parts(returned)
-        let element = list_element(option.len() == 1 ? option.get(0) : returned)
+        let payload = option.len() == 1 ? option.get(0) : returned
+        let listed = list_element(payload)
+        let element = listed == '' ? iterator_element(payload) : listed
         if element != '':
             self.element_types.add(element)
             parameters.append('ptr')
             arguments.append(`ptr @{element_operations(element)}`)
         let aggregate = parts.len() > 0
         let slot = ''
-        let ty = llvm_type(kind)
+        let ty = self.layouts.llvm_type(kind)
         let result_type = ty
         if aggregate:
             slot := self.entry_slot(ty)

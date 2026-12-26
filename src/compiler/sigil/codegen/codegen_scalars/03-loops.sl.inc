@@ -27,7 +27,7 @@
         let owned = Operand { kind: initial.kind, value: self.retain(initial), owned: true }
         self.hold_temporary(owned)
         let index_slot = self.entry_slot('i64')
-        let storage = self.entry_slot(element_storage_type(element))
+        let storage = self.entry_slot(self.layouts.element_storage_type(element))
         let label = self.next_label()
         let condition = `for_test{label}`
         let body = `for_body{label}`
@@ -131,7 +131,7 @@
         let enters = self.output(`select i1 {forward}, i1 {increasing}, i1 {decreasing}`)
         self.lines.append(`    br i1 {enters}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
-        let value = element == 'int64' ? current : self.output(`trunc i64 {current} to {llvm_type(element)}`)
+        let value = element == 'int64' ? current : self.output(`trunc i64 {current} to {self.layouts.llvm_type(element)}`)
         try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len() },
                           [Operand { kind: element, value: value }])
         self.lines.append(`{step}:`)

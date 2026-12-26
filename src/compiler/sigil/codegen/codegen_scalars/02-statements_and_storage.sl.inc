@@ -1,6 +1,6 @@
     fn bind(self, name: string, operand: Operand) -> None:
         let slot = `%local{self.next_label()}`
-        let ty = llvm_type(operand.kind)
+        let ty = self.layouts.llvm_type(operand.kind)
         self.allocations.append(`    {slot} = alloca {ty}`)
         let value = self.retain(operand)
         self.lines.append(`    store {ty} {value}, ptr {slot}`)
@@ -76,6 +76,11 @@
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
         if node.kind == 'ReturnStatement':
+            if self.constructing:
+                # Constructors can only return self. The factory owns and returns it.
+                self.release_function_values()
+                self.lines.append('    ret void')
+                return Ok(true)
             if node.children.len() == 0:
                 self.release_function_values()
                 self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
@@ -85,7 +90,7 @@
                 let converted = try self.coerce(operand, self.returns, child)
                 let value = self.retain(Operand { kind: self.returns, value: converted, owned: operand.owned })
                 self.release_function_values()
-                self.lines.append(`    ret {llvm_type(self.returns)} {value}`)
+                self.lines.append(`    ret {self.layouts.llvm_type(self.returns)} {value}`)
             return Ok(true)
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
             let first = node.children.get(0)
@@ -119,6 +124,9 @@
         if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
             try self.assign_identifier(node)
             return Ok(false)
+        if node.kind == 'AssignmentExpression':
+            self.release(try self.assign_object_field(node))
+            return Ok(false)
         if node.kind == 'CallExpression' and node.value == 'print' and self.signatures.get(qualified(self.scope, 'print')) is None and self.kinds.get(key(node.kind, node.token, node.value)) is Annotation:
             if node.children.len() != 1:
                 return Err(unsupported(node))
@@ -137,7 +145,7 @@
                 _ => 'i32'
             let kind = operand.kind == 'int64' or floating(operand.kind) ? operand.kind : 'int32'
             let value = try self.coerce(operand, kind, child)
-            self.lines.append(`    call void @sigil_print_{suffix}({llvm_type(kind)} {value})`)
+            self.lines.append(`    call void @sigil_print_{suffix}({self.layouts.llvm_type(kind)} {value})`)
             return Ok(false)
         if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember']:
             self.release(try self.expression(node))
@@ -156,7 +164,7 @@
         let value = self.retain(Operand { kind: slot.kind, value: converted, owned: operand.owned })
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
-        self.lines.append(`    store {llvm_type(slot.kind)} {value}, ptr {slot.address}`)
+        self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
         return Ok(Operand { kind: slot.kind, value: value })
 
     fn compound_identifier(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
@@ -187,7 +195,7 @@
             _ => 'format_i32'
         let kind = operand.kind == 'int64' or floating(operand.kind) ? operand.kind : 'int32'
         let value = try self.coerce(operand, kind, node)
-        let text = self.output(`call ptr @sigil_{suffix}({llvm_type(kind)} {value})`)
+        let text = self.output(`call ptr @sigil_{suffix}({self.layouts.llvm_type(kind)} {value})`)
         return Ok(Operand { kind: 'string', value: text, owned: true })
 
     fn template(self, node: Node) -> Result[Operand, CodegenError]:
@@ -221,16 +229,22 @@
                 self.lines.append('    call void @sigil_env_start(i32 %argc, ptr %argv)')
             for initializer in initializers:
                 self.lines.append(`    call void {initializer}()`)
-        for index in 0..signature.parameters.len():
-            let name = `%p{index}`
-            let kind = signature.parameter_types.get(index)
-            parameters.append(`{llvm_type(kind)} {name}`)
-            self.bind(signature.parameters.get(index).value, Operand { kind: kind, value: name })
+        for parameter in self.bind_parameters(signature):
+            parameters.append(parameter)
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
             if signature.return_type != 'none':
                 return Err(CodegenError { message: `Native codegen cannot return from {signature.name}` })
             self.release_function_values()
             self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
-        let header = `{llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
+        let header = `{self.layouts.llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
         return Ok(self.defined_function(header, self.lines))
+
+    fn bind_parameters(self, signature: Signature) -> list[string]:
+        let parameters: list[string] = []
+        for index in 0..signature.parameters.len():
+            let name = `%p{index}`
+            let kind = signature.parameter_types.get(index)
+            parameters.append(`{self.layouts.llvm_type(kind)} {name}`)
+            self.bind(signature.parameters.get(index).value, Operand { kind: kind, value: name })
+        return parameters

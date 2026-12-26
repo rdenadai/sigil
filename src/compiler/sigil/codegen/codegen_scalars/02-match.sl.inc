@@ -5,7 +5,7 @@
             let _ = self.hold_temporary(Operand { kind: subject.kind, value: self.retain(subject), owned: true })
         let group = self.next_label()
         let join_label = `match_join{group}`
-        let result_type = llvm_type(kind)
+        let result_type = self.layouts.llvm_type(kind)
         let slot = kind == 'none' ? '' : self.entry_slot(result_type)
         for index in 1..node.children.len():
             let arm = node.children.get(index)
@@ -44,7 +44,7 @@
             let value = try self.expression(body)
             let converted = try self.coerce(value, kind, body)
             let held = self.retain(Operand { kind: kind, value: converted, owned: value.owned })
-            self.lines.append(`    store {llvm_type(kind)} {held}, ptr {slot}`)
+            self.lines.append(`    store {self.layouts.llvm_type(kind)} {held}, ptr {slot}`)
         else if body.kind == 'CallExpression' and body.value == 'print':
             try self.statement(body)
         else:
@@ -64,7 +64,7 @@
             names.set(pattern.value, value)
             return Ok(None)
         let parts = sum_parts(value.kind)
-        let ty = llvm_type(value.kind)
+        let ty = self.layouts.llvm_type(value.kind)
         if pattern.kind == 'ResultPattern' and parts.len() == 2:
             let success = pattern.value == 'Ok'
             let tag = self.output(`extractvalue {ty} {value.value}, 0`)
@@ -78,8 +78,10 @@
             self.require_pattern(present, rejected)
             let payload = self.output(`extractvalue {ty} {value.value}, 1`)
             return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(0), value: payload }, rejected, names)
+        if pattern.kind == 'TuplePattern' and value.kind.starts_with('tuple['):
+            return self.test_tuple_pattern(pattern, value, rejected, names)
         if pattern.kind == 'StructPattern':
-            let layout = self.layouts.get(value.kind)
+            let layout = self.layouts.records.get(value.kind)
             if layout is not LoweredRecord:
                 return Err(unsupported(pattern))
             for field in pattern.children:

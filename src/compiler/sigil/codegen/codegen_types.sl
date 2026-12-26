@@ -1,5 +1,8 @@
 from analyzer_ffi import is_c_pointer
+from analyzer_records import EnumLayout
+from codegen_objects import LoweredClass
 from codegen_records import LoweredRecord, record_type
+from codegen_unit import CompileUnit
 
 export fn integer_width(kind: string) -> int64:
     return match kind:
@@ -28,15 +31,23 @@ export fn list_element(kind: string) -> string:
     return kind.starts_with('list[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
 
 export fn element_storage_type(kind: string) -> string:
-    return kind == 'bool' ? 'i8' : llvm_type(kind)
+    return kind == 'bool' ? 'i8' : scalar_llvm_type(kind)
 
 export fn sum_parts(kind: string) -> list[string]:
     if kind.starts_with('Option[') and kind.ends_with(']'):
         return [kind.slice(7, kind.len() - 1)]
     if not kind.starts_with('Result[') or not kind.ends_with(']'):
         return []
+    return type_arguments(kind, 7)
+
+export fn tuple_parts(kind: string) -> list[string]:
+    return kind.starts_with('tuple[') and kind.ends_with(']') ? type_arguments(kind, 6) : []
+
+fn type_arguments(kind: string, start: int64) -> list[string]:
+    let parts: list[string] = []
     let depth = 0
-    let index: int64 = 7
+    let index = start
+    let first = start
     loop index < kind.len() - 1:
         let part = kind.slice(index, index + 1)
         if part == '[':
@@ -44,35 +55,97 @@ export fn sum_parts(kind: string) -> list[string]:
         else if part == ']':
             depth -= 1
         else if depth == 0 and part == ',':
-            return [kind.slice(7, index).trim(), kind.slice(index + 1, kind.len() - 1).trim()]
+            parts.append(kind.slice(first, index).trim())
+            first := index + 1
         index += 1
-    return []
+    if first < index:
+        parts.append(kind.slice(first, index).trim())
+    return parts
 
-export fn available(kind: string, layouts: map[string, LoweredRecord]) -> bool:
-    if scalar(kind) or is_c_pointer(kind) or layouts.get(kind) is LoweredRecord:
-        return true
-    let element = list_element(kind)
-    if element != '':
-        return available(element, layouts)
-    let parts = sum_parts(kind)
-    if parts.len() == 0:
-        return false
-    for part in parts:
-        if part != 'none' and not available(part, layouts):
+export fn iterator_element(kind: string) -> string:
+    return kind.starts_with('Iterator[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
+
+export class LoweredTypes:
+    pub records: map[string, LoweredRecord]
+    pub objects: map[string, LoweredClass] = {}
+    pub enums: map[string, EnumLayout] = {}
+    pub file_handles: set[string] = {}
+
+    fn new(records: map[string, LoweredRecord], units: list[CompileUnit]):
+        self.records = records
+        for unit in units:
+            for layout in unit.analysis.class_order:
+                if layout.generics.names.len() == 0:
+                    self.objects.set(layout.name, LoweredClass(layout, unit.analysis.classes))
+            for layout in unit.analysis.records.local_enums:
+                if layout.generics.names.len() == 0:
+                    self.enums.set(layout.name, layout)
+            for handle_kind in unit.analysis.records.native_handles:
+                if handle_kind == 'sigil_module_3_std_5_files_2_io___FileHandle':
+                    self.file_handles.add(handle_kind)
+
+    pub fn reference_family(self, kind: string) -> string:
+        if kind == 'string':
+            return 'string'
+        if list_element(kind) != '':
+            return 'list'
+        if iterator_element(kind) != '':
+            return 'iterator'
+        if self.objects.get(kind) is LoweredClass:
+            return 'class'
+        if self.enums.get(kind) is EnumLayout:
+            return 'enum'
+        if self.file_handles.contains(kind):
+            return 'file'
+        return ''
+
+    pub fn available(self, kind: string) -> bool:
+        let element = list_element(kind)
+        if element != '':
+            return self.available(element)
+        let item = iterator_element(kind)
+        if item != '':
+            return self.available(item)
+        if scalar(kind) or is_c_pointer(kind) or self.records.get(kind) is LoweredRecord or self.reference_family(kind) != '':
+            return true
+        if kind.starts_with('tuple['):
+            for part in tuple_parts(kind):
+                if part != 'none' and not self.available(part):
+                    return false
+            return true
+        let parts = sum_parts(kind)
+        if parts.len() == 0:
             return false
-    return true
+        for part in parts:
+            if part != 'none' and not self.available(part):
+                return false
+        return true
 
-export fn payload_type(kind: string) -> string:
-    return kind == 'none' ? 'i8' : llvm_type(kind)
+    pub fn payload_type(self, kind: string) -> string:
+        return kind == 'none' ? 'i8' : self.llvm_type(kind)
 
-export fn llvm_type(kind: string) -> string:
-    if is_c_pointer(kind) or list_element(kind) != '':
+    pub fn llvm_type(self, kind: string) -> string:
+        if self.reference_family(kind) != '':
+            return 'ptr'
+        if kind.starts_with('tuple['):
+            let fields: list[string] = []
+            for part in tuple_parts(kind):
+                fields.append(self.payload_type(part))
+            let members = fields.len() == 0 ? 'i8' : ', '.join(fields)
+            return `\{ {members} \}`
+        let parts = sum_parts(kind)
+        if parts.len() == 1:
+            return `\{ i1, {self.payload_type(parts.get(0))} \}`
+        if parts.len() == 2:
+            return `\{ i8, {self.payload_type(parts.get(0))}, {self.payload_type(parts.get(1))} \}`
+        return scalar_llvm_type(kind)
+
+    pub fn element_storage_type(self, kind: string) -> string:
+        return kind == 'bool' ? 'i8' : self.llvm_type(kind)
+
+fn scalar_llvm_type(kind: string) -> string:
+    if is_c_pointer(kind):
         return 'ptr'
-    let parts = sum_parts(kind)
-    if parts.len() == 1:
-        return `\{ i1, {payload_type(parts.get(0))} \}`
-    if parts.len() == 2:
-        return `\{ i8, {payload_type(parts.get(0))}, {payload_type(parts.get(1))} \}`
     return match kind:
         'none' => 'void'
         'float32' => 'float'
@@ -88,17 +161,17 @@ fn c_extension(kind: string) -> string:
 
 export fn c_parameter_type(kind: string) -> string:
     let extension = c_extension(kind)
-    let ty = llvm_type(kind)
+    let ty = scalar_llvm_type(kind)
     return extension == '' ? ty : `{ty} {extension}`
 
 export fn c_variadic_type(parameters: list[string]) -> string:
     let fixed: list[string] = []
     for kind in parameters:
-        fixed.append(kind == 'string' ? 'ptr' : llvm_type(kind))
+        fixed.append(kind == 'string' ? 'ptr' : scalar_llvm_type(kind))
     fixed.append('...')
     return `({', '.join(fixed)})`
 
 export fn c_return_type(kind: string) -> string:
     let extension = c_extension(kind)
-    let ty = llvm_type(kind)
+    let ty = scalar_llvm_type(kind)
     return extension == '' ? ty : `{extension} {ty}`

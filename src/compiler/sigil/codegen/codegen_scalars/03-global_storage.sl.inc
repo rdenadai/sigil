@@ -14,7 +14,7 @@
             let operand = try self.expression(child)
             let moved = try self.coerce(operand, storage.kind, child)
             let value = self.retain(Operand { kind: storage.kind, value: moved, owned: operand.owned })
-            self.lines.append(`    store {llvm_type(storage.kind)} {value}, ptr {storage.address}`)
+            self.lines.append(`    store {self.layouts.llvm_type(storage.kind)} {value}, ptr {storage.address}`)
         self.lines.append('    ret void')
         return Ok(self.defined_function(`void {initializer}()`, self.lines))
 

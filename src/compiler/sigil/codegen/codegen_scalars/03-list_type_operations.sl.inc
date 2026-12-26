@@ -1,4 +1,10 @@
     fn snapshot(self, operand: Operand) -> string:
+        let object_layout = self.layouts.objects.get(operand.kind)
+        if object_layout is LoweredClass and not object_layout.source.is_abstract:
+            let factory = class_symbol(operand.kind, 'frozen_copy')
+            let copy = self.output(`call ptr {factory}(ptr {operand.value})`)
+            self.release(operand)
+            return copy
         if list_element(operand.kind) != '':
             let copy = self.output(`call ptr @sigil_list_copy_frozen(ptr {operand.value})`)
             let was_present = self.output(`icmp ne ptr {operand.value}, null`)
@@ -16,27 +22,35 @@
         if parts.len() == 0:
             return self.retain(operand)
         # Inactive payloads are zero in the native sum representation.
-        let ty = llvm_type(operand.kind)
+        let ty = self.layouts.llvm_type(operand.kind)
         let copy = operand.value
         for index in 0..parts.len():
             let kind = parts.get(index)
             if self.needs_storage(kind):
                 let field = self.output(`extractvalue {ty} {operand.value}, {index + 1}`)
                 let frozen = self.snapshot(Operand { kind: kind, value: field })
-                copy := self.output(`insertvalue {ty} {copy}, {llvm_type(kind)} {frozen}, {index + 1}`)
+                copy := self.output(`insertvalue {ty} {copy}, {self.layouts.llvm_type(kind)} {frozen}, {index + 1}`)
         self.release(operand)
         return copy
 
     fn equal_values(self, kind: string, left: string, right: string) -> string:
         if kind == 'none':
             return 'true'
+        if self.layouts.enums.get(kind) is EnumLayout:
+            return self.equal_enums(left, right)
+        let object_layout = self.layouts.objects.get(kind)
+        if object_layout is LoweredClass:
+            let compare = object_layout.defines_equality() ? class_symbol(kind, 'equals') : '@.sigil.class.same_identity'
+            return self.output(`call i1 {compare}(ptr {left}, ptr {right})`)
         if kind == 'string' or list_element(kind) != '':
             let family = kind == 'string' ? 'string' : 'list'
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)
-        let ty = llvm_type(kind)
+        let ty = self.layouts.llvm_type(kind)
         if floating(kind):
             return self.output(`fcmp oeq {ty} {left}, {right}`)
+        if kind.starts_with('tuple['):
+            return self.equal_fields(ty, left, right, tuple_parts(kind), 0, 'true')
         let parts = sum_parts(kind)
         if parts.len() > 0:
             let tag_type = parts.len() == 1 ? 'i1' : 'i8'
@@ -44,7 +58,7 @@
             let b = self.output(`extractvalue {ty} {right}, 0`)
             let same = self.output(`icmp eq {tag_type} {a}, {b}`)
             return self.equal_fields(ty, left, right, parts, 1, same)
-        let layout = self.layouts.get(kind)
+        let layout = self.layouts.records.get(kind)
         if layout is LoweredRecord:
             let types: list[string] = []
             for field in layout.fields:
@@ -66,7 +80,7 @@
 
     fn emit_element_operations(self, kind: string) -> None:
         let name = element_operations(kind)
-        let ty = element_storage_type(kind)
+        let ty = self.layouts.element_storage_type(kind)
         let size = `ptrtoint (ptr getelementptr ({ty}, ptr null, i64 1) to i64)`
         let alignment = `ptrtoint (ptr getelementptr (\{ i8, {ty} \}, ptr null, i32 0, i32 1) to i64)`
         let managed = self.needs_storage(kind)
