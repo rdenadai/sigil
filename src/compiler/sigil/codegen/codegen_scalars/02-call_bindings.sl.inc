@@ -74,7 +74,7 @@
             self.layouts.register_default(default)
             let result = self.object_invoke(label, default.result(), prefix)
             let argument = default.error_kind == '' ? result : try self.propagate_result(result, node)
-            values.set(index, self.hold_argument(argument))
+            values.set(index, self.hold_argument(try self.convert(argument, kind, initializer)))
         return Ok(values)
 
     fn lower_default(self, definition: DefaultExpression) -> Result[list[string], CodegenError]:
@@ -84,7 +84,7 @@
         for index in 0..definition.names.len():
             let kind = definition.types.get(index)
             let name = `%p{index}`
-            parameters.append(`{self.layouts.llvm_type(kind)} {name}`)
+            parameters.append(`{self.layouts.payload_type(kind)} {name}`)
             self.bind(definition.names.get(index), Operand { kind: kind, value: name })
         let initializer = definition.expression
         let value = try self.convert(try self.expression(initializer), definition.kind, initializer)

@@ -1,0 +1,436 @@
+from analyzer_classes import ClassLayout, ClassMethod
+from analyzer_purity import PurityFailure
+from analyzer_records import ModuleExports, RecordField, RecordLayout
+from analyzer_symbols import Annotation, Binding, Signature
+from analyzer_text import text_scalar
+from lexer_core import Token
+from parser_ast import Node
+
+fn expression_key(kind: string, token: Token, value: string) -> string:
+    return `{kind}:{token.line}:{token.column}:{token.end_column}:{value}`
+
+fn impurity_at(node: Node, action: string) -> PurityFailure:
+    return PurityFailure { token: node.token, description: action, reason: action, action: action }
+
+# A function of scalar values starts without any mutable state from its caller. If all the
+# operations reachable from it stay within that state, every object they touch was allocated
+# during the call. Aliases between those objects do not require separate mutation checks.
+class LocalPurity:
+    units: map[string, ModuleExports] = {}
+    classes: map[string, ClassLayout] = {}
+    annotations: map[string, map[string, Annotation]] = {}
+    active: set[string] = {}
+    checked: set[string] = {}
+    allocated: set[string] = {}
+
+    fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
+        self.units.set(home, entry)
+        for name, unit in imports:
+            self.units.set(name, unit)
+        for unit in self.units.values():
+            for name, layout in unit.class_catalog:
+                self.classes.set(name, layout)
+
+    fn index(self, unit: ModuleExports, module_name: string) -> map[string, Annotation]:
+        let known = self.annotations.get(module_name)
+        if known is map[string, Annotation]:
+            return known
+        let indexed: map[string, Annotation] = {}
+        for annotation in unit.proof_annotations:
+            let key = expression_key(annotation.kind, annotation.token, annotation.value)
+            if annotation.reference_module != '' or annotation.binding_index >= 0 or indexed.get(key) is None:
+                indexed.set(key, annotation)
+        self.annotations.set(module_name, indexed)
+        return indexed
+
+    fn info(self, node: Node, module_name: string) -> Option[Annotation]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return None
+        return self.index(unit, module_name).get(expression_key(node.kind, node.token, node.value))
+
+    fn kind(self, node: Node, module_name: string) -> string:
+        let info = self.info(node, module_name)
+        return info is Annotation ? info.inferred : ''
+
+    fn structural(self, kind: string, unit: ModuleExports, seen: set[string]) -> bool:
+        if kind == 'none' or text_scalar(kind):
+            return true
+        if not seen.add(kind):
+            return true
+        let family = unit.layouts.base(kind)
+        let layout = unit.layouts.get(kind)
+        if layout is RecordLayout and not kind.contains('$'):
+            let types = unit.layouts.bindings(layout, kind)
+            for field in layout.fields:
+                if not self.structural(unit.layouts.substitute(field.kind, types), unit, seen):
+                    return false
+            return true
+        if family not in ['list', 'set', 'map', 'array', 'tuple', 'Option', 'Result', 'Union']:
+            return false
+        let parts = unit.layouts.arguments(kind)
+        for offset in 0..(family == 'array' ? 1 : parts.len()):
+            if not self.structural(parts.get(offset), unit, seen):
+                return false
+        return true
+
+    fn imported_value(self, info: Annotation, node: Node, writing: bool) -> Option[PurityFailure]:
+        let unit = self.units.get(info.reference_module)
+        if unit is ModuleExports:
+            let binding = unit.values.get(info.reference_name)
+            if binding is Binding:
+                return self.storage(binding, node, writing)
+        return PurityFailure { token: node.token }
+
+    fn storage(self, binding: Binding, node: Node, writing: bool) -> Option[PurityFailure]:
+        if binding.scope != 'module':
+            return None
+        if writing or binding.mutable:
+            let verb = writing ? 'changes' : 'reads'
+            return impurity_at(node, `{verb} the module variable '{binding.name}'`)
+        return text_scalar(binding.type_name) ? None : PurityFailure { token: node.token }
+
+    fn binding(self, binding_index: int64, module_name: string) -> Option[Binding]:
+        let unit = self.units.get(module_name)
+        if unit is ModuleExports and binding_index >= 0:
+            return unit.proof_bindings.get(binding_index)
+        return None
+
+    pub fn prove(self, signature: Signature, module_name: string) -> Option[PurityFailure]:
+        # Discoveries in one branch can supply a new dynamic receiver to an earlier branch.
+        # Repeat with the larger set until the call graph has no new allocation sites.
+        loop true:
+            let count = self.allocated.len()
+            self.checked := {}
+            let failure = self.routine(signature, module_name, '')
+            if failure is PurityFailure or self.allocated.len() == count:
+                return failure
+
+    fn routine(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
+        if signature.native_intrinsic != '':
+            let unit = self.units.get(module_name)
+            if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
+                return None
+            return PurityFailure { token: signature.token }
+        if (signature.asynchronous or signature.generator_element != '' or signature.blocking or
+            signature.effects.len() != 0 or signature.c_import_name != ''):
+            return PurityFailure { token: signature.token }
+        let key = `{module_name}:{owner}:{signature.name}`
+        if self.checked.contains(key) or not self.active.add(key):
+            return None
+        # Check defaults in the callee's scope too, including calls that omit an argument.
+        for param in signature.parameters:
+            if param.children.len() > 1:
+                let failure = self.node(param.children.get(1), module_name, owner)
+                if failure is PurityFailure:
+                    let _ = self.active.remove(key)
+                    return failure
+        let failure = self.sequence(signature.body, module_name, owner)
+        let _ = self.active.remove(key)
+        if failure is None:
+            self.checked.add(key)
+        return failure
+
+    fn sequence(self, nodes: list[Node], module_name: string, owner: string) -> Option[PurityFailure]:
+        for node in nodes:
+            let failure = self.node(node, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+        return None
+
+    fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node) -> Option[PurityFailure]:
+        let failure = self.routine(signature, module_name, owner)
+        if failure is not PurityFailure:
+            return None
+        if failure.description == '':
+            return failure
+        let action = `calls '{signature.name}'`
+        let note = `'{signature.name}' {failure.action} at line {failure.token.line}`
+        let steps = failure.note == '' ? note : ''.join([note, '; ', failure.note])
+        return PurityFailure { token: site.token, description: `{action}, which {failure.reason}`,
+                               action: action, reason: failure.reason, note: steps }
+
+    fn constructor(self, layout: ClassLayout, site: Node) -> Option[PurityFailure]:
+        self.allocated.add(layout.name)
+        for ancestor in layout.order:
+            let part = self.classes.get(ancestor)
+            if part is not ClassLayout:
+                return PurityFailure { token: site.token }
+            for field in part.fields.values():
+                if field.initialized:
+                    let start = field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
+                    let failure = self.node(field.node.children.get(start), part.module_name, part.name)
+                    if failure is PurityFailure:
+                        return failure
+            let method = part.methods.get('new')
+            if method is ClassMethod:
+                let failure = self.through_call(method.signature, part.module_name, part.name, site)
+                if failure is PurityFailure:
+                    return failure
+        return None
+
+    fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
+        let declared = self.classes.get(info.reference_name)
+        if declared is not ClassLayout:
+            return PurityFailure { token: site.token }
+        if info.reference_module == '@super':
+            let method = declared.methods.get(site.value)
+            if method is ClassMethod:
+                return self.through_call(method.signature, declared.module_name, declared.name, site)
+            return PurityFailure { token: site.token }
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: site.token }
+        let base = unit.layouts.base(info.variant)
+        if self.classes.get(base) is None:
+            return PurityFailure { token: site.token }
+        let targets: set[string] = {}
+        let rejected: Option[PurityFailure] = None
+        for concrete in self.classes.values():
+            if not self.allocated.contains(concrete.name) or not concrete.order.contains(base):
+                continue
+            for name in concrete.order:
+                let target = self.classes.get(name)
+                if target is not ClassLayout:
+                    return PurityFailure { token: site.token }
+                let method = target.methods.get(site.value)
+                if method is not ClassMethod:
+                    continue
+                if method.is_static or method.is_abstract or method.derived != '':
+                    return PurityFailure { token: site.token }
+                if targets.add(target.name):
+                    let failure = self.through_call(method.signature, target.module_name, target.name, site)
+                    if failure is PurityFailure and rejected is None:
+                        rejected := failure
+                break
+        # With several possible implementations this proof cannot attribute an effect to one call.
+        return rejected is not None and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
+
+    fn call(self, site: Node, invocation: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        let failure = self.sequence(invocation.children, module_name, owner)
+        if failure is PurityFailure:
+            return failure
+        let info = self.info(site, module_name)
+        if info is not Annotation:
+            return PurityFailure { token: site.token }
+        let address = info.reference_module
+        if address == '@new':
+            let layout = self.classes.get(info.reference_name)
+            if layout is ClassLayout:
+                return self.constructor(layout, site)
+            return PurityFailure { token: site.token }
+        if address == '@static-receiver':
+            let member = self.info(invocation, module_name)
+            if member is Annotation and member.reference_module == '@method':
+                let layout = self.classes.get(member.reference_name)
+                if layout is ClassLayout:
+                    let method = layout.methods.get(invocation.value)
+                    if method is ClassMethod and method.is_static:
+                        return self.through_call(method.signature, layout.module_name, layout.name, site)
+            return PurityFailure { token: site.token }
+        if address != '' and not address.starts_with('@'):
+            let unit = self.units.get(address)
+            if unit is ModuleExports:
+                let callee = unit.proof_functions.get(info.reference_name)
+                if callee is Signature:
+                    return self.through_call(callee, address, '', site)
+            return PurityFailure { token: site.token }
+        if address == '@primitive-static':
+            return None
+        if address == '@alias-cast':
+            return self.cast_arguments(invocation, module_name)
+        if address != '' and address != '@builtin-spread' or info.binding_index >= 0:
+            return PurityFailure { token: site.token }
+        if invocation.value == 'super' and owner != '':
+            # The enclosing constructor proves all initializers and constructors in the MRO.
+            return None
+        let unit = self.units.get(module_name)
+        if unit is ModuleExports:
+            let callee = unit.proof_functions.get(invocation.value)
+            if callee is Signature:
+                return self.through_call(callee, module_name, '', site)
+        if invocation.value == 'print':
+            return impurity_at(invocation, 'prints')
+        if invocation.value in ['Ok', 'Err', 'len', 'range', 'abs', 'min', 'max']:
+            return None
+        return PurityFailure { token: site.token }
+
+    fn collection(self, member: Node, receiver: string, module_name: string) -> bool:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return false
+        let family = unit.layouts.base(receiver)
+        if family not in ['list', 'array', 'map', 'set']:
+            return false
+        if member.value in ['len', 'clear', 'keys', 'values']:
+            return true
+        if family in ['list', 'array'] and member.value in ['get', 'set', 'append', 'insert', 'pop', 'remove']:
+            return true
+        if member.value in ['set', 'get', 'add', 'remove', 'contains']:
+            # Key hashing and equality must not call user-defined methods.
+            return self.structural(unit.layouts.arguments(receiver).get(0), unit, {})
+        return false
+
+    fn selector(self, node: Node, module_name: string, owner: string, writing: bool,
+                receiver: string = '') -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is ModuleExports and node.kind == 'ClassMemberAccess':
+            let layout = unit.layouts.get(receiver)
+            if layout is RecordLayout:
+                let field = layout.field(node.value)
+                if field is RecordField:
+                    if node.children.len() == 0:
+                        return writing ? PurityFailure { token: node.token } : None
+                    let kind = unit.layouts.substitute(field.kind, unit.layouts.bindings(layout, receiver))
+                    return self.selector(node.children.get(0), module_name, owner, writing, kind)
+        let info = self.info(node, module_name)
+        if info is not Annotation:
+            return PurityFailure { token: node.token }
+        if node.kind == 'CallExpression':
+            if writing:
+                return PurityFailure { token: node.token }
+            let failure = self.sequence(node.children, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+            if info.reference_module in ['@method', '@super']:
+                return self.dispatch(node, info, module_name)
+            if info.reference_module == '@collection' and self.collection(node, info.reference_name, module_name):
+                return None
+            if info.reference_module == '@text-member':
+                return None
+            return PurityFailure { token: node.token }
+        if node.kind != 'ClassMemberAccess' or node.children.len() > 1 or info.reference_module != '':
+            return PurityFailure { token: node.token }
+        return node.children.len() == 0 ? None : self.selector(node.children.get(0), module_name, owner, writing, info.inferred)
+
+    fn member(self, node: Node, module_name: string, owner: string, writing: bool = false) -> Option[PurityFailure]:
+        let info = self.info(node, module_name)
+        if info is not Annotation:
+            return PurityFailure { token: node.token }
+        if node.kind == 'ReceiverMember':
+            let failure = self.node(node.children.get(0), module_name, owner)
+            return failure is PurityFailure ? failure : self.selector(node.children.get(1), module_name, owner, writing, self.kind(node.children.get(0), module_name))
+        if info.reference_module != '' and not info.reference_module.starts_with('@') or info.reference_module in ['@new', '@static-receiver', '@primitive-static']:
+            let leaf = node.children.get(0)
+            loop leaf.kind == 'ClassMemberAccess' and leaf.children.len() == 1:
+                leaf := leaf.children.get(0)
+            if leaf.kind == 'CallExpression' and not writing:
+                return self.call(node, leaf, module_name, owner)
+            return self.imported_value(info, node, writing)
+        if node.value == 'super' and owner != '' and not writing:
+            return self.selector(node.children.get(0), module_name, owner, false)
+        if info.reference_module.starts_with('@static'):
+            return PurityFailure { token: node.token }
+        let subject = self.binding(info.binding_index, module_name)
+        if subject is not Binding:
+            return PurityFailure { token: node.token }
+        let failure = self.storage(subject, node, writing)
+        return failure is PurityFailure ? failure : self.selector(node.children.get(0), module_name, owner, writing, subject.type_name)
+
+    fn identifier(self, node: Node, module_name: string, writing: bool) -> Option[PurityFailure]:
+        let info = self.info(node, module_name)
+        if info is Annotation:
+            let binding = self.binding(info.binding_index, module_name)
+            if binding is Binding:
+                return self.storage(binding, node, writing)
+            if info.reference_module != '' and not info.reference_module.starts_with('@'):
+                return self.imported_value(info, node, writing)
+        return PurityFailure { token: node.token }
+
+    fn cast_arguments(self, node: Node, module_name: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: node.token }
+        for child in node.children:
+            if not self.structural(self.kind(child, module_name), unit, {}):
+                return PurityFailure { token: node.token }
+        return None
+
+    fn comparison(self, node: Node, module_name: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: node.token }
+        let token = node.token.kind
+        if token in ['IS', 'AND', 'OR']:
+            return None
+        if token == 'IN' or node.value == 'not in':
+            let container = self.kind(node.children.get(1), module_name)
+            let element = unit.layouts.arguments(container).get(0)
+            return container == 'string' or self.structural(element, unit, {}) ? None : PurityFailure { token: node.token }
+        for operand in node.children:
+            if not self.structural(self.kind(operand, module_name), unit, {}):
+                return PurityFailure { token: node.token }
+        return None
+
+    fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        if node.kind == 'Identifier':
+            return self.identifier(node, module_name, false)
+        if node.kind in ['ReceiverMember', 'ClassMemberAccess']:
+            return self.member(node, module_name, owner)
+        if node.kind in ['CallExpression', 'IndexedCall']:
+            return self.call(node, node, module_name, owner)
+        if node.kind in ['TypeAnnotation', 'TypeArguments', 'SourceEnd', 'ForBindings']:
+            return None
+        if node.kind == 'ContractClause' and node.value == 'requires':
+            return self.node(node.children.get(0), module_name, owner)
+        if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+            let target = node.children.get(0)
+            let failure = target.kind == 'Identifier' ? self.identifier(target, module_name, true) :
+                self.member(target, module_name, owner, true)
+            if failure is PurityFailure or node.children.len() == 1:
+                return failure
+            return self.node(node.children.get(1), module_name, owner)
+        if node.kind in ['BinaryExpression', 'LogicalExpression', 'ChainedComparisonExpression']:
+            let annotation = self.info(node, module_name)
+            if annotation is Annotation and annotation.reference_module == '@type-test':
+                return self.node(node.children.get(0), module_name, owner)
+            let failure = self.comparison(node, module_name)
+            if failure is PurityFailure:
+                return failure
+        else if node.kind in ['CastExpression', 'UnaryExpression']:
+            # Formatting, casts and unary arithmetic can dispatch on the operand's type.
+            let failure = self.cast_arguments(node, module_name)
+            if failure is PurityFailure:
+                return failure
+        else if node.kind == 'StringTemplate':
+            let unit = self.units.get(module_name)
+            if unit is not ModuleExports:
+                return PurityFailure { token: node.token }
+            for part in node.children:
+                if part.kind != 'TemplateText' and not self.structural(self.kind(part, module_name), unit, {}):
+                    return PurityFailure { token: part.token }
+        else if node.kind == 'ForStatement':
+            let unit = self.units.get(module_name)
+            if unit is not ModuleExports:
+                return PurityFailure { token: node.token }
+            let source = self.kind(node.children.get(1), module_name)
+            if unit.layouts.base(source) not in ['range', 'list', 'array', 'map', 'set', 'string']:
+                return PurityFailure { token: node.token }
+        else if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
+            let unit = self.units.get(module_name)
+            if unit is not ModuleExports:
+                return PurityFailure { token: node.token }
+            let kind = self.kind(node, module_name)
+            let key = unit.layouts.arguments(kind).get(0)
+            if not self.structural(key, unit, {}):
+                return PurityFailure { token: node.token }
+        else if node.kind not in [
+            'VariableDeclaration', 'ConstantDeclaration', 'ReturnStatement', 'UnaryExpression', 'Parenthesized',
+            'TernaryExpression', 'Condition', 'IfStatement', 'ElseIfStatement', 'ElseStatement', 'ConditionalStatement', 'Block',
+            'IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral',
+            'BooleanLiteral', 'NoneLiteral', 'AssertStatement', 'LoopStatement', 'LoopCondition', 'BreakStatement',
+            'ContinueStatement', 'MatchExpression', 'MatchStatement', 'MatchArm', 'ResultPattern', 'IdentifierPattern',
+            'WildcardPattern', 'BindingPattern', 'TypePattern', 'TypeTest', 'RecordLiteral', 'NamedArgument', 'ListLiteral',
+            'ArrayLiteral', 'TupleLiteral', 'TemplateText', 'MapEntry', 'RangeExpression', 'TryExpression',
+            'CoalesceExpression']:
+            return PurityFailure { token: node.token }
+        return self.sequence(node.children, module_name, owner)
+
+export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
+                             imports: map[string, ModuleExports]) -> Option[PurityFailure]:
+    if signature.class_callable:
+        return PurityFailure { token: signature.token }
+    for kind in signature.parameter_types:
+        if not text_scalar(kind) and kind != 'none':
+            return PurityFailure { token: signature.token }
+    return LocalPurity(module_name, unit, imports).prove(signature, module_name)

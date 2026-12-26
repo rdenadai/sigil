@@ -7,6 +7,8 @@ import subprocess
 
 import pytest
 
+from src.cli.command import main
+
 
 @pytest.fixture
 def standalone_linker(native_codegen: Path, tmp_path: Path) -> tuple[Path, dict[str, str]]:
@@ -383,3 +385,100 @@ fn main() -> None:
     assert overflow.returncode != 0
     assert "integer overflow" in overflow.stderr
     assert "inside contract: requires value + 1 > 0\n  --> limits.sl:6:5" in overflow.stderr
+
+
+@pytest.mark.e2e
+def test_native_document_readers(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        r"""import std.formats.json as json
+import std.formats.toml as toml
+from std.formats.json import Json
+
+fn json_doc(source: string) -> None:
+    match json.parse_value(source):
+        Ok(value) => print(value)
+        Err(error) => print(error.message)
+
+fn toml_doc(source: string) -> None:
+    match toml.parse(source):
+        Ok(fields) => print(fields)
+        Err(error) => print(error.message)
+
+fn identify(value: None) -> Json:
+    return value
+
+fn main() -> None:
+    json_doc('{"users": [7, null, {"name": "\\uD83D\\uDE00"}]}')
+    json_doc('{"name": 1, "name": 2}')
+    toml_doc('[package]\nname = "demo"\n[[bin]]\npath = "src/one.sl"\n[[bin]]\npath = "src/two.sl"')
+    toml_doc('a = 1\na = 2\n')
+    print(identify(None))
+""",
+        encoding="utf-8",
+    )
+    ran = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (
+        0,
+        "{users: [7, None, {name: 😀}]}\n"
+        'line 1, column 13: the key "name" is there twice\n'
+        "{package: {name: demo}, bin: [{path: src/one.sl}, {path: src/two.sl}]}\n"
+        'line 2, column 1: the key "a" has a value already\n'
+        "None\n",
+        "",
+    )
+
+
+@pytest.fixture
+def homonymous_protocols(tmp_path: Path) -> Path:
+    (tmp_path / "counts.sl").write_text(
+        "module counts\nexport protocol Measure:\n    fn measure(self) -> int32\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "labels.sl").write_text(
+        "module labels\nexport protocol Measure:\n    fn measure(self) -> string\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from counts import Measure as Count
+import labels
+
+class Counter:
+    pub fn measure(self) -> int32:
+        return 12
+
+class Label:
+    pub fn measure(self) -> string:
+        return 'size'
+
+fn count(value: Count) -> int32:
+    return value.measure()
+
+fn label(value: labels.Measure) -> string:
+    return value.measure()
+
+fn main() -> None:
+    print(count(Counter()))
+    print(label(Label()))
+""",
+        encoding="utf-8",
+    )
+    return source
+
+
+@pytest.mark.e2e
+def test_native_protocol_imports_with_the_same_name(
+    standalone_linker: tuple[Path, dict[str, str]], homonymous_protocols: Path
+) -> None:
+    ran = invoke(standalone_linker, homonymous_protocols, "run", str(homonymous_protocols))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "12\nsize\n", "")
+
+
+@pytest.mark.e2e
+def test_hybrid_protocol_imports_with_the_same_name(
+    native_frontend: None, homonymous_protocols: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(homonymous_protocols)]) == 0
+    captured = capfd.readouterr()
+    assert (captured.out, captured.err) == ("12\nsize\n", "")

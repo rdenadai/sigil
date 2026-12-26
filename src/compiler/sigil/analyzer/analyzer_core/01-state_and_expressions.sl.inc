@@ -10,6 +10,7 @@ from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import block_falls_through, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure, purity_site
+from analyzer_local_purity import prove_local_purity
 from analyzer_ownership import analyze_owned_body
 from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
@@ -70,6 +71,7 @@ export class ScalarAnalysis:
     self_kind: string = ''
     statics: StaticInitialization = StaticInitialization()
     pub capture_types: bool = false
+    capture_purity: bool = false
     imported_values: map[string, Binding] = {}
     imported_functions: map[string, Signature] = {}
     module_paths: map[string, string] = {}
@@ -112,7 +114,7 @@ export class ScalarAnalysis:
         return self.module_names.get(name, -1)
 
     fn annotate(self, node: Node, inferred: string, reference_module: string = '', reference_name: string = '', binding_index: int64 = -1, variant: string = '', selects_member: bool = false) -> None:
-        if self.capture_types and inferred != '':
+        if (self.capture_types or self.capture_purity) and inferred != '':
             self.annotations.append(Annotation { kind: node.kind, token: node.token, value: node.value,
                                                 inferred: inferred, reference_module: reference_module, reference_name: reference_name,
                                                 binding_index: binding_index, variant: variant, selects_member: selects_member })

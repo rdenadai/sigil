@@ -57,8 +57,10 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
             let interface_layout = analysis.records.protocol_layout(name)
             let prelude = name in [CORE_EQUATABLE, CORE_HASHABLE, 'sigil_module_3_std_8_language_4_core___Error',
                                    'sigil_module_3_std_8_language_4_core___Stringable']
-            if interface_layout is RecordLayout and (interface_layout.name == name or prelude):
-                let fields = [prelude ? 'PRELUDE_PROTOCOL' : 'PROTOCOL', hex_text(name)]
+            if interface_layout is RecordLayout and (analysis.records.local_protocols.contains(name) or prelude):
+                let fields = [prelude ? 'PRELUDE_PROTOCOL' : 'QUALIFIED_PROTOCOL', hex_text(name)]
+                if not prelude:
+                    fields.append(hex_text(interface_layout.source_name))
                 for parameter in interface_layout.generics.names:
                     fields.append(hex_text(parameter))
                 print('\t'.join(fields))

@@ -10,25 +10,26 @@ from src.parser.schema import ASTType
 def native_protocol_types(tables, types, namespace):
     names = {}
     for module, table in tables.items():
-        for name, descriptor in table["protocols"].items():
-            if name in table["prelude_protocols"]:
+        for identity, descriptor in table["protocols"].items():
+            if identity in table["prelude_protocols"]:
                 continue
-            if name in types:
-                raise NativeUnsupported(f"the native packet does not distinguish protocol name {name!r} across modules")
-            qualified = qualified_codegen_name(module if namespace else None, name)
+            if identity in types:
+                raise NativeUnsupported(f"the native packet has an ambiguous protocol identity {identity!r}")
+            qualified = qualified_codegen_name(module if namespace else None, descriptor["local"])
             kind = ProtocolType(qualified, descriptor["parameters"])
-            types[name] = types[qualified] = kind
-            names[module, name] = kind
+            types[identity] = types[qualified] = kind
+            names[module, identity] = kind
     return names
 
 
 def register_protocols(module, table, body, types, names, scope):
     declarations = {node.value.name: node for node in body if node.type == ASTType.PROTOCOL_DECLARATION}
     protocols = {}
-    for name, descriptor in table["protocols"].items():
-        if name in table["prelude_protocols"]:
+    for identity, descriptor in table["protocols"].items():
+        if identity in table["prelude_protocols"]:
             continue
-        kind = names[module, name]
+        kind = names[module, identity]
+        name = descriptor["local"]
         declaration = declarations[name]
         attributes = {
             attribute: VariableSymbol(attribute, wire_type(raw, types), is_mutable=True)

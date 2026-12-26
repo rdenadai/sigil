@@ -51,7 +51,7 @@
         self.managed_slots := []
         let fields: list[string] = []
         for part in signature.parameter_types:
-            fields.append(self.layouts.llvm_type(part))
+            fields.append(self.layouts.payload_type(part))
         let field_types = fields.len() == 0 ? 'i8' : ', '.join(fields)
         let frame_type = `\{ {field_types} \}`
         let entry = `{factory}.enter`
@@ -96,7 +96,7 @@
         let arguments: list[string] = []
         for index in 0..kinds.len():
             let kind = kinds.get(index)
-            let ty = self.layouts.llvm_type(kind)
+            let ty = self.layouts.payload_type(kind)
             let address = self.output(`getelementptr {frame_type}, ptr %frame, i32 0, i32 {index}`)
             let value = self.output(`load {ty}, ptr {address}`)
             if release:

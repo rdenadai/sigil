@@ -51,6 +51,9 @@ export class ModuleExports:
     pub class_catalog: map[string, ClassLayout] = {}
     pub other_names: set[string] = {}
     pub incomplete: bool = false
+    pub proof_functions: map[string, Signature] = {}
+    pub proof_bindings: list[Binding] = []
+    pub proof_annotations: list[Annotation] = []
     pub layouts: RecordLayouts = RecordLayouts()
 
 export fn signed_integer_literal(node: Node) -> Option[int64]:

@@ -15,8 +15,9 @@
                 if self.records.protocol_layout(node.value) is not None:
                     self.skip(node.token)
                     return
-                self.records.declare_protocol(node.value, node.token, generics)
-                self.protocol_nodes.set(node.value, node)
+                let canonical = self.record_identity(node.value)
+                self.records.declare_protocol(node.value, node.token, generics, qualified=canonical)
+                self.protocol_nodes.set(canonical, node)
         for node in nodes:
             if node.kind == 'ProtocolDeclaration':
                 let required_layout = self.records.protocol_layout(node.value)

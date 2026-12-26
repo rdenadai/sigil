@@ -174,7 +174,7 @@ class ScalarFunction:
         return None
 
     fn load_slot(self, stored: StorageSlot, narrowed: string) -> Operand:
-        let ty = self.layouts.llvm_type(stored.kind)
+        let ty = self.layouts.payload_type(stored.kind)
         let loaded = self.output(`load {ty}, ptr {stored.address}`)
         let source = self.union_payload(Operand { kind: stored.kind, value: loaded }, narrowed)
         if source.kind != stored.kind:
@@ -189,7 +189,7 @@ class ScalarFunction:
 
     fn convert(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == target:
-            return Ok(operand)
+            return Ok(target == 'none' ? Operand { kind: target, value: '0' } : operand)
         if operand.kind.starts_with('Union['):
             return self.convert_union(operand, target, node)
         if target.starts_with('Union['):
@@ -713,7 +713,7 @@ class ScalarFunction:
             if foreign and argument.kind == 'string':
                 value := self.output(`call ptr @sigil_ffi_cstring(ptr {value})`)
                 c_text.append(value)
-            let ty = foreign ? c_parameter_type(argument.kind) : self.layouts.llvm_type(argument.kind)
+            let ty = foreign ? c_parameter_type(argument.kind) : self.layouts.payload_type(argument.kind)
             arguments.append(`{ty} {value}`)
         if self.has_precondition(target):
             self.mark_contract_call(node)

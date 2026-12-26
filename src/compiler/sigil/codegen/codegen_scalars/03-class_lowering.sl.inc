@@ -34,7 +34,7 @@
         if receiver != '':
             arguments.append(`ptr {receiver}`)
         for value in values:
-            arguments.append(`{self.layouts.llvm_type(value.kind)} {value.value}`)
+            arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let call = `call {self.layouts.llvm_type(kind)} {callee}({', '.join(arguments)})`
         if kind == 'none':
             self.lines.append(`    {call}`)
@@ -215,7 +215,7 @@
             let signature = constructor.signature
             for index in 0..signature.parameter_types.len():
                 let kind = signature.parameter_types.get(index)
-                parameters.append(`{self.layouts.llvm_type(kind)} %p{index}`)
+                parameters.append(`{self.layouts.payload_type(kind)} %p{index}`)
                 arguments.append(Operand { kind: kind, value: `%p{index}` })
             self.object_invoke(class_symbol(name, 'method.new'), 'none', arguments, owned)
             result := self.output(`load ptr, ptr {owned}`)

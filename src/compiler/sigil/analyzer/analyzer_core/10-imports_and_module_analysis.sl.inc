@@ -233,7 +233,9 @@
             self.exports.record_types.set(name, layout.name)
         else if enumeration is EnumLayout:
             self.exports.record_types.set(name, enumeration.name)
-        else if self.records.protocol_layout(name) is not None or self.imported_types.contains(name) or layout is RecordLayout:
+        else if self.records.protocol_layout(name) is RecordLayout:
+            self.exports.record_types.set(name, self.records.value_protocol_name(name))
+        else if self.imported_types.contains(name) or layout is RecordLayout:
             self.exports.other_names.add(name)
         else if self.unsupported is None and self.errors.len() == 0:
             self.error(token, 'E0361', `Cannot export unknown name '{name}'`)
@@ -351,12 +353,35 @@
             if layout is RecordLayout:
                 self.define_record(pipeline, layout)
 
+    fn purity_annotations_needed(self, nodes: list[Node]) -> bool:
+        if self.module_name != '$entry':
+            return self.module_name != ''
+        for parsed in nodes:
+            let node = self.unwrap_derived(parsed)
+            let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
+            if declaration.kind == 'FunctionDeclaration' and declaration.children.get(0).value in ['+pure+', 'async+pure+']:
+                return true
+            if declaration.kind == 'FunctionDeclaration' and declaration.children.get(4).value == 'explicit' and declaration.children.get(4).children.len() == 0:
+                return true
+        return false
+
+    fn publish_purity(self) -> None:
+        if not self.capture_purity and not self.capture_types:
+            return
+        for signature in self.signatures:
+            self.exports.proof_functions.set(signature.name, signature)
+        self.exports.proof_bindings := self.bindings
+        self.exports.proof_annotations := self.annotations
+
     fn check_purity(self, signature: Signature, scope: string, fields: map[string, string]) -> None:
-        let failure = prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings,
-                                 self.records, self.module_name, self.text_evaluations)
+        let original = prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings,
+                                  self.records, self.module_name, self.text_evaluations)
+        if original is not PurityFailure:
+            return
+        let failure = original.description == '' ? prove_local_purity(signature, self.module_name, self.exports, self.modules) : original
         if failure is PurityFailure:
             if failure.description == '':
-                self.skip(failure.token)
+                self.skip(original.token)
             else:
                 self.error(failure.token, 'E0390', `'{signature.name}' is declared pure but {failure.description}`,
                            note=failure.note, help='Remove the statement, or drop `pure`')
@@ -568,6 +593,7 @@
         self.function_body(signature)
 
     pub fn analyze(self, source: list[Node]) -> None:
+        self.capture_purity := self.purity_annotations_needed(source)
         self.install_standard_intrinsics(source)
         if self.module_name != '':
             self.exports.layouts := self.records
@@ -704,6 +730,7 @@
             self.validate_annotated_class_prints()
             self.check_owned_bodies()
             if self.module_name != '':
+                self.publish_purity()
                 self.check_purity_promises()
             self.validate_static_initialization()
             for layout in self.records.ordered:

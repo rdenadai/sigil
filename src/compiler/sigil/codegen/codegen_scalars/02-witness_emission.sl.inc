@@ -81,7 +81,7 @@
             let kind = signature.parameter_types.get(index)
             let name = `%p{index}`
             let needs_witness = required.parameter_types.get(index) == '$Self'
-            let parameter_type = needs_witness ? PROTOCOL_VALUE : self.layouts.llvm_type(kind)
+            let parameter_type = needs_witness ? PROTOCOL_VALUE : self.layouts.payload_type(kind)
             parameters.append(`{parameter_type} {name}`)
             let data = needs_witness ? self.protocol_self_data(name, witness) : name
             arguments.append(Operand { kind: kind, value: data })

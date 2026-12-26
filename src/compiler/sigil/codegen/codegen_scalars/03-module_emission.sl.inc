@@ -145,7 +145,7 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
         if signature.name == 'main' and not is_entry:
             return Err(CodegenError { message: `Only the entry module can declare main: '{unit.filename}'` })
         for parameter in signature.parameter_types:
-            if not layouts.available(parameter):
+            if parameter != 'none' and not layouts.available(parameter):
                 return Err(CodegenError { message: `Native codegen cannot lower parameter type {parameter}` })
         functions.set(qualified(unit.analysis.module_name, signature.name), signature)
     return Ok(None)
@@ -193,7 +193,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
         if method.signature.asynchronous or not direct_signature(method.signature, layouts):
             return Err(unsupported(method.node))
         for parameter in method.signature.parameter_types:
-            if not layouts.available(parameter):
+            if parameter != 'none' and not layouts.available(parameter):
                 return Err(unsupported(method.node))
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
         for line in try emitter.lower_method(layout, method):

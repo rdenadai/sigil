@@ -121,16 +121,18 @@ def native_tables(graph, packet):
             elif operation == "EFFECT_OPERATION":
                 effect, operation_name, returns, *parameters = map(decode, fields)
                 table["effects"][effect][operation_name] = parameters, returns
-            elif operation in {"PROTOCOL", "PRELUDE_PROTOCOL"}:
-                local, *parameters = map(decode, fields)
-                table["protocols"][local] = {
+            elif operation in {"PROTOCOL", "QUALIFIED_PROTOCOL", "PRELUDE_PROTOCOL"}:
+                identity, *parameters = map(decode, fields)
+                local = parameters.pop(0) if operation == "QUALIFIED_PROTOCOL" else identity
+                table["protocols"][identity] = {
+                    "local": local,
                     "parameters": tuple(parameters),
                     "fields": {},
                     "methods": {},
                     "parents": [],
                 }
                 if operation == "PRELUDE_PROTOCOL":
-                    table["prelude_protocols"].add(local)
+                    table["prelude_protocols"].add(identity)
             elif operation == "PRELUDE_WITNESS":
                 concrete, requirement = map(decode, fields)
                 table["prelude_witnesses"].append((concrete, requirement))

@@ -300,3 +300,66 @@ def test_standalone_check_rejects_invalid_arguments(
     assert result.stdout == ""
     assert "usage: sigil check" in result.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("impure", [False, True])
+def test_pure_calls_on_locally_allocated_objects(native_check_binary: Path, tmp_path: Path, impure: bool) -> None:
+    entry = tmp_path / "main.sl"
+    tail = "    Loud().bump()\n" if impure else ""
+    entry.write_text(
+        """class Counter:
+    pub count: int32 = 0
+
+    pub fn bump(self) -> None:
+        self.count += 1
+
+class Loud(Counter):
+    pub override fn bump(self) -> None:
+        print(99)
+
+fn bump_on(counter: Counter) -> int32:
+    counter.bump()
+    return counter.count
+
+pure fn make(value: int32) -> int32:
+    let observed = bump_on(Counter())
+"""
+        + tail
+        + "    return observed + value\n",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    if impure:
+        assert [diagnostic["code"] for diagnostic in diagnostics] == ["E0390"]
+        assert "prints" in diagnostics[0]["message"]
+    else:
+        assert diagnostics == []
+
+
+def test_local_purity_rejects_objects_that_alias_module_state(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "storage.sl").write_text(
+        """module storage
+let outside: list[int32] = [1]
+
+export class Leaky:
+    pub fn cells(self) -> list[int32]:
+        return outside
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.sl").write_text(
+        """from storage import Leaky
+
+pure fn write(value: int32) -> None:
+    let alias = Leaky().cells()
+    alias.append(value)
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == "E0390"
+    assert "reads the module variable 'outside'" in diagnostic["message"]

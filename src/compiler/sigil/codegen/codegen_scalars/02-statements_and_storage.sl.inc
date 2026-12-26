@@ -1,6 +1,6 @@
     fn bind(self, name: string, operand: Operand) -> None:
         let slot = `%local{self.next_label()}`
-        let ty = self.layouts.llvm_type(operand.kind)
+        let ty = self.layouts.payload_type(operand.kind)
         self.allocations.append(`    {slot} = alloca {ty}`)
         let value = self.retain(operand)
         self.lines.append(`    store {ty} {value}, ptr {slot}`)
@@ -166,7 +166,7 @@
         let value = self.retain(try self.assignment_value(node, slot.kind, before))
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
-        self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
+        self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {slot.address}`)
         let postfix = node.token.kind in ['++', '--']
         return Ok(Operand { kind: slot.kind, value: postfix ? before : value })
 
@@ -279,6 +279,6 @@
         for index in 0..signature.parameters.len():
             let name = `%p{index}`
             let kind = signature.parameter_types.get(index)
-            parameters.append(`{self.layouts.llvm_type(kind)} {name}`)
+            parameters.append(`{self.layouts.payload_type(kind)} {name}`)
             self.bind(signature.parameters.get(index).value, Operand { kind: kind, value: name })
         return parameters

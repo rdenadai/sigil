@@ -3,7 +3,7 @@ from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, numeric_type, type_name
-from analyzer_symbols import AnalysisIssue, Binding, GenericParameters, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature
 
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
@@ -93,6 +93,8 @@ export class RecordLayouts:
     pub local_enums: list[EnumLayout] = []
     positions: map[string, int64] = {}
     pub protocols: map[string, RecordLayout] = {}
+    pub local_protocols: set[string] = {}
+    protocol_aliases: map[string, string] = {}
     pub class_types: map[string, string] = {}
     pub class_ancestors: map[string, list[string]] = {}
     pub class_layouts: map[string, ClassLayout] = {}
@@ -172,6 +174,9 @@ export class RecordLayouts:
 
     pub fn import_alias(self, alias: string, kind: string, source: RecordLayouts) -> None:
         self.import_type(kind, source)
+        if self.protocols.get(kind) is RecordLayout:
+            self.protocol_aliases.set(alias, kind)
+            return
         self.aliases.set(alias, kind)
         let enumeration = self.enum_type(kind)
         if enumeration is EnumLayout:
@@ -185,6 +190,17 @@ export class RecordLayouts:
             for argument in shape.arguments:
                 self.import_type(argument, source)
         let base = self.base(kind)
+        let imported_protocol = source.protocols.get(base)
+        if imported_protocol is RecordLayout and self.protocols.get(base) is None:
+            self.protocols.set(base, imported_protocol)
+            for parent in imported_protocol.parents:
+                self.import_type(parent, source)
+            for field in imported_protocol.fields:
+                self.import_type(field.kind, source)
+            for method in imported_protocol.methods.values():
+                self.import_type(method.signature.return_type, source)
+                for parameter in method.signature.parameter_types:
+                    self.import_type(parameter, source)
         if source.native_handles.contains(base):
             self.native_handles.add(base)
         if self.enums.get(base) is None:
@@ -221,13 +237,24 @@ export class RecordLayouts:
     pub fn owner_of_variant(self, name: string) -> Option[EnumLayout]:
         return self.variant_owners.get(self.aliases.get(name, name))
 
-    pub fn declare_protocol(self, name: string, token: Token, generics: GenericParameters, display: string = '') -> None:
-        self.protocols.set(name, RecordLayout(display == '' ? name : display, token, generics))
+    pub fn declare_protocol(self, name: string, token: Token, generics: GenericParameters, display: string = '',
+                            qualified: string = '') -> None:
+        if qualified != '':
+            self.local_protocols.add(qualified)
+        if qualified != '' and qualified != name:
+            self.protocols.set(qualified, RecordLayout(qualified, token, generics, name))
+            self.protocol_aliases.set(name, qualified)
+        else:
+            self.protocols.set(name, RecordLayout(display == '' ? name : display, token, generics))
 
     pub fn protocol_layout(self, kind: string) -> Option[RecordLayout]:
-        return self.protocols.get(self.base(kind))
+        let base = self.base(kind)
+        return self.protocols.get(self.protocol_aliases.get(base, base))
 
     pub fn value_protocol_name(self, name: string) -> string:
+        let canonical = self.protocol_aliases.get(name)
+        if canonical is string:
+            return canonical
         if self.protocols.get(name) is not None or self.class_types.get(name) is not None or self.get(name) is not None or self.enum_type(name) is not None:
             return name
         let builtin = match name:
@@ -250,7 +277,7 @@ export class RecordLayouts:
             let kinds: list[string] = []
             for argument in node.children:
                 kinds.append(try self.annotation(argument, scope.names, scope.aliases))
-            return Ok(self.apply_type(name, kinds))
+            return Ok(self.apply_type(self.protocol_aliases.get(name, name), kinds))
         let compound = owner.line == node.token.line and owner.column == node.token.column
         if (compound and (self.class_types.get(name) is not None or self.contains(name) or
                           self.enum_type(name) is not None or node.token.kind != 'IDENTIFIER')):
