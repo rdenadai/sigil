@@ -1,6 +1,6 @@
 # Benchmarks
 
-Fifteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
+Sixteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
 Sigil: two commits, or two sets of flags. They say nothing about other languages, and no CI job fails because of a time.
 
 | Program | What it exercises |
@@ -16,6 +16,7 @@ Sigil: two commits, or two sets of flags. They say nothing about other languages
 | `text_parse_repeated` | repeatedly split, trim, and convert the same input |
 | `text_parse_cached` | parse that input once, then run the same checksum loop |
 | `objects` | method calls that write to fields, and an object made in each step |
+| `objects_scalar` | the same work with a number instead of that object |
 | `calls` | recursion, and a closure called through a parameter |
 | `results` | `Result` with `try` and `match`; two calls in seven fail |
 | `matrix_product` | `Matrix` with `get` and `set`, and `matmul` |
