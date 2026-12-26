@@ -10,7 +10,7 @@ superseded-by:
 # Fourier Transforms
 
 > **Status:** proposed. Answers [#665](https://git.rdenadai.dev/rdenadai/sigil/issues/665). Needs
-> SEP-095 (`complex` as an element) and [SEP-094](094-native-dependencies.md) (native libraries).
+> SEP-095 (`complex` as an element), and is fast in a normal build with SEP-097.
 
 ## Motivation
 
@@ -63,8 +63,8 @@ their lengths. For another convention, multiply: `fft.fft(m) / math.sqrt(length)
 ### Lengths
 
 Every length works, also an odd or a prime one, and none is filled up or cut. One with only small
-factors is faster: on one computer 65536 values took about 1 ms, and 65537, a prime, about 12 ms. To
-fill up a signal, use `matrix.concatenate([m, matrix.zeros([n])], 0)`.
+factors, such as 86400, is about seven times as fast as a prime beside it. To fill up a signal, use
+`matrix.concatenate([m, matrix.zeros([n])], 0)`.
 
 ### When it does not fit
 
@@ -81,7 +81,6 @@ numbers, so a wrong call is a mistake in the program and ends it, as in `matmul`
 | `frequencies` with a `length` below 1, or a `step` that is not finite and above 0 | ends the program |
 | a NaN or an infinity | no error. The numbers of its row have no meaning then, and are NaN or infinite |
 | no memory | ends the program, as for every matrix |
-| FFTW is not installed | the build ends with the message of SEP-094 |
 
 ```text
 Runtime error: fft.irfft: length 6 needs 4 numbers along axis 0, and the shape is [3]
@@ -90,29 +89,58 @@ Runtime error: fft.irfft: length 6 needs 4 numbers along axis 0, and the shape i
 
 ### How exact
 
-The error is some units in the last digit, and grows slowly with the length. Compare with
-`matrix.isclose`, and give it an `atol`: beside large numbers, a zero comes out as `1e-14`. The last
-digits can differ between computers and between versions of the library.
+About 15 digits are right, measured from the typical size of the results, and
+[that holds for primes too](#what-we-measured). Compare with `matrix.isclose`, and give it an `atol`:
+beside large numbers, a zero comes out as `1e-14`. The same call gives the same digits each time, with
+`--optimize` and without. Another computer can give other last digits, because sine and cosine come from
+its C library.
 
-## FFTW and its license
+## How it works
 
-The transforms come from FFTW 3, a library of the system. No function, type, or message at run time
-names it, so another library can replace it without a change in a program.
+The module is written in Sigil, in `src/std/numbers/`. There is no C and no library to install.
 
-- The compiler and the standard library stay under the MIT license. FFTW is not part of either of
-  them.
-- Only a program that imports `std.numbers.fft` is linked with it, directly or through a package.
-- FFTW is under the GPL, version 2 or later, or a commercial license. Who gives such a program to
-  others has to respect the GPL for the whole program, or buy the commercial license. To run it
-  oneself asks for nothing.
-- The page of the module starts with these points, and the table of libraries of SEP-094 names the
-  license. A package that imports the module passes the duty on, so its own page should say so.
+- **A length with small factors** is divided into them, for example 1000 into 2, 4, 5, 5, and 5. Each
+  factor is one pass over the values (the method of Stockham), and factors 2 and 4 have passes of their
+  own.
+- **A length with a prime factor above 50** becomes a convolution (the method of Bluestein). That takes
+  three transforms of a length with small factors, at least twice as long. It is slower, but the time
+  still grows with `n log n` and not with the square of the length.
+- **Real values** of an even length are read as half as many complex ones, so `rfft` and `irfft` do about
+  half of the work.
 
-This is how we read the license, and no legal advice.
+### What we measured
 
-FFTW gets one entry in the table of SEP-094: the feature `std.numbers.fft`, FFTW 3.3, `fftw3` for
-`pkg-config`, `fftw3.h`, the library `fftw3` with `fftw_plan_guru64_dft`, the packages
-`libfftw3-dev`, `fftw-devel`, and `fftw`, and the page of the module.
+A throwaway version in Sigil, one row of complex values, one thread. FFTW 3.3.10 did the same work, and
+its time includes the plan that each call needs, for a length that it has seen before. Times in milliseconds:
+
+| Values | Sigil, `--optimize` | Sigil, normal build | FFTW | Typical error, Sigil | FFTW |
+|---|---|---|---|---|---|
+| 1000 | 0.03 | 0.10 | 0.02 | 6e-16 | 2e-16 |
+| 1009, a prime | 0.10 | 0.27 | 0.15 | 8e-16 | 5e-16 |
+| 1024 | 0.01 | 0.04 | 0.01 | 3e-16 | 2e-16 |
+| 65536 | 1.9 | 5.4 | 0.6 | 3e-16 | 2e-16 |
+| 65537, a prime | 14 | 38 | 8 | 9e-16 | 5e-16 |
+| 86400 | 2.0 | 8.9 | 1.2 | 8e-16 | 2e-16 |
+| 1000003, a prime | 390 | 780 | 240 | 9e-16 | 7e-16 |
+| 1048576 | 45 | 110 | 41 | 2e-16 | 2e-16 |
+
+- The error is measured against sums with more digits, for up to 100 numbers of each spectrum, and
+  divided by the typical size of a number in it. The largest single error was 5e-15.
+- **Primes lose very little:** about four times the error of a power of two, which is less than one
+  digit.
+- A prime needs more memory while it works: about 170 MB for the million values above, which have 16
+  MB themselves. A length with small factors needs about twice the size of the values.
+- This was one computer (Intel i7-8750H). `rfft` and several axes were not measured.
+
+### Two conditions for the speed
+
+- A normal build does not run the optimizer of LLVM, and is two to four times slower. SEP-097 proposes
+  that the numeric functions of the standard library are always optimized, and this module is one of them.
+- A `for` loop over a range that is known only at run time is not turned into vector instructions today
+  ([#679](https://git.rdenadai.dev/rdenadai/sigil/issues/679)). The measured version uses `loop` instead.
+  With the repair, the module can use `for`.
+
+Without the two, all results are the same, only later.
 
 ## Complete example
 
@@ -150,31 +178,31 @@ fn main() -> None:
 
 ## Implementation notes
 
-- C in the runtime calls the double precision part of FFTW, with its interface for any number of axes
-  and distances (`guru64`). It reads an axis in place, wherever it is, so there are no copies for
-  other axes than the last. A multidimensional way back to real values overwrites its input in FFTW,
-  so `irfft` works on a copy.
-- Each call makes a plan with `FFTW_ESTIMATE`, uses it for all rows, and frees it. The same call then
-  computes the same way each time.
-- Only the execution of a plan is safe in several threads, and workers are threads. One lock of the
-  runtime covers making and freeing plans. Transforms of several workers run at the same time.
-- Cost of a plan, measured with FFTW 3.3.10: 6 to 14 microseconds for lengths of 8 to 1024, where the
-  transform takes 1 to 5; 0.1 to 0.2 ms for 65536, where it takes 0.5 to 1. For a prime of about a
-  million, plan and transform take 0.14 s each. Many short signals belong in the rows of one matrix.
-- FFTW 3.3.10 computes with one thread here. A program that waits for others gives a long transform to
-  a worker.
+- The passes read and write through `ptr[float64]` in `unsafe:`. They get the address of the first
+  element of a matrix or a list as SEP-097 describes, and no program can call that. The two parts of a
+  `complex` lie next to each other (SEP-095).
+- Each row is copied into a work space, transformed, and copied to the result. So an axis that is not the
+  last one needs nothing special, and the input does not change. The work space is a matrix, so it is
+  freed like every value.
+- The sines and cosines are computed once for a call, and used for all rows. Many short signals belong
+  in the rows of one matrix. About `2 * sqrt(n)` of them are computed, and the others are products.
+- There is no state between calls, so workers need no lock. A program that waits for others gives a long
+  transform to a worker.
 - Tests: an impulse, constants, and waves with known spectra; every length from 1 to 64 and some larger
-  primes against the plain sum of the definition; every axis of three; both ways back; two workers at
-  once; and ASan. The transform of the example was checked with the plain sum.
+  primes against the plain sum of the definition; every axis of three; both ways back; and ASan. The
+  transform of the example was checked with the plain sum.
 
 ## Alternatives considered
 
-- **A transform of our own**, or PocketFFT, which NumPy uses and has a BSD license. No GPL, and slower
-  for large sizes. It can come later behind the same functions.
+- **FFTW.** Up to about three times as fast as the measured version, and one more thing to install. Its license
+  is the GPL, version 2 or later, or a commercial one, and the GPL would then cover each program that uses
+  the module and is given to others.
+- **PocketFFT**, which NumPy uses. The BSD license asks for little and it could be part of the runtime, but
+  it is some thousand lines of C to keep. We did not measure it.
 - **An option for the size of the results**, as `norm` in NumPy. One multiplication does the same, and
   is easier to read.
-- **An object for a plan**, that a program makes once. It saves some microseconds for each call. Plans
-  that the runtime keeps would do it without a new name, when a measurement asks for it.
+- **An object for a plan**, that a program makes once. It would save the sines and cosines of the later
+  calls. Rows of one matrix share them already.
 - **`fftfreq` and `rfftfreq`.** Two names for one question.
 
 ## Decisions
@@ -183,14 +211,13 @@ fn main() -> None:
 |---|---|
 | `irfft` without `length`? | an error at compile time. NumPy takes an even one, and an odd signal comes back wrong without a word |
 | Fill up or cut the values to a `length`, as NumPy does with `n`? | no: cutting hides lost values |
-| Options for the effort of a plan and for threads? | none now |
+| An option for threads? | none now |
 | Which frequencies without `spectrum`? | those of `fft`, the function with the plain name |
 | Lists too, or only matrices? | both, because `std.numbers.series` takes and gives lists |
-| Does `convolve` of [SEP-088](088-series-of-measurements.md) use this? | no: a program with `std.numbers.series` would then need FFTW, and its license. For a large kernel, multiply the two spectra |
-| The page says plainly that the GPL then covers the whole program. Should `sigil build` say it too, each time? | no: the page and the message for a missing library do. A line in every build is soon not read |
+| Does `convolve` of [SEP-088](088-series-of-measurements.md) use this? | no: its results would lose their exact digits, and one NaN would reach all of them. For a large kernel, multiply the two spectra |
 
 ## Not included
 
 - `rfftn` and `irfftn`: `rfft` along one axis and `fftn` along the others give the same.
 - An order with frequency 0 in the middle, windows, spectrograms, filters, and cosine transforms.
-- `float32` results, which would need a second library and half of the memory.
+- `float32` results.
