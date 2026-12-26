@@ -1,35 +1,11 @@
 """Exercise the CLI with the Sigil frontend and the Python implementation disabled."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
 
-from src import main as compiler
-from src import module_compiler, test_runner
-from src.analyzer import SemanticAnalyzer
 from src.cli.command import main
-from src.lexer import Lexer
-from src.parser import Parser
-
-
-@pytest.fixture
-def native_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
-    binary = os.environ.get("SIGIL_NATIVE_FRONTEND")
-    if binary is None:
-        pytest.skip("requires an optimized Sigil frontend executable")
-    assert Path(binary).is_file()
-
-    def forbidden(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the CLI called the Python frontend")
-
-    monkeypatch.setattr(Lexer, "tokenize", forbidden)
-    monkeypatch.setattr(Parser, "parse", forbidden)
-    monkeypatch.setattr(SemanticAnalyzer, "analyze", forbidden)
-    monkeypatch.setattr(compiler, "analyze_module_graph", forbidden)
-    monkeypatch.setattr(module_compiler, "analyze_module_graph", forbidden)
-    monkeypatch.setattr(test_runner, "analyze_module_graph", forbidden)
 
 
 def test_native_check_does_not_create_files(

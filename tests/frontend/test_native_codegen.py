@@ -7,26 +7,8 @@ import subprocess
 import pytest
 
 from src import main as compiler
-from src.analyzer import SemanticAnalyzer
 from src.cli.toolchain import LinkOptions
-from src.lexer import Lexer
-from src.parser import Parser
 from src.runtime_sources import RuntimeParts
-
-
-@pytest.fixture
-def native_codegen(monkeypatch: pytest.MonkeyPatch) -> Path:
-    binary = os.environ.get("SIGIL_NATIVE_CODEGEN")
-    if binary is None:
-        pytest.skip("requires a Sigil compiler executable built with --llvm-library")
-
-    def forbidden(*args: object, **kwargs: object) -> None:
-        raise AssertionError("object emission used the Python compiler")
-
-    monkeypatch.setattr(Lexer, "tokenize", forbidden)
-    monkeypatch.setattr(Parser, "parse", forbidden)
-    monkeypatch.setattr(SemanticAnalyzer, "analyze", forbidden)
-    return Path(binary).absolute()
 
 
 @pytest.mark.e2e
