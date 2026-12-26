@@ -270,7 +270,23 @@ def native_codegen_analyses(graph, tables, wire_nodes):
         for cls in classes_by_module[name].values():
             for symbol in cls.static_fields.values():
                 scope.define(symbol.name, symbol)
-        for node in body:
+        for declaration in body:
+            if declaration.type == ASTType.TEST_DECLARATION:
+                node = declaration.children[0]
+                test_name = node.value.name
+                if test_name not in table["tests"] or node.value.params or len(declaration.children) != 1:
+                    raise NativeUnsupported(f"missing native test signature for {test_name!r}")
+                index = table["tests"][test_name]
+                codegen_name = linkable_codegen_name(module_name, f"test.{index}")
+                signature = FunctionType(test_name, (), NONE)
+                scope.define(
+                    test_name,
+                    FunctionSymbol(
+                        test_name, signature, signature=signature, declaration=node, codegen_name=codegen_name
+                    ),
+                )
+                continue
+            node = declaration
             if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION, ASTType.EXTERN_DECLARATION}:
                 continue
             fn = node.value.name

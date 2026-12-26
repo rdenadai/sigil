@@ -356,6 +356,20 @@
                 self.error(method.node.token, 'E0377', `Override '{name}' has @finishes, and the method that it replaces does not`,
                            help=`Mark '{name}' in the base class; every override then ends the object`)
 
+    fn analyze_test(self, declaration: Node) -> None:
+        let routine = declaration.children.get(0)
+        if self.tests.get(routine.value) is not None:
+            self.error(declaration.token, 'E0360', `Duplicate test name '{declaration.value}'`)
+            return
+        if declaration.children.len() != 1 or routine.children.get(0).children.len() != 0:
+            self.skip(declaration.token)
+            return
+        let body = routine.children.get(2).children
+        let signature = Signature(routine.value, declaration.token, [], [], 'none', body, self.empty_generics)
+        self.tests.set(routine.value, self.tests.len())
+        self.signatures.append(signature)
+        self.function_body(signature)
+
     pub fn analyze(self, source: list[Node]) -> None:
         self.install_standard_intrinsics(source)
         if self.module_name != '':
@@ -424,6 +438,8 @@
                 self.statics.context := `function:{node.value}`
                 self.function_body(self.signatures.get(self.functions.get(node.value, 0)))
                 self.statics.context := ''
+            else if node.kind == 'TestDeclaration':
+                self.analyze_test(node)
             else if node.kind == 'ClassDeclaration':
                 let layout = self.classes.get(self.records.class_types.get(node.value, ''))
                 if layout is ClassLayout:

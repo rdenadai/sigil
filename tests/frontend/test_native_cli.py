@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from src import main as compiler
-from src import module_compiler
+from src import module_compiler, test_runner
 from src.analyzer import SemanticAnalyzer
 from src.cli.command import main
 from src.lexer import Lexer
@@ -29,6 +29,7 @@ def native_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(SemanticAnalyzer, "analyze", forbidden)
     monkeypatch.setattr(compiler, "analyze_module_graph", forbidden)
     monkeypatch.setattr(module_compiler, "analyze_module_graph", forbidden)
+    monkeypatch.setattr(test_runner, "analyze_module_graph", forbidden)
 
 
 def test_native_check_does_not_create_files(
@@ -166,4 +167,31 @@ fn save() -> Result[int32, string]:
     assert [(item["code"], item["message"]) for item in diagnostics] == [
         ("E0394", "`first` is not finished when this `try` leaves the function"),
         ("E0394", "`second` is not finished when this `try` leaves the function"),
+    ]
+
+
+@pytest.mark.e2e
+def test_native_test_runner(native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    source = tmp_path / "value_test.sl"
+    source.write_text("from helper import value\ntest 'computes answer':\n    assert value() == 42\n")
+    (tmp_path / "helper.sl").write_text("export fn value() -> int32:\n    return 42\n")
+
+    assert main(["test", "--format=json", str(source)]) == 0
+    captured = capfd.readouterr()
+    report = json.loads(captured.out)
+    assert not report["diagnostics"]
+    assert [item["name"] for item in report["results"]] == ["computes answer"]
+    assert not captured.err
+
+
+def test_native_test_runner_rejects_duplicate_names(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "duplicate_test.sl"
+    source.write_text("test 'same':\n    assert true\ntest 'same':\n    assert true\n")
+
+    assert main(["test", "--format=json", str(source)]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert [(item["code"], item["message"]) for item in report["diagnostics"]] == [
+        ("E0360", "Duplicate test name 'same'")
     ]

@@ -1,5 +1,6 @@
 """Read source snapshots through the Sigil frontend without writing input files."""
 
+import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +53,11 @@ class NativeFrontend:
     executable: Path
     sources: dict[Path, bytes] = field(default_factory=dict, init=False)
     nodes: dict[Path, dict[tuple[Any, ...], list[ASTNode]]] = field(default_factory=dict, init=False)
+
+    @classmethod
+    def configured(cls) -> "NativeFrontend | None":
+        executable = os.environ.get("SIGIL_NATIVE_FRONTEND")
+        return cls(Path(executable)) if executable else None
 
     def parse(self, filename: str, source: bytes, *, tokens: bool = False, path: Path | None = None) -> ParsedSource:
         reply = self.run("parse-wire", ["tokens" if tokens else "ast"], source, filename)

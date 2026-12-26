@@ -27,6 +27,7 @@ export class ScalarAnalysis:
     module_names: map[string, int64] = {}
     local_names: map[string, int64] = {}
     narrowed: map[int64, string] = {}
+    pub tests: map[string, int64] = {}
     pub signatures: list[Signature] = []
     pub records: RecordLayouts = RecordLayouts()
     pub classes: map[string, ClassLayout] = {}

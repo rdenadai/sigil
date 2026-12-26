@@ -25,7 +25,6 @@ import traceback
 from argparse import ArgumentParser, Namespace
 from contextlib import nullcontext
 from hashlib import sha256
-from os import environ
 from pathlib import Path
 
 from src import diagnostics
@@ -457,8 +456,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     named_from_cwd = project is not None and args.format != "json"
     filename = display_path(input_file) if named_from_cwd else input_file.name
 
-    executable = environ.get("SIGIL_NATIVE_FRONTEND")
-    frontend = NativeFrontend(Path(executable)) if executable else None
+    frontend = NativeFrontend.configured()
     ast = None
     if frontend is None:
         try:

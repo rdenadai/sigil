@@ -11,7 +11,7 @@ uv run pytest tests/frontend -q
 ```
 
 The environment variable selects the experimental frontend for `sigil check`,
-`sigil build`, and `sigil run`. The CLI sends source snapshots to the executable
+`sigil build`, `sigil run`, and synchronous, parameter-free `sigil test` declarations. The CLI sends source snapshots to the executable
 and uses its AST, diagnostics, and semantic metadata. The compiler uses the
 existing LLVM backend to emit programs. The bootstrap itself uses the Python
 compiler so it can start from a checkout without a native executable.
@@ -22,5 +22,5 @@ assembled files and build artifacts live in a temporary workspace.
 
 The test suite for the native CLI disables the Python lexer, parser, semantic
 analyzer, and graph analyzer. It covers module imports, JSON diagnostics, and
-execution through LLVM. The remaining semantic parity work is tracked in
+program and test execution through LLVM. The remaining semantic parity work is tracked in
 [Forgejo #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).

@@ -55,6 +55,7 @@ def native_tables(graph, packet):
             "intrinsics": {},
             "blocking": set(),
             "generators": {},
+            "tests": {},
             "functions": {},
             "bindings": [],
             "nodes": [],
@@ -102,6 +103,9 @@ def native_tables(graph, packet):
             elif operation == "GENERATOR":
                 local, element = map(decode, fields)
                 table["generators"][local] = element
+            elif operation == "TEST":
+                local, index = fields
+                table["tests"][decode(local)] = int(index)
             elif operation == "INTRINSIC":
                 local, implementation, *parameters = map(decode, fields)
                 table["intrinsics"][local] = implementation, tuple(parameters)

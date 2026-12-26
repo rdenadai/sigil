@@ -134,6 +134,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                     for parameter in signature.generics.names:
                         generic.append(hex_text(parameter))
                     print('\t'.join(generic))
+        for name in analysis.tests.keys():
+            print('\t'.join(['TEST', hex_text(name), analysis.tests.get(name, -1).to_string()]))
         for signature in analysis.signatures:
             if signature.blocking:
                 print('\t'.join(['BLOCKING', hex_text(signature.name)]))
