@@ -54,3 +54,19 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "Err(failed)\nOk([first 1, reached])\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_keeps_the_array_alive_while_evaluating_an_index(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """let active: array[int32, 1] = ![7]
+fn replace() -> int64:
+    active := ![9]
+    return 0
+fn main():
+    print(active.get(replace()))
+    print(active.get(0))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\n9\n", "")

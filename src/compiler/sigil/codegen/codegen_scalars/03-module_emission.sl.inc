@@ -91,6 +91,7 @@ fn array_runtime() -> list[string]:
     return ['declare ptr @sigil_array_new(ptr, ptr, i64)', 'declare ptr @sigil_array_copy_frozen(ptr)',
             'declare void @sigil_array_retain(ptr)', 'declare void @sigil_array_release(ptr)',
             'declare i64 @sigil_array_len(ptr)', 'declare i8 @sigil_array_get(ptr, i64, ptr)',
+            'declare ptr @sigil_array_data(ptr) nounwind willreturn memory(argmem: read)',
             'declare i8 @sigil_array_get_or(ptr, i64, ptr)', 'declare i8 @sigil_array_set(ptr, i64, ptr)',
             'declare i8 @sigil_array_contains(ptr, ptr)', 'declare i8 @sigil_array_equals(ptr, ptr)']
 

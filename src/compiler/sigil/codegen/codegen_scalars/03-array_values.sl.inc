@@ -22,3 +22,9 @@
         self.release_temporaries(start)
         self.guard(self.output(`icmp eq ptr {pointer}, null`), '.out_of_memory', node.token)
         return Ok(Operand { kind: kind, value: pointer, owned: true })
+
+    fn read_array_element(self, receiver: Operand, index: string, element: string) -> Operand:
+        let data = self.output(`call ptr @sigil_array_data(ptr {receiver.value})`)
+        let ty = self.layouts.element_storage_type(element)
+        let slot = self.output(`getelementptr inbounds {ty}, ptr {data}, i64 {index}`)
+        return Operand { kind: element, value: self.load_element(slot, element) }

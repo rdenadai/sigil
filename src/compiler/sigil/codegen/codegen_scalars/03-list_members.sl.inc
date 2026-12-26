@@ -53,11 +53,11 @@
         return Ok(list_value)
 
     fn check_index(self, receiver: Operand, index: string, name: string, token: Token) -> None:
-        let length = self.collection_length(receiver)
+        let family = self.layouts.reference_family(receiver.kind)
+        let length = family == 'array' ? array_parts(receiver.kind).get(1) : self.collection_length(receiver)
         let relation = name == 'insert' ? 'ugt' : 'uge'
         let invalid = self.output(`icmp {relation} i64 {index}, {length}`)
         let label = self.next_label()
-        let family = self.layouts.reference_family(receiver.kind)
         let operation = `.{family}.{name}`
         self.constants.set(operation, `{family}.{name}`)
         let place = (token.line << 32) | token.column
@@ -80,10 +80,17 @@
         if member.kind != 'CallExpression':
             return Err(unsupported(member))
         let start = self.managed_slots.len()
-        let stable = member.children.len() == 0 ? receiver : self.hold_argument(receiver)
+        let held = receiver.owned and member.children.len() != 0
+        for child in member.children:
+            let argument = collection_argument(child)
+            if argument.kind not in ['Identifier', 'IntegerLiteral', 'FloatLiteral', 'BooleanLiteral',
+                                      'ByteLiteral', 'CharLiteral', 'StringLiteral', 'NoneLiteral']:
+                held := true
+                break
+        let stable = held ? self.hold_argument(receiver) : receiver
         let element = family == 'list' ? list_element(receiver.kind) : array_parts(receiver.kind).get(0)
         let result = try self.sequence_operation(stable, member, element, token, family)
-        if member.children.len() == 0:
+        if not held:
             self.release(receiver)
         self.release_temporaries(start)
         return Ok(result)
@@ -117,6 +124,9 @@
         let first = member.children.get(0)
         let index = try self.coerce(try self.expression(first), 'int64', first)
         let arguments = `ptr {sequence}, i64 {index}, ptr {slot}`
+        if family == 'array' and name == 'get' and member.children.len() == 1 and not self.needs_storage(element):
+            self.check_index(receiver, index, name, token)
+            return Ok(self.read_array_element(receiver, index, element))
         if name == 'get' and member.children.len() == 2:
             let fallback = member.children.get(1)
             let value = try self.convert(try self.expression(fallback), element, fallback)
