@@ -8,19 +8,20 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-SOURCES = Path(__file__).with_name("sigil")
+SOURCES = Path(__file__).resolve().parents[1] / "compiler" / "sigil"
 
 
 def prepare_sources(destination: Path) -> None:
-    for path in SOURCES.iterdir():
-        if path.is_file() and path.suffix == ".sl":
-            shutil.copyfile(path, destination / path.name)
-        elif path.is_dir():
-            fragments = sorted(path.glob("*.sl.inc"))
-            if fragments:
-                (destination / f"{path.name}.sl").write_bytes(
-                    b"\n".join(fragment.read_bytes() for fragment in fragments)
-                )
+    for stage in sorted(SOURCES.iterdir()):
+        for path in sorted(stage.iterdir()):
+            if path.is_file() and path.suffix == ".sl":
+                shutil.copyfile(path, destination / path.name)
+            elif path.is_dir():
+                fragments = sorted(path.glob("*.sl.inc"))
+                if fragments:
+                    (destination / f"{path.name}.sl").write_bytes(
+                        b"\n".join(fragment.read_bytes() for fragment in fragments)
+                    )
 
 
 def main() -> int:
