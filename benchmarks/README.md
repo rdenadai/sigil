@@ -1,6 +1,6 @@
 # Benchmarks
 
-Fifteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
+Seventeen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
 Sigil: two commits, or two sets of flags. They say nothing about other languages, and no CI job fails because of a time.
 
 | Program | What it exercises |
@@ -15,7 +15,9 @@ Sigil: two commits, or two sets of flags. They say nothing about other languages
 | `text_parse` | templates, `split`, `trim`, and text read as numbers |
 | `text_parse_repeated` | repeatedly split, trim, and convert the same input |
 | `text_parse_cached` | parse that input once, then run the same checksum loop |
+| `word_count` | text as the keys of a map, and lists as its values |
 | `objects` | method calls that write to fields, and an object made in each step |
+| `trees` | objects that hold other objects, made and dropped by the thousand |
 | `calls` | recursion, and a closure called through a parameter |
 | `results` | `Result` with `try` and `match`; two calls in seven fail |
 | `matrix_product` | `Matrix` with `get` and `set`, and `matmul` |
@@ -43,6 +45,41 @@ new random order. It records, for each sample:
 
 The JSON file has every sample, the commit, the flags, the processor, the versions of the tools, and the load of the
 machine in each round. It does not have the name of the machine or of the user.
+
+## The phases of a build
+
+`--phases` shows where the time of a build goes. It takes the names of programs, and also paths:
+
+```sh
+uv run python benchmarks/run.py --phases collatz docs/examples/02-intermediate/33-archives.sl --repeats 5
+```
+
+It builds each program in three cases, in a random order:
+
+- `same folder`: the build folder has the object file of the same program, so only the link is left.
+- `new folder`: an empty build folder, and a cache that already has the C runtime.
+- `cold runtime`: an empty build folder and an empty cache.
+
+| Phase | What it has |
+|---|---|
+| `start` | Python starts and loads the compiler |
+| `parse` | the lexer and the parser, for the program and the modules that it imports |
+| `analysis` | the types, and all that a `comptime` value needs, also its own build |
+| `IR` | the LLVM IR of all modules in one |
+| `opt`, `llc` | the two LLVM tools; `opt` only with `--flag=--optimize` |
+| `runtime` | the objects of the C runtime: they are compiled, or found in the cache |
+| `link` | the C compiler as the linker |
+| `cache` | the cache of the object file in the build folder |
+| `other` | the code generator and LLVM are loaded, the files of the build are written, and Python ends |
+
+The numbers are the medians of the CPU time, with the time of the tools. Only the last line is wall time: the C runtime
+is compiled with several processes, so its wall time is shorter. `--output` keeps every sample, with the wall time of
+each phase. `phases.py` puts the clock around the functions of the compiler from outside, so a normal build pays nothing.
+
+The runner stops when a build is not one of its case, when the object files of two builds differ, or when a program of
+this folder does not print what its model says. That each cache notices a change of the source, an import, a flag or a
+tool has its own tests: `tests/cli/test_build_cache.py`, `tests/e2e/test_cli_build_cache.py` and
+`tests/e2e/test_cli_runtime_cache.py`.
 
 ## Compare
 

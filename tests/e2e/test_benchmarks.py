@@ -49,3 +49,25 @@ def test_kept_versions_stay_as_they_were_and_a_single_one_changes_in_place(tmp_p
     assert added[1, "one"] == added[2100, "one"] == cases[0]["list"][0]["allocations"] < 8
     # A path of three nodes in each round, and not the 66 leaves of the tree.
     assert 0 < added[1, "many"] < 8 * 30
+
+
+def test_the_phases_of_a_build_show_what_each_cache_saves(tmp_path: Path) -> None:
+    report = tmp_path / "phases.json"
+    command = [sys.executable, "benchmarks/run.py", "--phases", "calls", "--repeats", "1", "--output", str(report)]
+
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=HANG_SECONDS)
+
+    assert result.returncode == 0, result.stderr
+    [cases] = json.loads(report.read_text())["programs"].values()
+    ran = {
+        case: [name for name in ("analysis", "llc", "link") if sample["phases"][name]["cpu_s"] > 0]
+        for case, [sample] in cases.items()
+    }
+    assert ran == {
+        "same folder": ["link"],
+        "new folder": ["analysis", "llc", "link"],
+        "cold runtime": ["analysis", "llc", "link"],
+    }
+    for [sample] in cases.values():
+        parts = sum(phase["cpu_s"] for phase in sample["phases"].values())
+        assert abs(parts - sample["total"]["cpu_s"]) < 1e-6
