@@ -144,9 +144,29 @@
         return missing
 
     fn check_constructor_initialization(self, token: Token) -> None:
-        let missing = self.constructor_missing()
+        let missing: list[string] = []
+        let layout = self.classes.get(self.current_class)
+        if layout is ClassLayout:
+            for name, field in layout.fields:
+                if not self.assigned_fields.contains(name) and self.records.base(field.kind) != 'Option':
+                    missing.append(name)
         if missing.len() != 0:
+            missing.sort()
             self.error(token, 'E0367', `Constructor does not initialize field(s): {', '.join(missing)}`)
+
+    fn constructor_can_read(self, receiver: Node, member: Node) -> bool:
+        let name = member.value
+        if self.initialized_fields.contains(name):
+            return true
+        if self.assigned_fields.contains(name):
+            # Like the reference construction pass, a loop may leave the field unset.
+            let layout = self.classes.get(self.current_class)
+            if layout is ClassLayout:
+                self.error(receiver.token, 'E0367', `The constructor of '{layout.node.value}' reads field '{name}' before it has a value`,
+                           help=`Set '{name}' before this, or give it an initializer`)
+                return false
+        self.error(member.token, 'E0367', `Field '{name}' read before constructor initialization`)
+        return false
 
     fn construct_class(self, node: Node, layout: ClassLayout, expected: string = '', written: Option[Node] = None) -> string:
         self.depend_on_class(layout)
@@ -365,8 +385,7 @@
                     if on_class:
                         self.error(member.token, 'E0368', `Field '{name}' must be used on an instance of '{layout.node.value}'`)
                         return ''
-                    if self.constructor and node.value == 'self' and not self.initialized_fields.contains(name):
-                        self.error(member.token, 'E0367', `Field '{name}' read before constructor initialization`)
+                    if self.constructor and node.value == 'self' and not self.constructor_can_read(node, member):
                         return ''
                     let kind = self.projected_field(receiver_kind, owner, field)
                     let result = kind
@@ -475,8 +494,7 @@
                 let field = owner.fields.get(member.value)
                 if field is not ClassField or not self.can_access_class_member(owner, field.public, member, 'attribute'):
                     return ''
-                if own and not self.initialized_fields.contains(member.value):
-                    self.error(member.token, 'E0367', `Field '{member.value}' read before constructor initialization`)
+                if own and not self.constructor_can_read(left, member):
                     return ''
                 receiver := self.projected_field(receiver, owner, field)
             else:

@@ -93,9 +93,14 @@
         let before = self.copy_narrowing(self.narrowed)
         if condition.len() > 0:
             self.apply_condition_facts(condition.get(0), true)
+        let entry_fields = self.initialized_fields
+        if self.constructor:
+            self.initialized_fields := self.copy_fields(entry_fields)
         self.loop_depth += 1
         let _ = self.scoped_statements(body)
         self.loop_depth -= 1
+        if self.constructor:
+            self.initialized_fields := entry_fields
         if never_entered:
             self.known_integers := facts
             self.narrowed := before
@@ -163,6 +168,9 @@
         let body = node.children.get(2).children
         self.end_repeated_narrowing(body, [])
         let before = self.copy_narrowing(self.narrowed)
+        let entry_fields = self.initialized_fields
+        if self.constructor:
+            self.initialized_fields := self.copy_fields(entry_fields)
         self.enter_scope()
         self.loop_depth += 1
         let index: int64 = 0
@@ -180,6 +188,8 @@
         let exits = self.statements(body)
         self.loop_depth -= 1
         self.leave_scope()
+        if self.constructor:
+            self.initialized_fields := entry_fields
         self.narrowed := exits ? before : self.common_narrowing([before, self.narrowed])
         self.end_repeated_narrowing(body, [], on_break=true)
 
@@ -241,7 +251,7 @@
         return all_return
 
     fn statement(self, node: Node) -> bool:
-        if self.constructor and node.kind in ['LoopStatement', 'ForStatement', 'MatchStatement']:
+        if self.constructor and node.kind == 'MatchStatement':
             self.skip(node.token)
             return false
         if node.kind == 'TypeAliasDeclaration':

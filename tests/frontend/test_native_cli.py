@@ -119,6 +119,29 @@ def test_native_check_preserves_filesystem_diagnostics(
     assert [(item["code"], item["message"], item["line"], item["column"]) for item in diagnostics] == [diagnostic]
 
 
+@pytest.mark.parametrize("read_before_value", [False, True])
+def test_native_check_tracks_constructor_initialization_through_loops(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path, read_before_value: bool
+) -> None:
+    source = tmp_path / "main.sl"
+    constructor = (
+        "        for i in range(value):\n            self.value = i\n        print(self.value)\n"
+        if read_before_value
+        else "        self.value = 0\n        for i in range(value):\n            self.value += i\n"
+        "        loop self.value < value:\n            self.value += 1\n"
+    )
+    source.write_text("class Counter:\n    pub value: int32\n    fn new(value: int32):\n" + constructor)
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    expected = (
+        [("E0367", "The constructor of 'Counter' reads field 'value' before it has a value", 6, 15)]
+        if read_before_value
+        else []
+    )
+    assert [(item["code"], item["message"], item["line"], item["column"]) for item in diagnostics] == expected
+
+
 @pytest.mark.parametrize("header", ["for index in 0..n:", "loop n > 0:"])
 def test_native_check_drops_option_narrowing_after_break(
     native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path, header: str
