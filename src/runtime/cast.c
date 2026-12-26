@@ -148,7 +148,7 @@ int sigil_float_text(char *out, double value, int is_float32) {
 /* "1+2i", "1-2i": the real and imaginary parts as float64 texts. */
 int sigil_complex_text(char *out, double real, double imag) {
     int length = sigil_float_text(out, real, 0);
-    if (!(imag < 0.0)) out[length++] = '+';
+    if (isnan(imag) || !signbit(imag)) out[length++] = '+';
     length += sigil_float_text(out + length, imag, 0);
     out[length++] = 'i';
     out[length] = '\0';
