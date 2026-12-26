@@ -81,6 +81,7 @@ export class Signature:
     pub effects: list[string] = []
     pub finish_parameter: string = ''
     pub c_import_name: string = ''
+    pub c_variadic: bool = false
     pub native_intrinsic: string = ''
     pub comparison_uses: list[string] = []
     pub iteration_uses: list[string] = []

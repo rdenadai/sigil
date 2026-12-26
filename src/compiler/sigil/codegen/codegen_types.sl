@@ -91,6 +91,13 @@ export fn c_parameter_type(kind: string) -> string:
     let ty = llvm_type(kind)
     return extension == '' ? ty : `{ty} {extension}`
 
+export fn c_variadic_type(parameters: list[string]) -> string:
+    let fixed: list[string] = []
+    for kind in parameters:
+        fixed.append(kind == 'string' ? 'ptr' : llvm_type(kind))
+    fixed.append('...')
+    return `({', '.join(fixed)})`
+
 export fn c_return_type(kind: string) -> string:
     let extension = c_extension(kind)
     let ty = llvm_type(kind)

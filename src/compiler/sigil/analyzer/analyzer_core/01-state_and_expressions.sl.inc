@@ -494,6 +494,8 @@ export class ScalarAnalysis:
             if target == 'complex' and source == 'complex':
                 self.error(node.token, 'E0300', 'Cannot use complex as a complex component')
                 return ''
+            if target == 'string' and source == 'cstring' and not self.records.contains(source):
+                continue
             if not castable(source, target):
                 if target == 'string' and self.class_text_operand(operand, source):
                     continue

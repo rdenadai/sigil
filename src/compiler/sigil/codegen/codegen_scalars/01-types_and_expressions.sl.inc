@@ -9,7 +9,7 @@ from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from codegen_records import LoweredRecord, record_layouts, record_type
-from codegen_types import available, c_parameter_type, c_return_type, element_storage_type, floating, list_element, llvm_type, payload_type, scalar, sum_parts, width
+from codegen_types import available, c_parameter_type, c_return_type, c_variadic_type, element_storage_type, floating, list_element, llvm_type, payload_type, scalar, sum_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -641,20 +641,24 @@ class ScalarFunction:
         loop invocation.kind == 'ClassMemberAccess' and invocation.children.len() == 1:
             invocation := invocation.children.get(0)
         let target = self.signatures.get(qualified(scope, name))
-        if target is not Signature or target.parameter_types.len() != invocation.children.len() or target.name == 'main':
+        if target is not Signature or target.name == 'main':
+            return Err(unsupported(node))
+        let fixed = target.parameter_types.len()
+        let supplied = invocation.children.len()
+        if supplied < fixed or supplied > fixed and not target.c_variadic:
             return Err(unsupported(node))
         let arguments: list[string] = []
         let values: list[Operand] = []
         let c_text: list[string] = []
         let foreign = target.c_import_name != ''
         let start = self.managed_slots.len()
-        for index in 0..invocation.children.len():
+        for index in 0..supplied:
             let part = invocation.children.get(index)
-            let kind = target.parameter_types.get(index)
             let argument = try self.expression(part)
+            let kind = index < fixed ? target.parameter_types.get(index) : argument.kind
             let value = try self.coerce(argument, kind, part)
-            if argument.owned and self.needs_storage(argument.kind):
-                let _ = self.hold_temporary(argument)
+            if (foreign or argument.owned) and self.needs_storage(argument.kind):
+                let _ = self.hold_temporary(Operand { kind: argument.kind, value: self.retain(argument), owned: true })
             values.append(Operand { kind: kind, value: value })
         if target.native_intrinsic != '':
             let result = try self.native_call(target, values, node)
@@ -669,7 +673,8 @@ class ScalarFunction:
             arguments.append(`{ty} {value}`)
         let callee = foreign ? `@{target.c_import_name}` : symbol(scope, name)
         let result_type = foreign ? c_return_type(target.return_type) : llvm_type(target.return_type)
-        let call = `call {result_type} {callee}({', '.join(arguments)})`
+        let function_type = target.c_variadic ? ` {c_variadic_type(target.parameter_types)}` : ''
+        let call = `call {result_type}{function_type} {callee}({', '.join(arguments)})`
         let result = ''
         if target.return_type == 'none':
             self.lines.append(`    {call}`)

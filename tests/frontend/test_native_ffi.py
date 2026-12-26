@@ -1,0 +1,177 @@
+"""Check the C ABI through the native frontend and the in-process LLVM driver."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+from src import main as compiler
+from src.cli.command import main
+from src.cli.toolchain import LinkOptions
+
+
+@pytest.fixture
+def c_formatting_project(tmp_path: Path) -> Path:
+    (tmp_path / "formatting.sl").write_text(
+        """module formatting
+export extern 'C' as 'snprintf' fn format_into(buffer: ptr[byte], size: int64, pattern: string, ...) -> int32
+export extern 'C' fn malloc(size: int64) -> ptr[byte]
+export extern 'C' fn free(buffer: ptr[byte]) -> None
+export extern 'C' fn puts(buffer: ptr[byte]) -> int32
+export extern 'C' fn strchr(buffer: ptr[byte], value: int32) -> cstring
+"""
+    )
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        """import formatting as c
+from formatting import format_into
+fn caption(n: int32) -> string:
+    return `item {n}`
+fn main():
+    unsafe:
+        let buffer = c.malloc(64)
+        let heading = caption(7)
+        c.format_into(buffer, 64, '%d|%ld|%.2f|%s|%s', -7, int64(5000000000), -1.5, heading, 'é')
+        c.puts(buffer)
+        format_into(buffer, 64, 'plain é')
+        c.puts(buffer)
+        let copied = string(c.strchr(buffer, 97))
+        c.free(buffer)
+    print(copied)
+"""
+    )
+    return entry
+
+
+@pytest.mark.e2e
+def test_native_codegen_lowers_variadic_c_calls(
+    native_codegen: Path, c_formatting_project: Path, tmp_path: Path
+) -> None:
+    # The second argument replaces the name whose old value the first argument borrows.
+    entry = c_formatting_project.read_text().replace(
+        "        format_into(buffer, 64, 'plain é')",
+        "        format_into(buffer, 64, '%s|%s', heading, (heading := caption(9)))\n"
+        "        c.puts(buffer)\n"
+        "        format_into(buffer, 64, 'plain é')",
+    )
+    c_formatting_project.write_text(entry)
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "compile-object", c_formatting_project, output],
+        text=True,
+        capture_output=True,
+        timeout=20,
+        env={**os.environ, "PATH": ""},
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    result = subprocess.run(
+        [executable],
+        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:exitcode=99"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "-7|5000000000|-1.50|item 7|é\nitem 7|item 9\nplain é\nain é\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_frontend_preserves_the_variadic_c_signature(
+    native_frontend: None, c_formatting_project: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(c_formatting_project)]) == 0
+    result = capfd.readouterr()
+    assert (result.out, result.err) == ("-7|5000000000|-1.50|item 7|é\nplain é\nain é\n", "")
+
+
+def test_qualified_c_import_is_only_callable(
+    native_frontend: None, c_formatting_project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    c_formatting_project.write_text("import formatting as c\nfn main():\n    let formatter = c.format_into\n")
+    assert main(["check", "--format=json", str(c_formatting_project)]) == 0
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [(item["code"], item["message"], item["line"], item["column"]) for item in diagnostics] == [
+        ("E0337", "C function 'snprintf' can only be called directly", 3, 23)
+    ]
+
+
+@pytest.mark.e2e
+def test_native_codegen_traps_when_copying_a_null_cstring(native_codegen: Path, tmp_path: Path) -> None:
+    source = """extern 'C' fn strchr(text: ptr[byte], value: int32) -> cstring
+extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
+extern 'C' fn free(buffer: ptr[byte]) -> None
+fn main():
+    unsafe:
+        let key = calloc(1, 1)
+        let missing = strchr(key, 97)
+        free(key)
+    print(string(missing))
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=15
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert result.returncode != 0
+    assert "cannot convert a null cstring to string" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("declaration", "call", "message"),
+    [
+        (
+            "extern 'C' fn printf(pattern: string, ...) -> int32",
+            "printf('%d', true)",
+            "E0334: A variadic C argument cannot have type bool",
+        ),
+        (
+            "extern 'C' fn printf(pattern: string, ...) -> int32",
+            "printf('%f', float32(1.5))",
+            "E0334: A variadic C argument cannot have type float32",
+        ),
+        (
+            "extern 'C' fn printf(pattern: string, ...) -> int32",
+            "printf(pattern='%d')",
+            "E0334: A variadic C call takes positional arguments only",
+        ),
+        (
+            "extern 'C' fn printf(pattern: string, ...) -> int32",
+            "printf('%d', ...[1])",
+            "E0334: A variadic C call takes positional arguments only",
+        ),
+        (
+            "extern 'C' fn pick(count: int32, ...) -> cstring",
+            "let found = pick(1, 'text')",
+            "E0334: A string argument cannot be passed to a variadic C call",
+        ),
+        ("extern 'C' fn printf(pattern: string, ...) -> int32", "printf()", "E0306: 'printf' expects 1 arguments"),
+        ("extern 'C' fn putchar(value: int32, ...) -> int32", "putchar(0)", "E0335: extern 'putchar' conflicts"),
+        (
+            "extern 'C' fn printf(pattern: string, ...) -> int32\nextern 'C' as 'printf' fn fixed(pattern: string) -> int32",
+            "printf('plain')",
+            "E0335: C symbol 'printf' is declared with two different signatures",
+        ),
+    ],
+)
+def test_variadic_c_calls_enforce_the_boundary(
+    native_codegen: Path, tmp_path: Path, declaration: str, call: str, message: str
+) -> None:
+    source = f"{declaration}\nfn main():\n    unsafe:\n        {call}\n"
+    output = tmp_path / "invalid.o"
+    result = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=15
+    )
+    assert result.returncode == 2
+    assert message in result.stdout
+    assert not output.exists()

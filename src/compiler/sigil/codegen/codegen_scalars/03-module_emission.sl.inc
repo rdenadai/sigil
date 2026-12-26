@@ -161,6 +161,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             let params: list[string] = []
             for kind in signature.parameter_types:
                 params.append(c_parameter_type(kind))
+            if signature.c_variadic:
+                params.append('...')
             let declaration = `declare {c_return_type(signature.return_type)} @{name}({', '.join(params)})`
             let prior = external.get(name, declaration)
             if prior != declaration:

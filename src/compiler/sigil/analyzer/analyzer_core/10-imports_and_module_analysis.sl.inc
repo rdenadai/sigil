@@ -9,9 +9,9 @@
 
     fn portable_type(self, kind: string) -> bool:
         let base = self.records.base(kind)
-        if self.classes.get(base) is not None or self.records.native_handles.contains(base):
+        if self.classes.get(base) is not None or self.records.native_handles.contains(base) or kind == 'cstring':
             return true
-        if base == 'array':
+        if base in ['array', 'ptr'] and self.records.arguments(kind).len() > 0:
             return self.portable_type(self.records.arguments(kind).get(0))
         if base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'range', 'Task', 'any', 'all', 'Union'] or self.records.contains(kind) or self.records.enum_type(kind) is not None:
             for argument in self.records.arguments(kind):
@@ -172,6 +172,11 @@
                     self.annotate(member, binding.type_name, binding.module_name, binding.name)
                     self.annotate(node, binding.type_name, binding.module_name, binding.name)
                     return binding.type_name
+                let declared = exported.functions.get(member.value)
+                if declared is Signature and declared.c_import_name != '':
+                    self.error(member.token, 'E0337', `C function '{declared.c_import_name}' can only be called directly`,
+                               help='Write a function that calls it in an unsafe: block, and use that function as the value')
+                    return ''
             if not exported.incomplete and not exported.other_names.contains(member.value) and exported.functions.get(member.value) is None and exported.values.get(member.value) is None and exported.record_types.get(member.value) is None and exported.class_names.get(member.value) is None:
                 self.error(node.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`)
                 return ''

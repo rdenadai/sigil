@@ -298,7 +298,11 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 pure=node.value.is_pure,
             )
             codegen_name = "main" if main else linkable_codegen_name(module_name, fn)
-            c_function = CFunction(node.metadata.get("c_name", fn)) if node.type == ASTType.EXTERN_DECLARATION else None
+            c_function = None
+            if node.type == ASTType.EXTERN_DECLARATION:
+                c_function = CFunction(
+                    node.metadata.get("c_name", fn), variadic=bool(node.metadata.get("extern_variadic"))
+                )
             symbol = FunctionSymbol(
                 fn,
                 kind,
@@ -711,7 +715,12 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 ):
                     raise NativeUnsupported("missing native named argument bindings")
                 if isinstance(symbol, FunctionSymbol) and not symbol.is_builtin:
-                    node.metadata.setdefault("bound_argument_types", symbol.type.parameters)
+                    parameters = symbol.type.parameters
+                    if symbol.c_function is not None and symbol.c_function.variadic:
+                        extras = tuple(node_types[id(argument)] for argument in node.children[len(parameters) :])
+                        node.metadata["bound_argument_types"] = parameters + extras
+                    else:
+                        node.metadata.setdefault("bound_argument_types", parameters)
                     if symbol.type.effects:
                         node.metadata.update(callee_effects=symbol.type.effects, performed_effects=symbol.type.effects)
                 if node.value in BUILTINS and symbol is None:

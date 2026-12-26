@@ -21,12 +21,14 @@
             self.error(node.token, 'E0332', `extern '{original}' cannot be generic`)
             return
         let params = node.children.get(0)
+        let formal: list[Node] = []
         let kinds: list[string] = []
         let machine: list[string] = []
+        let variadic = false
         for param in params.children:
             if param.kind == 'Variadic':
-                self.skip(param.token)
-                return
+                variadic := true
+                continue
             if param.children.len() > 1:
                 self.error(node.token, 'E0332', `extern '{original}' cannot have default arguments`)
                 return
@@ -38,6 +40,7 @@
                 self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind)} cannot cross the C boundary`,
                            help='Use a C scalar, ptr[T] or cstring, or string for a C string argument')
                 return
+            formal.append(param)
             kinds.append(kind)
             machine.append(c_llvm_type(kind))
         let returns = node.children.get(1).children
@@ -63,7 +66,7 @@
                 return
             blocking := true
         let declared = compiler_c_signature(name)
-        if declared != '' and declared != `{','.join(machine)}->{c_llvm_type(kind)}`:
+        if declared != '' and (variadic or declared != `{','.join(machine)}->{c_llvm_type(kind)}`):
             let parts = declared.split('->')
             let parameters = ', '.join(parts.get(0).split(','))
             self.error(node.token, 'E0335', `extern '{name}' conflicts with the declaration the compiler uses`,
@@ -72,21 +75,39 @@
         if self.functions.get(original, -1) >= 0 or self.imported_name(original):
             self.error(node.token, 'E0360', `Function '{original}' already declared`)
             return
-        let signature = Signature(original, node.token, params.children, kinds, kind, [], self.empty_generics)
+        let signature = Signature(original, node.token, formal, kinds, kind, [], self.empty_generics)
         signature.module_name := self.module_name
         signature.c_import_name := name
+        signature.c_variadic := variadic
         signature.blocking := blocking
         signature.pure := effects.value == 'explicit' and not blocking
         signature.finish_parameter := self.finish_parameters.get(original, '')
         let own = self.exports.c_imports.get(name)
-        if own is Signature and (kinds != own.parameter_types or kind != own.return_type):
+        if own is Signature and (variadic != own.c_variadic or kinds != own.parameter_types or kind != own.return_type):
             self.error(node.token, 'E0335', `C symbol '{name}' is declared with two different signatures`)
             return
         for imported_unit in self.modules.values():
             let previous = imported_unit.c_imports.get(name)
-            if previous is Signature and (kinds != previous.parameter_types or kind != previous.return_type):
+            if previous is Signature and (variadic != previous.c_variadic or kinds != previous.parameter_types or kind != previous.return_type):
                 self.error(node.token, 'E0335', `C symbol '{name}' is declared with two different signatures`)
                 return
         self.exports.c_imports.set(name, signature)
         self.functions.set(original, self.signatures.len())
         self.signatures.append(signature)
+
+
+    fn c_variadic_argument(self, argument: Node, returns: string) -> string:
+        let operand = argument.kind == 'UnaryExpression' and argument.children.len() > 0 ? argument.children.get(0) : argument
+        let expected = operand.kind == 'FloatLiteral' ? 'float64' : ''
+        let actual = self.expression_type(argument, expected)
+        if actual == '':
+            return ''
+        if actual not in ['int32', 'int64', 'float64', 'string'] and not is_c_pointer(actual):
+            self.error(argument.token, 'E0334', `A variadic C argument cannot have type {self.records.shown(actual)}`,
+                       help='Pass int32, int64, float64, ptr[T], cstring or string; convert others, as in int32(value)')
+            return ''
+        if actual == 'string' and is_c_pointer(returns):
+            self.error(argument.token, 'E0334', `A string argument cannot be passed to a variadic C call that returns {self.records.shown(returns)}`,
+                       help='The result may point into the temporary C string; pass a C-owned buffer instead')
+            return ''
+        return actual

@@ -65,13 +65,16 @@
                 has_defaults := true
         let has_named = false
         for argument in arguments:
+            if signature.c_variadic and argument.kind in ['NamedArgument', 'SpreadExpression']:
+                self.error(argument.token, 'E0334', 'A variadic C call takes positional arguments only')
+                return ''
             if argument.kind == 'NamedArgument':
                 has_named := true
             else if argument.kind == 'SpreadExpression':
                 self.skip(argument.token)
                 return ''
         let exact_arity = not has_named and not has_defaults and not parent_pool
-        if type_count == 0 and exact_arity and supplied != expected:
+        if type_count == 0 and exact_arity and (supplied < expected or supplied > expected and not signature.c_variadic):
             self.arity_error(node, signature, supplied)
             return signature.return_type
         let bound: list[int64] = []
@@ -106,6 +109,11 @@
                     self.error(argument.token, 'E0363', 'Positional argument cannot follow named argument')
                     return signature.return_type
                 if position >= expected:
+                    if signature.c_variadic:
+                        if self.c_variadic_argument(value, signature.return_type) == '':
+                            return ''
+                        source_index += 1
+                        continue
                     if exact_arity and type_count != 0:
                         break
                     self.error(node.token, 'E0306', `Function expects at most {expected} arguments`)
@@ -700,7 +708,8 @@
         if self.class_text_operand(value, kind):
             return 'none'
         if (not self.records.junction(kind) and self.records.contains_junction(kind) or
-                self.records.contains_class(kind) or self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
+                is_c_pointer(kind) and not self.records.contains(kind) or self.records.contains_class(kind) or
+                self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)
             return ''
         return kind == '' ? '' : 'none'
