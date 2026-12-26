@@ -11,7 +11,8 @@ from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
 from parser_ast import Node
 from project_manifest import ProjectManifest, find_manifest
-from project_packages import PackageResolution, canonical_path, resolve_packages
+from project_packages import PackageResolution, resolve_packages
+from project_paths import canonical_path
 
 const MAX_SOURCE_BYTES: int64 = 10485760
 const MAX_PROJECT_BYTES: int64 = 104857600
@@ -117,7 +118,7 @@ class SourceProject:
                 let help = `add '{first}' to [dependencies]`
                 return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0341', help=help))
         if chosen is not ProjectManifest:
-            let message = `dependency '{first}' has no resolution in the native driver`
+            let message = self.packages.pending.get(first, `dependency '{first}' has no resolution in the native driver`)
             return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0342'))
         if name == first:
             let message = `'{first}' is a package, not a module; import one of its modules, such as '{first}.<module>'`

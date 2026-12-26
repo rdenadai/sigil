@@ -4,6 +4,9 @@ import std.formats.toml as toml
 from std.formats.json import Json
 from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
+from package_git_source import GitUrlProblem, git_control, git_source, git_url_problem
+from package_versions import valid_version_range
+from project_paths import canonical_path
 
 extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
 extern 'C' fn read(descriptor: int32, memory: ptr[byte], count: int64) -> int64
@@ -19,6 +22,8 @@ export record ProjectDependency:
     name: string
     line: int64
     local_path: string = ''
+    source: string = ''
+    version_range: string = ''
 
 export record ProjectManifest:
     root: string
@@ -27,6 +32,9 @@ export record ProjectManifest:
     name: string
     version: string
     dependencies: map[string, ProjectDependency]
+    members: Option[list[string]] = None
+    lock_root: string = ''
+    cached: bool = false
 
 export fn manifest_failure(filename: string, message: string, text: string = '', line: int64 = 0,
                            column: int64 = 0, code: string = '') -> SourceFailure:
@@ -42,6 +50,8 @@ fn manifest_bytes(filename: string, display: string, discover: bool) -> Result[O
             return Err(manifest_failure(display, message, code=discover ? '' : 'E0343'))
         if descriptor == -3 and not discover:
             return Err(manifest_failure(display, `'{display}' is not a regular file`, code='E0343'))
+        if descriptor == -4 and not discover:
+            return Err(manifest_failure(display, `cannot read '{display}'`, code='E0343'))
         if descriptor < 0:
             return Ok(None)
         let chunk = calloc(CHUNK_BYTES, 1)
@@ -57,18 +67,21 @@ fn manifest_bytes(filename: string, display: string, discover: bool) -> Result[O
         let _ = close(descriptor)
         free(chunk)
         if length < 0:
+            if not discover:
+                return Err(manifest_failure(display, `cannot read '{display}'`, code='E0343'))
             return Ok(None)
         if length != 0:
             return Err(manifest_failure(display, 'project file exceeds the source size limit'))
         return Ok(bytes)
 
-fn read_manifest(filename: string, display: string, discover: bool) -> Result[Option[string], SourceFailure]:
+export fn read_metadata(filename: string, display: string, discover: bool,
+                        document: string = 'project file') -> Result[Option[string], SourceFailure]:
     let contents = try manifest_bytes(filename, display, discover)
     if contents is not list[byte]:
         return Ok(None)
     return match encoding.from_utf8(contents):
         Ok(text) => Ok(text)
-        Err(issue) => Err(manifest_failure(display, `cannot read project file: {issue.message}`))
+        Err(issue) => Err(manifest_failure(display, `cannot read {document}: {issue.message}`, code=document == 'project file' ? '' : 'E0343'))
 
 fn identifier(text: string) -> bool:
     if text == '':
@@ -112,13 +125,14 @@ fn package_details(filename: string, text: string, tables: map[string, Json]) ->
             return Err(package_field_failure(filename, text, 'version', '[package] version must be a string'))
     return Err(package_field_failure(filename, text, 'name', '[package] name must be an identifier'))
 
-fn workspace_members(filename: string, text: string, section: Json) -> Result[None, SourceFailure]:
+fn workspace_members(filename: string, text: string, section: Json) -> Result[list[string], SourceFailure]:
     let line = section_lines(text, 'workspace').get('members', 0)
     if section is map[string, Json] and section.len() == 1:
         let absent: Json = None
         let members = section.get('members', absent)
         if members is list[Json]:
             let seen: set[string] = {}
+            let folders: list[string] = []
             for item in members:
                 if item is not string or item == '':
                     return Err(manifest_failure(filename, '[workspace] every member is the path of a folder', text, line=line, code='E0343'))
@@ -128,7 +142,8 @@ fn workspace_members(filename: string, text: string, section: Json) -> Result[No
                     return Err(manifest_failure(filename, `[workspace] member '{item}' cannot have a pattern; list each folder`, text, line=line, code='E0343'))
                 if not seen.add(item):
                     return Err(manifest_failure(filename, '[workspace] a member is listed twice', text, line=line, code='E0343'))
-            return Ok(None)
+                folders.append(item)
+            return Ok(folders)
     return Err(manifest_failure(filename, '[workspace] has exactly the key \'members\', a list of folders', text, line=line, code='E0343'))
 
 fn key_name(value: string) -> string:
@@ -168,7 +183,7 @@ fn dependency_at(filename: string, text: string, item: ProjectDependency, value:
     if not identifier(item.name) or item.name == 'std':
         return Err(invalid_dependency(filename, text, item, 'a dependency key must be an identifier other than \'std\''))
     if value is string:
-        return Ok(item)
+        return with_range(filename, text, item, value)
     if value is not map[string, Json]:
         return Err(invalid_dependency(filename, text, item, 'expected a version string or a table such as { path = "..." }'))
     let fields = value.keys()
@@ -188,9 +203,52 @@ fn dependency_at(filename: string, text: string, item: ProjectDependency, value:
         if fields.len() != 1:
             return Err(invalid_dependency(filename, text, item, 'a path dependency takes only \'path\''))
         return Ok(ProjectDependency { ...item, local_path: folder })
-    if not value.contains('git') and not value.contains('version'):
+    let git = value.get('git', absent)
+    if git is string:
+        return git_dependency(filename, text, item, value, git)
+    if value.contains('tag') or value.contains('rev') or value.contains('folder'):
+        return Err(invalid_dependency(filename, text, item, '\'tag\', \'rev\', and \'folder\' need \'git\''))
+    let requested = value.get('version', absent)
+    if requested is not string:
         return Err(invalid_dependency(filename, text, item, 'give one of \'path\', \'git\', and \'version\''))
-    return Ok(item)
+    return with_range(filename, text, item, requested)
+
+fn with_range(filename: string, text: string, item: ProjectDependency, requested: string) -> Result[ProjectDependency, SourceFailure]:
+    if not valid_version_range(requested):
+        return Err(invalid_dependency(filename, text, item, `invalid version range '{requested}'`))
+    return Ok(ProjectDependency { ...item, version_range: requested })
+
+fn git_dependency(filename: string, text: string, item: ProjectDependency, value: map[string, Json],
+                  url: string) -> Result[ProjectDependency, SourceFailure]:
+    if value.contains('registry'):
+        return Err(invalid_dependency(filename, text, item, '\'registry\' takes a version, not \'git\''))
+    let selectors = 0
+    for key in ['tag', 'rev', 'version']:
+        if value.contains(key):
+            selectors += 1
+    if selectors > 1:
+        return Err(invalid_dependency(filename, text, item, 'give at most one of \'tag\', \'rev\', and \'version\''))
+    let trouble = git_url_problem(url)
+    if trouble is GitUrlProblem:
+        return Err(manifest_failure(filename, `dependency '{item.name}': {trouble.message}`, text, line=item.line, code=trouble.code))
+    let absent: Json = None
+    let reference = ''
+    for selector in ['tag', 'rev']:
+        let entry = value.get(selector, absent)
+        if entry is string:
+            if entry.starts_with('-') or git_control(entry):
+                return Err(invalid_dependency(filename, text, item, `invalid {selector} '{entry}'`))
+            reference := `{selector}={entry}`
+    let raw_folder = value.get('folder', absent)
+    let folder = raw_folder is string ? raw_folder : ''
+    if folder != '' and (path.is_absolute(folder) or folder == '.' or '..' in path.parts(folder) or
+                         path.normalize(folder) != folder or folder.contains('\\') or folder.contains('\0')):
+        return Err(invalid_dependency(filename, text, item, `folder '{folder}' must be a plain relative path such as 'libs/text'`))
+    let dependency = ProjectDependency { ...item, source: git_source(url, folder, reference) }
+    if reference != '':
+        return Ok(dependency)
+    let requested = value.get('version', absent)
+    return with_range(filename, text, dependency, requested is string ? requested : '*')
 
 fn read_dependencies(filename: string, text: string, section: map[string, Json]) -> Result[map[string, ProjectDependency], SourceFailure]:
     let dependencies: map[string, ProjectDependency] = {}
@@ -203,17 +261,11 @@ fn read_dependencies(filename: string, text: string, section: map[string, Json])
         dependencies.set(name, try dependency_at(filename, text, item, section.get(name, absent)))
     return Ok(dependencies)
 
-fn manifest_tables(filename: string, text: string) -> Result[map[string, Json], SourceFailure]:
-    return match toml.parse(text):
-        Ok(value) => Ok(value)
-        Err(issue) => Err(manifest_failure(filename, `cannot read project file: {issue.message}`, text,
-                                           line=issue.line, column=issue.column))
-
-fn parse_manifest(folder: string, filename: string, text: string) -> Result[ProjectManifest, SourceFailure]:
-    let tables = try manifest_tables(filename, text)
+fn parse_manifest(folder: string, filename: string, text: string, tables: map[string, Json]) -> Result[ProjectManifest, SourceFailure]:
     let absent: Json = None
+    let members: Option[list[string]] = None
     if tables.contains('workspace'):
-        try workspace_members(filename, text, tables.get('workspace', absent))
+        members := try workspace_members(filename, text, tables.get('workspace', absent))
     let (name, version) = try package_details(filename, text, tables)
     let dependencies: map[string, ProjectDependency] = {}
     if tables.contains('dependencies'):
@@ -224,22 +276,69 @@ fn parse_manifest(folder: string, filename: string, text: string) -> Result[Proj
             return Err(manifest_failure(filename, '[dependencies] needs a [package]; declare them in a member', text, code='E0343'))
         dependencies := try read_dependencies(filename, text, section)
     return Ok(ProjectManifest { root: folder, filename: filename, lines: source_lines(text),
-                                name: name, version: version, dependencies: dependencies })
+                                name: name, version: version, dependencies: dependencies, members: members })
 
-export fn find_manifest(start: string) -> Result[Option[ProjectManifest], SourceFailure]:
+fn workspace_header(text: string) -> bool:
+    for raw in source_lines(text):
+        let line = raw.trim()
+        let closing = line.find(']')
+        if line.starts_with('[') and closing is int64 and line.slice(1, closing).trim() == 'workspace':
+            return true
+    return false
+
+fn read_declared(folder: string, filename: string, text: string, tables: map[string, Json],
+                 workspace_only: bool) -> Result[Option[ProjectManifest], SourceFailure]:
+    if workspace_only and not tables.contains('workspace'):
+        return Ok(None)
+    return Ok(try parse_manifest(folder, filename, text, tables))
+
+fn unreadable_manifest(filename: string, text: string, issue: toml.TomlError,
+                       workspace_only: bool) -> Result[Option[ProjectManifest], SourceFailure]:
+    if workspace_only and not workspace_header(text):
+        return Ok(None)
+    return Err(manifest_failure(filename, `cannot read project file: {issue.message}`, text, line=issue.line, column=issue.column))
+
+fn read_declared_manifest(folder: string, filename: string, text: string,
+                          workspace_only: bool = false) -> Result[Option[ProjectManifest], SourceFailure]:
+    return match toml.parse(text):
+        Ok(tables) => read_declared(folder, filename, text, tables, workspace_only)
+        Err(issue) => unreadable_manifest(filename, text, issue, workspace_only)
+
+fn scan_manifest(start: string, workspace_only: bool) -> Result[Option[ProjectManifest], SourceFailure]:
     let folder = start
     loop true:
         let filename = path.join(folder, MANIFEST)
-        let text = try read_manifest(filename, filename, true)
+        let text = try read_metadata(filename, filename, true)
         if text is string:
-            return Ok(try parse_manifest(folder, filename, text))
+            let found = try read_declared_manifest(folder, filename, text, workspace_only)
+            if found is ProjectManifest:
+                return Ok(found)
         let parent = path.parent(folder)
         if parent == folder:
             return Ok(None)
         folder := parent
 
+export fn find_manifest(start: string) -> Result[Option[ProjectManifest], SourceFailure]:
+    let project = try scan_manifest(start, false)
+    if project is not ProjectManifest:
+        return Ok(None)
+    let parent = path.parent(project.root)
+    if project.members is not None or parent == project.root:
+        return Ok(ProjectManifest { ...project, lock_root: project.root })
+    let workspace = try scan_manifest(parent, true)
+    if workspace is ProjectManifest:
+        let members = workspace.members ?? []
+        let root = canonical_path(workspace.root) ?? workspace.root
+        let selected = canonical_path(project.root) ?? project.root
+        for member in members:
+            if path.join(root, member) == selected:
+                return Ok(ProjectManifest { ...project, lock_root: workspace.root })
+    return Ok(ProjectManifest { ...project, lock_root: project.root })
+
 export fn read_package_manifest(folder: string, display: string) -> Result[ProjectManifest, SourceFailure]:
-    let text = try read_manifest(path.join(folder, MANIFEST), display, false)
+    let text = try read_metadata(path.join(folder, MANIFEST), display, false)
     if text is string:
-        return parse_manifest(folder, display, text)
+        let found = try read_declared_manifest(folder, display, text)
+        if found is ProjectManifest:
+            return Ok(found)
     return Err(manifest_failure(display, `package has no manifest '{display}'`, code='E0343'))

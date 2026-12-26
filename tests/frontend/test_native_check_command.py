@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from src.cli.command import main
+from src.packages.git import tree_checksum
+from src.packages.lock import LockEntry, render_lock
 
 
 DERIVED_BOX = """class Plain:
@@ -497,6 +499,104 @@ def test_native_path_dependency_graph(
     else:
         manifest.write_text(f'[package]\nname = "{words_name}"\n')
     (words / "piece.sl").write_text("module words.piece\nexport fn text() -> string:\n    return 'hello'\n")
+    before = sorted(tmp_path.rglob("*"))
+
+    native = run_check(native_check_binary, tmp_path, "--format=json", str(entry))
+    assert (native.returncode, native.stderr) == (0, "")
+    assert main(["check", "--format=json", str(entry)]) == 0
+    payload = json.loads(native.stdout)
+    assert [item["code"] for item in payload["diagnostics"]] == ([] if code is None else [code])
+    assert payload == json.loads(capsys.readouterr().out)
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.fixture
+def locked_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
+    workspace = tmp_path / "workspace"
+    member = workspace / "apps/tool"
+    member.mkdir(parents=True)
+    entry = member / "start.sl"
+    entry.write_text("import demo.words\nfn main():\n    print(demo.words.hello())\n")
+    (workspace / "sigil.toml").write_text('[workspace]\nmembers = ["apps/tool"]\n')
+    (member / "sigil.toml").write_text(
+        '[package]\nname = "tool"\n[dependencies]\n'
+        'demo = { git = "https://example.invalid/demo", version = ">=1.2, <2" }\n'
+    )
+    cached = tmp_path / "tree"
+    cached.mkdir()
+    (cached / "sigil.toml").write_text('[package]\nname = "demo"\nversion = "1.3.0"\n')
+    (cached / "words.sl").write_text("module demo.words\nexport fn hello() -> string:\n    return 'hello'\n")
+    checksum = tree_checksum(cached)
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    source = cache / "sigil/src" / checksum.removeprefix("sha256v2:")
+    source.parent.mkdir(parents=True)
+    cached.rename(source)
+    lock = workspace / "sigil.lock"
+    commit = "a" * 40
+    lock.write_text(render_lock([LockEntry("demo", "1.3.0", f"git+https://example.invalid/demo#{commit}", checksum)]))
+    (member / "sigil.lock").write_text("version = 2\n")
+    return entry, lock, source
+
+
+@pytest.mark.parametrize(
+    ("scenario", "code"),
+    [
+        ("locked", None),
+        ("unlisted", "E0343"),
+        ("nearest_unlisted", "E0343"),
+        ("unrelated_parent", None),
+        ("bad_root_lock", "E0343"),
+        ("symlinked_lock", "E0343"),
+        ("missing_lock", "E0342"),
+        ("missing_cache", "E0342"),
+        ("symlinked_cache", "E0342"),
+        ("mismatched_version", "E0342"),
+        ("invalid_checksum", "E0343"),
+        ("legacy_checksum", "E0342"),
+        ("missing_commit", "E0343"),
+        ("duplicate_package", "E0343"),
+    ],
+)
+def test_native_workspace_lock_selection_and_git_cache(
+    scenario: str,
+    code: str | None,
+    native_check_binary: Path,
+    locked_workspace: tuple[Path, Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    entry, lock, cached = locked_workspace
+    if scenario == "unlisted":
+        (lock.parent / "sigil.toml").write_text("[workspace]\nmembers = []\n")
+    elif scenario == "nearest_unlisted":
+        (entry.parent.parent / "sigil.toml").write_text("[workspace]\nmembers = []\n")
+    elif scenario == "unrelated_parent":
+        (entry.parent.parent / "sigil.toml").write_text("[package\n")
+    elif scenario == "bad_root_lock":
+        lock.write_text("version = 4\n")
+    elif scenario == "symlinked_lock":
+        actual = lock.with_suffix(".toml")
+        lock.rename(actual)
+        lock.symlink_to(actual)
+    elif scenario == "missing_lock":
+        lock.unlink()
+    elif scenario in {"missing_cache", "symlinked_cache"}:
+        moved = cached.with_name("moved")
+        cached.rename(moved)
+        if scenario == "symlinked_cache":
+            cached.symlink_to(moved, target_is_directory=True)
+    elif scenario == "mismatched_version":
+        lock.write_text(lock.read_text().replace('version = "1.3.0"', 'version = "2.0.0"'))
+    elif scenario == "invalid_checksum":
+        lock.write_text(lock.read_text().replace(cached.name, "../outside"))
+    elif scenario == "legacy_checksum":
+        lock.write_text(lock.read_text().replace("sha256v2:", "sha256:"))
+    elif scenario == "missing_commit":
+        lock.write_text(lock.read_text().replace("#" + "a" * 40, ""))
+    elif scenario == "duplicate_package":
+        text = lock.read_text()
+        lock.write_text(text + text[text.index("[[package]]") :])
     before = sorted(tmp_path.rglob("*"))
 
     native = run_check(native_check_binary, tmp_path, "--format=json", str(entry))

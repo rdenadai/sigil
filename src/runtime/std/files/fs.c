@@ -482,20 +482,25 @@ void sigil_fs_stat_link(const sigil_string *path, info_result *result) {
     read_info(path, lstat, result);
 }
 
-/* Return a regular file descriptor, -2 for a symlink, -3 for another file type, or
- * -1 for an unavailable file. Discovery also requires the caller's ownership. */
+/* Return a regular file descriptor, -1 for a missing or foreign-owned file, -2 for
+ * a symlink, -3 for another file type, or -4 for an inspection or open error. */
 int32_t sigilc_open_regular(const char *name, int32_t require_owner) {
     struct stat details;
     uid_t owner = getuid();
-    if (lstat(name, &details) != 0 || (require_owner && details.st_uid != owner)) return -1;
+    if (lstat(name, &details) != 0) return errno == ENOENT ? -1 : -4;
+    if (require_owner && details.st_uid != owner) return -1;
     if (S_ISLNK(details.st_mode)) return -2;
     if (!S_ISREG(details.st_mode)) return -3;
 
     int descriptor = open_retrying(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    if (descriptor < 0) return -1;
-    if (fstat(descriptor, &details) != 0 || (require_owner && details.st_uid != owner) || !S_ISREG(details.st_mode)) {
+    if (descriptor < 0) return errno == ENOENT ? -1 : errno == ELOOP ? -2 : -4;
+    if (fstat(descriptor, &details) != 0) {
         close(descriptor);
-        return -1;
+        return -4;
+    }
+    if ((require_owner && details.st_uid != owner) || !S_ISREG(details.st_mode)) {
+        close(descriptor);
+        return !S_ISREG(details.st_mode) ? -3 : -1;
     }
     return descriptor;
 }
