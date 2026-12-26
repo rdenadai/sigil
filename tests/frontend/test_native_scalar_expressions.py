@@ -43,3 +43,32 @@ def test_native_frontend_passes_scalar_static_members_to_llvm(
     assert main(["run", str(source)]) == 0
     captured = capfd.readouterr()
     assert (captured.out, captured.err) == (PRIMITIVE_OUTPUT, "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_short_circuits_chains_and_keeps_owned_operands(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn midpoint() -> int32:
+    print('middle')
+    return 5
+fn marked(text: string) -> string:
+    print(text)
+    return text.upper()
+fn failed() -> Result[string, string]:
+    return Err('stop')
+fn compare_checked() -> Result[bool, string]:
+    return Ok(marked('a') < (try failed()) < marked('skipped'))
+fn main():
+    print(0 < midpoint() < 10)
+    print(10 < 5 < midpoint())
+    print(marked('a') < marked('b') <= marked('b'))
+    print(marked('z') < marked('a') < marked('skipped'))
+    print(compare_checked())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "middle\ntrue\nfalse\na\nb\nb\ntrue\nz\na\nfalse\na\nErr(stop)\n",
+        "",
+    )

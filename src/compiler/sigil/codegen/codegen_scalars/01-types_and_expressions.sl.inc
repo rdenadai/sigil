@@ -249,6 +249,8 @@ class ScalarFunction:
             return self.emit_match(node, kind)
         if node.kind == 'CoalesceExpression':
             return self.coalesce(node, kind)
+        if node.kind == 'ChainedComparisonExpression':
+            return self.compare_chain(node)
         if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
             let stored = try self.assign_identifier(node)
             return Ok(Operand { ...stored, value: self.retain(stored), owned: self.needs_storage(stored.kind) })
@@ -654,7 +656,18 @@ class ScalarFunction:
         return Ok(Operand { kind: 'bool', value: matches })
 
     fn compare(self, node: Node) -> Result[string, CodegenError]:
-        let predicate = match node.token.kind:
+        let lhs = node.children.get(0)
+        let rhs = node.children.get(1)
+        let start = self.managed_slots.len()
+        let left = self.hold_argument(try self.expression(lhs))
+        let right = try self.expression(rhs)
+        let value = try self.compare_values(node, lhs, left, rhs, right)
+        self.release(right)
+        self.release_temporaries(start)
+        return Ok(value)
+
+    fn compare_values(self, operator: Node, lhs: Node, left: Operand, rhs: Node, right: Operand) -> Result[string, CodegenError]:
+        let predicate = match operator.token.kind:
             '==' => 'eq'
             '!=' => 'ne'
             '<' => 'lt'
@@ -663,35 +676,21 @@ class ScalarFunction:
             '>=' => 'ge'
             _ => ''
         if predicate == '':
-            return Err(unsupported(node))
-        let lhs = node.children.get(0)
-        let rhs = node.children.get(1)
-        let left = try self.expression(lhs)
-        let held = self.needs_storage(left.kind)
-        if held:
-            left := Operand { ...left, value: self.retain(left), owned: true }
-            let _ = self.hold_temporary(left)
-        let right = try self.expression(rhs)
-        if held:
-            let _ = self.managed_slots.pop()
+            return Err(unsupported(operator))
         let family = self.layouts.reference_family(left.kind)
         let aggregate = (left.kind.starts_with('tuple[') or sum_parts(left.kind).len() != 0 or
             self.layouts.records.get(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
-                return Err(unsupported(node))
+                return Err(unsupported(operator))
             let same = self.equal_values(left.kind, left.value, right.value)
-            self.release(left)
-            self.release(right)
             return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         if left.kind == 'string' and right.kind == 'string':
             let order = self.output(`call i32 @sigil_string_compare(ptr {left.value}, ptr {right.value})`)
-            self.release(left)
-            self.release(right)
             let relation = predicate in ['eq', 'ne'] ? predicate : `s{predicate}`
             return Ok(self.output(`icmp {relation} i32 {order}, 0`))
         if self.needs_storage(left.kind) or self.needs_storage(right.kind):
-            return Err(unsupported(node))
+            return Err(unsupported(operator))
         if floating(left.kind) or floating(right.kind):
             let precision = left.kind == 'float64' or right.kind == 'float64' ? 'float64' : 'float32'
             let a = try self.coerce(left, precision, lhs)
