@@ -164,14 +164,7 @@ class ScalarFunction:
         if protocol_layout is LoweredProtocol:
             return self.convert_protocol(operand, target, protocol_layout, node)
         if target.starts_with('Option['):
-            if operand.kind == 'none':
-                return Ok(Operand { kind: target, value: 'zeroinitializer' })
-            let inner = sum_parts(target).get(0)
-            let payload = try self.convert(operand, inner, node)
-            let ty = self.layouts.llvm_type(target)
-            let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 true, 0`)
-            let value = self.output(`insertvalue {ty} {tagged}, {self.layouts.payload_type(inner)} {payload.value}, 1`)
-            return Ok(Operand { kind: target, value: value, owned: payload.owned })
+            return self.convert_option(operand, target, node)
         let value = try self.coerce(operand, target, node)
         return Ok(Operand { kind: target, value: value, owned: operand.owned })
 

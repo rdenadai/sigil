@@ -5,6 +5,38 @@
         let tagged = success ? self.output(`insertvalue {ty} zeroinitializer, i8 1, 0`) : 'zeroinitializer'
         return self.output(`insertvalue {ty} {tagged}, {self.layouts.payload_type(parts.get(index))} {value}, {index + 1}`)
 
+    fn present_option(self, kind: string, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
+        let inner = sum_parts(kind).get(0)
+        let payload = try self.convert(operand, inner, node)
+        let ty = self.layouts.llvm_type(kind)
+        let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 true, 0`)
+        let value = self.output(`insertvalue {ty} {tagged}, {self.layouts.payload_type(inner)} {payload.value}, 1`)
+        return Ok(Operand { kind: kind, value: value, owned: payload.owned })
+
+    fn convert_option(self, operand: Operand, kind: string, node: Node) -> Result[Operand, CodegenError]:
+        if operand.kind == 'none':
+            return Ok(Operand { kind: kind, value: 'zeroinitializer' })
+        if not operand.kind.starts_with('Option['):
+            return self.present_option(kind, operand, node)
+        let source = self.layouts.llvm_type(operand.kind)
+        let target = self.layouts.llvm_type(kind)
+        let slot = self.entry_slot(target)
+        let label = self.next_label()
+        let present = self.output(`extractvalue {source} {operand.value}, 0`)
+        self.lines.append(`    br i1 {present}, label %convert_some{label}, label %convert_none{label}`)
+        self.lines.append(`convert_some{label}:`)
+        let value = self.output(`extractvalue {source} {operand.value}, 1`)
+        let inner = sum_parts(operand.kind).get(0)
+        let payload = Operand { kind: inner, value: value, owned: operand.owned }
+        let mapped = self.retain(try self.present_option(kind, payload, node))
+        self.lines.append(`    store {target} {mapped}, ptr {slot}`)
+        self.lines.append(`    br label %convert_done{label}`)
+        self.lines.append(`convert_none{label}:`)
+        self.lines.append(`    store {target} zeroinitializer, ptr {slot}`)
+        self.lines.append(`    br label %convert_done{label}`)
+        self.lines.append(`convert_done{label}:`)
+        return Ok(Operand { kind: kind, value: self.output(`load {target}, ptr {slot}`), owned: true })
+
     fn result_expression(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         if node.children.len() != 1:
             return Err(unsupported(node))

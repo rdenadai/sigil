@@ -9,6 +9,7 @@ import pytest
 from src import main as compiler
 from src.cli.toolchain import LinkOptions
 from src.runtime_sources import RuntimeParts
+from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
@@ -442,6 +443,59 @@ fn main():
     assert compiler.link_program(output, executable, tmp_path, LinkOptions())
     execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
     assert (execution.returncode, execution.stdout, execution.stderr) == (0, "1\n3000000000\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_widens_options_and_preserves_absence(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn fallback(value: Option[int64]) -> int64:
+    return value ?? 3000000000
+fn main():
+    for choice in [true, false]:
+        let narrow: Option[int32] = choice ? -17 : None
+        let wide: Option[int64] = narrow
+        print(fallback(choice ? -3 : None))
+        print(fallback(wide))
+        print(fallback(narrow))
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "-3\n-17\n-17\n3000000000\n3000000000\n3000000000\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_propagates_discarded_results(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn allocate() -> Result[list[string], string]:
+    return Ok(['owned'])
+fn check(ok: bool) -> Result[None, string]:
+    if not ok:
+        return Err(`error {42}`)
+    return Ok(None)
+fn run(ok: bool) -> Result[int32, string]:
+    try allocate()
+    try check(ok)
+    print('continued')
+    return Ok(7)
+fn main():
+    let failure = run(false)
+    let success = run(true)
+    print(match failure:
+        Ok(_) => 'unexpected'
+        Err(message) => message
+    )
+    print(match success:
+        Ok(value) => value
+        Err(_) => -1
+    )
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "continued\nerror 42\n7\n", "")
 
 
 @pytest.mark.e2e
