@@ -99,6 +99,11 @@ class MethodTypeOpsCodegenMixin:
 
         It is a function, or the number of a callback of the type.
         """
+        if self._type_ops_contains_complex(kind):
+            # A complex value has no count: to hold it puts a copy in the slot, and the caller has its own copy there.
+            layout = self._collection_element_llvm_type(kind).as_pointer()
+            values = [self._builder.load(self._builder.bitcast(slot, layout)) for slot in slots]
+            slots = tuple(self._store_member_operand(value, kind, "held_value") for value in values)
         for slot in slots:
             self._hold_value(self._builder, kind, slot, release=False)
         function = self._emit_type_ops_callbacks(kind)[operation] if isinstance(operation, int) else operation
@@ -151,17 +156,19 @@ class MethodTypeOpsCodegenMixin:
             symbol = self._layout_symbol(base.name) if isinstance(base, ClassType) else None
             if isinstance(symbol, ClassSymbol) and symbol.method_roots(node.value):
                 return None
-        slot = self._store_member_operand(value, kind, "compared_value")
         if node.value == "hash":
-            return self._emit_held_operation(kind, 5, slot)
-        # The receiver belongs to its variable, which the argument can replace.
-        self._hold_value(self._builder, kind, slot, release=False)
+            return self._emit_held_operation(kind, 5, self._store_member_operand(value, kind, "compared_value"))
+        # The receiver belongs to its variable, which the argument can replace. An early exit from it releases this too.
+        if counted := self._is_counted(kind):
+            value = self._acquire_value(value, kind, track=True)
+        slot = self._store_member_operand(value, kind, "compared_value")
         with self._provided_arguments(node) as (argument,):
             operand, operand_slot = self._emit_member_operand(argument, kind, "compared_argument")
             operation = self._order_function(kind) if node.value == "compare" else 4
             result = self._emit_held_operation(kind, operation, slot, operand_slot)
             self._release_collection_operand(argument, operand, kind)
-        self._hold_value(self._builder, kind, slot, release=True)
+        if counted:
+            self._release_expression_temporary(value, kind)
         return result
 
     # Objects that compare with their own `equals`.
