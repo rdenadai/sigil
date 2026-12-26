@@ -55,10 +55,18 @@ def missing_sanitizers(compiler: str) -> str | None:
     return None if result.returncode == 0 else _NO_SANITIZERS.format(compiler=compiler, output=result.stderr.strip())
 
 
+# The function that gives the constant of a literal. Without it, the one of the runtime makes an object that is counted
+# and freed, so that a missing or an extra release is found. After `opt -O3` it is no longer there.
+_LITERAL = re.compile(r"^define \w+ (\S+) @sigil_string_literal\(.*?^\}$", re.MULTILINE | re.DOTALL)
+
+
 def instrument(source: Path, output: Path, run: RunCommand, *, attribute: str, passes: str) -> None:
     """Compile LLVM IR into the object `output`, with the checks of a sanitizer in each function."""
     marked, checked = (output.with_name(f"{output.stem}_{step}.ll") for step in ("marked", "checked"))
-    marked.write_text(re.sub(r"^(define .*) \{$", rf"\1 {attribute} {{", source.read_text(), flags=re.MULTILINE))
+    llvm_ir = source.read_text()
+    if attribute == "sanitize_address":
+        llvm_ir = _LITERAL.sub(r"declare \1 @sigil_string_literal(\1)", llvm_ir)
+    marked.write_text(re.sub(r"^(define .*) \{$", rf"\1 {attribute} {{", llvm_ir, flags=re.MULTILINE))
     run(["opt", f"-passes={passes}", "-S", str(marked), "-o", str(checked)])
     run(["llc", "-O0", str(checked), "-filetype=obj", "-o", str(output)])
 

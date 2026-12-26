@@ -1,3 +1,4 @@
+import re
 from textwrap import dedent
 
 import pytest
@@ -13,13 +14,17 @@ def test_codegen_lowers_string_literal_to_global_constant() -> None:
         """
         fn main() -> None:
             let value: string = 'hello'
+            let same: string = 'hello'
         """
     )
     tokens = Lexer("strings.sl", source.splitlines()).tokenize()
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert "sigil_string_new_static" in ir_text
+    # Bytes, characters, a count that says "never counted", and bytes that are a constant.
+    cells = re.findall(r"= private constant \{[^}]*\} \{.*, i64 5, i64 5, i64 0, i8 0\}", ir_text)
+    assert len(cells) == 1, ir_text
+    assert "sigil_string_new" not in ir_text
 
 
 def test_codegen_lowers_char_literal_to_unicode_scalar() -> None:

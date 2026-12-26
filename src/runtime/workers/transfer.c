@@ -172,13 +172,14 @@ static uint8_t walk_message(const sigil_message_type *type, uint8_t *slot, objec
 /* Whether nothing else refers to an object. */
 static uint8_t is_unique(const sigil_shape *shape, void *object) {
     switch ((sigil_shape_kind)shape->kind) {
-        case SHAPE_STRING: return ((const sigil_string *)object)->refcount == 1;
+        /* A literal has the count 0: it is a constant that every worker can read. */
+        case SHAPE_STRING: return ((const sigil_string *)object)->refcount <= 1;
         case SHAPE_COMPLEX: return 1;
         case SHAPE_LIST: return ((const sigil_list *)object)->refcount == 1;
         case SHAPE_SET: return ((const sigil_set *)object)->refcount == 1 && ((const sigil_set *)object)->list->refcount == 1;
         case SHAPE_ARRAY: return ((const sigil_array *)object)->refcount == 1;
         case SHAPE_MAP: return ((const sigil_map *)object)->refcount == 1;
-        /* The cell of a variant without fields has the count 0: it is a constant that every worker can read. */
+        /* So has the cell of a variant without fields. */
         case SHAPE_ENUM: return ((const sigil_enum *)object)->count <= 1;
         case SHAPE_MATRIX: return *(const uint64_t *)object == 1;
         /* A handle belongs to one worker, so another worker always gets a new one. */
@@ -264,7 +265,8 @@ static sigil_map *copy_map(crossing *state, const sigil_shape *shape, const sigi
     return copy;
 }
 
-static sigil_string *copy_string(crossing *state, const sigil_string *text) {
+static sigil_string *copy_string(crossing *state, sigil_string *text) {
+    if (text->refcount == 0) return text;
     /* The bytes of a literal are a constant of the program, which every worker can read. */
     sigil_string *copy = text->storage == SIGIL_BYTES_STATIC
         ? sigil_string_new_static(text->bytes, text->byte_length, text->scalar_length)
