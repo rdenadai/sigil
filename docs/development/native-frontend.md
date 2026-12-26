@@ -49,13 +49,15 @@ Python or llvmlite. The bootstrap remains versioned and reproducible.
 - Complete a self-build and compare the second compiler with the first on the
   same corpus and bootstrap sources. Record reproducible behavior and compiler
   equivalence before changing the default.
-- Run the full Python regression and differential suites while porting compiler
-  modules. After parity, port language tests to Sigil and run them with the
-  native compiler.
-- Use the Python suite as the benchmark baseline. With identical input, target,
-  LLVM version and optimization settings, measure compilation through object
-  emission, link time, generated-program runtime and peak RSS. Record evidence
-  and any regressions in Forgejo #466.
+- Use the Python regression and differential suites to check parity throughout
+  the migration. Run the full suite against both compilers once the native
+  stages are connected. After parity, port language tests to Sigil and run them
+  with the compiler produced by the self-build.
+- Use the same suite workloads to compare the compilers. Under identical inputs,
+  target, LLVM version and optimization settings, record wall time for each
+  compiler phase through object emission, link time, generated-program runtime
+  and peak RSS for the compiler and generated programs. Record results relative
+  to the Python baseline and any regressions in Forgejo #466.
 
 ### Experimental native object emission
 
