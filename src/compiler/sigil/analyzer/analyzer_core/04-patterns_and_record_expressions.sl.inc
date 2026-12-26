@@ -37,6 +37,11 @@
         if pattern.kind == 'StructPattern':
             return self.record_pattern(pattern, subject, names)
         let family = self.records.base(subject)
+        if pattern.kind == 'TuplePattern':
+            if family == 'tuple' and not self.fixed_tuple_matchable(subject):
+                self.skip(pattern.token)
+                return false
+            return self.fixed_tuple_pattern(pattern, subject, names)
         if pattern.kind == 'ResultPattern':
             if family != 'Result':
                 if family == 'Option' and self.records.base(self.records.arguments(subject).get(0)) != 'Result':
@@ -90,6 +95,43 @@
             return true
         self.skip(pattern.token)
         return false
+
+    fn fixed_tuple_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
+        let family = self.records.base(subject)
+        if family in ['tuple...', 'Option']:
+            self.skip(pattern.token)
+            return false
+        let count = pattern.children.len()
+        let rest = count > 0 and pattern.children.get(count - 1).kind == 'RestPattern'
+        let prefix = rest ? count - 1 : count
+        let parts = self.records.arguments(subject)
+        if family != 'tuple' or prefix > parts.len() or not rest and prefix != parts.len():
+            self.error(pattern.token, 'E0300', 'Tuple pattern does not match subject tuple')
+            return false
+        self.annotate(pattern, subject)
+        for index in 0..prefix:
+            if not self.check_pattern(pattern.children.get(index), parts.get(index), names):
+                return false
+        if rest:
+            let tail = pattern.children.get(prefix)
+            let remaining: list[string] = []
+            for index in prefix..parts.len():
+                remaining.append(parts.get(index))
+            let kind = self.records.apply_type('tuple', remaining)
+            if tail.value != '_':
+                return self.bind_pattern(tail, kind, names)
+            self.annotate(tail, kind)
+        return true
+
+    fn fixed_tuple_matchable(self, subject: string) -> bool:
+        for part in self.records.arguments(subject):
+            let family = self.records.base(part)
+            if family == 'tuple':
+                if not self.fixed_tuple_matchable(part):
+                    return false
+            else if self.classes.get(family) is None and part not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
+                return false
+        return true
 
     fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string, defer_value: bool) -> string:
         let names = PatternBindings()
@@ -159,8 +201,11 @@
         let irrefutable_arm = false
         let patterns: list[Node] = []
         let family = self.records.base(subject)
+        if family == 'tuple' and (not self.fixed_tuple_matchable(subject) or self.records.frozen_class_cycle(subject) != ''):
+            self.skip(node.token)
+            return ''
         let optional_class = family == 'Option' and self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout
-        if (family != 'Result' and not optional_class and self.records.contains_class(subject)) or (self.class_order.len() != 0 and self.composite_enum_match(subject)):
+        if (family not in ['Result', 'tuple'] and not optional_class and self.records.contains_class(subject)) or (self.class_order.len() != 0 and self.composite_enum_match(subject)):
             self.skip(node.token)
             return ''
         let enumeration = self.records.enum_type(subject)
@@ -197,7 +242,7 @@
                 return ''
             if arm.children.len() == 2:
                 patterns.append(pattern)
-                irrefutable_arm := irrefutable(pattern)
+                irrefutable_arm := family == 'tuple' ? covers_fixed_tuple(pattern) : irrefutable(pattern)
             if node.kind == 'MatchStatement':
                 self.check_discarded_value(value, kind, match_arm=true)
                 continue
@@ -211,6 +256,12 @@
         let last = node.children.get(node.children.len() - 1)
         let final = last.children.get(0)
         let covered = union_subject ? self.covers_union(subject, patterns) : covers_match(subject, patterns, self.records)
+        if family == 'tuple' and not covered:
+            for pattern in patterns:
+                covered := covered or covers_fixed_tuple(pattern)
+            if not covered:
+                self.skip(final.token)
+                return ''
         if union_subject and not covered:
             self.error(node.token, 'E0320', `match does not cover every member of {self.records.shown(subject)}`)
             return ''

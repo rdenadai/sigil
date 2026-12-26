@@ -56,6 +56,14 @@ export fn irrefutable(pattern: Node) -> bool:
         return true
     return false
 
+export fn covers_fixed_tuple(pattern: Node) -> bool:
+    if pattern.kind == 'TuplePattern' or pattern.kind == 'BindingPattern':
+        for child in pattern.children:
+            if child.kind != 'RestPattern' and not covers_fixed_tuple(child):
+                return false
+        return true
+    return irrefutable(pattern)
+
 fn gather_choices(pattern: Node, choices: list[Node]) -> None:
     if pattern.kind == 'BindingPattern' or pattern.kind == 'OrPattern':
         for child in pattern.children:
