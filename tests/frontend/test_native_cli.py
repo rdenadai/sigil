@@ -70,6 +70,39 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_runs_nested_class_field_assignments(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Worker:
+    pub done: bool = false
+    pub count: int32 = 0
+class WorkerRef:
+    pub current: Worker
+    fn new(current: Worker):
+        self.current = current
+class Group:
+    pub lead: WorkerRef
+    fn new(lead: WorkerRef):
+        self.lead = lead
+fn update(group: Group):
+    group.lead.current.done := true
+    group.lead.current.count += 7
+fn main():
+    let worker = Worker()
+    update(Group(WorkerRef(worker)))
+    print(worker.done)
+    print(worker.count)
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    output = capfd.readouterr()
+    assert (output.out, output.err) == ("true\n7\n", "")
+
+
+@pytest.mark.e2e
 def test_native_runs_text_methods_through_fields(
     native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

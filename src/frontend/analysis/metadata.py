@@ -470,7 +470,18 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     node.metadata.update(bound_argument_types=symbol.type.parameters, is_builtin_call=False)
             if owner == "@narrowed":
                 continue
-            if owner == "@static-field":
+            if owner == "@field-target":
+                receiver = ASTNode(node.type, node.value, node.children, node.token, dict(node.metadata))
+                parent = receiver.children[0]
+                while parent.children[0].children:
+                    parent = parent.children[0]
+                member = parent.children[0]
+                parent.children = []
+                node_types[id(receiver)] = wire_type(reference, types)
+                node.value = f".sigil.native.field.{key[1]}.{key[2]}"
+                node.children = [member]
+                node.metadata = {"junction_receiver_expression": receiver}
+            elif owner == "@static-field":
                 symbol = classes[reference].static_fields[variant]
                 node.metadata.update(resolved_symbol=symbol, codegen_name=symbol.codegen_name, module_member=True)
             elif owner == "@alias-cast":

@@ -461,8 +461,52 @@
             self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
         return kind
 
-    fn class_assignment(self, node: Node, left: Node, layout: ClassLayout, binding: int64, receiver_kind: string) -> string:
+    fn nested_field_assignment(self, node: Node, left: Node, binding: int64, receiver_kind: string) -> string:
+        let receiver = receiver_kind
         let member = left.children.get(0)
+        let own = self.constructor and left.value == 'self'
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+            let layout = self.classes.get(self.records.base(receiver))
+            if layout is ClassLayout:
+                let owner = self.find_class_owner(layout, member.value, false)
+                if owner is not ClassLayout:
+                    self.skip(member.token)
+                    return ''
+                let field = owner.fields.get(member.value)
+                if field is not ClassField or not self.can_access_class_member(owner, field.public, member, 'attribute'):
+                    return ''
+                if own and not self.initialized_fields.contains(member.value):
+                    self.error(member.token, 'E0367', `Field '{member.value}' read before constructor initialization`)
+                    return ''
+                receiver := self.projected_field(receiver, owner, field)
+            else:
+                let record_layout = self.records.get(receiver)
+                let field = record_layout is RecordLayout ? record_layout.field(member.value) : None
+                if field is not RecordField or record_layout is not RecordLayout:
+                    self.skip(member.token)
+                    return ''
+                receiver := self.records.substitute(field.kind, self.records.bindings(record_layout, receiver))
+            self.annotate(member, receiver)
+            member := member.children.get(0)
+            own := false
+        if member.kind != 'ClassMemberAccess' or member.children.len() != 0:
+            self.skip(left.token)
+            return ''
+        let layout = self.classes.get(self.records.base(receiver))
+        if layout is ClassLayout:
+            return self.class_assignment(node, left, layout, binding, receiver, projected=member)
+        let record_layout = self.records.get(receiver)
+        if record_layout is RecordLayout and record_layout.field(member.value) is RecordField:
+            self.error(left.token, 'E0366', `Cannot assign to immutable record field '{member.value}'`)
+        else:
+            self.skip(left.token)
+        return ''
+
+    fn class_assignment(self, node: Node, left: Node, layout: ClassLayout, binding: int64, receiver_kind: string,
+                        projected: Option[Node] = None) -> string:
+        let member = projected ?? left.children.get(0)
+        if member.children.len() != 0 and projected is None:
+            return self.nested_field_assignment(node, left, binding, receiver_kind)
         if self.static_owner(layout, member.value) is ClassLayout:
             self.error(member.token, 'E0368', `Static field '{member.value}' must be used on its class`)
             return ''
@@ -478,7 +522,7 @@
         if field.constant:
             self.error(left.token, 'E0366', `Cannot assign to constant member '{member.value}'`)
             return ''
-        let own = self.constructor and left.value == 'self'
+        let own = projected is None and self.constructor and left.value == 'self'
         if own and self.conditional_value_depth > 0:
             self.skip(node.token)
             return ''
@@ -518,7 +562,10 @@
             self.initialized_fields.add(member.value)
             self.assigned_fields.add(member.value)
         self.annotate(member, kind)
-        self.annotate(left, kind, binding_index=binding)
+        if projected is Node:
+            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding)
+        else:
+            self.annotate(left, kind, binding_index=binding)
         return kind
 
     fn indexed_call(self, node: Node, expected: string) -> string:
