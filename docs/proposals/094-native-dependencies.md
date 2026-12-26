@@ -69,6 +69,166 @@ Cache results only with enough information to notice changes to the target,
 toolchain, options, environment and installed dependencies. Stale cache entries
 must not make an unusable build appear usable.
 
+### Candidate data types
+
+The following declarations are language-neutral pseudocode for the compiler's
+internal interface. Names and details are proposed for review. They do not add
+types to the Sigil standard library or establish a third-party plugin API.
+
+```text
+enum DependencyStage { Tool, Compile, Link, Runtime }
+enum FailureKind {
+    MissingTool, MissingHeader, MissingLibrary, MissingSymbol,
+    IncompatibleVersion, IncompatibleAbi, UnsupportedTarget, ProbeFailed
+}
+
+DependencySpec {
+    id: string
+    name: string
+    providers: list[ProviderSpec]
+    stages: list[DependencyStage]
+    requirement: Requirement
+    help: HelpByPlatform
+    license: LicenseInfo
+}
+
+DependencyRequest {
+    dependency: DependencySpec
+    required_by: list[FeatureUse]
+    stage: DependencyStage
+    context: BuildContext
+}
+
+BuildContext {
+    host: Platform
+    target: Target
+    compiler: Toolchain
+    search: SearchOptions
+    environment: EnvironmentSnapshot
+}
+
+ResolvedDependency {
+    dependency: string
+    provider: string
+    version: Option[string]
+    compile_args: list[string]
+    link_args: list[string]
+    runtime_requirements: list[RuntimeRequirement]
+    evidence: list[DiscoveryEvidence]
+}
+
+DependencyFailure {
+    kind: FailureKind
+    dependency: string
+    required_by: list[FeatureUse]
+    stage: DependencyStage
+    expected: Requirement
+    evidence: list[DiscoveryEvidence]
+    cause: Option[ToolFailure]
+    help: list[HelpItem]
+}
+```
+
+- `ProviderSpec` describes a specific implementation and its discovery rules,
+  such as OpenBLAS for a BLAS requirement. A `Requirement` describes the
+  applicable version, headers, symbols and ABI, including integer width where
+  relevant. Providers may have different package and ABI conventions.
+- `FeatureUse` identifies the standard-library feature or compiler operation
+  that caused the requirement, with an optional source location. `SearchOptions`
+  holds user-supplied tool, include and library paths and provider selection.
+  `EnvironmentSnapshot` includes only the environment values that affect
+  discovery. `DiscoveryEvidence` records checks attempted and their outcome.
+- A `RuntimeRequirement` describes a library needed by the generated program
+  and its linkage or loading mode. It does not assert that a dynamic library
+  will be present on another machine. `HelpItem` may be installation guidance,
+  a configuration example, documentation, or license information. `LicenseInfo`
+  records a reference and distribution notes for the selected provider.
+- Arguments are lists of individual arguments. The driver passes them directly
+  to tools without assembling a shell command. A missing version is unknown,
+  not evidence that a version requirement has been satisfied.
+
+### Candidate operations
+
+```text
+requirements(program, operation, context) -> list[DependencyRequest]
+discover(request) -> Result[ResolvedDependency, DependencyFailure]
+discover_all(requests) -> Result[list[ResolvedDependency], list[DependencyFailure]]
+render_text(failure, platform) -> string
+render_structured(failure, schema_version) -> Diagnostic
+```
+
+- `requirements` receives the compiler's selected runtime components and the
+  requested operation. It groups repeated dependencies while preserving the
+  features that require each one. A `check` that does not link does not request
+  a link-only library. If compile-time execution or verification itself needs a
+  tool, that operation requests the tool explicitly.
+- `discover` checks one request using its provider adapters, performs the
+  necessary stage-appropriate probes and returns either usable arguments with
+  evidence or a failure. `discover_all` collects failures for independent
+  requirements. It does not publish a partially linked executable on failure.
+- `render_text` and `render_structured` translate the same failure information.
+  The latter integrates with existing diagnostic envelopes only after their
+  version and compatibility rules are decided. Neither renderer performs
+  discovery, downloads software or installs a package.
+
+A provider adapter has the following responsibilities:
+
+```text
+provider.discover(spec, context, stage) -> Result[ProviderCandidate, DiscoveryFailure]
+provider.probe(candidate, requirement, context, stage) -> ProbeResult
+```
+
+`discover` finds candidates from configured paths, metadata and the toolchain's
+paths. `probe` verifies the relevant properties, distinguishing a failed probe
+from a definite missing component. A `ProbeResult` carries the evidence and any
+tool failure. The driver coordinates adapters and decides whether a candidate
+satisfies the request. Concrete adapter interfaces and search precedence remain
+subject to review.
+
+### Example dependency registration
+
+These examples illustrate the data passed by the built-in integrations. Package
+names, providers, flags and versions must be verified for each platform.
+
+```text
+sqlite = DependencySpec(
+    id = "sqlite", name = "SQLite",
+    providers = [system_library("sqlite3")],
+    stages = [Compile, Link, Runtime],
+    requirement = version_at_least("3.37") + header("sqlite3.h"),
+    help = platform_help("SQLite installation guide"),
+    license = license_reference("SQLite")
+)
+
+request = DependencyRequest(
+    dependency = sqlite,
+    required_by = [feature("std.data.sqlite")],
+    stage = Link,
+    context = current_build
+)
+result = discover(request)
+```
+
+When metadata and the toolchain establish a compatible SQLite installation,
+`result` contains the selected provider, version if known, compile and link
+arguments and evidence. When a required header is confirmed absent, it contains
+`MissingHeader` and platform-specific help. If a linker probe fails for an
+unknown reason, it contains `ProbeFailed` and the original tool output.
+
+```text
+requirements(program_using_tls, Build, context)
+    -> [request("openssl", Compile), request("openssl", Link), ...]
+requirements(simple_program, Build, context)
+    -> []  # no optional standard-library native dependency requested
+requirements(program_using_fft, Build, context)
+    -> [request("fftw", Compile), request("fftw", Link), ...]
+```
+
+The examples omit the base compiler toolchain requests. FFTW registration is a
+future integration subject to #665's licensing and distribution decision. BLAS
+and LAPACK adapters must specify their selected provider and compatible ABI;
+finding a library filename alone is insufficient evidence.
+
 ## User experience
 
 Example text for a missing SQLite header on Debian or Ubuntu:
@@ -79,6 +239,43 @@ error: std.data.sqlite needs SQLite 3.37 or later to build
   install: sudo apt install libsqlite3-dev
   help: https://git.rdenadai.dev/rdenadai/sigil/src/branch/main/docs/lang/std/data/sqlite.md
 ```
+
+For an incompatible provider and an inconclusive link check, the messages
+distinguish the causes:
+
+```text
+error: std.data.sqlite needs SQLite 3.37 or later to build
+  found: SQLite 3.35 in /opt/sqlite
+  help: install a supported SQLite development package or configure its path
+
+error: could not verify the BLAS library required by std.numbers.linalg
+  stage: link
+  cause: linker did not find symbol cblas_dgemm
+  help: check the selected BLAS provider, its C interface and library paths
+```
+
+The following is an illustrative structured diagnostic payload, not an
+existing CLI response or a commitment to a new JSON envelope:
+
+```json
+{
+  "kind": "MissingHeader",
+  "dependency": "sqlite",
+  "required_by": [{"feature": "std.data.sqlite", "location": null}],
+  "stage": "Compile",
+  "expected": {"header": "sqlite3.h", "version": ">=3.37"},
+  "evidence": [{"check": "header", "value": "sqlite3.h", "result": "missing"}],
+  "cause": null,
+  "help": [{"kind": "install", "text": "sudo apt install libsqlite3-dev"}]
+}
+```
+
+For example, running `sigil build app.sl` for a SQLite program would discover
+the SQLite and libuv requirements and either pass their resolved flags to the
+compiler and linker or report the applicable failures. Running `sigil check
+app.sl` checks source without requesting those link-only dependencies. The
+failure is reported before publishing a new executable. Running the completed
+executable on another machine still depends on how its libraries were linked.
 
 The actual recommendation depends on the detected platform. If the platform is
 unknown, point to documentation and configuration rather than guessing a package
