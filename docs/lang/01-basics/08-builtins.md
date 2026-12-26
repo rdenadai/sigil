@@ -97,7 +97,7 @@ rule of Python's `repr`. A `float32` is judged as a `float32`, so
 the exponent form starts at `1e+06` unless more digits are needed (`1234567`),
 and `0.0001` is followed by `1e-05`. Infinities print as `inf` and `-inf`,
 NaN as `nan`, and negative zero as `-0`. A `complex` prints both parts this way,
-as in `0.5-0.25i`. The text is the same for `print`, `string(value)`,
+as in `0.5-0.25i` and `1-0i`. The text is the same for `print`, `string(value)`,
 interpolation, collections, and junctions, and it always uses `.` whatever the
 C locale is.
 

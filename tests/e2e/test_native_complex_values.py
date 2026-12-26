@@ -484,3 +484,12 @@ fn main() -> None:
     print(Wave.last)
 """
     run_with_asan(tmp_path, source, "(0+3i, c1)\n")
+
+
+def test_a_negative_zero_has_one_sign(tmp_path: Path) -> None:
+    source = """fn main() -> None:
+    let z = complex(1.0, -0.0)
+    print(z)
+    print(`{z} {(z, 1)} {complex(-0.0, 0.0)}`)
+"""
+    run_with_asan(tmp_path, source, "1-0i\n1-0i (1-0i, 1) -0+0i\n")
