@@ -1,0 +1,120 @@
+    fn for_body(self, node: Node, labels: LoopLabels, operands: list[Operand]) -> Result[None, CodegenError]:
+        let before = self.values
+        self.values := {}
+        for name, slot in before:
+            self.values.set(name, slot)
+        let bindings = node.children.get(0).children
+        for index in 0..bindings.len():
+            let binding = bindings.get(index)
+            let operand = operands.get(index)
+            if binding.kind == 'IdentifierPattern':
+                self.bind(binding.value, operand)
+            else:
+                self.release(operand)
+        self.loops.append(labels)
+        let terminated = try self.block(node.children.get(2).children, scoped=false)
+        let _ = self.loops.pop()
+        if not terminated:
+            self.unwind(labels.scope_start)
+            self.lines.append(`    br label %{labels.entry}`)
+        loop self.managed_slots.len() > labels.scope_start:
+            let _ = self.managed_slots.pop()
+        self.values := before
+        return Ok(None)
+
+    fn list_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
+        let initial = try self.expression(source)
+        let owned = Operand { kind: initial.kind, value: self.retain(initial), owned: true }
+        self.hold_temporary(owned)
+        let index_slot = self.entry_slot('i64')
+        let storage = self.entry_slot(element_storage_type(element))
+        let label = self.next_label()
+        let condition = `for_test{label}`
+        let body = `for_body{label}`
+        let step = `for_step{label}`
+        let done = `for_done{label}`
+        self.lines.append(`    store i64 0, ptr {index_slot}`)
+        self.lines.append(`    br label %{condition}`)
+        self.lines.append(`{condition}:`)
+        let index = self.output(`load i64, ptr {index_slot}`)
+        let length = self.list_length(owned.value)
+        let more = self.output(`icmp ult i64 {index}, {length}`)
+        self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
+        self.lines.append(`{body}:`)
+        let _ = self.output(`call i8 @sigil_list_get(ptr {owned.value}, i64 {index}, ptr {storage})`)
+        let value = self.load_element(storage, element)
+        let item = Operand { kind: element, value: value, owned: self.needs_storage(element) }
+        let bindings = node.children.get(0).children
+        let operands = bindings.len() == 2 ? [Operand { kind: 'int64', value: index }, item] : [item]
+        try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len() }, operands)
+        self.lines.append(`{step}:`)
+        let position = self.output(`load i64, ptr {index_slot}`)
+        let next = self.output(`add i64 {position}, 1`)
+        self.lines.append(`    store i64 {next}, ptr {index_slot}`)
+        self.lines.append(`    br label %{condition}`)
+        self.lines.append(`{done}:`)
+        let _ = self.managed_slots.pop()
+        self.release(owned)
+        return Ok(false)
+
+    fn range_number(self, node: Node) -> Result[string, CodegenError]:
+        return self.coerce(try self.expression(node), 'int64', node)
+
+    fn range_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
+        let count = source.children.len()
+        let start = count == 1 ? '0' : try self.range_number(source.children.get(0))
+        let stop = try self.range_number(source.children.get(count == 1 ? 0 : 1))
+        let stride = '1'
+        if count == 3:
+            let written_step = source.children.get(2)
+            stride := try self.range_number(written_step)
+            let zero = self.output(`icmp eq i64 {stride}, 0`)
+            self.guard(zero, '.zero_step', written_step.token)
+        else if source.kind == 'RangeExpression':
+            let descending = self.output(`icmp sgt i64 {start}, {stop}`)
+            stride := self.output(`select i1 {descending}, i64 -1, i64 1`)
+        let forward = self.output(`icmp sgt i64 {stride}, 0`)
+        let position = self.entry_slot('i64')
+        let label = self.next_label()
+        let condition = `range_test{label}`
+        let body = `range_body{label}`
+        let step = `range_step{label}`
+        let next_block = `range_next{label}`
+        let done = `range_done{label}`
+        self.lines.append(`    store i64 {start}, ptr {position}`)
+        self.lines.append(`    br label %{condition}`)
+        self.lines.append(`{condition}:`)
+        let current = self.output(`load i64, ptr {position}`)
+        let inclusive = source.kind == 'RangeExpression' and source.value == '..='
+        let less = inclusive ? 'sle' : 'slt'
+        let greater = inclusive ? 'sge' : 'sgt'
+        let increasing = self.output(`icmp {less} i64 {current}, {stop}`)
+        let decreasing = self.output(`icmp {greater} i64 {current}, {stop}`)
+        let enters = self.output(`select i1 {forward}, i1 {increasing}, i1 {decreasing}`)
+        self.lines.append(`    br i1 {enters}, label %{body}, label %{done}`)
+        self.lines.append(`{body}:`)
+        let value = element == 'int64' ? current : self.output(`trunc i64 {current} to {llvm_type(element)}`)
+        try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len() },
+                          [Operand { kind: element, value: value }])
+        self.lines.append(`{step}:`)
+        let old = self.output(`load i64, ptr {position}`)
+        let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {stride})`)
+        let overflowed = self.output(`extractvalue \{ i64, i1 \} {stepped}, 1`)
+        self.lines.append(`    br i1 {overflowed}, label %{done}, label %{next_block}`)
+        self.lines.append(`{next_block}:`)
+        let next = self.output(`extractvalue \{ i64, i1 \} {stepped}, 0`)
+        self.lines.append(`    store i64 {next}, ptr {position}`)
+        self.lines.append(`    br label %{condition}`)
+        self.lines.append(`{done}:`)
+        return Ok(false)
+
+    fn for_statement(self, node: Node) -> Result[bool, CodegenError]:
+        let source = node.children.get(1)
+        let kind = self.node_kind(source)
+        let element = list_element(kind)
+        if element != '':
+            return self.list_for(node, source, element)
+        if kind.starts_with('range[') and (source.kind == 'RangeExpression' or
+            source.kind == 'CallExpression' and source.value == 'range' and self.signatures.get(qualified(self.scope, 'range')) is None):
+            return self.range_for(node, source, kind.slice(6, kind.len() - 1))
+        return Err(unsupported(node))

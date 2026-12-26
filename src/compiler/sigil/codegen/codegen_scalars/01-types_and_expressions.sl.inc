@@ -7,7 +7,7 @@ from codegen_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
 from codegen_literals import decode_text, float_constant
 from codegen_records import LoweredRecord, record_layouts, record_type
-from codegen_types import available, c_parameter_type, c_return_type, floating, llvm_type, payload_type, sum_parts, width
+from codegen_types import available, c_parameter_type, c_return_type, element_storage_type, floating, list_element, llvm_type, payload_type, sum_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -61,15 +61,17 @@ class ScalarFunction:
     scope: string = ''
     source_label: string = ''
     signatures: map[string, Signature]
+    element_types: set[string]
     cursor: int64 = 0
 
     fn new(unit: CompileUnit, signatures: map[string, Signature], constants: map[string, string],
-           layouts: map[string, LoweredRecord]):
+           layouts: map[string, LoweredRecord], element_types: set[string]):
         self.layouts = layouts
         self.scope := unit.analysis.module_name
         self.source_label := `.source.{encoding.hex(encoding.utf8(unit.filename))}`
         self.signatures = signatures
         self.constants = constants
+        self.element_types = element_types
         self.constants.set(self.source_label, unit.filename)
         for annotation in unit.analysis.annotations:
             let id = key(annotation.kind, annotation.token, annotation.value)
@@ -176,6 +178,16 @@ class ScalarFunction:
             return Ok(Operand { kind: stored.kind, value: loaded })
         if node.kind == 'RecordLiteral':
             return self.record_expression(node, kind)
+        if node.kind == 'ListLiteral':
+            return self.list_literal(node, kind)
+        if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() == 1:
+            let call_info = self.kinds.get(key(node.kind, node.token, node.value))
+            let argument = node.children.get(0)
+            if call_info is Annotation and call_info.reference_module == '' and list_element(self.node_kind(argument)) != '':
+                let receiver = try self.expression(argument)
+                let count = self.list_length(receiver.value)
+                self.release(receiver)
+                return Ok(Operand { kind: 'int64', value: count })
         if node.kind == 'CallExpression' and node.value == 'ptr' and is_c_pointer(kind):
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@c-pointer-constructor':
@@ -185,12 +197,12 @@ class ScalarFunction:
                 return Ok(Operand { kind: kind, value: converted.value })
         if node.kind == 'ClassMemberAccess' and self.values.get(node.value) is StorageSlot:
             let stored = self.values.get(node.value)
-            if stored is StorageSlot and (is_c_pointer(stored.kind) or self.layouts.get(stored.kind) is not None):
+            if stored is StorageSlot and (is_c_pointer(stored.kind) or self.layouts.get(stored.kind) is not None or list_element(stored.kind) != ''):
                 let value = self.output(`load {llvm_type(stored.kind)}, ptr {stored.address}`)
-                return self.member_access(Operand { kind: stored.kind, value: value }, node.children.get(0))
+                return self.member_access(Operand { kind: stored.kind, value: value }, node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
             let receiver = try self.expression(node.children.get(0))
-            return self.member_access(receiver, node.children.get(1))
+            return self.member_access(receiver, node.children.get(1), node.token)
         if node.kind == 'CallExpression' and node.value in ['Ok', 'Err'] and kind.starts_with('Result['):
             return self.result_expression(node, kind)
         if node.kind in ['CallExpression', 'ClassMemberAccess']:
@@ -235,13 +247,15 @@ class ScalarFunction:
             let field = layout.fields.get(index).kind
             let operand = try self.expression(child)
             let adjusted = try self.coerce(operand, field, child)
-            let value = self.retain(Operand { kind: field, value: adjusted, owned: operand.owned })
+            let value = self.snapshot(Operand { kind: field, value: adjusted, owned: operand.owned })
             aggregate := self.output(`insertvalue {ty} {aggregate}, {llvm_type(field)} {value}, {index}`)
         return Ok(Operand { kind: kind, value: aggregate, owned: true })
 
-    fn member_access(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
+    fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         if is_c_pointer(receiver.kind):
             return self.pointer_access(receiver, member)
+        if list_element(receiver.kind) != '':
+            return self.list_member(receiver, member, token)
         let layout = self.layouts.get(receiver.kind)
         if layout is not LoweredRecord or member.kind != 'ClassMemberAccess':
             return Err(unsupported(member))
@@ -255,7 +269,7 @@ class ScalarFunction:
             let _ = self.retain(extracted)
             self.release(receiver)
         let operand = Operand { ...extracted, owned: receiver.owned }
-        return member.children.len() == 0 ? Ok(operand) : self.member_access(operand, member.children.get(0))
+        return member.children.len() == 0 ? Ok(operand) : self.member_access(operand, member.children.get(0), token)
 
     fn pointer_access(self, address: Operand, member: Node) -> Result[Operand, CodegenError]:
         if member.kind != 'CallExpression':
@@ -613,12 +627,13 @@ class ScalarFunction:
         return Ok(self.output(`icmp {relation} {llvm_type(kind)} {a}, {b}`))
 
     fn needs_storage(self, kind: string) -> bool:
-        return kind == 'string' or self.layouts.get(kind) is LoweredRecord or sum_parts(kind).len() > 0
+        return kind == 'string' or self.layouts.get(kind) is LoweredRecord or sum_parts(kind).len() > 0 or list_element(kind) != ''
 
     fn track_value(self, operand: Operand, retaining: bool) -> None:
-        if operand.kind == 'string':
+        if operand.kind == 'string' or list_element(operand.kind) != '':
             let operation = retaining ? 'retain' : 'release'
-            self.lines.append(`    call void @sigil_string_{operation}(ptr {operand.value})`)
+            let family = operand.kind == 'string' ? 'string' : 'list'
+            self.lines.append(`    call void @sigil_{family}_{operation}(ptr {operand.value})`)
             return
         let parts = sum_parts(operand.kind)
         if parts.len() > 0:

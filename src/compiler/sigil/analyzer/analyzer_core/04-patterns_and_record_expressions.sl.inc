@@ -246,6 +246,8 @@
         return ''
 
     fn record_member(self, receiver: string, member: Node, anchor: Token) -> string:
+        if member.kind == 'CallExpression' and self.records.base(receiver) in ['list', 'array', 'map', 'set']:
+            return self.value_member(member, receiver, member, -1)
         if receiver.slice(0, 1) == '$':
             return self.generic_member(receiver, member, anchor)
         let layout = self.records.get(receiver)

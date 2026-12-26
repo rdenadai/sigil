@@ -103,6 +103,8 @@
             return self.block(node.children, scoped=false)
         if node.kind == 'LoopStatement':
             return self.loop_statement(node)
+        if node.kind == 'ForStatement':
+            return self.for_statement(node)
         if node.kind in ['BreakStatement', 'ContinueStatement'] and self.loops.len() > 0:
             let labels = self.loops.get(self.loops.len() - 1)
             let target = node.kind == 'BreakStatement' ? labels.exit : labels.entry

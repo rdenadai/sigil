@@ -73,6 +73,10 @@ floating-point arithmetic, control flow, strings and string interpolation. It
 also supports records with explicit field values, `Option` and `Result`
 values, `??`, ternaries, and `try` with the same error type as the enclosing
 function. Fixed-arity C imports and typed pointer operations use the C ABI.
+Lists use the existing runtime for storage, element ownership and indexed
+operations. List elements can hold other lists, and record fields take frozen
+copies of lists. A `for` loop can use a list, a range expression, or a direct
+call to `range`.
 The `compile-object` command resolves imports among local `.sl` files, including
 aliases and transitive imports. Both commands emit an object that links with
 the existing Sigil C runtime. Use `SIGIL_NATIVE_CODEGEN` to run the native

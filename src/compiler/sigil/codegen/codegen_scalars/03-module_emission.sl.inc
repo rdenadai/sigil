@@ -10,6 +10,22 @@ fn global_text(name: string, value: string) -> string:
     let spelling = ''.join(bytes)
     return `@{name} = private unnamed_addr constant [{length} x i8] c"{spelling}"`
 
+fn element_operations(kind: string) -> string:
+    return `.sigil.element.{encoding.hex(encoding.utf8(kind))}`
+
+fn list_runtime() -> list[string]:
+    return ['%sigil.type_ops = type { i64, i64, i8, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i8 }',
+            'declare ptr @sigil_list_new(ptr, ptr, i64)',
+            'declare ptr @sigil_list_copy_frozen(ptr)',
+            'declare void @sigil_list_retain(ptr)', 'declare void @sigil_list_release(ptr)',
+            'declare i64 @sigil_list_len(ptr)', 'declare i8 @sigil_list_equals(ptr, ptr)',
+            'declare i8 @sigil_list_get(ptr, i64, ptr)', 'declare i8 @sigil_list_get_or(ptr, i64, ptr)',
+            'declare i8 @sigil_list_set(ptr, i64, ptr)', 'declare i8 @sigil_list_insert(ptr, i64, ptr)',
+            'declare i8 @sigil_list_append(ptr, ptr)', 'declare i8 @sigil_list_contains(ptr, ptr)',
+            'declare i8 @sigil_list_pop(ptr, i64, ptr)', 'declare i8 @sigil_list_pop_last(ptr, ptr)',
+            'declare i8 @sigil_list_pop_first(ptr, ptr)', 'declare i8 @sigil_list_clear(ptr)',
+            'declare i8 @sigil_list_reverse(ptr)']
+
 fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: map[string, LoweredRecord], is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
         if (signature.effects.len() != 0 or signature.blocking or signature.asynchronous or
@@ -27,7 +43,8 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
     return Ok(None)
 
 fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: map[string, string],
-             layouts: map[string, LoweredRecord], sections: list[string]) -> Result[None, CodegenError]:
+             layouts: map[string, LoweredRecord], element_types: set[string],
+             sections: list[string]) -> Result[None, CodegenError]:
     for parsed in unit.nodes:
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
@@ -39,7 +56,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
         let signature = functions.get(qualified(unit.analysis.module_name, node.value))
         if signature is not Signature:
             return Err(unsupported(node))
-        let lowered = try ScalarFunction(unit, functions, constants, layouts).lower(signature)
+        let lowered = try ScalarFunction(unit, functions, constants, layouts, element_types).lower(signature)
         for line in lowered:
             sections.append(line)
     return Ok(None)
@@ -57,7 +74,11 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                     global_text('.invalid_shift', 'the shift count is negative, or not less than the number of bits'),
                     global_text('.invalid_byte_cast', 'the value does not fit byte'),
                     global_text('.invalid_float_cast', 'the float value does not fit the integer type'),
+                    global_text('.out_of_memory', 'out of memory'),
+                    global_text('.zero_step', 'the step of a range is zero'),
                     'declare void @sigil_trap_report(ptr, ptr, i64)', 'declare void @sigil_stop(i32)',
+                    'declare void @sigil_runtime_error(ptr, i64, i64, i32, ptr, i64)',
+                    'declare void @sigil_out_of_memory()',
                     'declare void @sigil_print_i32(i32)', 'declare void @sigil_print_i64(i64)',
                     'declare void @sigil_print_bool(i32)', 'declare void @sigil_print_char(i32)',
                     'declare void @sigil_print_f32(float)', 'declare void @sigil_print_f64(double)',
@@ -65,7 +86,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                     'declare void @sigil_print_string(ptr)', 'declare void @sigil_string_release(ptr)',
                     'declare void @sigil_string_retain(ptr)', 'declare ptr @sigil_string_concat(ptr, i64)',
                     'declare ptr @sigil_ffi_cstring(ptr)', 'declare ptr @sigil_ffi_string(ptr)',
-                    'declare i32 @sigil_string_compare(ptr, ptr)', 'declare ptr @sigil_string_from_scalar(i32)',
+                    'declare i32 @sigil_string_compare(ptr, ptr)', 'declare i8 @sigil_string_equals(ptr, ptr)',
+                    'declare ptr @sigil_string_from_scalar(i32)',
                     'declare ptr @sigil_format_bool(i32)', 'declare ptr @sigil_format_i32(i32)',
                     'declare ptr @sigil_format_i64(i64)', 'declare ptr @sigil_format_f32(float)',
                     'declare ptr @sigil_format_f64(double)']
@@ -83,6 +105,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             external.set(name, declaration)
     for declaration in external.values():
         sections.append(declaration)
+    for declaration in list_runtime():
+        sections.append(declaration)
     let constants: map[string, string] = {}
     for operator in ['sadd', 'ssub', 'smul']:
         for ty in ['i8', 'i32', 'i64']:
@@ -94,8 +118,15 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                 return Err(CodegenError { message: `Native codegen cannot lower record field type {field.kind}` })
             types.append(llvm_type(field.kind))
         sections.append(`{record_type(name)} = type \{ {', '.join(types)} \}`)
+    let element_types: set[string] = {}
     for unit in units:
-        try emit_unit(unit, functions, constants, layouts, sections)
+        try emit_unit(unit, functions, constants, layouts, element_types, sections)
+    if element_types.len() > 0:
+        let operations = ScalarFunction(units.get(last), functions, constants, layouts, element_types)
+        for kind in element_types:
+            operations.emit_element_operations(kind)
+        for line in operations.lines:
+            sections.append(line)
     for name, value in constants:
         sections.append(global_text(name, value))
     sections.append('')

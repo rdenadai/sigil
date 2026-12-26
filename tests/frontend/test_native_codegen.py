@@ -70,7 +70,10 @@ fn main() -> int32:
     ("source", "message"),
     [
         ("fn main() -> int32:\n    return false\n", "Cannot return bool"),
-        ("fn main():\n    let values = ['a']\n", "Native codegen has no lowering for ListLiteral"),
+        (
+            "fn main():\n    let values: array[int32, 2] = ![1, 2]\n",
+            "Native codegen has no lowering for ArrayLiteral",
+        ),
         (
             "extern 'C' fn abs(value: int32) -> int32\nfn main():\n    print(abs(-1))\n",
             "needs an unsafe: block",
@@ -280,3 +283,92 @@ fn main() -> int32:
     assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
     execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
     assert (execution.returncode, execution.stdout, execution.stderr) == (0, "true\n42\n8\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_list_aliases_and_record_snapshots(native_codegen: Path, tmp_path: Path) -> None:
+    source = """record Snapshot:
+    rows: list[list[string]]
+fn first() -> string:
+    return \'anchor\'
+fn main():
+    let inner = [first()]
+    let rows = [inner]
+    let snapshot = Snapshot { rows: rows }
+    inner.append('new')
+    let alias = rows.get(0)
+    let original = alias.get(0)
+    alias.set(0, 'changed')
+    print(original)
+    print(alias.contains('changed'))
+    print(len(inner))
+    print(snapshot.rows.get(0).get(0))
+    print(alias.pop_first() ?? 'empty')
+    print(inner.get(-1, 'fallback'))
+    print(snapshot.rows.get(0).len())
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "anchor\ntrue\n2\nanchor\nchanged\nfallback\n1\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_list_and_range_loops_keep_their_sources(native_codegen: Path, tmp_path: Path) -> None:
+    source = """fn main():
+    let rows = ['start', 'skip', 'stop']
+    for index, item in rows:
+        if index == 0:
+            rows := ['other']
+        if item == 'skip':
+            continue
+        print(item)
+        if item == 'stop':
+            break
+    for n in 3..=1:
+        print(n)
+    for n in range(2, 8, 2):
+        print(n)
+    for n in 9223372036854775806..=9223372036854775807:
+        print(n)
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "start\nstop\n3\n2\n1\n2\n4\n6\n9223372036854775806\n9223372036854775807\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_list_index_failure_reports_index_and_length(native_codegen: Path, tmp_path: Path) -> None:
+    source = "fn main():\n    let rows = [7]\n    print(rows.get(-1))\n"
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout) == (1, "")
+    assert execution.stderr == "Runtime error: list.get: index -1 out of range for length 1\n  --> <stdin>:3:11\n"

@@ -1,0 +1,136 @@
+    fn entry_slot(self, ty: string) -> string:
+        let slot = `%slot{self.next_label()}`
+        self.allocations.append(`    {slot} = alloca {ty}`)
+        return slot
+
+    fn hold_temporary(self, value: Operand) -> None:
+        let ty = llvm_type(value.kind)
+        let slot = self.entry_slot(ty)
+        self.lines.append(`    store {ty} {value.value}, ptr {slot}`)
+        self.managed_slots.append(StorageSlot { kind: value.kind, address: slot })
+
+    fn check_status(self, status: string, token: Token) -> None:
+        let failed = self.output(`icmp eq i8 {status}, 0`)
+        self.guard(failed, '.out_of_memory', token)
+
+    fn list_length(self, receiver: string) -> string:
+        return self.output(`call i64 @sigil_list_len(ptr {receiver})`)
+
+    fn store_element(self, slot: string, kind: string, value: string) -> None:
+        let data = kind == 'bool' ? self.output(`zext i1 {value} to i8`) : value
+        self.lines.append(`    store {element_storage_type(kind)} {data}, ptr {slot}`)
+
+    fn load_element(self, slot: string, kind: string) -> string:
+        let value = self.output(`load {element_storage_type(kind)}, ptr {slot}`)
+        return kind == 'bool' ? self.output(`trunc i8 {value} to i1`) : value
+
+    fn list_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let element = list_element(kind)
+        if element == '':
+            return Err(unsupported(node))
+        self.element_types.add(element)
+        let ops = element_operations(element)
+        let pointer = self.output(`call ptr @sigil_list_new(ptr @{ops}, ptr null, i64 0)`)
+        let failed = self.output(`icmp eq ptr {pointer}, null`)
+        self.guard(failed, '.out_of_memory', node.token)
+        let list_value = Operand { kind: kind, value: pointer, owned: true }
+        if node.children.len() > 0:
+            self.hold_temporary(list_value)
+            let slot = self.entry_slot(element_storage_type(element))
+            for item in node.children:
+                let value = try self.expression(item)
+                self.store_element(slot, element, try self.coerce(value, element, item))
+                let status = self.output(`call i8 @sigil_list_append(ptr {pointer}, ptr {slot})`)
+                self.release(value)
+                self.check_status(status, item.token)
+            let _ = self.managed_slots.pop()
+        return Ok(list_value)
+
+    fn check_index(self, list_value: string, index: string, name: string, token: Token) -> None:
+        let length = self.list_length(list_value)
+        let relation = name == 'insert' ? 'ugt' : 'uge'
+        let invalid = self.output(`icmp {relation} i64 {index}, {length}`)
+        let label = self.next_label()
+        let operation = `.list.{name}`
+        self.constants.set(operation, `list.{name}`)
+        let place = (token.line << 32) | token.column
+        self.lines.append(`    br i1 {invalid}, label %invalid_index{label}, label %valid_index{label}`)
+        self.lines.append(`invalid_index{label}:`)
+        self.lines.append(`    call void @sigil_runtime_error(ptr @{operation}, i64 {index}, i64 {length}, i32 1, ptr @{self.source_label}, i64 {place})`)
+        self.lines.append('    unreachable')
+        self.lines.append(`valid_index{label}:`)
+
+    fn list_member(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
+        if member.kind != 'CallExpression':
+            return Err(unsupported(member))
+        if receiver.owned:
+            self.hold_temporary(receiver)
+        let result = try self.list_operation(receiver, member, list_element(receiver.kind), token)
+        if receiver.owned:
+            let _ = self.managed_slots.pop()
+            self.release(receiver)
+        return Ok(result)
+
+    fn list_operation(self, receiver: Operand, member: Node, element: string, token: Token) -> Result[Operand, CodegenError]:
+        let list_value = receiver.value
+        let name = member.value
+        if name == 'len':
+            return Ok(Operand { kind: 'int64', value: self.list_length(list_value) })
+        if name in ['clear', 'reverse']:
+            let status = self.output(`call i8 @sigil_list_{name}(ptr {list_value})`)
+            self.check_status(status, token)
+            return Ok(Operand { kind: 'none', value: '' })
+        if name in ['pop', 'pop_first']:
+            return self.list_pop(receiver, member.value, element, token)
+        let slot = self.entry_slot(element_storage_type(element))
+        if name in ['append', 'contains']:
+            let argument = member.children.get(0)
+            let value = try self.expression(argument)
+            self.store_element(slot, element, try self.coerce(value, element, argument))
+            let status = self.output(`call i8 @sigil_list_{name}(ptr {list_value}, ptr {slot})`)
+            self.release(value)
+            if name == 'contains':
+                return Ok(Operand { kind: 'bool', value: self.output(`icmp ne i8 {status}, 0`) })
+            self.check_status(status, token)
+            return Ok(Operand { kind: 'none', value: '' })
+        if name not in ['get', 'remove', 'set', 'insert']:
+            return Err(unsupported(member))
+        let first = member.children.get(0)
+        let index = try self.coerce(try self.expression(first), 'int64', first)
+        let arguments = `ptr {list_value}, i64 {index}, ptr {slot}`
+        if name == 'get' and member.children.len() == 2:
+            let fallback = member.children.get(1)
+            let value = try self.expression(fallback)
+            let coerced = try self.coerce(value, element, fallback)
+            self.store_element(slot, element, self.retain(Operand { kind: element, value: coerced, owned: value.owned }))
+            let _ = self.output(`call i8 @sigil_list_get_or({arguments})`)
+            return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
+        if name in ['set', 'insert']:
+            let item = member.children.get(1)
+            let value = try self.expression(item)
+            self.store_element(slot, element, try self.coerce(value, element, item))
+            self.check_index(list_value, index, name, token)
+            let status = self.output(`call i8 @sigil_list_{name}({arguments})`)
+            self.release(value)
+            self.check_status(status, token)
+            return Ok(Operand { kind: 'none', value: '' })
+        self.check_index(list_value, index, name, token)
+        let runtime = name == 'remove' ? 'pop' : 'get'
+        let status = self.output(`call i8 @sigil_list_{runtime}({arguments})`)
+        self.check_status(status, token)
+        return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
+
+    fn list_pop(self, receiver: Operand, name: string, element: string, token: Token) -> Result[Operand, CodegenError]:
+        let ty = element_storage_type(element)
+        let slot = self.entry_slot(ty)
+        self.lines.append(`    store {ty} zeroinitializer, ptr {slot}`)
+        let operation = name == 'pop' ? 'pop_last' : 'pop_first'
+        let status = self.output(`call i8 @sigil_list_{operation}(ptr {receiver.value}, ptr {slot})`)
+        self.check_status(status, token)
+        let present = self.output(`icmp eq i8 {status}, 1`)
+        let kind = `Option[{element}]`
+        let option_ty = llvm_type(kind)
+        let payload = self.load_element(slot, element)
+        let tagged = self.output(`insertvalue {option_ty} zeroinitializer, i1 {present}, 0`)
+        let value = self.output(`insertvalue {option_ty} {tagged}, {llvm_type(element)} {payload}, 1`)
+        return Ok(Operand { kind: kind, value: value, owned: true })

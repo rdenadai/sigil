@@ -210,7 +210,7 @@
             return self.numeric_builtin(node)
         if index < 0 and binding < 0 and node.value in ['assert_eq', 'assert_ne']:
             return self.assert_comparison(node)
-        if index < 0 and node.value == 'len' and self.module_name != '' and self.lookup(node.value) < 0:
+        if index < 0 and node.value == 'len' and self.lookup(node.value) < 0:
             if node.children.len() == 1:
                 let argument = self.expression_type(node.children.get(0))
                 if argument == 'string' or argument == 'tuple[]' or self.records.base(argument) in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:

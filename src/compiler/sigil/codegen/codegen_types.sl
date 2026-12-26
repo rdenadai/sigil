@@ -24,6 +24,12 @@ export fn width(kind: string) -> int64:
         'string' => 64
         _ => integer_width(kind)
 
+export fn list_element(kind: string) -> string:
+    return kind.starts_with('list[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
+
+export fn element_storage_type(kind: string) -> string:
+    return kind == 'bool' ? 'i8' : llvm_type(kind)
+
 export fn sum_parts(kind: string) -> list[string]:
     if kind.starts_with('Option[') and kind.ends_with(']'):
         return [kind.slice(7, kind.len() - 1)]
@@ -45,6 +51,9 @@ export fn sum_parts(kind: string) -> list[string]:
 export fn available(kind: string, layouts: map[string, LoweredRecord]) -> bool:
     if scalar(kind) or is_c_pointer(kind) or layouts.get(kind) is LoweredRecord:
         return true
+    let element = list_element(kind)
+    if element != '':
+        return available(element, layouts)
     let parts = sum_parts(kind)
     if parts.len() == 0:
         return false
@@ -57,7 +66,7 @@ export fn payload_type(kind: string) -> string:
     return kind == 'none' ? 'i8' : llvm_type(kind)
 
 export fn llvm_type(kind: string) -> string:
-    if is_c_pointer(kind):
+    if is_c_pointer(kind) or list_element(kind) != '':
         return 'ptr'
     let parts = sum_parts(kind)
     if parts.len() == 1:
