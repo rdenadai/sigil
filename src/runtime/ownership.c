@@ -7,6 +7,8 @@
 #define SIGIL_CLASS_FROZEN (UINT64_C(1) << 63)
 #define SIGIL_CLASS_FLAGS (SIGIL_CLASS_FROZEN | SIGIL_CLASS_WATCHED)
 
+/* A thread takes this many ids at once: an atomic addition for each object costs more than the rest of its header. */
+#define CLASS_ID_BLOCK 1024
 static _Atomic uint64_t next_class_id = 1;
 const uint8_t sigil_vtable_marker = 0;
 const sigil_worker_hooks *sigil_workers;
@@ -116,7 +118,12 @@ void sigil_snapshot_leave(void *token) {
 }
 
 uint64_t sigil_class_new_id(void) {
-    return atomic_fetch_add_explicit(&next_class_id, 1, memory_order_relaxed);
+    static _Thread_local uint64_t next, end;
+    if (next == end) {
+        next = atomic_fetch_add_explicit(&next_class_id, CLASS_ID_BLOCK, memory_order_relaxed);
+        end = next + CLASS_ID_BLOCK;
+    }
+    return next++;
 }
 
 uint64_t sigil_hash_string(const char *value) {
