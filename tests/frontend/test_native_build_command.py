@@ -497,3 +497,27 @@ def test_standalone_run_resolves_modules_from_the_manifest(
 
     result = invoke(standalone_linker, entry, "run", "--optimize", str(entry))
     assert (result.returncode, result.stdout, result.stderr) == (0, "7\n", "")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("example", "entry", "expected"),
+    [
+        ("21-packages", "main.sl", "[** sigil **]\n"),
+        ("21b-workspace", "app/main.sl", "== workspace ==\n"),
+    ],
+)
+def test_standalone_runs_documented_path_packages(
+    standalone_linker: tuple[Path, dict[str, str]],
+    tmp_path: Path,
+    example: str,
+    entry: str,
+    expected: str,
+) -> None:
+    examples = Path(__file__).resolve().parents[2] / "docs/examples/02-intermediate"
+    project = tmp_path / example
+    shutil.copytree(examples / example, project)
+    source = project / entry
+
+    result = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")

@@ -482,18 +482,18 @@ void sigil_fs_stat_link(const sigil_string *path, info_result *result) {
     read_info(path, lstat, result);
 }
 
-/* Return a readable descriptor owned by the current user, -2 for an owned symlink, or -1
- * for an unavailable file. Check the opened descriptor too, since the path may have changed. */
-int32_t sigilc_open_owned_regular(const char *name) {
+/* Return a regular file descriptor, -2 for a symlink, -3 for another file type, or
+ * -1 for an unavailable file. Discovery also requires the caller's ownership. */
+int32_t sigilc_open_regular(const char *name, int32_t require_owner) {
     struct stat details;
     uid_t owner = getuid();
-    if (lstat(name, &details) != 0 || details.st_uid != owner) return -1;
+    if (lstat(name, &details) != 0 || (require_owner && details.st_uid != owner)) return -1;
     if (S_ISLNK(details.st_mode)) return -2;
-    if (!S_ISREG(details.st_mode)) return -1;
+    if (!S_ISREG(details.st_mode)) return -3;
 
     int descriptor = open_retrying(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (descriptor < 0) return -1;
-    if (fstat(descriptor, &details) != 0 || details.st_uid != owner || !S_ISREG(details.st_mode)) {
+    if (fstat(descriptor, &details) != 0 || (require_owner && details.st_uid != owner) || !S_ISREG(details.st_mode)) {
         close(descriptor);
         return -1;
     }

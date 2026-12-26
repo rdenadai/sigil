@@ -37,7 +37,7 @@ export fn check_failure(input: string, format: string, issue: Error) -> int32:
 
 fn failure_filename(input: string, root: string, format: string, issue: SourceFailure) -> string:
     let file = issue.filename
-    if file.starts_with('<std>/'):
+    if file.starts_with('<') and file.contains('>/'):
         return file
     if issue.project_root == '':
         return path.relative(file, root) ?? file

@@ -431,3 +431,78 @@ def test_native_package_checks_imports_already_loaded_as_local_modules(
     diagnostics = json.loads(result.stdout)
     assert [item["code"] for item in diagnostics["diagnostics"]] == ["E0341"]
     assert diagnostics == json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "code"),
+    [
+        ("transitive", None),
+        ("path_alias", None),
+        ("missing", "E0343"),
+        ("wrong_name", "E0343"),
+        ("symlink_manifest", "E0343"),
+        ("local_shadow", "E0339"),
+        ("conflict", "E0340"),
+        ("indirect_import", "E0341"),
+        ("missing_module", "E0387"),
+    ],
+)
+def test_native_path_dependency_graph(
+    scenario: str,
+    code: str | None,
+    native_check_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, wrap, words = (tmp_path / name for name in ("app", "wrap", "words"))
+    for folder in (app, wrap, words):
+        folder.mkdir()
+    top = 'wrap = { path = "../wrap" }\n'
+    nested = 'words = { path = "../words" }\n'
+    app_source = "import wrap.api\nfn main():\n    print(wrap.api.banner())\n"
+    words_name = "words"
+    wrap_source = "module wrap.api\nimport words.piece\nexport fn banner() -> string:\n    return words.piece.text()\n"
+    if scenario == "path_alias":
+        (tmp_path / "words_alias").symlink_to(words, target_is_directory=True)
+        top += 'words = { path = "../words_alias" }\n'
+    elif scenario == "missing":
+        nested = nested.replace("../words", "../absent")
+    elif scenario == "wrong_name":
+        words_name = "other"
+    elif scenario == "local_shadow":
+        top += nested
+        (app / "words").mkdir()
+        app_source = "import words.piece\n" + app_source
+    elif scenario == "conflict":
+        other = tmp_path / "other"
+        other.mkdir()
+        (other / "sigil.toml").write_text('[package]\nname = "words"\n')
+        top += nested
+        nested = nested.replace("../words", "../other")
+    elif scenario == "indirect_import":
+        app_source = "import words.piece\n" + app_source
+    elif scenario == "missing_module":
+        wrap_source = wrap_source.replace("words.piece", "words.missing")
+
+    entry = app / "start.sl"
+    entry.write_text(app_source)
+    (app / "sigil.toml").write_text('[package]\nname = "app"\n\n[dependencies]\n' + top)
+    (wrap / "sigil.toml").write_text('[package]\nname = "wrap"\n\n[dependencies]\n' + nested)
+    (wrap / "api.sl").write_text(wrap_source)
+    manifest = words / "sigil.toml"
+    if scenario == "symlink_manifest":
+        original = words / "manifest.toml"
+        original.write_text(f'[package]\nname = "{words_name}"\n')
+        manifest.symlink_to(original)
+    else:
+        manifest.write_text(f'[package]\nname = "{words_name}"\n')
+    (words / "piece.sl").write_text("module words.piece\nexport fn text() -> string:\n    return 'hello'\n")
+    before = sorted(tmp_path.rglob("*"))
+
+    native = run_check(native_check_binary, tmp_path, "--format=json", str(entry))
+    assert (native.returncode, native.stderr) == (0, "")
+    assert main(["check", "--format=json", str(entry)]) == 0
+    payload = json.loads(native.stdout)
+    assert [item["code"] for item in payload["diagnostics"]] == ([] if code is None else [code])
+    assert payload == json.loads(capsys.readouterr().out)
+    assert sorted(tmp_path.rglob("*")) == before

@@ -11,6 +11,7 @@ from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
 from parser_ast import Node
 from project_manifest import ProjectManifest, find_manifest
+from project_packages import PackageResolution, canonical_path, resolve_packages
 
 const MAX_SOURCE_BYTES: int64 = 10485760
 const MAX_PROJECT_BYTES: int64 = 104857600
@@ -52,12 +53,19 @@ fn read_source(filename: string, max_bytes: int64) -> Result[string, Error]:
     try file.close()
     return Ok(try contents)
 
+record ModuleSource:
+    root: string
+    relative: string
+    display: string
+    package: string = ''
+
 class SourceProject:
     root: string
     prelude: map[string, Node]
     capture_types: bool
     manifest: Option[ProjectManifest]
-    own_modules: set[string] = {}
+    packages: PackageResolution = PackageResolution()
+    package_modules: map[string, string] = {}
     active: set[string] = {}
     analyzed: map[string, ModuleExports] = {}
     sources: map[string, string] = {}
@@ -73,9 +81,9 @@ class SourceProject:
     fn read_source(self, filename: string) -> Result[string, Error]:
         return read_source(filename, min(MAX_SOURCE_BYTES, MAX_PROJECT_BYTES - self.bytes))
 
-    fn read_local_module(self, relative: string) -> Result[string, Error]:
-        let parts = relative.split('/')
-        let folder = self.root
+    fn read_module(self, location: ModuleSource) -> Result[string, Error]:
+        let parts = location.relative.split('/')
+        let folder = location.root
         for index in 0..(parts.len() - 1):
             folder := path.join(folder, parts.get(index))
             let info = try fs.info(folder, follow=false)
@@ -83,36 +91,52 @@ class SourceProject:
                 return Err(CodegenError { message: `Module path must be a directory: '{folder}'` })
         return self.read_source(path.join(folder, parts.get(parts.len() - 1)))
 
-    fn local_package_name(self, name: string) -> bool:
-        return filesystem_entry(path.join(self.root, name)) or filesystem_entry(path.join(self.root, `{name}.sl`))
-
-    fn import_path(self, importer: string, filename: string, lines: list[string], node: Node) -> Result[string, SourceFailure]:
-        let name = node.value
-        let parts = name.split('.')
-        let first = parts.get(0)
-        let manifest = self.manifest
-        if manifest is ProjectManifest:
-            let owned = self.own_modules.contains(importer)
-            if manifest.dependencies.contains(first):
-                let message = `dependency '{first}' has no resolution in the native driver`
-                return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0342'))
-            if owned and first != manifest.name:
-                let message = `package '{manifest.name}' cannot import '{name}': '{first}' is not one of its dependencies`
-                let help = `a module of '{manifest.name}' imports its own modules as '{manifest.name}.<module>'`
+    fn package_source(self, origin: ProjectManifest, importer: string, name: string, first: string,
+                      filename: string, lines: list[string], node: Node) -> Result[ModuleSource, SourceFailure]:
+        let owner = self.package_modules.get(importer, '')
+        let chosen = self.packages.available.get(first)
+        let declared = origin.dependencies.contains(first)
+        if owner != '' and first != owner and not declared:
+            let message = `package '{owner}' cannot import '{name}': '{first}' is not one of its dependencies`
+            let help = `a module of '{owner}' imports its own modules as '{owner}.<module>'`
+            return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0341', help=help))
+        let root = chosen is ProjectManifest ? chosen.root : ''
+        if declared and owner == '':
+            for local_path in [first, `{first}.sl`]:
+                let candidate = path.join(self.root, local_path)
+                if filesystem_entry(candidate) and (canonical_path(candidate) ?? candidate) != root:
+                    let message = `local '{local_path}' has the name of the dependency '{first}'`
+                    return Err(module_failure(message, filename, lines, node.token.line, node.token.column,
+                                               code='E0339', help='rename the local module or the dependency key'))
+        if not declared and owner == '':
+            let exists = filesystem_entry(path.join(self.root, first)) or filesystem_entry(path.join(self.root, `{first}.sl`))
+            if exists or (chosen is not ProjectManifest and not self.packages.pending.contains(first)):
+                return Ok(self.local_source(name))
+            if first != origin.name:
+                let message = `'{first}' is not a dependency of this program`
+                let help = `add '{first}' to [dependencies]`
                 return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0341', help=help))
-            let package_import = first == manifest.name and (owned or not self.local_package_name(first))
-            if ((self.analyzed.get(name) is not None or self.active.contains(name)) and
-                package_import != self.own_modules.contains(name)):
-                let message = `module '{name}' names both a local module and a module of package '{first}'`
-                return Err(module_failure(message, filename, lines, node.token.line, node.token.column,
-                                           code='E0339', help='rename the local module'))
-            if package_import:
-                if parts.len() == 1:
-                    let message = `'{first}' is a package, not a module; import one of its modules, such as '{first}.<module>'`
-                    return Err(module_failure(message, filename, lines, node.token.line, node.token.column))
-                self.own_modules.add(name)
-                return Ok(`{name.slice(first.len() + 1, name.len()).replace('.', '/')}.sl`)
-        return Ok(`{name.replace('.', '/')}.sl`)
+        if chosen is not ProjectManifest:
+            let message = `dependency '{first}' has no resolution in the native driver`
+            return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0342'))
+        if name == first:
+            let message = `'{first}' is a package, not a module; import one of its modules, such as '{first}.<module>'`
+            return Err(module_failure(message, filename, lines, node.token.line, node.token.column))
+        let relative = `{name.slice(first.len() + 1, name.len()).replace('.', '/')}.sl`
+        let display = root == self.root ? path.join(root, relative) : `<{first}>/{relative}`
+        return Ok(ModuleSource { root: root, relative: relative, display: display, package: first })
+
+    fn local_source(self, name: string) -> ModuleSource:
+        let relative = `{name.replace('.', '/')}.sl`
+        return ModuleSource { root: self.root, relative: relative, display: path.join(self.root, relative) }
+
+    fn import_path(self, importer: string, filename: string, lines: list[string], node: Node) -> Result[ModuleSource, SourceFailure]:
+        let manifest = self.manifest
+        if manifest is not ProjectManifest:
+            return Ok(self.local_source(node.value))
+        let first = node.value.split('.').get(0)
+        let owner = self.packages.available.get(self.package_modules.get(importer, ''))
+        return self.package_source(owner is ProjectManifest ? owner : manifest, importer, node.value, first, filename, lines, node)
 
     fn load_import(self, importer: string, filename: string, lines: list[string], node: Node) -> Result[None, Error]:
         let name = node.value
@@ -136,17 +160,28 @@ class SourceProject:
                 return Err(module_failure(`unknown standard module '{name}'`, filename, lines, line, column))
             let relative = name.slice(4, name.len()).replace('.', '/')
             return self.load_text(name, `<std>/{relative}.sl`, text)
-        let relative = try self.import_path(importer, filename, lines, node)
-        if self.analyzed.get(name) is not None:
+        let location = try self.import_path(importer, filename, lines, node)
+        let was_loaded = self.analyzed.get(name) is not None
+        if ((was_loaded or self.active.contains(name)) and
+            self.package_modules.get(name, '') != location.package):
+            let first = name.split('.').get(0)
+            let message = `module '{name}' names both a local module and a module of package '{first}'`
+            return Err(module_failure(message, filename, lines, node.token.line, node.token.column,
+                                       code='E0339', help='rename the local module'))
+        if was_loaded:
             return Ok(None)
-        return match self.read_local_module(relative):
-            Ok(text) => self.load_text(name, path.join(self.root, relative), text)
-            Err(issue) => Err(import_failure(issue, name, relative, filename, lines, node))
+        self.package_modules.set(name, location.package)
+        let physical = path.join(location.root, location.relative)
+        let shown = location.display.starts_with('<') ? location.display : location.relative
+        return match self.read_module(location):
+            Ok(text) => self.load_text(name, location.display, text, source_path=physical)
+            Err(issue) => Err(import_failure(issue, name, shown, filename, lines, node))
 
-    pub fn load_text(self, name: string, filename: string, text: string) -> Result[None, Error]:
+    pub fn load_text(self, name: string, filename: string, text: string, source_path: string = '') -> Result[None, Error]:
         if self.active.contains(name):
             return Err(CodegenError { message: `Cycle while importing module '{name}'` })
-        if self.sources.get(filename) is not None:
+        let physical = source_path == '' ? filename : source_path
+        if self.sources.get(physical) is not None:
             return Err(CodegenError { message: `Module source '{filename}' has two names` })
         if self.sources.len() == MAX_MODULES:
             return Err(CodegenError { message: 'Compiler module count limit exceeded' })
@@ -155,9 +190,12 @@ class SourceProject:
             return Err(CodegenError { message: `Compiler source size limit exceeded at '{filename}'` })
         self.bytes += bytes
         self.active.add(name)
-        self.sources.set(filename, name)
+        self.sources.set(physical, name)
         let lines = source_lines(text)
         let nodes = try parse_source(lines, filename)
+        let manifest = self.manifest
+        if name == ENTRY and manifest is ProjectManifest:
+            self.packages := try resolve_packages(manifest)
         let declared_name = name == ENTRY ? self.entry_name(filename, nodes) : name
         try declaration(nodes, declared_name, filename, lines, name.starts_with('std.'), name == ENTRY)
         for node in nodes:
