@@ -492,6 +492,8 @@
         let actual = self.expression_type(value, compound ? '' : kind)
         if actual == '':
             return ''
+        if kind == 'int8' and not self.fits_narrow_literal(kind, value):
+            return ''
         if compound:
             if not numeric_type(kind) or not numeric_type(actual):
                 self.skip(node.token)

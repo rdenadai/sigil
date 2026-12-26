@@ -94,6 +94,18 @@ export class Signature:
         self.return_type = return_type
         self.body = body
 
+export class CollectionCheck:
+    pub signature: Signature
+    pub bindings: map[string, string]
+    pub checked: int64
+    pub token: Token
+
+    fn new(signature: Signature, bindings: map[string, string], checked: int64, token: Token):
+        self.signature = signature
+        self.bindings = bindings
+        self.checked = checked
+        self.token = token
+
 export class LexicalScope:
     pub names: map[string, int64]
 

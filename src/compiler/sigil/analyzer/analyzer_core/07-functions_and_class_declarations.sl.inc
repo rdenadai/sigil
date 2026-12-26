@@ -28,6 +28,7 @@
                 self.checking_default := false
                 self.before_instance := false
                 if kind == 'int8' and actual != '' and not self.fits_narrow_literal(kind, default):
+                    self.error(default.token, 'E0307', `Argument {index + 1} expects {kind}, got {actual}`)
                     break
                 if actual != '' and not self.can_store(kind, actual, default):
                     self.error(default.token, 'E0300', `Default for parameter '{param.value}' expects {kind}, got {actual}`)
@@ -98,6 +99,14 @@
                 Err(problem) => self.annotation_issue(problem)
             if base_type == '':
                 return
+            let arguments = self.records.arguments(base_type)
+            for index in 0..arguments.len():
+                let kind = arguments.get(index)
+                if self.records.stores_c_pointer(kind):
+                    let parameter = base.generics.names.get(index)
+                    self.error(parent.token, 'E0338', `Type argument {parameter} of '{parent.value}' is {kind}; a C pointer cannot be a type argument`,
+                               help='Pass the C pointer to a function that is not generic')
+                    return
             layout.bases.append(base.name)
             layout.base_types.append(base_type)
             pending.append(base.order)

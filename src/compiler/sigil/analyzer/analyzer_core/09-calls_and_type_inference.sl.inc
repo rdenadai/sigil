@@ -465,7 +465,7 @@
                 actual_types.set(index, actual)
                 let conflict = self.records.infer(template, actual, fixed, bindings)
                 if conflict != '':
-                    self.error(argument.token, 'E0373', conflict)
+                    self.error(node.token, 'E0373', conflict)
                     return ''
             self.records.infer_protocol_arguments(signature.generics, bindings)
             let missing: set[string] = {}
@@ -524,6 +524,7 @@
         for kind in signature.type_uses:
             if self.checked_collection(self.records.substitute(kind, bindings), node.token) == '':
                 return ''
+        self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(), node.token))
         for kind in signature.comparison_uses:
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, node.token):

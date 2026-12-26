@@ -258,7 +258,14 @@
                 return ''
             if entry is RecordField:
                 let kind = receiver == layout.name ? entry.kind : self.records.substitute(entry.kind, self.records.bindings(layout, receiver))
-                return member.children.len() == 0 ? kind : self.record_member(kind, member.children.get(0), member.token)
+                if member.children.len() == 0:
+                    return kind
+                let next = member.children.get(0)
+                let family = self.records.base(kind)
+                if not entry.mutable and family in ['list', 'array', 'set', 'map'] and next.kind == 'CallExpression' and mutates_collection(next.value):
+                    self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
+                    return ''
+                return self.record_member(kind, next, member.token)
         self.skip(member.token)
         return ''
 
@@ -571,6 +578,8 @@
             if entry is RecordField:
                 let target = generic ? self.records.substitute(entry.kind, found) : entry.kind
                 let value = argument.children.get(0)
+                if target == 'int8' and not self.fits_narrow_literal(target, value):
+                    return ''
                 let placed = generic ? self.record_numeric_literal(target, actual, value) : actual
                 if not self.can_store(target, placed, value):
                     self.error(argument.token, 'E0303', `Cannot assign {placed} to {target}`)
@@ -586,6 +595,10 @@
                     arguments.append('Unknown')
                     continue
                 self.error(node.token, 'E0373', `Could not infer type parameter '{parameter}'`)
+                return ''
+            if self.records.stores_c_pointer(concrete):
+                self.error(node.token, 'E0338', `Type argument {parameter} of '{layout.source_name}' is {concrete}; a C pointer cannot be a type argument`,
+                           help='Pass the C pointer to a function that is not generic')
                 return ''
             arguments.append(concrete)
         return self.records.apply_type(layout.name, arguments)

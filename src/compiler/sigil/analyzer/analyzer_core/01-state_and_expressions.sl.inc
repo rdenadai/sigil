@@ -17,7 +17,7 @@ from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayou
 from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, type_name
 
 from analyzer_standard_math import math_intrinsics
-from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
@@ -37,6 +37,7 @@ export class ScalarAnalysis:
     effect_coverage: list[HandlerCoverage] = []
     blocking_calls: list[BlockingEdge] = []
     bound_checks: list[BoundUse] = []
+    collection_checks: list[CollectionCheck] = []
     checked_methods: list[CheckedMethodUse] = []
     class_text_uses: list[ClassTextUse] = []
     protocol_placements: list[ProtocolPlacement] = []
