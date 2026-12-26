@@ -88,7 +88,7 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
     return Ok(None)
 
 fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
-    if signature.asynchronous or signature.generics.names.len() != 0 or signature.generator_element != '':
+    if signature.generics.names.len() != 0 or signature.generator_element != '':
         return false
     for requirement in signature.effects:
         if requirement != 'Blocking':
@@ -109,7 +109,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
     for method in layout.source.methods.values():
         if method.is_abstract:
             continue
-        if not direct_signature(method.signature, layouts):
+        if method.signature.asynchronous or not direct_signature(method.signature, layouts):
             return Err(unsupported(method.node))
         for parameter in method.signature.parameter_types:
             if not layouts.available(parameter):
@@ -164,7 +164,8 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             return Err(unsupported(node))
         let initialize_environment = functions.get(qualified('std.system.env', 'args')) is Signature
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
-        let lowered = try emitter.lower(signature, initialize_environment, initializers)
+        let lowered = signature.asynchronous ? try emitter.lower_async(signature, initialize_environment, initializers) :
+            try emitter.lower(signature, initialize_environment, initializers)
         for line in lowered:
             sections.append(line)
     return Ok(None)
@@ -262,14 +263,14 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             initializers.append(module_initializer(unit.analysis.module_name))
     for unit in units:
         try emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, sections)
-    for declaration in external.values():
-        sections.append(declaration)
     if element_types.len() > 0:
         let operations = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
         for kind in element_types:
             operations.emit_element_operations(kind)
         for line in operations.lines:
             sections.append(line)
+    for declaration in external.values():
+        sections.append(declaration)
     for name, value in constants:
         sections.append(global_text(name, value))
     sections.append('')

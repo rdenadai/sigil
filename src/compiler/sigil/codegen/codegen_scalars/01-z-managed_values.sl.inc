@@ -5,7 +5,10 @@
         let family = self.layouts.reference_family(operand.kind)
         if family != '':
             let operation = retaining ? 'retain' : 'release'
-            self.lines.append(`    call void @sigil_{family}_{operation}(ptr {operand.value})`)
+            let callee = `sigil_{family}_{operation}`
+            if family in ['task', 'process_child', 'stream']:
+                self.native_declarations.set(callee, `declare void @{callee}(ptr)`)
+            self.lines.append(`    call void @{callee}(ptr {operand.value})`)
             return
         let parts = sum_parts(operand.kind)
         if parts.len() > 0:

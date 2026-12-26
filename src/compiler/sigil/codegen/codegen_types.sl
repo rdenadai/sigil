@@ -36,6 +36,9 @@ export fn set_element(kind: string) -> string:
 export fn map_parts(kind: string) -> list[string]:
     return kind.starts_with('map[') and kind.ends_with(']') ? type_arguments(kind, 4) : []
 
+export fn task_result(kind: string) -> string:
+    return kind.starts_with('Task[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
+
 export fn element_storage_type(kind: string) -> string:
     return kind == 'bool' ? 'i8' : scalar_llvm_type(kind)
 
@@ -76,6 +79,7 @@ export class LoweredTypes:
     pub objects: map[string, LoweredClass] = {}
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
+    pub process_handles: map[string, string] = {}
 
     fn new(records: map[string, LoweredRecord], units: list[CompileUnit]):
         self.records = records
@@ -89,6 +93,10 @@ export class LoweredTypes:
             for handle_kind in unit.analysis.records.native_handles:
                 if handle_kind == 'sigil_module_3_std_5_files_2_io___FileHandle':
                     self.file_handles.add(handle_kind)
+                else if handle_kind == 'sigil_module_3_std_6_system_7_process___Child':
+                    self.process_handles.set(handle_kind, 'process_child')
+                else if handle_kind == 'sigil_module_3_std_6_system_7_process___Pipe':
+                    self.process_handles.set(handle_kind, 'stream')
 
     pub fn reference_family(self, kind: string) -> string:
         if kind == 'string':
@@ -99,6 +107,8 @@ export class LoweredTypes:
             return 'map'
         if kind.starts_with('set['):
             return 'set'
+        if kind.starts_with('Task['):
+            return 'task'
         if iterator_element(kind) != '':
             return 'iterator'
         if self.objects.get(kind) is LoweredClass:
@@ -107,7 +117,7 @@ export class LoweredTypes:
             return 'enum'
         if self.file_handles.contains(kind):
             return 'file'
-        return ''
+        return self.process_handles.get(kind, '')
 
     pub fn available(self, kind: string) -> bool:
         let element = list_element(kind)
@@ -119,6 +129,9 @@ export class LoweredTypes:
         let mapping = map_parts(kind)
         if mapping.len() == 2:
             return self.available(mapping.get(0)) and self.hashable(mapping.get(0)) and self.available(mapping.get(1))
+        let eventual = task_result(kind)
+        if eventual != '':
+            return eventual == 'none' or self.available(eventual)
         let item = iterator_element(kind)
         if item != '':
             return self.available(item)

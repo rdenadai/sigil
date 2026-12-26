@@ -11,7 +11,7 @@ from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from codegen_objects import LoweredClass, class_symbol, class_type
 from codegen_records import LoweredRecord, record_layouts, record_type
-from codegen_types import LoweredTypes, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, tuple_parts, width
+from codegen_types import LoweredTypes, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -186,6 +186,8 @@ class ScalarFunction:
             return Ok(Operand { kind: 'none', value: '0' })
         if node.kind == 'TryExpression':
             return self.try_result(node)
+        if node.kind == 'AwaitExpression':
+            return self.await_task(node)
         if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         let object_call = self.kinds.get(key(node.kind, node.token, node.value))
@@ -653,6 +655,8 @@ class ScalarFunction:
 
     fn call(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is Annotation and info.reference_module == '@task-builtin':
+            return self.task_builtin(node, info.reference_name)
         let scope = self.scope
         let name = node.value
         let invocation = node

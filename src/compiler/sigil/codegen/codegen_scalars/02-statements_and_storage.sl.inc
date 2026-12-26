@@ -87,6 +87,11 @@
             else:
                 let child = node.children.get(0)
                 let operand = try self.expression(child)
+                if self.returns == 'none':
+                    self.release(operand)
+                    self.release_function_values()
+                    self.lines.append('    ret void')
+                    return Ok(true)
                 let converted = try self.coerce(operand, self.returns, child)
                 let value = self.retain(Operand { kind: self.returns, value: converted, owned: operand.owned })
                 self.release_function_values()
@@ -98,6 +103,9 @@
                 return Err(unsupported(node))
             let child = node.children.get(first.kind == 'TypeAnnotation' ? 1 : 0)
             let operand = try self.expression(child)
+            if node.value == '_':
+                self.release(operand)
+                return Ok(false)
             let kind = self.node_kind(node)
             let value = try self.coerce(operand, kind, child)
             self.bind(node.value, Operand { kind: kind, value: value, owned: operand.owned })
@@ -147,7 +155,7 @@
             let value = try self.coerce(operand, kind, child)
             self.lines.append(`    call void @sigil_print_{suffix}({self.layouts.llvm_type(kind)} {value})`)
             return Ok(false)
-        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember']:
+        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression']:
             self.release(try self.expression(node))
             return Ok(false)
         return Err(unsupported(node))
@@ -222,23 +230,30 @@
         self.returns := self.entry ? 'int32' : signature.return_type
         let parameters: list[string] = []
         if self.entry:
-            self.lines.append('    call void @sigil_stack_watch()')
-            if initialize_environment:
-                parameters.append('i32 %argc')
-                parameters.append('ptr %argv')
-                self.lines.append('    call void @sigil_env_start(i32 %argc, ptr %argv)')
-            for initializer in initializers:
-                self.lines.append(`    call void {initializer}()`)
+            for parameter in self.initialize_entry(initialize_environment, initializers):
+                parameters.append(parameter)
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
+        try self.lower_body(signature)
+        let header = `{self.layouts.llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
+        return Ok(self.defined_function(header, self.lines))
+
+    fn initialize_entry(self, initialize_environment: bool, initializers: list[string]) -> list[string]:
+        self.lines.append('    call void @sigil_stack_watch()')
+        if initialize_environment:
+            self.lines.append('    call void @sigil_env_start(i32 %argc, ptr %argv)')
+        for initializer in initializers:
+            self.lines.append(`    call void {initializer}()`)
+        return initialize_environment ? ['i32 %argc', 'ptr %argv'] : []
+
+    fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
-            if signature.return_type != 'none':
+            if self.returns != 'none' and not (self.entry and signature.return_type == 'none'):
                 return Err(CodegenError { message: `Native codegen cannot return from {signature.name}` })
             self.release_function_values()
             self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
-        let header = `{self.layouts.llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
-        return Ok(self.defined_function(header, self.lines))
+        return Ok(None)
 
     fn bind_parameters(self, signature: Signature) -> list[string]:
         let parameters: list[string] = []

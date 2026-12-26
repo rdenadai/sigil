@@ -16,15 +16,19 @@
                 return Err(unsupported(node))
             callee := `{callee}.{kind == 'float32' ? 'f32' : 'f64'}`
         let parts = sum_parts(kind)
-        let returned = parts.len() == 2 ? parts.get(0) : kind
+        let eventual = task_result(kind)
+        let returned_kind = eventual == '' ? kind : eventual
+        let eventual_parts = sum_parts(returned_kind)
+        let returned = eventual_parts.len() == 2 ? eventual_parts.get(0) : returned_kind
         let option = sum_parts(returned)
         let payload = option.len() == 1 ? option.get(0) : returned
         let listed = list_element(payload)
         let element = listed == '' ? iterator_element(payload) : listed
-        if element != '':
-            self.element_types.add(element)
+        let elements = element == '' ? map_parts(payload) : [element]
+        for stored in elements:
+            self.element_types.add(stored)
             parameters.append('ptr')
-            arguments.append(`ptr @{element_operations(element)}`)
+            arguments.append(`ptr @{element_operations(stored)}`)
         let aggregate = parts.len() > 0
         let slot = ''
         let ty = self.layouts.llvm_type(kind)

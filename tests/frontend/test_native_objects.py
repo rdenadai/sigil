@@ -11,7 +11,9 @@ from src.cli.toolchain import LinkOptions
 from src.runtime_sources import RuntimeParts
 
 
-def build_and_run(native_codegen: Path, root: Path, *, files: bool = False) -> subprocess.CompletedProcess[str]:
+def build_and_run(
+    native_codegen: Path, root: Path, *, files: bool = False, runtime: RuntimeParts | None = None
+) -> subprocess.CompletedProcess[str]:
     destination = root / "program.o"
     built = subprocess.run(
         [native_codegen, "compile-object", root / "main.sl", destination],
@@ -22,7 +24,9 @@ def build_and_run(native_codegen: Path, root: Path, *, files: bool = False) -> s
     )
     assert (built.returncode, built.stdout, built.stderr) == (0, "", "")
     executable = root / "program"
-    assert compiler.link_program(destination, executable, root, LinkOptions(), RuntimeParts(files=files), sanitize=True)
+    assert compiler.link_program(
+        destination, executable, root, LinkOptions(), runtime or RuntimeParts(files=files), sanitize=True
+    )
     return subprocess.run(
         [executable],
         text=True,
