@@ -1,6 +1,7 @@
 from analyzer_ffi import is_c_pointer
 from analyzer_records import EnumLayout
 from analyzer_symbols import ProtocolWitness
+from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass
 from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
 from codegen_records import LoweredRecord, record_type
@@ -84,6 +85,8 @@ export class LoweredTypes:
     pub process_handles: map[string, string] = {}
     pub protocols: map[string, LoweredProtocol] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
+    pub defaults: list[DefaultExpression] = []
+    default_labels: set[string] = {}
 
     fn new(records: map[string, LoweredRecord], units: list[CompileUnit]):
         self.records = records
@@ -118,6 +121,10 @@ export class LoweredTypes:
                     layout.parents.append(ancestor.name)
                     for above in ancestor.source.parents:
                         pending.append(above)
+
+    pub fn register_default(self, definition: DefaultExpression) -> None:
+        if self.default_labels.add(definition.label):
+            self.defaults.append(definition)
 
     pub fn reference_family(self, kind: string) -> string:
         if kind == 'string':

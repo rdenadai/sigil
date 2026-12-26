@@ -265,8 +265,24 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         if nodes.len() != 0:
             try register_globals(unit, nodes, layouts, globals, sections)
             initializers.append(module_initializer(unit.analysis.module_name))
+    let modules: map[string, CompileUnit] = {}
     for unit in units:
-        try emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, sections)
+        modules.set(unit.analysis.module_name, unit)
+        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, sections):
+            Ok(_) => ''
+            Err(problem) => problem.message
+        if failure != '':
+            return Err(CodegenError { message: `{unit.filename}: {failure}` })
+    let next_default: int64 = 0
+    loop next_default < layouts.defaults.len():
+        let default = layouts.defaults.get(next_default)
+        next_default += 1
+        let unit = modules.get(default.scope)
+        if unit is not CompileUnit:
+            return Err(CodegenError { message: `No source module for argument default in {default.scope}` })
+        let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
+        for line in try emitter.lower_default(default):
+            sections.append(line)
     if layouts.witnesses.len() != 0:
         let witnesses = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
         try witnesses.emit_protocol_witnesses(sections)

@@ -6,6 +6,7 @@ from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_scalars import integer_literal
 from analyzer_records import EnumLayout, RecordField, signed_integer_literal
 from analyzer_symbols import Annotation, ProtocolWitness, Signature
+from codegen_defaults import DefaultExpression, default_uses_try
 from codegen_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
@@ -599,23 +600,12 @@ class ScalarFunction:
         let target = self.signatures.get(qualified(scope, name))
         if target is not Signature or target.name == 'main':
             return Err(unsupported(node))
-        let fixed = target.parameter_types.len()
-        let supplied = invocation.children.len()
-        if supplied < fixed or supplied > fixed and not target.c_variadic:
-            return Err(unsupported(node))
         let arguments: list[string] = []
-        let values: list[Operand] = []
         let c_text: list[string] = []
         let foreign = target.c_import_name != ''
         let start = self.managed_slots.len()
-        for index in 0..supplied:
-            let part = invocation.children.get(index)
-            let argument = try self.expression(part)
-            let kind = index < fixed ? target.parameter_types.get(index) : argument.kind
-            let converted = try self.convert(argument, kind, part)
-            if self.needs_storage(converted.kind):
-                self.hold_temporary(Operand { ...converted, value: self.retain(converted), owned: true })
-            values.append(converted)
+        let callee = foreign ? `@{target.c_import_name}` : symbol(scope, name)
+        let values = try self.call_arguments(invocation, target, scope, callee)
         if target.native_intrinsic != '':
             let result = try self.native_call(target, values, node)
             self.release_temporaries(start)
@@ -627,7 +617,6 @@ class ScalarFunction:
                 c_text.append(value)
             let ty = foreign ? c_parameter_type(argument.kind) : self.layouts.llvm_type(argument.kind)
             arguments.append(`{ty} {value}`)
-        let callee = foreign ? `@{target.c_import_name}` : symbol(scope, name)
         let result_type = foreign ? c_return_type(target.return_type) : self.layouts.llvm_type(target.return_type)
         let function_type = target.c_variadic ? ` {c_variadic_type(target.parameter_types)}` : ''
         let call = `call {result_type}{function_type} {callee}({', '.join(arguments)})`

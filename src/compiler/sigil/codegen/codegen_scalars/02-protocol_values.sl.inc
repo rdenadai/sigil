@@ -79,7 +79,7 @@
             let start = self.managed_slots.len()
             let held = Operand { ...receiver, value: self.retain(receiver), owned: true }
             self.hold_temporary(held)
-            let arguments = try self.positional_values(member, method.signature)
+            let arguments = try self.call_arguments(member, method.signature, self.scope, '')
             let data = self.protocol_part(held, 0)
             let table = self.protocol_part(held, 1)
             let callee = self.protocol_slot(table, index)

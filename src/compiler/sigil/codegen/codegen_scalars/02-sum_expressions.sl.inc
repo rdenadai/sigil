@@ -16,8 +16,9 @@
         return Ok(Operand { kind: kind, value: self.pack_result(kind, value, success), owned: true })
 
     fn try_result(self, node: Node) -> Result[Operand, CodegenError]:
-        let child = node.children.get(0)
-        let operand = try self.expression(child)
+        return self.propagate_result(try self.expression(node.children.get(0)), node)
+
+    fn propagate_result(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
         let found = sum_parts(operand.kind)
         let wanted = sum_parts(self.returns)
         if found.len() != 2 or wanted.len() != 2:

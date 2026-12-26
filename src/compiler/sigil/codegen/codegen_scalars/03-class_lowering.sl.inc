@@ -8,15 +8,19 @@
             if method is not ClassMethod:
                 return Err(unsupported(member))
             let start = self.managed_slots.len()
-            let held = self.retain(receiver)
-            self.hold_temporary(Operand { kind: receiver.kind, value: held, owned: true })
-            let values = try self.positional_values(member, method.signature)
+            let held = self.hold_argument(receiver)
+            let owner = layout.methods.get(member.value)
+            if owner is not ClassLayout:
+                return Err(unsupported(member))
+            let callee_name = class_symbol(owner.name, `method.{member.value}`)
+            let instance = Operand { ...held, kind: owner.name }
+            let values = try self.call_arguments(member, method.signature, owner.module_name, callee_name, instance)
             # The first slots of the object and vtable match the runtime's class ABI.
-            let location = self.output(`getelementptr inbounds {class_type(layout.source.name)}, ptr {held}, i32 0, i32 1`)
+            let location = self.output(`getelementptr inbounds {class_type(layout.source.name)}, ptr {held.value}, i32 0, i32 1`)
             let table = self.output(`load ptr, ptr {location}`)
             let address = self.output(`getelementptr inbounds ptr, ptr {table}, i64 {layout.method_slot(member.value)}`)
             let callee = self.output(`load ptr, ptr {address}`)
-            let result = self.object_invoke(callee, method.signature.return_type, values, held)
+            let result = self.object_invoke(callee, method.signature.return_type, values, held.value)
             self.release_temporaries(start)
             return Ok(result)
         let index = layout.field_index(member.value)
@@ -27,20 +31,6 @@
         let field = receiver.owned ? Operand { ...value, value: self.retain(value), owned: self.needs_storage(value.kind) } : value
         self.release(receiver)
         return member.children.len() == 0 ? Ok(field) : self.member_access(field, member.children.get(0), token)
-
-    fn positional_values(self, node: Node, signature: Signature) -> Result[list[Operand], CodegenError]:
-        if node.children.len() != signature.parameters.len():
-            return Err(unsupported(node))
-        let values: list[Operand] = []
-        for index in 0..node.children.len():
-            let part = node.children.get(index)
-            let argument = try self.expression(part)
-            let kind = signature.parameter_types.get(index)
-            let converted = try self.convert(argument, kind, part)
-            if self.needs_storage(converted.kind):
-                self.hold_temporary(Operand { ...converted, value: self.retain(converted), owned: true })
-            values.append(converted)
-        return Ok(values)
 
     fn object_invoke(self, callee: string, kind: string, values: list[Operand], receiver: string = '') -> Operand:
         let arguments: list[string] = []
@@ -71,7 +61,7 @@
                 return Ok(self.object_invoke(callee, layout.source.name, []))
             return Err(unsupported(node))
         let start = self.managed_slots.len()
-        let values = try self.positional_values(invocation, method.signature)
+        let values = try self.call_arguments(invocation, method.signature, layout.source.module_name, callee)
         let result = self.object_invoke(callee, method.signature.return_type, values)
         self.release_temporaries(start)
         return Ok(result)

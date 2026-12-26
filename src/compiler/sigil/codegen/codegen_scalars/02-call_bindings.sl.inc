@@ -1,0 +1,82 @@
+    fn hold_argument(self, value: Operand) -> Operand:
+        if self.needs_storage(value.kind):
+            self.hold_temporary(Operand { ...value, value: self.retain(value), owned: true })
+        return Operand { ...value, owned: false }
+
+    fn call_arguments(self, node: Node, signature: Signature, scope: string, callee: string,
+                      receiver: Operand = Operand { kind: '', value: '' }) -> Result[list[Operand], CodegenError]:
+        let values: list[Operand] = []
+        let fixed = signature.parameters.len()
+        for kind in signature.parameter_types:
+            values.append(Operand { kind: kind, value: '' })
+        let position: int64 = 0
+        for part in node.children:
+            if part.kind == 'SourceEnd':
+                continue
+            if part.kind == 'SpreadExpression' or part.kind == 'TypeArguments':
+                return Err(unsupported(part))
+            let parameter = position
+            if part.kind == 'NamedArgument':
+                parameter := -1
+                for index in 0..fixed:
+                    if signature.parameters.get(index).value == part.value:
+                        parameter := index
+                        break
+                if parameter < 0 or values.get(parameter).value != '':
+                    return Err(unsupported(part))
+            else:
+                position += 1
+            let expression = collection_argument(part)
+            let value = try self.expression(expression)
+            if parameter >= fixed:
+                if not signature.c_variadic:
+                    return Err(unsupported(part))
+                values.append(self.hold_argument(value))
+            else:
+                let converted = try self.convert(value, signature.parameter_types.get(parameter), expression)
+                values.set(parameter, self.hold_argument(converted))
+        for index in 0..fixed:
+            if values.get(index).value != '':
+                continue
+            let parameter = signature.parameters.get(index)
+            if parameter.children.len() < 2 or callee == '':
+                return Err(unsupported(node))
+            let prefix: list[Operand] = []
+            let initializer = parameter.children.get(1)
+            let label = `{callee}.default.{index}`
+            let default = DefaultExpression(label, scope, initializer, signature.parameter_types.get(index))
+            if receiver.kind != '':
+                prefix.append(receiver)
+                default.add_parameter('self', receiver.kind)
+            for earlier in 0..index:
+                prefix.append(values.get(earlier))
+                default.add_parameter(signature.parameters.get(earlier).value, signature.parameter_types.get(earlier))
+            if default_uses_try(initializer):
+                let eventual = task_result(signature.return_type)
+                let parts = sum_parts(eventual == '' ? signature.return_type : eventual)
+                if parts.len() != 2:
+                    return Err(unsupported(initializer))
+                default.error_kind := parts.get(1)
+            self.layouts.register_default(default)
+            let result = self.object_invoke(label, default.result(), prefix)
+            let argument = default.error_kind == '' ? result : try self.propagate_result(result, node)
+            values.set(index, self.hold_argument(argument))
+        return Ok(values)
+
+    fn lower_default(self, definition: DefaultExpression) -> Result[list[string], CodegenError]:
+        self.returns := definition.result()
+        let parameters: list[string] = []
+        for index in 0..definition.names.len():
+            let kind = definition.types.get(index)
+            let name = `%p{index}`
+            parameters.append(`{self.layouts.llvm_type(kind)} {name}`)
+            self.bind(definition.names.get(index), Operand { kind: kind, value: name })
+        let initializer = definition.expression
+        let value = try self.convert(try self.expression(initializer), definition.kind, initializer)
+        if definition.error_kind == '':
+            try self.emit_return_value(value)
+        else:
+            let result = self.pack_result(self.returns, self.retain(value), true)
+            try self.emit_return_value(Operand { kind: self.returns, value: result, owned: true })
+        let header = `internal {self.layouts.llvm_type(self.returns)} {definition.label}({', '.join(parameters)})`
+        return Ok(self.defined_function(header, self.lines))
