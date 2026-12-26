@@ -1,6 +1,6 @@
     fn needs_storage(self, kind: string) -> bool:
         return (self.layouts.reference_family(kind) != '' or self.layouts.record_layout(kind) is LoweredRecord or
-                self.layouts.protocols.get(kind) is LoweredProtocol or sum_parts(kind).len() > 0 or kind.starts_with('tuple['))
+                self.layouts.protocols.get(kind) is LoweredProtocol or tagged_parts(kind).len() > 0 or kind.starts_with('tuple['))
 
     fn track_value(self, operand: Operand, retaining: bool) -> None:
         if self.layouts.protocols.get(operand.kind) is LoweredProtocol:
@@ -17,7 +17,7 @@
                 self.native_declarations.set(callee, `declare void @{callee}(ptr)`)
             self.lines.append(`    call void @{callee}(ptr {operand.value})`)
             return
-        let parts = sum_parts(operand.kind)
+        let parts = tagged_parts(operand.kind)
         if parts.len() > 0:
             for index in 0..parts.len():
                 let kind = parts.get(index)

@@ -56,6 +56,12 @@ export fn sum_parts(kind: string) -> list[string]:
         return []
     return type_arguments(kind, 7)
 
+export fn union_parts(kind: string) -> list[string]:
+    return kind.starts_with('Union[') and kind.ends_with(']') ? type_arguments(kind, 6) : []
+
+export fn tagged_parts(kind: string) -> list[string]:
+    return kind.starts_with('Union[') ? union_parts(kind) : sum_parts(kind)
+
 export fn tuple_parts(kind: string) -> list[string]:
     return kind.starts_with('tuple[') and kind.ends_with(']') ? type_arguments(kind, 6) : []
 
@@ -315,7 +321,7 @@ export class LoweredTypes:
                 if part != 'none' and not self.available(part):
                     return false
             return true
-        let parts = sum_parts(kind)
+        let parts = tagged_parts(kind)
         if parts.len() == 0:
             return false
         for part in parts:
@@ -340,7 +346,7 @@ export class LoweredTypes:
         if object_layout is LoweredClass:
             return payload or object_layout.equality_root == '' or (object_layout.has_core_hash and object_layout.method('hash') is ClassMethod)
         let fixed_tuple = kind.starts_with('tuple[')
-        let children = fixed_tuple ? tuple_parts(kind) : sum_parts(kind)
+        let children = fixed_tuple ? tuple_parts(kind) : tagged_parts(kind)
         if children.len() == 0:
             return fixed_tuple
         for part in children:
@@ -361,6 +367,13 @@ export class LoweredTypes:
             for part in tuple_parts(kind):
                 fields.append(self.payload_type(part))
             let members = fields.len() == 0 ? 'i8' : ', '.join(fields)
+            return `\{ {members} \}`
+        if kind.starts_with('Union['):
+            # Each member has its own LLVM field. Inactive slots are always zero.
+            let fields = ['i32']
+            for part in union_parts(kind):
+                fields.append(self.payload_type(part))
+            let members = ', '.join(fields)
             return `\{ {members} \}`
         let parts = sum_parts(kind)
         if parts.len() == 1:

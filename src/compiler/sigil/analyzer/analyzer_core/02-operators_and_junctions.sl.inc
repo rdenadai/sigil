@@ -566,6 +566,14 @@
         self.annotate(node, result, '@junction-tags', self.records.apply_type('tuple', placed))
         return result
 
+    fn collection_placement(self, target: string, actual: string, value: Node) -> string:
+        if target.starts_with('Union[') or target.starts_with('Option[Union['):
+            if self.can_store(target, actual, value):
+                return target
+            self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
+            return ''
+        return self.fit_generic_argument(target, actual, value)
+
     fn sequence_type(self, node: Node, expected: string) -> string:
         let family = node.kind == 'ArrayLiteral' ? 'array' : 'list'
         let hint = ''
@@ -579,7 +587,7 @@
             let actual = self.expression_type(item, hint)
             if actual == '':
                 return ''
-            let placed = hint == '' ? actual : self.fit_generic_argument(hint, actual, item)
+            let placed = hint == '' ? actual : self.collection_placement(hint, actual, item)
             if placed == '':
                 return ''
             if family == 'array' and hint != '' and not self.can_store(hint, placed, item):
@@ -659,7 +667,7 @@
             let next = self.key_hint(key_hint, first)
             if next == '' or not self.check_key_conversion(key_hint, next, first):
                 return ''
-            let placed = self.fit_generic_argument(key_hint, next, first)
+            let placed = self.collection_placement(key_hint, next, first)
             if placed == '' or key != '' and placed != key:
                 self.skip(entry.token)
                 return ''
@@ -670,7 +678,7 @@
                 if actual == '':
                     return ''
                 let optional = self.records.base(value_hint) == 'Option' and self.records.accepts(value_hint, actual)
-                let stored = optional ? value_hint : self.fit_generic_argument(value_hint, actual, second)
+                let stored = optional ? value_hint : self.collection_placement(value_hint, actual, second)
                 if stored == '' or value != '' and stored != value:
                     self.skip(entry.token)
                     return ''

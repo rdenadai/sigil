@@ -28,7 +28,7 @@
             let callee = `sigil_{family}_clone`
             self.native_declarations.set(callee, `declare ptr @{callee}({', '.join(callback_types)})`)
             return Ok(Operand { kind: kind, value: self.output(`call ptr @{callee}({', '.join(arguments)})`), owned: true })
-        let parts = sum_parts(kind)
+        let parts = tagged_parts(kind)
         if parts.len() != 0:
             return self.clone_tagged(operand, parts, node)
         # Tuples, records, and enums already own frozen copies of their fields.
@@ -38,7 +38,8 @@
 
     fn clone_tagged(self, operand: Operand, parts: list[string], node: Node) -> Result[Operand, CodegenError]:
         let ty = self.layouts.llvm_type(operand.kind)
-        let tag_type = parts.len() == 1 ? 'i1' : 'i8'
+        let tagged_union = operand.kind.starts_with('Union[')
+        let tag_type = tagged_union ? 'i32' : parts.len() == 1 ? 'i1' : 'i8'
         let tag = self.output(`extractvalue {ty} {operand.value}, 0`)
         let destination = self.entry_slot(ty)
         let tagged = self.output(`insertvalue {ty} zeroinitializer, {tag_type} {tag}, 0`)
@@ -49,7 +50,7 @@
             if field == 'none':
                 continue
             let label = self.next_label()
-            let tag_value = index == 0 ? 1 : 0
+            let tag_value = tagged_union ? index : index == 0 ? 1 : 0
             let active = self.output(`icmp eq {tag_type} {tag}, {tag_value}`)
             self.lines.append(`    br i1 {active}, label %clone_member{label}, label %clone_skip{label}`)
             self.lines.append(`clone_member{label}:`)

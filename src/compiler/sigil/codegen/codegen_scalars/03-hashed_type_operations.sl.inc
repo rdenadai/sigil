@@ -70,6 +70,8 @@
             return '0'
         if scalar(kind):
             return kind == 'int64' ? value : self.output(`zext {ty} {value} to i64`)
+        if kind.starts_with('Union['):
+            return self.hash_union(kind, value)
         let parts = sum_parts(kind)
         if parts.len() > 0:
             return self.hash_sum(kind, value, parts)

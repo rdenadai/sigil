@@ -226,7 +226,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             continue
         let declaration = source_declaration(parsed)
         let node = declaration.kind == 'ExternWrapper' ? declaration.children.get(declaration.children.len() - 1) : declaration
-        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternDeclaration',
+        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'TypeAliasDeclaration', 'ProtocolDeclaration', 'ExternDeclaration',
                         'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             continue
         if node.kind == 'ClassDeclaration':

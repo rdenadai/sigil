@@ -22,7 +22,7 @@
             self.lines.append(`snapshot_ready{label}:`)
             self.release(operand)
             return copy
-        let parts = sum_parts(operand.kind)
+        let parts = tagged_parts(operand.kind)
         if parts.len() == 0:
             return self.retain(operand)
         # Inactive payloads are zero in the native sum representation.
@@ -56,6 +56,8 @@
             return self.output(`fcmp oeq {ty} {left}, {right}`)
         if kind.starts_with('tuple['):
             return self.equal_fields(ty, left, right, tuple_parts(kind), 0, 'true')
+        if kind.starts_with('Union['):
+            return self.equal_unions(kind, left, right)
         let parts = sum_parts(kind)
         if parts.len() > 0:
             let tag_type = parts.len() == 1 ? 'i1' : 'i8'

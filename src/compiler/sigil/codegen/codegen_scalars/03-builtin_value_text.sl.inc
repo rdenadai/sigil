@@ -99,6 +99,9 @@
                 self.write_text_field(kind, parts.get(index), address, index)
             self.put_text(parts.len() == 1 ? ',)' : ')')
             return Ok(None)
+        if kind.starts_with('Union['):
+            self.write_union_text(kind, address)
+            return Ok(None)
         let parts = sum_parts(kind)
         if parts.len() != 0:
             self.write_sum_text(kind, parts, address)
@@ -116,6 +119,19 @@
             self.put_text(index == 0 ? `{field.name}: ` : `, {field.name}: `)
             self.write_text_field(layout.name, field.kind, address, index)
         self.put_text(layout.fields.len() == 0 ? '}' : ' }')
+
+    fn write_union_text(kind: string, address: string) -> None:
+        let parts = union_parts(kind)
+        let cases: list[string] = []
+        for index in 0..parts.len():
+            cases.append(`i32 {index}, label %variant{index}`)
+        let tag = self.output(`load i32, ptr {address}`)
+        self.lines.append(`    switch i32 {tag}, label %done [ {' '.join(cases)} ]`)
+        for index in 0..parts.len():
+            self.lines.append(`variant{index}:`)
+            self.write_text_field(kind, parts.get(index), address, index + 1)
+            self.lines.append('    br label %done')
+        self.lines.append('done:')
 
     fn write_sum_text(self, kind: string, parts: list[string], address: string) -> None:
         let option = parts.len() == 1

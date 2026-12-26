@@ -64,6 +64,11 @@
             self.require_pattern(self.protocol_matches(value, kind), rejected)
             let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
             return self.test_pattern(inner, self.protocol_unbox(value, kind), rejected, names)
+        if self.union_kind(value.kind) != '' and annotation is Annotation and annotation.selects_member:
+            let selected = self.resolve_kind(annotation.inferred)
+            self.require_pattern(self.union_matches(value, selected), rejected)
+            let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
+            return self.test_pattern(inner, self.union_payload(value, selected), rejected, names)
         let enumeration = self.layouts.enums.get(value.kind)
         if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
             return self.test_enum_pattern(pattern, value, rejected, names, enumeration, annotation.variant)

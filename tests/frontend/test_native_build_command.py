@@ -214,3 +214,119 @@ def test_standalone_header_only_needs_no_runtime_archive(native_codegen: Path, t
     build = tmp_path / "build"
     assert sorted(path.name for path in build.iterdir()) == ["empty.h"]
     assert "void noop(void);" in (build / "empty.h").read_text(encoding="utf-8")
+
+
+@pytest.mark.e2e
+def test_native_union_values_cross_modules(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    (tmp_path / "messages.sl").write_text(
+        """module messages
+export type Message = Union[string, int64]
+export fn make(number: int32) -> Message:
+    if number > 0:
+        return `message-{number}`
+    return number
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from messages import Message, make
+type Wide = Union[bool, Message]
+
+fn describe(value: Wide) -> string:
+    if value is Message:
+        return match value:
+            0 => 'zero'
+            n: int64 => `number:{n}`
+            s: string => s
+    return value ? 'true' : 'false'
+
+fn optional(value: Option[Message]) -> string:
+    return match value:
+        None => 'empty'
+        n: int64 if n < 0 => 'negative'
+        n: int64 => `number:{n}`
+        s: string => s
+
+fn narrow(value: Option[Message]) -> string:
+    if value is int64:
+        return `number:{value}`
+    return value ?? 'fallback'
+
+fn widen(value: Union[byte, string]) -> Message:
+    return value
+
+fn main() -> None:
+    let words: list[Wide] = [make(-42), make(3), true, make(0)]
+    for value in words:
+        print(describe(value))
+    print(optional(None))
+    print(optional(make(-42)))
+    print(optional(make(0)))
+    print(optional(make(3)))
+    print(words.get(1) == make(3))
+    print(words.get(3) != make(1))
+    print(words.get(0) == int64(-42))
+    print(narrow(None))
+    print(narrow(widen(byte(255))))
+    print(narrow(widen('widened')))
+""",
+        encoding="utf-8",
+    )
+    ran = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (
+        0,
+        "number:-42\nmessage-3\ntrue\nzero\nempty\nnegative\nnumber:0\nmessage-3\ntrue\ntrue\ntrue\nfallback\nnumber:255\nwidened\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_union_collections_own_and_compare_payloads(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """record Entry:
+    name: string
+    items: list[string]
+
+type Key = Union[int64, string]
+type Item = Union[Key, Entry]
+
+fn saved() -> map[Key, Item]:
+    let result: map[Key, Item] = {}
+    for index in 0..40:
+        let key: Key = `entry-{index}`
+        let value = Entry { name: `record-{index}`, items: [`item-{index}`] }
+        result.set(key, value)
+    let number: Key = int64(1)
+    result.set(number, int64(-42))
+    return result
+
+fn show(item: Item) -> None:
+    match item:
+        n: int64 => print(n)
+        s: string => print(s)
+        e: Entry => print(`{e.name} {e.items.get(0)}`)
+
+fn main() -> None:
+    let values = saved()
+    let copy = values.clone()
+    let key: Key = 'entry-39'
+    let last = copy.get(key)
+    if last is Item:
+        show(last)
+    let number: Key = int64(1)
+    let value = copy.get(number)
+    if value is Item:
+        show(value)
+    print(values == copy)
+    let entries: set[Key] = {number, '1', number}
+    print(len(entries))
+    print(number in entries)
+""",
+        encoding="utf-8",
+    )
+    ran = invoke(standalone_linker, source, "run", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "record-39 item-39\n-42\ntrue\n2\ntrue\n", "")

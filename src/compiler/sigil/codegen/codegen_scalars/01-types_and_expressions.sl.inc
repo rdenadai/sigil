@@ -4,7 +4,7 @@ from analyzer_collections import SortArguments, collection_argument, sort_argume
 from analyzer_ffi import is_c_pointer
 from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
-from analyzer_scalars import integer_literal
+from analyzer_scalars import compatible, integer_literal
 from analyzer_records import EnumLayout, RecordField, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
@@ -16,7 +16,7 @@ from analyzer_text_literals import byte_literal_value
 from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_HASH_SLOT, CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
-from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
+from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -107,7 +107,7 @@ class ScalarFunction:
             # All functions from a module read the same annotations.
             for annotation in unit.analysis.annotations:
                 let id = key(annotation.kind, annotation.token, annotation.value)
-                if annotation.reference_module != '' or self.kinds.get(id) is None:
+                if annotation.reference_module != '' or annotation.selects_member or self.kinds.get(id) is None:
                     self.kinds.set(id, annotation)
             layouts.annotation_indices.set(self.scope, self.kinds)
         let specialized = layouts.specialization_indices.get(self.scope)
@@ -174,6 +174,9 @@ class ScalarFunction:
     fn load_slot(self, stored: StorageSlot, narrowed: string) -> Operand:
         let ty = self.layouts.llvm_type(stored.kind)
         let loaded = self.output(`load {ty}, ptr {stored.address}`)
+        let source = self.union_payload(Operand { kind: stored.kind, value: loaded }, narrowed)
+        if source.kind != stored.kind:
+            return source
         if narrowed != stored.kind and stored.kind == `Option[{narrowed}]`:
             let value = self.output(`extractvalue {ty} {loaded}, 1`)
             return Operand { kind: narrowed, value: value }
@@ -185,6 +188,10 @@ class ScalarFunction:
     fn convert(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == target:
             return Ok(operand)
+        if operand.kind.starts_with('Union['):
+            return self.convert_union(operand, target, node)
+        if target.starts_with('Union['):
+            return self.inject_union(operand, target, node)
         let protocol_layout = self.layouts.protocols.get(target)
         if protocol_layout is LoweredProtocol:
             return self.convert_protocol(operand, target, protocol_layout, node)
@@ -363,7 +370,7 @@ class ScalarFunction:
         if node.token.kind == 'IS' and kind == 'bool':
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@type-test':
-                return self.option_type_test(node, self.resolve_kind(info.reference_name))
+                return self.emit_type_test(node, self.resolve_kind(info.reference_name))
             return self.identity(node)
         if node.token.kind == 'IN' or node.value == 'not in':
             return self.membership(node)
@@ -723,12 +730,14 @@ class ScalarFunction:
         let operand = try self.expression(node)
         return operand.kind == 'bool' ? Ok(operand.value) : Err(unsupported(node))
 
-    fn option_type_test(self, node: Node, selected: string) -> Result[Operand, CodegenError]:
+    fn emit_type_test(self, node: Node, selected: string) -> Result[Operand, CodegenError]:
         let subject = try self.expression(node.children.get(0))
         let parts = sum_parts(subject.kind)
         let present = ''
         if self.layouts.protocols.get(subject.kind) is LoweredProtocol:
             present := self.protocol_matches(subject, selected)
+        else if self.union_kind(subject.kind) != '':
+            present := self.union_matches(subject, selected)
         else if parts.len() == 1 and parts.get(0) == selected:
             present := self.output(`extractvalue {self.layouts.llvm_type(subject.kind)} {subject.value}, 0`)
         else:
@@ -759,7 +768,7 @@ class ScalarFunction:
         if predicate == '':
             return Err(unsupported(operator))
         let family = self.layouts.reference_family(left.kind)
-        let aggregate = (left.kind.starts_with('tuple[') or sum_parts(left.kind).len() != 0 or
+        let aggregate = (left.kind.starts_with('tuple[') or tagged_parts(left.kind).len() != 0 or
             self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'array', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
@@ -769,6 +778,18 @@ class ScalarFunction:
                 return Err(unsupported(operator))
             let same = self.equal_values(left.kind, left.value, right.value)
             return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
+        if predicate in ['eq', 'ne'] and left.kind != right.kind:
+            let left_tagged = left.kind.starts_with('Union[') or left.kind.starts_with('Option[')
+            let right_tagged = right.kind.starts_with('Union[') or right.kind.starts_with('Option[')
+            let left_wide = left_tagged and self.unit.analysis.records.accepts(left.kind, right.kind)
+            let right_wide = right_tagged and self.unit.analysis.records.accepts(right.kind, left.kind)
+            if left_wide or right_wide:
+                let wide = left_wide ? left : right
+                let other = left_wide ? right : left
+                let mapped = try self.convert(other, wide.kind, left_wide ? rhs : lhs)
+                let same = self.equal_values(wide.kind, wide.value, mapped.value)
+                self.release(mapped)
+                return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         if left.kind == 'string' and right.kind == 'string':
             let order = self.output(`call i32 @sigil_string_compare(ptr {left.value}, ptr {right.value})`)
             let relation = predicate in ['eq', 'ne'] ? predicate : `s{predicate}`
