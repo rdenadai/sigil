@@ -17,7 +17,7 @@
                     return true
         return false
 
-    fn specialization_grows(self, kind: string) -> bool:
+    pub fn specialization_grows(self, kind: string) -> bool:
         let shape = self.applications.get(kind)
         return shape is AppliedRecord and (shape.depth > 32 or shape.parts > 2000)
 

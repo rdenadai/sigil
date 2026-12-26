@@ -490,9 +490,7 @@ export class ScalarAnalysis:
             if source == '':
                 return ''
             if target == 'string' and source.contains('$'):
-                let signature = self.current_signature
-                if signature is Signature and not signature.text_casts.contains(source):
-                    signature.text_casts.append(source)
+                self.defer_text_cast(source)
                 continue
             if target == 'complex' and source == 'complex':
                 self.error(node.token, 'E0300', 'Cannot use complex as a complex component')

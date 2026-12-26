@@ -37,7 +37,8 @@
 
     fn lower_async(self, signature: Signature, initialize_environment: bool, initializers: list[string]) -> Result[list[string], CodegenError]:
         let root = signature.name == 'main'
-        let factory = root ? '@.sigil.async_main' : symbol(self.scope, signature.name)
+        let label = self.specialized_label == '' ? symbol(self.scope, signature.name) : self.specialized_label
+        let factory = root ? '@.sigil.async_main' : label
         let kind = root ? signature.return_type : task_result(signature.return_type)
         self.returns := kind
         let parameters = self.bind_parameters(signature)

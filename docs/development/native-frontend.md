@@ -90,7 +90,9 @@ build/sigil-native emit-object build/example.o < example.sl
 build/sigil-native compile-object example.sl build/example.o
 ```
 
-The experimental backend covers scalar functions, checked integer operations,
+The experimental backend specializes top-level generic functions on demand,
+including calls across modules and recursive calls with the same types.
+It also covers scalar functions, checked integer operations,
 floating-point arithmetic, control flow, strings and string interpolation. It
 also supports records with explicit field values, `Option` and `Result`
 values, `??`, ternaries, and `try` with the same error type as the enclosing

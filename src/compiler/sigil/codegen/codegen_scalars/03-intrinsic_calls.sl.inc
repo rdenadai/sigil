@@ -3,6 +3,8 @@
         if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         let callee = target.native_intrinsic
+        if callee == 'sigil_enum_variant_at':
+            return self.enum_variant_at(kind, values.get(0).value, node)
         let parameters: list[string] = []
         let arguments: list[string] = []
         for value in values:
@@ -51,3 +53,22 @@
         else:
             result := self.output(call)
         return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
+
+    fn enum_variant_at(self, kind: string, place: string, node: Node) -> Result[Operand, CodegenError]:
+        let enumeration = self.layouts.enums.get(sum_parts(kind).get(0))
+        if enumeration is not EnumLayout:
+            return Err(unsupported(node))
+        let pointer = 'null'
+        for index in 0..enumeration.variants.len():
+            let variant = enumeration.variants.get(index)
+            let layout = self.layouts.records.get(enumeration.records.get(variant, ''))
+            if layout is not LoweredRecord or layout.fields.len() != 0:
+                return Err(unsupported(node))
+            let matched = self.output(`icmp eq i64 {place}, {index}`)
+            let value = enum_constant(enumeration.name, variant)
+            pointer := self.output(`select i1 {matched}, ptr {value}, ptr {pointer}`)
+        let present = self.output(`icmp ne ptr {pointer}, null`)
+        let ty = self.layouts.llvm_type(kind)
+        let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 {present}, 0`)
+        let result = self.output(`insertvalue {ty} {tagged}, ptr {pointer}, 1`)
+        return Ok(Operand { kind: kind, value: result })

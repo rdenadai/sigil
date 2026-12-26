@@ -600,9 +600,10 @@
         if callee.kind != 'Identifier' or index.kind != 'Identifier' or index.children.len() != 0 or self.lookup(callee.value) >= 0:
             self.skip(node.token)
             return ''
-        let signature = self.functions.get(callee.value, -1)
+        let index_in_module = self.functions.get(callee.value, -1)
+        let signature = index_in_module < 0 ? self.imported_functions.get(callee.value) : self.signatures.get(index_in_module)
         let pointer = callee.value == 'ptr' and self.builtin_pointer_name()
-        if not pointer and (signature < 0 or self.signatures.get(signature).generics.names.len() == 0):
+        if not pointer and (signature is not Signature or signature.generics.names.len() == 0):
             self.skip(node.token)
             return ''
         # A bare bracket name was kept as an index by the parser. The callee
@@ -614,4 +615,12 @@
         arguments.append(Node('TypeArguments', '', callee.token, [written]))
         if pointer:
             return self.pointer_constructor(Node('CallExpression', callee.value, node.token, arguments), origin=node)
-        return self.call_type(Node('CallExpression', callee.value, callee.token, arguments), expected)
+        if signature is Signature:
+            self.track_blocking_call(node, signature)
+            if index_in_module >= 0:
+                self.statics.depend(`function:{signature.name}`)
+            let call = Node('CallExpression', callee.value, callee.token, arguments)
+            let inferred = self.call_signature(call, signature, expected, origin=node)
+            self.annotate(node, inferred, signature.module_name, signature.name)
+            return inferred
+        return ''

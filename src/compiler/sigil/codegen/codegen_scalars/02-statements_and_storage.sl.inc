@@ -237,7 +237,8 @@
             parameters.append(parameter)
         try self.lower_body(signature)
         let result = self.entry ? 'i32' : self.layouts.llvm_type(self.returns)
-        let header = `{result} {symbol(self.scope, signature.name)}({', '.join(parameters)})`
+        let label = self.specialized_label == '' ? symbol(self.scope, signature.name) : self.specialized_label
+        let header = `{result} {label}({', '.join(parameters)})`
         return Ok(self.defined_function(header, self.lines))
 
     fn initialize_entry(self, initialize_environment: bool, initializers: list[string]) -> list[string]:

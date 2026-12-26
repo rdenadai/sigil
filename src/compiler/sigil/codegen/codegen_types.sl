@@ -1,6 +1,6 @@
 from analyzer_ffi import is_c_pointer
 from analyzer_records import EnumLayout
-from analyzer_symbols import Annotation, ProtocolWitness
+from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass
 from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
@@ -80,6 +80,16 @@ fn type_arguments(kind: string, start: int64) -> list[string]:
 export fn iterator_element(kind: string) -> string:
     return kind.starts_with('Iterator[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
 
+export class FunctionSpecialization:
+    pub label: string
+    pub signature: Signature
+    pub bindings: map[string, string]
+
+    fn new(label: string, signature: Signature, bindings: map[string, string]):
+        self.label = label
+        self.signature = signature
+        self.bindings = bindings
+
 export class LoweredTypes:
     pub records: map[string, LoweredRecord]
     pub objects: map[string, LoweredClass] = {}
@@ -89,6 +99,9 @@ export class LoweredTypes:
     pub protocols: map[string, LoweredProtocol] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
     pub annotation_indices: map[string, map[string, Annotation]] = {}
+    pub specialization_indices: map[string, map[string, SpecializedCall]] = {}
+    pub specializations: list[FunctionSpecialization] = []
+    specialization_labels: set[string] = {}
     pub defaults: list[DefaultExpression] = []
     default_labels: set[string] = {}
     pub text_types: list[string] = []
@@ -127,6 +140,10 @@ export class LoweredTypes:
                     layout.parents.append(ancestor.name)
                     for above in ancestor.source.parents:
                         pending.append(above)
+
+    pub fn register_specialization(self, specialization: FunctionSpecialization) -> None:
+        if self.specialization_labels.add(specialization.label):
+            self.specializations.append(specialization)
 
     pub fn register_default(self, definition: DefaultExpression) -> None:
         if self.default_labels.add(definition.label):

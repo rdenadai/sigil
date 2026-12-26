@@ -97,7 +97,7 @@ fn array_runtime() -> list[string]:
 
 fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: LoweredTypes, is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
-        if signature.native_intrinsic != '':
+        if signature.native_intrinsic != '' or signature.generics.names.len() != 0:
             functions.set(qualified(unit.analysis.module_name, signature.name), signature)
             continue
         if not direct_signature(signature, layouts):
@@ -113,7 +113,10 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
     return Ok(None)
 
 fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
-    if signature.generics.names.len() != 0 or signature.generator_element != '':
+    return signature.generics.names.len() == 0 and supported_body_signature(signature, layouts)
+
+fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool:
+    if signature.generator_element != '':
         return false
     for requirement in signature.effects:
         if requirement != 'Blocking':
@@ -193,6 +196,8 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
         let signature = functions.get(qualified(unit.analysis.module_name, node.value))
         if signature is not Signature:
             return Err(unsupported(node))
+        if signature.generics.names.len() != 0:
+            continue
         let initialize_environment = functions.get(qualified('std.system.env', 'args')) is Signature
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
         let lowered = signature.asynchronous ? try emitter.lower_async(signature, initialize_environment, initializers) :
@@ -307,8 +312,19 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             Err(problem) => problem.message
         if failure != '':
             return Err(CodegenError { message: `{unit.filename}: {failure}` })
+    let next_specialized: int64 = 0
     let next_default: int64 = 0
-    loop next_default < layouts.defaults.len():
+    loop next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len():
+        if next_specialized < layouts.specializations.len():
+            let specialized = layouts.specializations.get(next_specialized)
+            next_specialized += 1
+            let unit = modules.get(specialized.signature.module_name)
+            if unit is not CompileUnit:
+                return Err(CodegenError { message: `No source module for specialization of {specialized.signature.name}` })
+            let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
+            for line in try emitter.lower_specialization(specialized):
+                sections.append(line)
+            continue
         let default = layouts.defaults.get(next_default)
         next_default += 1
         let unit = modules.get(default.scope)

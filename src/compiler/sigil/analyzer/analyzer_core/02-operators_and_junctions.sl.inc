@@ -673,6 +673,9 @@
             let kind = self.expression_type(part)
             if kind == '':
                 return ''
+            if kind.contains('$'):
+                self.defer_text_cast(kind)
+                continue
             if text_scalar(kind) or self.text_container(kind, 0):
                 continue
             let layout = self.classes.get(self.records.base(kind))
@@ -692,6 +695,11 @@
             return ''
         self.annotate(node, 'string', '@template')
         return 'string'
+
+    fn defer_text_cast(self, kind: string) -> None:
+        let signature = self.current_signature
+        if signature is Signature and not signature.text_casts.contains(kind):
+            signature.text_casts.append(kind)
 
     fn text_container(self, kind: string, depth: int64) -> bool:
         if depth >= 32:

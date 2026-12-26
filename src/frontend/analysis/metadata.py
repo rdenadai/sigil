@@ -624,6 +624,9 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 symbol = definitions.get((owner, reference))
                 if symbol is None:
                     raise NativeUnsupported(f"no LLVM symbol for {owner}.{reference}")
+                if key[0] == "IndexedCall":
+                    node.value = reference
+                    node.metadata.pop("junction_callable_receiver_expression", None)
                 node.metadata.update(resolved_symbol=symbol, codegen_name=symbol.codegen_name)
                 if owner != name:
                     analysis["symbols"][symbol.codegen_name] = symbol

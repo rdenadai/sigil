@@ -27,7 +27,7 @@
 
     fn call_signature(self, node: Node, signature: Signature, expected_result: string, parent_call: bool = false,
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
-                      obligation_anchor: Option[Token] = None) -> string:
+                      obligation_anchor: Option[Token] = None, origin: Option[Node] = None) -> string:
         if signature.c_import_name != '' and self.unsafe_depth == 0:
             self.error(node.token, 'E0353', `The call of the C function '{signature.c_import_name}' needs an unsafe: block`,
                        help='The compiler cannot see what C does with its arguments; mark the call with unsafe:')
@@ -129,7 +129,7 @@
             let type_arguments = match written_types:
                 written: Node => written.children
                 None => []
-            return self.specialize_call(node, signature, arguments, bound, type_arguments, expected_result, exact_arity)
+            return self.specialize_call(node, signature, arguments, bound, type_arguments, expected_result, exact_arity, origin ?? node)
         if self.capture_types and parent_call:
             let names: list[string] = []
             let types: list[string] = []
@@ -401,7 +401,7 @@
             return self.place_numeric_literals(target, actual, value) ? target : ''
         return self.record_numeric_literal(target, actual, value)
 
-    fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool) -> string:
+    fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node) -> string:
         for kind in signature.parameter_types:
             if self.records.contains_junction(kind):
                 self.skip(node.token)
@@ -584,7 +584,7 @@
             for key in signature.class_bindings.keys():
                 if bindings.get(key) is None:
                     bindings.set(key, signature.class_bindings.get(key, ''))
-            self.capture_specialized_call(node, positions, resolved, types, bindings)
+            self.capture_specialized_call(origin, positions, resolved, types, bindings)
         return result
 
     fn validate_print_uses(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:

@@ -267,6 +267,15 @@
         if self.module_name == 'std.formats.encoding':
             self.register_encoders(anchor)
             return
+        if self.module_name == 'std.formats.document':
+            let generics = GenericParameters()
+            generics.names.append('T')
+            let parameter = Node('Parameter', 'place', anchor, [Node('TypeAnnotation', 'INT64', anchor, [])])
+            let returns = self.records.apply_type('Option', ['$T'])
+            let signature = Signature('variant_at', anchor, [parameter], ['int64'], returns, [], generics)
+            signature.pure := true
+            self.register_intrinsic(signature, 'sigil_enum_variant_at', exported=false)
+            return
         if self.module_name != 'std.numbers.math':
             return
         for entry in math_intrinsics():
@@ -337,7 +346,7 @@
 
     fn check_purity_promises(self) -> None:
         for signature in self.signatures:
-            if signature.pure:
+            if signature.pure and signature.native_intrinsic == '':
                 self.check_purity(signature, signature.name, {})
         for layout in self.class_order:
             let fields: map[string, string] = {}

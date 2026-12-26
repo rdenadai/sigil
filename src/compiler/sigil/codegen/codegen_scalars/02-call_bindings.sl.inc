@@ -5,16 +5,17 @@
 
     fn call_arguments(self, node: Node, signature: Signature, scope: string, callee: string,
                       receiver: Operand = Operand { kind: '', value: '' }, implicit_parent: Option[LoweredClass] = None,
-                      forward_parameters: bool = false) -> Result[list[Operand], CodegenError]:
+                      forward_parameters: bool = false, bindings: map[string, string] = {}) -> Result[list[Operand], CodegenError]:
         let values: list[Operand] = []
         let fixed = signature.parameters.len()
         for kind in signature.parameter_types:
             values.append(Operand { kind: kind, value: '' })
         let position: int64 = 0
-        for part in node.children:
-            if part.kind == 'SourceEnd':
+        for index in 0..node.children.len():
+            let part = node.children.get(index)
+            if part.kind in ['SourceEnd', 'TypeArguments'] or node.kind == 'IndexedCall' and index == node.children.len() - 1:
                 continue
-            if part.kind == 'SpreadExpression' or part.kind == 'TypeArguments':
+            if part.kind == 'SpreadExpression':
                 return Err(unsupported(part))
             let parameter = position
             if part.kind == 'NamedArgument':
@@ -57,6 +58,7 @@
             let initializer = parameter.children.get(1)
             let label = `{callee}.default.{index}`
             let default = DefaultExpression(label, scope, initializer, kind)
+            default.bindings := bindings
             if receiver.kind != '':
                 prefix.append(receiver)
                 default.add_parameter('self', receiver.kind)
@@ -76,6 +78,7 @@
         return Ok(values)
 
     fn lower_default(self, definition: DefaultExpression) -> Result[list[string], CodegenError]:
+        self.substitutions := definition.bindings
         self.returns := definition.result()
         let parameters: list[string] = []
         for index in 0..definition.names.len():

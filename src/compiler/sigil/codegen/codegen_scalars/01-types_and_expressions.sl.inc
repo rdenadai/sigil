@@ -6,7 +6,7 @@ from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_scalars import integer_literal
 from analyzer_records import EnumLayout, RecordField, signed_integer_literal
-from analyzer_symbols import Annotation, ProtocolWitness, Signature
+from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
 from codegen_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
@@ -15,7 +15,7 @@ from codegen_literals import decode_text, float_constant
 from codegen_objects import CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_VALUE, protocol_box_table, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_layouts, record_type
-from codegen_types import LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
+from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -74,6 +74,9 @@ class ScalarFunction:
     constructing: bool = false
     entry: bool = false
     kinds: map[string, Annotation] = {}
+    specializations: map[string, SpecializedCall] = {}
+    substitutions: map[string, string] = {}
+    specialized_label: string = ''
     layouts: LoweredTypes
     scope: string = ''
     source_label: string = ''
@@ -106,6 +109,13 @@ class ScalarFunction:
                 if annotation.reference_module != '' or self.kinds.get(id) is None:
                     self.kinds.set(id, annotation)
             layouts.annotation_indices.set(self.scope, self.kinds)
+        let specialized = layouts.specialization_indices.get(self.scope)
+        if specialized is map[string, SpecializedCall]:
+            self.specializations := specialized
+        else:
+            for call in unit.analysis.specialized_calls:
+                self.specializations.set(key(call.kind, call.token, call.value), call)
+            layouts.specialization_indices.set(self.scope, self.specializations)
 
     fn next_label(self) -> string:
         self.cursor += 1
@@ -140,7 +150,10 @@ class ScalarFunction:
 
     fn node_kind(self, node: Node) -> string:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
-        return info is Annotation ? info.inferred : ''
+        return info is Annotation ? self.resolve_kind(info.inferred) : ''
+
+    fn resolve_kind(self, kind: string) -> string:
+        return self.substitutions.len() == 0 ? kind : self.unit.analysis.records.substitute(kind, self.substitutions)
 
     fn local_or_global(self, name: string) -> Option[StorageSlot]:
         let lexical = self.values.get(name)
@@ -298,7 +311,7 @@ class ScalarFunction:
             let stored = self.local_or_global(node.value)
             if stored is StorageSlot:
                 let info = self.kinds.get(key(node.kind, node.token, node.value))
-                let receiver = info is Annotation and info.reference_module == '@narrowed' ? info.variant : stored.kind
+                let receiver = info is Annotation and info.reference_module == '@narrowed' ? self.resolve_kind(info.variant) : stored.kind
                 if self.layouts.available(receiver):
                     return self.member_access(self.load_slot(stored, receiver), node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
@@ -306,7 +319,7 @@ class ScalarFunction:
             return self.member_access(receiver, node.children.get(1), node.token)
         if node.kind == 'CallExpression' and node.value in ['Ok', 'Err'] and kind.starts_with('Result['):
             return self.result_expression(node, kind)
-        if node.kind in ['CallExpression', 'ClassMemberAccess']:
+        if node.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess']:
             return self.call(node)
         if node.kind == 'CastExpression':
             return self.cast(node, kind)
@@ -328,7 +341,7 @@ class ScalarFunction:
         if node.token.kind == 'IS' and kind == 'bool':
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@type-test':
-                return self.option_type_test(node, info.reference_name)
+                return self.option_type_test(node, self.resolve_kind(info.reference_name))
             return self.identity(node)
         if node.token.kind == 'IN' or node.value == 'not in':
             return self.membership(node)
@@ -604,18 +617,27 @@ class ScalarFunction:
             return Err(unsupported(node))
         loop invocation.kind == 'ClassMemberAccess' and invocation.children.len() == 1:
             invocation := invocation.children.get(0)
-        let target = self.signatures.get(qualified(scope, name))
-        if (node.kind == 'CallExpression' and name in ['abs', 'min', 'max'] and target is None and
+        let declared = self.signatures.get(qualified(scope, name))
+        if (node.kind == 'CallExpression' and name in ['abs', 'min', 'max'] and declared is None and
             self.local_or_global(name) is None and info is Annotation and info.reference_module in ['', '@builtin-spread']):
             return self.numeric_builtin(node)
-        if target is not Signature or target.name == 'main':
+        if declared is not Signature or declared.name == 'main':
             return Err(unsupported(node))
+        let target = declared
+        let bindings: map[string, string] = {}
+        let callee = declared.c_import_name == '' ? symbol(scope, name) : `@{declared.c_import_name}`
+        if declared.generics.names.len() != 0:
+            let specialized = try self.specialize_function(declared, invocation, self.node_kind(node), callee)
+            target := specialized.signature
+            callee := specialized.label
+            bindings := specialized.bindings
+            if target.native_intrinsic == '':
+                self.layouts.register_specialization(specialized)
         let arguments: list[string] = []
         let c_text: list[string] = []
         let foreign = target.c_import_name != ''
         let start = self.managed_slots.len()
-        let callee = foreign ? `@{target.c_import_name}` : symbol(scope, name)
-        let values = try self.call_arguments(invocation, target, scope, callee)
+        let values = try self.call_arguments(invocation, target, scope, callee, bindings=bindings)
         if target.native_intrinsic != '':
             let result = try self.native_call(target, values, node)
             self.release_temporaries(start)
