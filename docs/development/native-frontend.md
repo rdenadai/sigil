@@ -40,6 +40,22 @@ The versioned Python compiler (stage 0) builds the first native compiler
 source. The distributed compiler uses the native pipeline by default and runs
 without Python or llvmlite. The bootstrap remains reproducible.
 
+### Verify the self-build
+
+```sh
+uv run python -m src.frontend.build --self-host --unoptimized \
+    --llvm-library /path/to/libLLVM.so build/sigil-stage-two
+SIGIL_NATIVE_FRONTEND="$PWD/build/sigil-stage-two" \
+    SIGIL_NATIVE_CODEGEN="$PWD/build/sigil-stage-two" uv run pytest tests/frontend -q
+```
+
+The bootstrap prepares one source snapshot, builds stage 1 with Python, and
+asks stage 1 to emit the stage 2 object using LLVM in process. It links stage 2
+with the C runtime and asks it to compile the same snapshot again. Both native
+invocations use an empty `PATH`. The command installs stage 2 at the output path
+after the stage 2 and stage 3 objects match byte for byte. `--unoptimized` skips
+optimization of stage 1. The native stages still optimize the objects they emit.
+
 ### Completion criteria
 
 - Match the reference compiler for tokens, ASTs, diagnostic messages and source
