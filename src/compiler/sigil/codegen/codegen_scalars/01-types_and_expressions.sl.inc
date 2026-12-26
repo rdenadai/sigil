@@ -594,6 +594,9 @@ class ScalarFunction:
         loop invocation.kind == 'ClassMemberAccess' and invocation.children.len() == 1:
             invocation := invocation.children.get(0)
         let target = self.signatures.get(qualified(scope, name))
+        if (node.kind == 'CallExpression' and name in ['abs', 'min', 'max'] and target is None and
+            self.local_or_global(name) is None and info is Annotation and info.reference_module in ['', '@builtin-spread']):
+            return self.numeric_builtin(node)
         if target is not Signature or target.name == 'main':
             return Err(unsupported(node))
         let arguments: list[string] = []

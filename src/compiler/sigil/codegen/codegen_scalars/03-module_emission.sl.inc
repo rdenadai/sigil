@@ -179,6 +179,7 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
     if last < 0 or functions.get(qualified(units.get(last).analysis.module_name, 'main')) is None:
         return Err(CodegenError { message: 'Native codegen requires a main function' })
     let sections = [global_text('.integer_overflow', 'integer overflow'),
+                    global_text('.abs_overflow', 'abs: integer overflow'),
                     global_text('.zero_divisor', 'division by zero'),
                     global_text('.invalid_shift', 'the shift count is negative, or not less than the number of bits'),
                     global_text('.invalid_byte_cast', 'the value does not fit byte'),

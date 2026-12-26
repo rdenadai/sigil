@@ -1,0 +1,48 @@
+"""Test native scalar extrema, argument ownership and checked absolute values."""
+
+from pathlib import Path
+import signal
+
+import pytest
+
+from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_codegen_evaluates_numeric_builtins(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn item(number: int32) -> string:
+    return `item-{number}`
+fn main():
+    let wide: int64 = 9000000000
+    print(max(wide, 3))
+    print(min(...(5, 2)))
+    print(min(float64('nan'), 2.5) == 2.5)
+    print(max(-1.5, 3.5) == 3.5)
+    print(abs(-2.5) == 2.5)
+    print(abs(-4))
+    print(min(item(3), item(2)))
+    print(max(item(3), item(2)))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "9000000000\n2\ntrue\ntrue\ntrue\n4\nitem-2\nitem-3\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_traps_on_absolute_value_of_the_integer_minimum(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn smallest() -> int32:
+    return -2147483648
+fn main():
+    print(abs(smallest()))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert result.returncode == -signal.SIGILL
+    assert result.stdout == ""
+    assert "abs: integer overflow" in result.stderr
