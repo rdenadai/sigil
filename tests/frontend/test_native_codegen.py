@@ -234,6 +234,32 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_infers_empty_collection_arms(native_codegen: Path, tmp_path: Path) -> None:
+    source = """fn offsets(empty: bool) -> list[int64]:
+    return empty ? [] : [0]
+fn main():
+    let before = true ? [] : ['value']
+    let after = true ? ['value'] : []
+    let nested = true ? (false ? [] : []) : ['value']
+    print(before.len())
+    print(after.get(0))
+    print(nested.len())
+    print(offsets(true).len())
+    print(offsets(false).get(0))
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0\nvalue\n0\n0\n0\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_widens_numeric_ternary_arms(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn choose(first: bool, wide: int64) -> int64:
     let value = first ? 1 : wide

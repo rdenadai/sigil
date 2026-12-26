@@ -422,8 +422,8 @@
                 let written = signature.parameter_types.get(index)
                 let argument = arguments.get(position)
                 let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
-                let is_empty = value.kind in ['SetLiteral', 'ListLiteral', 'MapLiteral'] and value.children.len() == 0
-                if not explicit and (value.kind == 'LambdaExpression' or is_empty and written.contains('$')):
+                if not explicit and (value.kind == 'LambdaExpression' or
+                    written.contains('$') and self.needs_collection_context(value)):
                     dependent.append(index)
                     actual_types.append('')
                     continue

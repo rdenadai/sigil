@@ -171,7 +171,7 @@ export class ScalarAnalysis:
         if node.kind == 'NoneLiteral':
             return 'none'
         if node.kind == 'Parenthesized' and node.children.len() == 1:
-            return self.infer_expression(node.children.get(0), expected)
+            return self.expression_type(node.children.get(0), expected)
         if node.kind == 'PipeExpression':
             return self.pipe_type(node, expected)
         if node.kind == 'CallExpression':

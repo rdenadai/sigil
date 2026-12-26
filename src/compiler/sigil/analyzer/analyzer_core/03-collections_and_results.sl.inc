@@ -541,6 +541,14 @@
             return ''
         return expected
 
+    fn needs_collection_context(self, node: Node) -> bool:
+        let value = node
+        loop value.kind == 'Parenthesized':
+            value := value.children.get(0)
+        if value.kind == 'TernaryExpression':
+            return self.needs_collection_context(value.children.get(1)) and self.needs_collection_context(value.children.get(2))
+        return value.kind in ['ListLiteral', 'ArrayLiteral', 'MapLiteral', 'SetLiteral'] and value.children.len() == 0
+
     fn conditional_value(self, node: Node, expected: string) -> string:
         let condition = self.expression_type(node.children.get(0))
         if condition == '':
@@ -549,14 +557,27 @@
             self.error(node.token, 'E0300', 'Ternary condition requires bool')
             return ''
         let hint = self.records.junction(expected) ? expected : ''
+        let payload = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        let collection_hint = self.records.base(payload) in ['list', 'array', 'map', 'set'] ? payload : ''
+        let left_arm = node.children.get(1)
+        let right_arm = node.children.get(2)
+        let left_empty = self.needs_collection_context(left_arm)
+        let right_empty = self.needs_collection_context(right_arm)
+        let arm_hint = collection_hint != '' and (left_empty or right_empty) ? collection_hint : hint
+        let defer_left = left_empty and arm_hint == '' and not right_empty
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
-        let left = self.expression_type(node.children.get(1), hint)
+        let left = defer_left ? '' : self.expression_type(left_arm, arm_hint)
         let positive = self.copy_narrowing(self.narrowed)
         self.narrowed := previous
         self.apply_condition_facts(node.children.get(0), false)
-        let right = self.expression_type(node.children.get(2), hint)
-        self.narrowed := self.common_narrowing([positive, self.narrowed])
+        let right_context = right_empty and arm_hint == '' ? left : arm_hint
+        let right = self.expression_type(right_arm, right_context)
+        let negative = self.narrowed
+        if defer_left and right != '':
+            self.narrowed := positive
+            left := self.expression_type(left_arm, right)
+        self.narrowed := self.common_narrowing([positive, negative])
         if left == 'none' and node.children.get(1).kind == 'CallExpression':
             self.error(node.children.get(1).token, 'E0300', 'This branch of the ternary has no value')
             return ''
