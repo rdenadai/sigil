@@ -6,15 +6,20 @@
         if signature.parameters.len() != 0:
             parameters.append('ptr %other')
         let name = signature.name
+        let ty = self.layouts.llvm_type(signature.return_type)
+        let callee = class_symbol(layout.source.name, `method.{name}`)
+        let header = `{ty} {callee}({', '.join(parameters)})`
+        if not method.available:
+            # Dispatch through a base type can still reach this method.
+            self.native_declarations.set('abort', 'declare void @abort()')
+            return Ok(self.defined_function(header, ['    call void @abort()', '    unreachable']))
         let value = match name:
             'to_string' => try self.derived_string(layout, receiver, method.node)
             'equals' or 'compare' => try self.derived_comparison(layout, receiver, other, name == 'compare', method.node)
             'hash' => self.derived_hash(layout, receiver)
             _ => try self.derived_object(layout, receiver, other, name, method.node)
-        let ty = self.layouts.llvm_type(signature.return_type)
         self.lines.append(`    ret {ty} {value}`)
-        let callee = class_symbol(layout.source.name, `method.{name}`)
-        return Ok(self.defined_function(`{ty} {callee}({', '.join(parameters)})`, self.lines))
+        return Ok(self.defined_function(header, self.lines))
 
     fn derived_string(self, layout: LoweredClass, receiver: Operand, node: Node) -> Result[string, CodegenError]:
         let count = layout.source.derived_fields.len()

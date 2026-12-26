@@ -79,7 +79,7 @@
                 self.annotate(use.node, use.kind, '@class-text')
         for use in self.checked_methods:
             if use.method.blocking:
-                self.error(use.token, use.code, use.message)
+                self.error(use.token, use.code, use.message, note=use.note)
         for signature in self.signatures:
             self.check_generator_blocking(signature)
         for layout in self.class_order:

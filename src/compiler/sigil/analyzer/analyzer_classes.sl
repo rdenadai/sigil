@@ -27,6 +27,7 @@ export class ClassMethod:
     pub synthetic: bool = false
     pub is_abstract: bool = false
     pub derived: string = ''
+    pub available: bool = true
 
     fn new(node: Node, signature: Signature, is_static: bool, public: bool, explicit_self: bool):
         self.node = node

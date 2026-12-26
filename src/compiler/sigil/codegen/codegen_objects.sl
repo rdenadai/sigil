@@ -1,7 +1,7 @@
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_records import RecordLayouts
-from analyzer_symbols import Signature
+from analyzer_symbols import GenericParameters, Signature
 
 export const CLASS_SNAPSHOT_SLOT: int64 = 1
 export const CLASS_NAME_SLOT: int64 = 2
@@ -54,7 +54,11 @@ export class LoweredClass:
 
     pub fn method(self, name: string) -> Option[ClassMethod]:
         let owner = self.methods.get(name)
-        return owner is ClassLayout ? owner.methods.get(name) : None
+        if owner is ClassLayout:
+            let method = owner.methods.get(name)
+            if method is ClassMethod and method.available:
+                return method
+        return None
 
     pub fn method_slot(self, name: string) -> int64:
         return self.slots.get(name, -1)
@@ -63,7 +67,7 @@ export class LoweredClass:
         let owner = self.methods.get('to_string')
         if owner is ClassLayout:
             let method = owner.methods.get('to_string')
-            if (method is ClassMethod and not method.is_abstract and not method.signature.asynchronous and
+            if (method is ClassMethod and method.available and not method.is_abstract and not method.signature.asynchronous and
                 method.signature.generics.names.len() == 0 and method.signature.parameters.len() == 0 and
                 method.signature.effects.len() == 0 and method.signature.return_type == 'string'):
                 return owner
@@ -90,6 +94,7 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
         concrete.fields := template.fields
         concrete.methods := template.methods
         return concrete
+    let specialization = records.substitute(template.self_kind, bindings)
     for name, field in template.fields:
         let field_type = records.substitute(field.kind, bindings)
         concrete.fields.set(name, ClassField(field.node, field_type, field.initialized, field.constant, field.public))
@@ -108,8 +113,19 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
         specialized.synthetic := method.synthetic
         specialized.is_abstract := method.is_abstract
         specialized.derived := method.derived
+        specialized.available := derived_method_available(records, template, method, specialization)
         concrete.methods.set(name, specialized)
     return concrete
+
+fn derived_method_available(records: RecordLayouts, owner: ClassLayout, method: ClassMethod, kind: string) -> bool:
+    if method.derived == '':
+        return true
+    let concrete = GenericParameters()
+    return match method.signature.name:
+        'compare' => records.orderable(kind, concrete)
+        'hash' => records.derived_hash_problem(kind, owner, concrete, open_field=false) == ''
+        'clone' => records.clone_problem(kind, concrete) is None
+        _ => true
 
 export fn class_type(name: string) -> string:
     return `%class.{encoding.hex(encoding.utf8(name))}`

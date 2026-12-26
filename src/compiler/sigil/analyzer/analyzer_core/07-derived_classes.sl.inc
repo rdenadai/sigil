@@ -163,6 +163,13 @@
             return true
         if method.derived == 'Cloneable':
             return self.check_clone(receiver, token) != ''
+        if method.derived == 'Comparable' and not receiver.contains('$'):
+            let problem = self.records.order_problem(receiver, self.active_generics)
+            if problem is OrderProblem:
+                let shown = self.records.shown(receiver, source_types=true)
+                self.error(token, 'E0305', `'{shown}' has no 'compare'`, note=problem.note, help=problem.help)
+                return false
+            return true
         for name in owner.derived_fields:
             let holder = self.find_class_owner(owner, name, false)
             if holder is not ClassLayout:

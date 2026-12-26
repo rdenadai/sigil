@@ -1,6 +1,7 @@
 """Exercise derived class methods and their standard time runtime in the Sigil compiler."""
 
 import os
+import signal
 import subprocess
 from pathlib import Path
 
@@ -110,6 +111,58 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_class_derivations_depend_on_field_types(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "box.sl"
+    source.write_text(
+        """class Plain:
+    pub x: int32 = 1
+
+@derive(Stringable, Equatable, Hashable, Comparable, Cloneable)
+class Box[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+fn main():
+    let copied = clone(Box([1, 2]))
+    print(copied)
+    print(Box(1) < Box(2))
+    print({Box('a')})
+    print(Box(Plain()))
+""",
+        encoding="utf-8",
+    )
+    assert native_output(native_codegen, tmp_path, source, RuntimeParts()) == (
+        "Box { value: [1, 2] }\ntrue\n{Box { value: a }}\nBox { value: Plain }\n"
+    )
+
+
+@pytest.mark.e2e
+def test_native_unavailable_derived_method_through_base_aborts(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "subclass.sl"
+    source.write_text(
+        """class Plain:
+    pub n: int32 = 1
+@derive(Cloneable)
+class Base:
+    pub n: int32 = 2
+@derive(Cloneable)
+class Sub[T](Base):
+    pub value: T
+    fn new(value: T):
+        self.value = value
+fn main():
+    let base: Base = Sub(Plain())
+    let duplicated = clone(base)
+    print(duplicated.n)
+""",
+        encoding="utf-8",
+    )
+    assert native_output(native_codegen, tmp_path, source, RuntimeParts(), exit_code=-signal.SIGABRT) == ""
+
+
+@pytest.mark.e2e
 def test_native_documented_time_program(native_codegen: Path, tmp_path: Path) -> None:
     parts = RuntimeParts(async_runtime=True, event_loop=True, files=True, environment=True, optimize=True)
     expected = "6150s\n102.5\n-250ms\n100ms\n200ms\n400ms\n500ms\na minute\ntrue\n1766534400s\nfalse\ntrue\ntrue\n"
@@ -128,7 +181,7 @@ def test_native_async_file_defaults_with_timer(native_codegen: Path, tmp_path: P
     assert native_output(native_codegen, tmp_path, source, parts) == "4\nolá\nIsDirectory\n"
 
 
-def native_output(native_codegen: Path, tmp_path: Path, source: Path, parts: RuntimeParts) -> str:
+def native_output(native_codegen: Path, tmp_path: Path, source: Path, parts: RuntimeParts, exit_code: int = 0) -> str:
     obj = tmp_path / "program.o"
     result = subprocess.run(
         [native_codegen, "compile-object", source, obj],
@@ -141,5 +194,5 @@ def native_output(native_codegen: Path, tmp_path: Path, source: Path, parts: Run
     executable = tmp_path / "program"
     assert compiler.link_program(obj, executable, tmp_path, LinkOptions(), parts, sanitize=True)
     run = subprocess.run([executable], text=True, capture_output=True, timeout=15)
-    assert (run.returncode, run.stderr) == (0, "")
+    assert (run.returncode, run.stderr) == (exit_code, "")
     return run.stdout

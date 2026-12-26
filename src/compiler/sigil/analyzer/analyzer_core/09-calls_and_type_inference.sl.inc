@@ -713,8 +713,12 @@
         if self.class_text_operand(value, kind):
             return 'none'
         if (not self.records.junction(kind) and self.records.contains_junction(kind) or
-                is_c_pointer(kind) and not self.records.contains(kind) or self.records.contains_class(kind) or
+                is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)
             return ''
+        if self.records.contains_class(kind):
+            let shown = self.records.shown(kind, source_types=true)
+            if not self.check_composite_text(kind, anchors.get(0), 'E0307', `print does not support argument type '{shown}'`, {}):
+                return ''
         return kind == '' ? '' : 'none'

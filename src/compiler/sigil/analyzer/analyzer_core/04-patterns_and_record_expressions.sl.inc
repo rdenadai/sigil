@@ -560,7 +560,7 @@
         if problem.code == '':
             self.skip(problem.token)
         else:
-            self.error(problem.token, problem.code, problem.message)
+            self.error(problem.token, problem.code, problem.message, note=problem.note, help=problem.help)
         return ''
 
     fn explicit_arguments(self, node: Node, layout: RecordLayout, written: Node) -> string:

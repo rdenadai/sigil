@@ -19,6 +19,16 @@ export record CloneProblem:
     help: string = ''
     derived_field: bool = false
 
+export record OrderProblem:
+    note: string = ''
+    help: string = ''
+
+export record DerivedField:
+    owner: string
+    name: string
+    kind: string
+    open: bool
+
 export class RecordLayout:
     pub name: string
     pub source_name: string
@@ -361,6 +371,12 @@ export class RecordLayouts:
                     let required = self.substitute(bound, bindings)
                     let reason = self.conformance(actual, required, active)
                     if reason != '':
+                        if required in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
+                            let copy = self.clone_problem(actual, active)
+                            if copy is CloneProblem and copy.derived_field and self.class_layouts.get(self.base(actual)) is ClassLayout:
+                                return AnalysisIssue { token: token, code: 'E0304',
+                                    message: `'{self.shown(actual, source_types=true)}' has no 'clone'`,
+                                    note: copy.note, help: copy.help }
                         return AnalysisIssue { token: token, code: 'E0304', message: reason }
         return None
 
@@ -552,7 +568,12 @@ export class RecordLayouts:
             return open_field or self.covers(kind, 'Hashable', active)
         let shape = self.base(kind)
         if self.class_layouts.get(shape) is not None:
-            return true
+            if self.root_method(kind, 'equals') is None:
+                return true
+            if not self.has_core_method(kind, 'equals') or not self.has_core_method(kind, 'hash'):
+                return false
+            let owner = self.root_method(kind, 'hash')
+            return owner is not ClassLayout or self.derived_hash_problem(kind, owner, active, depth, open_field) == ''
         if shape == 'array':
             return self.hashable(self.arguments(kind).get(0), active, depth + 1, open_field)
         if shape in ['Option', 'Result', 'tuple', 'tuple...', 'Union']:

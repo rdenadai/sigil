@@ -152,6 +152,11 @@
                     `'{name}.hash'{wrong}`
                 return AnalysisIssue { token: token, code: 'E0305', message: message, note: note,
                     help: 'Declare `fn hash(self) -> int64`, equal for equal objects' }
+            let hash_owner = self.root_method(kind, 'hash')
+            if hash_owner is ClassLayout:
+                let problem = self.derived_hash_problem(kind, hash_owner, GenericParameters())
+                if problem != '':
+                    return AnalysisIssue { token: token, code: 'E0305', message: message, note: problem }
         else if identity in ['array', 'tuple', 'Option', 'Result', 'Union']:
             for argument in self.arguments(kind):
                 let issue = self.class_key_problem(argument, token, message, visited)
@@ -160,33 +165,40 @@
         return None
 
     pub fn orderable(self, kind: string, active: GenericParameters, depth: int64 = 0) -> bool:
+        return self.order_problem(kind, active, depth) is None
+
+    pub fn order_problem(self, kind: string, active: GenericParameters, depth: int64 = 0) -> Option[OrderProblem]:
         if depth >= 64:
-            return false
+            return OrderProblem {}
         if self.base(kind) in ['tuple', 'tuple...']:
             for part in self.arguments(kind):
-                if not self.orderable(part, active, depth + 1):
-                    return false
-            return true
+                let problem = self.order_problem(part, active, depth + 1)
+                if problem is OrderProblem:
+                    return problem
+            return None
         if kind != 'complex' and (numeric_type(kind) or kind in ['string', 'char'] or self.covers(kind, 'Comparable', active)):
-            return true
+            return None
         if not self.has_core_method(kind, 'compare'):
-            return false
+            let layout = self.class_layouts.get(self.base(kind))
+            if layout is ClassLayout:
+                let name = layout.node.value
+                let missing = self.root_method(kind, 'compare') is None
+                let note = missing ? `'{name}' has no method 'compare'` :
+                           `'{name}.compare' does not have the signature that the built-in operation calls`
+                let suffix = missing ? ` in '{name}'` : ', or compare with a method of another name'
+                return OrderProblem { note: note, help: ''.join(['Declare `fn compare(self, other: Self) -> int32`', suffix]) }
+            return OrderProblem {}
         let owner = self.root_method(kind, 'compare')
         if owner is ClassLayout:
             let method = owner.methods.get('compare')
             if method is ClassMethod and method.derived == 'Comparable':
-                for field_name in owner.derived_fields:
-                    for ancestor in owner.order:
-                        let holder = self.class_layouts.get(ancestor)
-                        if holder is not ClassLayout:
-                            continue
-                        let field = holder.fields.get(field_name)
-                        if field is ClassField:
-                            let projected = self.substitute(field.kind, self.class_bindings(self.class_as(kind, holder.name)))
-                            if not self.orderable(projected, active, depth + 1):
-                                return false
-                            break
-        return true
+                for field in self.projected_derived_fields(kind, owner):
+                    let problem = self.order_problem(field.kind, active, depth + 1)
+                    if problem is OrderProblem:
+                        let shown = self.shown(field.kind, source_types=true)
+                        let reason = problem.note == '' ? `Values of type {shown} have no order` : problem.note
+                        return OrderProblem { note: `Field '{field.owner}.{field.name}': {reason}`, help: problem.help }
+        return None
 
     pub fn merges_key_values(self, target: string, source: string) -> bool:
         if target == source:
@@ -268,7 +280,7 @@
         if family in ['map', 'set']:
             let key = self.arguments(kind).get(0)
             let use = family == 'map' ? 'Map key' : 'Set element'
-            let key_problem = self.class_key_problem(key, token, `{use} type '{self.shown(key)}' is not hashable`, {})
+            let key_problem = self.class_key_problem(key, token, `{use} type '{self.shown(key, source_types=true)}' is not hashable`, {})
             if key_problem is AnalysisIssue:
                 return key_problem
             let failure = self.holds_task(key) ? key : self.unhashable_part(key)

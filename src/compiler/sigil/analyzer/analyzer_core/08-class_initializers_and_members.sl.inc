@@ -209,6 +209,8 @@
         let hint = expected == '' and layout.name == self.current_class ? layout.self_kind : expected
         let result = self.call_signature(node, signature, hint, explicit_types=written, origin=origin)
         if result != '':
+            if not self.check_specialized_class_text(result, (origin ?? node).token):
+                return ''
             for ancestor in layout.order:
                 let owner = self.classes.get(ancestor)
                 if owner is ClassLayout:

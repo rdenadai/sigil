@@ -63,6 +63,8 @@
         let callee = class_symbol(owner.source.name, creating ? 'factory' : `method.{invocation.value}`)
         if method is not ClassMethod:
             return creating ? Ok(self.object_invoke(callee, layout.source.name, [])) : Err(unsupported(node))
+        if not method.available:
+            return Err(unsupported(invocation))
         let start = self.managed_slots.len()
         let values = try self.call_arguments(invocation, method.signature, owner.source.module_name, callee,
                                              bindings=method.signature.class_bindings)

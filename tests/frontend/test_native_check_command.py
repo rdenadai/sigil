@@ -10,6 +10,18 @@ import pytest
 from src.cli.command import main
 
 
+DERIVED_BOX = """class Plain:
+    pub x: int32 = 1
+@derive(Stringable, Equatable, Hashable, Comparable, Cloneable)
+class Box[T]:
+    pub value: T
+    fn new(value: T):
+        self.value = value
+fn copy[T: Cloneable](value: T) -> T:
+    return value.clone()
+"""
+
+
 @pytest.fixture
 def native_check_binary(monkeypatch: pytest.MonkeyPatch) -> Path:
     binary = os.environ.get("SIGIL_NATIVE_FRONTEND")
@@ -61,6 +73,16 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
             ["analyzer"],
         ),
         ("fn copy[T](value: T) -> T:\n    return clone(value)\n", None, ["analyzer"]),
+        (DERIVED_BOX + "fn main():\n    let ordered = Box(Box([1])) < Box(Box([2]))\n", None, ["analyzer"]),
+        (DERIVED_BOX + "fn main():\n    let copied = copy(Box(Plain()))\n", None, ["analyzer"]),
+        (DERIVED_BOX + "fn main():\n    let values = {Box([1])}\n", None, ["analyzer"]),
+        (DERIVED_BOX + "fn main():\n    let boxed = Box(lambda x: int32 => x)\n", None, ["analyzer"]),
+        (
+            "class Named:\n    pub fn to_string(self) -> string:\n        let _ = input()\n        return 'name'\n"
+            "fn main():\n    let items = [Named()]\n    print(items)\n",
+            None,
+            ["analyzer"],
+        ),
         ("@derive(Comparable, Comparable)\nclass Value:\n    x: int32 = 1\n", None, ["analyzer"]),
         (
             "@derive(Hashable)\nclass Value:\n    x: int32 = 1\n"

@@ -354,18 +354,16 @@
                 self.require_nonblocking_method(layout.self_kind, 'equals', node.token, 'E0300', `Cannot compare values of type {display}`)
             if left == right or self.records.class_as(left, other.name) == right or self.records.class_as(right, receiver.name) == left:
                 return 'bool'
-        else if left == right and self.records.has_core_method(left, 'compare'):
-            self.require_nonblocking_method(left, 'compare', node.token, 'E0300', `Cannot compare {left} with {right}`)
-            return 'bool'
         else if left == right:
-            let name = receiver.node.value
-            let missing = self.records.root_method(left, 'compare') is None
-            let note = missing ? `'{name}' has no method 'compare'` :
-                       `'{name}.compare' does not have the signature that the built-in operation calls`
-            let suffix = missing ? ` in '{name}'` : ', or compare with a method of another name'
-            let help = ''.join(['Declare `fn compare(self, other: Self) -> int32`', suffix])
-            self.error(node.token, 'E0300', `Cannot compare {left} with {right}`, note=note, help=help)
-            return ''
+            let shown = self.records.shown(left, source_types=true)
+            let message = `Cannot compare {shown} with {shown}`
+            if not left.contains('$') or not self.records.has_core_method(left, 'compare'):
+                let problem = self.records.order_problem(left, self.active_generics)
+                if problem is OrderProblem:
+                    self.error(node.token, 'E0300', message, note=problem.note, help=problem.help)
+                    return ''
+            self.require_nonblocking_method(left, 'compare', node.token, 'E0300', message)
+            return 'bool'
         self.error(node.token, 'E0300', `Cannot compare {left} with {right}`)
         return ''
 

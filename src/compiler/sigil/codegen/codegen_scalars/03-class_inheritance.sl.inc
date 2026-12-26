@@ -20,7 +20,7 @@
         if ancestor is not LoweredClass:
             return Err(unsupported(node))
         let method = ancestor.source.methods.get(member.value)
-        if method is not ClassMethod:
+        if method is not ClassMethod or not method.available:
             return Err(unsupported(member))
         let start = self.managed_slots.len()
         let receiver = self.hold_argument(self.load_slot(stored, ancestor.source.name))
