@@ -156,6 +156,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [092](092-weak-references.md) | Weak References | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [094](094-native-dependencies.md) | External Native Dependencies | accepted | 2026-12-26 | 2026-12-26 | | |
 | [095](095-complex-numbers-as-elements.md) | Complex Numbers as Elements | proposed | 2026-12-26 | | | |
+| [096](096-fourier-transforms.md) | Fourier Transforms | proposed | 2026-12-26 | | | |
 
 ## Platforms
 
