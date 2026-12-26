@@ -179,7 +179,7 @@ fn main() -> None:
 
 ## Decisions
 
-| Question | Recommendation |
+| Question | Answer |
 |---|---|
 | `irfft` without `length`? | an error at compile time. NumPy takes an even one, and an odd signal comes back wrong without a word |
 | Fill up or cut the values to a `length`, as NumPy does with `n`? | no: cutting hides lost values |
@@ -187,11 +187,6 @@ fn main() -> None:
 | Which frequencies without `spectrum`? | those of `fft`, the function with the plain name |
 | Lists too, or only matrices? | both, because `std.numbers.series` takes and gives lists |
 | Does `convolve` of [SEP-088](088-series-of-measurements.md) use this? | no: a program with `std.numbers.series` would then need FFTW, and its license. For a large kernel, multiply the two spectra |
-
-## Decisions for review
-
-| Question | Recommendation |
-|---|---|
 | The page says plainly that the GPL then covers the whole program. Should `sigil build` say it too, each time? | no: the page and the message for a missing library do. A line in every build is soon not read |
 
 ## Not included
