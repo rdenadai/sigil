@@ -12,6 +12,8 @@
                 self.error(member.token, 'E0306', 'Function expects at most 2 arguments')
                 return ''
         for argument in member.children:
+            if argument.kind == 'NamedArgument' and shape.name == 'float.to_string':
+                continue
             if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
                 return ''
@@ -114,10 +116,17 @@
         let interface_layout = self.records.protocol_layout(receiver)
         if interface_layout is RecordLayout and interface_layout.name == self.records.base(receiver):
             return self.protocol_member(node, receiver, member, interface_layout, binding)
-        if member.kind == 'CallExpression' and receiver in ['string', 'char', 'float32', 'float64']:
+        if member.kind == 'CallExpression' and text_scalar(receiver):
             let shape = text_method(receiver, member.value, member.children.len(), member.token)
             if shape is Signature:
                 return self.text_member(node, receiver, member, shape, binding)
+            if member.value == 'to_string':
+                if member.children.len() != 0:
+                    self.error(member.token, 'E0306', 'to_string expects no arguments')
+                    return ''
+                self.annotate(member, 'string', '@provided-text', receiver)
+                self.annotate(node, 'string', binding_index=binding)
+                return 'string'
 
         let family = self.records.base(receiver)
         if family == 'Option':

@@ -272,8 +272,8 @@ fn main():
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize("invalid", [False, True], ids=["values", "invalid-byte"])
-def test_native_codegen_converts_text_with_runtime_checks(native_codegen: Path, tmp_path: Path, invalid: bool) -> None:
+@pytest.mark.parametrize("invalid", ["", "byte", "separator"], ids=["values", "invalid-byte", "empty-separator"])
+def test_native_codegen_converts_text_with_runtime_checks(native_codegen: Path, tmp_path: Path, invalid: str) -> None:
     source = """fn main():
     print(int64('9223372036854775807'))
     print(int32('-42'))
@@ -283,9 +283,19 @@ def test_native_codegen_converts_text_with_runtime_checks(native_codegen: Path, 
     print(char('λ'))
     print(int32(byte('255')))
     print(int32(int8('-128')))
+    print(int64(73).to_string())
+    print(float32('2.5').to_string(decimals=2))
+    print(c'é'.upper())
+    let words = ' maçã : pear '.trim().split(' : ')
+    print('-'.join(words))
+    print(words.get(0).slice(2))
+    print(words.get(0).find('ã') ?? -1)
+    print('x'.pad_start(3))
 """
-    if invalid:
+    if invalid == "byte":
         source += "    print(byte('256'))\n"
+    elif invalid == "separator":
+        source += "    print('segment'.split('').len())\n"
     output = tmp_path / "program.o"
     build = subprocess.run(
         [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
@@ -295,13 +305,16 @@ def test_native_codegen_converts_text_with_runtime_checks(native_codegen: Path, 
     executable = tmp_path / "program"
     assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
     result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
-    if invalid:
+    if invalid == "byte":
         assert result.returncode != 0
         assert "the parsed value does not fit the integer type" in result.stderr
+    elif invalid == "separator":
+        assert result.returncode != 0
+        assert "string.split: separator must not be empty" in result.stderr
     else:
         assert (result.returncode, result.stdout, result.stderr) == (
             0,
-            "9223372036854775807\n-42\n1.25\n2.5\ntrue\nλ\n255\n-128\n",
+            "9223372036854775807\n-42\n1.25\n2.5\ntrue\nλ\n255\n-128\n73\n2.50\nÉ\nmaçã-pear\nçã\n3\n  x\n",
             "",
         )
 

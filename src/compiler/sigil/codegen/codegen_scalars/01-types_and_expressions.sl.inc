@@ -9,7 +9,7 @@ from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from codegen_records import LoweredRecord, record_layouts, record_type
-from codegen_types import available, c_parameter_type, c_return_type, element_storage_type, floating, list_element, llvm_type, payload_type, sum_parts, width
+from codegen_types import available, c_parameter_type, c_return_type, element_storage_type, floating, list_element, llvm_type, payload_type, scalar, sum_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -190,6 +190,9 @@ class ScalarFunction:
             return Ok(Operand { kind: kind, value: value })
         if node.kind == 'StringLiteral':
             return Ok(self.literal_text(try decode_text(node.value)))
+        if node.kind == 'CharLiteral':
+            let codepoint = int32(char(try decode_text(node.value)))
+            return Ok(Operand { kind: 'char', value: codepoint.to_string() })
         if node.kind == 'StringTemplate':
             return self.template(node)
         if node.kind == 'FloatLiteral':
@@ -242,7 +245,7 @@ class ScalarFunction:
             if stored is StorageSlot:
                 let info = self.kinds.get(key(node.kind, node.token, node.value))
                 let receiver = info is Annotation and info.reference_module == '@narrowed' ? info.variant : stored.kind
-                if is_c_pointer(receiver) or self.layouts.get(receiver) is not None or list_element(receiver) != '':
+                if scalar(receiver) or is_c_pointer(receiver) or self.layouts.get(receiver) is not None or list_element(receiver) != '':
                     return self.member_access(self.load_slot(stored, receiver), node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
             let receiver = try self.expression(node.children.get(0))
@@ -308,6 +311,8 @@ class ScalarFunction:
             return self.pointer_access(receiver, member)
         if list_element(receiver.kind) != '':
             return self.list_member(receiver, member, token)
+        if scalar(receiver.kind):
+            return self.lower_text_member(receiver, member, token)
         let layout = self.layouts.get(receiver.kind)
         if layout is not LoweredRecord or member.kind != 'ClassMemberAccess':
             return Err(unsupported(member))

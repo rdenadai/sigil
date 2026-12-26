@@ -544,6 +544,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 node.metadata["native_effectful_text"] = True
             elif owner == "@template":
                 node.metadata["native_template"] = True
+            elif owner == "@provided-text":
+                node.metadata["provided_method"] = wire_type(reference, types)
             elif owner == "@text-member":
                 receiver = wire_type(reference, types)
                 family = "float" if receiver in {FLOAT32, FLOAT64} else reference

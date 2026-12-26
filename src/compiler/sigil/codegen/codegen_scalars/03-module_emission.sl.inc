@@ -54,6 +54,21 @@ fn list_runtime() -> list[string]:
             'declare i8 @sigil_list_reverse(ptr)', 'declare ptr @sigil_list_order(i8)',
             'declare i8 @sigil_list_sort(ptr, i8, i8)', 'declare i8 @sigil_list_sort_keys(ptr, ptr, ptr, ptr, ptr, ptr, i8)']
 
+fn text_runtime() -> list[string]:
+    return ['declare i64 @sigil_string_scalar_length(ptr)', 'declare ptr @sigil_string_slice(ptr, i64, i64)',
+            'declare ptr @sigil_string_repeat(ptr, i64)', 'declare ptr @sigil_string_pad_start(ptr, i64, i32)',
+            'declare ptr @sigil_string_pad_end(ptr, i64, i32)', 'declare ptr @sigil_string_trim(ptr)',
+            'declare ptr @sigil_string_trim_start(ptr)', 'declare ptr @sigil_string_trim_end(ptr)',
+            'declare ptr @sigil_string_lower(ptr)', 'declare ptr @sigil_string_upper(ptr)',
+            'declare i8 @sigil_string_contains(ptr, ptr)', 'declare i8 @sigil_string_starts_with(ptr, ptr)',
+            'declare i8 @sigil_string_ends_with(ptr, ptr)', 'declare i64 @sigil_string_find(ptr, ptr)',
+            'declare i64 @sigil_string_find_last(ptr, ptr)', 'declare ptr @sigil_string_split(ptr, ptr, ptr)',
+            'declare ptr @sigil_string_lines(ptr, ptr)', 'declare ptr @sigil_string_replace(ptr, ptr, ptr)',
+            'declare ptr @sigil_string_join(ptr, ptr)', 'declare ptr @sigil_char_lower_text(i32)',
+            'declare ptr @sigil_char_upper_text(i32)', 'declare i8 @sigil_char_is_letter(i32)',
+            'declare i8 @sigil_char_is_digit(i32)', 'declare i8 @sigil_char_is_space(i32)',
+            'declare ptr @sigil_float_fixed(double, i64)']
+
 fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: map[string, LoweredRecord], is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
         if signature.native_intrinsic != '':
@@ -152,6 +167,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                 return Err(CodegenError { message: `Conflicting C declarations for {name}` })
             external.set(name, declaration)
     for declaration in list_runtime():
+        sections.append(declaration)
+    for declaration in text_runtime():
         sections.append(declaration)
     for instruction in list_access_ir():
         sections.append(instruction)
