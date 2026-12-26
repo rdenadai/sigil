@@ -606,3 +606,168 @@ def test_native_workspace_lock_selection_and_git_cache(
     assert [item["code"] for item in payload["diagnostics"]] == ([] if code is None else [code])
     assert payload == json.loads(capsys.readouterr().out)
     assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    ("scenario", "code"),
+    [
+        ("default", None),
+        ("named", None),
+        ("inherited_mismatch", "E0342"),
+        ("explicit_transitive", None),
+        ("local_transitive", "E0343"),
+        ("missing_default", "E0342"),
+        ("invalid_default", "E0345"),
+        ("unknown_named", "E0343"),
+    ],
+)
+def test_native_registry_cache_uses_the_selected_index(
+    scenario: str,
+    code: str | None,
+    native_check_binary: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cache = tmp_path / "cache"
+    config = tmp_path / "config" / "sigil"
+    config.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent))
+
+    private = "https://example.invalid/private"
+    public = "https://example.invalid/public"
+    selected = private
+    requested = 'wrap = { version = "^1", registry = "inside" }\n'
+    declared = f'[registries]\ninside = "{private}"\n'
+    default = public
+    nested = 'piece = "1"\n'
+    nested_registries = ""
+    piece_index = private
+    if scenario in {"default", "missing_default", "invalid_default"}:
+        requested, declared = 'wrap = "^1"\n', ""
+        default = private if scenario == "default" else ""
+        if scenario == "invalid_default":
+            default = "http://example.invalid/index"
+    if scenario == "inherited_mismatch":
+        piece_index = public
+    if scenario in {"explicit_transitive", "local_transitive"}:
+        piece_index = public if scenario == "explicit_transitive" else "file:///srv/registry"
+        nested_registries = f'[registries]\nexplicit = "{piece_index}"\n'
+        nested = 'piece = { version = "1", registry = "explicit" }\n'
+    if scenario == "unknown_named":
+        declared = ""
+    if default:
+        (config / "config.toml").write_text(f'[registry]\nindex = "{default}"\n')
+
+    entries = []
+    for name, index, manifest, module, body in (
+        (
+            "wrap",
+            selected,
+            f'[package]\nname = "wrap"\n{nested_registries}\n[dependencies]\n{nested}',
+            "ops.sl",
+            "module wrap.ops\nfrom piece.text import hello\nexport fn wrap() -> string:\n    return hello()\n",
+        ),
+        (
+            "piece",
+            piece_index,
+            '[package]\nname = "piece"\n',
+            "text.sl",
+            "module piece.text\nexport fn hello() -> string:\n    return 'registry'\n",
+        ),
+    ):
+        tree = tmp_path / name
+        tree.mkdir()
+        (tree / "sigil.toml").write_text(manifest)
+        (tree / module).write_text(body)
+        checksum = tree_checksum(tree)
+        target = cache / "sigil/src" / checksum.removeprefix("sha256v2:")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tree.rename(target)
+        entries.append(
+            LockEntry(
+                name,
+                "1.1.0",
+                f"registry+{index}#{'a' * 40}",
+                checksum,
+                f"https://example.invalid/{name}#{'b' * 40}",
+            )
+        )
+
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "sigil.toml").write_text(f'[package]\nname = "app"\n{declared}\n[dependencies]\n{requested}')
+    (app / "sigil.lock").write_text(render_lock(entries))
+    entry = app / "start.sl"
+    entry.write_text("from wrap.ops import wrap\nfn main():\n    print(wrap())\n")
+
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(entry))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert main(["check", "--format=json", str(entry)]) == 0
+    payload = json.loads(result.stdout)
+    assert [item["code"] for item in payload["diagnostics"]] == ([] if code is None else [code])
+    assert payload == json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "code"),
+    [
+        ("locked", None),
+        ("invalid_lock", "E0343"),
+        ("missing_lock", "E0342"),
+        ("missing_path", "E0343"),
+        ("duplicate_block", "E0343"),
+        ("unterminated_block", "E0343"),
+        ("project_block", "E0343"),
+    ],
+)
+def test_native_script_manifest_and_own_lock(
+    scenario: str,
+    code: str | None,
+    native_check_binary: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "sigil.toml").write_text('[package]\nname = "demo"\nversion = "1.0.0"\n')
+    (tree / "text.sl").write_text("module demo.text\nexport fn hello() -> string:\n    return 'script'\n")
+    checksum = tree_checksum(tree)
+    target = cache / "sigil/src" / checksum.removeprefix("sha256v2:")
+    target.parent.mkdir(parents=True)
+    tree.rename(target)
+
+    entry = tmp_path / "tool.sl"
+    git = "https://example.invalid/demo"
+    block = f'# /// sigil\n# [dependencies]\n# demo = {{ git = "{git}", version = "^1" }}\n# ///\n'
+    if scenario == "duplicate_block":
+        block += block
+    elif scenario == "unterminated_block":
+        block = block.removesuffix("# ///\n")
+    elif scenario == "missing_path":
+        block = '# /// sigil\n# [dependencies]\n# demo = { path = "absent" }\n# ///\n'
+    elif scenario == "project_block":
+        (tmp_path / "sigil.toml").write_text('[package]\nname = "app"\n')
+    entry.write_text(
+        "#!/usr/bin/env sigil\n# A script with a lockfile.\n\n" + block + "import demo.text\nprint(demo.text.hello())\n"
+    )
+
+    lock = tmp_path / "tool.sl.lock"
+    if scenario == "invalid_lock":
+        lock.write_text("version = 2\n")
+    elif scenario != "missing_lock":
+        lock.write_text(render_lock([LockEntry("demo", "1.0.0", f"git+{git}#{'a' * 40}", checksum)]))
+    (tmp_path / "sigil.lock").write_text("version = 2\n")
+    before = sorted(tmp_path.rglob("*"))
+
+    result = run_check(native_check_binary, tmp_path, "--format=json", entry.name)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert main(["check", "--format=json", str(entry)]) == 0
+    payload = json.loads(result.stdout)
+    assert [item["code"] for item in payload["diagnostics"]] == ([] if code is None else [code])
+    assert payload == json.loads(capsys.readouterr().out)
+    assert sorted(tmp_path.rglob("*")) == before

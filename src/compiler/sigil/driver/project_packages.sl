@@ -1,20 +1,20 @@
 import std.files.fs as fs
 import std.files.path as path
-import std.system.env as env
 from compiler_diagnostics import Diagnostic, SourceFailure
 from package_git_source import is_local_git
 from package_versions import release_version, version_matches
 from project_lock import OLD_CHECKSUM, LockEntry, cache_leaf, pinned_source, read_lock
 from project_manifest import ProjectDependency, ProjectManifest, read_package_manifest
-
-from project_paths import canonical_path
+from project_registry import read_default_index, registry_config_path
+from project_paths import canonical_path, xdg_directory
 
 const FETCH_HINT = 'run `sigil fetch`'
 
 export class PackageResolution:
     pub available: map[string, ProjectManifest] = {}
     pub pending: map[string, string] = {}
-    pub git: map[string, LockEntry] = {}
+    pub remote: map[string, LockEntry] = {}
+    pub default_index: Option[string] = None
 
 fn dependency_error(origin: ProjectManifest, item: ProjectDependency, message: string, code: string) -> SourceFailure:
     let issue = Diagnostic { stage: 'analyzer', code: code, message: message, line: item.line, filename: origin.filename }
@@ -38,7 +38,7 @@ fn choose_path(resolved: PackageResolution, project: ProjectManifest, origin: Pr
     let lexical = path.normalize(path.join(origin.root, item.local_path))
     let folder = canonical_path(lexical) ?? lexical
     let relative = from_folder(base, folder)
-    let remote = resolved.git.get(item.name)
+    let remote = resolved.remote.get(item.name)
     if remote is LockEntry:
         return Err(source_conflict(origin, item, `path+{relative}`, locked_label(remote)))
     let existing = resolved.available.get(item.name)
@@ -46,8 +46,6 @@ fn choose_path(resolved: PackageResolution, project: ProjectManifest, origin: Pr
         if existing.root != folder:
             return Err(source_conflict(origin, item, `path+{relative}`, selection(existing, base)))
         return Ok(None)
-    if resolved.pending.contains(item.name):
-        return Err(source_conflict(origin, item, `path+{relative}`, 'a remote source'))
     if not fs.is_dir(folder):
         let message = `path dependency '{item.name}' not found at '{relative}'`
         return Err(dependency_error(origin, item, message, 'E0343'))
@@ -68,11 +66,9 @@ fn cache_folder(checksum: string) -> Option[string]:
     let name = cache_leaf(checksum)
     if name is not string:
         return None
-    let configured = env.get('XDG_CACHE_HOME') ?? ''
-    let home = env.get('HOME') ?? ''
-    if not path.is_absolute(configured) and home == '':
+    let base = xdg_directory('XDG_CACHE_HOME', '.cache')
+    if base is not string:
         return None
-    let base = path.is_absolute(configured) ? configured : path.join(home, '.cache')
     let folder = path.join(path.join(base, 'sigil/src'), name)
     return match fs.info(folder, follow=false):
         Ok(details) => details.kind == 'directory' ? canonical_path(folder) : None
@@ -87,6 +83,9 @@ fn locked_requirement(entry: LockEntry, item: ProjectDependency) -> bool:
 
 fn accepts_selection(entry: LockEntry, item: ProjectDependency, unavailable: bool) -> bool:
     let source = pinned_source(entry.source)
+    if item.source == 'registry' or item.source.starts_with('registry+'):
+        return ((source == item.source or source == 'registry') and
+                (unavailable and entry.version == '' or version_matches(entry.version, item.version_range)))
     if item.version_range == '':
         return source == item.source
     let separator = item.source.contains('?') ? '&' : '?'
@@ -103,16 +102,42 @@ fn attach_cached(resolved: PackageResolution, origin: ProjectManifest, item: Pro
     if manifest.name != item.name:
         let message = `dependency '{item.name}' names the package '{manifest.name}'; the key must match`
         return Err(dependency_error(origin, item, message, 'E0343'))
-    let cached = ProjectManifest { ...manifest, cached: true }
+    let index = item.source.starts_with('registry+') ? item.source.slice(9, item.source.len()) : ''
+    let cached = ProjectManifest { ...manifest, cached: true, inherited_index: index }
     resolved.available.set(item.name, cached)
     return Ok(cached)
 
-fn choose_git(resolved: PackageResolution, project: ProjectManifest, origin: ProjectManifest,
-              item: ProjectDependency, lock: map[string, LockEntry]) -> Result[Option[ProjectManifest], SourceFailure]:
-    if origin.cached and is_local_git(item.source.slice(4, item.source.len())):
-        return Err(dependency_error(origin, item, `a fetched package cannot have the local git dependency '{item.name}'`, 'E0343'))
-    let wanted = item.version_range == '' ? item.source : `{item.source.slice(4, item.source.len())} {item.version_range}`
-    let existing = resolved.git.get(item.name)
+fn remote_request(resolved: PackageResolution, origin: ProjectManifest,
+                  item: ProjectDependency) -> Result[ProjectDependency, SourceFailure]:
+    if item.source != '':
+        if origin.cached and is_local_git(item.source.slice(4, item.source.len())):
+            return Err(dependency_error(origin, item, `a fetched package cannot have the local git dependency '{item.name}'`, 'E0343'))
+        return Ok(item)
+    let index = item.index
+    if index != '' and origin.cached and is_local_git(index):
+        return Err(dependency_error(origin, item, `a fetched package cannot have the local registry dependency '{item.name}'`, 'E0343'))
+    if index == '':
+        index := origin.inherited_index
+    if index == '':
+        let configured = resolved.default_index
+        if configured is string:
+            index := configured
+        else:
+            index := try read_default_index()
+            resolved.default_index := index
+    return Ok(ProjectDependency { ...item, source: index == '' ? 'registry' : `registry+{index}` })
+
+fn requirement_label(item: ProjectDependency) -> string:
+    if item.source == 'registry' or item.source.starts_with('registry+'):
+        let index = item.source == 'registry' ? '(none configured)' : item.source.slice(9, item.source.len())
+        return `{item.version_range} from the index {index}`
+    return item.version_range == '' ? item.source : `{item.source.slice(4, item.source.len())} {item.version_range}`
+
+fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: ProjectManifest,
+                 requirement: ProjectDependency, lock: map[string, LockEntry]) -> Result[Option[ProjectManifest], SourceFailure]:
+    let item = try remote_request(resolved, origin, requirement)
+    let wanted = requirement_label(item)
+    let existing = resolved.remote.get(item.name)
     if existing is LockEntry:
         if not accepts_selection(existing, item, resolved.pending.contains(item.name)):
             return Err(source_conflict(origin, item, wanted, locked_label(existing)))
@@ -120,35 +145,39 @@ fn choose_git(resolved: PackageResolution, project: ProjectManifest, origin: Pro
     let local_package = resolved.available.get(item.name)
     if local_package is ProjectManifest:
         return Err(source_conflict(origin, item, wanted, selection(local_package, project.root)))
-    if resolved.pending.contains(item.name):
-        return Err(source_conflict(origin, item, wanted, 'a registry source'))
     if item.name == project.name:
         let message = `version conflict for package '{item.name}': this requires {item.source}, but the package at '{project.root}' has that name`
         return Err(dependency_error(origin, item, message, 'E0340'))
+    if item.source == 'registry':
+        let config = registry_config_path() ?? '$HOME/.config/sigil/config.toml'
+        let hint = 'no default package index is configured; set `index` under [registry] in '
+        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
+        resolved.pending.set(item.name, `{hint}{config}, or name a registry declared in [registries]`)
+        return Ok(None)
     let entry = lock.get(item.name)
     if entry is not LockEntry or not locked_requirement(entry, item):
-        resolved.git.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
+        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
         resolved.pending.set(item.name, `package '{item.name}' has no matching lock entry; {FETCH_HINT}`)
         return Ok(None)
     if entry.checksum.starts_with(OLD_CHECKSUM):
-        resolved.git.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
+        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
         resolved.pending.set(item.name, `sigil.lock uses an older checksum format; {FETCH_HINT} to lock it again`)
         return Ok(None)
-    resolved.git.set(item.name, entry)
+    resolved.remote.set(item.name, entry)
     let folder = cache_folder(entry.checksum)
     if folder is not string:
         resolved.pending.set(item.name, `package '{item.name}' is not fetched; {FETCH_HINT}`)
         return Ok(None)
     let cached = try attach_cached(resolved, origin, item, folder)
     if not release_version(entry.version):
-        resolved.git.set(item.name, LockEntry { ...entry, version: cached.version })
+        resolved.remote.set(item.name, LockEntry { ...entry, version: cached.version })
     return Ok(cached)
 
 export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution, SourceFailure]:
     let resolved = PackageResolution()
     let lock: map[string, LockEntry] = {}
     if project.dependencies.len() != 0:
-        lock := try read_lock(project.lock_root == '' ? project.root : project.lock_root)
+        lock := try read_lock(project.lock_root == '' ? project.root : project.lock_root, project.lock_name)
     let queue = [project]
     let at: int64 = 0
     loop at < queue.len():
@@ -159,22 +188,10 @@ export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution
         for name in names:
             let item = origin.dependencies.get(name)
             if item is ProjectDependency:
-                if item.local_path != '':
-                    let added = try choose_path(resolved, project, origin, item)
-                    if added is ProjectManifest:
-                        queue.append(added)
-                else if item.source != '':
-                    let added = try choose_git(resolved, project, origin, item, lock)
-                    if added is ProjectManifest:
-                        queue.append(added)
-                else:
-                    let existing = resolved.available.get(name)
-                    if existing is ProjectManifest:
-                        return Err(source_conflict(origin, item, 'a remote source', selection(existing, project.root)))
-                    let git = resolved.git.get(name)
-                    if git is LockEntry:
-                        return Err(source_conflict(origin, item, 'a registry source', locked_label(git)))
-                    resolved.pending.set(name, `dependency '{name}' has no resolution in the native driver`)
+                let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item) :
+                     try choose_remote(resolved, project, origin, item, lock))
+                if added is ProjectManifest:
+                    queue.append(added)
     if project.name != '':
         resolved.available.set(project.name, project)
     return Ok(resolved)

@@ -24,6 +24,7 @@ export record ProjectDependency:
     local_path: string = ''
     source: string = ''
     version_range: string = ''
+    index: string = ''
 
 export record ProjectManifest:
     root: string
@@ -34,7 +35,9 @@ export record ProjectManifest:
     dependencies: map[string, ProjectDependency]
     members: Option[list[string]] = None
     lock_root: string = ''
+    lock_name: string = 'sigil.lock'
     cached: bool = false
+    inherited_index: string = ''
 
 export fn manifest_failure(filename: string, message: string, text: string = '', line: int64 = 0,
                            column: int64 = 0, code: string = '') -> SourceFailure:
@@ -179,7 +182,8 @@ fn section_lines(text: string, table: string) -> map[string, int64]:
 fn invalid_dependency(filename: string, text: string, item: ProjectDependency, problem: string) -> SourceFailure:
     return manifest_failure(filename, `dependency '{item.name}': {problem}`, text, line=item.line, code='E0343')
 
-fn dependency_at(filename: string, text: string, item: ProjectDependency, value: Json) -> Result[ProjectDependency, SourceFailure]:
+fn dependency_at(filename: string, text: string, item: ProjectDependency, value: Json,
+                 registries: map[string, string]) -> Result[ProjectDependency, SourceFailure]:
     if not identifier(item.name) or item.name == 'std':
         return Err(invalid_dependency(filename, text, item, 'a dependency key must be an identifier other than \'std\''))
     if value is string:
@@ -211,6 +215,12 @@ fn dependency_at(filename: string, text: string, item: ProjectDependency, value:
     let requested = value.get('version', absent)
     if requested is not string:
         return Err(invalid_dependency(filename, text, item, 'give one of \'path\', \'git\', and \'version\''))
+    let registry = value.get('registry', absent)
+    if registry is string:
+        let index = registries.get(registry)
+        if index is not string:
+            return Err(invalid_dependency(filename, text, item, `registry '{registry}' is not declared in [registries]`))
+        return with_range(filename, text, ProjectDependency { ...item, index: index }, requested)
     return with_range(filename, text, item, requested)
 
 fn with_range(filename: string, text: string, item: ProjectDependency, requested: string) -> Result[ProjectDependency, SourceFailure]:
@@ -250,33 +260,67 @@ fn git_dependency(filename: string, text: string, item: ProjectDependency, value
     let requested = value.get('version', absent)
     return with_range(filename, text, dependency, requested is string ? requested : '*')
 
-fn read_dependencies(filename: string, text: string, section: map[string, Json]) -> Result[map[string, ProjectDependency], SourceFailure]:
+fn field_line(lines: map[string, int64], name: string, offset: int64) -> int64:
+    let number = lines.get(name, 0)
+    return number == 0 ? 0 : number + offset
+
+fn read_registries(filename: string, text: string, tables: map[string, Json],
+                   offset: int64) -> Result[map[string, string], SourceFailure]:
+    let registries: map[string, string] = {}
+    if not tables.contains('registries'):
+        return Ok(registries)
+    let absent: Json = None
+    let section = tables.get('registries', absent)
+    if section is not map[string, Json]:
+        return Err(manifest_failure(filename, '[registries] must be a table', text, code='E0343'))
+    let locations = section_lines(text, 'registries')
+    for name, url in section:
+        let line = field_line(locations, name, offset)
+        if not identifier(name) or url is not string or url == '':
+            let message = `registry '{name}' must be an identifier set to a git URL`
+            return Err(manifest_failure(filename, message, text, line=line, code='E0343'))
+        let problem = git_url_problem(url)
+        if problem is GitUrlProblem:
+            return Err(manifest_failure(filename, `registry '{name}': {problem.message}`, text, line=line, code=problem.code))
+        registries.set(name, url)
+    return Ok(registries)
+
+fn read_dependencies(filename: string, text: string, section: map[string, Json], registries: map[string, string],
+                     offset: int64) -> Result[map[string, ProjectDependency], SourceFailure]:
     let dependencies: map[string, ProjectDependency] = {}
     let locations = section_lines(text, 'dependencies')
     let names = section.keys()
     names.sort()
     let absent: Json = None
     for name in names:
-        let item = ProjectDependency { name: name, line: locations.get(name, 0) }
-        dependencies.set(name, try dependency_at(filename, text, item, section.get(name, absent)))
+        let item = ProjectDependency { name: name, line: field_line(locations, name, offset) }
+        dependencies.set(name, try dependency_at(filename, text, item, section.get(name, absent), registries))
     return Ok(dependencies)
 
-fn parse_manifest(folder: string, filename: string, text: string, tables: map[string, Json]) -> Result[ProjectManifest, SourceFailure]:
+fn parse_manifest(folder: string, filename: string, text: string, tables: map[string, Json],
+                  script: bool = false, offset: int64 = 0) -> Result[ProjectManifest, SourceFailure]:
     let absent: Json = None
     let members: Option[list[string]] = None
-    if tables.contains('workspace'):
+    if not script and tables.contains('workspace'):
         members := try workspace_members(filename, text, tables.get('workspace', absent))
-    let (name, version) = try package_details(filename, text, tables)
+    let (name, version) = script ? ('', '') : try package_details(filename, text, tables)
+    let registries = try read_registries(filename, text, tables, offset)
     let dependencies: map[string, ProjectDependency] = {}
     if tables.contains('dependencies'):
         let section = tables.get('dependencies', absent)
         if section is not map[string, Json]:
             return Err(manifest_failure(filename, '[dependencies] must be a table', text, code='E0343'))
-        if name == '' and section.len() > 0:
+        if not script and name == '' and section.len() > 0:
             return Err(manifest_failure(filename, '[dependencies] needs a [package]; declare them in a member', text, code='E0343'))
-        dependencies := try read_dependencies(filename, text, section)
+        dependencies := try read_dependencies(filename, text, section, registries, offset)
     return Ok(ProjectManifest { root: folder, filename: filename, lines: source_lines(text),
                                 name: name, version: version, dependencies: dependencies, members: members })
+
+export fn parse_script_manifest(folder: string, filename: string, text: string, offset: int64) -> Result[ProjectManifest, SourceFailure]:
+    return match toml.parse(text):
+        Ok(tables) => parse_manifest(folder, filename, text, tables, script=true, offset=offset)
+        Err(issue) => Err(manifest_failure(filename, `cannot read script block: {issue.message}`, text,
+                                            line=issue.line + offset, column=issue.column))
 
 fn workspace_header(text: string) -> bool:
     for raw in source_lines(text):

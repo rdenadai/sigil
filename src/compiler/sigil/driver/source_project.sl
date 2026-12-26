@@ -13,6 +13,7 @@ from parser_ast import Node
 from project_manifest import ProjectManifest, find_manifest
 from project_packages import PackageResolution, resolve_packages
 from project_paths import canonical_path
+from script_manifest import source_manifest
 
 const MAX_SOURCE_BYTES: int64 = 10485760
 const MAX_PROJECT_BYTES: int64 = 104857600
@@ -194,9 +195,12 @@ class SourceProject:
         self.sources.set(physical, name)
         let lines = source_lines(text)
         let nodes = try parse_source(lines, filename)
-        let manifest = self.manifest
-        if name == ENTRY and manifest is ProjectManifest:
-            self.packages := try resolve_packages(manifest)
+        if name == ENTRY and filename != '<stdin>':
+            let folder = self.manifest is None ? path.parent(try path.absolute(filename)) : self.root
+            let manifest = try source_manifest(folder, path.name(filename), lines, self.manifest)
+            self.manifest := manifest
+            if manifest is ProjectManifest:
+                self.packages := try resolve_packages(manifest)
         let declared_name = name == ENTRY ? self.entry_name(filename, nodes) : name
         try declaration(nodes, declared_name, filename, lines, name.starts_with('std.'), name == ENTRY)
         for node in nodes:
