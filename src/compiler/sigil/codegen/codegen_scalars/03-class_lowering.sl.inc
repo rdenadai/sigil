@@ -76,7 +76,9 @@
         if receiver_expression:
             receiver := try self.expression(target.children.get(0))
         else if binding is StorageSlot:
-            receiver := self.load_slot(binding, binding.kind)
+            let info = self.kinds.get(key(target.kind, target.token, target.value))
+            let narrowed = info is Annotation and info.reference_module == '@field-target' and info.variant != '' ? info.variant : binding.kind
+            receiver := self.load_slot(binding, narrowed)
         else:
             return Err(unsupported(node))
         let member = target.children.get(receiver_expression ? 1 : 0)

@@ -84,15 +84,21 @@ fn main():
     let original = Counter(3)
     let replacement = Counter(50)
     let box = Box(original)
-    box.child.value += swap(box, replacement)
+    let maybe_box: Option[Box] = box
+    if maybe_box is Box:
+        maybe_box.child.value += swap(box, replacement)
     print(original.value)
     print(box.child.value)
     box.child.value := 2
     print(replacement.value)
+    let maybe_counter: Option[Counter] = replacement
+    if maybe_counter is Counter:
+        maybe_counter.value := 4
+    print(replacement.value)
 """
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "10\n50\n2\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "10\n50\n2\n4\n", "")
 
 
 @pytest.mark.e2e
