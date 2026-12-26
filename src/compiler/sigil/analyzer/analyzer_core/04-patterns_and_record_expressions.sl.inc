@@ -91,7 +91,7 @@
         self.skip(pattern.token)
         return false
 
-    fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string) -> string:
+    fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string, defer_value: bool) -> string:
         let names = PatternBindings()
         let pattern = arm.children.get(0)
         if not self.check_pattern(pattern, subject, names):
@@ -114,7 +114,7 @@
                 self.leave_scope()
                 return ''
             self.apply_condition_facts(guard, true)
-        let result = self.expression_type(arm.children.get(arm.children.len() - 1), expected)
+        let result = defer_value ? '@empty-arm' : self.expression_type(arm.children.get(arm.children.len() - 1), expected)
         self.leave_scope()
         return result
 
@@ -152,6 +152,8 @@
         if self.open_result_issue(node.children.get(0), subject) is AnalysisIssue:
             return ''
         let results: list[string] = []
+        let pending: list[Node] = []
+        let place = self.collection_context(expected)
         let absent = false
         let irrefutable_arm = false
         let patterns: list[Node] = []
@@ -176,8 +178,10 @@
                 let message = union_subject ? 'Match arm can never match: earlier arms cover every member it selects' : 'Match arm is unreachable after an irrefutable pattern'
                 self.error(pattern.token, 'E0321', message)
                 return ''
+            let value = arm.children.get(arm.children.len() - 1)
+            let empty = node.kind == 'MatchExpression' and self.needs_collection_context(value, direct=true)
             self.narrowed := self.copy_narrowing(before)
-            let kind = self.match_arm(arm, subject, node.children.get(0), expected)
+            let kind = self.match_arm(arm, subject, operand, empty and place != '' ? place : expected, empty and place == '')
             outcomes.append(self.narrowed)
             self.narrowed := before
             if arm.children.len() == 3:
@@ -194,10 +198,12 @@
                 patterns.append(pattern)
                 irrefutable_arm := irrefutable(pattern)
             if node.kind == 'MatchStatement':
-                self.check_discarded_value(arm.children.get(arm.children.len() - 1), kind, match_arm=true)
+                self.check_discarded_value(value, kind, match_arm=true)
                 continue
-            if arm.children.get(arm.children.len() - 1).kind == 'NoneLiteral':
+            if value.kind == 'NoneLiteral':
                 absent := true
+            else if kind == '@empty-arm':
+                pending.append(value)
             else:
                 results.append(kind)
         let last = node.children.get(node.children.len() - 1)
@@ -232,13 +238,22 @@
         self.narrowed := self.common_narrowing(outcomes)
         if node.kind == 'MatchStatement':
             return subject
-        if absent and results.len() == 0 and expected == '':
+        if absent and results.len() == 0 and pending.len() == 0 and expected == '':
             self.error(node.token, 'E0373', 'Every arm of the match is None')
             return ''
         let result = self.join_match_types(results)
         if result == '':
             self.skip(node.token)
             return ''
+        if pending.len() != 0:
+            let hint = self.collection_context(result)
+            for value in pending:
+                let placed = self.expression_type(value, hint)
+                if placed == '':
+                    return ''
+                if not self.records.accepts(result, placed):
+                    self.skip(value.token)
+                    return ''
         if absent and result != 'none' and self.records.base(result) != 'Option':
             return self.records.apply_type('Option', [result])
         return result

@@ -543,13 +543,17 @@
             return ''
         return expected
 
-    fn needs_collection_context(self, node: Node) -> bool:
+    fn needs_collection_context(self, node: Node, direct: bool = false) -> bool:
         let value = node
         loop value.kind == 'Parenthesized':
             value := value.children.get(0)
-        if value.kind == 'TernaryExpression':
+        if not direct and value.kind == 'TernaryExpression':
             return self.needs_collection_context(value.children.get(1)) and self.needs_collection_context(value.children.get(2))
         return value.kind in ['ListLiteral', 'ArrayLiteral', 'MapLiteral', 'SetLiteral'] and value.children.len() == 0
+
+    fn collection_context(self, expected: string) -> string:
+        let payload = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        return self.records.base(payload) in ['list', 'array', 'map', 'set'] ? payload : ''
 
     fn conditional_value(self, node: Node, expected: string) -> string:
         let condition = self.expression_type(node.children.get(0))
@@ -558,9 +562,8 @@
         if not self.records.accepts('bool', condition):
             self.error(node.token, 'E0300', 'Ternary condition requires bool')
             return ''
-        let hint = self.records.junction(expected) ? expected : ''
-        let payload = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
-        let collection_hint = self.records.base(payload) in ['list', 'array', 'map', 'set'] ? payload : ''
+        let hint = self.records.junction(expected) or self.records.base(expected) == 'Result' ? expected : ''
+        let collection_hint = self.collection_context(expected)
         let left_arm = node.children.get(1)
         let right_arm = node.children.get(2)
         let left_empty = self.needs_collection_context(left_arm)

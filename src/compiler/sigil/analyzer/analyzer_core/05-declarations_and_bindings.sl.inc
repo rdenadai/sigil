@@ -325,7 +325,7 @@
                 self.error(node.token, 'E0380', `Array literal has length {initializer.children.len()}, expected {length}`)
                 return
         let first_variant = self.open_variants.len()
-        let first_result = self.open_results.len()
+        let open_result_start = self.open_results.len()
         let diagnostics = self.errors.len()
         let actual = self.expression_type(initializer, written)
         if (not is_c_pointer(actual) and self.records.stores_c_pointer(actual) or
@@ -353,8 +353,8 @@
         if floating_type(written) and integer_type(actual) and signed_integer_literal(initializer) is not None:
             actual := written
         if not annotated and (actual == 'Unknown' or (self.records.base(actual) == 'Result' and self.records.arguments(actual).contains('Unknown'))):
-            if first_result < self.open_results.len():
-                self.errors.append(self.open_results.get(first_result))
+            if open_result_start < self.open_results.len():
+                self.errors.append(self.open_results.get(self.open_results.len() - 1))
             else:
                 self.error(node.token, 'E0373', 'Inferred value has no concrete type (Unknown)')
             self.bind_declaration(node, '', None)

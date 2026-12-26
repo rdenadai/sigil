@@ -99,6 +99,9 @@
             return Ok(false)
         if node.kind == 'ConditionalStatement':
             return self.conditional(node)
+        if node.kind == 'MatchStatement':
+            try self.emit_match(node, 'none')
+            return Ok(false)
         if node.kind == 'AssertStatement':
             return self.assertion(node)
         if node.kind == 'UnsafeBlock':

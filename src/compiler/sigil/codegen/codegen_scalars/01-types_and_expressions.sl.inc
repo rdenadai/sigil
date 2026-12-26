@@ -201,6 +201,8 @@ class ScalarFunction:
             return self.expression(node.children.get(0))
         if node.kind == 'TernaryExpression':
             return self.ternary(node, kind)
+        if node.kind == 'MatchExpression':
+            return self.emit_match(node, kind)
         if node.kind == 'CoalesceExpression':
             return self.coalesce(node, kind)
         if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':

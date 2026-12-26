@@ -1,0 +1,132 @@
+    fn emit_match(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let subject = try self.expression(node.children.get(0))
+        if self.needs_storage(subject.kind):
+            let _ = self.hold_temporary(Operand { kind: subject.kind, value: self.retain(subject), owned: true })
+        let group = self.next_label()
+        let join_label = `match_join{group}`
+        let result_type = llvm_type(kind)
+        let slot = kind == 'none' ? '' : self.entry_slot(result_type)
+        for index in 1..node.children.len():
+            let arm = node.children.get(index)
+            let next_arm = `match_next{group}.{index}`
+            try self.emit_match_arm(arm, subject, kind, slot, next_arm, join_label)
+            self.lines.append(`{next_arm}:`)
+        self.lines.append(node.kind == 'MatchStatement' ? `    br label %{join_label}` : '    unreachable')
+        self.lines.append(`{join_label}:`)
+        self.release_temporaries(start)
+        if slot == '':
+            return Ok(Operand { kind: 'none', value: '' })
+        let result = self.output(`load {result_type}, ptr {slot}`)
+        return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
+
+    fn emit_match_arm(self, arm: Node, subject: Operand, kind: string, slot: string,
+                      next_arm: string, join_label: string) -> Result[None, CodegenError]:
+        let names: map[string, Operand] = {}
+        try self.test_pattern(arm.children.get(0), subject, next_arm, names)
+        let outer = self.values
+        let start = self.managed_slots.len()
+        self.values := {}
+        for name, storage in outer:
+            self.values.set(name, storage)
+        for name, value in names:
+            self.bind(name, value)
+        if arm.children.len() == 3:
+            let condition = try self.condition(arm.children.get(1))
+            let label = self.next_label()
+            self.lines.append(`    br i1 {condition}, label %match_guard_yes{label}, label %match_guard_no{label}`)
+            self.lines.append(`match_guard_no{label}:`)
+            self.unwind(start)
+            self.lines.append(`    br label %{next_arm}`)
+            self.lines.append(`match_guard_yes{label}:`)
+        let body = arm.children.get(arm.children.len() - 1)
+        if slot != '':
+            let value = try self.expression(body)
+            let converted = try self.coerce(value, kind, body)
+            let held = self.retain(Operand { kind: kind, value: converted, owned: value.owned })
+            self.lines.append(`    store {llvm_type(kind)} {held}, ptr {slot}`)
+        else if body.kind == 'CallExpression' and body.value == 'print':
+            try self.statement(body)
+        else:
+            self.release(try self.expression(body))
+        self.release_temporaries(start)
+        self.values := outer
+        self.lines.append(`    br label %{join_label}`)
+        return Ok(None)
+
+    fn test_pattern(self, pattern: Node, value: Operand, rejected: string,
+                    names: map[string, Operand]) -> Result[None, CodegenError]:
+        if pattern.kind == 'WildcardPattern':
+            return Ok(None)
+        if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern']:
+            if pattern.kind == 'BindingPattern':
+                try self.test_pattern(pattern.children.get(0), value, rejected, names)
+            names.set(pattern.value, value)
+            return Ok(None)
+        let parts = sum_parts(value.kind)
+        let ty = llvm_type(value.kind)
+        if pattern.kind == 'ResultPattern' and parts.len() == 2:
+            let success = pattern.value == 'Ok'
+            let tag = self.output(`extractvalue {ty} {value.value}, 0`)
+            let matches = self.output(`icmp eq i8 {tag}, {success ? 1 : 0}`)
+            self.require_pattern(matches, rejected)
+            let index: int64 = success ? 0 : 1
+            let payload = self.output(`extractvalue {ty} {value.value}, {index + 1}`)
+            return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(index), value: payload }, rejected, names)
+        if pattern.kind == 'TypePattern' and parts.len() == 1 and parts.get(0) == self.node_kind(pattern):
+            let present = self.output(`extractvalue {ty} {value.value}, 0`)
+            self.require_pattern(present, rejected)
+            let payload = self.output(`extractvalue {ty} {value.value}, 1`)
+            return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(0), value: payload }, rejected, names)
+        if pattern.kind == 'StructPattern':
+            let layout = self.layouts.get(value.kind)
+            if layout is not LoweredRecord:
+                return Err(unsupported(pattern))
+            for field in pattern.children:
+                if field.kind == 'RestPattern' and field.value == '_':
+                    continue
+                let index = layout.field_index(field.value)
+                if field.kind != 'MapEntry' or index < 0:
+                    return Err(unsupported(field))
+                let selected = self.output(`extractvalue {ty} {value.value}, {index}`)
+                try self.test_pattern(field.children.get(0), Operand { kind: layout.fields.get(index).kind, value: selected }, rejected, names)
+            return Ok(None)
+        if pattern.kind == 'RangePattern' and signed(value.kind):
+            let lower = try self.expression(pattern.children.get(0))
+            let upper = try self.expression(pattern.children.get(1))
+            let minimum = self.output(`icmp sge {ty} {value.value}, {lower.value}`)
+            let end = pattern.value == '..=' ? 'sle' : 'slt'
+            let maximum = self.output(`icmp {end} {ty} {value.value}, {upper.value}`)
+            self.require_pattern(self.output(`and i1 {minimum}, {maximum}`), rejected)
+            return Ok(None)
+        if pattern.kind == 'OrPattern':
+            return self.test_pattern_alternatives(pattern, value, rejected)
+        if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
+                            'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
+            let expected = try self.expression(pattern)
+            let same = try self.compare_identity(pattern, value, expected)
+            self.release(expected)
+            self.require_pattern(same, rejected)
+            return Ok(None)
+        return Err(unsupported(pattern))
+
+    fn test_pattern_alternatives(self, pattern: Node, value: Operand, rejected: string) -> Result[None, CodegenError]:
+        let group = self.next_label()
+        let found = `match_or_found{group}`
+        for index in 0..pattern.children.len():
+            let more = index + 1 < pattern.children.len()
+            let next = more ? `match_or_next{group}.{index}` : rejected
+            let names: map[string, Operand] = {}
+            try self.test_pattern(pattern.children.get(index), value, next, names)
+            if names.len() != 0:
+                return Err(unsupported(pattern))
+            self.lines.append(`    br label %{found}`)
+            if more:
+                self.lines.append(`{next}:`)
+        self.lines.append(`{found}:`)
+        return Ok(None)
+
+    fn require_pattern(self, condition: string, rejected: string) -> None:
+        let matched = `pattern_yes{self.next_label()}`
+        self.lines.append(`    br i1 {condition}, label %{matched}, label %{rejected}`)
+        self.lines.append(`{matched}:`)

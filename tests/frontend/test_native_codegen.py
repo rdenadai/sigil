@@ -72,6 +72,10 @@ fn main() -> int32:
     [
         ("fn main() -> int32:\n    return false\n", "Cannot return bool"),
         (
+            "fn main():\n    let x = true ? Err(1) : Err(2)\n",
+            "<stdin>:2:29 E0373: Cannot infer the success type of 'Err'",
+        ),
+        (
             "fn main():\n    let numbers = [1]\n    let words = ['a']\n    print(numbers is words)\n",
             "E0300: Cannot compare identity of list[int32] with list[string]",
         ),
@@ -359,6 +363,56 @@ fn main():
     assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
     result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
     assert (result.returncode, result.stdout, result.stderr) == (0, "true\n" * 9, "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_matches_payloads_and_infers_empty_arms(native_codegen: Path, tmp_path: Path) -> None:
+    source = """record Item:
+    id: int32
+    name: string
+fn value(ok: bool) -> Result[string, string]:
+    return ok ? Ok(`item {4}`) : Err(`error {7}`)
+fn from_result(result: Result[string, string]) -> string:
+    return match result:
+        Ok(name) if name == 'missing' => 'guarded'
+        Ok(name) => name
+        Err(error) => error
+fn offsets(written: Option[list[int64]]) -> list[int64]:
+    return match written:
+        lengths: list[int64] => lengths
+        None => []
+fn main():
+    print(from_result(value(true)))
+    print(from_result(value(false)))
+    print(from_result(Ok('missing')))
+    print(offsets(None).len())
+    let collected = match true:
+        true => []
+        false => [0]
+    print(collected.len())
+    let item = Item { id: 3, name: 'ready' }
+    let label = match item:
+        Item { id: 2..=5, name } => name
+        _ => 'other'
+    print(label)
+    match 5:
+        3 or 5 => print('selected')
+        _ => print('missed')
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "item 4\nerror 7\nguarded\n0\n0\nready\nselected\n",
+        "",
+    )
 
 
 @pytest.mark.e2e
