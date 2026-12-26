@@ -1,3 +1,6 @@
+fn static_field_name(owner: string, member: string) -> string:
+    return `{owner}.{member}`
+
 fn global_text(name: string, value: string) -> string:
     let hex = encoding.hex(encoding.utf8(value))
     let bytes: list[string] = []
@@ -27,13 +30,38 @@ fn collect_pattern_bindings(pattern: Node, leaves: list[Node]) -> None:
         for child in pattern.children:
             collect_pattern_bindings(child, leaves)
 
-fn global_declarations(unit: CompileUnit) -> list[Node]:
-    let declarations: list[Node] = []
+fn executable_module_statement(node: Node) -> bool:
+    return (node.kind in ['AssignmentExpression', 'DestructuringAssignment', 'CallExpression', 'IndexedCall',
+                          'ClassMemberAccess', 'ReceiverMember', 'CoalesceExpression', 'SafeMemberExpression', 'TernaryExpression'] or
+            node.kind == 'UnaryExpression' and node.token.kind in ['++', '--'])
+
+fn module_initialization(unit: CompileUnit) -> list[Node]:
+    let eager: list[Node] = []
+    let ordered: list[Node] = []
     for parsed in unit.nodes:
         let node = parsed.kind == 'ExportDeclaration' and parsed.value == 'declaration' ? parsed.children.get(0) : parsed
-        if node.kind in ['ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration', 'DestructuringAssignment']:
-            declarations.append(node)
-    return declarations
+        if node.kind in ['ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
+            ordered.append(node)
+        if node.kind == 'ClassDeclaration':
+            let layout = unit.analysis.classes.get(unit.analysis.records.class_types.get(node.value, ''))
+            if layout is not ClassLayout:
+                continue
+            for member in node.children:
+                let field = layout.static_fields.get(member.value)
+                if member.kind != 'ClassAttribute' or field is not ClassField:
+                    continue
+                let children = [Node('TypeAnnotation', field.kind, member.token, [])]
+                if field.initialized:
+                    let index = member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
+                    children.append(member.children.get(index))
+                let declaration = Node('StaticFieldDeclaration', static_field_name(layout.name, member.value), member.token, children)
+                if field.eager:
+                    eager.append(declaration)
+                else:
+                    ordered.append(declaration)
+    for node in ordered:
+        eager.append(node)
+    return eager
 
 fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: LoweredTypes,
                     globals: map[string, StorageSlot], sections: list[string]) -> Result[None, CodegenError]:
@@ -45,10 +73,10 @@ fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: LoweredTypes,
     for node in nodes:
         if node.kind == 'DestructuringDeclaration':
             collect_pattern_bindings(node.children.get(1), bindings)
-        else if node.kind != 'DestructuringAssignment':
+        else if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'StaticFieldDeclaration'] and node.value != '_':
             bindings.append(node)
     for node in bindings:
-        let kind = types.get(node.value, '')
+        let kind = node.kind == 'StaticFieldDeclaration' ? node.children.get(0).value : types.get(node.value, '')
         if not layouts.available(kind):
             return Err(unsupported(node))
         let name = qualified(unit.analysis.module_name, node.value)
@@ -134,7 +162,7 @@ fn emit_record_type(layout: LoweredRecord, layouts: LoweredTypes) -> Result[stri
 fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Signature], constants: map[string, string],
               layouts: LoweredTypes, element_types: set[string], native_declarations: map[string, string],
               globals: map[string, StorageSlot], sections: list[string], type_declarations: list[string]) -> Result[None, CodegenError]:
-    if layout.source.bases.len() > 1 or layout.source.static_fields.len() != 0:
+    if layout.source.bases.len() > 1:
         return Err(unsupported(layout.source.node))
     let types = ['i64', 'ptr', 'i64']
     for field in layout.fields:
@@ -179,8 +207,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
 fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: map[string, string],
              layouts: LoweredTypes, element_types: set[string],
              native_declarations: map[string, string], globals: map[string, StorageSlot],
-             initializers: list[string], sections: list[string]) -> Result[None, CodegenError]:
-    let declarations = global_declarations(unit)
+             initializers: list[string], declarations: list[Node], sections: list[string]) -> Result[None, CodegenError]:
     if declarations.len() != 0:
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
         let lowered = try emitter.lower_globals(declarations, module_initializer(unit.analysis.module_name))
@@ -191,7 +218,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             continue
         let node = parsed.kind == 'ExportDeclaration' ? parsed.children.get(0) : parsed
         if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternWrapper',
-                        'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration', 'DestructuringAssignment']:
+                        'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             continue
         if node.kind == 'ClassDeclaration':
             let name = unit.analysis.records.class_types.get(node.value, '')
@@ -219,8 +246,17 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
     let last = units.len() - 1
     for index in 0..units.len():
         try register_unit(units.get(index), functions, layouts, index == last)
-    if last < 0 or functions.get(qualified(units.get(last).analysis.module_name, 'main')) is None:
-        return Err(CodegenError { message: 'Native codegen requires a main function' })
+    if last < 0:
+        return Err(CodegenError { message: 'Native codegen requires an entry source' })
+    let entry = units.get(last)
+    let script: Option[Signature] = None
+    if functions.get(qualified(entry.analysis.module_name, 'main')) is None:
+        for node in entry.nodes:
+            if executable_module_statement(node):
+                script := Signature('main', node.token, [], [], 'none', [], GenericParameters())
+                break
+        if script is None:
+            return Err(CodegenError { message: 'Native codegen requires a main function or executable top-level statements' })
     # LLVM must see sized types before parsing instructions that access their fields.
     let type_declarations: list[string] = []
     let sections = ['', global_text('.integer_overflow', 'integer overflow'),
@@ -298,20 +334,30 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
     for operator in ['sadd', 'ssub', 'smul']:
         for ty in ['i8', 'i32', 'i64']:
             sections.append(`declare \{ {ty}, i1 \} @llvm.{operator}.with.overflow.{ty}({ty}, {ty})`)
+    for operator in ['uadd', 'usub']:
+        sections.append(`declare \{ i8, i1 \} @llvm.{operator}.with.overflow.i8(i8, i8)`)
     let element_types: set[string] = {}
     let globals: map[string, StorageSlot] = {}
     let initializers: list[string] = []
+    let module_steps: map[string, list[Node]] = {}
     for unit in units:
-        let nodes = global_declarations(unit)
+        let nodes = module_initialization(unit)
+        module_steps.set(unit.analysis.module_name, nodes)
         if nodes.len() != 0:
             try register_globals(unit, nodes, layouts, globals, sections)
             initializers.append(module_initializer(unit.analysis.module_name))
     for unit in units:
-        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, sections):
+        let steps = module_steps.get(unit.analysis.module_name, [])
+        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, steps, sections):
             Ok(_) => ''
             Err(problem) => problem.message
         if failure != '':
             return Err(CodegenError { message: `{unit.filename}: {failure}` })
+    if script is Signature:
+        let environment = functions.get(qualified('std.system.env', 'args')) is Signature
+        let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
+        for line in try emitter.lower(script, environment, initializers):
+            sections.append(line)
     let next_record: int64 = 0
     let next_class: int64 = 0
     let next_specialized: int64 = 0

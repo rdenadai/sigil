@@ -94,6 +94,10 @@ The experimental backend specializes top-level generic functions on demand,
 including calls across modules and recursive calls with the same types.
 Generic class instances have a concrete field layout and method table, including
 single inheritance, constructors, and default arguments.
+Static fields use module storage. Literal initializers run before the first
+module statement, and other initializers run at the class declaration.
+Scripts with executable top-level statements can use the same module
+initializers as programs with an explicit `main`.
 It also covers scalar functions, checked integer operations,
 floating-point arithmetic, control flow, strings and string interpolation. It
 also supports records with explicit field values, including concrete

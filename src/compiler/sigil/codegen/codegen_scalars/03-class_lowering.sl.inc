@@ -77,15 +77,22 @@
         let receiver_expression = target.kind == 'ReceiverMember'
         let binding = self.local_or_global(target.value)
         let receiver = Operand { kind: '', value: '' }
+        let member = target.children.get(receiver_expression ? 1 : 0)
+        let info = self.kinds.get(key(target.kind, target.token, target.value))
         if receiver_expression:
             receiver := try self.expression(target.children.get(0))
+        else if info is Annotation and info.reference_module == '@static-target':
+            let storage = self.referenced_global(target)
+            let selector = self.static_selector(target)
+            if storage is not StorageSlot or selector is not Node:
+                return Err(unsupported(target))
+            receiver := self.load_slot(storage, storage.kind)
+            member := selector
         else if binding is StorageSlot:
-            let info = self.kinds.get(key(target.kind, target.token, target.value))
             let narrowed = info is Annotation and info.reference_module == '@field-target' and info.variant != '' ? self.resolve_kind(info.variant) : binding.kind
             receiver := self.load_slot(binding, narrowed)
         else:
             return Err(unsupported(node))
-        let member = target.children.get(receiver_expression ? 1 : 0)
         loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
             let field = Node(member.kind, member.value, member.token, [])
             receiver := try self.member_access(receiver, field, member.token)
@@ -108,7 +115,8 @@
         let value = try self.assignment_value(node, slot.kind, before)
         self.store_object_field(slot, value)
         # Expressions returning the new value must hold it across release of the receiver.
-        let result = Operand { kind: slot.kind, value: self.retain(Operand { ...value, owned: false }), owned: self.needs_storage(slot.kind) }
+        let result = (node.token.kind in ['++', '--'] ? Operand { kind: slot.kind, value: before } :
+            Operand { kind: slot.kind, value: self.retain(Operand { ...value, owned: false }), owned: self.needs_storage(slot.kind) })
         self.release_temporaries(start)
         return Ok(result)
 

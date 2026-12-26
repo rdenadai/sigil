@@ -1,7 +1,27 @@
+    fn assignment_slot(self, target: Node) -> Option[StorageSlot]:
+        if target.kind == 'Identifier':
+            return self.local_or_global(target.value)
+        let info = self.kinds.get(key(target.kind, target.token, target.value))
+        if info is Annotation and info.reference_module not in ['@static-chain', '@static-target']:
+            return self.referenced_global(target)
+        return None
+
+    fn static_selector(self, node: Node) -> Option[Node]:
+        let member = node
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+            let info = self.kinds.get(key(member.kind, member.token, member.value))
+            if info is Annotation and info.reference_module == '@static-storage':
+                return member.children.get(0)
+            member := member.children.get(0)
+        return None
+
     fn lower_globals(self, nodes: list[Node], initializer: string) -> Result[list[string], CodegenError]:
         for node in nodes:
             if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
                 try self.destructure(node, module_scope=true)
+                continue
+            if executable_module_statement(node) or node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.value == '_':
+                let _ = try self.statement(node)
                 continue
             let storage = self.global_slots.get(qualified(self.scope, node.value))
             if storage is not StorageSlot:

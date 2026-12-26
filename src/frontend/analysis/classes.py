@@ -207,6 +207,43 @@ def lower_static_fields(body, table, classes, module, types, node_types):
     return eager + [item for node in body for item in (node, *placements.get(id(node), ()))]
 
 
+def static_storage_nodes(nodes, table):
+    return {id(nodes[key][0]) for key, _, owner, *_ in table["nodes"] if owner == "@static-storage"}
+
+
+def lower_static_projection(node, symbol, selectors, node_types, *, target):
+    member = node.children[0]
+    while id(member) not in selectors:
+        member = member.children[0]
+    holder = ASTNode(
+        ASTType.IDENTIFIER,
+        symbol.name,
+        token=member.token,
+        metadata={"resolved_symbol": symbol, "codegen_name": symbol.codegen_name},
+    )
+    node_types[id(holder)] = symbol.type
+    member = member.children[0]
+    while target and member.children:
+        selected = ASTNode(member.type, member.value, token=member.token, metadata=dict(member.metadata))
+        access = ASTNode(
+            ASTType.CLASS_MEMBER_ACCESS,
+            f".sigil.static.part.{member.token.line}.{member.token.column}",
+            [selected],
+            member.token,
+            {
+                "junction_receiver_expression": holder,
+                "receiver_type": node_types[id(holder)],
+                "scalar_temporary_receiver": True,
+            },
+        )
+        node_types[id(access)] = node_types[id(member)]
+        holder = access
+        member = member.children[0]
+    node.value = f".sigil.static.{node.token.line}.{node.token.column}"
+    node.children = [member]
+    node.metadata = {"junction_receiver_expression": holder}
+
+
 def native_class_callable(node, semantic, dispatch, target, receiver_name, classes, types):
     cls = classes[target]
     if dispatch == "@new":

@@ -29,12 +29,13 @@
                                            token: field.node.token, mutable: not field.constant })
 
     fn static_initializer(self, layout: ClassLayout, field: ClassField) -> None:
+        if not field.eager:
+            self.report_static_binding(field)
         if not field.initialized:
             return
         let member = field.node
         let name = self.static_key(layout, member.value)
         if not field.eager:
-            self.report_static_binding(field)
             self.statics.roots.append(StaticRoot { name: name, token: member.token })
             self.statics.context := name
         self.before_instance := true
@@ -60,16 +61,21 @@
                 let field = self.statics.fields.get(target)
                 if target != root.name and field is ClassField:
                     if field.node.token.line >= root.token.line and not reported.contains(target):
-                        self.error(field.node.token, 'E0367', `Static field '{field.qualified_name}' can be used before it is initialized`)
+                        self.report_early_static_use(field, root.token)
                         reported.add(target)
                     continue
                 for item in self.statics.dependencies.get(target, []):
                     if item == root.name and not reported.contains(item):
                         let current = self.statics.fields.get(item)
                         if current is ClassField:
-                            self.error(current.node.token, 'E0367', `Static field '{current.qualified_name}' can be used before it is initialized`)
+                            self.report_early_static_use(current, root.token)
                             reported.add(item)
                     pending.append(item)
+
+    fn report_early_static_use(self, field: ClassField, statement: Token) -> None:
+        self.error(field.node.token, 'E0367', `Static field '{field.qualified_name}' can be used before it is initialized`,
+                   note=`The statement on line {statement.line} runs first and can reach it`,
+                   help='Declare the class above that statement')
 
     fn class_body(self, layout: ClassLayout) -> None:
         self.current_class := layout.name
@@ -331,14 +337,11 @@
         let name = member.value
         let calling = member.kind == 'CallExpression'
         let storage = self.static_owner(layout, name)
-        if storage is ClassLayout and member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+        if storage is ClassLayout and member.kind == 'ClassMemberAccess':
             if not on_class:
                 self.error(member.token, 'E0368', `Static field '{name}' must be used on its class`)
                 return ''
             return self.static_access(node, member, storage)
-        if on_class and storage is ClassLayout and member.kind == 'ClassMemberAccess':
-            self.skip(member.token)
-            return ''
         if on_class and calling and name == 'new' and layout.methods.get(name) is not None:
             if layout.is_abstract:
                 self.error(node.token, 'E0377', `Cannot construct abstract class '{layout.node.value}'`)
@@ -421,15 +424,31 @@
         self.error(member.token, 'E0368', `Cannot access private {noun} '{member.value}'`)
         return false
 
-    fn static_access(self, node: Node, member: Node, owner: ClassLayout) -> string:
+    fn resolve_static_field(self, owner: ClassLayout, member: Node) -> Option[ClassField]:
         let field = owner.static_fields.get(member.value)
         if field is not ClassField or not self.can_access_class_member(owner, field.public, member, 'attribute'):
-            return ''
+            return None
         self.statics.depend(self.static_key(owner, member.value))
-        self.annotate(node, field.kind, '@static-field', owner.name, variant=member.value)
-        return field.kind
+        return field
 
-    fn static_target(self, node: Node) -> Option[ClassLayout]:
+    fn static_access(self, node: Node, member: Node, owner: ClassLayout) -> string:
+        let field = self.resolve_static_field(owner, member)
+        if field is not ClassField:
+            return ''
+        if member.children.len() == 0:
+            self.annotate(node, field.kind, '@static-field', owner.name, variant=member.value)
+            return field.kind
+        let selector = member.children.get(0)
+        let family = self.records.base(field.kind)
+        if field.constant and family in ['list', 'set', 'map', 'array'] and selector.kind == 'CallExpression' and mutates_collection(selector.value):
+            self.error(selector.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
+            return ''
+        let result = self.projected_member(member, field.kind, selector)
+        self.annotate(member, field.kind, '@static-storage', owner.name, variant=member.value)
+        self.annotate(node, result, '@static-chain', owner.name, variant=member.value)
+        return result
+
+    fn static_target(self, node: Node) -> Option[StaticTarget]:
         if node.kind != 'ClassMemberAccess' or node.children.len() != 1 or self.lookup(node.value) >= 0:
             return None
         let path = node.value
@@ -439,22 +458,24 @@
             path := `{path}.{member.value}`
             layout := self.classes.get(self.records.class_types.get(path, ''))
             member := member.children.get(0)
-        return layout
+        return layout is ClassLayout ? StaticTarget(layout, member) : None
 
-    fn static_assignment(self, node: Node, target: Node, layout: ClassLayout) -> string:
-        let member = target.children.get(0)
-        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
-            member := member.children.get(0)
-        let owner = self.static_owner(layout, member.value)
-        if owner is not ClassLayout or member.children.len() != 0:
-            let _ = self.class_member(target, layout, member, -1, on_class=true)
+    fn static_assignment(self, node: Node, target: Node, access: StaticTarget) -> string:
+        let member = access.member
+        let owner = self.static_owner(access.layout, member.value)
+        if owner is not ClassLayout:
+            let _ = self.class_member(target, access.layout, member, -1, on_class=true)
             return ''
-        let field = owner.static_fields.get(member.value)
+        let field = self.resolve_static_field(owner, member)
         if field is not ClassField:
             return ''
-        let kind = self.static_access(target, member, owner)
-        if kind == '':
-            return ''
+        let kind = field.kind
+        if member.children.len() != 0:
+            let result = self.nested_field_assignment(node, target, -1, kind, first=member.children.get(0))
+            self.annotate(member, kind, '@static-storage', owner.name, variant=member.value)
+            self.annotate(target, result, '@static-target', owner.name, variant=member.value)
+            return result
+        self.annotate(target, kind, '@static-field', owner.name, variant=member.value)
         let operator = node.token.kind
         if field.constant:
             let postfix = operator in ['++', '--']
@@ -464,26 +485,12 @@
         if operator == '=':
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
-        if operator in ['++', '--']:
-            if numeric_type(kind):
-                return kind
-            self.skip(node.token)
-            return ''
-        let value = node.children.get(1)
-        let actual = self.expression_type(value, kind)
-        if actual == '':
-            return ''
-        if operator != ':=' and not (operator in ['+=', '-=', '*='] and numeric_type(kind) and numeric_type(actual)):
-            self.skip(node.token)
-            return ''
-        if not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):
-            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
-        return kind
+        return self.field_update_type(node, kind)
 
-    fn nested_field_assignment(self, node: Node, left: Node, binding: int64, receiver_kind: string) -> string:
+    fn nested_field_assignment(self, node: Node, left: Node, binding: int64, receiver_kind: string, first: Option[Node] = None) -> string:
         let receiver = receiver_kind
-        let member = left.children.get(0)
-        let own = self.constructor and left.value == 'self'
+        let member = first ?? left.children.get(0)
+        let own = first is None and self.constructor and left.value == 'self'
         loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
             let layout = self.classes.get(self.records.base(receiver))
             if layout is ClassLayout:
@@ -538,7 +545,9 @@
         if not self.can_access_class_member(owner, field.public, member, 'attribute'):
             return ''
         if field.constant:
-            self.error(left.token, 'E0366', `Cannot assign to constant member '{member.value}'`)
+            let postfix = node.token.kind in ['++', '--']
+            let detail = postfix ? 'Postfix increment requires mutable target' : `Cannot assign to constant member '{member.value}'`
+            self.error(postfix ? node.token : left.token, 'E0366', detail)
             return ''
         let own = projected is None and self.constructor and left.value == 'self'
         if own and self.conditional_value_depth > 0:
@@ -555,8 +564,33 @@
         if compound and not initialized:
             self.error(node.token, 'E0367', `Cannot apply '{node.token.kind}' to an uninitialized member`)
             return ''
-        let kind = self.projected_field(receiver_kind, owner, field)
+        let kind = self.field_update_type(node, self.projected_field(receiver_kind, owner, field))
+        if kind == '':
+            return ''
+        if own:
+            self.initialized_fields.add(member.value)
+            self.assigned_fields.add(member.value)
+        self.annotate(member, kind)
+        if binding < 0:
+            return kind
+        let declared = self.bindings.get(binding).type_name
+        let narrowed = self.narrowed.get(binding, '')
+        if projected is Node:
+            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding, variant=narrowed)
+        else if receiver_kind != declared:
+            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding, variant=receiver_kind)
+        else:
+            self.annotate(left, kind, binding_index=binding)
+        return kind
+
+    fn field_update_type(self, node: Node, kind: string) -> string:
+        if node.token.kind in ['++', '--']:
+            if numeric_type(kind) or kind == 'byte':
+                return kind
+            self.error(node.token, 'E0300', 'Postfix increment/decrement requires numeric operand')
+            return ''
         let value = node.children.get(1)
+        let compound = node.token.kind not in ['=', ':=']
         let actual = self.expression_type(value, compound ? '' : kind)
         if actual == '':
             return ''
@@ -576,18 +610,6 @@
                 return ''
         else if not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):
             self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
-        if own:
-            self.initialized_fields.add(member.value)
-            self.assigned_fields.add(member.value)
-        self.annotate(member, kind)
-        let declared = self.bindings.get(binding).type_name
-        let narrowed = self.narrowed.get(binding, '')
-        if projected is Node:
-            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding, variant=narrowed)
-        else if receiver_kind != declared:
-            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding, variant=receiver_kind)
-        else:
-            self.annotate(left, kind, binding_index=binding)
         return kind
 
     fn indexed_call(self, node: Node, expected: string) -> string:

@@ -6,7 +6,7 @@ from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_scalars import integer_literal
 from analyzer_records import EnumLayout, RecordField, signed_integer_literal
-from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
+from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
 from codegen_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
@@ -163,6 +163,11 @@ class ScalarFunction:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         if info is Annotation and info.reference_module != '' and not info.reference_module.starts_with('@'):
             return self.global_slots.get(qualified(info.reference_module, info.reference_name))
+        if info is Annotation and info.reference_module in ['@static-field', '@static-chain', '@static-target']:
+            let owner = self.unit.analysis.classes.get(info.reference_name)
+            if owner is ClassLayout:
+                let name = static_field_name(owner.name, info.variant)
+                return self.global_slots.get(qualified(owner.module_name, name))
         return None
 
     fn load_slot(self, stored: StorageSlot, narrowed: string) -> Operand:
@@ -264,10 +269,12 @@ class ScalarFunction:
             return self.coalesce(node, kind)
         if node.kind == 'ChainedComparisonExpression':
             return self.compare_chain(node)
-        if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
-            let stored = try self.assign_identifier(node)
-            return Ok(Operand { ...stored, value: self.retain(stored), owned: self.needs_storage(stored.kind) })
-        if node.kind == 'AssignmentExpression':
+        if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+            let target = node.children.get(0)
+            let slot = self.assignment_slot(target)
+            if slot is StorageSlot:
+                let stored = try self.update_slot(node, slot)
+                return Ok(Operand { ...stored, value: self.retain(stored), owned: self.needs_storage(stored.kind) })
             return self.assign_object_field(node)
         if node.kind == 'Identifier':
             let lexical = self.local_or_global(node.value)
@@ -306,8 +313,13 @@ class ScalarFunction:
                 return Ok(Operand { kind: kind, value: enum_constant(kind, object_call.variant) })
             let imported = self.referenced_global(node)
             if imported is StorageSlot:
-                let value = self.output(`load {self.layouts.llvm_type(imported.kind)}, ptr {imported.address}`)
-                return Ok(Operand { kind: imported.kind, value: value })
+                let located = self.load_slot(imported, kind)
+                if object_call is Annotation and object_call.reference_module == '@static-chain':
+                    let selector = self.static_selector(node)
+                    if selector is not Node:
+                        return Err(unsupported(node))
+                    return self.member_access(located, selector, node.token)
+                return Ok(located)
             let stored = self.local_or_global(node.value)
             if stored is StorageSlot:
                 let info = self.kinds.get(key(node.kind, node.token, node.value))

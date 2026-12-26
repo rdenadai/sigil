@@ -602,7 +602,7 @@
             return ''
         if left.kind != 'Identifier':
             let target = self.static_target(left)
-            if target is ClassLayout:
+            if target is StaticTarget:
                 return self.static_assignment(node, left, target)
             if left.kind == 'ClassMemberAccess' and left.children.len() == 1:
                 let origin = self.lookup(left.value)

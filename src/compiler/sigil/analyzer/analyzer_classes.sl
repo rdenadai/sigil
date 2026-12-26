@@ -55,6 +55,14 @@ export class ClassLayout:
         self.node = node
         self.name = name
 
+export class StaticTarget:
+    pub layout: ClassLayout
+    pub member: Node
+
+    fn new(layout: ClassLayout, member: Node):
+        self.layout = layout
+        self.member = member
+
 export record ClassDispatch:
     name: string
     start: int64
@@ -78,6 +86,14 @@ export class StaticInitialization:
         if not targets.contains(target):
             targets.append(target)
             self.dependencies.set(self.context, targets)
+
+export fn mentions_array_type(node: Node) -> bool:
+    if node.kind == 'TypeAnnotation' and node.value == 'ARRAY':
+        return true
+    for child in node.children:
+        if mentions_array_type(child):
+            return true
+    return false
 
 export fn eager_static_value(node: Node) -> bool:
     if node.kind not in ['IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'ByteLiteral', 'CharLiteral',

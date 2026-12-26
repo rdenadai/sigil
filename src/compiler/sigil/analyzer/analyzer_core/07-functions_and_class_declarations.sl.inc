@@ -168,7 +168,8 @@
                     if not field.initialized and self.records.base(kind) != 'Option':
                         self.error(member.token, 'E0367', `Static field '{layout.node.value}.{member.value}' requires an initializer`)
                         break
-                    field.eager := not field.initialized or eager_static_value(member.children.get(annotated ? 1 : 0))
+                    field.eager := ((not annotated or not mentions_array_type(written)) and
+                                    (not field.initialized or eager_static_value(member.children.get(annotated ? 1 : 0))))
                     layout.static_fields.set(member.value, field)
                     if not field.eager:
                         self.statics.fields.set(self.static_key(layout, member.value), field)

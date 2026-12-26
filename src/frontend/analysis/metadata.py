@@ -44,6 +44,8 @@ from src.analyzer.unions import NarrowedSymbol
 from src.frontend.analysis.classes import (
     bind_native_arguments,
     lower_static_fields,
+    lower_static_projection,
+    static_storage_nodes,
     native_class_callable,
     native_class_symbols,
 )
@@ -345,6 +347,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     kind = cls.attributes[field.value.name].type
                     node_types[id(field.children[0])] = kind if isinstance(kind, OptionType) else NONE
         annotated = {}
+        static_selectors = static_storage_nodes(nodes, table)
         converted_storage = storage_conversions.setdefault(name, {})
         for key, _, owner, reference, *_ in table["nodes"]:
             if owner not in {"@pipe-call", "@pipe-member"}:
@@ -368,7 +371,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             pipe.metadata["pipe_member_call"] = stage
         for key, kind, owner, reference, binding_index, variant, selects_member in table["nodes"]:
             matches = nodes.get(key, ())
-            if key[0] in {"Parameter", "TypeAnnotation"}:
+            if key[0] in {"Parameter", "TypeAnnotation"} or owner == "@static-storage":
                 continue
             if len(matches) != 1:
                 raise NativeUnsupported(f"native node identity is ambiguous at {key[1]}:{key[2]} ({key[0]})")
@@ -500,6 +503,9 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             elif owner == "@static-field":
                 symbol = classes[reference].static_fields[variant]
                 node.metadata.update(resolved_symbol=symbol, codegen_name=symbol.codegen_name, module_member=True)
+            elif owner in {"@static-chain", "@static-target"}:
+                symbol = classes[reference].static_fields[variant]
+                lower_static_projection(node, symbol, static_selectors, node_types, target=owner == "@static-target")
             elif owner == "@alias-cast":
                 node.type = ASTType.CAST_EXPRESSION
                 node.value = TokenAnnotationTypes(reference.upper())

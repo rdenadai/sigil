@@ -125,11 +125,12 @@
             self.unwind(labels.scope_start)
             self.lines.append(`    br label %{target}`)
             return Ok(true)
-        if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
-            try self.assign_identifier(node)
-            return Ok(false)
-        if node.kind == 'AssignmentExpression':
-            self.release(try self.assign_object_field(node))
+        if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+            let slot = self.assignment_slot(node.children.get(0))
+            if slot is StorageSlot:
+                try self.update_slot(node, slot)
+            else:
+                self.release(try self.assign_object_field(node))
             return Ok(false)
         if node.kind == 'CallExpression' and node.value == 'print' and self.signatures.get(qualified(self.scope, 'print')) is None and self.kinds.get(key(node.kind, node.token, node.value)) is Annotation:
             if node.children.len() != 1:
@@ -158,20 +159,29 @@
             return Ok(false)
         return Err(unsupported(node))
 
-    fn assign_identifier(self, node: Node) -> Result[Operand, CodegenError]:
-        let slot = self.local_or_global(node.children.get(0).value)
-        if slot is not StorageSlot:
-            return Err(unsupported(node))
+    fn update_slot(self, node: Node, slot: StorageSlot) -> Result[Operand, CodegenError]:
         let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
         let value = self.retain(try self.assignment_value(node, slot.kind, before))
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
         self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
-        return Ok(Operand { kind: slot.kind, value: value })
+        let postfix = node.token.kind in ['++', '--']
+        return Ok(Operand { kind: slot.kind, value: postfix ? before : value })
 
     fn assignment_value(self, node: Node, kind: string, before: string) -> Result[Operand, CodegenError]:
-        let child = node.children.get(1)
         let spelling = node.token.kind
+        if spelling in ['++', '--']:
+            let add = spelling == '++'
+            let operated = add ? '+' : '-'
+            if kind == 'byte':
+                let value = self.checked(add ? 'uadd' : 'usub', kind, before, '1', node.token)
+                return Ok(Operand { kind: kind, value: value })
+            if signed(kind):
+                return self.integer_binary(node, kind, operated, before, '1')
+            if floating(kind):
+                return self.float_binary(node, kind, operated, before, '1.000000e+00')
+            return Err(unsupported(node))
+        let child = node.children.get(1)
         let operand = try self.expression(child)
         if spelling in ['=', ':=']:
             return self.convert(operand, kind, child)
