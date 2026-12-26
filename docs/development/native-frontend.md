@@ -65,17 +65,19 @@ optimization of stage 1. The native stages still optimize the objects they emit.
 - Complete a self-build and compare the second compiler with the first on the
   same corpus and bootstrap sources. Record reproducible behavior and compiler
   equivalence before changing the default.
-- Use the Python regression and differential suites to check parity throughout
-  the migration. Run the full Python suite against both compilers once the
-  native stages are connected. After parity, port the language tests, including
-  failure cases, to Sigil and run them with stage 2. Keep the Python suite as the
-  shared reference and benchmark.
-- Measure total wall time and peak RSS for the full suite with identical worker
-  counts. Also compare matched invocations with the same source input, target,
-  LLVM version and optimization settings. Record wall time by compiler phase
-  through object emission, link time, generated-program runtime and peak RSS
-  for the compiler and generated programs. Track results and regressions against
-  the Python baseline in Forgejo #466.
+- Use the full Python regression suite as the shared workload for parity,
+  elapsed time and peak RSS. Before switching the default, run the same pinned
+  suite revision against the Python reference and stage 2 with identical worker
+  counts and test selections, including invalid programs. Record the reference
+  and native compiler revisions with the results in Forgejo #466.
+- Compare matched invocations with the same source input, target, LLVM version
+  and optimization settings. Record wall time by compiler phase through object
+  emission, link time, generated-program runtime and peak RSS for the compiler
+  and generated programs. Use these measurements to locate improvements and
+  regressions in the full-suite results.
+- After parity, port the language tests, including failure cases, to Sigil and
+  run them with stage 2. Keep the Python suite available as the shared parity and
+  performance baseline.
 
 ### Experimental native object emission
 
