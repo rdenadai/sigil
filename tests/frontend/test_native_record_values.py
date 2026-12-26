@@ -41,3 +41,23 @@ fn main():
         "base\nbefore\nafter\nlast\nafter-value\ndefault\nbase-value\nlast-value\ninitial\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_codegen_compares_managed_record_fields(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Entry:
+    name: string
+    attributes: list[string]
+let saved = Entry { name: 'initial', attributes: [] }
+fn replace() -> Entry:
+    saved := Entry { name: 'next', attributes: ['extra'] }
+    return Entry { name: 'initial', attributes: [] }
+fn main():
+    print(saved == replace())
+    print(saved != Entry { name: 'next', attributes: [] })
+    print(saved == Entry { name: 'next', attributes: ['extra'] })
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\ntrue\ntrue\n", "")

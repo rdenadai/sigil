@@ -668,10 +668,9 @@ class ScalarFunction:
         let right = try self.expression(rhs)
         if held:
             let _ = self.managed_slots.pop()
-        if self.layouts.records.get(left.kind) is LoweredRecord or self.layouts.records.get(right.kind) is LoweredRecord:
-            return Err(unsupported(node))
         let family = self.layouts.reference_family(left.kind)
-        let aggregate = left.kind.starts_with('tuple[') or sum_parts(left.kind).len() != 0
+        let aggregate = (left.kind.starts_with('tuple[') or sum_parts(left.kind).len() != 0 or
+            self.layouts.records.get(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
                 return Err(unsupported(node))
