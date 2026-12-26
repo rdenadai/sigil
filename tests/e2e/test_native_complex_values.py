@@ -472,3 +472,15 @@ true
 )
 def test_provided_methods(tmp_path: Path, source: str, expected: str) -> None:
     run_with_asan(tmp_path, source, expected)
+
+
+def test_an_assignment_to_a_static_field_releases_the_parts_of_a_literal(tmp_path: Path) -> None:
+    source = """class Wave:
+    pub static last: tuple[complex, string] = (1i, 'a')
+
+fn main() -> None:
+    Wave.last := (2i, `b{1}`)
+    Wave.last := (3i, `c{1}`)
+    print(Wave.last)
+"""
+    run_with_asan(tmp_path, source, "(0+3i, c1)\n")
