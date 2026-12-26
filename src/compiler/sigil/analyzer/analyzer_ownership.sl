@@ -207,6 +207,9 @@ class OwnershipWalker:
         if method.effects.len() > 0 or method.parameters.len() != member.children.len():
             self.unknown(member.token)
             return
+        if member.value == 'clone' and self.records.has_core_method(place.kind, 'clone'):
+            self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a copy`)
+            return
         if place.ended is None and method.finish_parameter == 'self':
             place.ended := member.token
             place.reason := ''.join(['finished by `', member.value, '`'])

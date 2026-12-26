@@ -437,7 +437,10 @@ export class RecordLayouts:
                 return `Protocol 'Error' field 'message' has incompatible type`
             return bound_failure(actual, protocol_name)
         if object_layout is ClassLayout and protocol_name == 'Comparable':
-            return `Protocol 'Comparable' requires method 'compare'`
+            if self.orderable(actual, active):
+                return ''
+            return self.has_core_method(actual, 'compare') ? bound_failure(self.shown(actual), protocol_name) :
+                   `Protocol 'Comparable' requires method 'compare'`
         if protocol_name == 'Comparable' and self.base(actual) in ['tuple', 'tuple...'] and self.orderable(actual, active):
             return ''
         if protocol_name == 'Stringable' or protocol_name == 'Equatable':
@@ -530,7 +533,7 @@ export class RecordLayouts:
                 return `Protocol '{required_layout.name}' field '{field.name}' has incompatible type`
         return ''
 
-    fn hashable(self, kind: string, active: GenericParameters, depth: int64, open_field: bool = false) -> bool:
+    pub fn hashable(self, kind: string, active: GenericParameters, depth: int64, open_field: bool = false) -> bool:
         if depth >= 32:
             return false
         if kind.slice(0, 1) == '$':

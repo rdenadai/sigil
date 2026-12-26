@@ -139,6 +139,8 @@
         self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
 
     fn lower_method(self, layout: LoweredClass, method: ClassMethod) -> Result[list[string], CodegenError]:
+        if method.derived != '':
+            return self.lower_derived_method(layout, method)
         let signature = method.signature
         self.substitutions := layout.bindings
         self.constructing := signature.name == 'new'

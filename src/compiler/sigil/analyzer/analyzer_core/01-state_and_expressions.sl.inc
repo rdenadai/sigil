@@ -80,6 +80,7 @@ export class ScalarAnalysis:
     protocol_stack: list[string] = []
     protocol_cycles: set[string] = {}
     defined_protocols: set[string] = {}
+    derived_names: map[string, list[Node]] = {}
     scope: string = ''
     expected_return: string = ''
     empty_generics: GenericParameters = GenericParameters()
@@ -613,6 +614,15 @@ export class ScalarAnalysis:
         let kind = self.expression_type(node.children.get(0), expected)
         if kind == '':
             return ''
+        if node.token.kind == '-' and self.records.has_core_method(kind, 'negate'):
+            let owner = self.records.root_method(kind, 'negate')
+            if owner is ClassLayout:
+                let method = owner.methods.get('negate')
+                if method is ClassMethod:
+                    self.track_blocking_call(node, method.signature)
+                    let returns = self.member_signature(kind, owner, method).return_type
+                    self.annotate(node, returns, '@class-arithmetic', 'negate')
+                    return returns
         return self.unary_result(node, kind, 0)
 
     fn postfix_scalar(self, node: Node, operand: Node) -> string:

@@ -267,6 +267,9 @@
         if self.module_name == 'std.formats.encoding':
             self.register_encoders(anchor)
             return
+        if self.module_name == 'std.chrono.time':
+            self.register_time(anchor)
+            return
         if self.module_name == 'std.formats.document':
             let generics = GenericParameters()
             generics.names.append('T')
@@ -553,13 +556,18 @@
             self.exports.layouts := self.records
             self.exports.class_catalog := self.classes
         let nodes: list[Node] = []
+        let exported: list[Node] = []
         for node in source:
             if self.module_name != '' and node.kind == 'ImportStatement':
                 self.import_module(node)
-            else if self.module_name != '' and node.kind == 'ExportDeclaration' and node.value == 'declaration':
-                nodes.append(self.strip_finishes(node.children.get(0)))
             else if self.module_name == '' or node.kind != 'ModuleDeclaration':
-                nodes.append(self.strip_finishes(node))
+                let declaration = self.unwrap_derived(node)
+                if self.module_name != '' and declaration.kind == 'ExportDeclaration' and declaration.value == 'declaration':
+                    let subject = self.strip_finishes(declaration.children.get(0))
+                    nodes.append(subject)
+                    exported.append(subject)
+                else:
+                    nodes.append(self.strip_finishes(declaration))
         for node in nodes:
             if node.kind == 'TypeAliasDeclaration':
                 if self.records.named_type(node.value) or self.imported_name(node.value):
@@ -588,9 +596,15 @@
             self.resolve_class_order(layout)
         for layout in self.class_order:
             self.declare_class_members(layout)
+        let derived: set[string] = {}
+        for layout in self.class_order:
+            self.install_class_derives(layout, derived)
+        for layout in self.class_order:
+            self.check_derived_methods(layout)
         for layout in self.class_order:
             self.validate_class(layout)
             self.validate_abstract_methods(layout)
+            self.check_inherited_clone(layout)
             self.check_hash_method(layout)
             self.check_class_collection_fields(layout)
             self.check_finish_overrides(layout)
@@ -646,13 +660,11 @@
                 let _ = self.statement(node)
                 self.statics.context := ''
         if self.module_name != '':
-            for node in source:
-                if node.kind == 'ExportDeclaration' and node.value == 'declaration':
-                    let declaration = node.children.get(0)
-                    if declaration.kind == 'DestructuringDeclaration':
-                        self.publish_pattern(declaration.children.get(1))
-                    else:
-                        self.publish(declaration.value, declaration.token)
+            for declaration in exported:
+                if declaration.kind == 'DestructuringDeclaration':
+                    self.publish_pattern(declaration.children.get(1))
+                else:
+                    self.publish(declaration.value, declaration.token)
         if self.errors.len() == 0 and self.unsupported is None:
             for check in self.collection_checks:
                 for index in check.checked..check.signature.type_uses.len():

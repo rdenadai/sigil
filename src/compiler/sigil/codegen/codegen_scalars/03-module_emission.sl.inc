@@ -35,11 +35,17 @@ fn executable_module_statement(node: Node) -> bool:
                           'ClassMemberAccess', 'ReceiverMember', 'CoalesceExpression', 'SafeMemberExpression', 'TernaryExpression'] or
             node.kind == 'UnaryExpression' and node.token.kind in ['++', '--'])
 
+fn source_declaration(parsed: Node) -> Node:
+    let subject = parsed
+    loop subject.kind == 'DerivedAttribute' or subject.kind == 'ExportDeclaration' and subject.value == 'declaration':
+        subject := subject.children.get(subject.kind == 'DerivedAttribute' ? 1 : 0)
+    return subject
+
 fn module_initialization(unit: CompileUnit) -> list[Node]:
     let eager: list[Node] = []
     let ordered: list[Node] = []
     for parsed in unit.nodes:
-        let node = parsed.kind == 'ExportDeclaration' and parsed.value == 'declaration' ? parsed.children.get(0) : parsed
+        let node = source_declaration(parsed)
         if node.kind in ['ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             ordered.append(node)
         if node.kind == 'ClassDeclaration':
@@ -217,7 +223,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
     for parsed in unit.nodes:
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
-        let node = parsed.kind == 'ExportDeclaration' ? parsed.children.get(0) : parsed
+        let node = source_declaration(parsed)
         if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternWrapper',
                         'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             continue

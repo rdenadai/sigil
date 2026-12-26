@@ -26,6 +26,7 @@ export class ClassMethod:
     pub explicit_self: bool
     pub synthetic: bool = false
     pub is_abstract: bool = false
+    pub derived: string = ''
 
     fn new(node: Node, signature: Signature, is_static: bool, public: bool, explicit_self: bool):
         self.node = node
@@ -47,6 +48,7 @@ export class ClassLayout:
     pub fields: map[string, ClassField] = {}
     pub static_fields: map[string, ClassField] = {}
     pub methods: map[string, ClassMethod] = {}
+    pub derived_fields: list[string] = []
     pub ready: bool = false
     pub resolving: bool = false
     pub constructors_ready: bool = false

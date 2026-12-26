@@ -53,6 +53,35 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
         ),
         ("import missing.submodule as missing\n", None, ["analyzer"]),
         ("import helper\n", "fn main():\n    pass\n", ["analyzer"]),
+        ("@derive(Comparable, Comparable)\nclass Value:\n    x: int32 = 1\n", None, ["analyzer"]),
+        (
+            "@derive(Hashable)\nclass Value:\n    x: int32 = 1\n"
+            "    pub fn equals(self, other: Self) -> bool:\n        return true\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "@derive(Cloneable)\nclass Parent:\n    x: int32 = 1\nclass Child(Parent):\n    y: int32 = 2\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "@derive(Default)\nclass A:\n    pub b: B\n@derive(Default)\nclass B:\n    pub a: A\n",
+            None,
+            ["analyzer", "analyzer"],
+        ),
+        (
+            "@derive(Stringable)\nclass Value:\n    f: Callable[int32, int32] = lambda x: int32 => x\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "@derive(Cloneable)\nclass Point:\n    x: int32 = 1\n"
+            "    @finishes\n    pub fn close(self) -> None:\n        print(1)\n"
+            "fn main():\n    linear let point = Point()\n    let copy = point.clone()\n    point.close()\n",
+            None,
+            ["analyzer"],
+        ),
     ],
 )
 def test_standalone_check_matches_reference_json(

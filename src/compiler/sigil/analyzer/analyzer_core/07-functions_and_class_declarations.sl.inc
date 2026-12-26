@@ -345,7 +345,7 @@
                 self.error(member.token, 'E0411', ''.join([`'{member.value}' cannot have @finishes, because `, '`', operator, '` calls it']),
                            help='Remove @finishes, or give the method another name')
                 return
-        if member.value in ['clone', 'to_json']:
+        if member.value == 'to_json':
             self.skip(member.token)
             return
         let generated = first_yield(body)
@@ -459,7 +459,10 @@
                 if own.is_static != previous.is_static:
                     self.error(own.node.token, 'E0377', `Override '{name}' changes static dispatch`)
                     return
-                if not self.same_class_signature(own.signature, self.member_signature(layout.self_kind, ancestor, previous)):
+                let copied = (name == 'clone' and own.signature.return_type == layout.self_kind and
+                             own.signature.parameters.len() == 0 and own.signature.generics.names.len() == 0 and
+                             own.signature.effects.len() == 0 and self.records.has_core_method(ancestor.self_kind, 'clone'))
+                if not copied and not self.same_class_signature(own.signature, self.member_signature(layout.self_kind, ancestor, previous)):
                     self.error(own.node.token, 'E0377', `Override '{name}' has incompatible signature`)
                     return
             if class_modifier(own.node, 'OVERRIDE') != overrides:

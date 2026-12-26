@@ -1,0 +1,101 @@
+"""Exercise derived class methods and their standard time runtime in the Sigil compiler."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from src import main as compiler
+from src.cli.toolchain import LinkOptions
+from src.runtime_sources import RuntimeParts
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "docs" / "examples"
+
+
+@pytest.mark.e2e
+def test_native_derived_class_protocols(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "count.sl"
+    source.write_text(
+        """@derive(Stringable, Equatable, Hashable, Comparable, Cloneable, Addable, Subtractable, Negatable, Default)
+class Count:
+    amount: int64
+
+    fn new(amount: int64):
+        self.amount = amount
+
+@derive(Cloneable)
+class Bag[T]:
+    values: list[T]
+
+    fn new(values: list[T]):
+        self.values = values
+
+    pub fn append(self, value: T):
+        self.values.append(value)
+
+    pub fn count(self) -> int64:
+        return self.values.len()
+
+fn main():
+    let count = Count(5)
+    print(count)
+    print(count == Count(5))
+    print(count < Count(9))
+    print(count.compare(Count(9)))
+    let names = {count: 'five'}
+    print(names.get(Count(5), 'missing'))
+    print(Count.default())
+    print(count + Count(4))
+    print(count - Count(4))
+    print(-count)
+    print(count.clone() is count)
+    let bag = Bag[int64]([1, 2])
+    let copy = bag.clone()
+    copy.append(3)
+    print(bag.count())
+    print(copy.count())
+""",
+        encoding="utf-8",
+    )
+    expected = (
+        "Count { amount: 5 }\ntrue\ntrue\n-1\nfive\nCount { amount: 0 }\nCount { amount: 9 }\n"
+        "Count { amount: 1 }\nCount { amount: -5 }\nfalse\n2\n3\n"
+    )
+    assert native_output(native_codegen, tmp_path, source, RuntimeParts()) == expected
+
+
+@pytest.mark.e2e
+def test_native_documented_time_program(native_codegen: Path, tmp_path: Path) -> None:
+    parts = RuntimeParts(async_runtime=True, event_loop=True, files=True, environment=True, optimize=True)
+    expected = "6150s\n102.5\n-250ms\n100ms\n200ms\n400ms\n500ms\na minute\ntrue\n1766534400s\nfalse\ntrue\ntrue\n"
+    assert native_output(native_codegen, tmp_path, EXAMPLES / "02-intermediate/25-time.sl", parts) == expected
+
+
+@pytest.mark.e2e
+def test_native_async_file_defaults_with_timer(native_codegen: Path, tmp_path: Path) -> None:
+    example = EXAMPLES / "04-expert/21c-async-files.sl"
+    source = tmp_path / example.name
+    text = example.read_text(encoding="utf-8")
+    for name in ("first", "second"):
+        text = text.replace(f"/tmp/sigil-example-{name}.txt", str(tmp_path / f"{name}.txt"))
+    source.write_text(text, encoding="utf-8")
+    parts = RuntimeParts(async_runtime=True, event_loop=True, files=True, environment=True, optimize=True)
+    assert native_output(native_codegen, tmp_path, source, parts) == "4\nolá\nIsDirectory\n"
+
+
+def native_output(native_codegen: Path, tmp_path: Path, source: Path, parts: RuntimeParts) -> str:
+    obj = tmp_path / "program.o"
+    result = subprocess.run(
+        [native_codegen, "compile-object", source, obj],
+        env=os.environ | {"PATH": ""},
+        text=True,
+        capture_output=True,
+        timeout=20,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    executable = tmp_path / "program"
+    assert compiler.link_program(obj, executable, tmp_path, LinkOptions(), parts, sanitize=True)
+    run = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (run.returncode, run.stderr) == (0, "")
+    return run.stdout

@@ -1,0 +1,13 @@
+    fn register_time(self, anchor: Token) -> None:
+        let duration = self.record_identity('Duration')
+        self.register_std_native(anchor, 'clock_monotonic', 'sigil_clock_monotonic', [], [], 'int64')
+        self.register_std_native(anchor, 'clock_system', 'sigil_clock_system', [], [], 'int64')
+        let sleep = self.records.apply_type('Task', ['none'])
+        self.register_std_native(anchor, 'sleep', 'sigil_io_sleep_for', ['duration'], [duration], sleep, exported=true)
+        let task = self.records.apply_type('Task', ['$T'])
+        let generics = GenericParameters()
+        generics.names.append('T')
+        let work = Node('Parameter', 'work', anchor, [Node('TypeAnnotation', task, anchor, [])])
+        let limit = Node('Parameter', 'limit', anchor, [Node('TypeAnnotation', duration, anchor, [])])
+        let joined = Signature('ended_within', anchor, [work, limit], [task, duration], 'bool', [], generics)
+        self.register_intrinsic(joined, 'sigil_io_ended_within', exported=false)

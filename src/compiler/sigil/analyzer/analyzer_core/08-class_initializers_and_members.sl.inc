@@ -377,6 +377,8 @@
                         self.skip(member.token)
                         return ''
                     let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
+                    if not self.check_derived_use(receiver, owner, method, member.token):
+                        return ''
                     self.track_blocking_call(member, method.signature)
                     let root = node
                     loop root.kind == 'ReceiverMember':

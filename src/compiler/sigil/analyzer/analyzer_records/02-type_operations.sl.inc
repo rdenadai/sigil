@@ -127,8 +127,9 @@
             'hash' => 'int64'
             'compare' => 'int32'
             'to_string' => 'string'
+            'clone' or 'add' or 'subtract' or 'multiply' or 'divide' or 'negate' => owner.self_kind
             _ => ''
-        let expected = name in ['equals', 'compare'] ? [owner.self_kind] : []
+        let expected = name in ['equals', 'compare', 'add', 'subtract', 'multiply', 'divide'] ? [owner.self_kind] : []
         return signature.return_type == returns and signature.parameter_types == expected
 
     fn class_key_problem(self, kind: string, token: Token, message: string, visited: set[string]) -> Option[AnalysisIssue]:
@@ -158,14 +159,34 @@
                     return issue
         return None
 
-    pub fn orderable(self, kind: string, active: GenericParameters) -> bool:
+    pub fn orderable(self, kind: string, active: GenericParameters, depth: int64 = 0) -> bool:
+        if depth >= 64:
+            return false
         if self.base(kind) in ['tuple', 'tuple...']:
             for part in self.arguments(kind):
-                if not self.orderable(part, active):
+                if not self.orderable(part, active, depth + 1):
                     return false
             return true
-        return kind != 'complex' and (numeric_type(kind) or kind in ['string', 'char'] or
-            self.covers(kind, 'Comparable', active) or self.has_core_method(kind, 'compare'))
+        if kind != 'complex' and (numeric_type(kind) or kind in ['string', 'char'] or self.covers(kind, 'Comparable', active)):
+            return true
+        if not self.has_core_method(kind, 'compare'):
+            return false
+        let owner = self.root_method(kind, 'compare')
+        if owner is ClassLayout:
+            let method = owner.methods.get('compare')
+            if method is ClassMethod and method.derived == 'Comparable':
+                for field_name in owner.derived_fields:
+                    for ancestor in owner.order:
+                        let holder = self.class_layouts.get(ancestor)
+                        if holder is not ClassLayout:
+                            continue
+                        let field = holder.fields.get(field_name)
+                        if field is ClassField:
+                            let projected = self.substitute(field.kind, self.class_bindings(self.class_as(kind, holder.name)))
+                            if not self.orderable(projected, active, depth + 1):
+                                return false
+                            break
+        return true
 
     pub fn merges_key_values(self, target: string, source: string) -> bool:
         if target == source:

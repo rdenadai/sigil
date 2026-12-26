@@ -222,6 +222,8 @@ class ScalarFunction:
         return Ok(self.output(`trunc {from_type} {operand.value} to {to_type}`))
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'BooleanLiteral':
+            return Ok(Operand { kind: 'bool', value: node.value.lower() })
         let kind = self.node_kind(node)
         if node.kind == 'NoneLiteral':
             return Ok(Operand { kind: 'none', value: '0' })
@@ -241,6 +243,15 @@ class ScalarFunction:
             return self.object_call(node, object_call)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
+        if object_call is Annotation and object_call.reference_module == '@class-arithmetic':
+            let start = self.managed_slots.len()
+            let receiver = self.hold_argument(try self.expression(node.children.get(0)))
+            let arguments: list[Operand] = []
+            if node.children.len() == 2:
+                arguments.append(self.hold_argument(try self.expression(node.children.get(1))))
+            let result = try self.lower_core_arithmetic(receiver, object_call.reference_name, arguments, node)
+            self.release_temporaries(start)
+            return Ok(result)
         if node.kind == 'IntegerLiteral':
             let number = integer_literal(node.value)
             if number is not int64:
@@ -257,8 +268,6 @@ class ScalarFunction:
         if node.kind == 'FloatLiteral':
             let value = try float_constant(node.value, kind == 'float32')
             return Ok(Operand { kind: kind, value: value })
-        if node.kind == 'BooleanLiteral':
-            return Ok(Operand { kind: 'bool', value: node.value.lower() })
         if node.kind == 'Parenthesized':
             return self.expression(node.children.get(0))
         if node.kind == 'TernaryExpression':
@@ -732,6 +741,9 @@ class ScalarFunction:
             self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'array', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
+                if family == 'class':
+                    let order = try self.derived_order(left, right, operator)
+                    return Ok(self.output(`icmp s{predicate} i32 {order}, 0`))
                 return Err(unsupported(operator))
             let same = self.equal_values(left.kind, left.value, right.value)
             return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))

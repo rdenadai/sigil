@@ -85,6 +85,7 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
     concrete.self_kind := kind
     concrete.is_abstract := template.is_abstract
     concrete.static_fields := template.static_fields
+    concrete.derived_fields := template.derived_fields
     if bindings.len() == 0:
         concrete.fields := template.fields
         concrete.methods := template.methods
@@ -106,6 +107,7 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
         let specialized = ClassMethod(method.node, signature, method.is_static, method.public, method.explicit_self)
         specialized.synthetic := method.synthetic
         specialized.is_abstract := method.is_abstract
+        specialized.derived := method.derived
         concrete.methods.set(name, specialized)
     return concrete
 
