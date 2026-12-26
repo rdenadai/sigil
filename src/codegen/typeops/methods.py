@@ -154,13 +154,13 @@ class MethodTypeOpsCodegenMixin:
         slot = self._store_member_operand(value, kind, "compared_value")
         if node.value == "hash":
             return self._emit_held_operation(kind, 5, slot)
-        argument = node.metadata.get("bound_arguments", node.children)[0]
         # The receiver belongs to its variable, which the argument can replace.
         self._hold_value(self._builder, kind, slot, release=False)
-        operand, operand_slot = self._emit_member_operand(argument, kind, "compared_argument")
-        operation = self._order_function(kind) if node.value == "compare" else 4
-        result = self._emit_held_operation(kind, operation, slot, operand_slot)
-        self._release_collection_operand(argument, operand, kind)
+        with self._provided_arguments(node) as (argument,):
+            operand, operand_slot = self._emit_member_operand(argument, kind, "compared_argument")
+            operation = self._order_function(kind) if node.value == "compare" else 4
+            result = self._emit_held_operation(kind, operation, slot, operand_slot)
+            self._release_collection_operand(argument, operand, kind)
         self._hold_value(self._builder, kind, slot, release=True)
         return result
 
