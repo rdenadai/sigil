@@ -356,16 +356,89 @@
                 self.error(method.node.token, 'E0377', `Override '{name}' has @finishes, and the method that it replaces does not`,
                            help=`Mark '{name}' in the base class; every override then ends the object`)
 
+    fn assert_comparison(self, node: Node) -> string:
+        let name = node.value
+        let operands: list[Node] = []
+        for part in node.children:
+            if part.kind != 'SourceEnd':
+                operands.append(part)
+        if (operands.len() != 2 or operands.get(0).kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments'] or
+            operands.get(1).kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']):
+            self.error(node.token, 'E0306', `{name} expects two positional arguments: actual and expected`)
+            return ''
+        let operator = name == 'assert_eq' ? '==' : '!='
+        let token = Token { ...node.token, kind: operator, value: operator }
+        let comparison = Node('LogicalExpression', operator, token, operands)
+        let result = self.binary_type(comparison)
+        if result == '':
+            return ''
+        if result != 'bool':
+            self.error(node.token, 'E0300', `{name} requires operands that compare to bool, got {self.records.shown(result)}`)
+            return ''
+        self.annotate(node, 'none', '@assert-comparison', operator)
+        return 'none'
+
+    fn missing_test_generator(self, kind: string) -> string:
+        if kind in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
+            return ''
+        let family = self.records.base(kind)
+        if family not in ['array', 'list', 'map', 'set', 'tuple', 'Option', 'Result', 'Union']:
+            return kind
+        let parts = self.records.arguments(kind)
+        for index in 0..(family == 'array' ? 1 : parts.len()):
+            let missing = self.missing_test_generator(parts.get(index))
+            if missing != '':
+                return missing
+        return ''
+
+    fn test_awaits(self, body: list[Node]) -> bool:
+        let builtin_spawn = self.functions.get('spawn') is None and self.imported_functions.get('spawn') is None and self.module_names.get('spawn') is None
+        let pending: list[Node] = []
+        for child in body:
+            pending.append(child)
+        loop pending.len() > 0:
+            let node = pending.pop()
+            if node is not Node or node.kind in ['FunctionDeclaration', 'LambdaExpression']:
+                continue
+            if node.kind == 'AwaitExpression' or builtin_spawn and node.kind == 'CallExpression' and node.value == 'spawn':
+                return true
+            if node.kind == 'ClassMemberAccess':
+                let member = node.children.get(0)
+                if member.kind == 'CallExpression':
+                    for argument in member.children:
+                        pending.append(argument)
+                    continue
+            for child in node.children:
+                pending.append(child)
+        return false
+
     fn analyze_test(self, declaration: Node) -> None:
         let routine = declaration.children.get(0)
         if self.tests.get(routine.value) is not None:
             self.error(declaration.token, 'E0360', `Duplicate test name '{declaration.value}'`)
             return
-        if declaration.children.len() != 1 or routine.children.get(0).children.len() != 0:
+        if declaration.children.len() != 1:
             self.skip(declaration.token)
             return
+        let parameters = routine.children.get(0).children
+        let kinds: list[string] = []
+        for parameter in parameters:
+            let kind = self.annotation(parameter.children.get(0))
+            if kind == '':
+                return
+            let missing = self.missing_test_generator(kind)
+            if missing != '':
+                let name = parameter.value
+                self.error(declaration.token, 'E0396', `Test parameter '{name}' has no builtin generator for '{self.records.shown(missing)}'`,
+                    help=''.join([`Name a generator, as in `, '`', `{name}: {self.records.shown(kind)} from values()`, '`',
+                        ', where `values` draws with std.language.testing.Draw']))
+                return
+            kinds.append(kind)
         let body = routine.children.get(2).children
-        let signature = Signature(routine.value, declaration.token, [], [], 'none', body, self.empty_generics)
+        let asynchronous = self.test_awaits(body)
+        let returns = asynchronous ? self.records.apply_type('Task', ['none']) : 'none'
+        let signature = Signature(routine.value, declaration.token, parameters, kinds, returns, body, self.empty_generics)
+        signature.asynchronous := asynchronous
         self.tests.set(routine.value, self.tests.len())
         self.signatures.append(signature)
         self.function_body(signature)

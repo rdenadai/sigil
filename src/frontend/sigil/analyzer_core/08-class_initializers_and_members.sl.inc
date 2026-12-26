@@ -624,6 +624,8 @@
             return self.iterator_call(node)
         if index < 0 and binding < 0 and node.value in ['abs', 'min', 'max']:
             return self.numeric_builtin(node)
+        if index < 0 and binding < 0 and node.value in ['assert_eq', 'assert_ne']:
+            return self.assert_comparison(node)
         if index < 0 and node.value == 'len' and self.module_name != '' and self.lookup(node.value) < 0:
             if node.children.len() == 1:
                 let argument = self.expression_type(node.children.get(0))

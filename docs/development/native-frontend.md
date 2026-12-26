@@ -11,7 +11,7 @@ uv run pytest tests/frontend -q
 ```
 
 The environment variable selects the experimental frontend for `sigil check`,
-`sigil build`, `sigil run`, and synchronous, parameter-free `sigil test` declarations. The CLI sends source snapshots to the executable
+`sigil build`, `sigil run`, `sigil fmt`, and `sigil test` with the built-in property generators. The CLI sends source snapshots to the executable
 and uses its AST, diagnostics, and semantic metadata. The compiler uses the
 existing LLVM backend to emit programs. The bootstrap itself uses the Python
 compiler so it can start from a checkout without a native executable.

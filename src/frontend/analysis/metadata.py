@@ -38,6 +38,7 @@ from src.analyzer.types import (
     RangeType,
     RecordType,
     SemanticType,
+    TaskType,
     TupleType,
     TypeParameterType,
 )
@@ -50,7 +51,7 @@ from src.frontend.analysis.classes import (
 )
 from src.frontend.analysis.packet import MATRIX_MODULE, NativeUnsupported, unit_declarations, uses_only_matrix_error
 from src.frontend.analysis.types import PRIMITIVES, wire_type
-from src.lexer import TokenAnnotationTypes
+from src.lexer import TokenAnnotationTypes, TokenOperator
 from src.parser.constants import TYPE_DEFAULT_FACTORIES
 from src.parser.schema import (
     ASTDeclaration,
@@ -274,11 +275,18 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             if declaration.type == ASTType.TEST_DECLARATION:
                 node = declaration.children[0]
                 test_name = node.value.name
-                if test_name not in table["tests"] or node.value.params or len(declaration.children) != 1:
+                if test_name not in table["tests"] or len(declaration.children) != 1:
                     raise NativeUnsupported(f"missing native test signature for {test_name!r}")
                 index = table["tests"][test_name]
                 codegen_name = linkable_codegen_name(module_name, f"test.{index}")
-                signature = FunctionType(test_name, (), NONE)
+                returns, _, kinds = table["functions"][test_name]
+                node.value.is_async = isinstance(wire_type(returns, types), TaskType)
+                signature = FunctionType(
+                    test_name,
+                    tuple(wire_type(kind, types) for kind in kinds),
+                    NONE,
+                    tuple(parameter.name for parameter in node.value.params),
+                )
                 scope.define(
                     test_name,
                     FunctionSymbol(
@@ -491,6 +499,10 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     element
                     for child in node.children
                     for element in (child.children[0].children if child.type == ASTType.SPREAD_EXPRESSION else (child,))
+                )
+            elif owner == "@assert-comparison":
+                node.metadata["assert_comparison"] = ASTNode(
+                    ASTType.LOGICAL_EXPRESSION, TokenOperator(reference), node.children, node.token
                 )
             elif owner == "@task-builtin":
                 node.metadata.update(task_builtin=reference, is_builtin_call=True)
