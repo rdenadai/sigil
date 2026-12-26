@@ -178,7 +178,7 @@
                                help='Write a function that calls it in an unsafe: block, and use that function as the value')
                     return ''
             if not exported.incomplete and not exported.other_names.contains(member.value) and exported.functions.get(member.value) is None and exported.values.get(member.value) is None and exported.record_types.get(member.value) is None and exported.class_names.get(member.value) is None:
-                self.error(node.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`)
+                self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`)
                 return ''
         self.skip(member.token)
         return ''
@@ -241,6 +241,9 @@
         let anchor = nodes.get(0).token
         if self.module_name == 'std.files.io':
             self.register_file_io(anchor)
+            return
+        if self.module_name == 'std.files.fs':
+            self.register_filesystem(anchor)
             return
         if self.module_name == 'std.system.process':
             self.register_process(anchor)

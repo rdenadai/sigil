@@ -67,6 +67,58 @@ fn main():
     assert json.loads(capsys.readouterr().out)["diagnostics"] == []
 
 
+def test_native_check_resolves_filesystem_results_and_file_reexports(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.files.fs as fs
+from std.files.fs import File, FileInfo, read_bytes
+from std.files.io import IoError
+fn read(path: string) -> Result[list[byte], IoError]:
+    let details: FileInfo = try fs.info(path, follow=false)
+    let file: File = try fs.open(path)
+    try file.close()
+    let names: list[string] = try fs.list_dir('.')
+    try fs.make_dir('output', parents=true)
+    try fs.write_text(path, details.kind, atomic=true)
+    return read_bytes(path)
+"""
+    )
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    assert json.loads(capsys.readouterr().out)["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("program", "diagnostic"),
+    [
+        (
+            "import std.files.fs as fs\nfn main():\n    fs.stat_path('.')\n",
+            ("E0362", "Unknown member 'stat_path' on module 'std.files.fs'", 3, 8),
+        ),
+        (
+            "from std.files.fs import current_dir, read_text\nasync fn bad():\n"
+            "    let cwd = current_dir()\n    let result = read_text('.')\n",
+            ("E0374", "Blocking call in async fn would stop every Task", 4, 18),
+        ),
+    ],
+)
+def test_native_check_preserves_filesystem_diagnostics(
+    native_frontend: None,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    program: str,
+    diagnostic: tuple[str, str, int, int],
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(program)
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [(item["code"], item["message"], item["line"], item["column"]) for item in diagnostics] == [diagnostic]
+
+
 @pytest.mark.parametrize("header", ["for index in 0..n:", "loop n > 0:"])
 def test_native_check_drops_option_narrowing_after_break(
     native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path, header: str

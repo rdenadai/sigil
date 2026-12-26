@@ -58,3 +58,41 @@
         let write_task = self.records.apply_type('Task', [write])
         self.register_std_native(anchor, 'write_text', 'sigil_io_write_text', ['path', 'text', 'atomic'], ['string', 'string', 'bool'], write_task, exported=true, atomic_default=true)
         self.register_std_native(anchor, 'write_bytes', 'sigil_io_write_bytes', ['path', 'data', 'atomic'], ['string', bytes, 'bool'], write_task, exported=true, atomic_default=true)
+
+    fn register_filesystem(self, anchor: Token) -> None:
+        # FileHandle is private to std.files.io, but its runtime constructors are here.
+        let file_type = 'sigil_module_3_std_5_files_2_io___FileHandle'
+        self.records.native_handles.add(file_type)
+        let issue = 'sigil_module_3_std_5_files_2_io___IoError'
+        let file_info = self.record_identity('FileInfo')
+        let bytes = self.records.apply_type('list', ['byte'])
+        let strings = self.records.apply_type('list', ['string'])
+        let text = self.records.apply_type('Result', ['string', issue])
+        let data = self.records.apply_type('Result', [bytes, issue])
+        let names = self.records.apply_type('Result', [strings, issue])
+        let status = self.records.apply_type('Result', ['none', issue])
+        let file = self.records.apply_type('Result', [file_type, issue])
+        let info = self.records.apply_type('Result', [file_info, issue])
+        self.register_std_native(anchor, 'read_text', 'sigil_fs_read_text', ['path'], ['string'], text, exported=true, blocking=true)
+        self.register_std_native(anchor, 'read_bytes', 'sigil_fs_read_bytes', ['path'], ['string'], data, exported=true, blocking=true)
+        for name in ['read_lines', 'list_dir']:
+            self.register_std_native(anchor, name, `sigil_fs_{name}`, ['path'], ['string'], names, exported=true, blocking=true)
+        self.register_std_native(anchor, 'overwrite_text', 'sigil_fs_write_text', ['path', 'text'], ['string', 'string'], status, blocking=true)
+        self.register_std_native(anchor, 'overwrite_bytes', 'sigil_fs_write_bytes', ['path', 'data'], ['string', bytes], status, blocking=true)
+        self.register_std_native(anchor, 'replace_text', 'sigil_fs_replace_text', ['path', 'text'], ['string', 'string'], status, blocking=true)
+        self.register_std_native(anchor, 'replace_bytes', 'sigil_fs_replace_bytes', ['path', 'data'], ['string', bytes], status, blocking=true)
+        self.register_std_native(anchor, 'append_text', 'sigil_fs_append_text', ['path', 'text'], ['string', 'string'], status, exported=true, blocking=true)
+        for name in ['rename', 'copy']:
+            self.register_std_native(anchor, name, `sigil_fs_{name}`, ['source', 'target'], ['string', 'string'], status, exported=true, blocking=true)
+        self.register_std_native(anchor, 'remove', 'sigil_fs_remove', ['path'], ['string'], status, exported=true, blocking=true)
+        self.register_std_native(anchor, 'make_link', 'sigil_fs_make_link', ['target', 'path'], ['string', 'string'], status, exported=true, blocking=true)
+        self.register_std_native(anchor, 'read_link', 'sigil_fs_read_link', ['path'], ['string'], text, exported=true, blocking=true)
+        self.register_std_native(anchor, 'set_mode', 'sigil_fs_set_mode', ['path', 'mode'], ['string', 'int32'], status, exported=true, blocking=true)
+        self.register_std_native(anchor, 'temp_dir', 'sigil_fs_temp_dir', [], [], text, exported=true, blocking=true)
+        self.register_std_native(anchor, 'current_dir', 'sigil_fs_current_dir', [], [], text, exported=true)
+        self.register_std_native(anchor, 'open_temporary', 'sigil_fs_open_temporary', [], [], file, blocking=true)
+        self.register_std_native(anchor, 'open_file', 'sigil_fs_open_file', ['path', 'how'], ['string', 'int32'], file, blocking=true)
+        for name in ['stat_path', 'stat_link']:
+            self.register_std_native(anchor, name, `sigil_fs_{name}`, ['path'], ['string'], info, blocking=true)
+        for name in ['make_one_dir', 'make_all_dirs', 'remove_empty_dir', 'remove_tree']:
+            self.register_std_native(anchor, name, `sigil_fs_{name}`, ['path'], ['string'], status, blocking=true)
