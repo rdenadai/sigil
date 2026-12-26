@@ -1,6 +1,6 @@
 from codegen_errors import CodegenError
 from codegen_llvm import llvm_object
-from codegen_project import load_project, load_project_text
+from source_project import load_project, load_project_text
 from codegen_scalars import emit_scalar_ir
 
 export fn emit_object(source: string, filename: string, destination: string) -> Result[None, Error]:

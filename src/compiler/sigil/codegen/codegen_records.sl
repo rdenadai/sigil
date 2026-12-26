@@ -1,6 +1,6 @@
 import std.formats.encoding as encoding
 from analyzer_records import RecordField, RecordLayout
-from codegen_unit import CompileUnit
+from source_unit import CompileUnit
 from parser_ast import Node
 
 export class LoweredRecord:

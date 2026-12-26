@@ -1,0 +1,118 @@
+"""Compare the standalone Sigil check command with the Python CLI."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from src.cli.command import main
+
+
+@pytest.fixture
+def native_check_binary(monkeypatch: pytest.MonkeyPatch) -> Path:
+    binary = os.environ.get("SIGIL_NATIVE_FRONTEND")
+    if not binary:
+        pytest.skip("requires a native Sigil compiler executable")
+    monkeypatch.delenv("SIGIL_NATIVE_FRONTEND")
+    monkeypatch.delenv("SIGIL_NATIVE_CODEGEN", raising=False)
+    return Path(binary).absolute()
+
+
+def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [binary, "check", *args],
+        cwd=cwd,
+        env=os.environ | {"PATH": ""},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "dependency", "stages"),
+    [
+        (
+            "from helper import size\nfn count() -> int32:\n    return size()\n",
+            "import std.numbers.math as math\nexport fn size() -> int32:\n    return 3\n",
+            [],
+        ),
+        ('fn main():\n    print("olá")\n', None, ["lexer", "lexer"]),
+        ("fn main():\n    let x = )\n", None, ["parser"]),
+        ("fn main():\n    const n = 1\n    n := 2\n    assert 3\n", None, ["analyzer", "analyzer"]),
+        ("async fn main():\n    let line = input()\n", None, ["analyzer"]),
+        ("import missing.submodule as missing\n", None, ["analyzer"]),
+        ("import helper\n", "fn main():\n    pass\n", ["analyzer"]),
+    ],
+)
+def test_standalone_check_matches_reference_json(
+    native_check_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+    dependency: str | None,
+    stages: list[str],
+) -> None:
+    project = tmp_path / "projeto"
+    project.mkdir()
+    entry = project / "módulo.sl"
+    entry.write_text(source, encoding="utf-8")
+    helper = project / "helper.sl"
+    if dependency is not None:
+        helper.write_text(dependency, encoding="utf-8")
+
+    assert main(["check", "--format=json", str(entry)]) == 0
+    reference = capsys.readouterr()
+    native = run_check(native_check_binary, tmp_path, str(entry.relative_to(tmp_path)), "--format", "json")
+
+    assert native.returncode == 0
+    assert native.stderr == reference.err == ""
+    payload = json.loads(native.stdout)
+    assert [issue["stage"] for issue in payload["diagnostics"]] == stages
+    assert payload == json.loads(reference.out)
+    assert set(project.iterdir()) == ({entry} if dependency is None else {entry, helper})
+    assert set(tmp_path.iterdir()) == {project}
+
+
+def test_standalone_check_formats_diagnostics_without_reading_stdin(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry = tmp_path / "main.sl"
+    entry.write_text("async fn main():\n    let line = input()\n", encoding="utf-8")
+    assert main(["check", str(entry)]) == 1
+    reference = capsys.readouterr()
+
+    # Keep stdin open and send no input, as when a user starts the binary at a terminal.
+    with subprocess.Popen(
+        [native_check_binary, "check", entry.name],
+        cwd=tmp_path,
+        env=os.environ | {"PATH": ""},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as check:
+        try:
+            assert check.wait(timeout=10) == 1
+        except subprocess.TimeoutExpired:
+            check.kill()
+            raise
+        stdout, stderr = check.communicate()
+    assert stdout == reference.out == ""
+    assert stderr == reference.err
+    assert "help:" in stderr
+
+
+@pytest.mark.parametrize("args", [(), ("--format",), ("--format=invalid", "main.sl"), ("a.sl", "b.sl")])
+def test_standalone_check_rejects_invalid_arguments(
+    native_check_binary: Path, tmp_path: Path, args: tuple[str, ...]
+) -> None:
+    result = run_check(native_check_binary, tmp_path, *args)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "usage: sigil check" in result.stderr
+    assert list(tmp_path.iterdir()) == []

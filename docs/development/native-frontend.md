@@ -25,6 +25,21 @@ analyzer, and graph analyzer. It covers module imports, JSON diagnostics, and
 program and test execution through LLVM. The complete self-hosting migration is tracked in
 [Forgejo #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
 
+The executable also has a standalone check command for source files with local
+and standard imports. Its module root is the entry file's directory. This
+command uses the Sigil frontend directly and creates no build artifacts.
+
+```sh
+build/sigil-frontend check docs/examples/01-basics/02-variables.sl
+build/sigil-frontend check --format=json docs/examples/01-basics/02-variables.sl
+```
+
+Text mode writes diagnostics to stderr and exits 1 on a source error. JSON
+mode writes the `sigilc.diagnostics/1` envelope to stdout and exits 0 after
+checking the source, including when the envelope contains errors. Package
+resolution, solver verification and full diagnostic parity are still tracked
+in #466.
+
 ## Final goal for the self-hosted compiler
 
 The lexer, parser, analyzer and code generator are written entirely in Sigil and

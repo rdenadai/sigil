@@ -8,7 +8,7 @@ from analyzer_scalars import integer_literal
 from analyzer_records import EnumLayout, RecordField, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
-from codegen_unit import CompileUnit
+from source_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant

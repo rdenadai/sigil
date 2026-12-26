@@ -1,0 +1,92 @@
+import std.formats.encoding as encoding
+
+export record Diagnostic:
+    stage: string
+    message: string
+    code: string = ''
+    line: int64 = 0
+    column: int64 = 0
+    end_column: int64 = 0
+    note: string = ''
+    help: string = ''
+
+export record SourceFailure:
+    message: string
+    filename: string
+    lines: list[string]
+    entries: list[Diagnostic]
+
+export fn location_message(issue: Diagnostic, filename: string) -> string:
+    let code = issue.code == '' ? '' : ` {issue.code}`
+    return `{filename}:{issue.line}:{issue.column}{code}: {issue.message}`
+
+fn json_string(value: string) -> string:
+    let parts = ['"']
+    for scalar in value:
+        let point = int64(scalar)
+        if point == 34:
+            parts.append('\\"')
+        else if point == 92:
+            parts.append('\\\\')
+        else if point < 32:
+            parts.append(''.join(['\\u00', encoding.hex([byte(point)])]))
+        else:
+            parts.append(`{scalar}`)
+    parts.append('"')
+    return ''.join(parts)
+
+fn json_optional(value: string) -> string:
+    return value == '' ? 'null' : json_string(value)
+
+fn json_position(value: int64) -> string:
+    return value <= 0 ? 'null' : value.to_string()
+
+export fn diagnostic_json(filename: string, diagnostic_file: string, entries: list[Diagnostic]) -> string:
+    let rows: list[string] = []
+    for issue in entries:
+        let fields = [
+            ''.join(['"stage":', json_string(issue.stage)]),
+            '"severity":"error"',
+            ''.join(['"code":', json_optional(issue.code)]),
+            ''.join(['"message":', json_string(issue.message)]),
+            ''.join(['"file":', json_string(diagnostic_file)]),
+            ''.join(['"line":', json_position(issue.line)]),
+            ''.join(['"column":', json_position(issue.column)]),
+            ''.join(['"endLine":', json_position(issue.end_column > 0 ? issue.line : 0)]),
+            ''.join(['"endColumn":', json_position(issue.end_column)]),
+            ''.join(['"note":', json_optional(issue.note)]),
+            ''.join(['"help":', json_optional(issue.help)]),
+        ]
+        rows.append(''.join(['{', ','.join(fields), '}']))
+    return ''.join(['{"schema":"sigilc.diagnostics/1","file":', json_string(filename), ',"diagnostics":[', ','.join(rows), ']}'])
+
+export fn diagnostic_text(filename: string, failure: SourceFailure) -> string:
+    let rows: list[string] = []
+    for issue in failure.entries:
+        let coded = issue.code != ''
+        rows.append(coded ? `error[{issue.code}]: {issue.message}` : `Error: {issue.message}`)
+        let location = failure.filename
+        if issue.line > 0:
+            location := `{location}:{issue.line}`
+            if issue.column > 0:
+                location := `{location}:{issue.column}`
+        if issue.line > 0 or failure.filename != filename:
+            rows.append(`  --> {location}`)
+        if coded and issue.column > 0 and 1 <= issue.line and issue.line <= failure.lines.len():
+            let source = failure.lines.get(issue.line - 1)
+            let count = failure.lines.len().to_string().len()
+            let gutter = count > 2 ? count : 2
+            let number = issue.line.to_string()
+            let indent = ' '.repeat(gutter)
+            let separator = `{indent} |`
+            let end = issue.end_column < source.len() + 1 ? issue.end_column : source.len() + 1
+            let width = end > issue.column ? end - issue.column : 1
+            rows.append(separator)
+            rows.append(`{' '.repeat(gutter - number.len())}{number} | {source}`)
+            rows.append(`{separator} {' '.repeat(issue.column - 1)}{'^'.repeat(width)}`)
+        if issue.note != '':
+            rows.append(`   = note: {issue.note}`)
+        if issue.help != '':
+            rows.append(`   = help: {issue.help}`)
+    rows.append('')
+    return '\n'.join(rows)

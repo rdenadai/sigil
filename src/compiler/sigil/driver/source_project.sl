@@ -1,11 +1,14 @@
 import std.files.fs as fs
 import std.files.path as path
 import std.formats.encoding as encoding
+from std.files.io import IoError, IoReason
 from analyzer_graph import prelude_catalog
 from analyzer_records import ModuleExports
 from codegen_stdlib import standard_source
 from codegen_errors import CodegenError
-from codegen_unit import CompileUnit, analyze_source, parse_source
+from source_unit import CompileUnit, analyze_source, parse_source
+from compiler_diagnostics import Diagnostic, SourceFailure
+from lexer_core import source_lines
 from parser_ast import Node
 
 const MAX_SOURCE_BYTES: int64 = 10485760
@@ -14,31 +17,42 @@ const MAX_MODULES: int64 = 256
 const ENTRY = '$entry'
 const CORE = 'std.language.core'
 
-fn declaration(nodes: list[Node], name: string, filename: string, standard: bool) -> Result[None, CodegenError]:
+fn module_failure(message: string, filename: string, lines: list[string], line: int64 = 0, column: int64 = 0) -> SourceFailure:
+    let issue = Diagnostic { stage: 'analyzer', code: 'E0387', message: message, line: line, column: column }
+    let detail = line == 0 ? `{filename}: {message}` : `{filename}:{line}:{column}: {message}`
+    return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
+
+fn declaration(nodes: list[Node], name: string, filename: string, lines: list[string], standard: bool,
+               entry: bool) -> Result[None, SourceFailure]:
     let seen = false
     for node in nodes:
+        if not entry and node.kind == 'MainDeclaration':
+            return Err(module_failure('only the entry module can declare main', filename, lines, node.token.line, node.token.column))
         if node.kind == 'ModuleDeclaration':
             if seen:
-                return Err(CodegenError { message: `{filename}:{node.token.line}:{node.token.column}: a module can contain only one module declaration` })
+                return Err(module_failure('a module can contain only one module declaration', filename, lines, node.token.line, node.token.column))
             if node.value != name:
-                return Err(CodegenError { message: `{filename}:{node.token.line}:{node.token.column}: module declaration '{node.value}' does not match path '{name}'` })
+                let message = `module declaration '{node.value}' does not match path '{name}'`
+                return Err(module_failure(message, filename, lines, node.token.line, node.token.column))
             seen := true
     if standard and not seen:
-        return Err(CodegenError { message: `{filename}: standard module must declare 'module {name}'` })
+        return Err(module_failure(`standard module must declare 'module {name}'`, filename, lines))
     return Ok(None)
 
 class SourceProject:
     root: string
     prelude: map[string, Node]
+    capture_types: bool
     active: set[string] = {}
     analyzed: map[string, ModuleExports] = {}
     sources: map[string, string] = {}
     units: list[CompileUnit] = []
     bytes: int64 = 0
 
-    fn new(root: string, prelude: map[string, Node]):
+    fn new(root: string, prelude: map[string, Node], capture_types: bool):
         self.root = root
         self.prelude = prelude
+        self.capture_types = capture_types
 
     fn read_source(self, filename: string) -> Result[string, Error]:
         let info = try fs.info(filename, follow=false)
@@ -51,39 +65,42 @@ class SourceProject:
         try file.close()
         return Ok(try contents)
 
-    fn local_path(self, name: string) -> Result[string, Error]:
-        let parts = name.split('.')
+    fn read_local_module(self, relative: string) -> Result[string, Error]:
+        let parts = relative.split('/')
         let folder = self.root
         for index in 0..(parts.len() - 1):
             folder := path.join(folder, parts.get(index))
             let info = try fs.info(folder, follow=false)
             if info.kind != 'directory':
                 return Err(CodegenError { message: `Module path must be a directory: '{folder}'` })
-        return Ok(path.join(folder, `{parts.get(parts.len() - 1)}.sl`))
+        return self.read_source(path.join(folder, parts.get(parts.len() - 1)))
 
-    fn load_import(self, importer: string, filename: string, node: Node) -> Result[None, Error]:
+    fn load_import(self, importer: string, filename: string, lines: list[string], node: Node) -> Result[None, Error]:
         let name = node.value
-        let location = `{filename}:{node.token.line}:{node.token.column}`
+        let line = node.token.line
+        let column = node.token.column
         if name == 'std':
-            return Err(CodegenError { message: `{location}: 'std' is not a module; import a standard module such as 'std.numbers.math'` })
+            return Err(module_failure('\'std\' is not a module; import a standard module such as \'std.numbers.math\'', filename, lines, line, column))
         if name == CORE:
-            return Err(CodegenError { message: `{location}: every module sees the protocols of 'std.language.core'; remove the import` })
+            return Err(module_failure('every module sees the protocols of \'std.language.core\'; remove the import', filename, lines, line, column))
         let standard = name.starts_with('std.')
         if importer.starts_with('std.') and not standard:
-            return Err(CodegenError { message: `{location}: standard module '{importer}' cannot import local '{name}'` })
+            return Err(module_failure(`standard module '{importer}' cannot import local '{name}'`, filename, lines, line, column))
         let parts = name.split('.')
         if standard and not importer.starts_with('std.') and (parts.len() > 3 or name == 'std.formats.document'):
-            return Err(CodegenError { message: `{location}: unknown standard module '{name}'` })
+            return Err(module_failure(`unknown standard module '{name}'`, filename, lines, line, column))
         if self.analyzed.get(name) is not None:
             return Ok(None)
         if standard:
             let text = standard_source(name)
             if text is not string:
-                return Err(CodegenError { message: `{location}: unknown standard module '{name}'` })
+                return Err(module_failure(`unknown standard module '{name}'`, filename, lines, line, column))
             let relative = name.slice(4, name.len()).replace('.', '/')
             return self.load_text(name, `<std>/{relative}.sl`, text)
-        let target = try self.local_path(name)
-        return self.load_text(name, target, try self.read_source(target))
+        let relative = `{name.replace('.', '/')}.sl`
+        return match self.read_local_module(relative):
+            Ok(text) => self.load_text(name, path.join(self.root, relative), text)
+            Err(issue) => Err(import_failure(issue, name, relative, filename, lines, node))
 
     pub fn load_text(self, name: string, filename: string, text: string) -> Result[None, Error]:
         if self.active.contains(name):
@@ -98,15 +115,17 @@ class SourceProject:
         self.bytes += bytes
         self.active.add(name)
         self.sources.set(filename, name)
-        let nodes = try parse_source(text, filename)
+        let lines = source_lines(text)
+        let nodes = try parse_source(lines, filename)
         let declared_name = name == ENTRY ? path.stem(filename) : name
-        try declaration(nodes, declared_name, filename, name.starts_with('std.'))
+        try declaration(nodes, declared_name, filename, lines, name.starts_with('std.'), name == ENTRY)
         for node in nodes:
             if node.kind == 'ImportStatement':
-                try self.load_import(name, filename, node)
-        let compiled = try analyze_source(nodes, filename, name, text, self.analyzed, self.prelude)
+                try self.load_import(name, filename, lines, node)
+        let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types)
         self.analyzed.set(name, compiled.analysis.exports)
-        self.units.append(compiled)
+        if self.capture_types:
+            self.units.append(compiled)
         let _ = self.active.remove(name)
         return Ok(None)
 
@@ -116,20 +135,27 @@ class SourceProject:
     pub fn ordered(self) -> list[CompileUnit]:
         return self.units
 
-export fn load_project(filename: string) -> Result[list[CompileUnit], Error]:
+fn import_failure(issue: Error, name: string, relative: string, filename: string, lines: list[string], node: Node) -> SourceFailure:
+    let message = `cannot resolve module '{name}': {issue.message}`
+    if issue is IoError:
+        if issue.reason == IoReason.NotFound:
+            message := `module '{name}' not found at '{relative}'`
+    return module_failure(message, filename, lines, node.token.line, node.token.column)
+
+export fn load_project(filename: string, capture_types: bool = true) -> Result[list[CompileUnit], Error]:
     let source = path.normalize(filename)
-    let project = try project_with_prelude(path.parent(source))
+    let project = try project_with_prelude(path.parent(source), capture_types)
     try project.load_entry(source)
     return Ok(project.ordered())
 
 export fn load_project_text(filename: string, text: string) -> Result[list[CompileUnit], Error]:
-    let project = try project_with_prelude(path.parent(filename))
+    let project = try project_with_prelude(path.parent(filename), true)
     try project.load_text(ENTRY, filename, text)
     return Ok(project.ordered())
 
-fn project_with_prelude(root: string) -> Result[SourceProject, Error]:
+fn project_with_prelude(root: string, capture_types: bool) -> Result[SourceProject, Error]:
     let source = standard_source(CORE)
     if source is not string:
         return Err(CodegenError { message: 'The compiler is missing its standard prelude' })
-    let nodes = try parse_source(source, '<std>/language/core.sl')
-    return Ok(SourceProject(root, prelude_catalog(nodes)))
+    let nodes = try parse_source(source_lines(source), '<std>/language/core.sl')
+    return Ok(SourceProject(root, prelude_catalog(nodes), capture_types))

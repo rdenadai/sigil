@@ -47,8 +47,7 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
                     (destination / f"{path.name}.sl").write_bytes(
                         b"\n".join(fragment.read_bytes() for fragment in fragments)
                     )
-    if llvm:
-        bundle_standard_sources(destination)
+    bundle_standard_sources(destination)
 
 
 def _llvm_link_args(library: Path, *, self_host: bool) -> tuple[str, ...]:

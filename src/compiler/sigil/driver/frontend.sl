@@ -3,6 +3,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from analyzer_graph import analyze_graph
+from check_command import check_command
 from codegen_driver import compile_object, emit_object
 from codegen_errors import CodegenError
 from lexer_core import Token, scan, source_lines
@@ -70,7 +71,8 @@ fn parse_source(source: string, detail: string) -> Result[int32, Error]:
 
 # Read the source before the executor starts. The frontend receives one request per process.
 fn input_packet() -> Result[string, Error]:
-    if env.args().len() != 2:
+    let args = env.args()
+    if args.len() != 2 or args.get(0) not in ['parse-wire', 'semantic-wire', 'emit-object']:
         return Ok('')
     return Ok(try io.stdin().read_text())
 
@@ -89,6 +91,8 @@ fn object_status(source: string, filename: string, destination: string) -> int32
 
 fn compile_before_executor() -> int32:
     let args = env.args()
+    if args.len() > 0 and args.get(0) == 'check':
+        return check_command(args)
     if args.len() == 2 and args.get(0) == 'emit-object':
         return match packet:
             Ok(source) => object_status(source, '<stdin>', args.get(1))
@@ -103,6 +107,8 @@ const project_status = compile_before_executor()
 
 async fn main() -> Result[None, Error]:
     let args = env.args()
+    if args.len() > 0 and args.get(0) == 'check':
+        process.exit(project_status)
     if args.len() == 2:
         let mode = args.get(0)
         let detail = args.get(1)

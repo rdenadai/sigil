@@ -6,7 +6,7 @@ from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass, specialize_class
 from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
 from codegen_records import LoweredRecord, record_templates, record_type
-from codegen_unit import CompileUnit
+from source_unit import CompileUnit
 
 export fn integer_width(kind: string) -> int64:
     return match kind:
