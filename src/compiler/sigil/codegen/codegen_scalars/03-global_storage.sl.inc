@@ -1,5 +1,8 @@
     fn lower_globals(self, nodes: list[Node], initializer: string) -> Result[list[string], CodegenError]:
         for node in nodes:
+            if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
+                try self.destructure(node, module_scope=true)
+                continue
             let storage = self.global_slots.get(qualified(self.scope, node.value))
             if storage is not StorageSlot:
                 return Err(unsupported(node))

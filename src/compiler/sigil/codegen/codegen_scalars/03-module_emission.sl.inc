@@ -16,11 +16,22 @@ fn element_operations(kind: string) -> string:
 fn module_initializer(name: string) -> string:
     return `@.sigil_init_{encoding.hex(encoding.utf8(name))}`
 
+fn tuple_pattern_prefix(pattern: Node) -> int64:
+    let count = pattern.children.len()
+    return count > 0 and pattern.children.get(count - 1).kind == 'RestPattern' ? count - 1 : count
+
+fn collect_pattern_bindings(pattern: Node, leaves: list[Node]) -> None:
+    if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'RestPattern'] and pattern.value != '_':
+        leaves.append(pattern)
+    else:
+        for child in pattern.children:
+            collect_pattern_bindings(child, leaves)
+
 fn global_declarations(unit: CompileUnit) -> list[Node]:
     let declarations: list[Node] = []
     for parsed in unit.nodes:
         let node = parsed.kind == 'ExportDeclaration' and parsed.value == 'declaration' ? parsed.children.get(0) : parsed
-        if node.kind in ['ConstantDeclaration', 'VariableDeclaration']:
+        if node.kind in ['ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration', 'DestructuringAssignment']:
             declarations.append(node)
     return declarations
 
@@ -30,7 +41,13 @@ fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: LoweredTypes,
     for binding in unit.analysis.bindings:
         if binding.scope == 'module':
             types.set(binding.name, binding.type_name)
+    let bindings: list[Node] = []
     for node in nodes:
+        if node.kind == 'DestructuringDeclaration':
+            collect_pattern_bindings(node.children.get(1), bindings)
+        else if node.kind != 'DestructuringAssignment':
+            bindings.append(node)
+    for node in bindings:
         let kind = types.get(node.value, '')
         if not layouts.available(kind):
             return Err(unsupported(node))
@@ -154,7 +171,8 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
         let node = parsed.kind == 'ExportDeclaration' ? parsed.children.get(0) : parsed
-        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternWrapper', 'ConstantDeclaration', 'VariableDeclaration']:
+        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternWrapper',
+                        'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration', 'DestructuringAssignment']:
             continue
         if node.kind == 'ClassDeclaration':
             let layout = layouts.objects.get(unit.analysis.records.class_types.get(node.value, ''))

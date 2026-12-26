@@ -103,6 +103,9 @@
             let kind = self.node_kind(node)
             self.bind(node.value, try self.convert(operand, kind, child))
             return Ok(false)
+        if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
+            try self.destructure(node)
+            return Ok(false)
         if node.kind == 'ConditionalStatement':
             return self.conditional(node)
         if node.kind == 'MatchStatement':
