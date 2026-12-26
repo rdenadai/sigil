@@ -79,3 +79,91 @@ def test_native_run_with_module(native_frontend: None, capfd: pytest.CaptureFixt
     captured = capfd.readouterr()
     assert captured.out == "42\n"
     assert captured.err == ""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("program", "output"),
+    [
+        (
+            """fn values() -> Iterator[int32]:
+    yield 1
+    yield from [2, 3]
+    yield 4
+fn main() -> Result[None, PipelineError]:
+    for value in values():
+        print(value)
+    return Ok(None)
+""",
+            "1\n2\n3\n4\n",
+        ),
+        (
+            """fn main() -> Result[None, PipelineError]:
+    let small = iter([-3, 4])
+    let wide: Iterator[int64] = small
+    let first = try next(wide)
+    print(first ?? 0)
+    return Ok(None)
+""",
+            "-3\n",
+        ),
+        (
+            """fn main():
+    print(abs(-7))
+    print(min(4, 2))
+    print(max('a', 'z'))
+""",
+            "7\n2\nz\n",
+        ),
+        (
+            """class Counter:
+    pub amount: int32 = 1
+    pub fn add(self, amount: int32):
+        self.amount += amount
+fn main():
+    let counter = Counter()
+    counter.add(41)
+    print(counter.amount)
+""",
+            "42\n",
+        ),
+    ],
+    ids=["generator-delegation", "iterator-widening", "scalar-extrema", "class-compound-assignment"],
+)
+def test_native_analyzer_annotations_reach_llvm(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path, program: str, output: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(program)
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == output
+    assert captured.err == ""
+
+
+def test_native_ownership_reports_both_linear_bindings_at_try(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Transaction:
+    @finishes
+    pub fn commit(self) -> int32:
+        return 0
+fn load() -> Result[int32, string]:
+    return Ok(1)
+fn save() -> Result[int32, string]:
+    linear let first = Transaction()
+    linear let second = Transaction()
+    let value = try load()
+    first.commit()
+    second.commit()
+    return Ok(value)
+"""
+    )
+    assert main(["check", "--format=json", str(source)]) == 0
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [(item["code"], item["message"]) for item in diagnostics] == [
+        ("E0394", "`first` is not finished when this `try` leaves the function"),
+        ("E0394", "`second` is not finished when this `try` leaves the function"),
+    ]

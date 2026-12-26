@@ -112,10 +112,24 @@
         let range_value = self.records.base(kind) == 'range'
         let mapping = self.records.base(kind) == 'map'
         let collection = self.records.base(kind) in ['list', 'set', 'array', 'map']
+        let iterator = self.records.base(kind) == 'Iterator'
+        let consumer_runs = self.generator_type() != '' and first_yield(node.children.get(2).children) is not None
+        if iterator:
+            if self.finally_depth != 0:
+                self.error(node.token, 'E0371', 'Iterator loops are not allowed inside finally')
+                return
+            if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:
+                self.error(node.token, 'E0369', 'Iterator loops require a return type Result[..., PipelineError] or Result[..., Error]')
+                return
+        if consumer_runs and mapping:
+            self.skip(node.token)
+            return
+        if consumer_runs and collection:
+            self.annotate(node, 'none', '@generator-cursor')
         if self.records.base(kind) == 'tuple':
             self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {kind}`)
             return
-        if not range_value and not collection and kind != 'string':
+        if not range_value and not collection and not iterator and kind != 'string':
             self.error(source.token, 'E0300', 'Value is not iterable')
             return
         if range_value and targets.len() != 1:
@@ -238,7 +252,7 @@
             if self.records.base(result) == 'Task' and not spawned:
                 self.error(node.token, 'E0309', 'Task is discarded without running')
             let returned = spawned and self.records.base(result) == 'Task' ? self.records.arguments(result).get(0) : result
-            if self.records.base(returned) == 'Result':
+            if node.kind != 'MatchStatement' and self.records.base(returned) == 'Result':
                 self.error(node.token, 'E0437', 'A failure would go unseen: this Result is discarded')
         else if node.kind == 'ConditionalStatement':
             return self.conditional(node)
@@ -263,14 +277,19 @@
             let kind = self.expression_type(node.children.get(0))
             if kind != '' and not self.records.accepts('bool', kind):
                 self.error(node.token, 'E0300', `assert requires bool condition, got {kind}`)
-        else if node.kind in ['YieldStatement', 'YieldFromStatement'] and self.in_async_function():
-            self.error(node.token, 'E0326', 'yield is not allowed in an async function')
+        else if node.kind in ['YieldStatement', 'YieldFromStatement']:
+            self.yield_statement(node)
         else if node.kind == 'BreakStatement' or node.kind == 'ContinueStatement':
             if self.loop_depth == 0:
                 self.error(node.token, 'E0370', `{node.token.value} outside loop`)
         else if node.kind == 'ReturnStatement' and self.scope != '':
             if self.finally_depth != 0:
                 self.error(node.token, 'E0370', 'return is not allowed inside finally')
+                return true
+            if self.generator_type() != '':
+                if node.children.len() != 0:
+                    self.error(node.token, 'E0327', 'A generator cannot return a value', note='Exhausting an Iterator carries no value',
+                               help='Use a bare return to finish the generator, or yield the value first')
                 return true
             if self.constructor:
                 if node.children.len() != 0:
@@ -288,7 +307,7 @@
             if narrow and not self.fits_narrow_literal(expected, node.children.get(0)):
                 return true
             if actual != '' and not (self.records.accepts(expected, actual) or narrow and self.can_store(expected, actual, node.children.get(0))):
-                let diagnostic_type = self.scope == 'main' ? 'int32' : expected
+                let diagnostic_type = self.scope == 'main' and expected in ['none', 'int32'] ? 'int32' : expected
                 self.error(node.token, 'E0300', `Cannot return {actual} from function returning {diagnostic_type}`)
             return true
         else:
@@ -336,11 +355,14 @@
             let entries = written.kind == 'BoundTypes' ? written.children : [written]
             let bounds: list[string] = []
             for entry in entries:
-                let result = self.records.read_bound(entry, generics, owner)
+                let result = self.records.read_bound(entry, generics, written.kind == 'BoundTypes' ? entry.token : owner)
                 let name = match result:
                     Ok(kind) => kind
                     Err(problem) => self.annotation_issue(problem)
                 if name == '':
+                    return
+                if bounds.contains(name):
+                    self.error(entry.token, 'E0386', `Bound '{type_source(entry)}' is repeated`)
                     return
                 bounds.append(name)
             if bounds.len() > 1:
@@ -658,13 +680,35 @@
                 parameters.append(param)
                 parameter_types.append(kind)
             body := body.get(2).children
-        if node.kind == 'MainDeclaration' and (parameters.len() > 0 or result != 'none' and result != 'int32'):
+        let entry = node.kind == 'MainDeclaration'
+        let pipeline_result = self.records.base(result) == 'Result' and self.records.arguments(result).get(0) == 'none' and self.records.arguments(result).get(1) == PIPELINE_ERROR_KIND
+        if entry and (parameters.len() > 0 or not pipeline_result and result not in ['none', 'int32']):
             self.skip(node.token)
             return
         self.functions.set(name, self.signatures.len())
+        let generated = first_yield(body)
+        let generator_element = ''
+        if generated is Node:
+            if asynchronous:
+                self.error(generated.token, 'E0326', 'yield is not allowed in an async function')
+                return
+            if self.records.base(result) != 'Iterator':
+                let declared = entry and not pipeline_result ? 'int32' : self.records.shown(result)
+                self.error(generated.token, 'E0326', `A function containing yield must return Iterator[T], not {declared}`,
+                           help='Declare the return type as Iterator[T]')
+                return
+            generator_element := self.records.arguments(result).get(0)
+            if generator_element == 'none':
+                self.error(node.token, 'E0326', 'A generator cannot produce None values')
+                return
+            if required_effects.len() > 0:
+                self.error(node.token, 'E0328', 'A generator cannot declare effects',
+                           note='Pulling a value from an Iterator cannot perform an effect')
+                return
         let output = asynchronous and node.kind != 'MainDeclaration' ? self.records.apply_type('Task', [result]) : result
         let signature = Signature(name, node.token, parameters, parameter_types, output, body, generics)
         signature.asynchronous := asynchronous
+        signature.generator_element := generator_element
         signature.pure := pure
         signature.effects := required_effects
         signature.finish_parameter := self.finish_parameters.get(name, '')

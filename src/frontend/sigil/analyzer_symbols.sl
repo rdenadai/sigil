@@ -70,10 +70,12 @@ export class Signature:
     pub class_callable: bool = false
     pub class_constructor: bool = false
     pub class_bindings: map[string, string] = {}
+    pub class_instantiation: string = ''
     pub type_uses: list[string] = []
     pub print_uses: list[string] = []
     pub asynchronous: bool = false
     pub blocking: bool = false
+    pub generator_element: string = ''
     pub pure: bool = false
     pub effects: list[string] = []
     pub finish_parameter: string = ''

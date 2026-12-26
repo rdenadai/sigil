@@ -6,12 +6,13 @@ from analyzer_collections import collection_method, mutates_collection
 from analyzer_blocking import BlockingEdge, FunctionReference, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_scalar
+from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import block_falls_through, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure
 from analyzer_ownership import analyze_owned_body
 from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
-from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal
+from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
 from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, plain_byte, type_name
 
 from analyzer_standard_math import math_intrinsics
@@ -65,6 +66,10 @@ export class ScalarAnalysis:
     imported_types: set[string] = {}
     functions: map[string, int64] = {}
     finish_parameters: map[string, string] = {}
+    protocol_nodes: map[string, Node] = {}
+    protocol_stack: list[string] = []
+    protocol_cycles: set[string] = {}
+    defined_protocols: set[string] = {}
     scope: string = ''
     expected_return: string = ''
     empty_generics: GenericParameters = GenericParameters()
@@ -72,6 +77,7 @@ export class ScalarAnalysis:
     parent_scopes: list[LexicalScope] = []
     loop_depth: int64 = 0
     known_integers: map[int64, int64] = {}
+    annotated_classes: map[string, Token] = {}
 
     fn skip(self, token: Token) -> None:
         if self.unsupported is None:
@@ -558,6 +564,8 @@ export class ScalarAnalysis:
         return ''
 
     fn optional_comparison_hint(self, kind: string, operand: Node) -> string:
+        if self.records.base(kind) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
+            return kind
         if self.records.base(kind) != 'Option':
             return ''
         let payload = self.records.arguments(kind).get(0)

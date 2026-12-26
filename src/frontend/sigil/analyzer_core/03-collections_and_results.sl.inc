@@ -145,6 +145,86 @@
             return ''
         return payload
 
+    fn generator_type(self) -> string:
+        let signature = self.current_signature
+        return signature is Signature and self.lambda_depth == 0 ? signature.generator_element : ''
+
+    fn iterator_element(self, source: string) -> string:
+        if source == 'string':
+            return 'char'
+        let base = self.records.base(source)
+        return base in ['Iterator', 'list', 'set', 'array', 'range'] ? self.records.arguments(source).get(0) : ''
+
+    fn yield_statement(self, node: Node) -> None:
+        let wanted = self.generator_type()
+        let delegates = node.kind == 'YieldFromStatement'
+        let label = delegates ? 'yield from' : 'yield'
+        if wanted == '':
+            if self.current_class != '' or self.lambda_depth != 0:
+                self.skip(node.token)
+                return
+            let message = self.in_async_function() ? 'yield is not allowed in an async function' : `{label} is only allowed in a function body`
+            self.error(node.token, 'E0326', message)
+            return
+        if self.finally_depth != 0:
+            self.error(node.token, 'E0326', `{label} is not allowed inside finally`)
+            return
+        let operand = node.children.get(0)
+        let actual = self.expression_type(operand, delegates ? '' : wanted)
+        if actual == '':
+            return
+        let kind = delegates ? self.iterator_element(actual) : actual
+        if kind == '':
+            self.error(operand.token, 'E0300', `yield from requires an Iterator or a source accepted by iter(), not {self.records.shown(actual)}`)
+            return
+        if delegates ? kind != wanted : not self.can_store(wanted, kind, operand):
+            let help = delegates ? `Delegate to a source of {wanted} values` : `Yield a value of type {wanted}`
+            self.error(operand.token, 'E0300', `Cannot yield {self.records.shown(kind)} from a generator of Iterator[{wanted}]`, help=help)
+            return
+        if delegates:
+            self.annotate(node, 'none', '@yield-source', kind)
+        else:
+            self.annotate(node, 'none')
+
+    fn iterator_call(self, node: Node) -> string:
+        let builtin = node.value
+        let expected: int64 = builtin in ['take', 'skip'] ? 2 : 1
+        if node.children.len() != expected:
+            self.error(node.token, 'E0306', `{builtin} expects {expected} argument(s), got {node.children.len()}`)
+            return ''
+        let argument = node.children.get(0)
+        let source = self.expression_type(argument)
+        if source == '':
+            return ''
+        let element = self.iterator_element(source)
+        if builtin == 'next':
+            if self.records.base(source) != 'Iterator':
+                self.error(node.token, 'E0307', 'next expects Iterator')
+                return ''
+        else if element == '':
+            if builtin == 'iter':
+                self.error(node.token, 'E0307', 'iter requires a variadic tuple, list, set, array, range, or string')
+            else:
+                self.skip(node.token)
+            return ''
+        if element == 'complex' and self.records.base(source) != 'Iterator':
+            self.skip(argument.token)
+            return ''
+        if builtin == 'next' or builtin == 'to_list':
+            let contents = self.records.apply_type(builtin == 'next' ? 'Option' : 'list', [element])
+            return self.records.apply_type('Result', [contents, PIPELINE_ERROR_KIND])
+        if expected == 2:
+            let count = node.children.get(1)
+            let kind = self.expression_type(count)
+            if kind not in ['int8', 'int32', 'int64']:
+                self.error(count.token, 'E0307', `{builtin} expects an integer count`)
+                return ''
+            let known = self.integer_constant(count)
+            if (known ?? 0) < 0:
+                self.skip(count.token)
+                return ''
+        return self.records.apply_type('Iterator', [element])
+
     fn in_async_function(self) -> bool:
         let signature = self.current_signature
         return signature is Signature and signature.asynchronous and self.lambda_depth == 0 and not self.checking_default
@@ -208,7 +288,7 @@
             if self.records.contains_class(given.get(1)):
                 self.skip(node.token)
                 return ''
-            let reason = self.records.error_conformance(given.get(1))
+            let reason = given.get(1) == PIPELINE_ERROR_KIND ? '' : self.records.error_conformance(given.get(1))
             if reason != '':
                 self.error(node.token, 'E0305', reason)
                 return ''

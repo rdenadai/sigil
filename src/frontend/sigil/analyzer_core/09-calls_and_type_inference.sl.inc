@@ -45,6 +45,8 @@
             else if argument.kind != 'SourceEnd':
                 arguments.append(argument)
         let type_count = signature.generics.names.len()
+        if type_count == 0 and not self.validate_print_uses(signature, signature.class_bindings, node.token):
+            return ''
         if written_types is Node and written_types.children.len() != type_count:
             let noun = signature.class_constructor ? 'Class' : 'Function'
             let message = signature.class_constructor and type_count == 0 ? `Class '{node.value}' is not generic` : `{noun} '{node.value}' expects {type_count} type argument(s), got {written_types.children.len()}`
@@ -447,6 +449,7 @@
                 if conflict != '':
                     self.error(argument.token, 'E0373', conflict)
                     return ''
+            self.records.infer_protocol_arguments(signature.generics, bindings)
             let missing: set[string] = {}
             for name in signature.generics.names:
                 let key = `${name}`
@@ -500,14 +503,8 @@
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, node.token):
                 return ''
-        for kind in signature.print_uses:
-            let printed = self.records.substitute(kind, bindings)
-            if self.records.holds_task(printed) or self.holds_range(printed):
-                self.error(node.token, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
-                return ''
-            if self.records.junction(printed) and not self.records.junction_printable(printed):
-                self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(printed)}'`)
-                return ''
+        if not self.validate_print_uses(signature, bindings, node.token):
+            return ''
         let result = self.checked_collection(self.records.substitute(signature.return_type, bindings), node.token)
         if result == '':
             return ''
@@ -547,6 +544,42 @@
             self.capture_specialized_call(node, positions, resolved, types, bindings)
         return result
 
+    fn validate_print_uses(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:
+        for kind in signature.print_uses:
+            let printed = self.records.substitute(kind, bindings)
+            if self.records.holds_task(printed) or self.holds_cursor(printed):
+                let anchor = self.annotated_classes.get(signature.class_instantiation, token)
+                self.error(anchor, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
+                return false
+            if self.records.junction(printed) and not self.records.junction_printable(printed):
+                self.error(token, 'E0382', `print does not support junction member type in '{self.records.shown(printed)}'`)
+                return false
+            self.remember_print_use(printed)
+        return true
+
+    fn validate_annotated_class_prints(self) -> None:
+        for receiver in self.annotated_classes.keys():
+            let layout = self.classes.get(self.records.base(receiver))
+            let token = self.annotated_classes.get(receiver)
+            if layout is not ClassLayout or token is not Token:
+                continue
+            for name in layout.order:
+                let owner = self.classes.get(name)
+                if owner is not ClassLayout:
+                    continue
+                let bindings = self.records.class_bindings(self.records.class_as(receiver, owner.name))
+                for item in owner.methods.values():
+                    for kind in item.signature.print_uses:
+                        let printed = self.records.substitute(kind, bindings)
+                        if not printed.contains('$') and self.holds_cursor(printed):
+                            self.error(token, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
+                            return
+
+    fn remember_print_use(self, kind: string) -> None:
+        let signature = self.current_signature
+        if signature is Signature and kind.contains('$') and not signature.print_uses.contains(kind):
+            signature.print_uses.append(kind)
+
     fn capture_specialized_call(self, node: Node, positions: list[int64], arguments: list[string],
                           types: list[string], substitutions: map[string, string]) -> None:
         let bindings: list[string] = []
@@ -557,13 +590,13 @@
                                                                 positions: positions, arguments: arguments, types: types,
                                                                 bindings: bindings })
 
-    fn holds_range(self, kind: string) -> bool:
-        if self.records.base(kind) == 'range':
+    fn holds_cursor(self, kind: string) -> bool:
+        if self.records.base(kind) in ['range', 'Iterator']:
             return true
         if self.records.base(kind) not in ['list', 'array', 'tuple', 'set', 'map']:
             return false
         for part in self.records.arguments(kind):
-            if self.holds_range(part):
+            if self.holds_cursor(part):
                 return true
         return false
 
@@ -601,14 +634,12 @@
             else:
                 self.skip(value.token)
             return ''
-        let signature = self.current_signature
-        if signature is Signature and kind.contains('$') and not signature.print_uses.contains(kind):
-            signature.print_uses.append(kind)
+        self.remember_print_use(kind)
         if self.records.junction(kind) and not kind.contains('$') and not self.records.junction_printable(kind):
             self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind)}'`)
             return ''
         if (not self.records.junction(kind) and self.records.contains_junction(kind) or
-                self.records.contains_class(kind) or self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_range(kind)):
+                self.records.contains_class(kind) or self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)
             return ''
         return kind == '' ? '' : 'none'

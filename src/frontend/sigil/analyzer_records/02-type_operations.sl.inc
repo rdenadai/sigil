@@ -66,6 +66,8 @@
             return ''
         seen.add(kind)
         let family = self.base(kind)
+        if family == 'Iterator':
+            return kind
         if family in ['map', 'set', 'list', 'Task'] or self.is_callable_kind(kind):
             return kind
         if family in ['tuple', 'Option', 'Result', 'Union']:
@@ -298,6 +300,9 @@
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base == 'array':
                     return wanted.arguments.get(1) == given.arguments.get(1) and self.accepts(wanted.arguments.get(0), given.arguments.get(0))
+                if wanted.base == 'Iterator':
+                    return (wanted.arguments == given.arguments or
+                            (wanted.arguments.get(0) != 'complex' and self.accepts(wanted.arguments.get(0), given.arguments.get(0))))
                 if wanted.base in ['list', 'set']:
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base in ['Result', 'map']:
@@ -398,6 +403,9 @@
                 if not element.starts_with('$') and element not in ['bool', 'int8', 'int32', 'int64', 'float32', 'float64']:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `A matrix holds bool, int8, int32, int64, float32 or float64, not {element}` })
                 return Ok(self.apply_type('Matrix', [element]))
+            if name == 'Iterator' and node.children.len() == 1:
+                let kind = try self.annotation(node.children.get(0), parameters, aliases)
+                return Ok(self.apply_type('Iterator', [kind]))
             if name == 'range' and node.children.len() == 1:
                 let kind = try self.annotation(node.children.get(0), parameters, aliases)
                 if kind not in ['int8', 'int32', 'int64', 'byte']:

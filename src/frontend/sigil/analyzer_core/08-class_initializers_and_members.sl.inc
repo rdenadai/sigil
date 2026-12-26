@@ -160,6 +160,7 @@
         if method is ClassMethod:
             signature.parameters := method.signature.parameters
             signature.parameter_types := method.signature.parameter_types
+            signature.print_uses := method.signature.print_uses
         else:
             for owner_name in layout.order:
                 let owner = self.classes.get(owner_name)
@@ -475,13 +476,28 @@
         if node.token.kind == ':=' and not initialized:
             self.error(node.token, 'E0367', `Cannot reassign an uninitialized member with ':='`)
             return ''
-        if node.token.kind != '=' and node.token.kind != ':=':
-            self.skip(node.token)
+        let compound = node.token.kind not in ['=', ':=']
+        if compound and not initialized:
+            self.error(node.token, 'E0367', `Cannot apply '{node.token.kind}' to an uninitialized member`)
             return ''
         let kind = self.projected_field(receiver_kind, owner, field)
         let value = node.children.get(1)
-        let actual = self.expression_type(value, kind)
-        if actual != '' and not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):
+        let actual = self.expression_type(value, compound ? '' : kind)
+        if actual == '':
+            return ''
+        if compound:
+            if not numeric_type(kind) or not numeric_type(actual):
+                self.skip(node.token)
+                return ''
+            let operation = node.token.kind.slice(0, node.token.kind.len() - 1)
+            let token = Token { ...node.token, kind: operation, value: operation }
+            let result = self.scalar_binary(Node('BinaryExpression', operation, token, node.children), kind, actual)
+            if result == '':
+                return ''
+            if result == 'complex' and kind != 'complex':
+                self.error(node.token, 'E0300', `Cannot assign {result} to {kind}`)
+                return ''
+        else if not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):
             self.error(node.token, 'E0300', `Cannot assign {actual} to {kind}`)
         if own:
             self.initialized_fields.add(member.value)
@@ -542,6 +558,10 @@
 
     fn validate_blocking_calls(self) -> None:
         infer_blocking(self.blocking_calls)
+        for signature in self.signatures:
+            if signature.generator_element != '' and signature.blocking:
+                self.error(signature.token, 'E0328', 'A generator cannot call a function with effects {Blocking}',
+                           note='Pulling a value from an Iterator cannot block or perform an effect')
         for call in self.blocking_calls:
             if not call.callee.blocking:
                 continue
@@ -596,6 +616,14 @@
             return self.print_type(node)
         if index < 0 and node.value == 'range' and binding < 0:
             return self.builtin_range(node)
+        if index < 0 and binding < 0 and node.value in ['iter', 'next', 'take', 'skip', 'to_list']:
+            for argument in node.children:
+                if argument.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:
+                    self.skip(argument.token)
+                    return ''
+            return self.iterator_call(node)
+        if index < 0 and binding < 0 and node.value in ['abs', 'min', 'max']:
+            return self.numeric_builtin(node)
         if index < 0 and node.value == 'len' and self.module_name != '' and self.lookup(node.value) < 0:
             if node.children.len() == 1:
                 let argument = self.expression_type(node.children.get(0))
@@ -613,3 +641,85 @@
         if self.module_name != '':
             self.annotate(node, inferred, self.module_name, signature.name)
         return inferred
+
+    fn numeric_builtin(self, node: Node) -> string:
+        let name = node.value
+        let expected: int64 = name == 'abs' ? 1 : 2
+        let arguments: list[Node] = []
+        let kinds: list[string] = []
+        let spread = false
+        for argument in node.children:
+            if argument.kind == 'NamedArgument':
+                self.error(argument.token, 'E0306', `'{name}' takes no named arguments`)
+                return ''
+            if argument.kind == 'TypeArguments':
+                self.skip(argument.token)
+                return ''
+            if argument.kind == 'SpreadExpression':
+                spread := true
+                let value = argument.children.get(0)
+                if value.kind != 'TupleLiteral':
+                    self.skip(argument.token)
+                    return ''
+                if name == 'abs' and node.children.len() == 1 and value.children.len() != 1:
+                    self.error(argument.token, 'E0300', 'abs spread requires a one-element tuple')
+                    return ''
+                let tuple_kind = self.expression_type(value)
+                if tuple_kind == '':
+                    return ''
+                let parts = self.records.arguments(tuple_kind)
+                for index in 0..parts.len():
+                    arguments.append(value.children.get(index))
+                    kinds.append(parts.get(index))
+            else:
+                arguments.append(argument)
+                kinds.append(self.expression_type(argument))
+        if arguments.len() != expected:
+            self.error(node.token, 'E0306', `{name} expects {expected} argument(s), got {arguments.len()}`,
+                       help=`Provide {expected} arguments`)
+            return ''
+        if kinds.contains(''):
+            return ''
+        let left = kinds.get(0)
+        if name == 'abs':
+            if not numeric_type(left) or left == 'complex':
+                self.error(node.token, 'E0307', `abs expects a numeric argument, got {self.records.shown(left)}`)
+                return ''
+            if spread:
+                self.annotate(node, left, '@builtin-spread')
+            return left
+        let right = kinds.get(1)
+        if left != right and numeric_type(left) and numeric_type(right):
+            if spread:
+                self.skip(node.token)
+                return ''
+            let lhs = arguments.get(0)
+            let rhs = arguments.get(1)
+            let common = argument_rank(lhs) <= argument_rank(rhs) ? left : right
+            if self.can_place_numeric_literals(common, left, lhs) and self.can_place_numeric_literals(common, right, rhs):
+                if not self.place_numeric_literals(common, left, lhs) or not self.place_numeric_literals(common, right, rhs):
+                    return ''
+                left := common
+                right := common
+        for kind in [left, right]:
+            if not self.records.orderable(kind, self.active_generics):
+                let display = self.records.shown(kind)
+                let text = `{name} expects values that have an order, got {display}`
+                if kind.starts_with('$'):
+                    self.error(node.token, 'E0307', text, note=`'{display}' can be a type without an order`,
+                               help=`Declare it as [{display}: Comparable]`)
+                    return ''
+                if self.records.contains(kind) or self.records.enum_type(kind) is not None:
+                    self.error(node.token, 'E0307', text, help=''.join(['Write `@derive(Comparable)` before ', '\'', self.records.base(display), '\'']))
+                    return ''
+                if self.records.contains_class(kind) or self.records.protocol_layout(kind) is not None:
+                    self.skip(node.token)
+                    return ''
+                self.error(node.token, 'E0307', text)
+                return ''
+        if left != right:
+            self.error(node.token, 'E0307', `{name} expects arguments with the same type`)
+            return ''
+        if spread:
+            self.annotate(node, left, '@builtin-spread')
+        return left

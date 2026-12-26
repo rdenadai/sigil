@@ -1,6 +1,14 @@
-fn type_source(node: Node) -> string:
+export fn type_source(node: Node) -> string:
     if node.kind == 'TypeNamedArgument':
         return `{node.value}={type_source(node.children.get(0))}`
+    if node.token.kind == '{':
+        let fields: list[string] = []
+        for field in node.children:
+            if field.kind == 'RowTail':
+                fields.append(field.value == '' ? '...' : `...{field.value}`)
+            else:
+                fields.append(`{field.value}: {type_source(field.children.get(0))}`)
+        return ''.join(['{', ', '.join(fields), '}'])
     let name = node.token.kind == 'IDENTIFIER' ? node.value : node.token.value
     if node.children.len() == 0:
         return name

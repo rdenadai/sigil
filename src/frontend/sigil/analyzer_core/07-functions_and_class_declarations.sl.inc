@@ -12,7 +12,7 @@
         let layout = self.classes.get(self.current_class)
         self.active_generics := layout is ClassLayout ? self.combined_generics(layout.generics, signature.generics) : signature.generics
         let returned = signature.asynchronous and signature.name != 'main' ? self.records.arguments(signature.return_type).get(0) : signature.return_type
-        self.expected_return := returned
+        self.expected_return := signature.generator_element != '' ? self.records.apply_type('Result', ['none', PIPELINE_ERROR_KIND]) : returned
         let initial_errors = self.errors.len()
         let index: int64 = 0
         for param in signature.parameters:
@@ -40,7 +40,7 @@
             index += 1
         if self.errors.len() == initial_errors:
             let returns = self.statements(signature.body)
-            if not self.constructor and signature.name != 'main' and returned != 'none' and not returns and self.errors.len() == initial_errors:
+            if not self.constructor and signature.generator_element == '' and signature.name != 'main' and returned != 'none' and not returns and self.errors.len() == initial_errors:
                 self.error(signature.token, 'E0369', `Function '{signature.name}' must return {returned} on all paths`)
         self.scope := ''
         self.current_signature := None
@@ -211,6 +211,9 @@
                                   self.records.substitute(template.return_type, bound), template.body, method_types)
         signature.class_callable := true
         signature.class_bindings := bound
+        signature.class_instantiation := receiver
+        for kind in template.print_uses:
+            signature.print_uses.append(self.records.substitute(kind, bound))
         signature.finish_parameter := template.finish_parameter
         signature.pure := template.pure
         return signature

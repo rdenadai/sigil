@@ -54,12 +54,14 @@ def native_tables(graph, packet):
             "effects": {},
             "intrinsics": {},
             "blocking": set(),
+            "generators": {},
             "functions": {},
             "bindings": [],
             "nodes": [],
             "placements": [],
             "exports": set(),
             "records": {},
+            "prelude_records": set(),
             "enums": {},
             "enum_parameters": {},
             "classes": {},
@@ -97,6 +99,9 @@ def native_tables(graph, packet):
             elif operation == "BLOCKING":
                 (local,) = map(decode, fields)
                 table["blocking"].add(local)
+            elif operation == "GENERATOR":
+                local, element = map(decode, fields)
+                table["generators"][local] = element
             elif operation == "INTRINSIC":
                 local, implementation, *parameters = map(decode, fields)
                 table["intrinsics"][local] = implementation, tuple(parameters)
@@ -125,9 +130,11 @@ def native_tables(graph, packet):
                     tuple(map(decode, requirements[::2])),
                     tuple(map(decode, requirements[1::2])),
                 )
-            elif operation == "RECORD":
+            elif operation in {"RECORD", "PRELUDE_RECORD"}:
                 local, qualified, *parameters = map(decode, fields)
                 table["records"][qualified] = (local, tuple(parameters), {})
+                if operation == "PRELUDE_RECORD":
+                    table["prelude_records"].add(qualified)
             elif operation == "CLASS":
                 local, qualified, bases, *order = map(decode, fields)
                 count = int(bases)

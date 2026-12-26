@@ -16,6 +16,7 @@ export class RecordLayout:
     pub generics: GenericParameters
     pub fields: list[RecordField] = []
     pub methods: map[string, ClassMethod] = {}
+    pub parents: list[string] = []
     positions: map[string, int64] = {}
 
     fn new(name: string, token: Token, generics: GenericParameters, source_name: string = ''):
@@ -204,6 +205,10 @@ export class RecordLayouts:
             for argument in node.children:
                 kinds.append(try self.annotation(argument, scope.names, scope.aliases))
             return Ok(self.apply_type(name, kinds))
+        let compound = owner.line == node.token.line and owner.column == node.token.column
+        if (compound and (self.class_types.get(name) is not None or self.contains(name) or
+                          self.enum_type(name) is not None or node.token.kind != 'IDENTIFIER')):
+            return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Type bound '{type_source(node)}' is not a protocol` })
         if node.children.len() == 0 and builtin_protocol(name) and (self.prelude.len() == 0 or self.prelude.get(name) is not None):
             return Ok(name)
         if name.contains('.') or name in ['Default', 'Parsable', 'Bounded', 'Cloneable', 'Closeable', 'Iterable', 'Reversible', 'Container', 'Indexable', 'Collection', 'Sequence', 'row']:
@@ -219,13 +224,83 @@ export class RecordLayouts:
         let bounds = active.bounds.get(name)
         if bounds is list[string]:
             for bound in bounds:
-                if bound == required or (bound == 'Hashable' and required == 'Equatable'):
+                if self.extends_protocol(bound, required):
                     return true
                 if required == 'Comparable':
                     let layout = self.protocol_layout(bound)
                     if layout is RecordLayout and self.is_order_requirement(layout):
                         return true
         return false
+
+    fn extends_protocol(self, provided: string, expected: string, depth: int64 = 0) -> bool:
+        if provided == expected or (provided == 'Hashable' and expected == 'Equatable'):
+            return true
+        if depth >= 32:
+            return false
+        let layout = self.protocol_layout(provided)
+        if layout is RecordLayout and layout.parents.len() > 0:
+            let bindings = self.bindings(layout, provided)
+            for parent in layout.parents:
+                if self.extends_protocol(self.substitute(parent, bindings), expected, depth + 1):
+                    return true
+        return false
+
+    pub fn infer_protocol_arguments(self, generics: GenericParameters, known: map[string, string]) -> None:
+        if known.len() == generics.names.len() or generics.bounds.len() == 0:
+            return
+        for _ in 0..generics.bounds.len():
+            let previous = known.len()
+            for name in generics.names:
+                let actual = known.get(`${name}`, '')
+                if actual == '' or actual.starts_with('$'):
+                    continue
+                let required = generics.bounds.get(name, [])
+                if required.len() == 1:
+                    let kind = self.substitute(required.get(0), known)
+                    self.infer_protocol_application(kind, actual, generics, known)
+            if known.len() == previous or known.len() == generics.names.len():
+                return
+
+    fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters, known: map[string, string]) -> None:
+        if not kind.contains('$') or self.arguments(kind).len() == 0:
+            return
+        let required = self.protocol_layout(kind)
+        let concrete = self.class_layouts.get(self.base(actual))
+        if required is not RecordLayout or concrete is not ClassLayout:
+            return
+        let substitutions = self.bindings(required, kind)
+        let found: map[string, string] = {}
+        for name in required.methods.keys():
+            let expected = required.methods.get(name)
+            if expected is not ClassMethod or expected.is_static or expected.signature.generics.names.len() != 0:
+                continue
+            for ancestor in concrete.order:
+                let owner = self.class_layouts.get(ancestor)
+                if owner is not ClassLayout:
+                    continue
+                let given = owner.methods.get(name)
+                if given is not ClassMethod:
+                    continue
+                if given.is_static or given.signature.generics.names.len() != 0:
+                    break
+                let arguments = self.class_bindings(self.class_as(actual, ancestor))
+                let expected_types = expected.signature.parameter_types
+                let provided_types = given.signature.parameter_types
+                if expected_types.len() != provided_types.len():
+                    break
+                for index in 0..expected_types.len():
+                    let wanted = self.substitute(expected_types.get(index), substitutions)
+                    let provided = self.substitute(provided_types.get(index), arguments)
+                    let _ = self.infer(wanted, provided, known, found)
+                let wanted = self.substitute(expected.signature.return_type, substitutions)
+                let provided = self.substitute(given.signature.return_type, arguments)
+                let _ = self.infer(wanted, provided, known, found)
+                break
+        for name in scope.names:
+            let key = `${name}`
+            let value = found.get(key, '')
+            if value != '' and known.get(key, '') == '':
+                known.set(key, value)
 
     pub fn bounded_field(self, kind: string, field: string, active: GenericParameters) -> string:
         let bounds = active.bounds.get(kind.slice(1, kind.len()))
@@ -286,6 +361,12 @@ export class RecordLayouts:
             return bound_failure(self.shown(actual), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))
         if required_layout is RecordLayout:
+            if required_layout.parents.len() > 0:
+                let bindings = self.bindings(required_layout, required)
+                for parent in required_layout.parents:
+                    let failure = self.conformance(actual, self.substitute(parent, bindings), active)
+                    if failure != '':
+                        return failure
             if (object_layout is not ClassLayout and required_layout.fields.len() == 0 and
                 required_layout.methods.len() == 1 and self.is_order_requirement(required_layout) and
                 self.orderable(actual, active)):

@@ -102,6 +102,9 @@
             self.skip(node.token)
             return
         if exported is ModuleExports:
+            if exported.incomplete:
+                self.skip(node.token)
+                return
             self.import_class_catalog(exported)
             if node.children.len() > 0 and node.children.get(0).kind == 'ImportedName':
                 let initial = self.errors.len()
@@ -323,6 +326,8 @@
             self.errors.append(issue)
         else if unsupported is Token:
             self.skip(unsupported)
+        for issue in result.additional:
+            self.errors.append(issue)
 
     fn check_owned_bodies(self) -> None:
         for signature in self.signatures:
@@ -446,6 +451,7 @@
                         self.publish(declaration.value, declaration.token)
         if self.errors.len() == 0 and self.unsupported is None:
             self.validate_blocking_calls()
+            self.validate_annotated_class_prints()
             self.check_owned_bodies()
             if self.module_name != '':
                 self.check_purity_promises()

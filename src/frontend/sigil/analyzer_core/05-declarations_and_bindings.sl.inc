@@ -16,6 +16,7 @@
                     self.skip(node.token)
                     return
                 self.records.declare_protocol(node.value, node.token, generics)
+                self.protocol_nodes.set(node.value, node)
         for node in nodes:
             if node.kind == 'ProtocolDeclaration':
                 let required_layout = self.records.protocol_layout(node.value)
@@ -79,26 +80,127 @@
         return ''.join(parts)
 
     fn define_protocol(self, node: Node, required_layout: RecordLayout) -> None:
-        if node.children.get(1).children.len() != 0:
-            self.skip(node.token)
+        let name = required_layout.name
+        if self.defined_protocols.contains(name):
             return
+        self.protocol_stack.append(name)
+        self.define_protocol_members(node, required_layout)
+        let _ = self.protocol_stack.pop()
+        self.defined_protocols.add(name)
+
+    fn define_protocol_members(self, node: Node, required_layout: RecordLayout) -> None:
+        let parents: set[string] = {}
+        for parent in node.children.get(1).children:
+            let name = parent.value
+            let display = type_source(parent)
+            let layout = self.records.protocol_layout(name)
+            if layout is not RecordLayout:
+                if self.records.contains(name) or self.records.class_types.get(name) is not None or self.records.enum_type(name) is not None or parent.token.kind != 'IDENTIFIER':
+                    self.error(parent.token, 'E0372', `Protocol '{node.value}' can extend only protocols, and '{display}' is not one`)
+                else if self.records.prelude.get(name) is not None or name.contains('.') or name in ['Error', 'Show', 'Hashable', 'Equatable', 'Comparable', 'Addable', 'Stringable', 'Iterable', 'Closeable', 'Cloneable', 'Default', 'Parsable', 'Bounded', 'Reversible', 'Container', 'Indexable', 'Collection', 'Sequence']:
+                    self.skip(parent.token)
+                else:
+                    self.error(parent.token, 'E0361', `Unknown protocol '{name}'`)
+                return
+            let read = self.records.read_bound(parent, required_layout.generics, parent.token)
+            let kind = match read:
+                Ok(applied) => applied
+                Err(problem) => self.annotation_issue(problem)
+            if kind == '':
+                return
+            if parents.contains(kind):
+                self.error(parent.token, 'E0386', `Protocol '{node.value}' names the parent '{display}' twice`)
+                return
+            parents.add(kind)
+            if self.protocol_stack.contains(layout.name):
+                let cycle = false
+                for name in self.protocol_stack:
+                    cycle := cycle or name == layout.name
+                    if cycle and not self.protocol_cycles.contains(name):
+                        self.protocol_cycles.add(name)
+                        let member = self.protocol_nodes.get(name)
+                        if member is Node:
+                            self.error(member.token, 'E0386', `Protocol '{member.value}' extends itself`)
+                return
+            let declaration = self.protocol_nodes.get(layout.name)
+            let error_count = self.errors.len()
+            if declaration is Node:
+                self.define_protocol(declaration, layout)
+            if self.unsupported is not None or self.errors.len() != error_count or self.protocol_cycles.contains(layout.name):
+                return
+            self.inherit_protocol(required_layout, layout, kind, node.token)
+            required_layout.parents.append(kind)
         for parameter in node.children.get(0).children:
             if parameter.children.len() != 0:
                 self.skip(parameter.token)
                 return
+        let own: set[string] = {}
         for member in node.children:
             if member.kind in ['TypeParameters', 'Parents', 'EmptyMember']:
                 continue
+            if own.contains(member.value):
+                self.skip(member.token)
+                return
+            own.add(member.value)
             if member.kind == 'ProtocolMethod':
                 self.define_requirement(required_layout, member)
                 continue
-            if member.kind != 'ProtocolField' or member.children.len() == 0 or member.children.get(0).kind != 'TypeAnnotation' or required_layout.field(member.value) is not None:
+            if member.kind != 'ProtocolField' or member.children.len() == 0 or member.children.get(0).kind != 'TypeAnnotation':
                 self.skip(member.token)
                 return
             let kind = self.annotation(member.children.get(0), required_layout.generics)
             if kind == '':
                 return
-            required_layout.add(RecordField { name: member.value, kind: kind, has_default: false })
+            let previous = required_layout.field(member.value)
+            if previous is RecordField:
+                if previous.kind != kind:
+                    self.skip(member.token)
+                    return
+            else if required_layout.methods.get(member.value) is not None:
+                self.skip(member.token)
+                return
+            else:
+                required_layout.add(RecordField { name: member.value, kind: kind, has_default: false })
+
+    fn same_protocol_method(self, first: ClassMethod, second: ClassMethod) -> bool:
+        return (first.is_static == second.is_static and first.signature.return_type == second.signature.return_type and
+                first.signature.parameter_types == second.signature.parameter_types)
+
+    fn inherit_protocol(self, target: RecordLayout, parent: RecordLayout, kind: string, token: Token) -> None:
+        let bindings = self.records.bindings(parent, kind)
+        for field in parent.fields:
+            let inherited = self.records.substitute(field.kind, bindings)
+            let previous = target.field(field.name)
+            if previous is RecordField:
+                if previous.kind != inherited:
+                    self.skip(token)
+                    return
+            else if target.methods.get(field.name) is not None:
+                self.skip(token)
+                return
+            else:
+                target.add(RecordField { ...field, kind: inherited })
+        for name in parent.methods.keys():
+            let method = parent.methods.get(name)
+            if method is not ClassMethod:
+                continue
+            if target.field(name) is not None:
+                self.skip(token)
+                return
+            let signature = method.signature
+            let parameters: list[string] = []
+            for parameter in signature.parameter_types:
+                parameters.append(self.records.substitute(parameter, bindings))
+            let returns = self.records.substitute(signature.return_type, bindings)
+            let substituted = Signature(name, signature.token, signature.parameters, parameters, returns, [], signature.generics)
+            substituted.pure := signature.pure
+            let inherited = ClassMethod(method.node, substituted, is_static=method.is_static, public=true, explicit_self=method.explicit_self)
+            let existing = target.methods.get(name)
+            if existing is ClassMethod and not self.same_protocol_method(existing, inherited):
+                self.skip(token)
+                return
+            if existing is None or inherited.signature.pure:
+                target.methods.set(name, inherited)
 
     fn define_requirement(self, layout: RecordLayout, method: Node) -> None:
         let parts = method.children.get(1).children
@@ -117,7 +219,7 @@
         if not static_method and (params.children.len() == 0 or params.children.get(0).value != 'self'):
             self.error(method.token, 'E0386', `Protocol method '{method.value}' must declare 'self' as its first parameter`)
             return
-        if layout.methods.get(method.value) is not None or layout.field(method.value) is not None:
+        if layout.field(method.value) is not None:
             self.skip(method.token)
             return
         let scope = GenericParameters()
@@ -149,7 +251,11 @@
         let signature = Signature(method.value, method.token, parameters, kinds, output, [], self.empty_generics)
         signature.pure := params.value == '+pure+' or effect_list.value == 'explicit'
         let requirement = ClassMethod(method, signature, is_static=static_method, public=true, explicit_self=not static_method)
-        layout.methods.set(method.value, requirement)
+        let existing = layout.methods.get(method.value)
+        if existing is ClassMethod and not self.same_protocol_method(existing, requirement):
+            self.skip(method.token)
+        else if existing is None or requirement.signature.pure:
+            layout.methods.set(method.value, requirement)
 
     fn declaration(self, node: Node) -> None:
         if node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1:
@@ -250,6 +356,8 @@
             return
         else if not self.can_store(declared, actual, initializer):
             self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(declared)}`)
+        else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
+            self.annotate(initializer, declared, '@iterator-conversion', actual)
         self.bind_declaration(node, declared, number)
         self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)
 

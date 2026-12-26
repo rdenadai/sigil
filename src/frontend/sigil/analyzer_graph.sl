@@ -83,9 +83,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                 parameters.append(hex_text(parameter))
             print('\t'.join(parameters))
         for layout in analysis.records.ordered:
-            if layout.name == 'sigil_module_3_std_8_language_4_core___PipelineError':
-                continue
-            let fields = ['RECORD', hex_text(layout.source_name), hex_text(layout.name)]
+            let prelude = layout.name == 'sigil_module_3_std_8_language_4_core___PipelineError'
+            let fields = [prelude ? 'PRELUDE_RECORD' : 'RECORD', hex_text(layout.source_name), hex_text(layout.name)]
             for parameter in layout.generics.names:
                 fields.append(hex_text(parameter))
             print('\t'.join(fields))
@@ -138,6 +137,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
         for signature in analysis.signatures:
             if signature.blocking:
                 print('\t'.join(['BLOCKING', hex_text(signature.name)]))
+            if signature.generator_element != '':
+                print('\t'.join(['GENERATOR', hex_text(signature.name), hex_text(signature.generator_element)]))
             if signature.native_intrinsic != '':
                 let fields = ['INTRINSIC', hex_text(signature.name), hex_text(signature.native_intrinsic)]
                 for parameter in signature.parameters:

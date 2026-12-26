@@ -56,10 +56,29 @@ from src.parser.schema import (
     ASTDeclaration,
     ASTFunctionDeclaration,
     ASTNode,
+    ASTRecordField,
     ASTType,
 )
 from src.specialization.base_fields import displaced_fields
 from src.specialization.graph import propagate_module_specializations
+
+
+BUILTINS = {
+    "print": NONE,
+    "input": STRING,
+    "Ok": CALLABLE,
+    "Err": CALLABLE,
+    "len": INT64,
+    "range": RangeType(INT32),
+    "iter": CALLABLE,
+    "next": CALLABLE,
+    "take": CALLABLE,
+    "skip": CALLABLE,
+    "to_list": CALLABLE,
+    "abs": CALLABLE,
+    "min": CALLABLE,
+    "max": CALLABLE,
+}
 
 
 def native_codegen_analyses(graph, tables, wire_nodes):
@@ -94,6 +113,14 @@ def native_codegen_analyses(graph, tables, wire_nodes):
         declarations = {node.value: node for node in body if node.type == ASTType.RECORD_DECLARATION}
         records_by_module[name] = {}
         for wire_name, (local, parameters, _) in table["records"].items():
+            if wire_name in table["prelude_records"]:
+                if wire_name not in wire_records:
+                    declaration = ASTNode(ASTType.RECORD_DECLARATION, local, metadata={"codegen_name": wire_name})
+                    record = RecordSymbol(local, RecordType(wire_name), declaration=declaration, codegen_name=wire_name)
+                    types[wire_name] = record.type
+                    wire_records[wire_name] = record
+                    record_symbols[wire_name] = record
+                continue
             codegen_name = qualified_codegen_name(name if namespace else None, local.replace(".", "::"))
             declaration = declarations[local]
             declaration.metadata["codegen_name"] = codegen_name
@@ -127,12 +154,16 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             symbol.type = symbol.applied(())
             types[wire_name] = symbol.type
             enums_by_module[name][local] = symbol
-    for name, table in tables.items():
-        for local, _, fields in table["records"].values():
-            record = records_by_module[name][local]
+    for table in tables.values():
+        for wire_name, (_, _, fields) in table["records"].items():
+            record = wire_records[wire_name]
             record.fields.update(
                 {field: VariableSymbol(field, wire_type(kind, types)) for field, kind in fields.items()}
             )
+            if wire_name in table["prelude_records"] and not record.declaration.children:
+                record.declaration.children = [
+                    ASTNode(ASTType.RECORD_FIELD, ASTRecordField(field, None)) for field in fields
+                ]
     classes, classes_by_module, synthetic_types = native_class_symbols(tables, bodies, namespace, types)
     class_symbols = {symbol.codegen_name: symbol for symbol in classes.values()}
     for name, table in tables.items():
@@ -141,14 +172,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             raise NativeUnsupported(f"LLVM metadata for standard module {name!r} is unavailable")
         module_name = name if namespace else None
         symbols = {}
-        for builtin, returns in (
-            ("print", NONE),
-            ("input", STRING),
-            ("Ok", CALLABLE),
-            ("Err", CALLABLE),
-            ("len", INT64),
-            ("range", RangeType(INT32)),
-        ):
+        for builtin, returns in BUILTINS.items():
             signature = (
                 FunctionType(builtin, (), returns, effects=frozenset({"Blocking"}))
                 if builtin == "input"
@@ -261,7 +285,9 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             if len(generic) != generic_count:
                 raise NativeUnsupported(f"incomplete native generic signature for {fn!r}")
             main = node.type == ASTType.MAIN_DECLARATION
-            if main and node.value.is_async:
+            if fn in table["generators"]:
+                node.metadata["generator_element"] = wire_type(table["generators"][fn], types)
+            if main:
                 node.metadata["declared_return_type"] = wire_type(returns, types)
             defaults = tuple(param.default for param in node.value.params)
             effects = frozenset(qualified_codegen_name(module_name, effect) for effect in node.value.effects)
@@ -294,6 +320,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 **unit.ast,
                 "body": body,
                 "inherited_bodies": [],
+                "uses_generators": bool(table["generators"]),
                 "module_record_symbols": record_symbols,
                 "module_class_symbols": class_symbols,
             },
@@ -303,6 +330,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             diagnostics=[],
         )
 
+    iterator_conversions = {}
     # Resolve every node before wiring defaults, which can belong to another module.
     for name, table in tables.items():
         analysis = result[name]
@@ -314,6 +342,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     kind = cls.attributes[field.value.name].type
                     node_types[id(field.children[0])] = kind if isinstance(kind, OptionType) else NONE
         annotated = {}
+        converted_iterators = iterator_conversions.setdefault(name, {})
         for key, kind, owner, reference, binding_index, variant, selects_member in table["nodes"]:
             matches = nodes.get(key, ())
             if key[0] in {"Parameter", "TypeAnnotation"}:
@@ -357,6 +386,10 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             if owner == "@junction-retag":
                 node_types[id(node)] = semantic
                 node.metadata["junction_resolved_member_types"] = wire_type(reference, types).elements
+                annotated[id(node)] = node
+                continue
+            if owner == "@iterator-conversion":
+                converted_iterators[id(node)] = (node, semantic, wire_type(reference, types))
                 annotated[id(node)] = node
                 continue
             old = node_types.setdefault(id(node), semantic)
@@ -433,6 +466,16 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             elif owner == "@bound-method":
                 node.metadata["resolved_method_owner"] = reference
                 node.metadata["bound_argument_types"] = wire_type(variant, types).elements
+            elif owner == "@generator-cursor":
+                node.metadata["generator_cursor"] = True
+            elif owner == "@yield-source":
+                node.metadata["yield_from_element"] = wire_type(reference, types)
+            elif owner == "@builtin-spread":
+                node.metadata["builtin_spread_arguments"] = tuple(
+                    element
+                    for child in node.children
+                    for element in (child.children[0].children if child.type == ASTType.SPREAD_EXPRESSION else (child,))
+                )
             elif owner == "@task-builtin":
                 node.metadata.update(task_builtin=reference, is_builtin_call=True)
             elif owner == "@junction-call":
@@ -584,8 +627,17 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     node.metadata.setdefault("bound_argument_types", symbol.type.parameters)
                     if symbol.type.effects:
                         node.metadata.update(callee_effects=symbol.type.effects, performed_effects=symbol.type.effects)
-                if node.value in {"print", "input", "Ok", "Err", "len", "range"} and symbol is None:
+                if node.value in BUILTINS and symbol is None:
                     node.metadata.update(resolved_symbol=analysis["symbols"][node.value], is_builtin_call=True)
+        for target, widened, original_type in iterator_conversions[name].values():
+            original = ASTNode(target.type, target.value, target.children, target.token, target.metadata)
+            analysis.typed_nodes[id(original)] = original
+            node_types[id(original)] = original_type
+            node_types[id(target)] = widened
+            target.type = ASTType.CAST_EXPRESSION
+            target.value = None
+            target.children = [original]
+            target.metadata = {"implicit_conversion": True}
         for node in analysis["body"]:
             if node.type == ASTType.DESTRUCTURING_DECLARATION:
                 pending = [node.children[1]]

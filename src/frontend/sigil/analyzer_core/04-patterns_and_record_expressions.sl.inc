@@ -439,6 +439,9 @@
         let failure = self.records.type_bound_issue(kind, generics, token)
         if failure is AnalysisIssue:
             return self.annotation_issue(failure)
+        if self.records.base(kind) != kind and self.classes.get(self.records.base(kind)) is not None and not kind.contains('$'):
+            if self.annotated_classes.get(kind) is None:
+                self.annotated_classes.set(kind, token)
         return self.checked_collection(kind, token)
 
     fn annotation_issue(self, problem: AnalysisIssue) -> string:

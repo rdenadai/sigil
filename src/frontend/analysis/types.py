@@ -19,6 +19,7 @@ from src.analyzer.types import (
     EnumType,
     FunctionType,
     GenericType,
+    IteratorType,
     JunctionType,
     MapType,
     MatrixType,
@@ -70,6 +71,8 @@ def wire_type(name, types):
             return UnionType(arguments)
         if family in {"any", "all"} and arguments:
             return JunctionType(family, arguments)
+        if family == "Iterator" and len(arguments) == 1:
+            return IteratorType(arguments[0])
         if family == "Task" and len(arguments) == 1:
             return TaskType(arguments[0])
         if family == "Matrix" and family not in types and len(arguments) == 1:
