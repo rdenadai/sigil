@@ -483,13 +483,16 @@
                 continue
             if node.kind == 'AwaitExpression' or builtin_spawn and node.kind == 'CallExpression' and node.value == 'spawn':
                 return true
-            if node.kind == 'ClassMemberAccess':
-                let member = node.children.get(0)
-                if member.kind == 'CallExpression':
-                    for argument in member.children:
-                        pending.append(argument)
-                    continue
-            for child in node.children:
+            let children = node.children
+            if node.kind == 'ReceiverMember':
+                pending.append(children.get(0))
+                let selector = children.get(1)
+                children := selector.kind == 'CallExpression' ? selector.children : [selector]
+            else if node.kind == 'ClassMemberAccess' and children.len() != 0:
+                let selector = children.get(0)
+                if selector.kind == 'CallExpression':
+                    children := selector.children
+            for child in children:
                 pending.append(child)
         return false
 

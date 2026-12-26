@@ -158,6 +158,26 @@ def test_native_check_rejects_qualified_blocking_calls(
     )
 
 
+def test_native_check_handles_static_fields_and_spawn_methods_in_tests(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Job:
+    static name: string = 'job'
+    fn spawn(self) -> int32:
+        return 1
+test 'job':
+    let name = input()
+    assert Job.name == 'job'
+    assert_eq(Job().spawn(), 1)
+"""
+    )
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    assert json.loads(capsys.readouterr().out)["diagnostics"] == []
+
+
 @pytest.mark.e2e
 def test_native_protocol_allows_a_nonblocking_implementation(
     native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
