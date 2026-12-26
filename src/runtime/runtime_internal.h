@@ -112,6 +112,7 @@ int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
+sigil_string *sigil_string_literal(const sigil_string *constant);
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length);
 sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length, uint64_t *bad_offset);
 sigil_string *sigil_string_from_scalar(uint32_t scalar);
