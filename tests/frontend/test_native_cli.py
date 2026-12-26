@@ -282,3 +282,31 @@ def test_native_c_pointer_null_check(native_frontend: None, capfd: pytest.Captur
     captured = capfd.readouterr()
     assert captured.out == "true\n"
     assert captured.err == ""
+
+
+@pytest.mark.e2e
+def test_native_protocol_dispatch_uses_a_parent_witness(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """protocol Named:
+    fn name(self) -> string
+protocol Numbered(Named):
+    number: int32
+class Label:
+    pub number: int32 = 42
+    pub fn name(self) -> string:
+        return 'answer'
+fn show(label: Named):
+    print(label.name())
+fn main():
+    let label: Numbered = Label()
+    show(label)
+    print(label.number)
+"""
+    )
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "answer\n42\n"
+    assert captured.err == ""

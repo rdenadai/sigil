@@ -61,6 +61,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                 for parameter in interface_layout.generics.names:
                     fields.append(hex_text(parameter))
                 print('\t'.join(fields))
+                for parent in interface_layout.parents:
+                    print('\t'.join(['PROTOCOL_PARENT', hex_text(name), hex_text(parent)]))
                 for field in interface_layout.fields:
                     print('\t'.join(['PROTOCOL_FIELD', hex_text(name), hex_text(field.name), hex_text(field.kind)]))
                 for method_name in interface_layout.methods.keys():
@@ -141,6 +143,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                     print('\t'.join(generic))
         for name in analysis.tests.keys():
             print('\t'.join(['TEST', hex_text(name), analysis.tests.get(name, -1).to_string()]))
+        for witness in analysis.protocol_witnesses:
+            print('\t'.join(['PROTOCOL_WITNESS', hex_text(witness.concrete), hex_text(witness.requirement)]))
         for signature in analysis.signatures:
             if signature.blocking:
                 print('\t'.join(['BLOCKING', hex_text(signature.name)]))

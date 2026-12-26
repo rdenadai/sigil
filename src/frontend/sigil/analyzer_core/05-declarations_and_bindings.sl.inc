@@ -160,7 +160,8 @@
                 self.skip(member.token)
                 return
             else:
-                required_layout.add(RecordField { name: member.value, kind: kind, has_default: false })
+                required_layout.add(RecordField { name: member.value, kind: kind, has_default: false,
+                    mutable: not class_modifier(member, 'CONST') })
 
     fn same_protocol_method(self, first: ClassMethod, second: ClassMethod) -> bool:
         return (first.is_static == second.is_static and first.signature.return_type == second.signature.return_type and
@@ -361,7 +362,7 @@
             self.error(node.token, 'E0380', `Value {value} out of range for {declared}`)
             self.bind_declaration(node, declared, None)
             return
-        else if not self.can_store(declared, actual, initializer):
+        else if not self.can_store(declared, actual, initializer, node.token):
             self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(declared)}`)
         else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
             self.annotate(initializer, declared, '@iterator-conversion', actual)
@@ -606,7 +607,7 @@
         if self.records.merges_collection_keys(target.type_name, actual):
             self.error(value.token, 'E0300', `Converting {actual} to {target.type_name} can merge different keys`)
             return ''
-        if not self.can_store(target.type_name, actual, value):
+        if not self.can_store(target.type_name, actual, value, node.token):
             self.error(node.token, 'E0300', `Cannot assign {actual} to {target.type_name}`)
             return ''
         let number = integer_type(target.type_name) ? self.integer_constant(value) : None

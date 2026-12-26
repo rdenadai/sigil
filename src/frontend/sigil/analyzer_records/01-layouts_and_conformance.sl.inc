@@ -9,6 +9,7 @@ export record RecordField:
     name: string
     kind: string
     has_default: bool
+    mutable: bool = false
 
 export class RecordLayout:
     pub name: string
@@ -233,17 +234,21 @@ export class RecordLayouts:
                         return true
         return false
 
-    fn extends_protocol(self, provided: string, expected: string, depth: int64 = 0) -> bool:
-        if provided == expected or (provided == 'Hashable' and expected == 'Equatable'):
-            return true
-        if depth >= 32:
-            return false
-        let layout = self.protocol_layout(provided)
-        if layout is RecordLayout and layout.parents.len() > 0:
-            let bindings = self.bindings(layout, provided)
-            for parent in layout.parents:
-                if self.extends_protocol(self.substitute(parent, bindings), expected, depth + 1):
-                    return true
+    fn extends_protocol(self, provided: string, expected: string) -> bool:
+        let seen: set[string] = {}
+        let pending = [provided]
+        loop pending.len() > 0:
+            let current = pending.pop() ?? provided
+            if current == expected or (current == 'Hashable' and expected == 'Equatable'):
+                return true
+            if seen.contains(current):
+                continue
+            seen.add(current)
+            let layout = self.protocol_layout(current)
+            if layout is RecordLayout and layout.parents.len() > 0:
+                let bindings = self.bindings(layout, current)
+                for parent in layout.parents:
+                    pending.append(self.substitute(parent, bindings))
         return false
 
     pub fn infer_protocol_arguments(self, generics: GenericParameters, known: map[string, string]) -> None:
@@ -352,10 +357,21 @@ export class RecordLayouts:
         return (method is ClassMethod and not method.is_static and method.signature.parameter_types == ['$Self'] and
                 method.signature.return_type == 'int32')
 
-    fn conformance(self, actual: string, required: string, active: GenericParameters) -> string:
+    fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {}) -> string:
+        if visited.contains(required):
+            return ''
+        visited.add(required)
         let protocol_name = self.base(required)
         if actual.slice(0, 1) == '$':
             return self.covers(actual, required, active) ? '' : bound_failure(actual, protocol_name)
+        if self.protocol_layout(actual) is not None:
+            let expected = self.protocol_layout(required)
+            if expected is RecordLayout:
+                for method in expected.methods.values():
+                    for parameter in method.signature.parameter_types:
+                        if parameter.contains('$Self'):
+                            return bound_failure(self.shown(actual), protocol_name)
+            return self.extends_protocol(actual, required) ? '' : bound_failure(self.shown(actual), protocol_name)
         let layout = self.get(actual)
         let required_layout = self.protocol_layout(required)
         if self.is_callable_kind(actual):
@@ -365,7 +381,7 @@ export class RecordLayouts:
             if required_layout.parents.len() > 0:
                 let bindings = self.bindings(required_layout, required)
                 for parent in required_layout.parents:
-                    let failure = self.conformance(actual, self.substitute(parent, bindings), active)
+                    let failure = self.conformance(actual, self.substitute(parent, bindings), active, visited)
                     if failure != '':
                         return failure
             if (object_layout is not ClassLayout and required_layout.fields.len() == 0 and
@@ -455,6 +471,7 @@ export class RecordLayouts:
         let expected = self.bindings(required_layout, required)
         for field in required_layout.fields:
             let received = ''
+            let mutable = false
             for ancestor in layout.order:
                 let owner = self.class_layouts.get(ancestor)
                 if owner is not ClassLayout:
@@ -462,11 +479,14 @@ export class RecordLayouts:
                 let entry = owner.fields.get(field.name)
                 if entry is ClassField:
                     received := self.substitute(entry.kind, self.class_bindings(self.class_as(actual, ancestor)))
+                    mutable := not entry.constant
                     break
             if received == '':
                 return `Protocol '{required_layout.name}' requires field '{field.name}'`
             if received != self.substitute(field.kind, expected):
                 return `Protocol '{required_layout.name}' field '{field.name}' has incompatible type`
+            if field.mutable and not mutable:
+                return `Protocol '{required_layout.name}' field '{field.name}' must be mutable`
         return ''
 
     fn check_fields(self, layout: RecordLayout, actual: string, required_layout: RecordLayout, required: string) -> string:

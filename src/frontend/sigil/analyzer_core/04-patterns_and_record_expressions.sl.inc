@@ -428,10 +428,27 @@
             return self.self_kind
         let result = self.records.annotation(self.resolve_array_lengths(node), generics.names, generics.aliases)
         let inferred = match result:
-            Ok(kind) => self.annotated_type(kind, generics, node.token)
+            Ok(kind) => self.static_protocol_value(node, kind) ? '' : self.annotated_type(kind, generics, node.token)
             Err(problem) => self.annotation_issue(problem)
         self.annotate(node, inferred)
         return inferred
+
+    fn static_protocol_value(self, node: Node, kind: string) -> bool:
+        let layout = self.records.protocol_layout(kind)
+        if layout is RecordLayout:
+            for method in layout.methods.values():
+                if method.is_static:
+                    let name = layout.source_name
+                    self.error(node.token, 'E0386', `Protocol '{name}' has a static method, so it can only be a bound`,
+                        note='A value does not carry the type that the static method is called on',
+                        help=`Use a type parameter: [T: {name}]`)
+                    return true
+        let parts = self.records.arguments(kind)
+        if parts.len() == node.children.len():
+            for index in 0..parts.len():
+                if self.static_protocol_value(node.children.get(index), parts.get(index)):
+                    return true
+        return false
 
     fn annotated_type(self, kind: string, generics: GenericParameters, token: Token) -> string:
         let failure = self.records.type_bound_issue(kind, generics, token)

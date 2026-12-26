@@ -462,6 +462,13 @@
             if contextual and not allowed.contains(actual):
                 chosen := ''
                 for target in allowed:
+                    let protocol_target = self.records.protocol_layout(target)
+                    if protocol_target is RecordLayout:
+                        if self.records.value_conformance(actual, target, self.active_generics) == '':
+                            self.place_protocol(child, actual, target, protocol_target, child.token)
+                            chosen := target
+                            break
+                        continue
                     let signed = signed_integer_literal(child) is not None
                     if target in ['int8', 'int32'] and signed and not self.fits_narrow_literal(target, child):
                         return ''

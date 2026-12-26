@@ -50,6 +50,11 @@
             self.applications.set(kind, AppliedRecord(name, arguments, depth, parts))
         return kind
 
+    pub fn value_conformance(self, actual: string, interface_layout: string, active: GenericParameters) -> string:
+        if self.protocol_layout(actual) is not None and self.extends_protocol(actual, interface_layout):
+            return ''
+        return self.conformance(actual, interface_layout, active)
+
     pub fn error_conformance(self, actual: string) -> string:
         return self.conformance(actual, 'Error', GenericParameters())
 
@@ -417,6 +422,17 @@
                 return Ok(kind)
             if node.children.len() == 0 and self.resolving_names.len() != 0 and builtin_protocol(name):
                 return Ok(name)
+            let interface_layout = self.protocol_layout(name)
+            if interface_layout is RecordLayout and interface_layout.name == name:
+                let arity = interface_layout.generics.names.len()
+                if node.children.len() != arity:
+                    return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {node.children.len()}` })
+                let arguments: list[string] = []
+                for argument in node.children:
+                    if argument.kind == 'TypeNamedArgument':
+                        return Err(AnalysisIssue { token: argument.token, code: '', message: '' })
+                    arguments.append(try self.annotation(argument, parameters, aliases))
+                return Ok(self.apply_type(name, arguments))
             let object_type = self.class_types.get(name)
             if object_type is string:
                 for argument in node.children:

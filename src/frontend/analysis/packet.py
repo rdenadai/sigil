@@ -51,6 +51,7 @@ def native_tables(graph, packet):
             raise ValueError(f"missing native analysis for {unit.filename}")
         table = {
             "protocols": {},
+            "witnesses": [],
             "prelude_protocols": set(),
             "prelude_witnesses": [],
             "effects": {},
@@ -122,12 +123,23 @@ def native_tables(graph, packet):
                 table["effects"][effect][operation_name] = parameters, returns
             elif operation in {"PROTOCOL", "PRELUDE_PROTOCOL"}:
                 local, *parameters = map(decode, fields)
-                table["protocols"][local] = {"parameters": tuple(parameters), "fields": {}, "methods": {}}
+                table["protocols"][local] = {
+                    "parameters": tuple(parameters),
+                    "fields": {},
+                    "methods": {},
+                    "parents": [],
+                }
                 if operation == "PRELUDE_PROTOCOL":
                     table["prelude_protocols"].add(local)
             elif operation == "PRELUDE_WITNESS":
                 concrete, requirement = map(decode, fields)
                 table["prelude_witnesses"].append((concrete, requirement))
+            elif operation == "PROTOCOL_PARENT":
+                local, parent = map(decode, fields)
+                table["protocols"][local]["parents"].append(parent)
+            elif operation == "PROTOCOL_WITNESS":
+                concrete, requirement = map(decode, fields)
+                table["witnesses"].append((concrete, requirement))
             elif operation == "PROTOCOL_FIELD":
                 local, attribute, kind = map(decode, fields)
                 table["protocols"][local]["fields"][attribute] = kind

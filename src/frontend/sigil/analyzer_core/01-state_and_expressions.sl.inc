@@ -16,7 +16,7 @@ from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayou
 from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, plain_byte, type_name
 
 from analyzer_standard_math import math_intrinsics
-from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
@@ -29,6 +29,7 @@ export class ScalarAnalysis:
     narrowed: map[int64, string] = {}
     pub tests: map[string, int64] = {}
     pub signatures: list[Signature] = []
+    pub protocol_witnesses: list[ProtocolWitness] = []
     pub records: RecordLayouts = RecordLayouts()
     pub classes: map[string, ClassLayout] = {}
     pub effect_catalog: map[string, EffectOperations] = {}
@@ -516,13 +517,50 @@ export class ScalarAnalysis:
                 return false
         return true
 
-    fn can_store(self, target: string, actual: string, value: Node) -> bool:
+    fn can_store(self, target: string, actual: string, value: Node, placement: Option[Token] = None) -> bool:
+        let concrete = actual != 'none' and self.records.base(actual) != 'Option'
+        let needed = concrete and self.records.base(target) == 'Option' ? self.records.arguments(target).get(0) : target
+        let interface_layout = self.records.protocol_layout(needed)
+        if interface_layout is RecordLayout and interface_layout.name == self.records.base(needed):
+            if needed != actual:
+                self.place_protocol(value, actual, needed, interface_layout, placement ?? value.token)
+            return true
         if self.records.accepts(target, actual):
             return true
         if (target == 'int8' and (actual == 'int32' or actual == 'int64') or target == 'int32' and actual == 'int64') and self.fixed_integer(value):
             let number = self.integer_constant(value)
             return number is not None and fits_integer(target, number ?? 0)
         return false
+
+    fn place_protocol(self, node: Node, concrete: string, target: string, interface_layout: RecordLayout, anchor: Token, checked: bool = false) -> None:
+        if self.records.protocol_layout(concrete) is not None:
+            let failure = self.records.value_conformance(concrete, target, self.active_generics)
+            if failure != '':
+                self.error(anchor, 'E0305', failure)
+            return
+        if concrete.contains('$'):
+            self.skip(node.token)
+            return
+        for method in interface_layout.methods.values():
+            if (method.is_static or method.signature.pure or method.signature.return_type.contains('$Self') or
+                method.signature.parameter_types.contains('$Self')):
+                self.skip(node.token)
+                return
+        if not checked:
+            let failure = self.records.value_conformance(concrete, target, self.active_generics)
+            if failure != '':
+                self.error(anchor, 'E0305', failure)
+                return
+        let witness = ProtocolWitness { concrete: concrete, requirement: target }
+        if self.protocol_witnesses.contains(witness):
+            return
+        self.protocol_witnesses.append(witness)
+        let bindings = self.records.bindings(interface_layout, target)
+        for parent in interface_layout.parents:
+            let requirement = self.records.substitute(parent, bindings)
+            let layout = self.records.protocol_layout(requirement)
+            if layout is RecordLayout:
+                self.place_protocol(node, concrete, requirement, layout, anchor, checked=true)
 
     fn fits_narrow_literal(self, kind: string, node: Node, anchor: Option[Token] = None) -> bool:
         if kind != 'int8' and kind != 'int32':

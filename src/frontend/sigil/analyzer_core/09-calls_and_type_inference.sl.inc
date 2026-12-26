@@ -171,6 +171,12 @@
                     continue
             if floating_type(wanted) and integer_type(actual) and signed_integer_literal(value) is not None:
                 continue
+            let needed = self.records.base(wanted) == 'Option' and self.records.base(actual) != 'Option' ? self.records.arguments(wanted).get(0) : wanted
+            let protocol_target = self.records.protocol_layout(needed)
+            if actual != '' and actual != 'none' and protocol_target is RecordLayout and protocol_target.name == self.records.base(needed):
+                if needed != actual:
+                    self.place_protocol(value, actual, needed, protocol_target, value.token)
+                continue
             if actual != '' and not self.records.accepts(wanted, actual):
                 let message = parent_pool ? `Super argument '{signature.parameters.get(part).value}' type mismatch` : `Argument {part + 1} expects {self.records.shown(wanted)}, got {self.records.shown(actual)}`
                 let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(part).value}' is declared as {wanted}`
@@ -515,7 +521,13 @@
                 return ''
         if not self.validate_print_uses(signature, bindings, node.token):
             return ''
-        let result = self.checked_collection(self.records.substitute(signature.return_type, bindings), node.token)
+        let specialized = self.records.substitute(signature.return_type, bindings)
+        if self.records.base(specialized) == 'Union':
+            for member in self.records.arguments(specialized):
+                if self.records.protocol_layout(member) is not None:
+                    self.error(node.token, 'E0300', `{self.records.shown(specialized)} has protocol member {self.records.shown(member)}`)
+                    return ''
+        let result = self.checked_collection(specialized, node.token)
         if result == '':
             return ''
         if exact_arity and arguments.len() != positions.len():

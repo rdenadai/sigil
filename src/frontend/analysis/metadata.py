@@ -7,7 +7,6 @@ from src.analyzer.symbols import (
     EffectSymbol,
     EnumSymbol,
     FunctionSymbol,
-    ProtocolSymbol,
     RecordSymbol,
     SymbolTable,
     VariableSymbol,
@@ -34,13 +33,11 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
-    ProtocolType,
     RangeType,
     RecordType,
     SemanticType,
     TaskType,
     TupleType,
-    TypeParameterType,
 )
 from src.analyzer.unions import NarrowedSymbol
 from src.frontend.analysis.classes import (
@@ -49,6 +46,7 @@ from src.frontend.analysis.classes import (
     native_class_callable,
     native_class_symbols,
 )
+from src.frontend.analysis.protocols import native_protocol_types, register_protocols, register_witnesses
 from src.frontend.analysis.packet import MATRIX_MODULE, NativeUnsupported, unit_declarations, uses_only_matrix_error
 from src.frontend.analysis.prelude import native_prelude_protocols
 from src.frontend.analysis.types import PRIMITIVES, wire_type
@@ -89,6 +87,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
     bindings = {}
     result = {}
     types = dict(PRIMITIVES)
+    protocol_types = native_protocol_types(tables, types, namespace)
     record_symbols = {}
     wire_records = {}
     records_by_module = {}
@@ -169,6 +168,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
     classes, classes_by_module, synthetic_types = native_class_symbols(tables, bodies, namespace, types)
     class_symbols = {symbol.codegen_name: symbol for symbol in classes.values()}
     prelude_protocols = native_prelude_protocols(tables, types, wire_records | classes)
+    module_protocols = dict(prelude_protocols)
     for name, table in tables.items():
         unit = graph.modules[name]
         if (
@@ -206,46 +206,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             )
             scope.define(effect, symbol)
             scope.define(effect_name, symbol)
-        for local, descriptor in table["protocols"].items():
-            if local in prelude_protocols:
-                continue
-            kind = ProtocolType(qualified_codegen_name(module_name, local))
-            types[local] = kind
-            types[kind.name] = kind
-            attrs = {
-                attribute: VariableSymbol(attribute, wire_type(raw, types), is_mutable=True)
-                for attribute, raw in descriptor["fields"].items()
-            }
-            (decl,) = (
-                node for node in bodies[name] if node.type == ASTType.PROTOCOL_DECLARATION and node.value.name == local
-            )
-            methods = {}
-            for method, (returns, static, pure, parameters, kinds) in descriptor["methods"].items():
-                args = tuple(wire_type(raw, types) for raw in kinds)
-                if not static:
-                    args = (TypeParameterType("Self"), *args)
-                    parameters = ("self", *parameters)
-                signature = FunctionType(method, args, wire_type(returns, types), parameters, pure=pure)
-                entry = next(
-                    node
-                    for node in decl.children
-                    if node.type == ASTType.PROTOCOL_METHOD and node.value.fn.name == method
-                )
-                methods[method] = FunctionSymbol(
-                    method, signature, signature=signature, is_static=static, declaration=entry
-                )
-            protocol = ProtocolSymbol(
-                local,
-                kind,
-                codegen_name=kind.name,
-                attributes=attrs,
-                methods=methods,
-                type_parameters=descriptor["parameters"],
-                declaration=decl,
-                parents=(),
-            )
-            scope.define(local, protocol)
-            scope.define(kind.name, protocol)
+        declared = register_protocols(name, table, bodies[name], types, protocol_types, scope)
+        module_protocols.update(declared)
         names = []
         for binding, scope_name, kind, mutable, owner in table["bindings"]:
             codegen_name = linkable_codegen_name(module_name, binding) if owner else None
@@ -355,6 +317,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 "inherited_bodies": [],
                 "uses_generators": bool(table["generators"]),
                 "module_record_symbols": record_symbols,
+                "module_protocol_symbols": module_protocols,
                 "module_class_symbols": class_symbols,
             },
             node_types=synthetic_types[name],
@@ -363,6 +326,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             diagnostics=[],
         )
 
+    register_witnesses(tables, types, wire_records | classes)
     iterator_conversions = {}
     # Resolve every node before wiring defaults, which can belong to another module.
     for name, table in tables.items():
@@ -515,6 +479,13 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 )
             elif owner == "@c-pointer-constructor":
                 node.metadata["c_pointer_constructor"] = True
+            elif owner == "@protocol-method":
+                receiver = wire_type(reference, types)
+                base = receiver.base if isinstance(receiver, GenericType) else receiver
+                protocol = module_protocols[base.name]
+                method = protocol.methods[str(node.value)]
+                node.metadata["resolved_method_owner"] = protocol.name
+                node.metadata["specialized_signature"] = method.type
             elif owner == "@task-builtin":
                 node.metadata.update(task_builtin=reference, is_builtin_call=True)
             elif owner == "@junction-call":

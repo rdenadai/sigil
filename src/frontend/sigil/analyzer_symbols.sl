@@ -97,3 +97,7 @@ export class LexicalScope:
 
     fn new(names: map[string, int64]):
         self.names = names
+
+export record ProtocolWitness:
+    concrete: string
+    requirement: string

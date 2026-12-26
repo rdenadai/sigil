@@ -75,9 +75,43 @@
         self.annotate(node, kind, binding_index=binding)
         return kind
 
+    fn protocol_member(self, node: Node, receiver: string, member: Node, interface_layout: RecordLayout, binding: int64) -> string:
+        let arguments = self.records.bindings(interface_layout, receiver)
+        if member.kind == 'CallExpression':
+            let method = interface_layout.methods.get(member.value)
+            if method is not ClassMethod:
+                self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.name}'`)
+                return ''
+            let parameters: list[string] = []
+            for kind in method.signature.parameter_types:
+                parameters.append(self.records.substitute(kind, arguments))
+            let returns = self.records.substitute(method.signature.return_type, arguments)
+            if method.is_static or returns.contains('$Self') or parameters.contains('$Self'):
+                self.skip(member.token)
+                return ''
+            let signature = Signature(member.value, member.token, method.signature.parameters, parameters, returns, [], self.empty_generics)
+            let output = self.call_signature(member, signature, '')
+            self.annotate(member, output, '@protocol-method', receiver)
+            self.annotate(node, output, binding_index=binding)
+            return output
+        let field = interface_layout.field(member.value)
+        if field is not RecordField:
+            self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.name}'`)
+            return ''
+        if member.children.len() != 0:
+            self.skip(member.token)
+            return ''
+        let kind = self.records.substitute(field.kind, arguments)
+        self.annotate(member, kind)
+        self.annotate(node, kind, binding_index=binding)
+        return kind
+
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
         if receiver.starts_with('ptr[') or receiver == 'cstring' and not self.records.contains(receiver):
             return self.pointer_member(node, receiver, member, binding)
+        let interface_layout = self.records.protocol_layout(receiver)
+        if interface_layout is RecordLayout and interface_layout.name == self.records.base(receiver):
+            return self.protocol_member(node, receiver, member, interface_layout, binding)
         if member.kind == 'CallExpression' and receiver in ['string', 'char', 'float32', 'float64']:
             let shape = text_method(receiver, member.value, member.children.len(), member.token)
             if shape is Signature:

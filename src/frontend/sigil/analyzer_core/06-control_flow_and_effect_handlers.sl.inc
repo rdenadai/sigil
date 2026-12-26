@@ -302,6 +302,10 @@
             let narrow = expected == 'int8' and actual != '' and node.children.len() > 0
             if narrow and not self.fits_narrow_literal(expected, node.children.get(0)):
                 return true
+            let protocol_target = self.records.protocol_layout(expected)
+            if actual != '' and expected != actual and protocol_target is RecordLayout and protocol_target.name == self.records.base(expected):
+                self.place_protocol(node.children.len() == 0 ? node : node.children.get(0), actual, expected, protocol_target, node.token)
+                return true
             if actual != '' and not (self.records.accepts(expected, actual) or narrow and self.can_store(expected, actual, node.children.get(0))):
                 let diagnostic_type = self.scope == 'main' and expected in ['none', 'int32'] ? 'int32' : expected
                 self.error(node.token, 'E0300', `Cannot return {actual} from function returning {diagnostic_type}`)

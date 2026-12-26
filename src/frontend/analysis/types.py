@@ -26,6 +26,7 @@ from src.analyzer.types import (
     MatrixType,
     OptionType,
     PointerType,
+    ProtocolType,
     RangeType,
     RecordType,
     ResultType,
@@ -93,7 +94,7 @@ def wire_type(name, types):
             return TupleType(arguments)
         if family == "Result" and len(arguments) == 2:
             return ResultType(*arguments)
-        if isinstance(record := types.get(family), (RecordType, ClassType)):
+        if isinstance(record := types.get(family), (RecordType, ClassType, ProtocolType)):
             return GenericType(record, arguments)
         if isinstance(enumeration := types.get(family), EnumType):
             return enumeration.symbol.applied(arguments)
