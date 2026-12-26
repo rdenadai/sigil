@@ -482,6 +482,24 @@ void sigil_fs_stat_link(const sigil_string *path, info_result *result) {
     read_info(path, lstat, result);
 }
 
+/* Return a readable descriptor owned by the current user, -2 for an owned symlink, or -1
+ * for an unavailable file. Check the opened descriptor too, since the path may have changed. */
+int32_t sigilc_open_owned_regular(const char *name) {
+    struct stat details;
+    uid_t owner = getuid();
+    if (lstat(name, &details) != 0 || details.st_uid != owner) return -1;
+    if (S_ISLNK(details.st_mode)) return -2;
+    if (!S_ISREG(details.st_mode)) return -1;
+
+    int descriptor = open_retrying(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (descriptor < 0) return -1;
+    if (fstat(descriptor, &details) != 0 || details.st_uid != owner || !S_ISREG(details.st_mode)) {
+        close(descriptor);
+        return -1;
+    }
+    return descriptor;
+}
+
 /* Take what the system wrote as a path, or say that it cannot be a Sigil string. */
 static void finish_path(text_result *result, const char *value, const char *operation, const sigil_string *path) {
     uint64_t bad_offset;

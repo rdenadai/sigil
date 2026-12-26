@@ -482,3 +482,18 @@ def test_hybrid_protocol_imports_with_the_same_name(
     assert main(["run", str(homonymous_protocols)]) == 0
     captured = capfd.readouterr()
     assert (captured.out, captured.err) == ("12\nsize\n", "")
+
+
+@pytest.mark.e2e
+def test_standalone_run_resolves_modules_from_the_manifest(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "app").mkdir()
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "sigil.toml").write_text('[package]\nname = "demo"\n')
+    (tmp_path / "lib/util.sl").write_text("module lib.util\nexport fn count() -> int32:\n    return 7\n")
+    entry = tmp_path / "app/start.sl"
+    entry.write_text("module app.start\nfrom lib.util import count\nfn main():\n    print(count())\n")
+
+    result = invoke(standalone_linker, entry, "run", "--optimize", str(entry))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\n", "")

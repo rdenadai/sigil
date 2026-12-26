@@ -9,12 +9,14 @@ export record Diagnostic:
     end_column: int64 = 0
     note: string = ''
     help: string = ''
+    filename: string = ''
 
 export record SourceFailure:
     message: string
     filename: string
     lines: list[string]
     entries: list[Diagnostic]
+    project_root: string = ''
 
 export fn location_message(issue: Diagnostic, filename: string) -> string:
     let code = issue.code == '' ? '' : ` {issue.code}`
@@ -49,7 +51,7 @@ export fn diagnostic_json(filename: string, diagnostic_file: string, entries: li
             '"severity":"error"',
             ''.join(['"code":', json_optional(issue.code)]),
             ''.join(['"message":', json_string(issue.message)]),
-            ''.join(['"file":', json_string(diagnostic_file)]),
+            ''.join(['"file":', json_string(issue.filename == '' ? diagnostic_file : issue.filename)]),
             ''.join(['"line":', json_position(issue.line)]),
             ''.join(['"column":', json_position(issue.column)]),
             ''.join(['"endLine":', json_position(issue.end_column > 0 ? issue.line : 0)]),
@@ -65,14 +67,15 @@ export fn diagnostic_text(filename: string, failure: SourceFailure) -> string:
     for issue in failure.entries:
         let coded = issue.code != ''
         rows.append(coded ? `error[{issue.code}]: {issue.message}` : `Error: {issue.message}`)
-        let location = failure.filename
+        let diagnostic_file = issue.filename == '' ? failure.filename : issue.filename
+        let location = diagnostic_file
         if issue.line > 0:
             location := `{location}:{issue.line}`
             if issue.column > 0:
                 location := `{location}:{issue.column}`
-        if issue.line > 0 or failure.filename != filename:
+        if issue.line > 0 or diagnostic_file != filename:
             rows.append(`  --> {location}`)
-        if coded and issue.column > 0 and 1 <= issue.line and issue.line <= failure.lines.len():
+        if coded and diagnostic_file == failure.filename and issue.column > 0 and 1 <= issue.line and issue.line <= failure.lines.len():
             let source = failure.lines.get(issue.line - 1)
             let count = failure.lines.len().to_string().len()
             let gutter = count > 2 ? count : 2

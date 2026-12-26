@@ -363,3 +363,71 @@ pure fn write(value: int32) -> None:
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == "E0390"
     assert "reads the module variable 'outside'" in diagnostic["message"]
+
+
+def test_native_project_root_and_package_modules(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "project"
+    (project / "app").mkdir(parents=True)
+    (project / "lib").mkdir()
+    (project / "sigil.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n')
+    entry = project / "app/start.sl"
+    entry.write_text("module demo.app.start\nfrom demo.lib.util import count\nfn main():\n    print(count())\n")
+    utility = project / "lib/util.sl"
+    utility.write_text("module demo.lib.util\nexport fn count() -> int32:\n    return 7\n")
+    names = sorted(project.rglob("*"))
+
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(entry.relative_to(tmp_path)))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert json.loads(result.stdout)["diagnostics"] == []
+    assert sorted(project.rglob("*")) == names
+
+    utility.write_text("module demo.lib.util\nexport fn count() -> int32:\n    let x = )\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(entry))
+    assert main(["check", "--format=json", str(entry)]) == 0
+    assert json.loads(result.stdout) == json.loads(capsys.readouterr().out)
+
+
+def test_native_manifest_diagnostic_keeps_the_entry_syntax_errors(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry = tmp_path / "start.sl"
+    entry.write_text("fn main():\n    let x = )\n")
+    (tmp_path / "sigil.toml").write_text('[ package ] # answer\n  name = "wrong-name"\n')
+
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(entry))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert main(["check", "--format=json", str(entry)]) == 0
+    assert json.loads(result.stdout) == json.loads(capsys.readouterr().out)
+
+
+def test_native_project_refuses_an_owned_symlinked_manifest(native_check_binary: Path, tmp_path: Path) -> None:
+    entry = tmp_path / "start.sl"
+    entry.write_text("fn main():\n    pass\n")
+    actual = tmp_path / "actual.toml"
+    actual.write_text('[package]\nname = "demo"\n')
+    manifest = tmp_path / "sigil.toml"
+    manifest.symlink_to(actual)
+
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(entry))
+    assert (result.returncode, result.stderr) == (0, "")
+    [issue] = json.loads(result.stdout)["diagnostics"]
+    assert issue["file"] == str(manifest)
+    assert issue["message"] == f"refusing to follow symlink '{manifest}'"
+
+
+def test_native_package_checks_imports_already_loaded_as_local_modules(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry = tmp_path / "start.sl"
+    entry.write_text("import standalone\nimport demo.helper\n")
+    (tmp_path / "sigil.toml").write_text('[package]\nname = "demo"\n')
+    (tmp_path / "standalone.sl").write_text("module standalone\n")
+    (tmp_path / "helper.sl").write_text("module demo.helper\nimport standalone\n")
+
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(entry))
+    assert main(["check", "--format=json", str(entry)]) == 0
+    diagnostics = json.loads(result.stdout)
+    assert [item["code"] for item in diagnostics["diagnostics"]] == ["E0341"]
+    assert diagnostics == json.loads(capsys.readouterr().out)

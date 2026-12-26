@@ -10,6 +10,7 @@ from source_unit import CompileUnit, analyze_source, parse_source
 from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
 from parser_ast import Node
+from project_manifest import ProjectManifest, find_manifest
 
 const MAX_SOURCE_BYTES: int64 = 10485760
 const MAX_PROJECT_BYTES: int64 = 104857600
@@ -17,8 +18,9 @@ const MAX_MODULES: int64 = 256
 const ENTRY = '$entry'
 const CORE = 'std.language.core'
 
-fn module_failure(message: string, filename: string, lines: list[string], line: int64 = 0, column: int64 = 0) -> SourceFailure:
-    let issue = Diagnostic { stage: 'analyzer', code: 'E0387', message: message, line: line, column: column }
+fn module_failure(message: string, filename: string, lines: list[string], line: int64 = 0, column: int64 = 0,
+                  code: string = 'E0387', help: string = '') -> SourceFailure:
+    let issue = Diagnostic { stage: 'analyzer', code: code, message: message, line: line, column: column, help: help }
     let detail = line == 0 ? `{filename}: {message}` : `{filename}:{line}:{column}: {message}`
     return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
 
@@ -39,31 +41,37 @@ fn declaration(nodes: list[Node], name: string, filename: string, lines: list[st
         return Err(module_failure(`standard module must declare 'module {name}'`, filename, lines))
     return Ok(None)
 
+fn read_source(filename: string, max_bytes: int64) -> Result[string, Error]:
+    let info = try fs.info(filename, follow=false)
+    if info.kind != 'file':
+        return Err(CodegenError { message: `Source must be a regular file: '{filename}'` })
+    if info.size > max_bytes:
+        return Err(CodegenError { message: `Compiler source size limit exceeded at '{filename}'` })
+    let file = try fs.open(filename)
+    let contents = file.read_text()
+    try file.close()
+    return Ok(try contents)
+
 class SourceProject:
     root: string
     prelude: map[string, Node]
     capture_types: bool
+    manifest: Option[ProjectManifest]
+    own_modules: set[string] = {}
     active: set[string] = {}
     analyzed: map[string, ModuleExports] = {}
     sources: map[string, string] = {}
     units: list[CompileUnit] = []
     bytes: int64 = 0
 
-    fn new(root: string, prelude: map[string, Node], capture_types: bool):
+    fn new(root: string, prelude: map[string, Node], capture_types: bool, manifest: Option[ProjectManifest]):
         self.root = root
         self.prelude = prelude
         self.capture_types = capture_types
+        self.manifest = manifest
 
     fn read_source(self, filename: string) -> Result[string, Error]:
-        let info = try fs.info(filename, follow=false)
-        if info.kind != 'file':
-            return Err(CodegenError { message: `Source must be a regular file: '{filename}'` })
-        if info.size > MAX_SOURCE_BYTES or self.bytes + info.size > MAX_PROJECT_BYTES:
-            return Err(CodegenError { message: `Compiler source size limit exceeded at '{filename}'` })
-        let file = try fs.open(filename)
-        let contents = file.read_text()
-        try file.close()
-        return Ok(try contents)
+        return read_source(filename, min(MAX_SOURCE_BYTES, MAX_PROJECT_BYTES - self.bytes))
 
     fn read_local_module(self, relative: string) -> Result[string, Error]:
         let parts = relative.split('/')
@@ -74,6 +82,37 @@ class SourceProject:
             if info.kind != 'directory':
                 return Err(CodegenError { message: `Module path must be a directory: '{folder}'` })
         return self.read_source(path.join(folder, parts.get(parts.len() - 1)))
+
+    fn local_package_name(self, name: string) -> bool:
+        return filesystem_entry(path.join(self.root, name)) or filesystem_entry(path.join(self.root, `{name}.sl`))
+
+    fn import_path(self, importer: string, filename: string, lines: list[string], node: Node) -> Result[string, SourceFailure]:
+        let name = node.value
+        let parts = name.split('.')
+        let first = parts.get(0)
+        let manifest = self.manifest
+        if manifest is ProjectManifest:
+            let owned = self.own_modules.contains(importer)
+            if manifest.dependencies.contains(first):
+                let message = `dependency '{first}' has no resolution in the native driver`
+                return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0342'))
+            if owned and first != manifest.name:
+                let message = `package '{manifest.name}' cannot import '{name}': '{first}' is not one of its dependencies`
+                let help = `a module of '{manifest.name}' imports its own modules as '{manifest.name}.<module>'`
+                return Err(module_failure(message, filename, lines, node.token.line, node.token.column, code='E0341', help=help))
+            let package_import = first == manifest.name and (owned or not self.local_package_name(first))
+            if ((self.analyzed.get(name) is not None or self.active.contains(name)) and
+                package_import != self.own_modules.contains(name)):
+                let message = `module '{name}' names both a local module and a module of package '{first}'`
+                return Err(module_failure(message, filename, lines, node.token.line, node.token.column,
+                                           code='E0339', help='rename the local module'))
+            if package_import:
+                if parts.len() == 1:
+                    let message = `'{first}' is a package, not a module; import one of its modules, such as '{first}.<module>'`
+                    return Err(module_failure(message, filename, lines, node.token.line, node.token.column))
+                self.own_modules.add(name)
+                return Ok(`{name.slice(first.len() + 1, name.len()).replace('.', '/')}.sl`)
+        return Ok(`{name.replace('.', '/')}.sl`)
 
     fn load_import(self, importer: string, filename: string, lines: list[string], node: Node) -> Result[None, Error]:
         let name = node.value
@@ -89,15 +128,17 @@ class SourceProject:
         let parts = name.split('.')
         if standard and not importer.starts_with('std.') and (parts.len() > 3 or name == 'std.formats.document'):
             return Err(module_failure(`unknown standard module '{name}'`, filename, lines, line, column))
-        if self.analyzed.get(name) is not None:
-            return Ok(None)
         if standard:
+            if self.analyzed.get(name) is not None:
+                return Ok(None)
             let text = standard_source(name)
             if text is not string:
                 return Err(module_failure(`unknown standard module '{name}'`, filename, lines, line, column))
             let relative = name.slice(4, name.len()).replace('.', '/')
             return self.load_text(name, `<std>/{relative}.sl`, text)
-        let relative = `{name.replace('.', '/')}.sl`
+        let relative = try self.import_path(importer, filename, lines, node)
+        if self.analyzed.get(name) is not None:
+            return Ok(None)
         return match self.read_local_module(relative):
             Ok(text) => self.load_text(name, path.join(self.root, relative), text)
             Err(issue) => Err(import_failure(issue, name, relative, filename, lines, node))
@@ -117,7 +158,7 @@ class SourceProject:
         self.sources.set(filename, name)
         let lines = source_lines(text)
         let nodes = try parse_source(lines, filename)
-        let declared_name = name == ENTRY ? path.stem(filename) : name
+        let declared_name = name == ENTRY ? self.entry_name(filename, nodes) : name
         try declaration(nodes, declared_name, filename, lines, name.starts_with('std.'), name == ENTRY)
         for node in nodes:
             if node.kind == 'ImportStatement':
@@ -128,6 +169,19 @@ class SourceProject:
             self.units.append(compiled)
         let _ = self.active.remove(name)
         return Ok(None)
+
+    fn entry_name(self, filename: string, nodes: list[Node]) -> string:
+        let manifest = self.manifest
+        if manifest is not ProjectManifest:
+            return path.stem(filename)
+        let relative = path.relative(filename, self.root) ?? path.name(filename)
+        let written = relative.slice(0, relative.len() - path.extension(relative).len()).replace('/', '.')
+        if manifest.name != '':
+            let qualified = `{manifest.name}.{written}`
+            for node in nodes:
+                if node.kind == 'ModuleDeclaration' and node.value == qualified:
+                    return qualified
+        return written
 
     pub fn load_entry(self, filename: string) -> Result[None, Error]:
         return self.load_text(ENTRY, filename, try self.read_source(filename))
@@ -142,20 +196,64 @@ fn import_failure(issue: Error, name: string, relative: string, filename: string
             message := `module '{name}' not found at '{relative}'`
     return module_failure(message, filename, lines, node.token.line, node.token.column)
 
+fn filesystem_entry(filename: string) -> bool:
+    return match fs.info(filename, follow=false):
+        Ok(_) => true
+        Err(_) => false
+
 export fn load_project(filename: string, capture_types: bool = true) -> Result[list[CompileUnit], Error]:
     let source = path.normalize(filename)
-    let project = try project_with_prelude(path.parent(source), capture_types)
-    try project.load_entry(source)
+    let absolute = path.normalize(try path.absolute(source))
+    let manifest = try manifest_for(absolute, source)
+    let root = manifest is ProjectManifest ? manifest.root : path.parent(source)
+    let project = try project_with_prelude(root, capture_types, manifest)
+    let loaded = project.load_entry(manifest is ProjectManifest ? absolute : source)
+    try mark_project_failure(loaded, manifest)
     return Ok(project.ordered())
+
+fn mark_project_failure(loaded: Result[None, Error], manifest: Option[ProjectManifest]) -> Result[None, Error]:
+    if manifest is not ProjectManifest:
+        return loaded
+    return match loaded:
+        Ok(_) => loaded
+        Err(problem) => with_project_root(loaded, problem, manifest.root)
+
+fn with_project_root(loaded: Result[None, Error], problem: Error, root: string) -> Result[None, Error]:
+    if problem is SourceFailure:
+        return Err(SourceFailure { ...problem, project_root: root })
+    return loaded
+
+fn manifest_for(absolute: string, source: string) -> Result[Option[ProjectManifest], SourceFailure]:
+    return match find_manifest(path.parent(absolute)):
+        Ok(manifest) => Ok(manifest)
+        Err(problem) => Err(append_entry_syntax(problem, source))
+
+fn append_entry_syntax(failure: SourceFailure, filename: string) -> SourceFailure:
+    return match read_source(filename, MAX_SOURCE_BYTES):
+        Ok(text) => append_parser_failure(failure, path.name(filename), text)
+        Err(_) => failure
+
+fn append_parser_failure(failure: SourceFailure, filename: string, text: string) -> SourceFailure:
+    return match parse_source(source_lines(text), filename):
+        Ok(_) => failure
+        Err(problem) => append_diagnostics(failure, filename, problem.entries)
+
+fn append_diagnostics(failure: SourceFailure, filename: string, entries: list[Diagnostic]) -> SourceFailure:
+    let combined: list[Diagnostic] = []
+    for issue in failure.entries:
+        combined.append(issue)
+    for issue in entries:
+        combined.append(Diagnostic { ...issue, filename: filename })
+    return SourceFailure { ...failure, entries: combined }
 
 export fn load_project_text(filename: string, text: string) -> Result[list[CompileUnit], Error]:
     let project = try project_with_prelude(path.parent(filename), true)
     try project.load_text(ENTRY, filename, text)
     return Ok(project.ordered())
 
-fn project_with_prelude(root: string, capture_types: bool) -> Result[SourceProject, Error]:
+fn project_with_prelude(root: string, capture_types: bool, manifest: Option[ProjectManifest] = None) -> Result[SourceProject, Error]:
     let source = standard_source(CORE)
     if source is not string:
         return Err(CodegenError { message: 'The compiler is missing its standard prelude' })
     let nodes = try parse_source(source_lines(source), '<std>/language/core.sl')
-    return Ok(SourceProject(root, prelude_catalog(nodes), capture_types))
+    return Ok(SourceProject(root, prelude_catalog(nodes), capture_types, manifest))

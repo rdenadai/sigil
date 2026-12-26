@@ -26,7 +26,7 @@ export fn check_failure(input: string, format: string, issue: Error) -> int32:
     if issue is SourceFailure:
         let filename = path.name(input)
         let root = path.parent(path.normalize(input))
-        let display = issue.filename.starts_with('<std>/') ? issue.filename : path.relative(issue.filename, root) ?? issue.filename
+        let display = failure_filename(input, root, format, issue)
         if format == 'json':
             print(diagnostic_json(filename, display, issue.entries))
             return 0
@@ -34,6 +34,25 @@ export fn check_failure(input: string, format: string, issue: Error) -> int32:
         let _ = io.stderr().write(diagnostic_text(filename, failure))
         return 1
     return command_error(`Error: {issue.message}`, 1)
+
+fn failure_filename(input: string, root: string, format: string, issue: SourceFailure) -> string:
+    let file = issue.filename
+    if file.starts_with('<std>/'):
+        return file
+    if issue.project_root == '':
+        return path.relative(file, root) ?? file
+    let target = match path.absolute(input):
+        Ok(value) => path.normalize(value)
+        Err(_) => input
+    if format == 'json':
+        return file == target ? path.name(input) : path.relative(file, issue.project_root) ?? file
+    let cwd = match path.absolute('.'):
+        Ok(value) => path.normalize(value)
+        Err(_) => ''
+    let relative = path.relative(file, cwd)
+    if relative is string and relative != '..' and not relative.starts_with('../'):
+        return relative
+    return file
 
 export fn check_command(args: list[string]) -> int32:
     let filename = ''
