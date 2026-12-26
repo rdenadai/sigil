@@ -42,6 +42,7 @@ export fn describe_record_type(kind: string) -> string:
 
 export class ModuleExports:
     pub c_imports: map[string, Signature] = {}
+    pub c_exports: map[string, Signature] = {}
     pub values: map[string, Binding] = {}
     pub functions: map[string, Signature] = {}
     pub record_types: map[string, string] = {}

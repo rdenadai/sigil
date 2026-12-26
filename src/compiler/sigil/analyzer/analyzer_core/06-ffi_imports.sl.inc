@@ -14,7 +14,10 @@
         if name == 'main' or original == 'main' or name.starts_with('sigil_'):
             self.error(node.token, 'E0332', `{category} '{name}' uses a name reserved for the program entry point and runtime`)
             return
-        if exported or node.children.len() != 5:
+        if exported:
+            self.register_c_export(node, name)
+            return
+        if node.children.len() != 5:
             self.skip(node.token)
             return
         if node.children.get(3).children.len() != 0:
@@ -83,10 +86,14 @@
         signature.pure := effects.value == 'explicit' and not blocking
         signature.finish_parameter := self.finish_parameters.get(original, '')
         let own = self.exports.c_imports.get(name)
+        if not self.check_c_export_conflicts(name, node.token, self.exports, exporting=false):
+            return
         if own is Signature and (variadic != own.c_variadic or kinds != own.parameter_types or kind != own.return_type):
             self.error(node.token, 'E0335', `C symbol '{name}' is declared with two different signatures`)
             return
         for imported_unit in self.modules.values():
+            if not self.check_c_export_conflicts(name, node.token, imported_unit, exporting=false):
+                return
             let previous = imported_unit.c_imports.get(name)
             if previous is Signature and (variadic != previous.c_variadic or kinds != previous.parameter_types or kind != previous.return_type):
                 self.error(node.token, 'E0335', `C symbol '{name}' is declared with two different signatures`)
@@ -95,6 +102,68 @@
         self.functions.set(original, self.signatures.len())
         self.signatures.append(signature)
 
+    fn check_c_export_conflicts(self, name: string, token: Token, scope: ModuleExports, exporting: bool) -> bool:
+        if self.module_name == '':
+            return true
+        let exported = scope.c_exports.get(name) is Signature
+        let position = Token { ...token, end_column: 0 }
+        if exported and exporting:
+            self.error(position, 'E0335', `C symbol '{name}' is exported twice`)
+            return false
+        if exported or exporting and scope.c_imports.get(name) is Signature:
+            self.error(position, 'E0335', `C symbol '{name}' is both exported and imported as an extern`)
+            return false
+        return true
+
+    fn register_c_export(self, node: Node, name: string) -> None:
+        if reserved_c_name(name):
+            self.error(node.token, 'E0332', `C export '{name}' is a C or C++ keyword or reserved name`,
+                       help='A C header cannot declare this name; give the export another C name with as \'...\'')
+            return
+        if node.children.len() != 0 and node.children.get(0).kind == 'Parameters':
+            if node.children.get(3).children.len() != 0:
+                self.error(node.token, 'E0332', `C export '{node.value}' cannot be generic`)
+                return
+            for parameter in node.children.get(0).children:
+                if parameter.kind == 'Variadic':
+                    self.error(node.token, 'E0332', `C export '{node.value}' cannot be variadic`)
+                    return
+                if parameter.children.len() > 1:
+                    self.error(node.token, 'E0332', `C export '{node.value}' cannot have default arguments`)
+                    return
+            if node.children.get(0).value.starts_with('async+') or node.children.get(4).children.len() != 0:
+                self.error(node.token, 'E0336', `C export '{node.value}' must be effect-pure`)
+                return
+        let index = self.signatures.len()
+        self.register(node)
+        if self.signatures.len() == index:
+            return
+        let signature = self.signatures.get(index)
+        for position in 0..signature.parameter_types.len():
+            let kind = signature.parameter_types.get(position)
+            if not is_c_scalar(kind) and not is_c_pointer(kind):
+                let parameter = signature.parameters.get(position).value
+                let shown = self.records.shown(kind, source_types=true)
+                self.error(node.token, 'E0333', `Parameter '{parameter}' of type {shown} cannot cross the C boundary`,
+                           help='Use a C scalar, ptr[T] or cstring')
+                return
+        let returns = signature.return_type
+        if returns != 'none' and not is_c_scalar(returns) and not is_c_pointer(returns):
+            let shown = self.records.shown(returns, source_types=true)
+            self.error(node.token, 'E0333', `Return type {shown} cannot cross the C boundary`,
+                       help='Return a C scalar, ptr[T], cstring or None; convert a cstring with string(...)')
+            return
+        if runtime_c_name(name):
+            self.error(node.token, 'E0335', `C export '{name}' would replace the C library function the program itself uses`,
+                       help='Give the export another name')
+            return
+        if not self.check_c_export_conflicts(name, node.token, self.exports, exporting=true):
+            return
+        for unit in self.modules.values():
+            if not self.check_c_export_conflicts(name, node.token, unit, exporting=true):
+                return
+        signature.c_export_name := name
+        self.exports.c_exports.set(name, signature)
 
     fn c_variadic_argument(self, argument: Node, returns: string) -> string:
         let operand = argument.kind == 'UnaryExpression' and argument.children.len() > 0 ? argument.children.get(0) : argument

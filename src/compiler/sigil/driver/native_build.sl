@@ -5,7 +5,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from check_command import check_failure
-from codegen_driver import compile_object
+from codegen_driver import compile_artifacts
 from codegen_errors import CodegenError
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
@@ -29,13 +29,19 @@ class BuildOptions:
     pub libraries: list[string] = []
     pub link_args: list[string] = []
     pub program_args: list[string] = []
+    pub emits: list[string] = []
+
+record BuildArtifact:
+    kind: string
+    staged: string
+    destination: string
 
 export class BuildPlan:
     pub status: int32 = 0
     pub work: string = ''
-    pub temporary_executable: string = ''
     pub object_file: string = ''
-    pub destination: string = ''
+    pub version_script: string = ''
+    pub artifacts: list[BuildArtifact] = []
     pub linker_args: list[string] = []
     pub program_args: list[string] = []
     pub run: bool = false
@@ -84,14 +90,20 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
                 options.libraries.append(`-l{value}`)
             else if flag == '--link-arg':
                 options.link_args.append(value)
-            else if options.run or value != 'exe':
-                return Err(CodegenError { message: 'Native build currently supports --emit=exe' })
+            else if options.run or value not in ['exe', 'staticlib', 'shared', 'header']:
+                return Err(CodegenError { message: 'Expected --emit=exe, --emit=staticlib, --emit=shared or --emit=header for build' })
+            else if not options.emits.contains(value):
+                options.emits.append(value)
             continue
         if options.source != '':
             return Err(CodegenError { message: `Unexpected argument '{argument}'` })
         options.source := argument
     if options.source == '':
         return Err(CodegenError { message: 'A Sigil source file is required' })
+    if options.emits.len() == 0:
+        options.emits.append('exe')
+    if options.emits.contains('exe') and (options.emits.contains('staticlib') or options.emits.contains('shared')):
+        return Err(CodegenError { message: '--emit=exe and a library (staticlib, shared) need separate builds' })
     return Ok(options)
 
 fn temporary_directory(parent: string) -> Result[string, CodegenError]:
@@ -124,7 +136,9 @@ fn runtime_archive() -> Result[string, Error]:
 fn cleanup(plan: BuildPlan) -> None:
     unsafe:
         let _ = unlink(plan.object_file)
-        let _ = unlink(plan.temporary_executable)
+        let _ = unlink(plan.version_script)
+        for artifact in plan.artifacts:
+            let _ = unlink(artifact.staged)
         let _ = rmdir(plan.work)
 
 fn failed_compilation(plan: BuildPlan, source: string, issue: Error) -> BuildPlan:
@@ -132,7 +146,8 @@ fn failed_compilation(plan: BuildPlan, source: string, issue: Error) -> BuildPla
     return stopped(check_failure(source, 'text', issue))
 
 fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
-    let archive = try runtime_archive()
+    let builds_object = options.emits != ['header']
+    let archive = builds_object ? try runtime_archive() : ''
     let source = try path.absolute(options.source)
     let directory = path.join(path.parent(source), options.directory)
     try fs.make_dir(directory, parents=true)
@@ -143,11 +158,29 @@ fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
     let name = path.stem(source)
     let plan = BuildPlan()
     plan.work := work
-    plan.object_file := path.join(work, 'out.o')
-    plan.temporary_executable := path.join(work, 'program')
-    plan.destination := path.join(directory, name)
+    plan.object_file := builds_object ? path.join(work, 'out.o') : ''
     plan.run := options.run
     plan.program_args := options.program_args
+    let header_file = ''
+    let library = options.emits.contains('staticlib') or options.emits.contains('shared')
+    for kind in options.emits:
+        let filename = match kind:
+            'staticlib' => `lib{name}.a`
+            'shared' => `lib{name}.so`
+            'header' => `{name}.h`
+            _ => name
+        let temporary = match kind:
+            'staticlib' => 'library.a'
+            'shared' => 'library.so'
+            'header' => 'exports.h'
+            _ => 'program'
+        let staged = path.join(work, temporary)
+        let artifact = BuildArtifact { kind: kind, staged: staged, destination: path.join(directory, filename) }
+        plan.artifacts.append(artifact)
+        if kind == 'header':
+            header_file := staged
+        else if kind == 'shared':
+            plan.version_script := path.join(work, 'exports.map')
     let arguments = [plan.object_file, archive]
     for flag in options.search:
         arguments.append(flag)
@@ -157,13 +190,20 @@ fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
         arguments.append(flag)
     for flag in options.link_args:
         arguments.append(flag)
-    for flag in ['-Wl,--gc-sections', '-no-pie', '-lm', '-o', plan.temporary_executable]:
+    for flag in ['-Wl,--gc-sections', '-lm']:
         arguments.append(flag)
     plan.linker_args := arguments
-    let compiled = match compile_object(source, plan.object_file, optimized=options.optimize):
+    let compiled = match make_artifacts(plan, source, archive, options.optimize, library, header_file):
         Ok(_) => plan
         Err(issue) => failed_compilation(plan, options.source, issue)
     return Ok(compiled)
+
+fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string) -> Result[None, Error]:
+    try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script)
+    for artifact in plan.artifacts:
+        if artifact.kind == 'staticlib':
+            try fs.copy(archive, artifact.staged)
+    return Ok(None)
 
 fn stopped(status: int32) -> BuildPlan:
     let result = BuildPlan()
@@ -204,20 +244,45 @@ fn report_wait_error(program: string, message: string) -> int32:
         let _ = dprintf(2, 'Error: %s: %s\n', program, message)
     return 1
 
-fn publish(plan: BuildPlan) -> int32:
+fn publish(artifact: BuildArtifact) -> int32:
     unsafe:
-        if rename(plan.temporary_executable, plan.destination) != 0:
-            return report_wait_error('build', `Could not publish '{plan.destination}'`)
+        if rename(artifact.staged, artifact.destination) != 0:
+            return report_wait_error('build', `Could not publish '{artifact.destination}'`)
     return 0
+
+async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
+    if artifact.kind == 'header':
+        return 0
+    if artifact.kind == 'staticlib':
+        return await invoke('ar', ['rcs', artifact.staged, plan.object_file])
+    let args: list[string] = []
+    for argument in plan.linker_args:
+        args.append(argument)
+    if artifact.kind == 'shared':
+        args.append('-shared')
+        args.append('-Xlinker')
+        args.append(`--version-script={plan.version_script}`)
+    else:
+        args.append('-no-pie')
+    args.append('-o')
+    args.append(artifact.staged)
+    return await invoke('cc', args)
 
 export async fn finish_build(plan: BuildPlan) -> int32:
     if plan.work == '':
         return plan.status
-    let status = await invoke('cc', plan.linker_args)
+    let status: int32 = 0
+    for artifact in plan.artifacts:
+        status := await link_artifact(plan, artifact)
+        if status != 0:
+            break
     if status == 0:
         if plan.run:
-            status := await invoke(plan.temporary_executable, plan.program_args)
+            status := await invoke(plan.artifacts.get(0).staged, plan.program_args)
         else:
-            status := publish(plan)
+            for artifact in plan.artifacts:
+                status := publish(artifact)
+                if status != 0:
+                    break
     cleanup(plan)
     return status

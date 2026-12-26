@@ -303,9 +303,11 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             )
             codegen_name = "main" if main else linkable_codegen_name(module_name, fn)
             c_function = None
-            if node.type == ASTType.EXTERN_DECLARATION:
+            if node.type == ASTType.EXTERN_DECLARATION or node.metadata.get("extern_abi") == "C":
                 c_function = CFunction(
-                    node.metadata.get("c_name", fn), variadic=bool(node.metadata.get("extern_variadic"))
+                    node.metadata.get("c_name", fn),
+                    export=node.type != ASTType.EXTERN_DECLARATION,
+                    variadic=bool(node.metadata.get("extern_variadic")),
                 )
             symbol = FunctionSymbol(
                 fn,

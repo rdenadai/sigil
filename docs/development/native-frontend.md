@@ -90,8 +90,18 @@ own process. `build` places the executable in the source file's `build` director
 by default. `run` inherits the terminal and returns the program's exit status.
 Both accept `--build-dir`, `--link-search`, `--link-lib` and `--link-arg`.
 Set `SIGIL_RUNTIME_ARCHIVE` to use a runtime archive installed elsewhere.
-This driver currently links executables. Library output and the remaining CLI
-and package features still use the existing compiler workflow.
+The driver also builds C libraries and headers from `export extern 'C'` definitions.
+
+```sh
+build/sigil-native build --emit=staticlib --emit=shared --emit=header library.sl
+```
+
+Static and shared libraries use `libNAME.a` and `libNAME.so`. The generated
+`NAME.h` declares the C symbols, including aliases declared with `as`. This path
+supports C scalar types, `cstring`, typed pointers and `None`. Exported functions
+must be effect-pure. Library state is initialized on the first call from C.
+Aggregate C layouts, callbacks and package resolution still need work in the
+native pipeline.
 
 ### Completion criteria
 

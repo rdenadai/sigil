@@ -1,3 +1,5 @@
+const EXPORT_INIT = '@.sigil.ffi.initialize'
+
 fn static_field_name(owner: string, member: string) -> string:
     return `{owner}.{member}`
 
@@ -222,8 +224,9 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
     for parsed in unit.nodes:
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
-        let node = source_declaration(parsed)
-        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternWrapper',
+        let declaration = source_declaration(parsed)
+        let node = declaration.kind == 'ExternWrapper' ? declaration.children.get(declaration.children.len() - 1) : declaration
+        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'ExternDeclaration',
                         'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             continue
         if node.kind == 'ClassDeclaration':
@@ -246,7 +249,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             sections.append(line)
     return Ok(None)
 
-export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenError]:
+export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false) -> Result[string, CodegenError]:
     let functions: map[string, Signature] = {}
     let layouts = LoweredTypes(units)
     let last = units.len() - 1
@@ -256,7 +259,10 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         return Err(CodegenError { message: 'Native codegen requires an entry source' })
     let entry = units.get(last)
     let script: Option[Signature] = None
-    if functions.get(qualified(entry.analysis.module_name, 'main')) is None:
+    let entry_function = functions.get(qualified(entry.analysis.module_name, 'main'))
+    if library and entry_function is Signature:
+        return Err(CodegenError { message: 'A library for C cannot declare main' })
+    if not library and entry_function is None:
         for node in entry.nodes:
             if executable_module_statement(node):
                 script := Signature('main', node.token, [], [], 'none', [], GenericParameters())
@@ -354,9 +360,11 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         if nodes.len() != 0:
             try register_globals(unit, nodes, layouts, globals, sections)
             initializers.append(module_initializer(unit.analysis.module_name))
+    let exports = c_exports(units)
+    let entry_steps = exports.len() == 0 ? initializers : [EXPORT_INIT]
     for unit in units:
         let steps = module_steps.get(unit.analysis.module_name, [])
-        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, initializers, steps, sections):
+        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, entry_steps, steps, sections):
             Ok(_) => ''
             Err(problem) => problem.message
         if failure != '':
@@ -364,7 +372,7 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
     if script is Signature:
         let environment = functions.get(qualified('std.system.env', 'args')) is Signature
         let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
-        for line in try emitter.lower(script, environment, initializers):
+        for line in try emitter.lower(script, environment, entry_steps):
             sections.append(line)
     let next_record: int64 = 0
     let next_class: int64 = 0
@@ -419,6 +427,16 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             operations.emit_element_operations(kind)
         for line in operations.lines:
             sections.append(line)
+    if library:
+        for name in ['sigil_process_wait_for_stop', 'sigil_process_finish_within']:
+            if external.get(name) is string:
+                let method = name.slice('sigil_process_'.len(), name.len())
+                return Err(CodegenError { message: `A library for C cannot call process.{method}: the signals and the end belong to the C program` })
+        internalize_library(sections)
+    if exports.len() != 0:
+        try emit_export_initializer(sections, initializers, external)
+        for signature in exports:
+            emit_c_export(sections, signature, layouts)
     for declaration in external.values():
         sections.append(declaration)
     for name, value in constants:

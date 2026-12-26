@@ -102,6 +102,14 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
         ("protocol Batch:\n    copies: list[Self]\n", None, ["analyzer"]),
         ("protocol Echo[Selfish]:\n    fn echo(self, other: Selfish) -> Selfish\n", None, []),
         ("fn wrong() -> Option[Self]:\n    return None\n", None, ["analyzer"]),
+        ("export extern 'C' as 'template' fn convert() -> int32:\n    return 1\n", None, ["analyzer"]),
+        ("export extern 'C' fn text(value: string) -> None:\n    return\n", None, ["analyzer"]),
+        ("export extern 'C' fn blocked() -> int32:\n    let line = input()\n    return 1\n", None, ["analyzer"]),
+        (
+            "from helper import first\nexport extern 'C' as 'same' fn second() -> int32:\n    return 2\n",
+            "module helper\nexport extern 'C' as 'same' fn first() -> int32:\n    return 1\n",
+            ["analyzer"],
+        ),
         (
             "let seen: list[int64] = []\n"
             "class Loud:\n    pub fn to_string(self) -> string:\n        seen.append(1)\n        return 'loud'\n"

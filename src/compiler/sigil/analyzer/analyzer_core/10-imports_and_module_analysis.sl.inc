@@ -637,7 +637,8 @@
                     if field.node.children.get(0).kind != 'TypeAnnotation':
                         self.static_initializer(layout, field)
                     self.report_static_binding(field)
-        for node in nodes:
+        for item in nodes:
+            let node = item.kind == 'ExternWrapper' ? item.children.get(item.children.len() - 1) : item
             if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':
                 self.statics.context := `function:{node.value}`
                 self.function_body(self.signatures.get(self.functions.get(node.value, 0)))
@@ -664,7 +665,7 @@
                     self.publish(item.value, item.token)
             else if node.kind == 'EnumDeclaration' and self.records.enum_type(node.value) is None:
                 self.skip(node.token)
-            else if node.kind != 'RecordDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'ExternWrapper' and node.kind != 'EffectDeclaration':
+            else if node.kind != 'RecordDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'ExternDeclaration' and node.kind != 'EffectDeclaration':
                 let name = `statement:{node.token.line}:{node.token.column}`
                 self.statics.roots.append(StaticRoot { name: name, token: node.token })
                 self.statics.context := name
@@ -674,6 +675,9 @@
             for declaration in exported:
                 if declaration.kind == 'DestructuringDeclaration':
                     self.publish_pattern(declaration.children.get(1))
+                else if declaration.kind == 'ExternWrapper':
+                    let subject = declaration.children.get(declaration.children.len() - 1)
+                    self.publish(subject.value, subject.token)
                 else:
                     self.publish(declaration.value, declaration.token)
         if self.errors.len() == 0 and self.unsupported is None:
@@ -687,6 +691,10 @@
                     if not self.check_hashed_value(kind, check.token):
                         break
             self.validate_blocking_calls()
+            for signature in self.exports.c_exports.values():
+                if signature.blocking:
+                    let token = Token { ...signature.token, end_column: 0 }
+                    self.error(token, 'E0336', `C export '{signature.name}' must be effect-pure, but it has Blocking`)
             self.validate_annotated_class_prints()
             self.check_owned_bodies()
             if self.module_name != '':

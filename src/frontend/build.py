@@ -10,6 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from src.analyzer.c_symbols import C_HEADER_WORDS, RESERVED_C_SYMBOLS
 from src.cli.toolchain import LinkOptions, archive_command
 from src.main import c_compiler, link_program, run_command
 from src.module_graph import STD_MODULE_ROOT
@@ -51,6 +52,13 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
                         b"\n".join(fragment.read_bytes() for fragment in fragments)
                     )
     bundle_standard_sources(destination)
+    runtime_names = " ".join(sorted(set(RESERVED_C_SYMBOLS) | {"sched_yield"}))
+    header_words = " ".join(sorted(C_HEADER_WORDS))
+    (destination / "analyzer_c_names.sl").write_text(
+        f"export fn c_runtime_names() -> string:\n    return ' {runtime_names} '\n\n"
+        f"export fn c_header_names() -> string:\n    return ' {header_words} '\n",
+        encoding="utf-8",
+    )
 
 
 def _llvm_link_args(library: Path, *, embed_search_path: bool) -> tuple[str, ...]:

@@ -1,3 +1,22 @@
+from analyzer_c_names import c_header_names, c_runtime_names
+
+export fn runtime_c_name(name: string) -> bool:
+    let names = c_runtime_names()
+    return names.contains(` {name} `)
+
+export fn reserved_c_name(name: string) -> bool:
+    let names = c_header_names()
+    if names.contains(` {name} `) or name.contains('__') or (name.len() >= 2 and
+        name.starts_with('_') and 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.contains(name.slice(1, 2))):
+        return true
+    let end = name.find_last('_')
+    if end is int64:
+        let prefix = name.slice(0, end)
+        let suffix = name.slice(end + 1, name.len())
+        return suffix in ['MIN', 'MAX', 'C'] and (prefix.starts_with('INT') or prefix.starts_with('UINT') or
+            prefix in ['SIZE', 'PTRDIFF', 'WCHAR', 'WINT', 'SIG_ATOMIC'])
+    return false
+
 export fn is_c_identifier(name: string) -> bool:
     let first = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'
     let remaining = ''.join([first, '0123456789'])
