@@ -8,6 +8,35 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_codegen_evaluates_membership_left_to_right(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """let current = ''
+fn replace() -> list[string]:
+    current := `other-{2}`
+    return [`kept-{1}`]
+fn main():
+    current := `kept-{1}`
+    print(current in replace())
+    let maybe: Option[string] = 'present'
+    let missing: Option[string] = None
+    let values = [maybe, missing]
+    print('present' in values)
+    print(None in values)
+    print(2 not in {1, 3})
+    print('a' in {'a': 1, 'b': 2})
+    print('é' in 'café')
+    print(7 in 9..=7)
+    print(7 not in 9..7)
+    print(3 in range(9, 0, -3))
+    print(5 not in range(9, 0, -3))
+    print(4 not in range(4))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\n" * 11, "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_maps_keep_values_across_lookup_and_iteration(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """record Snapshot:

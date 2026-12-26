@@ -111,7 +111,11 @@
         self.release(owned)
         return Ok(false)
 
-    fn range_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
+    fn inline_range(self, source: Node) -> bool:
+        return source.kind == 'RangeExpression' or (source.kind == 'CallExpression' and source.value == 'range' and
+            self.signatures.get(qualified(self.scope, 'range')) is None)
+
+    fn range_bounds(self, source: Node) -> Result[RangeBounds, CodegenError]:
         let count = source.children.len()
         let start = count == 1 ? '0' : try self.range_number(source.children.get(0))
         let stop = try self.range_number(source.children.get(count == 1 ? 0 : 1))
@@ -125,6 +129,18 @@
             let descending = self.output(`icmp sgt i64 {start}, {stop}`)
             stride := self.output(`select i1 {descending}, i64 -1, i64 1`)
         let forward = self.output(`icmp sgt i64 {stride}, 0`)
+        return Ok(RangeBounds { start: start, stop: stop, stride: stride, forward: forward,
+            inclusive: source.kind == 'RangeExpression' and source.value == '..=' })
+
+    fn range_before_stop(self, bounds: RangeBounds, item: string) -> string:
+        let less = bounds.inclusive ? 'sle' : 'slt'
+        let greater = bounds.inclusive ? 'sge' : 'sgt'
+        let increasing = self.output(`icmp {less} i64 {item}, {bounds.stop}`)
+        let decreasing = self.output(`icmp {greater} i64 {item}, {bounds.stop}`)
+        return self.output(`select i1 {bounds.forward}, i1 {increasing}, i1 {decreasing}`)
+
+    fn range_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
+        let bounds = try self.range_bounds(source)
         let position = self.entry_slot('i64')
         let label = self.next_label()
         let condition = `range_test{label}`
@@ -132,16 +148,11 @@
         let step = `range_step{label}`
         let next_block = `range_next{label}`
         let done = `range_done{label}`
-        self.lines.append(`    store i64 {start}, ptr {position}`)
+        self.lines.append(`    store i64 {bounds.start}, ptr {position}`)
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
         let current = self.output(`load i64, ptr {position}`)
-        let inclusive = source.kind == 'RangeExpression' and source.value == '..='
-        let less = inclusive ? 'sle' : 'slt'
-        let greater = inclusive ? 'sge' : 'sgt'
-        let increasing = self.output(`icmp {less} i64 {current}, {stop}`)
-        let decreasing = self.output(`icmp {greater} i64 {current}, {stop}`)
-        let enters = self.output(`select i1 {forward}, i1 {increasing}, i1 {decreasing}`)
+        let enters = self.range_before_stop(bounds, current)
         self.lines.append(`    br i1 {enters}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
         let value = element == 'int64' ? current : self.output(`trunc i64 {current} to {self.layouts.llvm_type(element)}`)
@@ -149,7 +160,7 @@
                           [Operand { kind: element, value: value }])
         self.lines.append(`{step}:`)
         let old = self.output(`load i64, ptr {position}`)
-        let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {stride})`)
+        let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {bounds.stride})`)
         let overflowed = self.output(`extractvalue \{ i64, i1 \} {stepped}, 1`)
         self.lines.append(`    br i1 {overflowed}, label %{done}, label %{next_block}`)
         self.lines.append(`{next_block}:`)
@@ -173,7 +184,6 @@
             return self.collection_for(node, source, 'map', mapping.get(0), mapping.get(1))
         if kind == 'string':
             return self.string_for(node, source)
-        if kind.starts_with('range[') and (source.kind == 'RangeExpression' or
-            source.kind == 'CallExpression' and source.value == 'range' and self.signatures.get(qualified(self.scope, 'range')) is None):
+        if kind.starts_with('range[') and self.inline_range(source):
             return self.range_for(node, source, kind.slice(6, kind.len() - 1))
         return Err(unsupported(node))

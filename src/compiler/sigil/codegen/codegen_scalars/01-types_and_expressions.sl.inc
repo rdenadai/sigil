@@ -55,6 +55,13 @@ record LoopLabels:
     exit: string
     scope_start: int64
 
+record RangeBounds:
+    start: string
+    stop: string
+    stride: string
+    forward: string
+    inclusive: bool
+
 class ScalarFunction:
     lines: list[string] = []
     allocations: list[string] = []
@@ -313,6 +320,8 @@ class ScalarFunction:
             if info is Annotation and info.reference_module == '@type-test':
                 return self.option_type_test(node, info.reference_name)
             return self.identity(node)
+        if node.token.kind == 'IN' or node.value == 'not in':
+            return self.membership(node)
         if node.kind in ['BinaryExpression', 'LogicalExpression']:
             if kind == 'bool':
                 let result = node.token.kind in ['AND', 'OR'] ? try self.logic(node) : try self.compare(node)

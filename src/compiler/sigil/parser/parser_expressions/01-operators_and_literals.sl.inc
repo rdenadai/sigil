@@ -569,7 +569,7 @@ export class ExpressionParser:
             if op.kind == 'NOT' and minimum <= 6 and self.tokens.get(self.position + 1).kind == 'IN':
                 let _ = self.advance()
                 let _ = self.advance()
-                let right = try self.expression(7, depth + 1)
+                let right = try self.membership_range(try self.expression(7, depth + 1), depth + 1)
                 let next = self.peek().kind
                 let more_membership = next == 'NOT' and self.tokens.get(self.position + 1).kind == 'IN'
                 if next == 'IS' or comparison(next) or more_membership:
@@ -593,7 +593,8 @@ export class ExpressionParser:
                 continue
             let _ = self.advance()
             let right_binding = op.kind == '**' ? power : power + 1
-            let right = try self.expression(right_binding, depth + 1)
+            let operand = try self.expression(right_binding, depth + 1)
+            let right = op.kind == 'IN' ? try self.membership_range(operand, depth + 1) : operand
             let logical = comparison(op.kind) or op.kind == 'AND' or op.kind == 'OR'
             if comparison(op.kind) and comparison(self.peek().kind):
                 if not ordered_comparison(op.kind):
@@ -611,3 +612,11 @@ export class ExpressionParser:
                 left := Node('RangeExpression', op.kind, op, [left, right])
             else:
                 left := Node(logical ? 'LogicalExpression' : 'BinaryExpression', op.kind, op, [left, right])
+
+    fn membership_range(self, start: Node, depth: int64) -> Result[Node, ParseIssue]:
+        let result = start
+        loop self.peek().kind in ['..', '..=']:
+            let operator = self.advance()
+            let stop = try self.expression(7, depth)
+            result := Node('RangeExpression', operator.kind, operator, [result, stop])
+        return Ok(result)
