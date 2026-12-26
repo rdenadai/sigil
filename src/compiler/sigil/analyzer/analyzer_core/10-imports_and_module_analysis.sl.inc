@@ -606,12 +606,12 @@
                 self.register_extern(node)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
-        if self.module_name == '':
-            for layout in self.class_order:
-                for name in layout.static_fields.keys():
-                    let field = layout.static_fields.get(name)
-                    if field is ClassField and field.eager:
-                        self.report_static_binding(field)
+        for layout in self.class_order:
+            for field in layout.static_fields.values():
+                if field.eager:
+                    if field.node.children.get(0).kind != 'TypeAnnotation':
+                        self.static_initializer(layout, field)
+                    self.report_static_binding(field)
         for node in nodes:
             if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':
                 self.statics.context := `function:{node.value}`

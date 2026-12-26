@@ -23,9 +23,9 @@ fn next() -> string:
     return `name-{first}`
 
 class Counter:
-    pub static total: int32 = 5
+    pub static total = 5
     pub static const limit: int32 = 10
-    pub static name: string = next()
+    pub static name = next()
     pub static maybe: Option[string]
 
     fn new():
@@ -88,11 +88,13 @@ fn main():
     Child.count := 8
     s.Store.count++
     s.Store.names.append(`next-{s.current()}`)
+    s.Store.names := Store.names
     print(Store.count)
     print(s.Store.names)
     let old = s.Store.saved.leaf
     s.Store.saved.leaf.n += s.replace()
     print(old.n)
+    s.Store.saved.leaf.n += s.replace()
     let old_new_count = s.Store.saved.leaf.n++
     print(old_new_count)
     print(Store.saved.leaf.n)

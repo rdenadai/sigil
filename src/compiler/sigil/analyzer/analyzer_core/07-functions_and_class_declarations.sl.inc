@@ -175,7 +175,8 @@
                         self.statics.fields.set(self.static_key(layout, member.value), field)
                 else:
                     layout.fields.set(member.value, field)
-                self.annotate(member, kind)
+                if not is_static or annotated:
+                    self.annotate(member, kind)
             else:
                 self.declare_class_method(layout, member)
         self.current_class := ''

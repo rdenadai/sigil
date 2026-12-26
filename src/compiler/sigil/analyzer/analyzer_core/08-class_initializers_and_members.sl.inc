@@ -29,9 +29,9 @@
                                            token: field.node.token, mutable: not field.constant })
 
     fn static_initializer(self, layout: ClassLayout, field: ClassField) -> None:
-        if not field.eager:
-            self.report_static_binding(field)
         if not field.initialized:
+            if not field.eager:
+                self.report_static_binding(field)
             return
         let member = field.node
         let name = self.static_key(layout, member.value)
@@ -39,12 +39,20 @@
             self.statics.roots.append(StaticRoot { name: name, token: member.token })
             self.statics.context := name
         self.before_instance := true
-        let value = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
-        let actual = self.expression_type(value, field.kind)
+        let written = member.children.get(0).kind == 'TypeAnnotation'
+        let value = member.children.get(written ? 1 : 0)
+        let actual = self.expression_type(value, written ? field.kind : '')
         self.before_instance := false
         self.statics.context := `class:{layout.name}`
-        if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
+        if not written and actual != '':
+            if self.records.stores_c_pointer(actual):
+                self.stored_pointer_error(`Field '{member.value}' of '{layout.node.value}'`, actual, layout.node.token)
+            field.kind := actual
+            self.annotate(member, actual)
+        else if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
             self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
+        if not field.eager:
+            self.report_static_binding(field)
 
     fn validate_static_initialization(self) -> None:
         if self.statics.fields.len() == 0:
@@ -87,7 +95,8 @@
             if member.kind == 'ClassAttribute':
                 let storage = layout.static_fields.get(member.value)
                 if storage is ClassField:
-                    self.static_initializer(layout, storage)
+                    if not storage.eager or member.children.get(0).kind == 'TypeAnnotation':
+                        self.static_initializer(layout, storage)
                     continue
                 let field = layout.fields.get(member.value)
                 if field is ClassField and field.initialized:
