@@ -11,6 +11,7 @@
             let element = match family:
                 'string' => 'string'
                 'list' => list_element(kind)
+                'array' => array_parts(kind).get(0)
                 'set' => set_element(kind)
                 'map' => map_parts(kind).get(0)
                 _ => ''

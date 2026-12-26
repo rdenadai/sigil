@@ -52,13 +52,14 @@
             let _ = self.managed_slots.pop()
         return Ok(list_value)
 
-    fn check_index(self, list_value: string, index: string, name: string, token: Token) -> None:
-        let length = self.list_length(list_value)
+    fn check_index(self, receiver: Operand, index: string, name: string, token: Token) -> None:
+        let length = self.collection_length(receiver)
         let relation = name == 'insert' ? 'ugt' : 'uge'
         let invalid = self.output(`icmp {relation} i64 {index}, {length}`)
         let label = self.next_label()
-        let operation = `.list.{name}`
-        self.constants.set(operation, `list.{name}`)
+        let family = self.layouts.reference_family(receiver.kind)
+        let operation = `.{family}.{name}`
+        self.constants.set(operation, `{family}.{name}`)
         let place = (token.line << 32) | token.column
         self.lines.append(`    br i1 {invalid}, label %invalid_index{label}, label %valid_index{label}`)
         self.lines.append(`invalid_index{label}:`)
@@ -66,35 +67,36 @@
         self.lines.append('    unreachable')
         self.lines.append(`valid_index{label}:`)
 
-    fn check_indexed_status(self, status: string, list_value: string, index: string, name: string, token: Token) -> None:
+    fn check_indexed_status(self, status: string, receiver: Operand, index: string, name: string, token: Token) -> None:
         let failed = self.output(`icmp eq i8 {status}, 0`)
         let label = self.next_label()
         self.lines.append(`    br i1 {failed}, label %list_failed{label}, label %list_ready{label}`)
         self.lines.append(`list_failed{label}:`)
-        self.check_index(list_value, index, name, token)
+        self.check_index(receiver, index, name, token)
         self.trap('.out_of_memory', token)
         self.lines.append(`list_ready{label}:`)
 
-    fn list_member(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
+    fn sequence_member(self, receiver: Operand, member: Node, token: Token, family: string) -> Result[Operand, CodegenError]:
         if member.kind != 'CallExpression':
             return Err(unsupported(member))
-        if receiver.owned:
-            self.hold_temporary(receiver)
-        let result = try self.list_operation(receiver, member, list_element(receiver.kind), token)
-        if receiver.owned:
-            let _ = self.managed_slots.pop()
+        let start = self.managed_slots.len()
+        let stable = member.children.len() == 0 ? receiver : self.hold_argument(receiver)
+        let element = family == 'list' ? list_element(receiver.kind) : array_parts(receiver.kind).get(0)
+        let result = try self.sequence_operation(stable, member, element, token, family)
+        if member.children.len() == 0:
             self.release(receiver)
+        self.release_temporaries(start)
         return Ok(result)
 
-    fn list_operation(self, receiver: Operand, member: Node, element: string, token: Token) -> Result[Operand, CodegenError]:
-        let list_value = receiver.value
+    fn sequence_operation(self, receiver: Operand, member: Node, element: string, token: Token, family: string) -> Result[Operand, CodegenError]:
+        let sequence = receiver.value
         let name = member.value
         if name == 'len':
-            return Ok(Operand { kind: 'int64', value: self.list_length(list_value) })
+            return Ok(Operand { kind: 'int64', value: self.collection_length(receiver) })
         if name == 'sort':
             return self.lower_list_sort(receiver, member, element, token)
         if name in ['clear', 'reverse']:
-            let status = self.output(`call i8 @sigil_list_{name}(ptr {list_value})`)
+            let status = self.output(`call i8 @sigil_list_{name}(ptr {sequence})`)
             self.check_status(status, token)
             return Ok(Operand { kind: 'none', value: '' })
         if name in ['pop', 'pop_first']:
@@ -104,7 +106,7 @@
             let argument = member.children.get(0)
             let value = try self.convert(try self.expression(argument), element, argument)
             self.store_element(slot, element, value.value)
-            let status = self.output(`call i8 @sigil_list_{name}(ptr {list_value}, ptr {slot})`)
+            let status = self.output(`call i8 @sigil_{family}_{name}(ptr {sequence}, ptr {slot})`)
             self.release(value)
             if name == 'contains':
                 return Ok(Operand { kind: 'bool', value: self.output(`icmp ne i8 {status}, 0`) })
@@ -114,27 +116,27 @@
             return Err(unsupported(member))
         let first = member.children.get(0)
         let index = try self.coerce(try self.expression(first), 'int64', first)
-        let arguments = `ptr {list_value}, i64 {index}, ptr {slot}`
+        let arguments = `ptr {sequence}, i64 {index}, ptr {slot}`
         if name == 'get' and member.children.len() == 2:
             let fallback = member.children.get(1)
             let value = try self.convert(try self.expression(fallback), element, fallback)
             self.store_element(slot, element, self.retain(value))
             let access = list_access_name(element, 'get')
-            let get_or = access == 'sigil_list_get' ? 'sigil_list_get_or' : access
+            let get_or = family == 'array' ? 'sigil_array_get_or' : access == 'sigil_list_get' ? 'sigil_list_get_or' : access
             let _ = self.output(`call i8 @{get_or}({arguments})`)
             return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
         if name in ['set', 'insert']:
             let item = member.children.get(1)
             let value = try self.convert(try self.expression(item), element, item)
             self.store_element(slot, element, value.value)
-            let access = name == 'set' ? list_access_name(element, 'set') : 'sigil_list_insert'
+            let access = family == 'array' ? 'sigil_array_set' : name == 'set' ? list_access_name(element, 'set') : 'sigil_list_insert'
             let status = self.output(`call i8 @{access}({arguments})`)
             self.release(value)
-            self.check_indexed_status(status, list_value, index, name, token)
+            self.check_indexed_status(status, receiver, index, name, token)
             return Ok(Operand { kind: 'none', value: '' })
-        let access = name == 'remove' ? 'sigil_list_pop' : list_access_name(element, 'get')
+        let access = family == 'array' ? 'sigil_array_get' : name == 'remove' ? 'sigil_list_pop' : list_access_name(element, 'get')
         let status = self.output(`call i8 @{access}({arguments})`)
-        self.check_indexed_status(status, list_value, index, name, token)
+        self.check_indexed_status(status, receiver, index, name, token)
         return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
 
     fn list_pop(self, receiver: Operand, name: string, element: string, token: Token) -> Result[Operand, CodegenError]:

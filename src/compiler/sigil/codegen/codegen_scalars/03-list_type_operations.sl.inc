@@ -9,7 +9,7 @@
             self.release(operand)
             return copy
         let family = self.layouts.reference_family(operand.kind)
-        if family in ['list', 'map', 'set']:
+        if family in ['list', 'array', 'map', 'set']:
             let copy = self.output(`call ptr @sigil_{family}_copy_frozen(ptr {operand.value})`)
             let was_present = self.output(`icmp ne ptr {operand.value}, null`)
             let no_copy = self.output(`icmp eq ptr {copy}, null`)
@@ -49,7 +49,7 @@
             let compare = object_layout.defines_equality() ? class_symbol(kind, 'equals') : '@.sigil.class.same_identity'
             return self.output(`call i1 {compare}(ptr {left}, ptr {right})`)
         let family = self.layouts.reference_family(kind)
-        if family in ['string', 'list', 'map', 'set']:
+        if family in ['string', 'list', 'array', 'map', 'set']:
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)
         let ty = self.layouts.llvm_type(kind)

@@ -63,9 +63,10 @@
             self.put_text('None')
             return Ok(None)
         let family = self.layouts.reference_family(kind)
-        if family in ['list', 'set', 'map']:
+        if family in ['list', 'array', 'set', 'map']:
             let parts = match family:
                 'list' => [list_element(kind)]
+                'array' => [array_parts(kind).get(0)]
                 'set' => [set_element(kind)]
                 _ => map_parts(kind)
             let value = self.output(`load ptr, ptr {address}`)

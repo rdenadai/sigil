@@ -15,7 +15,7 @@ from codegen_literals import decode_text, float_constant
 from codegen_objects import CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_VALUE, protocol_box_table, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_layouts, record_type
-from codegen_types import LoweredTypes, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
+from codegen_types import LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -266,6 +266,8 @@ class ScalarFunction:
             return self.record_expression(node, kind)
         if node.kind == 'ListLiteral':
             return self.list_literal(node, kind)
+        if node.kind == 'ArrayLiteral':
+            return self.array_literal(node, kind)
         if node.kind in ['MapLiteral', 'SetLiteral']:
             return self.hashed_literal(node, kind)
         if node.kind == 'TupleLiteral' and kind.starts_with('tuple['):
@@ -274,7 +276,7 @@ class ScalarFunction:
             let call_info = self.kinds.get(key(node.kind, node.token, node.value))
             let argument = node.children.get(0)
             let argument_kind = self.node_kind(argument)
-            if call_info is Annotation and call_info.reference_module == '' and self.layouts.reference_family(argument_kind) in ['list', 'map', 'set']:
+            if call_info is Annotation and call_info.reference_module == '' and self.layouts.reference_family(argument_kind) in ['list', 'array', 'map', 'set']:
                 let receiver = try self.expression(argument)
                 let count = self.collection_length(receiver)
                 self.release(receiver)
@@ -348,8 +350,9 @@ class ScalarFunction:
         let protocol_layout = self.layouts.protocols.get(receiver.kind)
         if protocol_layout is LoweredProtocol:
             return self.protocol_member(receiver, protocol_layout, member, token)
-        if list_element(receiver.kind) != '':
-            return self.list_member(receiver, member, token)
+        let family = self.layouts.reference_family(receiver.kind)
+        if family in ['list', 'array']:
+            return self.sequence_member(receiver, member, token, family)
         if self.layouts.reference_family(receiver.kind) in ['map', 'set']:
             return self.hashed_member(receiver, member, token)
         if scalar(receiver.kind):
@@ -680,7 +683,7 @@ class ScalarFunction:
         let family = self.layouts.reference_family(left.kind)
         let aggregate = (left.kind.starts_with('tuple[') or sum_parts(left.kind).len() != 0 or
             self.layouts.records.get(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
-        if left.kind == right.kind and (family in ['class', 'enum', 'list', 'map', 'set'] or aggregate):
+        if left.kind == right.kind and (family in ['class', 'enum', 'list', 'array', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
                 return Err(unsupported(operator))
             let same = self.equal_values(left.kind, left.value, right.value)

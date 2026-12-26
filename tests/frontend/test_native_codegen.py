@@ -66,10 +66,6 @@ fn main() -> int32:
             "E0300: Cannot compare identity of list[int32] with list[string]",
         ),
         (
-            "fn main():\n    let values: array[int32, 2] = ![1, 2]\n",
-            "Native codegen has no lowering for ArrayLiteral",
-        ),
-        (
             "extern 'C' fn abs(value: int32) -> int32\nfn main():\n    print(abs(-1))\n",
             "needs an unsafe: block",
         ),

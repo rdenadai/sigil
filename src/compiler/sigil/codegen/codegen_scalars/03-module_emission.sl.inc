@@ -87,6 +87,13 @@ fn text_runtime() -> list[string]:
             'declare i8 @sigil_char_is_digit(i32)', 'declare i8 @sigil_char_is_space(i32)',
             'declare ptr @sigil_float_fixed(double, i64)']
 
+fn array_runtime() -> list[string]:
+    return ['declare ptr @sigil_array_new(ptr, ptr, i64)', 'declare ptr @sigil_array_copy_frozen(ptr)',
+            'declare void @sigil_array_retain(ptr)', 'declare void @sigil_array_release(ptr)',
+            'declare i64 @sigil_array_len(ptr)', 'declare i8 @sigil_array_get(ptr, i64, ptr)',
+            'declare i8 @sigil_array_get_or(ptr, i64, ptr)', 'declare i8 @sigil_array_set(ptr, i64, ptr)',
+            'declare i8 @sigil_array_contains(ptr, ptr)', 'declare i8 @sigil_array_equals(ptr, ptr)']
+
 fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: LoweredTypes, is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
         if signature.native_intrinsic != '':
@@ -263,6 +270,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
                 return Err(CodegenError { message: `Conflicting C declarations for {name}` })
             external.set(name, declaration)
     for declaration in list_runtime():
+        sections.append(declaration)
+    for declaration in array_runtime():
         sections.append(declaration)
     for declaration in hashed_runtime():
         sections.append(declaration)

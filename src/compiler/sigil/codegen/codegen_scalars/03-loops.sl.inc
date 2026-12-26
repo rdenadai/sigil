@@ -47,7 +47,7 @@
         if family == 'map':
             let _ = self.output(`call i8 @sigil_map_entry_at(ptr {owned.value}, i64 {index}, ptr {storage}, ptr {associated_slot})`)
         else:
-            let access = family == 'list' ? list_access_name(element, 'get') : 'sigil_set_get'
+            let access = family == 'list' ? list_access_name(element, 'get') : `sigil_{family}_get`
             let _ = self.output(`call i8 @{access}(ptr {owned.value}, i64 {index}, ptr {storage})`)
         let value = self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: self.needs_storage(element) }
@@ -176,6 +176,9 @@
         let element = list_element(kind)
         if element != '':
             return self.collection_for(node, source, 'list', element)
+        let fixed = array_parts(kind)
+        if fixed.len() == 2:
+            return self.collection_for(node, source, 'array', fixed.get(0))
         let member = set_element(kind)
         if member != '':
             return self.collection_for(node, source, 'set', member)

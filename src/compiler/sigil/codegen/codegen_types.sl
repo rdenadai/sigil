@@ -33,6 +33,9 @@ export fn width(kind: string) -> int64:
 export fn list_element(kind: string) -> string:
     return kind.starts_with('list[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
 
+export fn array_parts(kind: string) -> list[string]:
+    return kind.starts_with('array[') and kind.ends_with(']') ? type_arguments(kind, 6) : []
+
 export fn set_element(kind: string) -> string:
     return kind.starts_with('set[') and kind.ends_with(']') ? kind.slice(4, kind.len() - 1) : ''
 
@@ -138,6 +141,8 @@ export class LoweredTypes:
             return 'string'
         if list_element(kind) != '':
             return 'list'
+        if kind.starts_with('array['):
+            return 'array'
         if kind.starts_with('map['):
             return 'map'
         if kind.starts_with('set['):
@@ -158,6 +163,9 @@ export class LoweredTypes:
         let element = list_element(kind)
         if element != '':
             return self.available(element)
+        if kind.starts_with('array['):
+            let parts = array_parts(kind)
+            return parts.len() == 2 and self.available(parts.get(0))
         let key = set_element(kind)
         if key != '':
             return self.available(key) and self.hashable(key)
