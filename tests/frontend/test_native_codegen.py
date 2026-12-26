@@ -71,6 +71,10 @@ fn main() -> int32:
     [
         ("fn main() -> int32:\n    return false\n", "Cannot return bool"),
         ("fn main():\n    let values = ['a']\n", "Native codegen has no lowering for ListLiteral"),
+        (
+            "extern 'C' fn abs(value: int32) -> int32\nfn main():\n    print(abs(-1))\n",
+            "needs an unsafe: block",
+        ),
     ],
 )
 def test_native_codegen_rejects_invalid_or_unimplemented_programs(
@@ -177,3 +181,100 @@ fn main():
         "start Sigil: 2\ntrue\nstart Sigil: 2\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_codegen_owns_nested_record_fields(native_codegen: Path, tmp_path: Path) -> None:
+    source = """record Parcel:
+    name: string
+    count: int32
+record Box:
+    item: Parcel
+fn make(label: string) -> Box:
+    return Box { item: Parcel { name: label, count: 41 } }
+fn main():
+    print(make('temporary').item.name)
+    let box = make('stored')
+    print(box.item.name)
+    print(box.item.count + 1)
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "temporary\nstored\n42\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_branches_on_options_and_results(native_codegen: Path, tmp_path: Path) -> None:
+    source = """fn halve(x: int32) -> Result[int32, string]:
+    if x < 0:
+        return Err('invalid')
+    return Ok(x // 2)
+fn take(x: int32) -> Result[int32, string]:
+    let answer = try halve(x)
+    print(answer + 1)
+    return Ok(answer + 1)
+fn text(flag: bool) -> Option[string]:
+    return flag ? 'present' : None
+fn fallback() -> string:
+    print('used fallback')
+    return 'absent'
+fn main():
+    let good = take(6)
+    let bad = take(-2)
+    print(text(true) ?? fallback())
+    print(text(false) ?? fallback())
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "4\npresent\nused fallback\nabsent\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_calls_c_and_accesses_typed_pointers(native_codegen: Path, tmp_path: Path) -> None:
+    source = """extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn strlen(text: string) -> int64
+fn main() -> int32:
+    print(ptr[int32]().is_null())
+    unsafe:
+        let bytes = calloc(2, 4)
+        if bytes.is_null():
+            return 1
+        let first = ptr[int32](bytes)
+        let second = first.offset(1)
+        first.write(19)
+        second.write(23)
+        print(first.read() + second.read())
+        free(bytes)
+        let length = strlen('Sigil λ')
+    print(length)
+    return 0
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "true\n42\n8\n", "")

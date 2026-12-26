@@ -69,8 +69,11 @@ build/sigil-native compile-object example.sl build/example.o
 ```
 
 The experimental backend covers scalar functions, checked integer operations,
-floating-point arithmetic, control flow, strings and string interpolation. The
-`compile-object` command resolves imports among local `.sl` files, including
+floating-point arithmetic, control flow, strings and string interpolation. It
+also supports records with explicit field values, `Option` and `Result`
+values, `??`, ternaries, and `try` with the same error type as the enclosing
+function. Fixed-arity C imports and typed pointer operations use the C ABI.
+The `compile-object` command resolves imports among local `.sl` files, including
 aliases and transitive imports. Both commands emit an object that links with
 the existing Sigil C runtime. Use `SIGIL_NATIVE_CODEGEN` to run the native
 codegen tests against the resulting compiler executable. The same executable

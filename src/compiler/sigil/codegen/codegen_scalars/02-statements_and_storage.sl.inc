@@ -1,0 +1,212 @@
+    fn bind(self, name: string, operand: Operand) -> None:
+        let slot = `%local{self.next_label()}`
+        let ty = llvm_type(operand.kind)
+        self.allocations.append(`    {slot} = alloca {ty}`)
+        let value = self.retain(operand)
+        self.lines.append(`    store {ty} {value}, ptr {slot}`)
+        let storage = StorageSlot { kind: operand.kind, address: slot }
+        self.values.set(name, storage)
+        if self.needs_storage(operand.kind):
+            self.managed_slots.append(storage)
+
+    fn block(self, nodes: list[Node], scoped: bool = true) -> Result[bool, CodegenError]:
+        let before = self.values
+        let start = self.managed_slots.len()
+        if scoped:
+            self.values := {}
+            for name, slot in before:
+                self.values.set(name, slot)
+        let finished = false
+        for node in nodes:
+            if finished:
+                break
+            finished := try self.statement(node)
+        if scoped:
+            if not finished:
+                self.unwind(start)
+            loop self.managed_slots.len() > start:
+                let _ = self.managed_slots.pop()
+            self.values := before
+        return Ok(finished)
+
+    fn conditional(self, node: Node) -> Result[bool, CodegenError]:
+        let group = self.next_label()
+        let merge = `join{group}`
+        let continues = false
+        let ends_with_else = false
+        for index in 0..node.children.len():
+            let branch = node.children.get(index)
+            let otherwise = branch.kind == 'ElseStatement'
+            let more = index + 1 < node.children.len()
+            let fallthrough = more ? `test{group}.{index + 1}` : merge
+            ends_with_else := otherwise
+            if not otherwise:
+                let condition = try self.condition(branch.children.get(0))
+                let entered = `branch{group}.{index}`
+                self.lines.append(`    br i1 {condition}, label %{entered}, label %{fallthrough}`)
+                self.lines.append(`{entered}:`)
+            let statements = otherwise ? branch.children : branch.children.get(1).children
+            if not (try self.block(statements)):
+                self.lines.append(`    br label %{merge}`)
+                continues := true
+            if more:
+                self.lines.append(`{fallthrough}:`)
+        if not ends_with_else or continues:
+            self.lines.append(`{merge}:`)
+            return Ok(false)
+        return Ok(true)
+
+    fn loop_statement(self, node: Node) -> Result[bool, CodegenError]:
+        let group = self.next_label()
+        let condition = node.children.get(0).children
+        let labels = LoopLabels { entry: `loop{group}`, exit: `exit{group}`, scope_start: self.managed_slots.len() }
+        let body = `body{group}`
+        self.lines.append(`    br label %{labels.entry}`)
+        self.lines.append(`{labels.entry}:`)
+        let decision = condition.len() == 0 ? 'true' : try self.condition(condition.get(0))
+        self.lines.append(`    br i1 {decision}, label %{body}, label %{labels.exit}`)
+        self.lines.append(`{body}:`)
+        self.loops.append(labels)
+        let finished = try self.block(node.children.get(1).children)
+        let _ = self.loops.pop()
+        if not finished:
+            self.lines.append(`    br label %{labels.entry}`)
+        self.lines.append(`{labels.exit}:`)
+        return Ok(false)
+
+    fn statement(self, node: Node) -> Result[bool, CodegenError]:
+        if node.kind == 'ReturnStatement':
+            if node.children.len() == 0:
+                self.unwind(0)
+                self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
+            else:
+                let child = node.children.get(0)
+                let operand = try self.expression(child)
+                let converted = try self.coerce(operand, self.returns, child)
+                let value = self.retain(Operand { kind: self.returns, value: converted, owned: operand.owned })
+                self.unwind(0)
+                self.lines.append(`    ret {llvm_type(self.returns)} {value}`)
+            return Ok(true)
+        if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
+            let first = node.children.get(0)
+            if first.kind == 'TypeAnnotation' and node.children.len() < 2:
+                return Err(unsupported(node))
+            let child = node.children.get(first.kind == 'TypeAnnotation' ? 1 : 0)
+            let operand = try self.expression(child)
+            let kind = self.node_kind(node)
+            let value = try self.coerce(operand, kind, child)
+            self.bind(node.value, Operand { kind: kind, value: value, owned: operand.owned })
+            return Ok(false)
+        if node.kind == 'ConditionalStatement':
+            return self.conditional(node)
+        if node.kind == 'UnsafeBlock':
+            return self.block(node.children, scoped=false)
+        if node.kind == 'LoopStatement':
+            return self.loop_statement(node)
+        if node.kind in ['BreakStatement', 'ContinueStatement'] and self.loops.len() > 0:
+            let labels = self.loops.get(self.loops.len() - 1)
+            let target = node.kind == 'BreakStatement' ? labels.exit : labels.entry
+            self.unwind(labels.scope_start)
+            self.lines.append(`    br label %{target}`)
+            return Ok(true)
+        if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
+            let slot = self.values.get(node.children.get(0).value)
+            if slot is not StorageSlot or node.token.kind not in ['=', ':=']:
+                return Err(unsupported(node))
+            let child = node.children.get(1)
+            let operand = try self.expression(child)
+            let converted = try self.coerce(operand, slot.kind, child)
+            let value = self.retain(Operand { kind: slot.kind, value: converted, owned: operand.owned })
+            if self.needs_storage(slot.kind):
+                self.release_slot(slot)
+            self.lines.append(`    store {llvm_type(slot.kind)} {value}, ptr {slot.address}`)
+            return Ok(false)
+        if node.kind == 'CallExpression' and node.value == 'print' and self.signatures.get(qualified(self.scope, 'print')) is None and self.kinds.get(key(node.kind, node.token, node.value)) is Annotation:
+            if node.children.len() != 1:
+                return Err(unsupported(node))
+            let child = node.children.get(0)
+            let operand = try self.expression(child)
+            if operand.kind == 'string':
+                self.lines.append(`    call void @sigil_print_string(ptr {operand.value})`)
+                self.release(operand)
+                return Ok(false)
+            let suffix = match operand.kind:
+                'bool' => 'bool'
+                'char' => 'char'
+                'int64' => 'i64'
+                'float32' => 'f32'
+                'float64' => 'f64'
+                _ => 'i32'
+            let kind = operand.kind == 'int64' or floating(operand.kind) ? operand.kind : 'int32'
+            let value = try self.coerce(operand, kind, child)
+            self.lines.append(`    call void @sigil_print_{suffix}({llvm_type(kind)} {value})`)
+            return Ok(false)
+        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember']:
+            self.release(try self.expression(node))
+            return Ok(false)
+        return Err(unsupported(node))
+
+    fn literal_text(self, text: string) -> Operand:
+        let bytes = encoding.utf8(text)
+        let name = `.text.{encoding.hex(bytes)}`
+        self.constants.set(name, text)
+        let value = self.output(`call ptr @sigil_string_new_static(ptr @{name}, i64 {bytes.len()}, i64 {text.len()})`)
+        return Operand { kind: 'string', value: value, owned: true }
+
+    fn format_text(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
+        if operand.kind == 'string':
+            return Ok(operand)
+        let suffix = match operand.kind:
+            'bool' => 'format_bool'
+            'char' => 'string_from_scalar'
+            'int64' => 'format_i64'
+            'float32' => 'format_f32'
+            'float64' => 'format_f64'
+            _ => 'format_i32'
+        let kind = operand.kind == 'int64' or floating(operand.kind) ? operand.kind : 'int32'
+        let value = try self.coerce(operand, kind, node)
+        let text = self.output(`call ptr @sigil_{suffix}({llvm_type(kind)} {value})`)
+        return Ok(Operand { kind: 'string', value: text, owned: true })
+
+    fn template(self, node: Node) -> Result[Operand, CodegenError]:
+        let count = node.children.len()
+        if count == 0:
+            return Ok(self.literal_text(''))
+        let slot = `%pieces{self.next_label()}`
+        self.allocations.append(`    {slot} = alloca [{count} x ptr]`)
+        let held: list[Operand] = []
+        for index in 0..count:
+            let child = node.children.get(index)
+            let operand = (child.kind == 'TemplateText' ? self.literal_text(child.value) :
+                           try self.format_text(try self.expression(child), child))
+            let value = self.retain(operand)
+            held.append(Operand { kind: 'string', value: value, owned: true })
+            let item = self.output(`getelementptr [{count} x ptr], ptr {slot}, i64 0, i64 {index}`)
+            self.lines.append(`    store ptr {value}, ptr {item}`)
+        let result = self.output(`call ptr @sigil_string_concat(ptr {slot}, i64 {count})`)
+        for operand in held:
+            self.release(operand)
+        return Ok(Operand { kind: 'string', value: result, owned: true })
+
+    pub fn lower(self, signature: Signature) -> Result[list[string], CodegenError]:
+        self.entry := signature.name == 'main'
+        self.returns := self.entry ? 'int32' : signature.return_type
+        let parameters: list[string] = []
+        for index in 0..signature.parameters.len():
+            let name = `%p{index}`
+            let kind = signature.parameter_types.get(index)
+            parameters.append(`{llvm_type(kind)} {name}`)
+            self.bind(signature.parameters.get(index).value, Operand { kind: kind, value: name })
+        let returned = try self.block(signature.body, scoped=false)
+        if not returned:
+            if signature.return_type != 'none':
+                return Err(CodegenError { message: `Native codegen cannot return from {signature.name}` })
+            self.unwind(0)
+            self.lines.append(self.entry ? '    ret i32 0' : '    ret void')
+        let instructions = [`define {llvm_type(self.returns)} {symbol(self.scope, signature.name)}({', '.join(parameters)}) \{`, 'entry:']
+        for allocation in self.allocations:
+            instructions.append(allocation)
+        for instruction in self.lines:
+            instructions.append(instruction)
+        instructions.append('}')
+        return Ok(instructions)
