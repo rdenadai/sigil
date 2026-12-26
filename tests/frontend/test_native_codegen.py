@@ -199,6 +199,27 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_widens_numeric_ternary_arms(native_codegen: Path, tmp_path: Path) -> None:
+    source = """fn choose(first: bool, wide: int64) -> int64:
+    let value = first ? 1 : wide
+    return value
+fn main():
+    print(choose(true, 3000000000))
+    print(choose(false, 3000000000))
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "1\n3000000000\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_compiles_scalar_casts_and_floor_division(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn halve(value: float64) -> float64:
     return value * 0.5

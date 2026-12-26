@@ -588,6 +588,10 @@
             return self.records.apply_type(mode, members)
         if left == right:
             return left
+        if numeric_type(left) and numeric_type(right):
+            for kind in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
+                if left == kind or right == kind:
+                    return kind
         if left == 'none' or right == 'none':
             let payload = left == 'none' ? right : left
             return self.records.base(payload) == 'Option' ? payload : self.records.apply_type('Option', [payload])
