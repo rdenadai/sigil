@@ -238,12 +238,15 @@ export class RecordLayouts:
         return false
 
     fn extends_protocol(self, provided: string, expected: string) -> bool:
+        return self.protocol_ancestor(provided, expected) != ''
+
+    fn protocol_ancestor(self, provided: string, expected: string, match_family: bool = false) -> string:
         let seen: set[string] = {}
         let pending = [provided]
         loop pending.len() > 0:
             let current = pending.pop() ?? provided
-            if current == expected or (current == 'Hashable' and expected == 'Equatable'):
-                return true
+            if current == expected or (match_family and self.base(current) == expected) or (current == 'Hashable' and expected == 'Equatable'):
+                return current
             if seen.contains(current):
                 continue
             seen.add(current)
@@ -252,30 +255,45 @@ export class RecordLayouts:
                 let bindings = self.bindings(layout, current)
                 for parent in layout.parents:
                     pending.append(self.substitute(parent, bindings))
-        return false
+        return ''
 
-    pub fn infer_protocol_arguments(self, generics: GenericParameters, known: map[string, string]) -> None:
+    pub fn infer_protocol_arguments(self, generics: GenericParameters, known: map[string, string], active: GenericParameters) -> None:
         if known.len() == generics.names.len() or generics.bounds.len() == 0:
             return
         for _ in 0..generics.bounds.len():
             let previous = known.len()
             for name in generics.names:
                 let actual = known.get(`${name}`, '')
-                if actual == '' or actual.starts_with('$'):
+                if actual == '':
                     continue
                 let required = generics.bounds.get(name, [])
                 if required.len() == 1:
                     let kind = self.substitute(required.get(0), known)
-                    self.infer_protocol_application(kind, actual, generics, known)
+                    self.infer_protocol_application(kind, actual, generics, known, active)
             if known.len() == previous or known.len() == generics.names.len():
                 return
 
-    fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters, known: map[string, string]) -> None:
+    fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters,
+                                  known: map[string, string], active: GenericParameters) -> None:
         if not kind.contains('$') or self.arguments(kind).len() == 0:
             return
         let required = self.protocol_layout(kind)
+        if required is not RecordLayout:
+            return
+        let provided = actual.starts_with('$') ? active.bounds.get(actual.slice(1, actual.len()), []) : [actual]
+        for bound in provided:
+            let applied = self.protocol_ancestor(bound, required.name, match_family=true)
+            if applied != '':
+                let inferred: map[string, string] = {}
+                let _ = self.infer(kind, applied, known, inferred)
+                for name in scope.names:
+                    let key = `${name}`
+                    let value = inferred.get(key, '')
+                    if value != '' and known.get(key, '') == '':
+                        known.set(key, value)
+                return
         let concrete = self.class_layouts.get(self.base(actual))
-        if required is not RecordLayout or concrete is not ClassLayout:
+        if concrete is not ClassLayout:
             return
         let substitutions = self.bindings(required, kind)
         let found: map[string, string] = {}

@@ -45,6 +45,28 @@ def test_native_check_does_not_create_files(
     assert set(tmp_path.iterdir()) == {source, helper}
 
 
+def test_native_check_infers_protocol_bounds_from_generic_receivers(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """protocol Source[E]:
+    fn pull(self) -> E
+protocol Child[E](Source[E]):
+    fn size(self) -> int64
+fn pull[E, T: Source[E]](value: T) -> E:
+    return value.pull()
+fn through_bound[E, T: Child[E]](value: T) -> E:
+    return pull(value)
+fn through_protocol[E](value: Child[E]) -> E:
+    return pull(value)
+"""
+    )
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    assert json.loads(capsys.readouterr().out)["diagnostics"] == []
+
+
 def test_native_check_resolves_standard_file_and_process_apis(
     native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

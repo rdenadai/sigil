@@ -467,7 +467,7 @@
                 if conflict != '':
                     self.error(node.token, 'E0373', conflict)
                     return ''
-            self.records.infer_protocol_arguments(signature.generics, bindings)
+            self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
             let missing: set[string] = {}
             for name in signature.generics.names:
                 let key = `${name}`
