@@ -69,7 +69,29 @@ asks stage 1 to emit the stage 2 object using LLVM in process. It links stage 2
 with the C runtime and asks it to compile the same snapshot again. Both native
 invocations use an empty `PATH`. The command installs stage 2 at the output path
 after the stage 2 and stage 3 objects match byte for byte. `--unoptimized` skips
-optimization of stage 1. The native stages still optimize the objects they emit.
+optimization of stage 1. The native object commands still optimize their output.
+
+### Build and run executables
+
+On Linux x86-64, bootstrap with `--with-runtime` to package the C runtime
+archive beside the compiler. The bootstrap needs the development packages for
+libuv, OpenSSL, SQLite and zlib. The resulting compiler uses `cc` as the platform
+link driver and links against those native libraries.
+
+```sh
+uv run python -m src.frontend.build --self-host --unoptimized --with-runtime \
+    --llvm-library /path/to/libLLVM.so build/sigil-native
+build/sigil-native build --optimize example.sl
+build/sigil-native run example.sl -- 'example argument'
+```
+
+The compiler performs source loading, analysis and LLVM object emission in its
+own process. `build` places the executable in the source file's `build` directory
+by default. `run` inherits the terminal and returns the program's exit status.
+Both accept `--build-dir`, `--link-search`, `--link-lib` and `--link-arg`.
+Set `SIGIL_RUNTIME_ARCHIVE` to use a runtime archive installed elsewhere.
+This driver currently links executables. Library output and the remaining CLI
+and package features still use the existing compiler workflow.
 
 ### Completion criteria
 

@@ -10,8 +10,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from src.cli.toolchain import LinkOptions
-from src.main import link_program
+from src.cli.toolchain import LinkOptions, archive_command
+from src.main import c_compiler, link_program, run_command
 from src.module_graph import STD_MODULE_ROOT
 from src.runtime_sources import RuntimeParts
 
@@ -40,7 +40,10 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
             continue
         for path in sorted(stage.iterdir()):
             if path.is_file() and path.suffix == ".sl":
-                shutil.copyfile(path, destination / path.name)
+                source = path
+                if path.name == "native_build.sl" and (not llvm or not sys.platform.startswith("linux")):
+                    source = path.with_suffix(".sl.inc")
+                shutil.copyfile(source, destination / path.name)
             elif path.is_dir():
                 fragments = sorted(path.glob("*.sl.inc"))
                 if fragments:
@@ -50,11 +53,42 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
     bundle_standard_sources(destination)
 
 
-def _llvm_link_args(library: Path, *, self_host: bool) -> tuple[str, ...]:
-    if self_host and sys.platform.startswith(("linux", "darwin")):
+def _llvm_link_args(library: Path, *, embed_search_path: bool) -> tuple[str, ...]:
+    if embed_search_path and sys.platform.startswith(("linux", "darwin")):
         # The selected library may be installed outside the loader's default search path.
         return str(library), "-Xlinker", "-rpath", "-Xlinker", str(library.parent)
     return (str(library),)
+
+
+def build_runtime_archive(destination: Path, build_dir: Path) -> None:
+    """Package the runtime once, so the native driver needs only a linker for application builds."""
+    from src.runtime_build import cached_runtime_inputs, link_with_runtime
+
+    compiler = c_compiler()
+    parts = RuntimeParts(
+        async_runtime=True,
+        event_loop=True,
+        tls=True,
+        files=True,
+        environment=True,
+        shared_memory=True,
+        digests=True,
+        passwords=True,
+        gzip=True,
+        sqlite=True,
+        workers=True,
+        matrices=True,
+        patterns=True,
+        test_objects=True,
+        properties=True,
+        generators=True,
+        optimize=True,
+    )
+    sources, cflags, _ = parts.sources(compiler)
+    objects = cached_runtime_inputs(sources, build_dir, compiler, run_command, cflags=cflags)
+    if any(Path(path).suffix != ".o" for path in objects):
+        raise OSError("a C compiler is required to package the native runtime")
+    link_with_runtime(archive_command(compiler, objects, str(destination)), objects, run_command)
 
 
 def _self_host(source: Path, stage_one: Path, llvm_args: tuple[str, ...], build_env: dict[str, str]) -> Path | None:
@@ -96,9 +130,14 @@ def main() -> int:
     parser.add_argument("--unoptimized", action="store_true", help="Build stage 1 without the LLVM optimization pass")
     parser.add_argument("--llvm-library", type=Path, help="Link a shared LLVM library into the experimental backend")
     parser.add_argument("--self-host", action="store_true", help="Build and verify stage 2 with the Sigil compiler")
+    parser.add_argument(
+        "--with-runtime", action="store_true", help="Package the runtime for native build and run on Linux"
+    )
     args = parser.parse_args()
     if args.self_host and args.llvm_library is None:
         parser.error("--self-host requires --llvm-library")
+    if args.with_runtime and (args.llvm_library is None or not sys.platform.startswith("linux")):
+        parser.error("--with-runtime requires --llvm-library on Linux")
 
     output = args.output.absolute()
     build_env = os.environ.copy()
@@ -112,7 +151,7 @@ def main() -> int:
             library = args.llvm_library.resolve(strict=True)
         except OSError as error:
             parser.error(str(error))
-        llvm_args = _llvm_link_args(library, self_host=args.self_host)
+        llvm_args = _llvm_link_args(library, embed_search_path=args.self_host or args.with_runtime)
         options.extend(f"--link-arg={argument}" for argument in llvm_args)
     with TemporaryDirectory(prefix="sigil-frontend-") as workspace:
         source = Path(workspace)
@@ -144,6 +183,10 @@ def main() -> int:
         with TemporaryDirectory(prefix=".sigil-frontend-", dir=output.parent) as destination:
             artifact = Path(destination) / name
             shutil.copy2(compiler, artifact)
+            if args.with_runtime:
+                archive = Path(destination) / "runtime.a"
+                build_runtime_archive(archive, source / "build")
+                archive.replace(output.with_name(f"{output.name}.runtime.a"))
             artifact.replace(output)
     return 0
 

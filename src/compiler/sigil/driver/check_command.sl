@@ -22,7 +22,7 @@ fn check_success(filename: string, format: string) -> int32:
         print(diagnostic_json(filename, filename, []))
     return 0
 
-fn check_failure(input: string, format: string, issue: Error) -> int32:
+export fn check_failure(input: string, format: string, issue: Error) -> int32:
     if issue is SourceFailure:
         let filename = path.name(input)
         let root = path.parent(path.normalize(input))
