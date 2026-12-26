@@ -265,7 +265,7 @@
                 if not entry.mutable and family in ['list', 'array', 'set', 'map'] and next.kind == 'CallExpression' and mutates_collection(next.value):
                     self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
                     return ''
-                return self.record_member(kind, next, member.token)
+                return self.projected_member(member, kind, next)
         self.skip(member.token)
         return ''
 

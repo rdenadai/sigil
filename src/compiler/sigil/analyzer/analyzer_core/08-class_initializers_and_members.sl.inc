@@ -373,13 +373,13 @@
                     if member.children.len() != 0:
                         let part = member.children.get(0)
                         let family = self.records.base(kind)
-                        if member.children.len() != 1 or family not in ['list', 'set', 'map', 'array']:
+                        if member.children.len() != 1:
                             self.skip(member.token)
                             return ''
-                        if field.constant and mutates_collection(part.value):
+                        if field.constant and family in ['list', 'set', 'map', 'array'] and mutates_collection(part.value):
                             self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
                             return ''
-                        result := self.value_member(member, kind, part, -1)
+                        result := self.projected_member(member, kind, part)
                     else:
                         self.annotate(member, kind)
                     self.annotate(node, result, binding_index=binding)
@@ -389,6 +389,12 @@
             return ''
         self.error(member.token, 'E0362', `Unknown member '{name}' on '{layout.node.value}'`)
         return ''
+
+    fn projected_member(self, node: Node, receiver: string, member: Node) -> string:
+        let layout = self.classes.get(self.records.base(receiver))
+        if layout is ClassLayout:
+            return self.class_member(node, layout, member, -1, receiver_kind=receiver)
+        return self.value_member(node, receiver, member, -1)
 
     fn can_access_class_member(self, owner: ClassLayout, public: bool, member: Node, noun: string) -> bool:
         if public or owner.module_name == self.module_name:

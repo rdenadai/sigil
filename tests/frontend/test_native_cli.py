@@ -69,6 +69,30 @@ fn main():
     assert json.loads(capsys.readouterr().out)["diagnostics"] == []
 
 
+@pytest.mark.e2e
+def test_native_runs_text_methods_through_fields(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """record Section:
+    text: string
+class Source:
+    section: Section
+    fn new(section: Section):
+        self.section = section
+    pub fn prefix(self, end: int64) -> string:
+        return self.section.text.slice(0, end)
+fn main():
+    print(Source(Section { text: 'sigil' }).prefix(3))
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    output = capfd.readouterr()
+    assert (output.out, output.err) == ("sig\n", "")
+
+
 @pytest.mark.parametrize(
     ("contents", "line", "code", "stage"),
     [
