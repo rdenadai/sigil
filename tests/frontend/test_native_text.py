@@ -70,6 +70,23 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_decodes_template_escapes_exactly_once(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        r"""fn main():
+    let kind = 'record'
+    let text = `MODULE\t{kind}\n\{brace\} \\n \u\{1F642\}\0end`
+    print(text)
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "MODULE\trecord\n{brace} \\n 🙂\0end\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
 def test_native_codegen_formats_composite_values(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """enum Kind:

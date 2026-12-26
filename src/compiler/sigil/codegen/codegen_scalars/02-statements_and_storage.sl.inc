@@ -216,7 +216,7 @@
         let start = self.managed_slots.len()
         for index in 0..count:
             let child = node.children.get(index)
-            let operand = (child.kind == 'TemplateText' ? self.literal_text(child.value) :
+            let operand = (child.kind == 'TemplateText' ? self.literal_text(try decode_text(child.value)) :
                            try self.format_text(try self.expression(child), child))
             let value = self.retain(operand)
             let _ = self.hold_temporary(Operand { kind: 'string', value: value, owned: true })
