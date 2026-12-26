@@ -331,26 +331,6 @@ class ScalarFunction:
             return self.integer_operation(node, kind, node.token.kind)
         return Err(unsupported(node))
 
-    fn record_expression(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let layout = self.layouts.records.get(kind)
-        if layout is not LoweredRecord or layout.fields.len() != node.children.len():
-            return Err(unsupported(node))
-        let aggregate = 'zeroinitializer'
-        let ty = self.layouts.llvm_type(kind)
-        let temporary = self.hold_temporary(Operand { kind: kind, value: aggregate, owned: true })
-        for part in node.children:
-            let index = layout.field_index(part.value)
-            if index < 0 or part.kind != 'NamedArgument':
-                return Err(unsupported(part))
-            let child = part.children.get(0)
-            let field = layout.fields.get(index).kind
-            let operand = try self.expression(child)
-            let value = self.snapshot(try self.convert(operand, field, child))
-            aggregate := self.output(`insertvalue {ty} {aggregate}, {self.layouts.llvm_type(field)} {value}, {index}`)
-            self.lines.append(`    store {ty} {aggregate}, ptr {temporary}`)
-        let _ = self.managed_slots.pop()
-        return Ok(Operand { kind: kind, value: aggregate, owned: true })
-
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let receiver_class = self.layouts.objects.get(receiver.kind)
         if receiver_class is LoweredClass:

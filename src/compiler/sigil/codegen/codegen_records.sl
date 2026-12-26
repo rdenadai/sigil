@@ -1,15 +1,19 @@
 import std.formats.encoding as encoding
-from analyzer_records import RecordField
+from analyzer_records import RecordField, RecordLayout
 from codegen_unit import CompileUnit
+from parser_ast import Node
 
 export class LoweredRecord:
     pub name: string
     pub fields: list[RecordField]
+    pub scope: string
+    pub defaults: map[string, Node] = {}
     indices: map[string, int64] = {}
 
-    fn new(name: string, fields: list[RecordField]):
+    fn new(name: string, fields: list[RecordField], scope: string):
         self.name = name
         self.fields = fields
+        self.scope = scope
         for index in 0..fields.len():
             self.indices.set(fields.get(index).name, index)
 
@@ -24,5 +28,26 @@ export fn record_layouts(units: list[CompileUnit]) -> map[string, LoweredRecord]
     for unit in units:
         for layout in unit.analysis.records.ordered:
             if layout.generics.names.len() == 0:
-                layouts.set(layout.name, LoweredRecord(layout.name, layout.fields))
+                layouts.set(layout.name, LoweredRecord(layout.name, layout.fields, unit.analysis.module_name))
+        for parsed in unit.nodes:
+            let node = parsed.kind == 'ExportDeclaration' and parsed.value == 'declaration' ? parsed.children.get(0) : parsed
+            if node.kind == 'RecordDeclaration':
+                register_record_defaults(unit, node, layouts)
+            else if node.kind == 'EnumDeclaration':
+                for variant in node.children:
+                    if variant.kind == 'EnumVariant':
+                        register_record_defaults(unit, variant, layouts)
     return layouts
+
+fn register_record_defaults(unit: CompileUnit, declaration: Node, layouts: map[string, LoweredRecord]) -> None:
+    let layout = unit.analysis.records.get(declaration.value)
+    if layout is not RecordLayout:
+        return
+    let record_layout = layouts.get(layout.name)
+    if record_layout is not LoweredRecord:
+        return
+    for member in declaration.children:
+        if member.kind == 'RecordField' and member.children.len() > 0:
+            let index: int64 = member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
+            if index < member.children.len():
+                record_layout.defaults.set(member.value, member.children.get(index))
