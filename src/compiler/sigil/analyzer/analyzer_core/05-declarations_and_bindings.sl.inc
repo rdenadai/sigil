@@ -643,6 +643,14 @@
         if not target.mutable:
             self.error(left.token, 'E0366', `Cannot assign to constant variable '{left.value}'`)
             return ''
+        if left.value == 'self':
+            let owner = self.classes.get(self.current_class)
+            let active = self.current_signature
+            if owner is ClassLayout and active is Signature:
+                let method = owner.methods.get(active.name)
+                if method is ClassMethod and not method.explicit_self:
+                    self.error(left.token, 'E0366', `Cannot assign to captured variable 'self'`)
+                    return ''
         if node.token.kind == '=':
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
