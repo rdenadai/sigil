@@ -37,6 +37,36 @@ def build_and_run(
 
 
 @pytest.mark.e2e
+def test_native_codegen_reads_object_and_protocol_fields_before_the_compound_rhs(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Counted:
+    count: int64
+class Counter:
+    pub count: int64 = 10
+    pub factor: float64 = 1.5
+fn overwrite(counter: Counter, value: int64) -> int64:
+    counter.count := 99
+    return value
+fn adjust(counter: Counted, original: Counter):
+    counter.count += overwrite(original, 3)
+    counter.count %= 4
+fn main():
+    let counter = Counter()
+    counter.count += overwrite(counter, 2)
+    print(counter.count)
+    counter.factor *= 4.0
+    print(counter.factor == 6.0)
+    adjust(counter, counter)
+    print(counter.count)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "12\ntrue\n3\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_manages_classes_across_modules(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "store.sl").write_text(
         """module store

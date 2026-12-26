@@ -101,8 +101,8 @@
         let start = self.managed_slots.len()
         let held = Operand { ...receiver, value: self.retain(receiver), owned: true }
         self.hold_temporary(held)
-        let child = node.children.get(1)
-        let converted = try self.convert(try self.expression(child), field.kind, child)
+        let before = node.token.kind in ['=', ':='] ? '' : self.protocol_field_read(held, layout, field.name, field.kind).value
+        let converted = try self.assignment_value(node, field.kind, before)
         let returned = Operand { ...converted, value: self.retain(converted), owned: self.needs_storage(field.kind) }
         let data = self.protocol_part(held, 0)
         let table = self.protocol_part(held, 1)

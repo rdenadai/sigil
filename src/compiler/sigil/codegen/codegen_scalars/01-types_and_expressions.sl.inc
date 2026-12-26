@@ -485,6 +485,9 @@ class ScalarFunction:
         let rhs = node.children.get(1)
         let left = try self.coerce(try self.expression(lhs), kind, lhs)
         let right = try self.coerce(try self.expression(rhs), kind, rhs)
+        return self.integer_binary(node, kind, operator, left, right)
+
+    fn integer_binary(self, node: Node, kind: string, operator: string, left: string, right: string) -> Result[Operand, CodegenError]:
         if kind == 'string':
             return Err(unsupported(node))
         let ty = self.layouts.llvm_type(kind)
@@ -493,7 +496,7 @@ class ScalarFunction:
             let checked = self.checked(operation, kind, left, right, node.token)
             return Ok(Operand { kind: kind, value: checked })
         if operator in ['//', '%'] and (signed(kind) or kind == 'byte'):
-            let divisor = signed_integer_literal(rhs) ?? 0
+            let divisor = signed_integer_literal(node.children.get(1)) ?? 0
             let shift = power_of_two_shift(divisor)
             let bits = width(kind) - int64(signed(kind) ? 1 : 0)
             if shift >= 0 and shift < bits:
@@ -551,6 +554,13 @@ class ScalarFunction:
         return self.output(`sub {ty} {signed_quotient}, {adjustment}`)
 
     fn float_operation(self, node: Node, kind: string, spelling: string) -> Result[Operand, CodegenError]:
+        let lhs = node.children.get(0)
+        let rhs = node.children.get(1)
+        let left = try self.coerce(try self.expression(lhs), kind, lhs)
+        let right = try self.coerce(try self.expression(rhs), kind, rhs)
+        return self.float_binary(node, kind, spelling, left, right)
+
+    fn float_binary(self, node: Node, kind: string, spelling: string, left: string, right: string) -> Result[Operand, CodegenError]:
         let operation = match spelling:
             '+' => 'fadd'
             '-' => 'fsub'
@@ -559,10 +569,6 @@ class ScalarFunction:
             _ => ''
         if operation == '':
             return Err(unsupported(node))
-        let lhs = node.children.get(0)
-        let rhs = node.children.get(1)
-        let left = try self.coerce(try self.expression(lhs), kind, lhs)
-        let right = try self.coerce(try self.expression(rhs), kind, rhs)
         let result = self.output(`{operation} {self.layouts.llvm_type(kind)} {left}, {right}`)
         return Ok(Operand { kind: kind, value: result })
 

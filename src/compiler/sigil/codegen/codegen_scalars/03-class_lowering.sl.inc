@@ -68,7 +68,7 @@
 
     fn assign_object_field(self, node: Node) -> Result[Operand, CodegenError]:
         let target = node.children.get(0)
-        if target.kind not in ['ClassMemberAccess', 'ReceiverMember'] or node.token.kind not in ['=', ':=']:
+        if target.kind not in ['ClassMemberAccess', 'ReceiverMember']:
             return Err(unsupported(node))
         let receiver_expression = target.kind == 'ReceiverMember'
         let binding = self.local_or_global(target.value)
@@ -92,24 +92,22 @@
         let start = self.managed_slots.len()
         let held = Operand { kind: receiver.kind, value: self.retain(receiver), owned: true }
         self.hold_temporary(held)
-        let child = node.children.get(1)
-        let operand = try self.expression(child)
         let slot = self.object_field(held, layout, index)
-        let value = try self.convert(operand, slot.kind, child)
-        self.check_object_writable(held, value, node.token)
+        self.check_object_writable(held, node.token)
+        let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
+        let value = try self.assignment_value(node, slot.kind, before)
         self.store_object_field(slot, value)
         # Expressions returning the new value must hold it across release of the receiver.
         let result = Operand { kind: slot.kind, value: self.retain(Operand { ...value, owned: false }), owned: self.needs_storage(slot.kind) }
         self.release_temporaries(start)
         return Ok(result)
 
-    fn check_object_writable(self, holder: Operand, pending: Operand, token: Token) -> None:
+    fn check_object_writable(self, holder: Operand, token: Token) -> None:
         let count = self.output(`load i64, ptr {holder.value}`)
         let frozen = self.output(`icmp slt i64 {count}, 0`)
         let label = self.next_label()
         self.lines.append(`    br i1 {frozen}, label %frozen{label}, label %writable{label}`)
         self.lines.append(`frozen{label}:`)
-        self.release(pending)
         self.release_function_values()
         let place = (token.line << 32) | token.column
         self.lines.append(`    call void @sigil_class_refuse_frozen(ptr @{self.source_label}, i64 {place})`)

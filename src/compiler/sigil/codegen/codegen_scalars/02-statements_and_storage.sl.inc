@@ -154,23 +154,25 @@
         let slot = self.local_or_global(node.children.get(0).value)
         if slot is not StorageSlot:
             return Err(unsupported(node))
-        let child = node.children.get(1)
-        let spelling = node.token.kind
-        let lowered = spelling in ['=', ':='] ? self.expression(child) : self.compound_identifier(node, slot.kind)
-        let operand = try lowered
-        let value = self.retain(try self.convert(operand, slot.kind, child))
+        let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
+        let value = self.retain(try self.assignment_value(node, slot.kind, before))
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
         self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
         return Ok(Operand { kind: slot.kind, value: value })
 
-    fn compound_identifier(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+    fn assignment_value(self, node: Node, kind: string, before: string) -> Result[Operand, CodegenError]:
+        let child = node.children.get(1)
         let spelling = node.token.kind
+        let operand = try self.expression(child)
+        if spelling in ['=', ':=']:
+            return self.convert(operand, kind, child)
         let operator = spelling.slice(0, spelling.len() - 1)
+        let right = try self.coerce(operand, kind, child)
         if signed(kind):
-            return self.integer_operation(node, kind, operator)
+            return self.integer_binary(node, kind, operator, before, right)
         if floating(kind):
-            return self.float_operation(node, kind, operator)
+            return self.float_binary(node, kind, operator, before, right)
         return Err(unsupported(node))
 
     fn literal_text(self, text: string) -> Operand:
