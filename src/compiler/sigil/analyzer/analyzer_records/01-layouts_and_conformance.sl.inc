@@ -14,6 +14,11 @@ export record RecordField:
     has_default: bool
     mutable: bool = false
 
+export record CloneProblem:
+    note: string
+    help: string = ''
+    derived_field: bool = false
+
 export class RecordLayout:
     pub name: string
     pub source_name: string
@@ -219,7 +224,7 @@ export class RecordLayouts:
             return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Type bound '{type_source(node)}' is not a protocol` })
         if node.children.len() == 0 and builtin_protocol(name) and (self.prelude.len() == 0 or self.prelude.get(name) is not None):
             return Ok(name)
-        if name.contains('.') or name in ['Default', 'Parsable', 'Bounded', 'Cloneable', 'Closeable', 'Iterable', 'Reversible', 'Container', 'Indexable', 'Collection', 'Sequence', 'row']:
+        if name.contains('.') or name in ['Default', 'Parsable', 'Bounded', 'Closeable', 'Iterable', 'Reversible', 'Container', 'Indexable', 'Collection', 'Sequence', 'row']:
             return Err(AnalysisIssue { token: node.token, code: '', message: '' })
         if node.children.len() > 0:
             return Err(AnalysisIssue { token: node.token, code: 'E0361', message: `Unknown generic type '{name}'` })
@@ -401,6 +406,12 @@ export class RecordLayouts:
         if self.is_callable_kind(actual):
             return bound_failure(self.shown(actual), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))
+        if protocol_name == 'Cloneable' or protocol_name == 'sigil_module_3_std_8_language_4_core___Cloneable':
+            if self.clone_problem(actual, active) is None:
+                return ''
+            if object_layout is ClassLayout and self.root_method(actual, 'clone') is None:
+                return `Protocol 'Cloneable' requires method 'clone'`
+            return bound_failure(self.shown(actual), 'Cloneable')
         if required_layout is RecordLayout:
             if required_layout.parents.len() > 0:
                 let bindings = self.bindings(required_layout, required)

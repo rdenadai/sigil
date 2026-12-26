@@ -328,12 +328,22 @@
                 return true
         return false
 
-    pub fn shown(self, kind: string) -> string:
+    pub fn shown(self, kind: string, source_types: bool = false) -> string:
         let name = self.union_aliases.get(kind)
         if name is string:
             return name
         let shape = self.applications.get(kind)
         if shape is not AppliedRecord:
+            if source_types:
+                let object_layout = self.class_layouts.get(kind)
+                if object_layout is ClassLayout:
+                    return object_layout.node.value
+                let record_layout = self.get(kind)
+                if record_layout is RecordLayout:
+                    return record_layout.source_name
+                let enumeration = self.enum_type(kind)
+                if enumeration is EnumLayout:
+                    return enumeration.source_name
             return describe_record_type(kind)
         if shape.base == 'Callable':
             return 'callable'
@@ -342,11 +352,12 @@
         if shape.base.starts_with('fn:'):
             return shape.base.slice(3, shape.base.len())
         if shape.base == 'tuple...':
-            return `tuple[{self.shown(shape.arguments.get(0))}, ...]`
+            return `tuple[{self.shown(shape.arguments.get(0), source_types)}, ...]`
         let parts: list[string] = []
         for argument in shape.arguments:
-            parts.append(self.shown(argument))
-        return `{shape.base}[{', '.join(parts)}]`
+            parts.append(self.shown(argument, source_types))
+        let base = source_types ? self.shown(shape.base, true) : shape.base
+        return `{base}[{', '.join(parts)}]`
 
     pub fn accepts(self, target: string, actual: string) -> bool:
         if compatible(target, actual):

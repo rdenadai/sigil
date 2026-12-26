@@ -394,7 +394,8 @@
         return subject
 
     fn check_owned_body(self, signature: Signature, scope: string) -> None:
-        let result = analyze_owned_body(signature, self.bindings, self.signatures, self.records, scope)
+        let result = analyze_owned_body(signature, self.bindings, self.signatures, self.records, scope,
+                                        not self.imported_name('clone') and self.lookup('clone') < 0)
         let issue = result.issue
         let unsupported = result.unsupported
         if issue is AnalysisIssue:

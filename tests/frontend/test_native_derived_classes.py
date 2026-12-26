@@ -66,6 +66,50 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_copies_of_generic_and_nested_values(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "copies.sl"
+    source.write_text(
+        """@derive(Cloneable)
+class Item:
+    pub count: int64
+
+    fn new(count: int64):
+        self.count = count
+
+fn copy[T: Cloneable](value: T) -> T:
+    return clone(value)
+
+fn copy_member[T: Cloneable](value: T) -> T:
+    return value.clone()
+
+fn main():
+    let original = Item(1)
+    let list_of = [original]
+    let copied = copy(list_of)
+    let item = copied.get(0)
+    item.count := 2
+    print(original.count)
+    print(item.count)
+    let table = {'nested': [[original]]}
+    let cloned = table.clone()
+    let rows = cloned.get('nested', [])
+    let selected = rows.get(0).get(0)
+    selected.count := 3
+    print(original.count)
+    print(selected.count)
+    let optional: Option[list[Item]] = [Item(4)]
+    let other = copy_member(optional) ?? []
+    print(other.get(0).count)
+    let text = clone('retained value')
+    print(text)
+    print(clone(Item(5)).count)
+""",
+        encoding="utf-8",
+    )
+    assert native_output(native_codegen, tmp_path, source, RuntimeParts()) == "1\n2\n1\n3\n4\nretained value\n5\n"
+
+
+@pytest.mark.e2e
 def test_native_documented_time_program(native_codegen: Path, tmp_path: Path) -> None:
     parts = RuntimeParts(async_runtime=True, event_loop=True, files=True, environment=True, optimize=True)
     expected = "6150s\n102.5\n-250ms\n100ms\n200ms\n400ms\n500ms\na minute\ntrue\n1766534400s\nfalse\ntrue\ntrue\n"

@@ -23,6 +23,7 @@ fn builtin_protocol(name: string) -> bool:
         'Equatable' => true
         'Hashable' => true
         'Comparable' => true
+        'Cloneable' => true
         'Sized' => true
         'Addable' => true
         'Subtractable' => true

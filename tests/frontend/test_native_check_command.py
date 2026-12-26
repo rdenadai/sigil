@@ -53,6 +53,14 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
         ),
         ("import missing.submodule as missing\n", None, ["analyzer"]),
         ("import helper\n", "fn main():\n    pass\n", ["analyzer"]),
+        ("fn main():\n    let missing = clone()\n", None, ["analyzer"]),
+        ("fn main():\n    let copied = clone(...(1,))\n", None, ["analyzer"]),
+        (
+            "class Plain:\n    count: int64 = 1\nfn main():\n    let copied = clone([Plain()])\n",
+            None,
+            ["analyzer"],
+        ),
+        ("fn copy[T](value: T) -> T:\n    return clone(value)\n", None, ["analyzer"]),
         ("@derive(Comparable, Comparable)\nclass Value:\n    x: int32 = 1\n", None, ["analyzer"]),
         (
             "@derive(Hashable)\nclass Value:\n    x: int32 = 1\n"

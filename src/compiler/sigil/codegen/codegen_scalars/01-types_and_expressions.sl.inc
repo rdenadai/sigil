@@ -376,6 +376,10 @@ class ScalarFunction:
         return Err(unsupported(node))
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
+        if member.kind == 'CallExpression' and member.value == 'clone':
+            let info = self.kinds.get(key(member.kind, member.token, member.value))
+            if info is Annotation and info.reference_module == '@provided-clone':
+                return self.copy_value(receiver, member)
         let receiver_class = self.layouts.object_layout(receiver.kind)
         if receiver_class is LoweredClass:
             return self.object_member(receiver, member, token, receiver_class)
@@ -639,6 +643,8 @@ class ScalarFunction:
 
     fn call(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is Annotation and info.reference_module == '@provided-clone':
+            return self.copy_value(try self.expression(node.children.get(0)), node)
         if info is Annotation and info.reference_module == '@task-builtin':
             return self.task_builtin(node, info.reference_name)
         let scope = self.scope

@@ -161,6 +161,8 @@
     fn check_derived_use(self, receiver: string, owner: ClassLayout, method: ClassMethod, token: Token) -> bool:
         if method.derived in ['', 'Stringable'] or self.records.arguments(receiver).len() == 0:
             return true
+        if method.derived == 'Cloneable':
+            return self.check_clone(receiver, token) != ''
         for name in owner.derived_fields:
             let holder = self.find_class_owner(owner, name, false)
             if holder is not ClassLayout:
@@ -194,7 +196,8 @@
                 return 'A function has no text'
             return task ? `Values of type {shown} cannot be printed` : ''
         if method.derived == 'Cloneable':
-            return self.derivable_clone(kind, active, 0) ? '' : `Values of type {shown} cannot be cloned`
+            let problem = self.records.clone_problem(kind, active)
+            return problem is CloneProblem ? problem.note : ''
         if method.derived == 'Default':
             return self.derived_default_problem(kind, {})
         let scalar = numeric_type(kind) and kind not in ['byte', 'complex']
@@ -229,19 +232,3 @@
                     return `Field '{holder.node.value}.{name}': {problem}`
         let _ = pending.remove(kind)
         return ''
-
-    fn derivable_clone(self, kind: string, active: GenericParameters, depth: int64) -> bool:
-        if depth >= 32 or self.records.holds_task(kind):
-            return false
-        if (text_scalar(kind) or kind == 'none' or self.records.base(kind) == 'tuple' or
-            self.records.get(kind) is RecordLayout or self.records.enum_type(kind) is EnumLayout):
-            return true
-        let shape = self.records.base(kind)
-        if shape in ['list', 'array', 'map', 'set', 'Option', 'Result']:
-            let parts = self.records.arguments(kind)
-            let count = shape == 'array' ? 1 : parts.len()
-            for index in 0..count:
-                if not self.derivable_clone(parts.get(index), active, depth + 1):
-                    return false
-            return true
-        return self.records.has_core_method(kind, 'clone') or self.records.covers(kind, 'Cloneable', active)

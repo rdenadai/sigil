@@ -513,7 +513,7 @@
                 let supported = false
                 for bound in signature.generics.bounds.get(key.slice(1, key.len()), []):
                     let interface_layout = self.records.protocol_layout(bound)
-                    if interface_layout is RecordLayout and interface_layout.methods.len() > 0:
+                    if bound == 'Cloneable' or interface_layout is RecordLayout and interface_layout.methods.len() > 0:
                         supported := true
                 if not supported:
                     self.skip(node.token)

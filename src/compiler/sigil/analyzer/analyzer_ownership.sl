@@ -51,14 +51,16 @@ class OwnershipWalker:
     bindings: list[Binding]
     scope: string
     records: RecordLayouts
+    builtin_clone: bool
     result: OwnershipResult = OwnershipResult {}
     additional: list[AnalysisIssue] = []
 
-    fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts):
+    fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts, builtin_clone: bool):
         self.finishers = finishers
         self.bindings = bindings
         self.scope = scope
         self.records = records
+        self.builtin_clone = builtin_clone
 
     fn unknown(self, token: Token) -> None:
         if self.result.issue is None and self.result.unsupported is None:
@@ -101,6 +103,16 @@ class OwnershipWalker:
 
     fn call(self, node: Node) -> None:
         let target = self.local_names.contains(node.value) ? None : self.finishers.get(node.value)
+        if node.value == 'clone' and self.builtin_clone and target is None and not self.local_names.contains('clone') and node.children.len() == 1:
+            let value = node.children.get(0)
+            loop value.kind == 'Parenthesized' and value.children.len() == 1:
+                value := value.children.get(0)
+            if value.kind == 'Identifier':
+                let place = self.places.get(value.value)
+                if place is OwnedPlace:
+                    self.use(value, 'read')
+                    self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a copy`)
+                    return
         if target is None and node.value in ['Ok', 'Err'] and not self.mentions_owned(node):
             for child in node.children:
                 self.expression(child, 'read')
@@ -565,7 +577,7 @@ class OwnershipWalker:
         return OwnershipResult { issue: self.result.issue, unsupported: self.result.unsupported, additional: self.additional }
 
 export fn analyze_owned_body(signature: Signature, bindings: list[Binding], known: list[Signature],
-                            records: RecordLayouts, scope: string) -> OwnershipResult:
+                            records: RecordLayouts, scope: string, builtin_clone: bool) -> OwnershipResult:
     let has_ownership = false
     let pending: list[Node] = []
     for node in signature.body:
@@ -585,4 +597,4 @@ export fn analyze_owned_body(signature: Signature, bindings: list[Binding], know
     let finishers: map[string, Signature] = {}
     for callee in known:
         finishers.set(callee.name, callee)
-    return OwnershipWalker(finishers, bindings, scope, records).run(signature)
+    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone).run(signature)

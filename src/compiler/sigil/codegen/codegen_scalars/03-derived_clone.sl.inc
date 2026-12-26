@@ -1,3 +1,9 @@
+    fn copy_value(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
+        let borrowed = Operand { ...operand, owned: false }
+        let copy = try self.derived_clone(borrowed, node)
+        self.release(operand)
+        return Ok(copy)
+
     fn derived_clone(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
         let kind = operand.kind
         let instance = self.layouts.object_layout(kind)
