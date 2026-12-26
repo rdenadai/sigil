@@ -3,11 +3,17 @@
         self.allocations.append(`    {slot} = alloca {ty}`)
         return slot
 
-    fn hold_temporary(self, value: Operand) -> None:
+    fn hold_temporary(self, value: Operand) -> string:
         let ty = llvm_type(value.kind)
         let slot = self.entry_slot(ty)
         self.lines.append(`    store {ty} {value.value}, ptr {slot}`)
         self.managed_slots.append(StorageSlot { kind: value.kind, address: slot })
+        return slot
+
+    fn release_temporaries(self, start: int64) -> None:
+        self.unwind(start)
+        loop self.managed_slots.len() > start:
+            let _ = self.managed_slots.pop()
 
     fn check_status(self, status: string, token: Token) -> None:
         let failed = self.output(`icmp eq i8 {status}, 0`)

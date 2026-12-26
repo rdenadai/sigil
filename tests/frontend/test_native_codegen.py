@@ -150,7 +150,11 @@ fn main():
     executable = tmp_path / "program"
     assert compiler.link_program(output, executable, tmp_path, LinkOptions())
     execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
-    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "-3\n2\n-2\n1\n1.75\ntrue\n-2\nfalse\n", "")
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "-3\n2\n-2\n1\n1.75\ntrue\n-2\nfalse\n",
+        "",
+    )
 
 
 @pytest.mark.e2e
@@ -372,3 +376,44 @@ def test_native_codegen_list_index_failure_reports_index_and_length(native_codeg
     execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
     assert (execution.returncode, execution.stdout) == (1, "")
     assert execution.stderr == "Runtime error: list.get: index -1 out of range for length 1\n  --> <stdin>:3:11\n"
+
+
+@pytest.mark.e2e
+def test_native_codegen_releases_partial_values_when_try_returns_early(native_codegen: Path, tmp_path: Path) -> None:
+    source = """extern 'C' fn strcmp(left: string, right: string) -> int32
+record Payload:
+    first: list[string]
+    next: string
+fn text(value: int32) -> string:
+    return `value {value}`
+fn failed() -> Result[string, string]:
+    return Err('error')
+fn in_list() -> Result[list[string], string]:
+    return Ok([text(1), try failed()])
+fn in_record() -> Result[Payload, string]:
+    return Ok(Payload { first: [text(2)], next: try failed() })
+fn in_call() -> Result[int32, string]:
+    unsafe:
+        return Ok(strcmp(text(3), try failed()))
+fn main():
+    let a = in_list()
+    let b = in_record()
+    let c = in_call()
+    print('caught')
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    execution = subprocess.run(
+        [executable],
+        text=True,
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:exitcode=99"},
+    )
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "caught\n", "")

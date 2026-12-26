@@ -243,6 +243,7 @@ class ScalarFunction:
             return Err(unsupported(node))
         let aggregate = 'zeroinitializer'
         let ty = llvm_type(kind)
+        let temporary = self.hold_temporary(Operand { kind: kind, value: aggregate, owned: true })
         for part in node.children:
             let index = layout.field_index(part.value)
             if index < 0 or part.kind != 'NamedArgument':
@@ -253,6 +254,8 @@ class ScalarFunction:
             let adjusted = try self.coerce(operand, field, child)
             let value = self.snapshot(Operand { kind: field, value: adjusted, owned: operand.owned })
             aggregate := self.output(`insertvalue {ty} {aggregate}, {llvm_type(field)} {value}, {index}`)
+            self.lines.append(`    store {ty} {aggregate}, ptr {temporary}`)
+        let _ = self.managed_slots.pop()
         return Ok(Operand { kind: kind, value: aggregate, owned: true })
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
@@ -562,21 +565,25 @@ class ScalarFunction:
         if target is not Signature or target.parameter_types.len() != invocation.children.len() or target.name == 'main':
             return Err(unsupported(node))
         let arguments: list[string] = []
-        let temporaries: list[Operand] = []
+        let values: list[Operand] = []
         let c_text: list[string] = []
         let foreign = target.c_import_name != ''
+        let start = self.managed_slots.len()
         for index in 0..invocation.children.len():
             let part = invocation.children.get(index)
             let kind = target.parameter_types.get(index)
             let argument = try self.expression(part)
             let value = try self.coerce(argument, kind, part)
-            if foreign and kind == 'string':
+            if argument.owned and self.needs_storage(argument.kind):
+                let _ = self.hold_temporary(argument)
+            values.append(Operand { kind: kind, value: value })
+        for argument in values:
+            let value = argument.value
+            if foreign and argument.kind == 'string':
                 value := self.output(`call ptr @sigil_ffi_cstring(ptr {value})`)
                 c_text.append(value)
-            let ty = foreign ? c_parameter_type(kind) : llvm_type(kind)
+            let ty = foreign ? c_parameter_type(argument.kind) : llvm_type(argument.kind)
             arguments.append(`{ty} {value}`)
-            if argument.owned:
-                temporaries.append(argument)
         let callee = foreign ? `@{target.c_import_name}` : symbol(scope, name)
         let result_type = foreign ? c_return_type(target.return_type) : llvm_type(target.return_type)
         let call = `call {result_type} {callee}({', '.join(arguments)})`
@@ -587,8 +594,7 @@ class ScalarFunction:
             result := self.output(call)
         for temporary in c_text:
             self.lines.append(`    call void @free(ptr {temporary})`)
-        for temporary in temporaries:
-            self.release(temporary)
+        self.release_temporaries(start)
         return Ok(Operand { kind: target.return_type, value: result, owned: self.needs_storage(target.return_type) })
 
     fn condition(self, node: Node) -> Result[string, CodegenError]:
@@ -609,7 +615,12 @@ class ScalarFunction:
         let lhs = node.children.get(0)
         let rhs = node.children.get(1)
         let left = try self.expression(lhs)
+        let held = left.owned and self.needs_storage(left.kind)
+        if held:
+            let _ = self.hold_temporary(left)
         let right = try self.expression(rhs)
+        if held:
+            let _ = self.managed_slots.pop()
         if self.layouts.get(left.kind) is LoweredRecord or self.layouts.get(right.kind) is LoweredRecord:
             return Err(unsupported(node))
         if left.kind == 'string' and right.kind == 'string':

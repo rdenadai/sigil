@@ -176,18 +176,17 @@
             return Ok(self.literal_text(''))
         let slot = `%pieces{self.next_label()}`
         self.allocations.append(`    {slot} = alloca [{count} x ptr]`)
-        let held: list[Operand] = []
+        let start = self.managed_slots.len()
         for index in 0..count:
             let child = node.children.get(index)
             let operand = (child.kind == 'TemplateText' ? self.literal_text(child.value) :
                            try self.format_text(try self.expression(child), child))
             let value = self.retain(operand)
-            held.append(Operand { kind: 'string', value: value, owned: true })
+            let _ = self.hold_temporary(Operand { kind: 'string', value: value, owned: true })
             let item = self.output(`getelementptr [{count} x ptr], ptr {slot}, i64 0, i64 {index}`)
             self.lines.append(`    store ptr {value}, ptr {item}`)
         let result = self.output(`call ptr @sigil_string_concat(ptr {slot}, i64 {count})`)
-        for operand in held:
-            self.release(operand)
+        self.release_temporaries(start)
         return Ok(Operand { kind: 'string', value: result, owned: true })
 
     pub fn lower(self, signature: Signature) -> Result[list[string], CodegenError]:
