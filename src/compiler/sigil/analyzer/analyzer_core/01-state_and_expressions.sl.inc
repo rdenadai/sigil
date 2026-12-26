@@ -9,7 +9,7 @@ from analyzer_effects import EffectOperations, HandlerCoverage
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_pointer, is_c_scalar
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import block_falls_through, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
-from analyzer_purity import PurityFailure, prove_pure
+from analyzer_purity import PurityFailure, prove_pure, purity_site
 from analyzer_ownership import analyze_owned_body
 from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
@@ -40,6 +40,7 @@ export class ScalarAnalysis:
     collection_checks: list[CollectionCheck] = []
     checked_methods: list[CheckedMethodUse] = []
     class_text_uses: list[ClassTextUse] = []
+    text_evaluations: map[string, string] = {}
     protocol_placements: list[ProtocolPlacement] = []
     function_references: list[FunctionReference] = []
     pub class_order: list[ClassLayout] = []
@@ -492,6 +493,8 @@ export class ScalarAnalysis:
             let source = self.expression_type(operand, target == 'float64' ? '@wide-float' : '')
             if source == '':
                 return ''
+            if target == 'string':
+                self.remember_text_evaluation(node, source)
             if target == 'string' and source.contains('$'):
                 self.defer_text_cast(source)
                 continue
@@ -499,6 +502,11 @@ export class ScalarAnalysis:
                 self.error(node.token, 'E0300', 'Cannot use complex as a complex component')
                 return ''
             if target == 'string' and source == 'cstring' and not self.records.contains(source):
+                continue
+            if target == 'string' and self.composite_text_kind(source):
+                let shown = self.records.shown(source, source_types=true)
+                if not self.check_composite_text(source, node.token, 'E0300', `Cannot cast {shown} to string`, {}):
+                    return ''
                 continue
             if not castable(source, target):
                 if target == 'string' and self.class_text_operand(operand, source):

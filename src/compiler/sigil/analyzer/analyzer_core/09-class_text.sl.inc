@@ -10,19 +10,43 @@
         for field in self.records.projected_derived_fields(receiver, owner):
             if field.open and not field.kind.contains('$'):
                 let shown = self.records.shown(field.kind, source_types=true)
-                if not self.check_composite_text(field.kind, token, 'E0300', `Cannot cast {shown} to string`, {}):
+                if not self.check_composite_text(field.kind, token, 'E0300', `Cannot cast {shown} to string`, {}, generic_body=true):
                     return false
         return true
 
-    fn check_composite_text(self, kind: string, token: Token, code: string, message: string, seen: set[string]) -> bool:
+    fn composite_text_kind(self, kind: string) -> bool:
+        let family = self.records.base(kind)
+        return family in ['list', 'array', 'set', 'map', 'tuple', 'Option', 'Result'] or self.records.contains(kind)
+
+    fn remember_text_evaluation(self, node: Node, kind: string) -> None:
+        if self.module_name != '' and self.current_signature is Signature:
+            self.text_evaluations.set(purity_site(node), kind)
+
+    fn provided_text_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
+        if receiver.contains('$'):
+            self.defer_text_cast(receiver, member=true)
+        else:
+            let shown = self.records.shown(receiver, source_types=true)
+            if not self.check_composite_text(receiver, member.token, 'E0307', `Type '{shown}' has no text`, {}):
+                return ''
+        if member.children.len() != 0:
+            self.error(member.token, 'E0306', 'to_string expects no arguments')
+            return ''
+        self.remember_text_evaluation(member, receiver)
+        self.annotate(member, 'string', '@provided-text', receiver)
+        self.annotate(node, 'string', binding_index=binding)
+        return 'string'
+
+    fn check_composite_text(self, kind: string, token: Token, code: string, message: string, seen: set[string],
+                            field_path: string = '', generic_body: bool = false) -> bool:
         if not seen.add(kind):
             return true
         if self.records.is_callable_kind(kind):
-            self.error(token, code, message, note='A function has no text')
+            self.error(token, code, message, note=`{field_path}A function has no text`)
             return false
         if self.records.base(kind) in ['Iterator', 'range', 'Task']:
             let shown = self.records.shown(kind, source_types=true)
-            self.error(token, code, message, note=`{shown} values have no text`)
+            self.error(token, code, message, note=`{field_path}{shown} values have no text`)
             return false
         let owner = self.records.root_method(kind, 'to_string')
         if owner is ClassLayout:
@@ -32,18 +56,29 @@
                 let signature = method.signature
                 if (method.is_static or signature.asynchronous or signature.generics.names.len() != 0 or
                     signature.parameters.len() != 0 or signature.return_type != 'string'):
-                    self.error(token, code, message, note=`{description} does not have the signature of a text method`,
+                    self.error(token, code, message, note=`{field_path}{description} does not have the signature of a text method`,
                                help='Declare it as `fn to_string(self) -> string`')
                     return false
-                let advice = code == 'E0300' ? 'a generic body cannot perform it' : 'only a variable of that type has a text'
+                let advice = generic_body ? 'a generic body cannot perform it' : 'only a variable of that type has a text'
                 if signature.effects.len() != 0:
                     let effects = ', '.join(signature.effects)
-                    self.error(token, code, message, note=`{description} performs {effects}: {advice}`)
+                    self.error(token, code, message, note=`{field_path}{description} performs {effects}: {advice}`)
                     return false
                 self.checked_methods.append(CheckedMethodUse(signature, token, code, message,
-                    `{description} performs Blocking: {advice}`))
+                    `{field_path}{description} performs Blocking: {advice}`))
             return true
-        for part in self.records.arguments(kind):
-            if not self.check_composite_text(part, token, code, message, seen):
+        let layout = self.records.get(kind)
+        if layout is RecordLayout:
+            let bindings = self.records.bindings(layout, kind)
+            for field in layout.fields:
+                let name = `{field_path}Field '{layout.source_name}.{field.name}': `
+                let part = self.records.substitute(field.kind, bindings)
+                if not self.check_composite_text(part, token, code, message, seen, field_path=name, generic_body=generic_body):
+                    return false
+            return true
+        let parts = self.records.arguments(kind)
+        let count = self.records.base(kind) == 'array' ? 1 : parts.len()
+        for index in 0..count:
+            if not self.check_composite_text(parts.get(index), token, code, message, seen, field_path=field_path, generic_body=generic_body):
                 return false
         return true

@@ -1,3 +1,6 @@
+from analyzer_classes import ClassLayout, ClassMethod
+from analyzer_collections import mutates_collection
+from analyzer_records import RecordLayout, RecordLayouts
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_symbols import Binding, Signature
@@ -20,15 +23,25 @@ fn bindings_for(scope: string, bindings: list[Binding]) -> map[string, string]:
             types.set(binding.name, previous == binding.type_name ? previous : '')
     return types
 
+export fn purity_site(node: Node) -> string:
+    return `{node.token.line}:{node.token.column}:{node.kind}`
+
 class PurityProof:
     functions: list[Signature]
     indices: map[string, int64]
     bindings: list[Binding]
+    records: RecordLayouts
+    module_name: string
+    text_evaluations: map[string, string]
 
-    fn new(functions: list[Signature], indices: map[string, int64], bindings: list[Binding]):
+    fn new(functions: list[Signature], indices: map[string, int64], bindings: list[Binding],
+           records: RecordLayouts, module_name: string, text_evaluations: map[string, string]):
         self.functions = functions
         self.indices = indices
         self.bindings = bindings
+        self.records = records
+        self.module_name = module_name
+        self.text_evaluations = text_evaluations
 
     fn check(self, signature: Signature, scope: string, fields: map[string, string], visiting: set[string]) -> Option[PurityFailure]:
         if signature.asynchronous or signature.generics.names.len() > 0:
@@ -59,6 +72,10 @@ class PurityProof:
             if node.children.len() != 1:
                 return PurityFailure { token: node.token }
             let member = node.children.get(0)
+            if locals.get(node.value) is None and member.kind == 'CallExpression':
+                let failure = self.module_mutation(node, member)
+                if failure is PurityFailure:
+                    return failure
             if node.value == 'self' and member.children.len() == 0 and member.kind in ['Identifier', 'ClassMemberAccess']:
                 if scalar(fields.get(member.value, '')):
                     return None
@@ -74,6 +91,18 @@ class PurityProof:
             return PurityFailure { token: node.token }
         if node.kind == 'CallExpression':
             return self.call(node, locals, globals, fields, visiting)
+        if node.kind == 'CastExpression':
+            let kind = self.text_evaluations.get(purity_site(node))
+            if kind is string:
+                return self.text_value(node.children.get(0), node, kind, locals, globals, fields, visiting)
+        if node.kind == 'StringTemplate':
+            for part in node.children:
+                let kind = self.text_evaluations.get(purity_site(part))
+                let failure = kind is string ? self.text_value(part, part, kind, locals, globals, fields, visiting) :
+                              self.node(part, locals, globals, fields, visiting)
+                if failure is PurityFailure:
+                    return failure
+            return None
         if node.kind == 'AssignmentExpression':
             let target = node.children.get(0)
             if target.kind != 'Identifier' or not scalar(locals.get(target.value, '')):
@@ -102,6 +131,10 @@ class PurityProof:
 
     fn read_member(self, member: Node, kind: string, locals: map[string, string], globals: map[string, string],
                    fields: map[string, string], visiting: set[string]) -> Option[PurityFailure]:
+        if kind != '' and member.kind == 'CallExpression' and member.value == 'to_string':
+            let receiver = self.text_evaluations.get(purity_site(member))
+            if receiver is string:
+                return self.render_text(receiver, member, visiting, {})
         let reading = (kind == 'list[byte]' and member.value in ['get', 'len'] or
                        kind == 'string' and member.value in ['len', 'contains', 'slice', 'starts_with', 'ends_with',
                            'trim', 'lower', 'upper', 'replace', 'split', 'join', 'find', 'pad_start', 'pad_end'])
@@ -112,6 +145,92 @@ class PurityProof:
             if failure is PurityFailure:
                 return failure
         return None
+
+    fn module_mutation(self, node: Node, member: Node) -> Option[PurityFailure]:
+        let name = node.value
+        if mutates_collection(member.value):
+            for binding in self.bindings:
+                if (binding.scope == 'module' and binding.name == name and binding.mutable and
+                    self.records.base(binding.type_name) in ['list', 'array', 'map', 'set']):
+                    let action = `changes the module variable '{name}'`
+                    return PurityFailure { token: node.token, description: action, action: action, reason: action }
+        return None
+
+    fn text_value(self, value: Node, site: Node, kind: string, locals: map[string, string], globals: map[string, string],
+                  fields: map[string, string], visiting: set[string]) -> Option[PurityFailure]:
+        if value.kind != 'Identifier' or locals.get(value.value, '') == '':
+            let failure = self.node(value, locals, globals, fields, visiting)
+            if failure is PurityFailure:
+                return failure
+        return self.render_text(kind, site, visiting, {})
+
+    fn render_text(self, kind: string, site: Node, visiting: set[string], seen: set[string]) -> Option[PurityFailure]:
+        if scalar(kind) or not seen.add(kind):
+            return None
+        let base = self.records.base(kind)
+        if self.records.class_layouts.get(base) is ClassLayout:
+            return self.render_objects(base, site, visiting)
+        let layout = self.records.get(kind)
+        if layout is RecordLayout:
+            let bindings = self.records.bindings(layout, kind)
+            for field in layout.fields:
+                let failure = self.render_text(self.records.substitute(field.kind, bindings), site, visiting, seen)
+                if failure is PurityFailure:
+                    return failure
+            return None
+        if base not in ['list', 'array', 'set', 'map', 'tuple', 'tuple...', 'Option', 'Result', 'Union']:
+            return PurityFailure { token: site.token }
+        let parts = self.records.arguments(kind)
+        let count = base == 'array' ? 1 : parts.len()
+        for index in 0..count:
+            let failure = self.render_text(parts.get(index), site, visiting, seen)
+            if failure is PurityFailure:
+                return failure
+        return None
+
+    fn render_objects(self, base: string, site: Node, visiting: set[string]) -> Option[PurityFailure]:
+        if self.module_name != '$entry':
+            # An importing module can introduce subclasses after this proof.
+            let owner = self.records.root_method(base, 'to_string')
+            if owner is ClassLayout:
+                let method = owner.methods.get('to_string')
+                if method is ClassMethod and method.signature.pure and self.records.has_core_method(base, 'to_string'):
+                    return None
+            return PurityFailure { token: site.token }
+        let seen: set[string] = {}
+        for candidate in self.records.class_layouts.values():
+            if not candidate.order.contains(base):
+                continue
+            for name in candidate.order:
+                let owner = self.records.class_layouts.get(name)
+                if owner is not ClassLayout:
+                    return PurityFailure { token: site.token }
+                let method = owner.methods.get('to_string')
+                if method is not ClassMethod:
+                    continue
+                if not self.records.has_core_method(candidate.name, 'to_string') or owner.module_name != self.module_name:
+                    return PurityFailure { token: site.token }
+                let scope = `{owner.node.value}.to_string`
+                if seen.add(scope):
+                    if method.derived != '':
+                        return PurityFailure { token: site.token }
+                    let fields: map[string, string] = {}
+                    for field in owner.fields.values():
+                        fields.set(field.node.value, field.kind)
+                    let failure = self.check(method.signature, scope, fields, visiting)
+                    if failure is PurityFailure:
+                        return self.call_failure(site, scope, method.signature, failure)
+                break
+        return None
+
+    fn call_failure(self, node: Node, name: string, callee: Signature, failure: PurityFailure) -> PurityFailure:
+        if failure.description == '' or callee.pure:
+            return PurityFailure { token: node.token }
+        let action = `calls '{name}'`
+        let first_note = `'{name}' {failure.action} at line {failure.token.line}`
+        let note = failure.note == '' ? first_note : '; '.join([first_note, failure.note])
+        return PurityFailure { token: node.token, description: `{action}, which {failure.reason}`,
+                               action: action, reason: failure.reason, note: note }
 
     fn call(self, node: Node, locals: map[string, string], globals: map[string, string], fields: map[string, string], visiting: set[string]) -> Option[PurityFailure]:
         if locals.get(node.value) is not None or globals.get(node.value) is not None:
@@ -134,15 +253,10 @@ class PurityProof:
             return callee.pure ? None : PurityFailure { token: node.token }
         let failure = self.check(callee, callee.name, {}, visiting)
         if failure is PurityFailure:
-            if failure.description != '' and not callee.pure:
-                let action = `calls '{callee.name}'`
-                let first_note = `'{callee.name}' {failure.action} at line {failure.token.line}`
-                let note = failure.note == '' ? first_note : '; '.join([first_note, failure.note])
-                return PurityFailure { token: node.token, description: `{action}, which {failure.reason}`,
-                                       action: action, reason: failure.reason, note: note }
-            return PurityFailure { token: node.token }
+            return self.call_failure(node, callee.name, callee, failure)
         return None
 
 export fn prove_pure(signature: Signature, scope: string, fields: map[string, string], functions: list[Signature],
-                     indices: map[string, int64], bindings: list[Binding]) -> Option[PurityFailure]:
-    return PurityProof(functions, indices, bindings).check(signature, scope, fields, {})
+                     indices: map[string, int64], bindings: list[Binding], records: RecordLayouts, module_name: string,
+                     text_evaluations: map[string, string]) -> Option[PurityFailure]:
+    return PurityProof(functions, indices, bindings, records, module_name, text_evaluations).check(signature, scope, fields, {})

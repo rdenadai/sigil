@@ -381,6 +381,8 @@
                     let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
                     if not self.check_derived_use(receiver, owner, method, member.token):
                         return ''
+                    if name == 'to_string' and self.records.has_core_method(receiver, name):
+                        self.remember_text_evaluation(member, receiver)
                     self.track_blocking_call(member, method.signature)
                     let root = node
                     loop root.kind == 'ReceiverMember':
@@ -422,6 +424,9 @@
         if self.find_class_owner(layout, name, not calling) is not None:
             self.skip(member.token)
             return ''
+        if not on_class and calling and name == 'to_string' and storage is None:
+            let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
+            return self.provided_text_member(node, receiver, member, binding)
         if not on_class and calling and name in ['equals', 'hash'] and storage is None:
             let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
             let inferred = self.equality_member(member, receiver)

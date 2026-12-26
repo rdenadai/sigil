@@ -279,6 +279,42 @@ def test_native_calls_static_protocol_requirements_in_documented_example(native_
 
 
 @pytest.mark.e2e
+def test_native_provided_text_formats_records_and_dispatches_on_objects(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Point:
+    coordinates: list[int32]
+class Silent:
+    pub value: int32 = 1
+class Custom(Silent):
+    pub fn to_string(self) -> string:
+        return 'custom'
+pure fn record_text() -> string:
+    let point = Point { coordinates: [1, 2] }
+    return string(point)
+pure fn object_text(value: Silent) -> string:
+    return value.to_string()
+pure fn option_text(value: Option[list[Silent]]) -> string:
+    return `shown: {value.to_string()} | {value}`
+fn main():
+    print(record_text())
+    print(object_text(Silent()))
+    print(object_text(Custom()))
+    let item: Silent = Custom()
+    let entries: list[Silent] = [item]
+    print(option_text(entries))
+    print(option_text(None))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "Point { coordinates: [1, 2] }\nSilent\ncustom\nshown: [custom] | [custom]\nshown: None | None\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
 def test_native_codegen_reports_a_class_error_from_async_main(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """class Failure:

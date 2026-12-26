@@ -75,6 +75,7 @@ export class Signature:
     pub hash_uses: list[string] = []
     pub print_uses: list[string] = []
     pub text_casts: list[string] = []
+    pub text_members: list[string] = []
     pub asynchronous: bool = false
     pub blocking: bool = false
     pub generator_element: string = ''

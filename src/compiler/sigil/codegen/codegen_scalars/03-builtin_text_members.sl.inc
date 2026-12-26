@@ -2,8 +2,6 @@
         let annotation = self.kinds.get(key(member.kind, member.token, member.value))
         if annotation is not Annotation:
             return Err(unsupported(member))
-        if annotation.reference_module == '@provided-text':
-            return self.format_text(receiver, member)
         if annotation.reference_module != '@text-member':
             return Err(unsupported(member))
         if receiver.kind == 'string':

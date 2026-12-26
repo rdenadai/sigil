@@ -686,15 +686,25 @@
             let kind = self.expression_type(part)
             if kind == '':
                 return ''
+            self.remember_text_evaluation(part, kind)
             if kind.contains('$'):
                 self.defer_text_cast(kind)
                 continue
-            if text_scalar(kind) or self.text_container(kind, 0):
+            if text_scalar(kind):
+                continue
+            if self.composite_text_kind(kind):
+                let shown = self.records.shown(kind, source_types=true)
+                if not self.check_composite_text(kind, part.token, 'E0300', `string interpolation does not support value type {shown}`, {}):
+                    return ''
+                continue
+            if self.text_container(kind, 0):
                 continue
             let layout = self.classes.get(self.records.base(kind))
-            if layout is ClassLayout and part.kind in ['Identifier', 'ClassMemberAccess']:
+            if layout is ClassLayout:
                 let owner = self.find_class_owner(layout, 'to_string', true)
-                if owner is ClassLayout:
+                if owner is None:
+                    continue
+                if owner is ClassLayout and part.kind in ['Identifier', 'ClassMemberAccess']:
                     let method = owner.methods.get('to_string')
                     if method is ClassMethod and not method.is_static:
                         let signature = self.member_signature(kind, owner, method)
@@ -709,10 +719,12 @@
         self.annotate(node, 'string', '@template')
         return 'string'
 
-    fn defer_text_cast(self, kind: string) -> None:
+    fn defer_text_cast(self, kind: string, member: bool = false) -> None:
         let signature = self.current_signature
-        if signature is Signature and not signature.text_casts.contains(kind):
-            signature.text_casts.append(kind)
+        if signature is Signature:
+            let deferred = member ? signature.text_members : signature.text_casts
+            if not deferred.contains(kind):
+                deferred.append(kind)
 
     fn text_container(self, kind: string, depth: int64) -> bool:
         if depth >= 32:

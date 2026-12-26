@@ -600,6 +600,14 @@
         return result
 
     fn validate_print_uses(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:
+        for kind in signature.text_members:
+            let receiver = self.records.substitute(kind, bindings)
+            if receiver.contains('$'):
+                self.defer_text_cast(receiver, member=true)
+            else:
+                let shown = self.records.shown(receiver, source_types=true)
+                if not self.check_composite_text(receiver, token, 'E0307', `Type '{shown}' has no text`, {}, generic_body=true):
+                    return false
         for kind in signature.text_casts:
             let cast = self.records.substitute(kind, bindings)
             if not cast.contains('$') and (self.records.holds_task(cast) or self.holds_cursor(cast) or self.records.contains_callable(cast)):

@@ -348,7 +348,8 @@
                 self.define_record(pipeline, layout)
 
     fn check_purity(self, signature: Signature, scope: string, fields: map[string, string]) -> None:
-        let failure = prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings)
+        let failure = prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings,
+                                 self.records, self.module_name, self.text_evaluations)
         if failure is PurityFailure:
             if failure.description == '':
                 self.skip(failure.token)

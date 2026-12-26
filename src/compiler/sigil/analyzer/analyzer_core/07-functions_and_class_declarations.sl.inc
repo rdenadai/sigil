@@ -233,6 +233,8 @@
             signature.print_uses.append(self.records.substitute(kind, bound))
         for kind in template.text_casts:
             signature.text_casts.append(self.records.substitute(kind, bound))
+        for kind in template.text_members:
+            signature.text_members.append(self.records.substitute(kind, bound))
         for kind in template.type_uses:
             signature.type_uses.append(self.records.substitute(kind, bound))
         for kind in template.hash_uses:

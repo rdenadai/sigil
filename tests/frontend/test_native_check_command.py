@@ -102,6 +102,41 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
         ("protocol Batch:\n    copies: list[Self]\n", None, ["analyzer"]),
         ("protocol Echo[Selfish]:\n    fn echo(self, other: Selfish) -> Selfish\n", None, []),
         ("fn wrong() -> Option[Self]:\n    return None\n", None, ["analyzer"]),
+        (
+            "let seen: list[int64] = []\n"
+            "class Loud:\n    pub fn to_string(self) -> string:\n        seen.append(1)\n        return 'loud'\n"
+            "pure fn display(value: Option[list[Loud]]) -> string:\n    return value.to_string()\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "let seen: list[int64] = []\nclass Plain:\n    pub value: int32 = 0\n"
+            "class Loud(Plain):\n    pub fn to_string(self) -> string:\n        seen.append(1)\n        return 'loud'\n"
+            "pure fn display(value: Plain) -> string:\n    return value.to_string()\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "let seen: list[int64] = []\nclass Plain:\n    pub value: int32 = 0\n"
+            "class Loud(Plain):\n    pub fn to_string(self) -> string:\n        seen.append(1)\n        return 'loud'\n"
+            "pure fn display(value: list[Plain]) -> string:\n    return string(value)\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "let seen: list[int64] = []\nclass Plain:\n    pub value: int32 = 0\n"
+            "class Loud(Plain):\n    pub fn to_string(self) -> string:\n        seen.append(1)\n        return 'loud'\n"
+            "pure fn display(value: Plain) -> string:\n    return `{value}`\n",
+            None,
+            ["analyzer"],
+        ),
+        ("let seen: list[int64] = []\npure fn f():\n    seen.append(1)\n", None, ["analyzer"]),
+        (
+            "fn text[T](value: T) -> string:\n    return [value].to_string()\n"
+            "fn done() -> None:\n    return\nfn main() -> None:\n    text(1)\n    text(done)\n",
+            None,
+            ["analyzer"],
+        ),
         ("fn main():\n    let value: Equatable = 1\n", None, ["analyzer"]),
         ("class Plain:\n    pub n: int32 = 1\nfn main():\n    let value: Equatable = Plain()\n", None, ["analyzer"]),
         (

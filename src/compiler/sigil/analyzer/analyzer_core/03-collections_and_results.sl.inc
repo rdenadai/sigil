@@ -138,12 +138,12 @@
             if shape is Signature:
                 return self.text_member(node, receiver, member, shape, binding)
             if member.value == 'to_string':
-                if member.children.len() != 0:
-                    self.error(member.token, 'E0306', 'to_string expects no arguments')
-                    return ''
-                self.annotate(member, 'string', '@provided-text', receiver)
-                self.annotate(node, 'string', binding_index=binding)
-                return 'string'
+                return self.provided_text_member(node, receiver, member, binding)
+
+        if member.kind == 'CallExpression' and member.value == 'to_string' and self.composite_text_kind(receiver):
+            let layout = self.records.get(receiver)
+            if layout is not RecordLayout or layout.field(member.value) is None:
+                return self.provided_text_member(node, receiver, member, binding)
 
         let family = self.records.base(receiver)
         if family == 'Option':

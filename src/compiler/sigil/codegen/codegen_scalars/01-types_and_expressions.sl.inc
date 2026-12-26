@@ -377,6 +377,10 @@ class ScalarFunction:
         return Err(unsupported(node))
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
+        if member.kind == 'CallExpression' and member.value == 'to_string':
+            let info = self.kinds.get(key(member.kind, member.token, member.value))
+            if info is Annotation and info.reference_module == '@provided-text':
+                return self.format_text(receiver, member)
         if member.kind == 'CallExpression' and member.value in ['clone', 'compare', 'equals', 'hash']:
             let info = self.kinds.get(key(member.kind, member.token, member.value))
             if info is Annotation:
