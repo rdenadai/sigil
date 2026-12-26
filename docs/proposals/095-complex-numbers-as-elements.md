@@ -110,8 +110,7 @@ A matrix gives the same results as single numbers, in every element.
 
 An element is two `float64`, first the real part and then the imaginary one, with nothing between
 them: 16 bytes. In a list, an array, and a matrix they follow each other. This is `double _Complex` of
-C, `fftw_complex`, and the complex type of BLAS and LAPACK in double precision. The elements of a
-matrix start at a multiple of 16 bytes, as today.
+C. The elements of a matrix start at a multiple of 16 bytes, as today.
 
 Only the standard library uses that. A `complex` in an `extern 'C'` declaration stays an error (E0333).
 
@@ -180,7 +179,7 @@ fn main() -> Result[None, Error]:
 | `transpose` with the conjugate? | no: it only moves elements |
 | Does `matmul` of two vectors conjugate the left one? | no: write `a.conjugate().matmul(b)` |
 | `var` and `std`? | errors for now: that the variance of complex numbers is real surprises many |
-| `std.numbers.linalg` with complex matrices, now or later? | later, with LAPACK (#667), instead of a second version of our own C. Until then it is an error (E0307) |
+| `std.numbers.linalg` with complex matrices, now or later? | later, with a second version of the functions of SEP-098 in Sigil. Until then it is an error (E0307) |
 | `z / 0` ends the program today, and for floats it is an infinity. Which one for `complex`? | an infinity or a NaN, for one number and for a matrix: one wrong element should not end a program with a million good ones |
 | `complex` cannot be a key, but `hash(z)` works today and `complex` counts as `Hashable`. Keep that? | no: it is not `Hashable`, and `hash(z)` is an error. Then one rule explains all of it |
 | May a `Matrix[float64]` meet complex values without `convert`? SEP-059 asks for equal element types | yes: nothing is lost, and most formulas with complex numbers have real ones too |
