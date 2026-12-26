@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
 from llvmlite import ir
 
 from src.analyzer.types import (
@@ -141,6 +145,49 @@ class CallArgumentsCodegenMixin:
         elif not self._collection_operand_is_borrowed(node):
             self._release_raw_typeops_argument(node, value, semantic_type)
             self._forget_expression_temporary(value)  # type: ignore[attr-defined]
+
+    @contextmanager
+    def _spread_arguments(self: Any, call: ASTNode) -> Iterator[list[ASTNode]]:
+        """Emit the arguments of a call with a spread, and give a node for each that reads its value.
+
+        The values end with the block.
+        """
+        arguments, temporaries = self._emit_call_arguments(
+            call.children,
+            call.metadata.get("bound_arguments"),
+            call.metadata.get("bound_argument_names"),
+            call.metadata.get("bound_argument_defaults"),
+            argument_types=call.metadata.get("bound_argument_types"),
+            source_indices=call.metadata.get("bound_argument_source_indices"),
+            default_type_substitutions=call.metadata.get("default_type_substitutions"),
+            call=call,
+        )
+        nodes = []
+        previous_defaults = self._default_values
+        self._default_values = dict(previous_defaults)
+        for index, (value, kind) in enumerate(zip(arguments, call.metadata["bound_argument_types"], strict=True)):
+            argument = ASTNode(type=ASTType.IDENTIFIER, value=f"$spread_{index}")
+            self._analysis["node_types"][self._keep_synthetic_node(argument)] = self._substitute_type(
+                kind, self._type_substitutions
+            )
+            self._default_values[str(argument.value)] = value
+            nodes.append(argument)
+        try:
+            yield nodes
+        finally:
+            self._default_values = previous_defaults
+            for argument in nodes:
+                self._analysis["node_types"].pop(id(argument), None)
+        self._release_call_temporaries(temporaries)
+
+    @contextmanager
+    def _provided_arguments(self: Any, call: ASTNode) -> Iterator[list[ASTNode]]:
+        """Give the argument nodes of a method that the type has from the compiler."""
+        if any(child.type == ASTType.SPREAD_EXPRESSION for child in call.children):
+            with self._spread_arguments(call) as arguments:
+                yield arguments
+        else:
+            yield call.metadata.get("bound_arguments", call.children)
 
     def _emit_call_arguments(
         self,

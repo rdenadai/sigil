@@ -213,7 +213,8 @@ in `match`.
 List and record spread are implemented. Call spread supports fixed tuples in
 function calls, constructors, and methods, including generic functions, named
 arguments and defaults. Fixed tuple spreads can distribute junction arguments
-in functions and methods. `print`, `len`, `abs`, `iter`, `next`, `to_list`,
+in functions and methods. The methods that a type has from the compiler, as `equals`,
+`compare` and `add`, take a spread too. `print`, `len`, `abs`, `iter`, `next`, `to_list`,
 `Ok`, and `Err` accept fixed tuple spreads mixed with positional arguments,
 provided they contribute exactly one argument. `min`, `max`, `range`, `take`,
 `skip`, `transform`, `filter`, `reduce`, and `each` accept fixed tuple spreads

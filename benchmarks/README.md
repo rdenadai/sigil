@@ -1,6 +1,6 @@
 # Benchmarks
 
-Sixteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
+Eighteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
 Sigil: two commits, or two sets of flags. They say nothing about other languages, and no CI job fails because of a time.
 
 | Program | What it exercises |
@@ -15,8 +15,10 @@ Sigil: two commits, or two sets of flags. They say nothing about other languages
 | `text_parse` | templates, `split`, `trim`, and text read as numbers |
 | `text_parse_repeated` | repeatedly split, trim, and convert the same input |
 | `text_parse_cached` | parse that input once, then run the same checksum loop |
+| `word_count` | text as the keys of a map, and lists as its values |
 | `objects` | method calls that write to fields, and an object made in each step |
 | `objects_scalar` | the same work with a number instead of that object |
+| `trees` | objects that hold other objects, made and dropped by the thousand |
 | `calls` | recursion, and a closure called through a parameter |
 | `results` | `Result` with `try` and `match`; two calls in seven fail |
 | `matrix_product` | `Matrix` with `get` and `set`, and `matmul` |
@@ -44,6 +46,41 @@ new random order. It records, for each sample:
 
 The JSON file has every sample, the commit, the flags, the processor, the versions of the tools, and the load of the
 machine in each round. It does not have the name of the machine or of the user.
+
+## The phases of a build
+
+`--phases` shows where the time of a build goes. It takes the names of programs, and also paths:
+
+```sh
+uv run python benchmarks/run.py --phases collatz docs/examples/02-intermediate/33-archives.sl --repeats 5
+```
+
+It builds each program in three cases, in a random order:
+
+- `same folder`: the build folder has the object file of the same program, so only the link is left.
+- `new folder`: an empty build folder, and a cache that already has the C runtime.
+- `cold runtime`: an empty build folder and an empty cache.
+
+| Phase | What it has |
+|---|---|
+| `start` | Python starts and loads the compiler |
+| `parse` | the lexer and the parser, for the program and the modules that it imports |
+| `analysis` | the types, and all that a `comptime` value needs, also its own build |
+| `IR` | the LLVM IR of all modules in one |
+| `opt`, `llc` | the two LLVM tools; `opt` only with `--flag=--optimize` |
+| `runtime` | the objects of the C runtime: they are compiled, or found in the cache |
+| `link` | the C compiler as the linker |
+| `cache` | the cache of the object file in the build folder |
+| `other` | the code generator and LLVM are loaded, the files of the build are written, and Python ends |
+
+The numbers are the medians of the CPU time, with the time of the tools. Only the last line is wall time: the C runtime
+is compiled with several processes, so its wall time is shorter. `--output` keeps every sample, with the wall time of
+each phase. `phases.py` puts the clock around the functions of the compiler from outside, so a normal build pays nothing.
+
+The runner stops when a build is not one of its case, when the object files of two builds differ, or when a program of
+this folder does not print what its model says. That each cache notices a change of the source, an import, a flag or a
+tool has its own tests: `tests/cli/test_build_cache.py`, `tests/e2e/test_cli_build_cache.py` and
+`tests/e2e/test_cli_runtime_cache.py`.
 
 ## Compare
 
@@ -74,6 +111,44 @@ Here `noise` means that the middle halves of the two sets of samples overlap, or
 3%. Two files come from two moments, and a laptop that is hot or busy can be three times slower for a minute. The
 runner also times a fixed piece of Python in each round, and `--compare` warns when that one or the load changed. Even
 so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 of 22 times, up to 1.33.
+
+## Versions of a collection
+
+`persistent_versions/` compares a `PersistentVector[int64]` with a `list[int64]` that is cloned for each version to keep:
+
+```sh
+uv run python benchmarks/persistent_versions/run.py
+uv run python benchmarks/persistent_versions/run.py --size 1000000 --rounds 16 --updates 1 1000 --output versions.json
+```
+
+Each round changes some elements, `updates`, spread over the collection. With `one` version nothing else holds the
+collection, and with `many` each round first keeps the version before it. The program checks every element of every
+version at the end, and the runner checks their sums against a model in Python.
+
+The columns are the time of an update with its share of the copies, the allocations and the memory that a round adds,
+and the time of a `get`. `allocations.c` counts, so these two numbers are the same in every run; it needs Linux and
+the GNU linker. A vector that is updated in place allocates nothing:
+
+```text
+32768 elements, 64 rounds, load 3.2
+ updates versions           ns/update  allocs/round  KiB/round  ns/read
+       1 one      vector        118.2           0.0        0.0     44.4
+       1 one      list            9.5           0.0        0.0      0.9
+       1 many     vector       1920.4          22.1        1.8     45.4
+       1 many     list       184979.2           2.1      260.1      0.9
+      64 one      vector         87.0           0.0        0.0     45.9
+      64 one      list            8.6           0.0        0.0      0.9
+      64 many     vector        737.4         304.1       42.1     45.3
+      64 many     list         2904.7           2.1      260.1      0.9
+    1024 one      vector         91.0           0.0        0.0     47.1
+    1024 one      list            2.6           0.0        0.0      0.9
+    1024 many     vector        453.7        3183.1      454.6     46.2
+    1024 many     list          190.3           2.1      260.1      0.9
+   32768 one      vector        100.7           0.0        0.0     50.2
+   32768 one      list            2.6           0.0        0.0      0.9
+   32768 many     vector        115.2        3183.1      454.6     50.4
+   32768 many     list            8.6           2.1      260.1      0.9
+```
 
 ## Example
 

@@ -50,17 +50,17 @@ class ArithmeticTypeOpsCodegenMixin:
                 or core_method_root(self._layout_symbol(base.name), node.value) is not None
             ):
                 return None
-        operands = [value]
-        arguments = node.metadata.get("bound_arguments", node.children)
         if not self._is_counted(kind):
-            operands += [self._emit_expression(argument, kind) for argument in arguments]
+            with self._provided_arguments(node) as arguments:
+                operands = [value, *(self._emit_expression(argument, kind) for argument in arguments)]
             return self._emit_arithmetic(node, operands, kind)
         # The receiver belongs to its variable, which the argument can replace.
         operands = [self._acquire_value(value, kind, track=True)]
-        for argument in arguments:
-            operand = self._own_expression_result(argument, self._emit_expression(argument, kind), kind)
-            self._track_expression_temporary(operand, kind)
-            operands.append(operand)
+        with self._provided_arguments(node) as arguments:
+            for argument in arguments:
+                operand = self._own_expression_result(argument, self._emit_expression(argument, kind), kind)
+                self._track_expression_temporary(operand, kind)
+                operands.append(operand)
         result = self._emit_arithmetic(node, operands, kind)
         for operand in operands:
             self._release_expression_temporary(operand, kind)
