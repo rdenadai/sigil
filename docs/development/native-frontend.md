@@ -22,7 +22,7 @@ numbered `.sl.inc` fragments in order in a temporary build workspace.
 
 The test suite for the native CLI disables the Python lexer, parser, semantic
 analyzer, and graph analyzer. It covers module imports, JSON diagnostics, and
-program and test execution through LLVM. The remaining semantic parity work is tracked in
+program and test execution through LLVM. The complete self-hosting migration is tracked in
 [Forgejo #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
 
 ## Final goal for the self-hosted compiler
@@ -68,8 +68,12 @@ optimization of stage 1. The native stages still optimize the objects they emit.
 - Use the full Python regression suite as the shared workload for parity,
   elapsed time and peak RSS. Before switching the default, run the same pinned
   suite revision against the Python reference and stage 2 with identical worker
-  counts and test selections, including invalid programs. Record the reference
-  and native compiler revisions with the results in Forgejo #466.
+  counts and test selections, including invalid programs. The Python test
+  runner invokes the standalone stage 2 executable for the native run. Verify
+  that it exercises the Sigil pipeline through object emission on successful
+  builds and returns the expected diagnostics for failures. Record the suite
+  and compiler revisions, pass and fail counts, wall time and peak RSS for both
+  runs in Forgejo #466.
 - Compare matched invocations with the same source input, target, LLVM version
   and optimization settings. Record wall time by compiler phase through object
   emission, link time, generated-program runtime and peak RSS for the compiler
