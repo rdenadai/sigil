@@ -35,10 +35,10 @@ API in the same process to verify and optimize each module and emit the target
 object. The existing Sigil runtime and platform linker turn the objects into
 programs.
 
-The Python toolchain builds the first native compiler during the transition.
-The first native compiler then builds a second compiler from the same source.
-The distributed compiler uses the native pipeline by default and runs without
-Python or llvmlite. The bootstrap remains versioned and reproducible.
+The versioned Python compiler (stage 0) builds the first native compiler
+(stage 1). Stage 1 then builds a second native compiler (stage 2) from the same
+source. The distributed compiler uses the native pipeline by default and runs
+without Python or llvmlite. The bootstrap remains reproducible.
 
 ### Completion criteria
 
@@ -50,14 +50,16 @@ Python or llvmlite. The bootstrap remains versioned and reproducible.
   same corpus and bootstrap sources. Record reproducible behavior and compiler
   equivalence before changing the default.
 - Use the Python regression and differential suites to check parity throughout
-  the migration. Run the full suite against both compilers once the native
-  stages are connected. After parity, port language tests to Sigil and run them
-  with the compiler produced by the self-build.
-- Use the same suite workloads to compare the compilers. Under identical inputs,
-  target, LLVM version and optimization settings, record wall time for each
-  compiler phase through object emission, link time, generated-program runtime
-  and peak RSS for the compiler and generated programs. Record results relative
-  to the Python baseline and any regressions in Forgejo #466.
+  the migration. Run the full Python suite against both compilers once the
+  native stages are connected. After parity, port the language tests, including
+  failure cases, to Sigil and run them with stage 2. Keep the Python suite as the
+  shared reference and benchmark.
+- Measure total wall time and peak RSS for the full suite with identical worker
+  counts. Also compare matched invocations with the same source input, target,
+  LLVM version and optimization settings. Record wall time by compiler phase
+  through object emission, link time, generated-program runtime and peak RSS
+  for the compiler and generated programs. Track results and regressions against
+  the Python baseline in Forgejo #466.
 
 ### Experimental native object emission
 
@@ -87,10 +89,3 @@ native backend. Both commands emit an object that links with the existing Sigil 
 runtime. Use `SIGIL_NATIVE_CODEGEN` to run the native codegen tests against the
 resulting compiler executable. The same executable also offers the experimental
 frontend commands described above.
-
-For performance comparisons, run the Python reference and the native driver on
-the same inputs, target and LLVM optimization settings. Record compile time
-through object emission, link time, the generated program's execution time, and
-peak RSS for each stage. Run the Python suite during the port to preserve
-behavior and provide a shared benchmark workload. Port language tests to Sigil
-after parity so the new compiler can run its own suite.
