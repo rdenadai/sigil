@@ -48,6 +48,21 @@ def read_diagnostics(filename: str, packet: str) -> list[SyntaxError | ParserErr
     return errors
 
 
+def read_tokens(filename: str, packet: str, allowed: bool) -> tuple[list[Token], str]:
+    token_count, _, rows = packet.partition("\n")
+    count = int(token_count)
+    if count < 0 or not allowed and count:
+        raise ValueError("Invalid token count")
+    parts = rows.split("\n", count)
+    if len(parts) != count + 1:
+        raise ValueError("Incomplete token packet")
+    tokens = []
+    for part in parts[:-1]:
+        kind, spelling, line, column, end = part.split("\t")
+        tokens.append(Token(filename, int(line), int(column), TOKEN_KINDS[kind], decode(spelling), int(end)))
+    return tokens, parts[-1]
+
+
 @dataclass(slots=True)
 class NativeFrontend:
     executable: Path
@@ -59,6 +74,24 @@ class NativeFrontend:
         executable = os.environ.get("SIGIL_NATIVE_FRONTEND")
         return cls(Path(executable)) if executable else None
 
+    def lex(self, filename: str, source: bytes) -> list[Token]:
+        reply = self.run("parse-wire", ["lex"], source, filename)
+        try:
+            schema, _, packet = reply.stdout.decode("utf-8").partition("\n")
+            if schema != PARSE_SCHEMA or reply.returncode not in (0, 1):
+                raise ValueError(reply.stderr.decode("utf-8", errors="replace").strip() or schema)
+            tokens, tail = read_tokens(filename, packet, allowed=reply.returncode == 0)
+            if reply.returncode == 1:
+                errors = read_diagnostics(filename, tail)
+                if not errors:
+                    raise ValueError("Missing lexer diagnostics")
+                raise ExceptionGroup(f"{filename}: native lexer", errors)
+            if tail:
+                raise ValueError("Unexpected content after tokens")
+            return tokens
+        except (ValueError, KeyError, IndexError) as error:
+            raise NativeFrontendError(f"Could not decode lexer response for '{filename}': {error}") from error
+
     def parse(self, filename: str, source: bytes, *, tokens: bool = False, path: Path | None = None) -> ParsedSource:
         reply = self.run("parse-wire", ["tokens" if tokens else "ast"], source, filename)
 
@@ -68,26 +101,14 @@ class NativeFrontend:
             reason = reply.stderr.decode("utf-8", errors="replace").strip() or schema
             raise NativeFrontendError(f"Invalid frontend response for '{filename}': {reason}")
         try:
-            token_count, _, rows = packet.partition("\n")
-            count = int(token_count)
-            if count < 0 or not tokens and count:
-                raise ValueError("Invalid token count")
-            parts = rows.split("\n", count)
-            if len(parts) != count + 1:
-                raise ValueError("Incomplete token packet")
-            token_list = []
-            for part in parts[:-1]:
-                kind, spelling, line, column, end = part.split("\t")
-                token_list.append(
-                    Token(filename, int(line), int(column), TOKEN_KINDS[kind], decode(spelling), int(end))
-                )
+            token_list, payload = read_tokens(filename, packet, allowed=tokens)
             if reply.returncode == 1:
-                diagnostics = read_diagnostics(filename, parts[-1])
+                diagnostics = read_diagnostics(filename, payload)
                 if not diagnostics:
                     raise ValueError("Missing frontend diagnostics")
                 return ParsedSource(token_list, None, diagnostics)
             nodes: dict[tuple[Any, ...], list[ASTNode]] | None = {} if path is not None else None
-            echoed_source, ast = decode_program(filename, parts[-1], nodes)
+            echoed_source, ast = decode_program(filename, payload, nodes)
             if echoed_source != source:
                 raise ValueError("Source bytes do not match the parsed input")
             if path is not None and nodes is not None:

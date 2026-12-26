@@ -195,3 +195,14 @@ def test_native_test_runner_rejects_duplicate_names(
     assert [(item["code"], item["message"]) for item in report["diagnostics"]] == [
         ("E0360", "Duplicate test name 'same'")
     ]
+
+
+def test_native_format_uses_the_same_tokens(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("fn main():\n  let total=1+2 # sum\n  print(total)\n")
+
+    assert main(["fmt", str(source)]) == 0
+    assert source.read_text() == "fn main():\n    let total = 1 + 2  # sum\n    print(total)\n"
+    assert capsys.readouterr().err == ""

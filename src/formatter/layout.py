@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from src.formatter.spacing import LAYOUT, join_units, line_units, same_tokens
+from src.frontend.process import NativeFrontend
 from src.lexer import Lexer, Token, TokenIndentation
 from src.lexer.layout import BLOCK_EXPRESSIONS, CLOSING_BRACKETS, OPENING_BRACKETS
 from src.parser import Parser
@@ -31,11 +32,23 @@ def format_source(source: str, filename: str = "<stdin>") -> str:
     result would change the tokens or the comments.
     """
     lines = source.splitlines()
-    tokens = Lexer(filename, lines).tokenize()
-    Parser(tokens, lines).parse()
+    frontend = NativeFrontend.configured()
+    if frontend is None:
+        tokens = Lexer(filename, lines).tokenize()
+        Parser(tokens, lines).parse()
+    else:
+        parsed = frontend.parse(filename, source.encode(), tokens=True)
+        frontend.require_ast(filename, parsed)
+        tokens = parsed.tokens
     formatted = _format_lines(lines, tokens)
     try:
-        same = _fingerprint(formatted.splitlines(), None) == _fingerprint(lines, tokens)
+        formatted_lines = formatted.splitlines()
+        relexed = (
+            Lexer("<formatted>", formatted_lines).tokenize()
+            if frontend is None
+            else frontend.lex("<formatted>", formatted.encode())
+        )
+        same = _fingerprint(formatted_lines, relexed) == _fingerprint(lines, tokens)
     except ExceptionGroup:
         same = False
     if not same:
@@ -58,10 +71,8 @@ def _comment(line: str, tokens: list[Token] | None) -> str:
     return line[(tokens[-1].end_column or 1) - 1 :].strip()
 
 
-def _fingerprint(lines: list[str], tokens: list[Token] | None) -> tuple[list[tuple[str, str]], list[str]]:
+def _fingerprint(lines: list[str], tokens: list[Token]) -> tuple[list[tuple[str, str]], list[str]]:
     """Tokens without blank-line NEWLINEs or indentation widths, and the comments in order."""
-    if tokens is None:
-        tokens = Lexer("<formatted>", lines).tokenize()
     signature: list[tuple[str, str]] = []
     for token in tokens:
         if token.type == TokenIndentation.NEWLINE and (not signature or signature[-1][0] == TokenIndentation.NEWLINE):

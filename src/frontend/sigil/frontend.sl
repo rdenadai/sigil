@@ -42,14 +42,16 @@ fn write_tokens(tokens: list[Token], include: bool) -> None:
             print('\t'.join([kind, hex_text(token.value), token.line.to_string(), token.column.to_string(),
                               token.end_column.to_string()]))
 
-fn parse_source(source: string, tokens: bool) -> Result[int32, Error]:
+fn parse_source(source: string, detail: string) -> Result[int32, Error]:
     print('sigil-native-parse/1')
     let scanner = scan(source_lines(source))
-    write_tokens(scanner.tokens, tokens and scanner.errors.len() == 0)
+    write_tokens(scanner.tokens, detail != 'ast' and scanner.errors.len() == 0)
     if scanner.errors.len() != 0:
         for error in scanner.errors:
             print('\t'.join(['LEX', error.line.to_string(), error.column.to_string(), error.message]))
         return Ok(1)
+    if detail == 'lex':
+        return Ok(0)
     let parsed = Parser(scanner.tokens).parse()
     if parsed.errors.len() != 0:
         let ends: map[string, int64] = {}
@@ -77,8 +79,8 @@ async fn main() -> Result[None, Error]:
     if args.len() == 2:
         let mode = args.get(0)
         let detail = args.get(1)
-        if mode == 'parse-wire' and detail in ['ast', 'tokens']:
-            process.exit(try parse_source(try packet, detail == 'tokens'))
+        if mode == 'parse-wire' and detail in ['ast', 'tokens', 'lex']:
+            process.exit(try parse_source(try packet, detail))
         else if mode == 'semantic-wire' and detail == '-':
             process.exit(try await analyze_graph(try packet, in_memory=true))
         else:
