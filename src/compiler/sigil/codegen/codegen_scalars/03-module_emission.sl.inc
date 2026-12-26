@@ -51,7 +51,8 @@ fn list_runtime() -> list[string]:
             'declare i8 @sigil_list_append(ptr, ptr)', 'declare i8 @sigil_list_contains(ptr, ptr)',
             'declare i8 @sigil_list_pop(ptr, i64, ptr)', 'declare i8 @sigil_list_pop_last(ptr, ptr)',
             'declare i8 @sigil_list_pop_first(ptr, ptr)', 'declare i8 @sigil_list_clear(ptr)',
-            'declare i8 @sigil_list_reverse(ptr)']
+            'declare i8 @sigil_list_reverse(ptr)', 'declare ptr @sigil_list_order(i8)',
+            'declare i8 @sigil_list_sort(ptr, i8, i8)', 'declare i8 @sigil_list_sort_keys(ptr, ptr, ptr, ptr, ptr, ptr, i8)']
 
 fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: map[string, LoweredRecord], is_entry: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:

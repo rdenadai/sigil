@@ -567,6 +567,22 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     fallback = ASTNode(ASTType.NONE_LITERAL, token=node.token, metadata={"option_absent": True})
                     node.children.append(fallback)
                     node_types[id(fallback)] = semantic
+                elif variant == "sort":
+                    key, descending = None, None
+                    for argument in node.children:
+                        if argument.type == ASTType.NAMED_ARGUMENT:
+                            if argument.value == "by":
+                                key = argument.children[0]
+                            else:
+                                descending = argument.children[0]
+                        elif key is None:
+                            key = argument
+                        else:
+                            descending = argument
+                    if descending is None:
+                        descending = ASTNode(ASTType.BOOLEAN_LITERAL, "false", token=node.token)
+                        node_types[id(descending)] = BOOL
+                    node.metadata["bound_arguments"] = [descending] if key is None else [key, descending]
             elif owner == "@static-receiver":
                 node.metadata["static_class_symbol"] = classes[reference]
                 member = node.children[0]

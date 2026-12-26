@@ -1,9 +1,50 @@
 from parser_ast import Node
 from lexer_core import Token
-from analyzer_symbols import GenericParameters, Signature
+from analyzer_symbols import AnalysisIssue, GenericParameters, Signature
 
 export fn mutates_collection(method: string) -> bool:
     return method in ['append', 'insert', 'set', 'pop', 'pop_first', 'add', 'remove', 'reverse', 'clear', 'sort']
+
+export class SortArguments:
+    pub callback: Option[Node]
+    pub descending: Option[Node]
+
+    fn new(callback: Option[Node], descending: Option[Node]):
+        self.callback = callback
+        self.descending = descending
+
+export fn sort_arguments(member: Node) -> Result[SortArguments, AnalysisIssue]:
+    let callback: Option[Node] = None
+    let descending: Option[Node] = None
+    let named = false
+    for node in member.children:
+        let parameter = node.value
+        if node.kind == 'NamedArgument':
+            named := true
+            if parameter not in ['by', 'descending']:
+                return Err(AnalysisIssue { token: node.token, code: 'E0363', message: `Unknown argument '{parameter}'` })
+        else if node.kind in ['SpreadExpression', 'TypeArguments']:
+            return Err(AnalysisIssue { token: node.token, code: '', message: '' })
+        else if named:
+            return Err(AnalysisIssue { token: node.token, code: 'E0363', message: 'Positional argument cannot follow named argument' })
+        else if callback is None:
+            parameter := 'by'
+        else if descending is None:
+            parameter := 'descending'
+        else:
+            return Err(AnalysisIssue { token: member.token, code: 'E0306', message: 'Function expects at most 2 arguments' })
+        if parameter == 'by':
+            if callback is not None:
+                return Err(AnalysisIssue { token: node.token, code: 'E0363', message: `Argument '{parameter}' was provided more than once` })
+            callback := node
+        else:
+            if descending is not None:
+                return Err(AnalysisIssue { token: node.token, code: 'E0363', message: `Argument '{parameter}' was provided more than once` })
+            descending := node
+    return Ok(SortArguments(callback, descending))
+
+export fn collection_argument(node: Node) -> Node:
+    return node.kind == 'NamedArgument' ? node.children.get(0) : node
 
 export fn collection_method(family: string, name: string, element: string, value: string, supplied: int64, token: Token) -> Option[Signature]:
     let types: list[string] = []

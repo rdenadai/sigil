@@ -234,6 +234,36 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_sorts_scalars_and_records_by_key(native_codegen: Path, tmp_path: Path) -> None:
+    source = """record Entry:
+    category: string
+    label: string
+fn category_of(entry: Entry) -> string:
+    return entry.category
+fn main():
+    let names = ['b', 'a', 'c']
+    names.sort()
+    print(names.get(0))
+    names.sort(descending=true)
+    print(names.get(0))
+    let entries = [Entry { category: 'x', label: 'first' }, Entry { category: 'z', label: 'before' }, Entry { category: 'x', label: 'last' }]
+    entries.sort(descending=true, by=category_of)
+    for entry in entries:
+        print(entry.label)
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "a\nc\nbefore\nfirst\nlast\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_infers_empty_collection_arms(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn offsets(empty: bool) -> list[int64]:
     return empty ? [] : [0]

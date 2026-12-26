@@ -3,7 +3,7 @@ from parser_ast import Node
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, class_modifier, eager_static_value, merge_class_orders
 from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, valid_byte_literal, char_escape_problem
-from analyzer_collections import collection_method, mutates_collection
+from analyzer_collections import SortArguments, collection_argument, collection_method, mutates_collection, sort_arguments
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_pointer, is_c_scalar

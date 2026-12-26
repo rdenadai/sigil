@@ -256,6 +256,8 @@ fn main():
         ("fn main():\n    let n: bool = 1\n", 2, "E0300", "analyzer"),
         ("fn main():\n    let n =\n", 2, None, "parser"),
         ('fn main():\n    print("hello")\n', 2, None, "lexer"),
+        ("fn main():\n    let flags = [true]\n    flags.sort()\n", 3, "E0300", "analyzer"),
+        ("fn main():\n    let values = [1]\n    values.sort(2)\n", 3, "E0307", "analyzer"),
         (
             "protocol Reader:\n    fn read(self) -> string & {Blocking}:\n        ...\n"
             "async fn read(reader: Reader) -> string:\n    return reader.read()\nfn main():\n    return\n",
@@ -427,8 +429,17 @@ fn main():
 """,
             "42\n",
         ),
+        (
+            """fn main():
+    let values = ['long', 'x', 'abc']
+    values.sort(by=lambda value => value.len())
+    print(values.get(0))
+    print(values.get(2))
+""",
+            "x\nlong\n",
+        ),
     ],
-    ids=["generator-delegation", "iterator-widening", "scalar-extrema", "class-compound-assignment"],
+    ids=["generator-delegation", "iterator-widening", "scalar-extrema", "class-compound-assignment", "list-sort-key"],
 )
 def test_native_analyzer_annotations_reach_llvm(
     native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path, program: str, output: str

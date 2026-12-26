@@ -1,4 +1,5 @@
 import std.formats.encoding as encoding
+from analyzer_collections import SortArguments, collection_argument, sort_arguments
 from analyzer_ffi import is_c_pointer
 from analyzer_scalars import integer_literal
 from analyzer_records import signed_integer_literal
