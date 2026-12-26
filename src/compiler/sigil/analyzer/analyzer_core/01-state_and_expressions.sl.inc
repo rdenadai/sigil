@@ -2,7 +2,7 @@ from lexer_core import Token
 from parser_ast import Node
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, mentions_array_type, merge_class_orders
 from analyzer_text import text_method, text_scalar
-from analyzer_text_literals import string_escape_problem, valid_byte_literal, char_escape_problem
+from analyzer_text_literals import string_escape_problem, valid_byte_literal, char_escape_problem, single_string_scalar
 from analyzer_collections import SortArguments, collection_argument, collection_method, mutates_collection, sort_arguments
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
@@ -670,6 +670,14 @@ export class ScalarAnalysis:
         return ''
 
     fn optional_comparison_hint(self, kind: string, operand: Node) -> string:
+        let family = self.records.base(kind)
+        if (family == 'list' and operand.kind == 'ListLiteral' or family == 'array' and operand.kind == 'ArrayLiteral'):
+            let element = self.records.arguments(kind).get(0)
+            if numeric_type(element) and element not in ['byte', 'complex']:
+                for value in operand.children:
+                    if signed_integer_literal(value) is None and not (floating_type(element) and value.kind == 'FloatLiteral'):
+                        return ''
+                return kind
         if self.records.base(kind) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
             return kind
         if self.records.base(kind) != 'Option':
@@ -691,15 +699,25 @@ export class ScalarAnalysis:
         return true
 
     fn membership_type(self, node: Node, needle: Node, container: Node) -> string:
-        let held = self.expression_type(container)
+        let actual = ''
+        let hint = ''
+        if container.kind == 'ListLiteral' and container.children.len() == 0:
+            actual := self.expression_type(needle)
+            if actual == '':
+                return ''
+            hint := self.records.apply_type('list', [actual])
+        let held = self.expression_type(container, hint)
         if held == '':
             return ''
         let family = self.records.base(held)
+        if family == 'tuple':
+            return self.tuple_membership_type(node, needle, container, held)
         let element = held == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array', 'tuple...'] ? self.records.arguments(held).get(0) : ''
         if element == '' or self.records.contains_class(element):
             self.skip(node.token)
             return ''
-        let actual = self.expression_type(needle, element)
+        if actual == '':
+            actual := self.expression_type(needle, element)
         if actual == '':
             return ''
         if family == 'map' or family == 'set':
@@ -709,6 +727,38 @@ export class ScalarAnalysis:
             return ''
         let integer_range = family == 'range' and integer_type(actual)
         if not integer_range and not self.can_store(element, actual, needle):
+            if numeric_type(actual) and family in ['list', 'set', 'array'] and actual not in ['byte', 'complex']:
+                let shape = family == 'array' ? [actual, self.records.arguments(held).get(1)] : [actual]
+                let target = self.records.apply_type(family, shape)
+                if self.can_place_numeric_literals(target, held, container):
+                    return self.place_numeric_literals(target, held, container) ? 'bool' : ''
             self.error(node.token, 'E0300', `Cannot check membership of {actual} in {held}`)
             return ''
+        return 'bool'
+
+    fn tuple_membership_type(self, node: Node, needle: Node, container: Node, held: string) -> string:
+        let actual = self.expression_type(needle)
+        if actual == '' or not self.supports_comparing_tasks(actual, node.token) or not self.supports_comparing_tasks(held, node.token):
+            return ''
+        let positions: list[string] = []
+        let fields = self.records.arguments(held)
+        if container.kind == 'TupleLiteral' and fields.len() != 0:
+            let wanted: list[string] = []
+            let fits = numeric_type(actual) and actual not in ['byte', 'complex']
+            for value in container.children:
+                wanted.append(actual)
+                if integer_type(actual):
+                    let number = signed_integer_literal(value)
+                    fits := fits and (number is None or fits_integer(actual, number ?? 0))
+            let target = self.records.apply_type('tuple', wanted)
+            let contextual = fits and self.can_place_numeric_literals(target, held, container)
+            if contextual and not self.place_numeric_literals(target, held, container):
+                return ''
+            for index in 0..fields.len():
+                if contextual or self.records.accepts(fields.get(index), actual):
+                    positions.append(index.to_string())
+        if positions.len() == 0:
+            self.error(node.token, 'E0300', `Cannot check membership of {actual} in {held}`)
+            return ''
+        self.annotate(node, 'bool', '@tuple-membership', ','.join(positions))
         return 'bool'

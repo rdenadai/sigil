@@ -168,6 +168,9 @@ fn main():
     print(math.radians(180.0) > 3.14)
     print(circle == math.PI)
     print(math.is_finite(math.INFINITY))
+    let base: float64 = 2.0
+    print(base ** 3.0)
+    print(math.pow(base, 4.0))
 """
     if invalid_bounds:
         source += "    print(math.clamp(0.0, 2.0, 1.0))\n"
@@ -180,7 +183,7 @@ fn main():
     executable = tmp_path / "program"
     assert compiler.link_program(output, executable, tmp_path, LinkOptions())
     execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
-    assert execution.stdout == "9\n10\ntrue\ntrue\nfalse\n"
+    assert execution.stdout == "9\n10\ntrue\ntrue\nfalse\n8\n16\n"
     if invalid_bounds:
         assert execution.returncode != 0
         assert execution.stderr == "assertion failed: assert(low <= high)\n  --> <std>/numbers/math.sl:17:5\n"

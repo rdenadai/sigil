@@ -548,9 +548,9 @@
                 return false
         return true
 
-    fn compound_scalar(self, node: Node, operand: Node, index: int64, target: string, actual: string) -> string:
+    fn compound_scalar(self, node: Node, index: int64, target: string, actual: string) -> string:
         let spelling = node.token.kind
-        if not numeric_type(target) or not numeric_type(actual) or spelling not in ['+=', '-=', '*=', '/=', '//=', '%=']:
+        if not numeric_type(target) or not numeric_type(actual):
             self.skip(node.token)
             return ''
         let operation = spelling.slice(0, spelling.len() - 1)
@@ -559,7 +559,8 @@
         let result = self.scalar_binary(expression, target, actual)
         if result == '':
             return ''
-        if not self.records.accepts(target, result):
+        let truncates = operation == '/' and integer_type(target) and floating_type(result)
+        if not truncates and not self.records.accepts(target, result):
             self.error(node.token, 'E0300', `Cannot assign {result} to {target}`)
             return ''
         let _ = self.known_integers.remove(index)
@@ -586,7 +587,7 @@
         if actual == '':
             return ''
         if node.token.kind not in ['=', ':=']:
-            if self.compound_scalar(node, value, binding, target, actual) == '':
+            if self.compound_scalar(node, binding, target, actual) == '':
                 return ''
         else if not self.can_store(target, actual, value):
             self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
@@ -655,7 +656,7 @@
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
         if node.token.kind != ':=':
-            return self.compound_scalar(node, value, index, target.type_name, actual)
+            return self.compound_scalar(node, index, target.type_name, actual)
         if target.type_name == 'int8' and not self.fits_narrow_literal(target.type_name, value, node.token):
             return ''
         if self.records.base(target.type_name) == 'Option' and self.records.arguments(target.type_name).get(0) == 'Unknown':

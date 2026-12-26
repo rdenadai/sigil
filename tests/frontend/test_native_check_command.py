@@ -45,6 +45,12 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
         ("fn main():\n    let x = )\n", None, ["parser"]),
         ("fn main():\n    const n = 1\n    n := 2\n    assert 3\n", None, ["analyzer", "analyzer"]),
         ("async fn main():\n    let line = input()\n", None, ["analyzer"]),
+        (
+            "async fn job() -> int32:\n    return 10\n"
+            "async fn main():\n    let task = job()\n    print(1 in (1, task))\n    let _ = await task\n",
+            None,
+            ["analyzer"],
+        ),
         ("import missing.submodule as missing\n", None, ["analyzer"]),
         ("import helper\n", "fn main():\n    pass\n", ["analyzer"]),
     ],

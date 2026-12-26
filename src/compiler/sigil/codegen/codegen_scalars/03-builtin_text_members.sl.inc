@@ -15,14 +15,14 @@
             let precision = try self.coerce(try self.expression(argument), 'int64', argument)
             let value = try self.coerce(receiver, 'float64', member)
             let text = self.output(`call ptr @sigil_float_fixed(double {value}, i64 {precision})`)
-            self.check_text_argument(text, 'float.to_string', precision, 100, 2, token)
+            self.check_text_argument(self.output(`icmp eq ptr {text}, null`), 'float.to_string', precision, 100, 2, token)
             return Ok(Operand { kind: 'string', value: text, owned: true })
         return Err(unsupported(member))
 
     fn lower_string_member(self, receiver: Operand, member: Node, annotation: Annotation, token: Token) -> Result[Operand, CodegenError]:
         let method = member.value
         if method == 'split_once':
-            return Err(unsupported(member))
+            return self.split_text_once(receiver, member, annotation.inferred, token)
         let start = self.managed_slots.len()
         let source = receiver.value
         if member.children.len() > 0:
@@ -56,9 +56,9 @@
         let output_type = result_kind == 'bool' ? 'i8' : found_index ? 'i64' : self.layouts.llvm_type(result_kind)
         let result = self.output(`call {output_type} @sigil_string_{runtime}({', '.join(parameters)})`)
         if method in ['split', 'replace']:
-            self.check_text_argument(result, `string.{method}`, '0', 0, 0, token)
+            self.check_text_argument(self.output(`icmp eq ptr {result}, null`), `string.{method}`, '0', 0, 0, token)
         else if method in ['repeat', 'pad_start', 'pad_end']:
-            self.check_text_argument(result, `string.{method}`, number, 9223372036854775807, 2, token)
+            self.check_text_argument(self.output(`icmp eq ptr {result}, null`), `string.{method}`, number, 9223372036854775807, 2, token)
         if member.children.len() == 0:
             self.release(receiver)
         self.release_temporaries(start)
@@ -72,6 +72,25 @@
             return Ok(Operand { kind: result_kind, value: self.output(`insertvalue {ty} {tag}, i64 {position}, 1`) })
         return Ok(Operand { kind: result_kind, value: result, owned: self.needs_storage(result_kind) })
 
+    fn split_text_once(self, receiver: Operand, member: Node, kind: string, token: Token) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let source = self.hold_argument(receiver)
+        let separator = try self.expression(collection_argument(member.children.get(0)))
+        let pair = sum_parts(kind).get(0)
+        let pair_type = self.layouts.llvm_type(pair)
+        let slot = self.entry_slot(pair_type)
+        self.lines.append(`    store {pair_type} zeroinitializer, ptr {slot}`)
+        let status = self.output(`call i8 @sigil_string_split_once(ptr {source.value}, ptr {separator.value}, ptr {slot})`)
+        self.check_text_argument(self.output(`icmp eq i8 {status}, 0`), 'string.split_once', '0', 0, 0, token)
+        self.release(separator)
+        self.release_temporaries(start)
+        let tag = self.output(`icmp eq i8 {status}, 1`)
+        let payload = self.output(`load {pair_type}, ptr {slot}`)
+        let ty = self.layouts.llvm_type(kind)
+        let present = self.output(`insertvalue {ty} zeroinitializer, i1 {tag}, 0`)
+        let result = self.output(`insertvalue {ty} {present}, {pair_type} {payload}, 1`)
+        return Ok(Operand { kind: kind, value: result, owned: true })
+
     fn lower_char_member(self, receiver: Operand, method: string, kind: string) -> Result[Operand, CodegenError]:
         if kind == 'string':
             let text = self.output(`call ptr @sigil_char_{method}_text(i32 {receiver.value})`)
@@ -79,9 +98,8 @@
         let result = self.output(`call i8 @sigil_char_{method}(i32 {receiver.value})`)
         return Ok(Operand { kind: 'bool', value: self.output(`icmp ne i8 {result}, 0`) })
 
-    fn check_text_argument(self, value: string, name: string, argument: string, limit: int64, problem: int32, token: Token) -> None:
+    fn check_text_argument(self, invalid: string, name: string, argument: string, limit: int64, problem: int32, token: Token) -> None:
         let label = self.next_label()
-        let invalid = self.output(`icmp eq ptr {value}, null`)
         let operation = `.argument.{name}`
         self.constants.set(operation, name)
         let place = (token.line << 32) | token.column

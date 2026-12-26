@@ -247,9 +247,9 @@ class ScalarFunction:
                 return Err(unsupported(node))
             let value = floating(kind) ? self.output(`sitofp i64 {number} to {self.layouts.llvm_type(kind)}`) : number.to_string()
             return Ok(Operand { kind: kind, value: value })
-        if node.kind == 'StringLiteral':
+        if node.kind == 'StringLiteral' and kind != 'char':
             return Ok(self.literal_text(try decode_text(node.value)))
-        if node.kind == 'CharLiteral':
+        if node.kind == 'CharLiteral' or node.kind == 'StringLiteral' and kind == 'char':
             let codepoint = int32(char(try decode_text(node.value)))
             return Ok(Operand { kind: 'char', value: codepoint.to_string() })
         if node.kind == 'StringTemplate':
@@ -521,18 +521,20 @@ class ScalarFunction:
             let operation = operator == '+' ? 'sadd' : operator == '-' ? 'ssub' : 'smul'
             let checked = self.checked(operation, kind, left, right, node.token)
             return Ok(Operand { kind: kind, value: checked })
-        if operator in ['//', '%'] and (signed(kind) or kind == 'byte'):
+        if operator in ['/', '//', '%'] and (signed(kind) or kind == 'byte'):
             let divisor = signed_integer_literal(node.children.get(1)) ?? 0
             let shift = power_of_two_shift(divisor)
             let bits = width(kind) - int64(signed(kind) ? 1 : 0)
-            if shift >= 0 and shift < bits:
+            if operator != '/' and shift >= 0 and shift < bits:
                 # A positive power of two rounds the quotient down even for negative inputs.
                 let operation = kind == 'byte' ? 'lshr' : 'ashr'
                 let lowered = (operator == '%' ? self.output(`and {ty} {left}, {divisor - 1}`) :
                                self.output(`{operation} {ty} {left}, {shift}`))
                 return Ok(Operand { kind: kind, value: lowered })
-            let result = self.integer_division(node.token, kind, left, right, remainder_only=operator == '%')
+            let result = self.integer_division(node.token, kind, left, right, operator)
             return Ok(Operand { kind: kind, value: result })
+        if operator == '**' and signed(kind):
+            return Ok(Operand { kind: kind, value: self.integer_power(node.token, kind, left, right) })
         if operator in ['<<', '>>']:
             let invalid = self.output(`icmp uge {ty} {right}, {width(kind)}`)
             self.guard(invalid, '.invalid_shift', node.token)
@@ -548,8 +550,9 @@ class ScalarFunction:
         let result = self.output(`{operation} {ty} {left}, {right}`)
         return Ok(Operand { kind: kind, value: result })
 
-    fn integer_division(self, token: Token, kind: string, left: string, right: string, remainder_only: bool) -> string:
+    fn integer_division(self, token: Token, kind: string, left: string, right: string, operator: string) -> string:
         let ty = self.layouts.llvm_type(kind)
+        let remainder_only = operator == '%'
         let zero = self.output(`icmp eq {ty} {right}, 0`)
         self.guard(zero, '.zero_divisor', token)
         if not signed(kind):
@@ -565,6 +568,10 @@ class ScalarFunction:
             let overflow = self.output(`and i1 {at_limit}, {negative_one}`)
             self.guard(overflow, '.integer_overflow', token)
         let divisor = self.output(`select i1 {negative_one}, {ty} 1, {ty} {right}`)
+        if operator == '/':
+            let quotient = self.output(`sdiv {ty} {left}, {divisor}`)
+            let negated = self.output(`sub {ty} 0, {left}`)
+            return self.output(`select i1 {negative_one}, {ty} {negated}, {ty} {quotient}`)
         let remainder = self.output(`srem {ty} {left}, {divisor}`)
         let nonzero = self.output(`icmp ne {ty} {remainder}, 0`)
         let signs = self.output(`xor {ty} {remainder}, {divisor}`)
@@ -587,6 +594,12 @@ class ScalarFunction:
         return self.float_binary(node, kind, spelling, left, right)
 
     fn float_binary(self, node: Node, kind: string, spelling: string, left: string, right: string) -> Result[Operand, CodegenError]:
+        let ty = self.layouts.llvm_type(kind)
+        if spelling == '**':
+            let suffix = kind == 'float32' ? 'f32' : 'f64'
+            let callee = `llvm.pow.{suffix}`
+            self.native_declarations.set(callee, `declare {ty} @{callee}({ty}, {ty})`)
+            return Ok(Operand { kind: kind, value: self.output(`call {ty} @{callee}({ty} {left}, {ty} {right})`) })
         let operation = match spelling:
             '+' => 'fadd'
             '-' => 'fsub'
@@ -595,7 +608,7 @@ class ScalarFunction:
             _ => ''
         if operation == '':
             return Err(unsupported(node))
-        let result = self.output(`{operation} {self.layouts.llvm_type(kind)} {left}, {right}`)
+        let result = self.output(`{operation} {ty} {left}, {right}`)
         return Ok(Operand { kind: kind, value: result })
 
     fn logic(self, node: Node) -> Result[string, CodegenError]:

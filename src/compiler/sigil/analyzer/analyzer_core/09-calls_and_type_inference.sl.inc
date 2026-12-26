@@ -122,7 +122,12 @@
             if type_count == 0:
                 let wanted = signature.parameter_types.get(parameter)
                 let placed = value.kind == 'JunctionLiteral' and numeric_type(wanted) ? `@call:{wanted}` : wanted
-                actual_types.append(self.expression_type(value, placed))
+                let actual = self.expression_type(value, placed)
+                if (actual == 'string' and wanted == 'char' and value.kind == 'StringLiteral' and
+                    signature.name in ['string.pad_start', 'string.pad_end'] and single_string_scalar(value.value)):
+                    self.annotate(value, 'char', '@char-literal')
+                    actual := 'char'
+                actual_types.append(actual)
             bound.set(parameter, source_index)
             source_index += 1
         if type_count != 0:
@@ -177,7 +182,7 @@
             if (wanted == 'int8' or wanted == 'int32') and actual != '':
                 if not self.fits_narrow_literal(wanted, value):
                     break
-                if wanted == 'int8' and self.can_store(wanted, actual, value):
+                if (wanted == 'int8' or signed_integer_literal(value) is not None) and self.can_store(wanted, actual, value):
                     continue
             if floating_type(wanted) and integer_type(actual) and signed_integer_literal(value) is not None:
                 continue

@@ -186,8 +186,10 @@
         if spelling in ['=', ':=']:
             return self.convert(operand, kind, child)
         let operator = spelling.slice(0, spelling.len() - 1)
+        if operator == '/' and operand.kind != kind and (kind == 'byte' or operand.kind == 'byte'):
+            return self.mixed_integer_division(node, Operand { kind: kind, value: before }, operand)
         let right = try self.coerce(operand, kind, child)
-        if signed(kind):
+        if signed(kind) or kind == 'byte' and operator == '/':
             return self.integer_binary(node, kind, operator, before, right)
         if floating(kind):
             return self.float_binary(node, kind, operator, before, right)

@@ -53,6 +53,16 @@ export fn string_escape_problem(raw: string) -> string:
         return `unsupported escape \\{escape}{hint}`
     return ''
 
+export fn single_string_scalar(raw: string) -> bool:
+    if not raw.starts_with('\\'):
+        return raw.len() == 1
+    if raw.len() == 2:
+        return STRING_ESCAPES.contains(raw.slice(1, 2))
+    if raw.starts_with('\\u{') and raw.ends_with('}'):
+        let digits = raw.slice(3, raw.len() - 1)
+        return digits.len() <= 6 and digits_in(digits, HEX) and unicode_scalar(digits)
+    return false
+
 export fn valid_byte_literal(raw: string) -> bool:
     if not raw.starts_with('\\'):
         return plain_byte(raw)

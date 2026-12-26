@@ -2,8 +2,11 @@
         let lhs = node.children.get(0)
         let rhs = node.children.get(1)
         let kind = self.node_kind(rhs)
+        let annotation = self.kinds.get(key(node.kind, node.token, node.value))
         let found = ''
-        if kind.starts_with('range[') and self.inline_range(rhs):
+        if annotation is Annotation and annotation.reference_module == '@tuple-membership':
+            found := try self.tuple_contains(lhs, rhs, annotation.reference_name.split(','))
+        else if kind.starts_with('range[') and self.inline_range(rhs):
             let item = try self.range_number(lhs)
             found := self.range_contains(try self.range_bounds(rhs), item)
         else:
@@ -30,6 +33,30 @@
             found := self.output(`icmp ne i8 {present}, 0`)
         let value = node.value == 'not in' ? self.output(`xor i1 {found}, true`) : found
         return Ok(Operand { kind: 'bool', value: value })
+
+    fn tuple_contains(self, lhs: Node, rhs: Node, positions: list[string]) -> Result[string, CodegenError]:
+        let start = self.managed_slots.len()
+        let needle = self.hold_argument(try self.expression(lhs))
+        let container = try self.expression(rhs)
+        let fields = tuple_parts(container.kind)
+        let ty = self.layouts.llvm_type(container.kind)
+        let destination = self.entry_slot('i1')
+        let label = self.next_label()
+        for position in positions:
+            let field = fields.get(int64(position))
+            let item = try self.convert(needle, field, lhs)
+            let stored = self.output(`extractvalue {ty} {container.value}, {position}`)
+            let present = self.equal_values(field, item.value, stored)
+            self.release(item)
+            self.lines.append(`    store i1 {present}, ptr {destination}`)
+            let next = self.next_label()
+            self.lines.append(`    br i1 {present}, label %tuple_found{label}, label %tuple_next{next}`)
+            self.lines.append(`tuple_next{next}:`)
+        self.lines.append(`    br label %tuple_found{label}`)
+        self.lines.append(`tuple_found{label}:`)
+        self.release(container)
+        self.release_temporaries(start)
+        return Ok(self.output(`load i1, ptr {destination}`))
 
     fn range_contains(self, bounds: RangeBounds, item: string) -> string:
         let lower = self.output(`icmp sge i64 {item}, {bounds.start}`)
