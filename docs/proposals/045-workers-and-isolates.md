@@ -519,7 +519,8 @@ Every static and thread-local variable of `src/runtime/` and of generated code:
 | `std/files/io.c` | the stdin reader of `io.read_line` | main runtime only |
 | `testing/choices.c` | choices of a property test | main thread of a test binary |
 | codegen | module variables, static fields, slots of decorated functions | per runtime: `thread_local`, set by each runtime when it starts and released when it ends. In a library, each C thread that calls an export sets its own at its first call; they are not released when that thread ends |
-| codegen | text of literals, vtables, type descriptions, class tokens | constant, or never written; a literal becomes a new object at each use |
+| codegen | text of literals, vtables, type descriptions, class tokens | constant, or never written |
+| codegen, `strings.c` | the object of a literal | constant: its count 0 is never changed, and a message has the same object |
 | process | signal dispositions, environment, working directory | shared by nature |
 
 llvmlite cannot mark a variable as thread-local, so the compiler adds the
