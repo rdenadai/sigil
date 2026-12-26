@@ -1,6 +1,6 @@
 from analyzer_ffi import is_c_pointer
 from analyzer_records import EnumLayout
-from analyzer_symbols import ProtocolWitness
+from analyzer_symbols import Annotation, ProtocolWitness
 from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass
 from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
@@ -85,6 +85,7 @@ export class LoweredTypes:
     pub process_handles: map[string, string] = {}
     pub protocols: map[string, LoweredProtocol] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
+    pub annotation_indices: map[string, map[string, Annotation]] = {}
     pub defaults: list[DefaultExpression] = []
     default_labels: set[string] = {}
     pub text_types: list[string] = []

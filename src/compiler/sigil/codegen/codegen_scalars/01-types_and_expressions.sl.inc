@@ -96,10 +96,16 @@ class ScalarFunction:
         self.global_slots = global_slots
         self.unit = unit
         self.constants.set(self.source_label, unit.filename)
-        for annotation in unit.analysis.annotations:
-            let id = key(annotation.kind, annotation.token, annotation.value)
-            if annotation.reference_module != '' or self.kinds.get(id) is None:
-                self.kinds.set(id, annotation)
+        let indexed = layouts.annotation_indices.get(self.scope)
+        if indexed is map[string, Annotation]:
+            self.kinds := indexed
+        else:
+            # All functions from a module read the same annotations.
+            for annotation in unit.analysis.annotations:
+                let id = key(annotation.kind, annotation.token, annotation.value)
+                if annotation.reference_module != '' or self.kinds.get(id) is None:
+                    self.kinds.set(id, annotation)
+            layouts.annotation_indices.set(self.scope, self.kinds)
 
     fn next_label(self) -> string:
         self.cursor += 1

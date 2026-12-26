@@ -50,6 +50,8 @@ fn scalar_text(scalar: int32) -> string:
     return encoding.from_utf8_lossy(bytes)
 
 export fn decode_text(value: string) -> Result[string, CodegenError]:
+    if not value.contains('\\'):
+        return Ok(value)
     let parts: list[char] = []
     for digit in value:
         parts.append(digit)
