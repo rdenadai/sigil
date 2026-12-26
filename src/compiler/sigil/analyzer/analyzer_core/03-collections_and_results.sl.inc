@@ -114,7 +114,7 @@
         if receiver.starts_with('ptr[') or receiver == 'cstring' and not self.records.contains(receiver):
             return self.pointer_member(node, receiver, member, binding)
         let interface_layout = self.records.protocol_layout(receiver)
-        if interface_layout is RecordLayout and interface_layout.name == self.records.base(receiver):
+        if interface_layout is RecordLayout:
             return self.protocol_member(node, receiver, member, interface_layout, binding)
         if member.kind == 'CallExpression' and text_scalar(receiver):
             let shape = text_method(receiver, member.value, member.children.len(), member.token)

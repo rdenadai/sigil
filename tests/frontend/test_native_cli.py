@@ -142,6 +142,43 @@ def test_native_check_tracks_constructor_initialization_through_loops(
     assert [(item["code"], item["message"], item["line"], item["column"]) for item in diagnostics] == expected
 
 
+@pytest.mark.e2e
+def test_native_frontend_propagates_prelude_error_results_across_modules(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    (tmp_path / "worker.sl").write_text(
+        """module worker
+record Fault:
+    message: string
+export fn fetch(valid: bool) -> Result[int32, Error]:
+    if valid:
+        return Ok(42)
+    return Err(Fault { message: 'invalid' })
+"""
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from worker import fetch
+import worker as named
+fn forward(valid: bool) -> Result[int32, Error]:
+    return Ok((try fetch(valid)) + (try named.fetch(valid)))
+fn describe(problem: Error) -> string:
+    return problem.message
+fn main():
+    let status = forward(false)
+    print(match status:
+        Ok(_) => 'unexpected success'
+        Err(problem) => describe(problem)
+    )
+"""
+    )
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    assert json.loads(capfd.readouterr().out)["diagnostics"] == []
+    assert main(["run", str(source)]) == 0
+    assert capfd.readouterr() == ("invalid\n", "")
+
+
 @pytest.mark.parametrize("header", ["for index in 0..n:", "loop n > 0:"])
 def test_native_check_drops_option_narrowing_after_break(
     native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path, header: str
