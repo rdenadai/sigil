@@ -3,6 +3,8 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from analyzer_graph import analyze_graph
+from codegen_driver import emit_object
+from codegen_errors import CodegenError
 from lexer_core import Token, scan, source_lines
 from parser_ast import Node
 from parser_core import Parser
@@ -74,6 +76,10 @@ fn input_packet() -> Result[string, Error]:
 
 const packet = input_packet()
 
+fn codegen_failure(issue: CodegenError) -> int32:
+    print(issue.message)
+    return 2
+
 async fn main() -> Result[None, Error]:
     let args = env.args()
     if args.len() == 2:
@@ -83,6 +89,12 @@ async fn main() -> Result[None, Error]:
             process.exit(try parse_source(try packet, detail))
         else if mode == 'semantic-wire' and detail == '-':
             process.exit(try await analyze_graph(try packet, in_memory=true))
+        else if mode == 'emit-object':
+            let generated = emit_object(try packet, detail)
+            let status = match generated:
+                Ok(_) => 0
+                Err(issue) => codegen_failure(issue)
+            process.exit(status)
         else:
             process.exit(2)
     else:

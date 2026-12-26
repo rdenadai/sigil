@@ -37,3 +37,25 @@ The Python compiler builds the initial Sigil executable during the transition.
 Once the native compiler supports its own sources, the bootstrap will build a
 second compiler with the first, then compare diagnostics, emitted programs and
 the results of a self-build. The distributed compiler will run without Python.
+
+### Experimental native object emission
+
+Build the driver against the LLVM shared library for x86-64. Give its
+`emit-object` command a destination path and pass the Sigil source on standard input.
+
+```sh
+uv run python -m src.frontend.build --llvm-library /path/to/libLLVM.so build/sigil-native
+build/sigil-native emit-object build/example.o < example.sl
+```
+
+The first codegen pass covers `int32` functions, local variables, calls, control
+flow and checked addition, subtraction and multiplication. It emits an object
+that uses the existing Sigil C runtime. The same driver also offers the
+experimental frontend commands described above.
+
+For performance comparisons, run the Python reference and the native driver on
+the same inputs, target and LLVM optimization settings. Record compile time
+through object emission, link time, the generated program's execution time, and
+peak RSS for each stage. Run the Python suite during the port to preserve
+behavior and provide a shared benchmark workload. Port language tests to Sigil
+after parity so the new compiler can run its own suite.

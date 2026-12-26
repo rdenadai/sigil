@@ -1,0 +1,126 @@
+from codegen_errors import CodegenError
+
+extern 'C' fn LLVMContextCreate() -> ptr[byte]
+extern 'C' fn LLVMContextDispose(context: ptr[byte]) -> None
+extern 'C' fn LLVMCreateMemoryBufferWithMemoryRangeCopy(text: ptr[byte], size: int64, name: ptr[byte]) -> ptr[byte]
+extern 'C' fn LLVMParseIRInContext(context: ptr[byte], memory: ptr[byte], module_ref: ptr[ptr[byte]], error: ptr[cstring]) -> int32
+extern 'C' fn LLVMVerifyModule(module_ref: ptr[byte], action: int32, error: ptr[cstring]) -> int32
+extern 'C' fn LLVMDisposeModule(module_ref: ptr[byte]) -> None
+extern 'C' fn LLVMDisposeMessage(message: cstring) -> None
+extern 'C' fn LLVMInitializeX86TargetInfo() -> None
+extern 'C' fn LLVMInitializeX86Target() -> None
+extern 'C' fn LLVMInitializeX86TargetMC() -> None
+extern 'C' fn LLVMInitializeX86AsmPrinter() -> None
+extern 'C' fn LLVMGetDefaultTargetTriple() -> cstring
+extern 'C' fn LLVMGetTargetFromTriple(target: cstring, slot: ptr[ptr[byte]], error: ptr[cstring]) -> int32
+extern 'C' fn LLVMCreateTargetMachine(target: ptr[byte], triple: cstring, cpu: ptr[byte], features: ptr[byte],
+                                      optimization: int32, relocation: int32, model: int32) -> ptr[byte]
+extern 'C' fn LLVMCreateTargetDataLayout(machine: ptr[byte]) -> ptr[byte]
+extern 'C' fn LLVMSetModuleDataLayout(module_ref: ptr[byte], layout: ptr[byte]) -> None
+extern 'C' fn LLVMDisposeTargetData(layout: ptr[byte]) -> None
+extern 'C' fn LLVMSetTarget(module_ref: ptr[byte], triple: cstring) -> None
+extern 'C' fn LLVMCreatePassBuilderOptions() -> ptr[byte]
+extern 'C' fn LLVMRunPasses(module_ref: ptr[byte], pipeline: ptr[byte], machine: ptr[byte], options: ptr[byte]) -> ptr[byte]
+extern 'C' fn LLVMGetErrorMessage(error: ptr[byte]) -> cstring
+extern 'C' fn LLVMDisposeErrorMessage(error: cstring) -> None
+extern 'C' fn LLVMDisposePassBuilderOptions(options: ptr[byte]) -> None
+extern 'C' fn LLVMTargetMachineEmitToFile(machine: ptr[byte], module_ref: ptr[byte], filename: string,
+                                          kind: int32, error: ptr[cstring]) -> int32
+extern 'C' fn LLVMDisposeTargetMachine(machine: ptr[byte]) -> None
+extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
+
+fn message(slot: ptr[cstring], operation: string) -> CodegenError:
+    unsafe:
+        let error = slot.read()
+        if error.is_null():
+            return CodegenError { message: operation }
+        let text = string(error)
+        LLVMDisposeMessage(error)
+    return CodegenError { message: `{operation}: {text}` }
+
+fn optimize(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte]) -> Result[None, CodegenError]:
+    unsafe:
+        let _ = snprintf(scratch, 16, '%s', 'default<O2>')
+        let options = LLVMCreatePassBuilderOptions()
+        let status = LLVMRunPasses(module_ref, scratch, machine, options)
+        LLVMDisposePassBuilderOptions(options)
+        if not status.is_null():
+            let reason = LLVMGetErrorMessage(status)
+            let text = string(reason)
+            LLVMDisposeErrorMessage(reason)
+            return Err(CodegenError { message: `LLVM optimization failed: {text}` })
+    return Ok(None)
+
+fn generate(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte], error: ptr[cstring],
+            destination: string) -> Result[None, CodegenError]:
+    try optimize(module_ref, machine, scratch)
+    unsafe:
+        if LLVMVerifyModule(module_ref, 2, ptr[cstring]()) != 0:
+            let _ = LLVMVerifyModule(module_ref, 2, error)
+            return Err(message(error, 'LLVM verification after optimization failed'))
+        if LLVMTargetMachineEmitToFile(machine, module_ref, destination, 1, error) != 0:
+            return Err(message(error, 'LLVM object emission failed'))
+    return Ok(None)
+
+fn target_module(module_ref: ptr[byte], slot: ptr[ptr[byte]], error: ptr[cstring], scratch: ptr[byte],
+                 destination: string) -> Result[None, CodegenError]:
+    unsafe:
+        LLVMInitializeX86TargetInfo()
+        LLVMInitializeX86Target()
+        LLVMInitializeX86TargetMC()
+        LLVMInitializeX86AsmPrinter()
+        let triple = LLVMGetDefaultTargetTriple()
+        if LLVMGetTargetFromTriple(triple, slot, error) != 0:
+            LLVMDisposeMessage(triple)
+            return Err(message(error, 'LLVM target lookup failed'))
+        scratch.write(byte(0))
+        let machine = LLVMCreateTargetMachine(slot.read(), triple, scratch, scratch, 2, 2, 0)
+        if machine.is_null():
+            LLVMDisposeMessage(triple)
+            return Err(CodegenError { message: 'LLVM could not create a target machine' })
+        LLVMSetTarget(module_ref, triple)
+        LLVMDisposeMessage(triple)
+        let layout = LLVMCreateTargetDataLayout(machine)
+        LLVMSetModuleDataLayout(module_ref, layout)
+        LLVMDisposeTargetData(layout)
+        let result = generate(module_ref, machine, scratch, error, destination)
+        LLVMDisposeTargetMachine(machine)
+    return result
+
+fn lower_module(context: ptr[byte], ir: string, text: ptr[byte], scratch: ptr[byte], slot: ptr[ptr[byte]],
+                error: ptr[cstring], destination: string) -> Result[None, CodegenError]:
+    unsafe:
+        let count = snprintf(text, ir.len() + 1, '%s', ir)
+        if int64(count) != ir.len():
+            return Err(CodegenError { message: 'Native LLVM lowering expected ASCII IR' })
+        let _ = snprintf(scratch, 16, '%s', 'sigil')
+        let buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(text, int64(count), scratch)
+        if LLVMParseIRInContext(context, buffer, slot, error) != 0:
+            return Err(message(error, 'LLVM could not read generated IR'))
+        let module_ref = slot.read()
+        let result = (LLVMVerifyModule(module_ref, 2, ptr[cstring]()) == 0 ?
+            target_module(module_ref, slot, error, scratch, destination) : Err(CodegenError { message: 'Generated LLVM IR failed verification' }))
+        LLVMDisposeModule(module_ref)
+    return result
+
+export fn llvm_object(ir: string, destination: string) -> Result[None, CodegenError]:
+    if destination == '' or destination.contains('\0'):
+        return Err(CodegenError { message: 'Native codegen needs a valid object filename' })
+    unsafe:
+        let context = LLVMContextCreate()
+        let text = calloc(ir.len() + 1, 1)
+        let scratch = calloc(16, 1)
+        # This first target is x86-64. Each output slot stores one native pointer.
+        let slot = ptr[ptr[byte]](calloc(1, 8))
+        let error = ptr[cstring](calloc(1, 8))
+        let result = (text.is_null() or scratch.is_null() or slot.is_null() or error.is_null() ?
+            Err(CodegenError { message: 'Native LLVM codegen ran out of memory' }) :
+            lower_module(context, ir, text, scratch, slot, error, destination))
+        free(ptr[byte](error))
+        free(ptr[byte](slot))
+        free(scratch)
+        free(text)
+        LLVMContextDispose(context)
+    return result

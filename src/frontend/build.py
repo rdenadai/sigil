@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -11,8 +12,12 @@ from tempfile import TemporaryDirectory
 SOURCES = Path(__file__).resolve().parents[1] / "compiler" / "sigil"
 
 
-def prepare_sources(destination: Path) -> None:
+def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
     for stage in sorted(SOURCES.iterdir()):
+        if stage.name == "codegen" and not llvm:
+            shutil.copyfile(stage / "codegen_errors.sl", destination / "codegen_errors.sl")
+            shutil.copyfile(SOURCES / "driver" / "codegen_driver.sl.inc", destination / "codegen_driver.sl")
+            continue
         for path in sorted(stage.iterdir()):
             if path.is_file() and path.suffix == ".sl":
                 shutil.copyfile(path, destination / path.name)
@@ -28,15 +33,20 @@ def main() -> int:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Destination for the native frontend executable")
     parser.add_argument("--unoptimized", action="store_true", help="Skip the LLVM optimization pass")
+    parser.add_argument("--llvm-library", type=Path, help="Link a shared LLVM library into the experimental backend")
     args = parser.parse_args()
 
     output = args.output.absolute()
     build_env = os.environ.copy()
     build_env.pop("SIGIL_NATIVE_FRONTEND", None)
     options = [] if args.unoptimized else ["--optimize"]
+    if args.llvm_library is not None:
+        if platform.machine().lower() not in {"x86_64", "amd64"}:
+            parser.error("the experimental LLVM backend targets x86-64")
+        options.append(f"--link-arg={args.llvm_library.resolve(strict=True)}")
     with TemporaryDirectory(prefix="sigil-frontend-") as workspace:
         source = Path(workspace)
-        prepare_sources(source)
+        prepare_sources(source, llvm=args.llvm_library is not None)
         built = subprocess.run(
             [
                 sys.executable,
