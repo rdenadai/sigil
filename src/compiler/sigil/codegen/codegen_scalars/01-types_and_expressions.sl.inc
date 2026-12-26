@@ -11,7 +11,7 @@ from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from codegen_objects import LoweredClass, class_symbol, class_type
 from codegen_records import LoweredRecord, record_layouts, record_type
-from codegen_types import LoweredTypes, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, scalar, sum_parts, tuple_parts, width
+from codegen_types import LoweredTypes, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, tuple_parts, width
 from lexer_core import Token
 from parser_ast import Node
 
@@ -232,14 +232,17 @@ class ScalarFunction:
             return self.record_expression(node, kind)
         if node.kind == 'ListLiteral':
             return self.list_literal(node, kind)
+        if node.kind in ['MapLiteral', 'SetLiteral']:
+            return self.hashed_literal(node, kind)
         if node.kind == 'TupleLiteral' and kind.starts_with('tuple['):
             return self.tuple_literal(node, kind)
         if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() == 1:
             let call_info = self.kinds.get(key(node.kind, node.token, node.value))
             let argument = node.children.get(0)
-            if call_info is Annotation and call_info.reference_module == '' and list_element(self.node_kind(argument)) != '':
+            let argument_kind = self.node_kind(argument)
+            if call_info is Annotation and call_info.reference_module == '' and self.layouts.reference_family(argument_kind) in ['list', 'map', 'set']:
                 let receiver = try self.expression(argument)
-                let count = self.list_length(receiver.value)
+                let count = self.collection_length(receiver)
                 self.release(receiver)
                 return Ok(Operand { kind: 'int64', value: count })
         if node.kind in ['CallExpression', 'IndexedCall'] and is_c_pointer(kind):
@@ -329,6 +332,8 @@ class ScalarFunction:
             return self.pointer_access(receiver, member)
         if list_element(receiver.kind) != '':
             return self.list_member(receiver, member, token)
+        if self.layouts.reference_family(receiver.kind) in ['map', 'set']:
+            return self.hashed_member(receiver, member, token)
         if scalar(receiver.kind):
             return self.lower_text_member(receiver, member, token)
         let layout = self.layouts.records.get(receiver.kind)
@@ -742,7 +747,7 @@ class ScalarFunction:
             return Err(unsupported(node))
         let family = self.layouts.reference_family(left.kind)
         let aggregate = left.kind.starts_with('tuple[') or sum_parts(left.kind).len() != 0
-        if left.kind == right.kind and (family in ['class', 'enum', 'list'] or aggregate):
+        if left.kind == right.kind and (family in ['class', 'enum', 'list', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
                 return Err(unsupported(node))
             let same = self.equal_values(left.kind, left.value, right.value)

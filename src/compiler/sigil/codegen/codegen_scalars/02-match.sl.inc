@@ -58,6 +58,10 @@
                     names: map[string, Operand]) -> Result[None, CodegenError]:
         if pattern.kind == 'WildcardPattern':
             return Ok(None)
+        let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
+        let enumeration = self.layouts.enums.get(value.kind)
+        if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
+            return self.test_enum_pattern(pattern, value, rejected, names, enumeration, annotation.variant)
         if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern']:
             if pattern.kind == 'BindingPattern':
                 try self.test_pattern(pattern.children.get(0), value, rejected, names)
@@ -132,3 +136,33 @@
         let matched = `pattern_yes{self.next_label()}`
         self.lines.append(`    br i1 {condition}, label %{matched}, label %{rejected}`)
         self.lines.append(`{matched}:`)
+
+    fn test_enum_pattern(self, pattern: Node, value: Operand, rejected: string,
+                         names: map[string, Operand], enumeration: EnumLayout, variant: string) -> Result[None, CodegenError]:
+        let index: int64 = 0
+        loop index < enumeration.variants.len() and enumeration.variants.get(index) != variant:
+            index += 1
+        if index == enumeration.variants.len():
+            return Err(unsupported(pattern))
+        let header = '{ i64, ptr, i64 }'
+        let address = self.output(`getelementptr {header}, ptr {value.value}, i32 0, i32 2`)
+        let tag = self.output(`load i64, ptr {address}`)
+        self.require_pattern(self.output(`icmp eq i64 {tag}, {index}`), rejected)
+        if pattern.children.len() == 0:
+            return Ok(None)
+        let layout = self.layouts.records.get(enumeration.records.get(variant, ''))
+        if layout is not LoweredRecord:
+            return Err(unsupported(pattern))
+        let fields = self.output(`getelementptr {header}, ptr {value.value}, i32 1`)
+        let record_ty = record_type(layout.name)
+        for field in pattern.children:
+            if field.kind == 'RestPattern' and field.value == '_':
+                continue
+            let field_index = layout.field_index(field.value)
+            if field.kind != 'MapEntry' or field_index < 0:
+                return Err(unsupported(field))
+            let kind = layout.fields.get(field_index).kind
+            let field_slot = self.output(`getelementptr {record_ty}, ptr {fields}, i32 0, i32 {field_index}`)
+            let loaded = self.output(`load {self.layouts.llvm_type(kind)}, ptr {field_slot}`)
+            try self.test_pattern(field.children.get(0), Operand { kind: kind, value: loaded }, rejected, names)
+        return Ok(None)

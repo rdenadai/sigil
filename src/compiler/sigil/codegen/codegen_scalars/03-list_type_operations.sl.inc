@@ -5,8 +5,9 @@
             let copy = self.output(`call ptr {factory}(ptr {operand.value})`)
             self.release(operand)
             return copy
-        if list_element(operand.kind) != '':
-            let copy = self.output(`call ptr @sigil_list_copy_frozen(ptr {operand.value})`)
+        let family = self.layouts.reference_family(operand.kind)
+        if family in ['list', 'map', 'set']:
+            let copy = self.output(`call ptr @sigil_{family}_copy_frozen(ptr {operand.value})`)
             let was_present = self.output(`icmp ne ptr {operand.value}, null`)
             let no_copy = self.output(`icmp eq ptr {copy}, null`)
             let failed = self.output(`and i1 {was_present}, {no_copy}`)
@@ -42,8 +43,8 @@
         if object_layout is LoweredClass:
             let compare = object_layout.defines_equality() ? class_symbol(kind, 'equals') : '@.sigil.class.same_identity'
             return self.output(`call i1 {compare}(ptr {left}, ptr {right})`)
-        if kind == 'string' or list_element(kind) != '':
-            let family = kind == 'string' ? 'string' : 'list'
+        let family = self.layouts.reference_family(kind)
+        if family in ['string', 'list', 'map', 'set']:
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)
         let ty = self.layouts.llvm_type(kind)
@@ -88,7 +89,8 @@
         let retain = managed ? `@{name}.retain` : 'null'
         let release = managed ? `@{name}.release` : 'null'
         let copy_owns = managed ? 1 : 0
-        self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr null, ptr @{name}.equals, ptr null, ptr @{name}.equals, i8 1 \}`)
+        let hash_callback = self.layouts.hashable(kind) ? `@{name}.hash` : 'null'
+        self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr null, ptr @{name}.equals, ptr {hash_callback}, ptr @{name}.equals, i8 1 \}`)
         if managed:
             self.lines.append(`define internal void @{name}.copy(ptr %target, ptr %source) \{`)
             let loaded = self.load_element('%source', kind)
@@ -109,3 +111,8 @@
         let status = self.output(`zext i1 {same} to i8`)
         self.lines.append(`    ret i8 {status}`)
         self.lines.append('}')
+        if hash_callback != 'null':
+            self.lines.append(`define internal i64 @{name}.hash(ptr %source) \{`)
+            let result = self.hash_value(kind, self.load_element('%source', kind))
+            self.lines.append(`    ret i64 {result}`)
+            self.lines.append('}')

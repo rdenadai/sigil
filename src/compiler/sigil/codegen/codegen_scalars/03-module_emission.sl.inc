@@ -235,6 +235,8 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             external.set(name, declaration)
     for declaration in list_runtime():
         sections.append(declaration)
+    for declaration in hashed_runtime():
+        sections.append(declaration)
     for declaration in text_runtime():
         sections.append(declaration)
     for instruction in list_access_ir():

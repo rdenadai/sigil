@@ -30,6 +30,12 @@ export fn width(kind: string) -> int64:
 export fn list_element(kind: string) -> string:
     return kind.starts_with('list[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
 
+export fn set_element(kind: string) -> string:
+    return kind.starts_with('set[') and kind.ends_with(']') ? kind.slice(4, kind.len() - 1) : ''
+
+export fn map_parts(kind: string) -> list[string]:
+    return kind.starts_with('map[') and kind.ends_with(']') ? type_arguments(kind, 4) : []
+
 export fn element_storage_type(kind: string) -> string:
     return kind == 'bool' ? 'i8' : scalar_llvm_type(kind)
 
@@ -89,6 +95,10 @@ export class LoweredTypes:
             return 'string'
         if list_element(kind) != '':
             return 'list'
+        if kind.starts_with('map['):
+            return 'map'
+        if kind.starts_with('set['):
+            return 'set'
         if iterator_element(kind) != '':
             return 'iterator'
         if self.objects.get(kind) is LoweredClass:
@@ -103,6 +113,12 @@ export class LoweredTypes:
         let element = list_element(kind)
         if element != '':
             return self.available(element)
+        let key = set_element(kind)
+        if key != '':
+            return self.available(key) and self.hashable(key)
+        let mapping = map_parts(kind)
+        if mapping.len() == 2:
+            return self.available(mapping.get(0)) and self.hashable(mapping.get(0)) and self.available(mapping.get(1))
         let item = iterator_element(kind)
         if item != '':
             return self.available(item)
@@ -118,6 +134,27 @@ export class LoweredTypes:
             return false
         for part in parts:
             if part != 'none' and not self.available(part):
+                return false
+        return true
+
+    pub fn hashable(self, kind: string) -> bool:
+        if scalar(kind) or kind == 'none' or self.enums.get(kind) is EnumLayout:
+            return true
+        let layout = self.records.get(kind)
+        if layout is LoweredRecord:
+            for field in layout.fields:
+                if not self.hashable(field.kind):
+                    return false
+            return true
+        let object_layout = self.objects.get(kind)
+        if object_layout is LoweredClass:
+            return not object_layout.defines_equality() or object_layout.defines_hash()
+        let fixed_tuple = kind.starts_with('tuple[')
+        let children = fixed_tuple ? tuple_parts(kind) : sum_parts(kind)
+        if children.len() == 0:
+            return fixed_tuple
+        for part in children:
+            if not self.hashable(part):
                 return false
         return true
 

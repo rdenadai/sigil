@@ -22,12 +22,15 @@
         self.values := before
         return Ok(None)
 
-    fn list_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
+    fn collection_for(self, node: Node, source: Node, family: string, element: string, associated: string = '') -> Result[bool, CodegenError]:
         let initial = try self.expression(source)
         let owned = Operand { kind: initial.kind, value: self.retain(initial), owned: true }
         self.hold_temporary(owned)
+        let bindings = node.children.get(0).children
+        let read_associated = family == 'map' and bindings.len() == 2 and bindings.get(1).kind == 'IdentifierPattern'
         let index_slot = self.entry_slot('i64')
         let storage = self.entry_slot(self.layouts.element_storage_type(element))
+        let associated_slot = read_associated ? self.entry_slot(self.layouts.element_storage_type(associated)) : 'null'
         let label = self.next_label()
         let condition = `for_test{label}`
         let body = `for_body{label}`
@@ -37,16 +40,26 @@
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
         let index = self.output(`load i64, ptr {index_slot}`)
-        let length = self.list_length(owned.value)
+        let length = self.collection_length(owned)
         let more = self.output(`icmp ult i64 {index}, {length}`)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
-        let access = list_access_name(element, 'get')
-        let _ = self.output(`call i8 @{access}(ptr {owned.value}, i64 {index}, ptr {storage})`)
+        if family == 'map':
+            let _ = self.output(`call i8 @sigil_map_entry_at(ptr {owned.value}, i64 {index}, ptr {storage}, ptr {associated_slot})`)
+        else:
+            let access = family == 'list' ? list_access_name(element, 'get') : 'sigil_set_get'
+            let _ = self.output(`call i8 @{access}(ptr {owned.value}, i64 {index}, ptr {storage})`)
         let value = self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: self.needs_storage(element) }
-        let bindings = node.children.get(0).children
-        let operands = bindings.len() == 2 ? [Operand { kind: 'int64', value: index }, item] : [item]
+        let operands = [item]
+        if bindings.len() == 2:
+            if read_associated:
+                let loaded = self.load_element(associated_slot, associated)
+                operands.append(Operand { kind: associated, value: loaded, owned: self.needs_storage(associated) })
+            else if family == 'map':
+                operands.append(Operand { kind: 'none', value: '' })
+            else:
+                operands.insert(0, Operand { kind: 'int64', value: index })
         try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len() }, operands)
         self.lines.append(`{step}:`)
         let position = self.output(`load i64, ptr {index_slot}`)
@@ -151,7 +164,13 @@
         let kind = self.node_kind(source)
         let element = list_element(kind)
         if element != '':
-            return self.list_for(node, source, element)
+            return self.collection_for(node, source, 'list', element)
+        let member = set_element(kind)
+        if member != '':
+            return self.collection_for(node, source, 'set', member)
+        let mapping = map_parts(kind)
+        if mapping.len() == 2:
+            return self.collection_for(node, source, 'map', mapping.get(0), mapping.get(1))
         if kind == 'string':
             return self.string_for(node, source)
         if kind.starts_with('range[') and (source.kind == 'RangeExpression' or

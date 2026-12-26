@@ -1,0 +1,137 @@
+"""Check conditional ownership and key hashing in the Sigil code generator."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_codegen_maps_keep_values_across_lookup_and_iteration(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Snapshot:
+    words: map[string, string]
+fn word(n: int32) -> string:
+    return `word-{n}`
+fn main():
+    let names = {word(1): word(2), word(3): word(4), word(5): word(6)}
+    let snapshot = Snapshot { words: names }
+    let alias = names
+    print(names is alias)
+    print(names == snapshot.words)
+    print(names.get(word(1), word(99)))
+    print(names.get(word(99), word(7)))
+    print(names.contains(word(2), by=MapPart.Value))
+    print(names.remove(word(3)) ?? 'missing')
+    print(names.remove(word(3)) ?? 'missing')
+    names.set(word(1), word(8))
+    for label, value in names:
+        if label == word(1):
+            continue
+        print(value)
+    for label, _ in names:
+        print(label)
+    print(names.keys().len())
+    print(names.values().get(0))
+    names.clear()
+    print(len(names))
+    print(snapshot.words.get(word(1)) ?? 'missing')
+    let optional: map[string, Option[string]] = {word(1): None, word(2): word(3)}
+    print(optional.get(word(1)) ?? 'missing')
+    print(optional.get(word(2)) ?? 'missing')
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "true\ntrue\nword-2\nword-7\ntrue\nword-4\nmissing\nword-6\nword-1\nword-5\n2\nword-8\n0\n"
+        "word-2\nmissing\nword-3\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_hashes_scalar_enum_and_record_keys(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Kind:
+    Cold
+    Warm
+record Temperature:
+    state: Kind
+    offset: float64
+    name: Option[string]
+fn label(state: Kind) -> string:
+    return match state:
+        Cold => 'cold'
+        Kind.Warm => 'warm'
+fn main():
+    let samples: set[float64] = {-0.0, 0.0}
+    print(len(samples))
+    print(samples.add(42.0))
+    print(samples.add(42.0))
+    print(samples.remove(0.0))
+    print(samples.remove(0.0))
+    for index, value in samples:
+        print(index)
+        print(value == 42.0)
+    samples.clear()
+    print(samples.len())
+    let cold = Temperature { state: Kind.Cold, offset: -0.0, name: None }
+    let cold_again = Temperature { state: Kind.Cold, offset: 0.0, name: None }
+    let warm = Temperature { state: Kind.Warm, offset: 1.0, name: 'sample' }
+    let temperatures = {cold: 'first', warm: label(warm.state)}
+    print(temperatures.get(cold_again) ?? 'missing')
+    print(temperatures.get(warm) ?? 'missing')
+    print(label(cold.state))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "1\ntrue\nfalse\ntrue\nfalse\n0\ntrue\n0\nfirst\nwarm\ncold\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_hashes_class_keys_and_releases_partial_maps(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Key:
+    pub id: int32
+    pub name: string
+    fn new(self, id: int32, name: string):
+        self.id = id
+        self.name = name
+    pub fn equals(self, other: Self) -> bool:
+        return self.id == other.id
+    pub fn hash(self) -> int64:
+        return int64(self.id) % 3
+fn item(id: int32) -> Key:
+    return Key(id, `entry-{id}`)
+fn fail(n: int32) -> Result[string, string]:
+    return Err(`failed-{n}`)
+fn build() -> Result[map[Key, string], string]:
+    return Ok({item(1): 'kept', item(2): try fail(2)})
+fn fallback(entries: map[Key, string]) -> Result[string, string]:
+    return Ok(entries.get(item(1), try fail(3)))
+fn main():
+    let key = item(1)
+    let entries = {key: 'first', item(4): 'collision'}
+    print(entries.get(item(1)) ?? 'missing')
+    print(entries.get(item(4)) ?? 'missing')
+    print(entries.contains(item(7)))
+    print(match build():
+        Ok(_) => 'unexpected success'
+        Err(message) => message)
+    print(match fallback(entries):
+        Ok(_) => 'unexpected success'
+        Err(message) => message)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "first\ncollision\nfalse\nfailed-2\nfailed-3\n",
+        "",
+    )

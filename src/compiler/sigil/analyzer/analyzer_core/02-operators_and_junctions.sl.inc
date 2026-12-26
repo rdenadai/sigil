@@ -656,7 +656,8 @@
                 let actual = self.expression_type(second, value_hint)
                 if actual == '':
                     return ''
-                let stored = self.fit_generic_argument(value_hint, actual, second)
+                let optional = self.records.base(value_hint) == 'Option' and self.records.accepts(value_hint, actual)
+                let stored = optional ? value_hint : self.fit_generic_argument(value_hint, actual, second)
                 if stored == '' or value != '' and stored != value:
                     self.skip(entry.token)
                     return ''

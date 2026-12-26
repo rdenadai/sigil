@@ -42,8 +42,13 @@ export class LoweredClass:
 
     pub fn defines_equality(self) -> bool:
         let method = self.method('equals')
-        return (method is ClassMethod and not method.is_abstract and not method.signature.asynchronous and
+        return (method is ClassMethod and not method.is_static and not method.is_abstract and not method.signature.asynchronous and
                 method.signature.parameter_types == [self.source.name] and method.signature.return_type == 'bool')
+
+    pub fn defines_hash(self) -> bool:
+        let method = self.method('hash')
+        return (method is ClassMethod and not method.is_static and not method.is_abstract and not method.signature.asynchronous and
+                method.signature.parameter_types.len() == 0 and method.signature.return_type == 'int64')
 
 export fn class_type(name: string) -> string:
     return `%class.{encoding.hex(encoding.utf8(name))}`
