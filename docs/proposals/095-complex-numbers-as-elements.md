@@ -97,12 +97,12 @@ error that names `real()` and `abs()`: it would lose the imaginary part.
 |---|---|
 | equality | both parts are equal. NaN is not equal to itself, and `-0.0` equals `0.0` |
 | `a * b` | the usual formula, with each product rounded. An infinity can give a NaN |
-| `a / b` | scaled, so that `1e200+1e200i` divided by itself is `1`. Today it is NaN |
+| `a / b` | scaled, so that `1e200+1e200i` divided by itself is `1`, as today |
 | `z + x`, `z - x`, `z * x`, `z / x` with a real `x` | each part by itself, so `2 * z` doubles both parts, also beside an infinity. Today `x` becomes `x+0i` first |
 | `z / 0` while the program runs | each part divided by zero: an infinity or a NaN, as for floats. Today it ends the program |
 | `z / 0` with a literal zero | an error (E0380), as today |
 | `abs(z)` | does not overflow before the result does |
-| text of a negative zero | `1-0i`. Today it is `1+-0i` |
+| text of a negative zero | `1-0i`, as today |
 
 A matrix gives the same results as single numbers, in every element.
 
@@ -158,7 +158,7 @@ fn main() -> Result[None, Error]:
   as for the other types.
 - Single numbers and matrices use the same rule for the product and for the quotient.
 - Tests compare results with exact fractions, and ASan runs with complex values in every container, in
-  closures, generators, and workers. `z.equals(w)` frees memory twice today, and is repaired first.
+  closures, generators, and workers.
 
 ## Alternatives considered
 
