@@ -154,6 +154,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [090](090-neighbors-and-clusters.md) | Neighbors and Clusters | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [091](091-fuzzy-logic.md) | Fuzzy Logic | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
 | [092](092-weak-references.md) | Weak References | implemented | 2026-12-25 | 2026-12-25 | 2026-12-25 | |
+| [094](094-native-dependencies.md) | External Native Dependencies | proposed | 2026-12-26 | | | |
 
 ## Platforms
 
