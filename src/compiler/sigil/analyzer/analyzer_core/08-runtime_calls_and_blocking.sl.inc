@@ -212,6 +212,8 @@
             return self.numeric_builtin(node)
         if index < 0 and binding < 0 and node.value == 'clone':
             return self.clone_call(node)
+        if index < 0 and binding < 0 and node.value == 'hash':
+            return self.hash_call(node)
         if index < 0 and binding < 0 and node.value in ['assert_eq', 'assert_ne']:
             return self.assert_comparison(node)
         if index < 0 and node.value == 'len' and self.lookup(node.value) < 0:

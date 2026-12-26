@@ -13,7 +13,7 @@ from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from analyzer_text_literals import byte_literal_value
-from codegen_objects import CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
+from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_HASH_SLOT, CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_VALUE, protocol_box_table, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
@@ -377,13 +377,17 @@ class ScalarFunction:
         return Err(unsupported(node))
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
-        if member.kind == 'CallExpression' and member.value in ['clone', 'compare']:
+        if member.kind == 'CallExpression' and member.value in ['clone', 'compare', 'equals', 'hash']:
             let info = self.kinds.get(key(member.kind, member.token, member.value))
             if info is Annotation:
                 if info.reference_module == '@provided-clone':
                     return self.copy_value(receiver, member)
                 if info.reference_module == '@provided-compare':
                     return self.provided_compare(receiver, member)
+                if info.reference_module == '@provided-equals':
+                    return self.provided_equals(receiver, member)
+                if info.reference_module == '@provided-hash':
+                    return self.provided_hash(receiver, member)
         let receiver_class = self.layouts.object_layout(receiver.kind)
         if receiver_class is LoweredClass:
             return self.object_member(receiver, member, token, receiver_class)
@@ -649,6 +653,8 @@ class ScalarFunction:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         if info is Annotation and info.reference_module == '@provided-clone':
             return self.copy_value(try self.expression(node.children.get(0)), node)
+        if info is Annotation and info.reference_module == '@provided-hash':
+            return self.provided_hash(try self.expression(node.children.get(0)), node)
         if info is Annotation and info.reference_module == '@task-builtin':
             return self.task_builtin(node, info.reference_name)
         let scope = self.scope
@@ -729,9 +735,8 @@ class ScalarFunction:
         let rhs = node.children.get(1)
         let start = self.managed_slots.len()
         let left = self.hold_argument(try self.expression(lhs))
-        let right = try self.expression(rhs)
+        let right = self.hold_argument(try self.expression(rhs))
         let value = try self.compare_values(node, lhs, left, rhs, right)
-        self.release(right)
         self.release_temporaries(start)
         return Ok(value)
 

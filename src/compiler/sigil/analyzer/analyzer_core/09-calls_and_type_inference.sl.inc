@@ -50,6 +50,9 @@
             for kind in signature.type_uses:
                 if self.checked_collection(kind, obligation_anchor ?? node.token) == '':
                     return ''
+            for kind in signature.hash_uses:
+                if not self.check_hashed_value(kind, node.token):
+                    return ''
             if not self.validate_print_uses(signature, signature.class_bindings, node.token):
                 return ''
         if written_types is Node and written_types.children.len() != type_count:
@@ -510,10 +513,10 @@
         for key in bindings.keys():
             let kind = bindings.get(key, '')
             if not signature.class_callable and self.records.contains_class(kind):
-                let supported = false
+                let supported = signature.hash_uses.contains(key)
                 for bound in signature.generics.bounds.get(key.slice(1, key.len()), []):
                     let interface_layout = self.records.protocol_layout(bound)
-                    if bound in ['Cloneable', 'Comparable'] or interface_layout is RecordLayout and interface_layout.methods.len() > 0:
+                    if bound in ['Cloneable', 'Comparable', 'Equatable', 'Hashable'] or interface_layout is RecordLayout and interface_layout.methods.len() > 0:
                         supported := true
                 if not supported:
                     self.skip(node.token)
@@ -537,7 +540,11 @@
         for kind in signature.type_uses:
             if self.checked_collection(self.records.substitute(kind, bindings), node.token) == '':
                 return ''
-        self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(), node.token))
+        for kind in signature.hash_uses:
+            if not self.check_hashed_value(self.records.substitute(kind, bindings), node.token):
+                return ''
+        self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(),
+                                                       signature.hash_uses.len(), node.token))
         for kind in signature.comparison_uses:
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, node.token):

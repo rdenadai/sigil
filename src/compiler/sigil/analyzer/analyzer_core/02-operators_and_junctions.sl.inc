@@ -193,8 +193,11 @@
             let equality = operator == '==' or operator == '!='
             if not equality and left == right and self.classes.get(self.records.base(left)) is None:
                 return self.ordered_comparison(node.token, left)
-            if self.records.contains_class(left) or self.records.contains_class(right):
+            if ((left != right or self.classes.get(self.records.base(left)) is ClassLayout) and
+                (self.records.contains_class(left) or self.records.contains_class(right))):
                 return self.compare_classes(node, left, right, equality)
+            if equality and (not self.require_equality(left, node.token) or left != right and not self.require_equality(right, node.token)):
+                return ''
             let widened_float = not distributed and equality and floating_type(left) and floating_type(right)
             let option_equality = equality and (self.can_store(left, right, rhs) and self.records.base(left) == 'Option' or
                                                   self.can_store(right, left, lhs) and self.records.base(right) == 'Option' or
@@ -354,7 +357,7 @@
                     return ''
                 let display = self.records.shown(layout.self_kind)
                 self.require_nonblocking_method(layout.self_kind, 'equals', node.token, 'E0300', `Cannot compare values of type {display}`)
-            if left == right or self.records.class_as(left, other.name) == right or self.records.class_as(right, receiver.name) == left:
+            if left == right:
                 return 'bool'
         else if left == right:
             if not left.contains('$') or not self.records.has_core_method(left, 'compare'):

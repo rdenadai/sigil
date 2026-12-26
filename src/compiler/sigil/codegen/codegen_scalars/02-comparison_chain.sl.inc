@@ -11,10 +11,9 @@
         let left = self.hold_argument(try self.expression(lhs))
         for index in 0..operators.len():
             let rhs = operands.get(index + 1)
-            let right = try self.expression(rhs)
+            let right = self.hold_argument(try self.expression(rhs))
             let comparison = try self.compare_values(operators.get(index), lhs, left, rhs, right)
             if index + 1 == operators.len():
-                self.release(right)
                 self.release_temporaries(start)
                 self.lines.append(`    store i1 {comparison}, ptr {result}`)
                 self.lines.append(`    br label %{done}`)

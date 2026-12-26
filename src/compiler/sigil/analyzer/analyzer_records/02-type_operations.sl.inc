@@ -132,7 +132,7 @@
         let expected = name in ['equals', 'compare', 'add', 'subtract', 'multiply', 'divide'] ? [owner.self_kind] : []
         return signature.return_type == returns and signature.parameter_types == expected
 
-    fn class_key_problem(self, kind: string, token: Token, message: string, visited: set[string]) -> Option[AnalysisIssue]:
+    fn class_key_problem(self, kind: string, token: Token, use: string, visited: set[string]) -> Option[AnalysisIssue]:
         let identity = self.base(kind)
         if visited.contains(kind):
             return None
@@ -141,6 +141,7 @@
         if layout is ClassLayout:
             if self.root_method(kind, 'equals') is None:
                 return None
+            let message = `{use} type '{self.shown(kind, source_types=true)}' is not hashable`
             let name = layout.node.value
             let wrong = ' does not have the signature that the built-in operation calls'
             if not self.has_core_method(kind, 'equals'):
@@ -159,7 +160,7 @@
                     return AnalysisIssue { token: token, code: 'E0305', message: message, note: problem }
         else if identity in ['array', 'tuple', 'Option', 'Result', 'Union']:
             for argument in self.arguments(kind):
-                let issue = self.class_key_problem(argument, token, message, visited)
+                let issue = self.class_key_problem(argument, token, use, visited)
                 if issue is AnalysisIssue:
                     return issue
         return None
@@ -296,17 +297,24 @@
         if family in ['map', 'set']:
             let key = self.arguments(kind).get(0)
             let use = family == 'map' ? 'Map key' : 'Set element'
-            let key_problem = self.class_key_problem(key, token, `{use} type '{self.shown(key, source_types=true)}' is not hashable`, {})
-            if key_problem is AnalysisIssue:
-                return key_problem
-            let failure = self.holds_task(key) ? key : self.unhashable_part(key)
-            if failure != '':
-                return AnalysisIssue { token: token, code: 'E0305', message: `{use} type '{self.shown(failure)}' is not hashable` }
+            let issue = self.hash_issue(key, token, use)
+            if issue is AnalysisIssue:
+                return issue
         for argument in self.arguments(kind):
             let issue = self.collection_key_issue(argument, token)
             if issue is not None:
                 return issue
         return None
+
+    pub fn hash_issue(self, kind: string, token: Token, use: string) -> Option[AnalysisIssue]:
+        let key_problem = self.class_key_problem(kind, token, use, {})
+        if key_problem is AnalysisIssue:
+            return key_problem
+        let failure = self.holds_task(kind) ? kind : self.unhashable_part(kind)
+        if failure == '':
+            return None
+        let help = use == 'Hashed value' and self.base(failure) in ['list', 'set'] ? 'Use a tuple, which cannot change' : ''
+        return AnalysisIssue { token: token, code: 'E0305', message: `{use} type '{self.shown(failure)}' is not hashable`, help: help }
 
     pub fn class_bindings(self, kind: string) -> map[string, string]:
         let bindings: map[string, string] = {}

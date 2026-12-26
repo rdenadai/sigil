@@ -386,12 +386,9 @@
                 self.skip(member.token)
                 return ''
             if member.value == 'equals' and self.records.covers(receiver, 'Equatable', self.active_generics):
-                if member.children.len() == 1:
-                    let argument = self.expression_type(member.children.get(0), receiver)
-                    if argument == receiver:
-                        return 'bool'
-                self.skip(member.token)
-                return ''
+                return self.equality_member(member, receiver)
+            if member.value == 'hash' and self.records.covers(receiver, 'Hashable', self.active_generics):
+                return self.equality_member(member, receiver)
         if member.kind == 'ClassMemberAccess':
             let field = self.records.bounded_field(receiver, member.value, self.active_generics)
             if field != '':

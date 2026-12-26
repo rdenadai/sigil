@@ -255,21 +255,6 @@
         self.lines.append('    ret void')
         return self.defined_function(`void {class_symbol(name, 'destroy')}(ptr %self)`, self.lines)
 
-    fn lower_equality(self, layout: LoweredClass) -> list[string]:
-        let name = layout.source.name
-        self.lines.append('    %missing.left = icmp eq ptr %left, null')
-        self.lines.append('    %missing.right = icmp eq ptr %right, null')
-        self.lines.append('    %missing = or i1 %missing.left, %missing.right')
-        self.lines.append('    br i1 %missing, label %absent, label %compare')
-        self.lines.append('absent:')
-        self.lines.append('    %same = icmp eq ptr %left, %right')
-        self.lines.append('    ret i1 %same')
-        self.lines.append('compare:')
-        let callee = self.object_dispatch('%left', layout.method_slot('equals'))
-        let result = self.object_invoke(callee, 'bool', [Operand { kind: name, value: '%right' }], '%left')
-        self.lines.append(`    ret i1 {result.value}`)
-        return self.defined_function(`i1 {class_symbol(name, 'equals')}(ptr %left, ptr %right)`, self.lines)
-
     fn lower_vtable(self, layout: LoweredClass) -> list[string]:
         let name = layout.source.name
         let text = layout.text_method()
@@ -277,6 +262,14 @@
         let label = `.class.name.{encoding.hex(encoding.utf8(name))}`
         self.constants.set(label, layout.source.node.value)
         let table = [`ptr {class_symbol(name, 'destroy')}`, `ptr {class_symbol(name, 'frozen_copy')}`, `ptr @{label}`, `ptr {writer}`]
+        let root = layout.equality_root == '' ? 'null' : class_symbol(layout.equality_root, 'equality_root')
+        let equal_owner = layout.methods.get('equals')
+        let equality = root != 'null' and equal_owner is ClassLayout ? class_symbol(equal_owner.name, 'method.equals') : 'null'
+        let hash_owner = layout.methods.get('hash')
+        let hasher = layout.has_core_hash and hash_owner is ClassLayout ? class_symbol(hash_owner.name, 'method.hash') : 'null'
+        table.append(`ptr {root}`)
+        table.append(`ptr {equality}`)
+        table.append(`ptr {hasher}`)
         for method in layout.method_order:
             let owner = layout.methods.get(method)
             if owner is ClassLayout:

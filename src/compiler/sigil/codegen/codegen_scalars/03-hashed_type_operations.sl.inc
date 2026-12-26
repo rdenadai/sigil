@@ -1,43 +1,60 @@
-    fn hash_reference(self, kind: string, value: string, family: string) -> string:
+    fn provided_hash(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
+        if not self.layouts.hashable(operand.kind):
+            return Err(unsupported(node))
+        let start = self.managed_slots.len()
+        let held = self.hold_argument(operand)
+        let value = self.hash_value(held.kind, held.value)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: 'int64', value: value })
+
+    fn hash_enum(self, value: string) -> string:
         let present = self.output(`icmp ne ptr {value}, null`)
         let label = self.next_label()
         self.lines.append(`    br i1 {present}, label %hash_present{label}, label %hash_absent{label}`)
         self.lines.append(`hash_absent{label}:`)
         self.lines.append(`    br label %hash_ready{label}`)
         self.lines.append(`hash_present{label}:`)
-        let hashed = ''
-        if family == 'enum':
-            hashed := self.output(`call i64 @sigil_enum_hash(ptr {value})`)
-        else:
-            let layout = self.layouts.object_layout(kind)
-            if layout is LoweredClass and layout.defines_equality():
-                let callee = class_symbol(kind, 'method.hash')
-                let previous = self.output('call i8 @sigil_hash_leave()')
-                hashed := self.output(`call i64 {callee}(ptr {value})`)
-                self.lines.append(`    call void @sigil_hash_return(i8 {previous})`)
-            else:
-                let id_slot = self.output(`getelementptr %sigil.class_header, ptr {value}, i32 0, i32 2`)
-                hashed := self.output(`load i64, ptr {id_slot}`)
+        let hashed = self.output(`call i64 @sigil_enum_hash(ptr {value})`)
         self.lines.append(`    br label %hash_ready{label}`)
         self.lines.append(`hash_ready{label}:`)
         return self.output(`phi i64 [ 0, %hash_absent{label} ], [ {hashed}, %hash_present{label} ]`)
 
-    fn hash_fields(self, kind: string, value: string, fields: list[string], offset: int64, seed: string) -> string:
-        let hashed = seed
-        for index in 0..fields.len():
-            let part = fields.get(index)
-            if part != 'none':
-                let field = self.output(`extractvalue {self.layouts.llvm_type(kind)} {value}, {index + offset}`)
-                let field_hash = self.hash_value(part, field)
-                hashed := self.output(`call i64 @sigil_hash_field(i64 {hashed}, i64 {field_hash})`)
-        return hashed
+    fn hash_sum(self, kind: string, value: string, parts: list[string]) -> string:
+        let ty = self.layouts.llvm_type(kind)
+        let tag_type = parts.len() == 1 ? 'i1' : 'i8'
+        let tag = self.output(`extractvalue {ty} {value}, 0`)
+        let present = parts.len() == 1 ? tag : self.output(`icmp eq i8 {tag}, 1`)
+        let label = self.next_label()
+        self.lines.append(`    br i1 {present}, label %hash_payload{label}, label %hash_other{label}`)
+        self.lines.append(`hash_payload{label}:`)
+        let payload = self.hash_field(ty, value, parts.get(0), 1)
+        self.lines.append(`    br label %hash_payload_done{label}`)
+        self.lines.append(`hash_payload_done{label}:`)
+        self.lines.append(`    br label %hash_sum_done{label}`)
+        self.lines.append(`hash_other{label}:`)
+        let other = parts.len() == 1 ? '0' : self.hash_field(ty, value, parts.get(1), 2)
+        self.lines.append(`    br label %hash_other_done{label}`)
+        self.lines.append(`hash_other_done{label}:`)
+        self.lines.append(`    br label %hash_sum_done{label}`)
+        self.lines.append(`hash_sum_done{label}:`)
+        let hash = self.output(`phi i64 [ {payload}, %hash_payload_done{label} ], [ {other}, %hash_other_done{label} ]`)
+        let widened = self.output(`zext {tag_type} {tag} to i64`)
+        return self.output(`xor i64 {hash}, {widened}`)
+
+    fn hash_field(self, ty: string, value: string, kind: string, index: int64) -> string:
+        if kind == 'none':
+            return '0'
+        let field = self.output(`extractvalue {ty} {value}, {index}`)
+        return self.hash_value(kind, field)
 
     fn hash_value(self, kind: string, value: string) -> string:
         let family = self.layouts.reference_family(kind)
         if family == 'string':
             return self.output(`call i64 @sigil_string_hash(ptr {value})`)
-        if family in ['class', 'enum']:
-            return self.hash_reference(kind, value, family)
+        if family == 'class':
+            return self.output(`call i64 @.sigil.class.hash(ptr {value})`)
+        if family == 'enum':
+            return self.hash_enum(value)
         let ty = self.layouts.llvm_type(kind)
         if floating(kind):
             let bit_type = kind == 'float32' ? 'i32' : 'i64'
@@ -50,17 +67,15 @@
         if scalar(kind):
             return kind == 'int64' ? value : self.output(`zext {ty} {value} to i64`)
         let parts = sum_parts(kind)
-        let seed = '1469598103934665603'
         if parts.len() > 0:
-            let tag = self.output(`extractvalue {ty} {value}, 0`)
-            let tag_type = parts.len() == 1 ? 'i1' : 'i8'
-            let widened = self.output(`zext {tag_type} {tag} to i64`)
-            seed := self.output(`call i64 @sigil_hash_field(i64 {seed}, i64 {widened})`)
-            # Sigil zeroes inactive payloads. Reference hashing accepts those nulls.
-            return self.hash_fields(kind, value, parts, 1, seed)
+            return self.hash_sum(kind, value, parts)
         let record_layout = self.layouts.record_layout(kind)
         let fields = tuple_parts(kind)
         if record_layout is LoweredRecord:
             for field in record_layout.fields:
                 fields.append(field.kind)
-        return self.hash_fields(kind, value, fields, 0, seed)
+        let hashed = '1469598103934665603'
+        for index in 0..fields.len():
+            let field_hash = self.hash_field(ty, value, fields.get(index), index)
+            hashed := self.output(`call i64 @sigil_hash_field(i64 {hashed}, i64 {field_hash})`)
+        return hashed

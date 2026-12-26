@@ -1,4 +1,4 @@
-from analyzer_classes import ClassLayout
+from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_ffi import is_c_pointer
 from analyzer_records import EnumLayout, RecordField, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
 from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
@@ -242,7 +242,13 @@ export class LoweredTypes:
         for ancestor in template.order:
             concrete.order.append(projections.get(ancestor, ancestor))
         self.concrete_sources.set(kind, concrete)
-        let layout = LoweredClass(concrete, self.concrete_sources, bindings, projections)
+        let equality_root = ''
+        if records.has_core_method(kind, 'equals'):
+            let owner = records.root_method(kind, 'equals')
+            if owner is ClassLayout:
+                equality_root := projections.get(owner.name, owner.name)
+        let layout = LoweredClass(concrete, self.concrete_sources, bindings, projections,
+                                  equality_root, records.has_core_method(kind, 'hash'))
         self.objects.set(kind, layout)
         self.pending_objects.append(layout)
         return layout
@@ -328,7 +334,7 @@ export class LoweredTypes:
             return true
         let object_layout = self.object_layout(kind)
         if object_layout is LoweredClass:
-            return not object_layout.defines_equality() or object_layout.defines_hash()
+            return object_layout.equality_root == '' or (object_layout.has_core_hash and object_layout.method('hash') is ClassMethod)
         let fixed_tuple = kind.starts_with('tuple[')
         let children = fixed_tuple ? tuple_parts(kind) : sum_parts(kind)
         if children.len() == 0:

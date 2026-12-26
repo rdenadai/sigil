@@ -723,7 +723,7 @@ export class ScalarAnalysis:
         if family == 'tuple':
             return self.tuple_membership_type(node, needle, container, held)
         let element = held == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array', 'tuple...'] ? self.records.arguments(held).get(0) : ''
-        if element == '' or self.records.contains_class(element):
+        if element == '':
             self.skip(node.token)
             return ''
         if actual == '':
@@ -734,6 +734,8 @@ export class ScalarAnalysis:
             if not self.check_key_conversion(element, actual, needle):
                 return ''
         if not self.supports_comparing_tasks(actual, node.token) or not self.supports_comparing_tasks(element, node.token):
+            return ''
+        if not self.require_equality(actual, node.token) or not self.require_equality(element, node.token):
             return ''
         let integer_range = family == 'range' and integer_type(actual)
         if not integer_range and not self.can_store(element, actual, needle):

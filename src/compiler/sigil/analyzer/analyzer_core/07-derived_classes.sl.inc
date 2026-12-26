@@ -182,7 +182,7 @@
                 continue
             let problem = self.derive_field_problem(kind, method, self.active_generics)
             if problem != '':
-                let shown = self.records.shown(receiver)
+                let shown = self.records.shown(receiver, source_types=true)
                 let context = `Field '{holder.node.value}.{name}': {problem}`
                 self.error(token, 'E0305', `'{shown}' has no '{method.signature.name}'`, note=context)
                 return false

@@ -73,6 +73,32 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
             ["analyzer"],
         ),
         ("fn copy[T](value: T) -> T:\n    return clone(value)\n", None, ["analyzer"]),
+        ("fn main():\n    print(hash())\n", None, ["analyzer"]),
+        ("fn main():\n    print(hash([1]))\n", None, ["analyzer"]),
+        ("fn main():\n    print(hash(...(1,)))\n", None, ["analyzer"]),
+        ("fn main():\n    print('a'.equals(1))\n", None, ["analyzer"]),
+        ("fn main():\n    print(hash(any(1, 2)))\n", None, ["analyzer"]),
+        (
+            "fn code[T](value: T) -> int64:\n    return hash(value)\n"
+            "class Key:\n    pub fn equals(self, other: Self) -> bool:\n        return true\n"
+            "fn main():\n    print(code(Key()))\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "class Key:\n    pub fn equals(self, other: Self) -> bool:\n        return true\n"
+            "fn main():\n    let table: map[tuple[Key, int32], int32] = {}\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "class Key:\n    pub fn equals(self, other: Self) -> bool:\n        return true\n"
+            "fn code[T: Hashable](value: T) -> int64:\n    return hash(value)\n"
+            "fn main():\n    print(code(Key()))\n",
+            None,
+            ["analyzer"],
+        ),
+        (DERIVED_BOX + "fn main():\n    print(hash(Box([1])))\n", None, ["analyzer"]),
         ("fn main():\n    print((1).compare())\n", None, ["analyzer"]),
         ("fn main():\n    print((1).compare(...('wrong',)))\n", None, ["analyzer"]),
         (

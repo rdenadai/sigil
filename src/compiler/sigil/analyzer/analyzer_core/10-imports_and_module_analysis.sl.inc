@@ -672,6 +672,10 @@
                     let kind = self.records.substitute(check.signature.type_uses.get(index), check.bindings)
                     if self.checked_collection(kind, check.token) == '':
                         break
+                for index in check.checked_hashes..check.signature.hash_uses.len():
+                    let kind = self.records.substitute(check.signature.hash_uses.get(index), check.bindings)
+                    if not self.check_hashed_value(kind, check.token):
+                        break
             self.validate_blocking_calls()
             self.validate_annotated_class_prints()
             self.check_owned_bodies()

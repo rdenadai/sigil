@@ -6,6 +6,9 @@ from analyzer_symbols import GenericParameters, Signature
 export const CLASS_SNAPSHOT_SLOT: int64 = 1
 export const CLASS_NAME_SLOT: int64 = 2
 export const CLASS_TEXT_SLOT: int64 = 3
+export const CLASS_EQUALITY_ROOT_SLOT: int64 = 4
+export const CLASS_EQUALS_SLOT: int64 = 5
+export const CLASS_HASH_SLOT: int64 = 6
 
 export class LoweredClass:
     pub source: ClassLayout
@@ -16,13 +19,17 @@ export class LoweredClass:
     pub methods: map[string, ClassLayout] = {}
     pub method_order: list[string] = []
     pub parent_constructor: string = ''
+    pub equality_root: string
+    pub has_core_hash: bool
     indices: map[string, int64] = {}
     slots: map[string, int64] = {}
 
-    fn new(source: ClassLayout, catalog: map[string, ClassLayout], bindings: map[string, string], projections: map[string, string]):
+    fn new(source: ClassLayout, catalog: map[string, ClassLayout], bindings: map[string, string], projections: map[string, string], equality_root: string, has_core_hash: bool):
         self.source = source
         self.bindings = bindings
         self.projections = projections
+        self.equality_root = equality_root
+        self.has_core_hash = has_core_hash
         for ancestor in 1..source.order.len():
             let owner = catalog.get(source.order.get(ancestor))
             if owner is ClassLayout and owner.methods.get('new') is ClassMethod:
@@ -46,7 +53,7 @@ export class LoweredClass:
                     if name != 'new' and not method.is_static:
                         if self.methods.get(name) is None:
                             self.method_order.append(name)
-                            self.slots.set(name, CLASS_TEXT_SLOT + self.method_order.len())
+                            self.slots.set(name, CLASS_HASH_SLOT + self.method_order.len())
                         self.methods.set(name, owner)
 
     pub fn field_index(self, name: string) -> int64:
@@ -72,16 +79,6 @@ export class LoweredClass:
                 method.signature.effects.len() == 0 and method.signature.return_type == 'string'):
                 return owner
         return None
-
-    pub fn defines_equality(self) -> bool:
-        let method = self.method('equals')
-        return (method is ClassMethod and not method.is_static and not method.is_abstract and not method.signature.asynchronous and
-                method.signature.parameter_types == [self.source.name] and method.signature.return_type == 'bool')
-
-    pub fn defines_hash(self) -> bool:
-        let method = self.method('hash')
-        return (method is ClassMethod and not method.is_static and not method.is_abstract and not method.signature.asynchronous and
-                method.signature.parameter_types.len() == 0 and method.signature.return_type == 'int64')
 
 export fn specialize_class(template: ClassLayout, kind: string, bindings: map[string, string], records: RecordLayouts) -> ClassLayout:
     let concrete = ClassLayout(template.node, kind)

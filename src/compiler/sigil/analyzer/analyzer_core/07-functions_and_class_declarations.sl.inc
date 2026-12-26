@@ -235,6 +235,8 @@
             signature.text_casts.append(self.records.substitute(kind, bound))
         for kind in template.type_uses:
             signature.type_uses.append(self.records.substitute(kind, bound))
+        for kind in template.hash_uses:
+            signature.hash_uses.append(self.records.substitute(kind, bound))
         signature.finish_parameter := template.finish_parameter
         signature.pure := template.pure
         return signature

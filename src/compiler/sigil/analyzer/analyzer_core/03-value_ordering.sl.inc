@@ -3,14 +3,14 @@
         let signature = Signature('compare', member.token, [parameter], [receiver], 'int32', [], self.empty_generics)
         signature.native_intrinsic := 'compare'
         let spread = member.children.len() == 1 and member.children.get(0).kind == 'SpreadExpression'
-        let result = spread ? self.provided_compare_spread(member, receiver, signature) : self.call_signature(member, signature, '')
+        let result = spread ? self.single_operand_spread(member, receiver, signature) : self.call_signature(member, signature, '')
         if result != '':
             let shown = self.records.shown(receiver, source_types=true)
             self.check_order_effects(receiver, member.token, 'E0362', `Type '{shown}' has no members`)
         self.annotate(member, result, '@provided-compare')
         return result
 
-    fn provided_compare_spread(self, member: Node, receiver: string, signature: Signature) -> string:
+    fn single_operand_spread(self, member: Node, receiver: string, signature: Signature) -> string:
         let spread = member.children.get(0)
         let spread_kind = self.expression_type(spread.children.get(0))
         if spread_kind == '':
@@ -29,7 +29,7 @@
             self.error(spread.token, 'E0307', `Argument 1 expects {wanted}, got {actual}`,
                        note=`Parameter 'other' is declared as {wanted}`, help=`Pass a value of type {wanted}`)
             return ''
-        return 'int32'
+        return signature.return_type
 
     fn ordered_comparison(self, token: Token, kind: string) -> string:
         let shown = self.records.shown(kind, source_types=true)

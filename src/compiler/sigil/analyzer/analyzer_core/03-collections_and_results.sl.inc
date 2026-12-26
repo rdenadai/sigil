@@ -126,6 +126,13 @@
                 let shown = self.records.shown(receiver, source_types=true)
                 self.error(member.token, 'E0362', `Type '{shown}' has no members`)
                 return ''
+        if member.kind == 'CallExpression' and member.value in ['equals', 'hash'] and not receiver.starts_with('$'):
+            let fields = self.records.get(receiver)
+            if (not self.records.is_callable_kind(receiver) and not receiver.starts_with('ptr[') and
+                (fields is not RecordLayout or fields.field(member.value) is None)):
+                let inferred = self.equality_member(member, receiver)
+                self.annotate(node, inferred, binding_index=binding)
+                return inferred
         if receiver.starts_with('ptr[') or receiver == 'cstring' and not self.records.contains(receiver):
             return self.pointer_member(node, receiver, member, binding)
         if member.kind == 'CallExpression' and text_scalar(receiver):
@@ -226,13 +233,34 @@
         return actual
 
     fn require_equality(self, kind: string, token: Token) -> bool:
+        if text_scalar(kind) or kind == 'none' or kind.starts_with('$'):
+            return true
+        let message = `Cannot compare values of type {self.records.shown(kind)}`
+        return self.check_equality_parts(kind, token, message, {})
+
+    fn check_equality_parts(self, kind: string, token: Token, message: string, seen: set[string]) -> bool:
+        if not seen.add(kind) or self.records.specialization_grows(kind):
+            return true
         let owner = self.records.root_method(kind, 'equals')
-        if owner is ClassLayout and not self.records.has_core_method(kind, 'equals'):
-            let display = self.records.shown(kind)
-            self.error(token, 'E0300', `Cannot compare values of type {display}`,
-                note=`'{display}.equals' does not have the signature that the built-in operation calls`,
-                help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
-            return false
+        if owner is ClassLayout:
+            if not self.records.has_core_method(kind, 'equals'):
+                let display = self.records.shown(kind)
+                self.error(token, 'E0300', message,
+                    note=`'{display}.equals' does not have the signature that the built-in operation calls`,
+                    help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
+                return false
+            self.require_nonblocking_method(kind, 'equals', token, 'E0300', message)
+            return true
+        let layout = self.records.get(kind)
+        if layout is RecordLayout:
+            let bindings = self.records.bindings(layout, kind)
+            for field in layout.fields:
+                if not self.check_equality_parts(self.records.substitute(field.kind, bindings), token, message, seen):
+                    return false
+        else if self.records.base(kind) in ['list', 'set', 'map', 'tuple', 'tuple...', 'array', 'Option', 'Result', 'Union']:
+            for argument in self.records.arguments(kind):
+                if not self.check_equality_parts(argument, token, message, seen):
+                    return false
         return true
 
     fn checked_collection(self, kind: string, token: Token) -> string:

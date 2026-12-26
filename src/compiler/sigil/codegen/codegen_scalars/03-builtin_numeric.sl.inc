@@ -3,7 +3,22 @@
             return Err(unsupported(member))
         let start = self.managed_slots.len()
         let left = self.hold_argument(receiver)
-        let argument = member.children.get(0)
+        let right = try self.single_member_argument(receiver.kind, member.children.get(0))
+        let order = try self.derived_order(left, right, member)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: 'int32', value: order })
+
+    fn provided_equals(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
+        if member.children.len() != 1:
+            return Err(unsupported(member))
+        let start = self.managed_slots.len()
+        let left = self.hold_argument(receiver)
+        let right = try self.single_member_argument(receiver.kind, member.children.get(0))
+        let value = self.equal_values(left.kind, left.value, right.value)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: 'bool', value: value })
+
+    fn single_member_argument(self, kind: string, argument: Node) -> Result[Operand, CodegenError]:
         let other = Operand { kind: '', value: '' }
         if argument.kind == 'SpreadExpression':
             let spread = self.hold_argument(try self.expression(argument.children.get(0)))
@@ -14,10 +29,7 @@
             other := Operand { kind: parts.get(0), value: value }
         else:
             other := try self.expression(collection_argument(argument))
-        let right = self.hold_argument(try self.convert(other, receiver.kind, argument))
-        let order = try self.derived_order(left, right, member)
-        self.release_temporaries(start)
-        return Ok(Operand { kind: 'int32', value: order })
+        return Ok(self.hold_argument(try self.convert(other, kind, argument)))
 
     fn numeric_builtin(self, node: Node) -> Result[Operand, CodegenError]:
         let nodes: list[Node] = []

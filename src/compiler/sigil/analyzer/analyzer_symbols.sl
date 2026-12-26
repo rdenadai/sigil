@@ -72,6 +72,7 @@ export class Signature:
     pub class_bindings: map[string, string] = {}
     pub class_instantiation: string = ''
     pub type_uses: list[string] = []
+    pub hash_uses: list[string] = []
     pub print_uses: list[string] = []
     pub text_casts: list[string] = []
     pub asynchronous: bool = false
@@ -99,12 +100,14 @@ export class CollectionCheck:
     pub signature: Signature
     pub bindings: map[string, string]
     pub checked: int64
+    pub checked_hashes: int64
     pub token: Token
 
-    fn new(signature: Signature, bindings: map[string, string], checked: int64, token: Token):
+    fn new(signature: Signature, bindings: map[string, string], checked: int64, checked_hashes: int64, token: Token):
         self.signature = signature
         self.bindings = bindings
         self.checked = checked
+        self.checked_hashes = checked_hashes
         self.token = token
 
 export class LexicalScope:

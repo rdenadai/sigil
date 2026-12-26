@@ -377,6 +377,13 @@ export class RecordLayouts:
                                 return AnalysisIssue { token: token, code: 'E0304',
                                     message: `'{self.shown(actual, source_types=true)}' has no 'clone'`,
                                     note: copy.note, help: copy.help }
+                        if required == 'Hashable' and self.has_core_method(actual, 'equals') and self.root_method(actual, 'hash') is None:
+                            let owner = self.class_layouts.get(self.base(actual))
+                            if owner is ClassLayout:
+                                let declaration = '`fn hash(self) -> int64`'
+                                return AnalysisIssue { token: token, code: 'E0304',
+                                    message: `Protocol 'Hashable' requires method 'hash'`,
+                                    help: `Declare {declaration} in '{owner.node.value}'` }
                         return AnalysisIssue { token: token, code: 'E0304', message: reason }
         return None
 

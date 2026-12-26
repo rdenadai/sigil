@@ -422,6 +422,11 @@
         if self.find_class_owner(layout, name, not calling) is not None:
             self.skip(member.token)
             return ''
+        if not on_class and calling and name in ['equals', 'hash'] and storage is None:
+            let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
+            let inferred = self.equality_member(member, receiver)
+            self.annotate(node, inferred, binding_index=binding)
+            return inferred
         self.error(member.token, 'E0362', `Unknown member '{name}' on '{layout.node.value}'`)
         return ''
 

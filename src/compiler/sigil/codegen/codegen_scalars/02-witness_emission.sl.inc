@@ -12,7 +12,7 @@
             let equality = `{witness}.equals`
             if concrete_class is LoweredClass:
                 snapshot := '@.sigil.class.snapshot'
-                equality := concrete_class.defines_equality() ? class_symbol(concrete, 'equals') : '@.sigil.class.same_identity'
+                equality := '@.sigil.class.equal'
             else if concrete_record is LoweredRecord:
                 if boxes.add(concrete):
                     let table = protocol_box_table(concrete)

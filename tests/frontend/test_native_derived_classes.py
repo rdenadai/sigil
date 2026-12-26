@@ -193,6 +193,81 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_documented_equality_program(native_codegen: Path, tmp_path: Path) -> None:
+    example = EXAMPLES / "03-advanced/16f-equality-and-hashing.sl"
+    expected = "true\nfalse\ntrue\ntrue\n{1250 cents, 100 cents}\nhome\ntrue\ntrue\nfalse\ntrue\n1\n2\n1\ntrue\ntrue\n"
+    assert native_output(native_codegen, tmp_path, example, RuntimeParts()) == expected
+
+
+@pytest.mark.e2e
+def test_native_class_equality_roots_and_hashes(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "keys.sl"
+    source.write_text(
+        """let calls: int32 = 0
+
+class Base:
+    pub n: int32 = 0
+
+class Left(Base):
+    pub fn equals(self, other: Self) -> bool:
+        return true
+    pub fn hash(self) -> int64:
+        return 7
+
+class Child(Left):
+    pub override fn hash(self) -> int64:
+        calls += 1
+        return 7
+
+class Right(Base):
+    pub fn equals(self, other: Self) -> bool:
+        return true
+
+class Strict(Left):
+    pub override fn equals(self, other: Left) -> bool:
+        return self is other
+
+fn same[T: Equatable](a: T, b: T) -> bool:
+    return [a].equals([b])
+
+fn code[T: Hashable](value: T) -> int64:
+    return value.hash()
+
+fn main():
+    let parent: Base = Left()
+    let child: Base = Child()
+    let plain: Base = Base()
+    let first: Base = Right()
+    let second: Base = Right()
+    let strict: Left = Strict()
+    let other: Left = Left()
+    print(parent == child)
+    print(parent.equals(child))
+    print(parent == plain)
+    print(first == parent)
+    print(first == second)
+    print(strict == other)
+    print(other == strict)
+    print(hash(child))
+    print(calls)
+    print(hash(first))
+    print(code(other))
+    print(code(-8))
+    print({parent, child, first, second}.len())
+    print(same(parent, child))
+    let some: Option[int32] = 8
+    let empty: Option[int32] = None
+    print(hash(some))
+    print(hash(empty))
+    print((8).equals(other=8))
+""",
+        encoding="utf-8",
+    )
+    expected = "true\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\n7\n1\n0\n7\n4294967288\n2\ntrue\n9\n0\ntrue\n"
+    assert native_output(native_codegen, tmp_path, source, RuntimeParts()) == expected
+
+
+@pytest.mark.e2e
 def test_native_unavailable_derived_method_through_base_aborts(native_codegen: Path, tmp_path: Path) -> None:
     source = tmp_path / "subclass.sl"
     source.write_text(

@@ -46,8 +46,7 @@
             return self.output(`call i1 @.sigil.protocol.equals({PROTOCOL_VALUE} {left}, {PROTOCOL_VALUE} {right})`)
         let object_layout = self.layouts.object_layout(kind)
         if object_layout is LoweredClass:
-            let compare = object_layout.defines_equality() ? class_symbol(kind, 'equals') : '@.sigil.class.same_identity'
-            return self.output(`call i1 {compare}(ptr {left}, ptr {right})`)
+            return self.output(`call i1 @.sigil.class.equal(ptr {left}, ptr {right})`)
         let family = self.layouts.reference_family(kind)
         if family in ['string', 'list', 'array', 'map', 'set']:
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)

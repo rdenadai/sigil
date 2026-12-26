@@ -178,6 +178,8 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
             return Err(unsupported(field.node))
         types.append(layouts.llvm_type(field.kind))
     type_declarations.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
+    if layout.equality_root == layout.source.name:
+        sections.append(`{class_symbol(layout.source.name, 'equality_root')} = private constant i8 0`)
     for field in layout.source.fields.values():
         if field.initialized:
             let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
@@ -206,10 +208,6 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
         let snapshot = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
         for line in snapshot.lower_frozen_copy(layout):
             sections.append(line)
-        if layout.defines_equality():
-            let equality = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
-            for line in equality.lower_equality(layout):
-                sections.append(line)
     return Ok(None)
 
 fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: map[string, string],
