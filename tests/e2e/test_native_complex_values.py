@@ -5,11 +5,13 @@ A complex variable points to its two parts, and nothing counts the references, s
 
 from __future__ import annotations
 
+import re
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -493,3 +495,35 @@ def test_a_negative_zero_has_one_sign(tmp_path: Path) -> None:
     print(`{z} {(z, 1)} {complex(-0.0, 0.0)}`)
 """
     run_with_asan(tmp_path, source, "1-0i\n1-0i (1-0i, 1) -0+0i\n")
+
+
+def test_a_quotient_of_large_and_small_numbers(tmp_path: Path) -> None:
+    """No product inside the division overflows or vanishes when the quotient itself does not."""
+    cases = [
+        (3.0, 4.0, 1.0, 2.0),
+        (0.0, 50.0, 30.0, 40.0),
+        (1e200, 1e200, 1e200, 1e200),
+        (1e-200, 1e-200, 1e-200, 0.0),
+        (1e300, 0.0, 1e300, 1e-300),
+        (1e150, 1e-150, 1e-150, 1e150),
+        (1e-300, 2e-300, 1.0, 1.0),
+        (1.5e308, 1.5e308, 1.0, 1.0),
+        (1.0, 1.0, 1.5e308, 1.5e308),
+        (2.0**-450, 0.0, 5e-324, 0.0),
+        (2.0**500, 0.0, 2.0**-451, 0.0),
+        (5e-324, 0.0, 5e-324, 5e-324),
+    ]
+    lines = "".join(f"    print(complex({a!r}, {b!r}) / complex({c!r}, {d!r}))\n" for a, b, c, d in cases)
+    result = run_program(tmp_path, f"fn main() -> None:\n{lines}")
+    assert result.returncode == 0, result.stderr
+    number = r"[+-]?[\d.]+(?:e[+-]\d+)?"
+    for text, parts in zip(result.stdout.splitlines(), cases, strict=True):
+        a, b, c, d = map(Fraction, parts)
+        size = c * c + d * d
+        found = re.fullmatch(f"({number})({number})i", text)
+        assert found is not None, text
+        expected = float((a * c + b * d) / size), float((b * c - a * d) / size)
+        # A part can be the difference of two large products, so its error is measured on the whole number.
+        assert tuple(map(float, found.groups())) == pytest.approx(
+            expected, rel=0, abs=1e-15 * max(map(abs, expected)) + 1e-323
+        )
