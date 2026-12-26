@@ -439,7 +439,7 @@ class ScalarFunction:
         if kind == 'string':
             return self.format_text(operand, node)
         if operand.kind == 'string':
-            return Err(unsupported(node))
+            return self.cast_text(operand, kind, node)
         if kind == 'bool':
             let test = floating(operand.kind) ? 'fcmp one' : 'icmp ne'
             let zero = floating(operand.kind) ? '0.0' : '0'
@@ -460,6 +460,37 @@ class ScalarFunction:
                 self.guard(invalid, '.invalid_byte_cast', node.token)
             value := (width(operand.kind) > width(kind) ?
                 self.output(`trunc {source_ty} {operand.value} to {target_ty}`) : try self.coerce(operand, kind, child))
+        return Ok(Operand { kind: kind, value: value })
+
+    fn cast_text(self, operand: Operand, kind: string, node: Node) -> Result[Operand, CodegenError]:
+        if kind == 'char':
+            let result = self.entry_slot('i32')
+            let valid = self.output(`call i8 @sigil_string_to_scalar(ptr {operand.value}, ptr {result})`)
+            self.release(operand)
+            self.guard(self.output(`icmp eq i8 {valid}, 0`), '.invalid_string_char', node.token)
+            return Ok(Operand { kind: kind, value: self.output(`load i32, ptr {result}`) })
+        let parser = match kind:
+            'int8' or 'byte' or 'int32' => 'i32'
+            'int64' => 'i64'
+            'float32' => 'f32'
+            'float64' => 'f64'
+            'bool' => 'bool'
+            _ => ''
+        if parser == '':
+            return Err(unsupported(node))
+        let narrow = kind in ['byte', 'int8']
+        let ty = narrow or kind == 'bool' ? 'i32' : llvm_type(kind)
+        let place = (node.token.line << 32) | node.token.column
+        let parsed = self.output(`call {ty} @sigil_parse_{parser}_value(ptr {operand.value}, ptr @{self.source_label}, i64 {place})`)
+        self.release(operand)
+        let value = parsed
+        if kind == 'bool':
+            value := self.output(`icmp ne i32 {parsed}, 0`)
+        else if narrow:
+            let below = self.output(`icmp slt i32 {parsed}, {kind == 'byte' ? '0' : '-128'}`)
+            let above = self.output(`icmp sge i32 {parsed}, {kind == 'byte' ? '256' : '128'}`)
+            self.guard(self.output(`or i1 {below}, {above}`), '.invalid_int_cast', node.token)
+            value := self.output(`trunc i32 {parsed} to i8`)
         return Ok(Operand { kind: kind, value: value })
 
     fn float_to_integer(self, operand: Operand, kind: string, token: Token) -> Result[string, CodegenError]:

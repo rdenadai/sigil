@@ -264,6 +264,41 @@ fn main():
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("invalid", [False, True], ids=["values", "invalid-byte"])
+def test_native_codegen_converts_text_with_runtime_checks(native_codegen: Path, tmp_path: Path, invalid: bool) -> None:
+    source = """fn main():
+    print(int64('9223372036854775807'))
+    print(int32('-42'))
+    print(float32('1.25'))
+    print(float64('2.5'))
+    print(bool('TRUE'))
+    print(char('λ'))
+    print(int32(byte('255')))
+    print(int32(int8('-128')))
+"""
+    if invalid:
+        source += "    print(byte('256'))\n"
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    if invalid:
+        assert result.returncode != 0
+        assert "the parsed value does not fit the integer type" in result.stderr
+    else:
+        assert (result.returncode, result.stdout, result.stderr) == (
+            0,
+            "9223372036854775807\n-42\n1.25\n2.5\ntrue\nλ\n255\n-128\n",
+            "",
+        )
+
+
+@pytest.mark.e2e
 def test_native_codegen_infers_empty_collection_arms(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn offsets(empty: bool) -> list[int64]:
     return empty ? [] : [0]
