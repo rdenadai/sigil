@@ -211,8 +211,8 @@ class LiteralRowsMixin:
         leaves = node.metadata[ROW_LEAVES]
         if node.type != ASTType.STRING_LITERAL:
             return self._load_row(self._row_column(leaves, llvm_type), self._row_index)
-        column = self._row_strings([str(leaf.value) for leaf in leaves])
-        return self._new_static_string(*self._load_parts(column))
+        cells = [self._string_cell(decode_string_value(str(leaf.value))) for leaf in leaves]
+        return self._string_literal(self._row_pointer(self._constant_column(cells), self._row_index))
 
     def _emit_row_data(self: Any, rows: list[bytes], size: int) -> tuple[ir.Value, ir.Value]:
         """Load the scalars of a collection in the current row, and their number."""
@@ -235,16 +235,6 @@ class LiteralRowsMixin:
     def _row_column(self: Any, leaves: Sequence[ASTNode], llvm_type: ir.Type) -> ir.GlobalVariable:
         convert = float if isinstance(llvm_type, (ir.FloatType, ir.DoubleType)) else int
         return self._constant_column([ir.Constant(llvm_type, convert(self._row_number(leaf))) for leaf in leaves])
-
-    def _row_strings(self: Any, texts: list[str]) -> ir.GlobalVariable:
-        zero = ir.Constant(ir.IntType(32), 0)
-        rows = []
-        for text in map(decode_string_value, texts):
-            data = text.encode("utf-8")
-            start = self._string_data(text).gep([zero, zero])
-            sizes = [ir.Constant(_COUNT, len(data)), ir.Constant(_COUNT, len(text))]
-            rows.append(ir.Constant.literal_struct([start, *sizes]))
-        return self._constant_column(rows)
 
     def _constant_column(self: Any, values: list[ir.Constant]) -> ir.GlobalVariable:
         storage = ir.ArrayType(values[0].type, len(values))
