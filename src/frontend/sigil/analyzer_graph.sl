@@ -55,8 +55,9 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                         print('\t'.join(fields))
         for name in analysis.records.protocols.keys():
             let interface_layout = analysis.records.protocol_layout(name)
-            if interface_layout is RecordLayout and interface_layout.name == name:
-                let fields = ['PROTOCOL', hex_text(name)]
+            let prelude = name in ['sigil_module_3_std_8_language_4_core___Error', 'sigil_module_3_std_8_language_4_core___Stringable']
+            if interface_layout is RecordLayout and (interface_layout.name == name or prelude):
+                let fields = [prelude ? 'PRELUDE_PROTOCOL' : 'PROTOCOL', hex_text(name)]
                 for parameter in interface_layout.generics.names:
                     fields.append(hex_text(parameter))
                 print('\t'.join(fields))
@@ -83,6 +84,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                 parameters.append(hex_text(parameter))
             print('\t'.join(parameters))
         for layout in analysis.records.ordered:
+            if analysis.records.error_conformance(layout.name) == '':
+                print('\t'.join(['PRELUDE_WITNESS', hex_text(layout.name), hex_text('sigil_module_3_std_8_language_4_core___Error')]))
             let prelude = layout.name == 'sigil_module_3_std_8_language_4_core___PipelineError'
             let fields = [prelude ? 'PRELUDE_RECORD' : 'RECORD', hex_text(layout.source_name), hex_text(layout.name)]
             for parameter in layout.generics.names:
@@ -91,6 +94,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
             for field in layout.fields:
                 print('\t'.join(['FIELD', hex_text(layout.name), hex_text(field.name), hex_text(field.kind)]))
         for layout in analysis.class_order:
+            if analysis.records.has_core_method(layout.self_kind, 'to_string'):
+                print('\t'.join(['PRELUDE_WITNESS', hex_text(layout.name), hex_text('sigil_module_3_std_8_language_4_core___Stringable')]))
             let declaration = ['CLASS', hex_text(layout.node.value), hex_text(layout.name), hex_text(layout.bases.len().to_string())]
             for name in layout.bases:
                 declaration.append(hex_text(name))

@@ -1,3 +1,4 @@
+from analyzer_ffi import is_c_pointer
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from lexer_core import Token
 from parser_ast import Node

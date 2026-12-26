@@ -343,7 +343,11 @@
                         self.skip(member.token)
                         return ''
                     let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
-                    let result = self.call_signature(member, self.member_signature(receiver, owner, method), expected)
+                    let root = node
+                    loop root.kind == 'ReceiverMember':
+                        root := root.children.get(0)
+                    let result = self.call_signature(member, self.member_signature(receiver, owner, method), expected,
+                                                     obligation_anchor=root.token)
                     self.annotate(member, result, '@method', owner.name, variant=receiver)
                     if on_class:
                         self.annotate(node, result, '@static-receiver', layout.name)
@@ -581,6 +585,9 @@
         let index = self.functions.get(node.value, -1)
         if node.value == 'super' and self.current_class != '':
             return self.super_constructor(node)
+        if (index < 0 and binding < 0 and node.value == 'ptr' and not self.records.named_type(node.value) and
+            not self.records.contains(node.value) and self.records.class_types.get(node.value) is None):
+            return self.pointer_constructor(node)
         if index < 0 and self.lookup(node.value) < 0:
             if self.records.named_type(node.value):
                 let target = match self.records.alias_type(node.value):
@@ -725,3 +732,28 @@
         if spread:
             self.annotate(node, left, '@builtin-spread')
         return left
+
+    fn pointer_constructor(self, node: Node) -> string:
+        let parameters = node.children.len()
+        if parameters == 0:
+            self.skip(node.token)
+            return ''
+        let arguments = node.children.get(parameters - 1)
+        if arguments.kind != 'TypeArguments' or arguments.children.len() != 1:
+            self.skip(node.token)
+            return ''
+        let pointee = self.annotation(arguments.children.get(0))
+        if pointee == '':
+            return ''
+        let kind = self.records.apply_type('ptr', [pointee])
+        if parameters > 1:
+            let source = node.children.get(0)
+            let valid = parameters == 2 and source.kind not in ['NamedArgument', 'SpreadExpression']
+            let actual = valid ? self.expression_type(source) : ''
+            if not valid or actual != '' and not is_c_pointer(actual):
+                self.error(node.token, 'E0354', `{kind}(...) takes no argument, for a null pointer, or one C pointer to convert`)
+                return ''
+            if actual == '':
+                return ''
+        self.annotate(node, kind, '@c-pointer-constructor')
+        return kind

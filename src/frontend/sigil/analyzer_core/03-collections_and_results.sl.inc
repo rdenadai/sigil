@@ -29,7 +29,55 @@
         self.annotate(node, actual, binding_index=binding)
         return actual
 
+    fn pointer_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
+        let name = member.value
+        if member.kind != 'CallExpression' or name not in ['read', 'write', 'offset', 'is_null'] or receiver == 'cstring' and name != 'is_null':
+            self.error(member.token, 'E0362', `Unknown {receiver} member '{name}'`)
+            return ''
+        if name == 'is_null':
+            if member.children.len() != 0:
+                self.error(member.token, 'E0306', 'pointer.is_null expects no arguments')
+                return ''
+            self.annotate(member, 'bool')
+            self.annotate(node, 'bool', binding_index=binding)
+            return 'bool'
+        if self.unsafe_depth == 0:
+            let operation = name == 'offset' ? 'Pointer arithmetic' : 'Dereferencing a C pointer'
+            self.error(member.token, 'E0353', `{operation} ({receiver}.{name}) needs an unsafe: block`,
+                       help='The compiler cannot check that the pointer is valid; mark the code with unsafe:')
+            return ''
+        let pointee = self.records.arguments(receiver).get(0)
+        if not is_c_scalar(pointee) and not is_c_pointer(pointee):
+            self.error(member.token, 'E0354', `{receiver}.{name} needs a C type in memory, but {pointee} is not one`,
+                       help='Cast the pointer first, as in ptr[byte](pointer)')
+            return ''
+        let argument_count: int64 = name == 'read' ? 0 : 1
+        if member.children.len() != argument_count:
+            self.skip(member.token)
+            return ''
+        if name != 'read':
+            let argument = member.children.get(0)
+            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+                self.skip(argument.token)
+                return ''
+            let expected = name == 'offset' ? 'int64' : pointee
+            let actual = self.expression_type(argument, expected)
+            if actual == '':
+                return ''
+            if not self.can_store(expected, actual, argument):
+                self.skip(argument.token)
+                return ''
+        let kind = match name:
+            'read' => pointee
+            'offset' => receiver
+            _ => 'none'
+        self.annotate(member, kind)
+        self.annotate(node, kind, binding_index=binding)
+        return kind
+
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
+        if receiver.starts_with('ptr[') or receiver == 'cstring' and not self.records.contains(receiver):
+            return self.pointer_member(node, receiver, member, binding)
         if member.kind == 'CallExpression' and receiver in ['string', 'char', 'float32', 'float64']:
             let shape = text_method(receiver, member.value, member.children.len(), member.token)
             if shape is Signature:
@@ -77,6 +125,8 @@
                 self.skip(argument.token)
                 return ''
         let needle = map_contains and mode == 'value' ? value : element
+        if member.value == 'contains' and not self.require_equality(needle, member.token):
+            return ''
         let shape = collection_method(family, member.value, needle, value, arguments.len(), member.token)
         if shape is not Signature:
             let noun = family == 'map' ? 'map' : 'collection'
@@ -113,6 +163,16 @@
         self.annotate(node, actual, binding_index=binding)
         return actual
 
+    fn require_equality(self, kind: string, token: Token) -> bool:
+        let owner = self.records.root_method(kind, 'equals')
+        if owner is ClassLayout and not self.records.has_core_method(kind, 'equals'):
+            let display = self.records.shown(kind)
+            self.error(token, 'E0300', `Cannot compare values of type {display}`,
+                note=`'{display}.equals' does not have the signature that the built-in operation calls`,
+                help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
+            return false
+        return true
+
     fn checked_collection(self, kind: string, token: Token) -> string:
         let issue = self.records.collection_key_issue(kind, token)
         if issue is AnalysisIssue:
@@ -120,6 +180,9 @@
         if self.records.has_complex_list(kind):
             self.error(token, 'E0381', 'Complex values are not supported as collection elements')
             return ''
+        let signature = self.current_signature
+        if signature is Signature and kind.contains('$') and not signature.type_uses.contains(kind):
+            signature.type_uses.append(kind)
         return kind
 
     fn coalesce_expression(self, node: Node) -> string:

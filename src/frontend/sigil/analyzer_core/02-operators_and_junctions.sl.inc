@@ -187,10 +187,9 @@
             else if right_float and left == 'float64':
                 right := left
         if operator == '==' or operator == '!=' or operator == '<' or operator == '>' or operator == '<=' or operator == '>=':
-            if self.records.contains_class(left) or self.records.contains_class(right):
-                self.skip(node.token)
-                return ''
             let equality = operator == '==' or operator == '!='
+            if self.records.contains_class(left) or self.records.contains_class(right):
+                return self.compare_classes(node, left, right, equality)
             let widened_float = not distributed and equality and floating_type(left) and floating_type(right)
             let option_equality = equality and (self.can_store(left, right, rhs) and self.records.base(left) == 'Option' or
                                                   self.can_store(right, left, lhs) and self.records.base(right) == 'Option' or
@@ -261,6 +260,36 @@
             if operator == '/' and integer_type(left):
                 return left == 'int64' ? 'float64' : 'float32'
         return left
+
+    fn compare_classes(self, node: Node, left: string, right: string, equality: bool) -> string:
+        let receiver = self.classes.get(self.records.base(left))
+        let other = self.classes.get(self.records.base(right))
+        if receiver is not ClassLayout or other is not ClassLayout:
+            self.skip(node.token)
+            return ''
+        if equality:
+            for layout in [receiver, other]:
+                if self.records.root_method(layout.self_kind, 'equals') is not None and not self.records.has_core_method(layout.self_kind, 'equals'):
+                    let display = self.records.shown(layout.self_kind)
+                    self.error(node.token, 'E0300', `Cannot compare values of type {display}`,
+                        note=`'{layout.node.value}.equals' does not have the signature that the built-in operation calls`,
+                        help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
+                    return ''
+            if left == right or self.records.class_as(left, other.name) == right or self.records.class_as(right, receiver.name) == left:
+                return 'bool'
+        else if left == right and self.records.has_core_method(left, 'compare'):
+            return 'bool'
+        else if left == right:
+            let name = receiver.node.value
+            let missing = self.records.root_method(left, 'compare') is None
+            let note = missing ? `'{name}' has no method 'compare'` :
+                       `'{name}.compare' does not have the signature that the built-in operation calls`
+            let suffix = missing ? ` in '{name}'` : ', or compare with a method of another name'
+            let help = ''.join(['Declare `fn compare(self, other: Self) -> int32`', suffix])
+            self.error(node.token, 'E0300', `Cannot compare {left} with {right}`, note=note, help=help)
+            return ''
+        self.error(node.token, 'E0300', `Cannot compare {left} with {right}`)
+        return ''
 
     fn homogeneous_number(self, kind: string, depth: int64) -> string:
         if depth >= 32:

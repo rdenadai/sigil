@@ -230,9 +230,20 @@
             self.error(token, 'E0361', `Cannot export unknown name '{name}'`)
 
     fn install_standard_intrinsics(self, nodes: list[Node]) -> None:
-        if self.module_name != 'std.numbers.math' or nodes.len() == 0:
+        if nodes.len() == 0:
             return
         let anchor = nodes.get(0).token
+        if self.module_name == 'std.system.env':
+            let strings = self.records.apply_type('list', ['string'])
+            let values = self.records.apply_type('map', ['string', 'string'])
+            let maybe = self.records.apply_type('Option', ['string'])
+            let parameter = Node('Parameter', 'name', anchor, [Node('TypeAnnotation', 'STRING', anchor, [])])
+            self.register_intrinsic(Signature('args', anchor, [], [], strings, [], self.empty_generics), 'sigil_env_args')
+            self.register_intrinsic(Signature('get', anchor, [parameter], ['string'], maybe, [], self.empty_generics), 'sigil_env_get')
+            self.register_intrinsic(Signature('vars', anchor, [], [], values, [], self.empty_generics), 'sigil_env_vars')
+            return
+        if self.module_name != 'std.numbers.math':
+            return
         for entry in math_intrinsics():
             let parameters: list[Node] = []
             let kinds: list[string] = []
@@ -240,21 +251,25 @@
                 parameters.append(Node('Parameter', name, anchor, [Node('TypeAnnotation', 'FLOAT64', anchor, [])]))
                 kinds.append('float64')
             let signature = Signature(entry.name, anchor, parameters, kinds, 'float64', [], self.empty_generics)
-            signature.module_name := self.module_name
-            signature.native_intrinsic := entry.implementation
-            self.functions.set(entry.name, self.signatures.len())
-            self.signatures.append(signature)
-            self.exports.functions.set(entry.name, signature)
+            self.register_intrinsic(signature, entry.implementation)
+
+    fn register_intrinsic(self, signature: Signature, implementation: string) -> None:
+        signature.module_name := self.module_name
+        signature.native_intrinsic := implementation
+        self.functions.set(signature.name, self.signatures.len())
+        self.signatures.append(signature)
+        self.exports.functions.set(signature.name, signature)
 
     pub fn install_prelude(self, catalog: map[string, Node]) -> None:
         self.records.prelude := catalog
-        let error_node = catalog.get('Error')
-        if error_node is Node:
-            let name = 'sigil_module_3_std_8_language_4_core___Error'
-            self.records.declare_protocol(name, error_node.token, self.empty_generics, 'Error')
-            let layout = self.records.protocol_layout(name)
-            if layout is RecordLayout:
-                self.define_protocol(error_node, layout)
+        for source_name in ['Error', 'Stringable']:
+            let entry = catalog.get(source_name)
+            if entry is Node:
+                let name = `sigil_module_3_std_8_language_4_core___{source_name}`
+                self.records.declare_protocol(name, entry.token, self.empty_generics, source_name)
+                let layout = self.records.protocol_layout(name)
+                if layout is RecordLayout:
+                    self.define_protocol(entry, layout)
         let pipeline = catalog.get('PipelineError')
         if pipeline is Node:
             let name = 'sigil_module_3_std_8_language_4_core___PipelineError'
@@ -337,6 +352,35 @@
                 let method = layout.methods.get(name)
                 if method is ClassMethod:
                     self.check_owned_body(method.signature, `{layout.node.value}.{name}`)
+
+    fn check_class_collection_fields(self, layout: ClassLayout) -> None:
+        for member in layout.node.children:
+            if member.kind == 'ClassAttribute' and member.children.get(0).kind == 'TypeAnnotation':
+                let field = layout.fields.get(member.value)
+                if field is ClassField:
+                    let _ = self.checked_collection(field.kind, member.children.get(0).token)
+
+    fn check_hash_method(self, layout: ClassLayout) -> None:
+        let hash_owner = self.records.root_method(layout.self_kind, 'hash')
+        if hash_owner is not ClassLayout or hash_owner.name != layout.name or not self.records.has_core_method(layout.self_kind, 'hash'):
+            return
+        let hash_method = layout.methods.get('hash')
+        if hash_method is not ClassMethod:
+            return
+        let equality = self.records.root_method(layout.self_kind, 'equals')
+        if equality is ClassLayout and self.records.has_core_method(layout.self_kind, 'equals'):
+            if equality.name == layout.name:
+                return
+            let base = equality.node.value
+            let name = layout.node.value
+            self.error(hash_method.node.token, 'E0377', `Class '{name}' declares 'hash', and '{base}', which declares 'equals', has none`,
+                note=`A set of '{base}' would hash an object of '{name}' without this method`,
+                help=''.join(['Declare `fn hash(self) -> int64` in ', `'{base}', beside 'equals'`]))
+            return
+        let name = layout.node.value
+        let note = equality is ClassLayout ? `'{equality.node.value}.equals' does not have the signature that the built-in operation calls` : ''
+        self.error(hash_method.node.token, 'E0377', `Class '{name}' has 'hash' and no 'equals'`, note=note,
+            help='Declare `fn equals(self, other: Self) -> bool` too, or give \'hash\' another name')
 
     fn check_finish_overrides(self, layout: ClassLayout) -> None:
         for name in layout.methods.keys():
@@ -487,6 +531,8 @@
         for layout in self.class_order:
             self.validate_class(layout)
             self.validate_abstract_methods(layout)
+            self.check_hash_method(layout)
+            self.check_class_collection_fields(layout)
             self.check_finish_overrides(layout)
             if self.errors.len() == 0:
                 self.validate_abstract_super(layout)

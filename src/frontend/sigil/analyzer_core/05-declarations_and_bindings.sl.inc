@@ -257,6 +257,9 @@
         else if existing is None or requirement.signature.pure:
             layout.methods.set(method.value, requirement)
 
+    fn stored_pointer_error(self, owner: string, kind: string, token: Token) -> None:
+        self.error(token, 'E0338', `{owner} of type {kind} stores a C pointer; ptr[T] and cstring cannot be stored in collections, Option, Result, tuples, unions, fields or type arguments`)
+
     fn declaration(self, node: Node) -> None:
         if node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1:
             let result = self.expression_type(node.children.get(0))
@@ -312,6 +315,10 @@
         let first_result = self.open_results.len()
         let diagnostics = self.errors.len()
         let actual = self.expression_type(initializer, written)
+        if (not is_c_pointer(actual) and self.records.stores_c_pointer(actual) or
+            not is_c_pointer(written) and self.records.stores_c_pointer(written)):
+            self.stored_pointer_error('A value', written == '' ? actual : written, node.token)
+            return
         if actual == '':
             if self.errors.len() > diagnostics:
                 let issue = self.errors.get(diagnostics)

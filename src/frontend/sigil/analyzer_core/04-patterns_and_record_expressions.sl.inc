@@ -185,6 +185,7 @@
                 patterns.append(pattern)
                 irrefutable_arm := irrefutable(pattern)
             if node.kind == 'MatchStatement':
+                self.check_discarded_value(arm.children.get(arm.children.len() - 1), kind, match_arm=true)
                 continue
             if arm.children.get(arm.children.len() - 1).kind == 'NoneLiteral':
                 absent := true
@@ -429,9 +430,6 @@
         let inferred = match result:
             Ok(kind) => self.annotated_type(kind, generics, node.token)
             Err(problem) => self.annotation_issue(problem)
-        let signature = self.current_signature
-        if signature is Signature and inferred.contains('$') and not signature.type_uses.contains(inferred):
-            signature.type_uses.append(inferred)
         self.annotate(node, inferred)
         return inferred
 
@@ -442,6 +440,9 @@
         if self.records.base(kind) != kind and self.classes.get(self.records.base(kind)) is not None and not kind.contains('$'):
             if self.annotated_classes.get(kind) is None:
                 self.annotated_classes.set(kind, token)
+        if not is_c_pointer(kind) and self.records.stores_c_pointer(kind):
+            self.skip(token)
+            return ''
         return self.checked_collection(kind, token)
 
     fn annotation_issue(self, problem: AnalysisIssue) -> string:
@@ -633,5 +634,8 @@
             if self.records.contains_class(kind):
                 let noun = self.records.owner_of_variant(layout.name) is None ? 'Record' : 'Variant'
                 self.error(member.token, 'E0381', `{noun} field cannot store '{kind}'`)
+                return
+            if self.records.stores_c_pointer(kind):
+                self.stored_pointer_error(`Field '{member.value}' of '{layout.source_name}'`, kind, node.token)
                 return
             layout.add(RecordField { name: member.value, kind: kind, has_default: has_default })

@@ -245,15 +245,11 @@
             self.destructure(node)
         else if node.kind == 'AssignmentExpression':
             let _ = self.expression_type(node)
-        else if (node.kind in ['CallExpression', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression'] or
+        else if (node.kind in ['CallExpression', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
             let result = self.expression_type(node)
-            let spawned = node.kind == 'CallExpression' and node.value == 'spawn' and self.lookup('spawn') < 0 and self.functions.get('spawn') is None
-            if self.records.base(result) == 'Task' and not spawned:
-                self.error(node.token, 'E0309', 'Task is discarded without running')
-            let returned = spawned and self.records.base(result) == 'Task' ? self.records.arguments(result).get(0) : result
-            if node.kind != 'MatchStatement' and self.records.base(returned) == 'Result':
-                self.error(node.token, 'E0437', 'A failure would go unseen: this Result is discarded')
+            if node.kind != 'MatchStatement':
+                self.check_discarded_value(node, result)
         else if node.kind == 'ConditionalStatement':
             return self.conditional(node)
         else if node.kind == 'LoopStatement':
@@ -271,7 +267,7 @@
             self.error(node.token, 'E0371', 'Enum declarations require module scope')
         else if node.kind == 'EffectDeclaration':
             self.error(node.token, 'E0371', 'Effect declarations require module scope')
-        else if node.kind in ['PerformExpression', 'HandleExpression', 'ResumeExpression', 'AbortExpression']:
+        else if node.kind in ['HandleExpression', 'ResumeExpression', 'AbortExpression']:
             let _ = self.expression_type(node)
         else if node.kind == 'AssertStatement':
             let kind = self.expression_type(node.children.get(0))
@@ -573,11 +569,13 @@
             if param.children.len() > 1:
                 self.error(node.token, 'E0332', `extern '{original}' cannot have default arguments`)
                 return
-            let kind = self.annotation(param.children.get(0))
+            let annotation = param.children.get(0)
+            let kind = annotation.value == 'ptr' and annotation.children.len() == 0 and not self.records.named_type('ptr') ? 'ptr' : self.annotation(annotation)
             if kind == '':
                 return
-            if not is_c_scalar(kind) and kind != 'string':
-                self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind)} cannot cross the C boundary`)
+            if not is_c_scalar(kind) and not is_c_pointer(kind) and kind != 'string':
+                self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind)} cannot cross the C boundary`,
+                           help='Use a C scalar, ptr[T] or cstring, or string for a C string argument')
                 return
             kinds.append(kind)
             machine.append(c_llvm_type(kind))
@@ -585,9 +583,24 @@
         let kind = returns.len() == 0 ? 'none' : self.annotation(returns.get(0))
         if kind == '':
             return
-        if kind != 'none' and not is_c_scalar(kind):
-            self.error(node.token, 'E0333', `Return type {self.records.shown(kind)} cannot cross the C boundary`)
+        if kind != 'none' and not is_c_scalar(kind) and not is_c_pointer(kind):
+            self.error(node.token, 'E0333', `Return type {self.records.shown(kind)} cannot cross the C boundary`,
+                       help='Return a C scalar, ptr[T], cstring or None; convert a cstring with string(...)')
             return
+        if kinds.contains('string') and is_c_pointer(kind):
+            self.error(node.token, 'E0333', `extern '{original}' takes a string and returns {kind}, which may point into the temporary C string freed after the call`,
+                       help='Pass a C-owned buffer, a ptr[byte] or cstring that C allocated, instead of string')
+            return
+        let effects = node.children.get(4)
+        let blocking = false
+        for declared_effect in effects.children:
+            if declared_effect.value != 'Blocking':
+                if self.effect_catalog.get(declared_effect.value) is None:
+                    self.error(node.token, 'E0361', `Unknown effect '{declared_effect.value}'`)
+                else:
+                    self.error(node.token, 'E0336', `extern '{original}' can only declare the Blocking effect`)
+                return
+            blocking := true
         let declared = compiler_c_signature(name)
         if declared != '' and declared != `{','.join(machine)}->{c_llvm_type(kind)}`:
             let parts = declared.split('->')
@@ -595,15 +608,14 @@
             self.error(node.token, 'E0335', `extern '{name}' conflicts with the declaration the compiler uses`,
                        note=`The compiler declares {name}({parameters}) -> {parts.get(1)}`)
             return
-        if node.children.get(4).value != '':
-            self.skip(node.token)
-            return
         if self.functions.get(original, -1) >= 0 or self.imported_name(original):
             self.error(node.token, 'E0360', `Function '{original}' already declared`)
             return
         let signature = Signature(original, node.token, params.children, kinds, kind, [], self.empty_generics)
         signature.module_name := self.module_name
         signature.c_import_name := name
+        signature.blocking := blocking
+        signature.pure := effects.value == 'explicit' and not blocking
         signature.finish_parameter := self.finish_parameters.get(original, '')
         let own = self.exports.c_imports.get(name)
         if own is Signature and (kinds != own.parameter_types or kind != own.return_type):
@@ -681,9 +693,15 @@
                 parameter_types.append(kind)
             body := body.get(2).children
         let entry = node.kind == 'MainDeclaration'
-        let pipeline_result = self.records.base(result) == 'Result' and self.records.arguments(result).get(0) == 'none' and self.records.arguments(result).get(1) == PIPELINE_ERROR_KIND
-        if entry and (parameters.len() > 0 or not pipeline_result and result not in ['none', 'int32']):
+        let entry_result = entry and self.main_result(result, asynchronous)
+        if entry and parameters.len() > 0:
             self.skip(node.token)
+            return
+        if entry and not entry_result and result not in ['none', 'int32']:
+            let message = asynchronous ?
+                'async main must return None, int32, Result[None, PipelineError], Result[None, IoError], Result[None, NetError], Result[None, ProcessError], Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], Result[None, RandomError], or Result[None, Error]' :
+                'main must return None, int32, Result[None, PipelineError], Result[None, IoError], Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], Result[None, RandomError], or Result[None, Error]'
+            self.error(node.token, 'E0369', message)
             return
         self.functions.set(name, self.signatures.len())
         let generated = first_yield(body)
@@ -693,7 +711,7 @@
                 self.error(generated.token, 'E0326', 'yield is not allowed in an async function')
                 return
             if self.records.base(result) != 'Iterator':
-                let declared = entry and not pipeline_result ? 'int32' : self.records.shown(result)
+                let declared = entry and not entry_result ? 'int32' : self.records.shown(result)
                 self.error(generated.token, 'E0326', `A function containing yield must return Iterator[T], not {declared}`,
                            help='Declare the return type as Iterator[T]')
                 return
@@ -715,3 +733,32 @@
         signature.module_name := self.module_name
         self.signatures.append(signature)
         self.annotate(node, output)
+
+    fn check_discarded_value(self, node: Node, result: string, match_arm: bool = false) -> None:
+        let spawned = node.kind == 'CallExpression' and node.value == 'spawn' and self.lookup('spawn') < 0 and self.functions.get('spawn') is None
+        let task = self.records.base(result) == 'Task'
+        if task and not spawned and node.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression']:
+            self.error(node.token, 'E0309', 'Task is discarded without running',
+                note='Calling an async function creates a cold Task; its body runs only when awaited or spawned',
+                help='await it, spawn it, or discard it explicitly with \'let _ = ...\'')
+        let returned = task and spawned ? self.records.arguments(result).get(0) : result
+        if self.records.base(returned) == 'Result' and node.kind in [
+            'CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'TryExpression']:
+            let place = match_arm ? '`let _ = match ...`' : '`let _ = ...`'
+            self.error(node.token, 'E0437', 'A failure would go unseen: this Result is discarded',
+                help=''.join(['Pass the error on with `try`, look at it with `match`, or discard it on purpose with ', place]))
+
+    fn main_result(self, result: string, asynchronous: bool) -> bool:
+        if self.records.base(result) != 'Result':
+            return false
+        let types = self.records.arguments(result)
+        if types.get(0) != 'none':
+            return false
+        let failure = types.get(1)
+        if failure in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error',
+            'sigil_module_3_std_5_files_2_io___IoError', 'sigil_module_3_std_6_system_6_shared___SharedError',
+            'sigil_module_3_std_10_concurrent_6_worker___WorkerError', 'sigil_module_3_std_7_numbers_6_matrix___MatrixError',
+            'sigil_module_3_std_7_numbers_6_random___RandomError']:
+            return true
+        return asynchronous and failure in ['sigil_module_3_std_7_network_3_net___NetError',
+            'sigil_module_3_std_6_system_7_process___ProcessError']

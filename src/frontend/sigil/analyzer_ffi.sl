@@ -12,7 +12,12 @@ export fn is_c_identifier(name: string) -> bool:
 export fn is_c_scalar(kind: string) -> bool:
     return kind in ['bool', 'byte', 'int8', 'int32', 'int64', 'float32', 'float64']
 
+export fn is_c_pointer(kind: string) -> bool:
+    return kind.starts_with('ptr[') or kind == 'cstring'
+
 export fn c_llvm_type(kind: string) -> string:
+    if is_c_pointer(kind):
+        return 'pointer'
     return match kind:
         'bool' => 'i1'
         'int8' or 'byte' => 'i8'

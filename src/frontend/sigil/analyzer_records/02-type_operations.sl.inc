@@ -93,13 +93,74 @@
                         return failure
         return ''
 
+    pub fn root_method(self, kind: string, name: string) -> Option[ClassLayout]:
+        let object_layout = self.class_layouts.get(self.base(kind))
+        if object_layout is ClassLayout:
+            let rank = object_layout.order.len()
+            loop rank > 0:
+                rank -= 1
+                let layout = self.class_layouts.get(object_layout.order.get(rank))
+                if layout is ClassLayout and layout.methods.get(name) is not None:
+                    return layout
+        return None
+
+    pub fn has_core_method(self, kind: string, name: string) -> bool:
+        let owner = self.root_method(kind, name)
+        if owner is not ClassLayout:
+            return false
+        let method = owner.methods.get(name)
+        if method is not ClassMethod or method.is_static:
+            return false
+        let signature = method.signature
+        if signature.generics.names.len() != 0 or signature.effects.len() != 0:
+            return false
+        for parameter in signature.parameters:
+            if parameter.children.len() > 1:
+                return false
+        let returns = match name:
+            'equals' => 'bool'
+            'hash' => 'int64'
+            'compare' => 'int32'
+            'to_string' => 'string'
+            _ => ''
+        let expected = name in ['equals', 'compare'] ? [owner.self_kind] : []
+        return signature.return_type == returns and signature.parameter_types == expected
+
+    fn class_key_problem(self, kind: string, token: Token, message: string, visited: set[string]) -> Option[AnalysisIssue]:
+        let identity = self.base(kind)
+        if visited.contains(kind):
+            return None
+        visited.add(kind)
+        let layout = self.class_layouts.get(identity)
+        if layout is ClassLayout:
+            if self.root_method(kind, 'equals') is None:
+                return None
+            let name = layout.node.value
+            let wrong = ' does not have the signature that the built-in operation calls'
+            if not self.has_core_method(kind, 'equals'):
+                return AnalysisIssue { token: token, code: 'E0305', message: message, note: `'{name}.equals'{wrong}`,
+                    help: 'Declare it as `fn equals(self, other: Self) -> bool`' }
+            if not self.has_core_method(kind, 'hash'):
+                let note = self.root_method(kind, 'hash') is None ?
+                    `'{name}' has 'equals' and no 'hash': a set would lose equal objects with different hashes` :
+                    `'{name}.hash'{wrong}`
+                return AnalysisIssue { token: token, code: 'E0305', message: message, note: note,
+                    help: 'Declare `fn hash(self) -> int64`, equal for equal objects' }
+        else if identity in ['array', 'tuple', 'Option', 'Result', 'Union']:
+            for argument in self.arguments(kind):
+                let issue = self.class_key_problem(argument, token, message, visited)
+                if issue is AnalysisIssue:
+                    return issue
+        return None
+
     pub fn orderable(self, kind: string, active: GenericParameters) -> bool:
         if self.base(kind) == 'tuple':
             for part in self.arguments(kind):
                 if not self.orderable(part, active):
                     return false
             return true
-        return kind != 'complex' and (numeric_type(kind) or kind in ['string', 'char'] or self.covers(kind, 'Comparable', active))
+        return kind != 'complex' and (numeric_type(kind) or kind in ['string', 'char'] or
+            self.covers(kind, 'Comparable', active) or self.has_core_method(kind, 'compare'))
 
     pub fn merges_key_values(self, target: string, source: string) -> bool:
         if target == source:
@@ -166,13 +227,26 @@
                     return cycle
         return ''
 
+    pub fn stores_c_pointer(self, kind: string) -> bool:
+        if is_c_pointer(kind):
+            return true
+        let family = self.base(kind)
+        if family in ['list', 'set', 'array', 'map', 'Option', 'Result', 'tuple', 'any', 'all', 'Union', 'Iterator', 'Task'] or self.contains(kind) or self.class_layouts.get(family) is not None or self.enum_type(kind) is not None:
+            for argument in self.arguments(kind):
+                if self.stores_c_pointer(argument):
+                    return true
+        return false
+
     pub fn collection_key_issue(self, kind: string, token: Token) -> Option[AnalysisIssue]:
         let family = self.base(kind)
         if family in ['map', 'set']:
             let key = self.arguments(kind).get(0)
+            let use = family == 'map' ? 'Map key' : 'Set element'
+            let key_problem = self.class_key_problem(key, token, `{use} type '{self.shown(key)}' is not hashable`, {})
+            if key_problem is AnalysisIssue:
+                return key_problem
             let failure = self.holds_task(key) ? key : self.unhashable_part(key)
             if failure != '':
-                let use = family == 'map' ? 'Map key' : 'Set element'
                 return AnalysisIssue { token: token, code: 'E0305', message: `{use} type '{self.shown(failure)}' is not hashable` }
         for argument in self.arguments(kind):
             let issue = self.collection_key_issue(argument, token)
@@ -396,6 +470,14 @@
                         continue
                     elements.append(try self.annotation(child, parameters, aliases))
                 return Ok(self.apply_type(name.lower(), elements))
+            if name == 'cstring' and node.children.len() == 0 and not self.contains(name):
+                return Ok('cstring')
+            if name == 'ptr' and not self.contains(name):
+                if node.children.len() != 1:
+                    let action = node.children.len() == 0 ? 'requires a' : 'expects one'
+                    return Err(AnalysisIssue { token: node.token, code: 'E0333', message: `ptr {action} target type: ptr[T]` })
+                let pointee = try self.annotation(node.children.get(0), parameters, aliases)
+                return Ok(self.apply_type('ptr', [pointee]))
             if name == 'Matrix' and self.class_types.get(name) is None and not self.contains(name):
                 if node.children.len() > 1:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Matrix expects one element type, got {node.children.len()}` })
@@ -424,7 +506,7 @@
                 if arguments.len() != 1:
                     return Err(AnalysisIssue { token: node.token, code: 'E0374', message: `Task expects 1 type argument, got {arguments.len()}` })
                 return Ok(self.apply_type('Task', arguments))
-            if name == 'Error' and node.children.len() == 0 and not self.contains(name):
+            if name == 'Error' and node.children.len() == 0 and not self.contains(name) and self.protocol_layout(name) is None:
                 return Ok('sigil_module_3_std_8_language_4_core___Error')
             if name == 'PipelineError' and node.children.len() == 0 and not self.contains(name) and self.contains('sigil_module_3_std_8_language_4_core___PipelineError'):
                 return Ok('sigil_module_3_std_8_language_4_core___PipelineError')

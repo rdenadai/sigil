@@ -5,7 +5,7 @@ from analyzer_text import text_method, text_scalar
 from analyzer_collections import collection_method, mutates_collection
 from analyzer_blocking import BlockingEdge, FunctionReference, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
-from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_scalar
+from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_pointer, is_c_scalar
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import block_falls_through, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure
@@ -45,7 +45,7 @@ export class ScalarAnalysis:
     conditional_value_depth: int64 = 0
     lambda_depth: int64 = 0
     receiver_aliases: set[int64] = {}
-    receiver_callables: set[int64] = {}
+    receiver_values: set[int64] = {}
     current_signature: Option[Signature] = None
     checking_default: bool = false
     assigned_fields: set[string] = {}
@@ -312,8 +312,10 @@ export class ScalarAnalysis:
                     let index = self.lookup(child.value)
                     if child.value in ['self', 'super'] or self.receiver_aliases.contains(index):
                         return 'Lambdas cannot capture self because this creates an uncollectable cycle'
-                    if self.receiver_callables.contains(index):
-                        return `Lambdas cannot capture '{child.value}', a 'callable' taken from self: it can hold self, which creates an uncollectable cycle`
+                    if self.receiver_values.contains(index):
+                        let kind = self.bindings.get(index).type_name
+                        let display = self.records.is_callable_kind(kind) ? 'callable' : self.records.shown(kind)
+                        return `Lambdas cannot capture '{child.value}', a '{display}' taken from self: it can hold self, which creates an uncollectable cycle`
                 for nested in child.children:
                     pending.append(nested)
         return ''
@@ -324,13 +326,47 @@ export class ScalarAnalysis:
         let origin = initializer.kind in ['Identifier', 'ClassMemberAccess'] ? self.lookup(initializer.value) : -1
         let receiver = origin >= 0 and (initializer.value == 'self' or self.receiver_aliases.contains(origin))
         let same_receiver = receiver and initializer.kind == 'Identifier'
-        let captures_callable = self.records.is_callable_kind(kind) and (receiver or self.receiver_callables.contains(origin))
+        let owns_receiver = (receiver or self.receiver_values.contains(origin)) and self.can_hold_receiver(kind)
         let _ = self.receiver_aliases.remove(destination)
-        let _ = self.receiver_callables.remove(destination)
+        let _ = self.receiver_values.remove(destination)
         if same_receiver:
             self.receiver_aliases.add(destination)
-        if captures_callable:
-            self.receiver_callables.add(destination)
+        if owns_receiver:
+            self.receiver_values.add(destination)
+
+    fn can_hold_receiver(self, kind: string) -> bool:
+        let pending = [kind]
+        let seen: set[string] = {}
+        loop pending.len() > 0:
+            let current = pending.pop() ?? ''
+            if seen.contains(current):
+                continue
+            seen.add(current)
+            let base = self.records.base(current)
+            if (base in ['Iterator', 'Task'] or current.starts_with('$') or self.records.is_callable_kind(current) or
+                self.records.protocol_layout(current) is not None):
+                return true
+            let layout = self.classes.get(base)
+            if layout is ClassLayout:
+                for candidate in self.classes.values():
+                    if not candidate.order.contains(layout.name):
+                        continue
+                    if candidate.order.contains(self.current_class) or self.records.class_as(self.self_kind, candidate.name) != '':
+                        return true
+                    let applied = candidate.name == layout.name ? current : candidate.self_kind
+                    for owner_name in candidate.order:
+                        let owner = self.classes.get(owner_name)
+                        if owner is ClassLayout:
+                            for field in owner.fields.values():
+                                pending.append(self.projected_field(applied, owner, field))
+            let stored = self.records.get(current)
+            if stored is RecordLayout:
+                let bindings = self.records.bindings(stored, current)
+                for field in stored.fields:
+                    pending.append(self.records.substitute(field.kind, bindings))
+            for part in self.records.arguments(current):
+                pending.append(part)
+        return false
 
     fn lambda_type(self, node: Node, expected: string) -> string:
         let parts = node.children

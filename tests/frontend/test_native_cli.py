@@ -234,3 +234,51 @@ def test_native_format_uses_the_same_tokens(
     assert main(["fmt", str(source)]) == 0
     assert source.read_text() == "fn main():\n    let total = 1 + 2  # sum\n    print(total)\n"
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.e2e
+def test_native_env_module_with_both_import_styles(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.system.env as env
+from std.system.env import get
+fn main():
+    print(get('SIGIL_TEST_SETTING') ?? 'missing')
+    print(env.get('SIGIL_TEST_SETTING') ?? 'missing')
+"""
+    )
+    monkeypatch.setenv("SIGIL_TEST_SETTING", "present")
+    assert main(["run", str(source)]) == 0
+    assert capfd.readouterr().out == "present\npresent\n"
+
+
+@pytest.mark.e2e
+def test_native_core_protocols_reach_llvm(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Word:
+    pub fn to_string(self) -> string:
+        return 'answer'
+async fn main() -> Result[None, Error]:
+    print(Word())
+    return Ok(None)
+"""
+    )
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "answer\n"
+    assert captured.err == ""
+
+
+@pytest.mark.e2e
+def test_native_c_pointer_null_check(native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("fn main():\n    let pointer = ptr[byte]()\n    print(pointer.is_null())\n")
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "true\n"
+    assert captured.err == ""

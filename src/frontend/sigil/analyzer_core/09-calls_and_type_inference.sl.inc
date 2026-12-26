@@ -26,7 +26,8 @@
         return self.records.apply_type('range', [result])
 
     fn call_signature(self, node: Node, signature: Signature, expected_result: string, parent_call: bool = false,
-                      parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None) -> string:
+                      parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
+                      obligation_anchor: Option[Token] = None) -> string:
         if signature.c_import_name != '' and self.unsafe_depth == 0:
             self.error(node.token, 'E0353', `The call of the C function '{signature.c_import_name}' needs an unsafe: block`,
                        help='The compiler cannot see what C does with its arguments; mark the call with unsafe:')
@@ -45,8 +46,12 @@
             else if argument.kind != 'SourceEnd':
                 arguments.append(argument)
         let type_count = signature.generics.names.len()
-        if type_count == 0 and not self.validate_print_uses(signature, signature.class_bindings, node.token):
-            return ''
+        if type_count == 0:
+            for kind in signature.type_uses:
+                if self.checked_collection(kind, obligation_anchor ?? node.token) == '':
+                    return ''
+            if not self.validate_print_uses(signature, signature.class_bindings, node.token):
+                return ''
         if written_types is Node and written_types.children.len() != type_count:
             let noun = signature.class_constructor ? 'Class' : 'Function'
             let message = signature.class_constructor and type_count == 0 ? `Class '{node.value}' is not generic` : `{noun} '{node.value}' expects {type_count} type argument(s), got {written_types.children.len()}`
@@ -487,6 +492,12 @@
                 if not supported:
                     self.skip(node.token)
                     return ''
+        for name in signature.generics.names:
+            let argument = bindings.get(`${name}`, '')
+            if self.records.stores_c_pointer(argument):
+                self.error(node.token, 'E0338', `Type argument {name} of '{signature.name}' is {argument}; a C pointer cannot be a type argument`,
+                           help='Pass the C pointer to a function that is not generic')
+                return ''
         let failure = self.records.validate_bounds(signature.generics, bindings, self.active_generics, node.token)
         if failure is AnalysisIssue:
             return self.annotation_issue(failure)
@@ -496,9 +507,8 @@
             self.error(node.token, 'E0379', `Generic specialization of '{signature.name}' recursively expands type arguments`)
             return ''
         for kind in signature.type_uses:
-            let checked = self.records.collection_key_issue(self.records.substitute(kind, bindings), node.token)
-            if checked is AnalysisIssue:
-                return self.annotation_issue(checked)
+            if self.checked_collection(self.records.substitute(kind, bindings), node.token) == '':
+                return ''
         for kind in signature.comparison_uses:
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, node.token):
@@ -638,6 +648,8 @@
         if self.records.junction(kind) and not kind.contains('$') and not self.records.junction_printable(kind):
             self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind)}'`)
             return ''
+        if self.classes.get(self.records.base(kind)) is not None and self.records.has_core_method(kind, 'to_string'):
+            return 'none'
         if (not self.records.junction(kind) and self.records.contains_junction(kind) or
                 self.records.contains_class(kind) or self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)

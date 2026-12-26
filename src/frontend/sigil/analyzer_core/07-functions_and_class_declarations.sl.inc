@@ -149,6 +149,9 @@
                 let kind = annotated ? self.annotation(written) : 'none'
                 if kind == '':
                     break
+                if self.records.stores_c_pointer(kind):
+                    self.stored_pointer_error(`Field '{member.value}' of '{layout.node.value}'`, kind, layout.node.token)
+                    break
                 let field = ClassField(member, kind, initialized=member.children.len() > int64(annotated ? 2 : 1),
                                        constant=class_modifier(member, 'CONST'), public=class_modifier(member, 'PUB'))
                 if is_static:
@@ -214,6 +217,8 @@
         signature.class_instantiation := receiver
         for kind in template.print_uses:
             signature.print_uses.append(self.records.substitute(kind, bound))
+        for kind in template.type_uses:
+            signature.type_uses.append(self.records.substitute(kind, bound))
         signature.finish_parameter := template.finish_parameter
         signature.pure := template.pure
         return signature
@@ -223,6 +228,8 @@
             return 'print(x)'
         if name == 'contains' and returns == 'bool' and arguments.len() == 1:
             return 'x in values'
+        if name == 'hash' and returns == 'int64' and arguments.len() == 0:
+            return 'hash(x)'
         if returns == receiver and arguments.len() == 0:
             return name == 'negate' ? '-a' : name == 'clone' ? 'clone(x)' : ''
         if arguments != [receiver]:
@@ -311,7 +318,7 @@
                 self.error(member.token, 'E0411', ''.join([`'{member.value}' cannot have @finishes, because `, '`', operator, '` calls it']),
                            help='Remove @finishes, or give the method another name')
                 return
-        if member.value in ['hash', 'equals', 'compare', 'clone', 'to_string', 'to_json']:
+        if member.value in ['clone', 'to_json']:
             self.skip(member.token)
             return
         let signature = Signature(member.value, member.token, parameters, kinds, constructor ? layout.self_kind : result, body, method_types)

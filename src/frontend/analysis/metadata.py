@@ -50,6 +50,7 @@ from src.frontend.analysis.classes import (
     native_class_symbols,
 )
 from src.frontend.analysis.packet import MATRIX_MODULE, NativeUnsupported, unit_declarations, uses_only_matrix_error
+from src.frontend.analysis.prelude import native_prelude_protocols
 from src.frontend.analysis.types import PRIMITIVES, wire_type
 from src.lexer import TokenAnnotationTypes, TokenOperator
 from src.parser.constants import TYPE_DEFAULT_FACTORIES
@@ -167,9 +168,14 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 ]
     classes, classes_by_module, synthetic_types = native_class_symbols(tables, bodies, namespace, types)
     class_symbols = {symbol.codegen_name: symbol for symbol in classes.values()}
+    prelude_protocols = native_prelude_protocols(tables, types, wire_records | classes)
     for name, table in tables.items():
         unit = graph.modules[name]
-        if name.startswith("std.") and name != "std.numbers.math" and not (matrix_error_only and name == MATRIX_MODULE):
+        if (
+            name.startswith("std.")
+            and name not in {"std.numbers.math", "std.system.env"}
+            and not (matrix_error_only and name == MATRIX_MODULE)
+        ):
             raise NativeUnsupported(f"LLVM metadata for standard module {name!r} is unavailable")
         module_name = name if namespace else None
         symbols = {}
@@ -182,6 +188,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             symbols[builtin] = FunctionSymbol(builtin, signature, signature=signature, is_builtin=True)
         scope = SymbolTable()
         scope.symbols.update(symbols)
+        scope.symbols.update(prelude_protocols)
         scope.symbols.update(record_symbols)
         scope.symbols.update(records_by_module[name])
         scope.symbols.update(enums_by_module[name])
@@ -200,6 +207,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             scope.define(effect, symbol)
             scope.define(effect_name, symbol)
         for local, descriptor in table["protocols"].items():
+            if local in prelude_protocols:
+                continue
             kind = ProtocolType(qualified_codegen_name(module_name, local))
             types[local] = kind
             types[kind.name] = kind
@@ -504,6 +513,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 node.metadata["assert_comparison"] = ASTNode(
                     ASTType.LOGICAL_EXPRESSION, TokenOperator(reference), node.children, node.token
                 )
+            elif owner == "@c-pointer-constructor":
+                node.metadata["c_pointer_constructor"] = True
             elif owner == "@task-builtin":
                 node.metadata.update(task_builtin=reference, is_builtin_call=True)
             elif owner == "@junction-call":

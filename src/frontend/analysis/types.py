@@ -6,6 +6,7 @@ from src.analyzer.types import (
     BYTE,
     CHAR,
     COMPLEX,
+    CSTRING,
     FLOAT32,
     FLOAT64,
     INT8,
@@ -24,6 +25,7 @@ from src.analyzer.types import (
     MapType,
     MatrixType,
     OptionType,
+    PointerType,
     RangeType,
     RecordType,
     ResultType,
@@ -36,7 +38,7 @@ from src.analyzer.types import (
 from src.frontend.analysis.packet import NativeUnsupported
 
 PRIMITIVES: dict[str, SemanticType] = {
-    str(kind): kind for kind in (BOOL, BYTE, CHAR, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, NONE, STRING)
+    str(kind): kind for kind in (BOOL, BYTE, CHAR, COMPLEX, CSTRING, FLOAT32, FLOAT64, INT8, INT32, INT64, NONE, STRING)
 }
 PRIMITIVES["tuple[]"] = TupleType(())
 PRIMITIVES[ERROR.name] = ERROR
@@ -71,6 +73,8 @@ def wire_type(name, types):
             return UnionType(arguments)
         if family in {"any", "all"} and arguments:
             return JunctionType(family, arguments)
+        if family == "ptr" and len(arguments) == 1:
+            return PointerType(arguments[0])
         if family == "Iterator" and len(arguments) == 1:
             return IteratorType(arguments[0])
         if family == "Task" and len(arguments) == 1:
