@@ -380,6 +380,16 @@ fn main():
     print(from_result(value(true)))
     print(from_result(value(false)))
     print(from_result(Ok('missing')))
+    let forward = false ? value(true) : Err('other')
+    let reverse = false ? Err('other') : value(true)
+    let inferred = true ? Ok('inferred') : Err('other')
+    let matched = match false:
+        true => value(true)
+        false => Err('next')
+    print(from_result(forward))
+    print(from_result(reverse))
+    print(from_result(inferred))
+    print(from_result(matched))
     print(offsets(None).len())
     let collected = match true:
         true => []
@@ -405,7 +415,7 @@ fn main():
     result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
-        "item 4\nerror 7\nguarded\n0\n0\nready\nselected\n",
+        "item 4\nerror 7\nguarded\nother\nitem 4\ninferred\nnext\n0\n0\nready\nselected\n",
         "",
     )
 

@@ -152,6 +152,7 @@
         if self.open_result_issue(node.children.get(0), subject) is AnalysisIssue:
             return ''
         let results: list[string] = []
+        let values: list[Node] = []
         let pending: list[Node] = []
         let place = self.collection_context(expected)
         let absent = false
@@ -205,6 +206,7 @@
             else if kind == '@empty-arm':
                 pending.append(value)
             else:
+                values.append(value)
                 results.append(kind)
         let last = node.children.get(node.children.len() - 1)
         let final = last.children.get(0)
@@ -241,7 +243,7 @@
         if absent and results.len() == 0 and pending.len() == 0 and expected == '':
             self.error(node.token, 'E0373', 'Every arm of the match is None')
             return ''
-        let result = self.join_match_types(results)
+        let result = self.close_result_choices(values, results, node.token) ?? self.join_match_types(results)
         if result == '':
             self.skip(node.token)
             return ''

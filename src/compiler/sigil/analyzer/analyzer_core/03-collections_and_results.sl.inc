@@ -536,21 +536,7 @@
             if issue is AnalysisIssue:
                 self.open_results.append(issue)
             return kind
-        let placed = self.record_numeric_literal(required, actual, value)
-        if required == 'int8' and not self.fits_narrow_literal(required, value):
-            return ''
-        if required == 'sigil_module_3_std_8_language_4_core___Error':
-            if self.records.contains_class(placed):
-                self.skip(value.token)
-                return ''
-            let reason = self.records.error_conformance(placed)
-            if reason != '':
-                self.error(value.token, 'E0305', reason)
-                return ''
-        else if not self.can_store(required, placed, value):
-            self.error(value.token, 'E0307', `{node.value} payload {placed} is not assignable to {required}`)
-            return ''
-        return expected
+        return self.check_result_payload(node.value, value, actual, required) ? expected : ''
 
     fn needs_collection_context(self, node: Node, direct: bool = false) -> bool:
         let value = node
@@ -626,6 +612,10 @@
             return self.records.apply_type(mode, members)
         if left == right:
             return left
+        if self.records.base(left) == 'Result':
+            let joined = self.close_result_choices([left_arm, right_arm], [left, right], node.token)
+            if joined is string:
+                return joined
         if numeric_type(left) and numeric_type(right):
             for kind in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
                 if left == kind or right == kind:

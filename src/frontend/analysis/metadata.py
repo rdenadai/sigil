@@ -399,6 +399,10 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 elif key[0] in {"IdentifierPattern", "BareStructPattern", "StructPattern"}:
                     node.type = ASTType.STRUCT_PATTERN
                     node.metadata["enum_variant"] = variant
+            if owner == "@closed-result":
+                node_types[id(node)] = semantic
+                annotated[id(node)] = node
+                continue
             if owner == "@junction-number":
                 node_types[id(node)] = semantic
                 if reference:
