@@ -200,6 +200,9 @@ class ScalarFunction:
             return self.ternary(node, kind)
         if node.kind == 'CoalesceExpression':
             return self.coalesce(node, kind)
+        if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
+            let stored = try self.assign_identifier(node)
+            return Ok(Operand { ...stored, value: self.retain(stored), owned: self.needs_storage(stored.kind) })
         if node.kind == 'Identifier':
             let lexical = self.local_or_global(node.value)
             let stored = lexical is StorageSlot ? lexical : self.referenced_global(node)
@@ -269,8 +272,8 @@ class ScalarFunction:
                 let result = node.token.kind in ['AND', 'OR'] ? try self.logic(node) : try self.compare(node)
                 return Ok(Operand { kind: 'bool', value: result })
             if floating(kind):
-                return self.float_operation(node, kind)
-            return self.integer_operation(node, kind)
+                return self.float_operation(node, kind, node.token.kind)
+            return self.integer_operation(node, kind, node.token.kind)
         return Err(unsupported(node))
 
     fn record_expression(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
@@ -511,7 +514,7 @@ class ScalarFunction:
         let operation = kind == 'byte' ? 'fptoui' : 'fptosi'
         return Ok(self.output(`{operation} {ty} {operand.value} to {llvm_type(kind)}`))
 
-    fn integer_operation(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+    fn integer_operation(self, node: Node, kind: string, operator: string) -> Result[Operand, CodegenError]:
         let lhs = node.children.get(0)
         let rhs = node.children.get(1)
         let left = try self.coerce(try self.expression(lhs), kind, lhs)
@@ -519,7 +522,6 @@ class ScalarFunction:
         if kind == 'string':
             return Err(unsupported(node))
         let ty = llvm_type(kind)
-        let operator = node.token.kind
         if operator in ['+', '-', '*'] and signed(kind):
             let operation = operator == '+' ? 'sadd' : operator == '-' ? 'ssub' : 'smul'
             let checked = self.checked(operation, kind, left, right, node.token)
@@ -534,7 +536,7 @@ class ScalarFunction:
                 let lowered = (operator == '%' ? self.output(`and {ty} {left}, {divisor - 1}`) :
                                self.output(`{operation} {ty} {left}, {shift}`))
                 return Ok(Operand { kind: kind, value: lowered })
-            let result = self.integer_division(node.token, kind, left, right)
+            let result = self.integer_division(node.token, kind, left, right, remainder_only=operator == '%')
             return Ok(Operand { kind: kind, value: result })
         if operator in ['<<', '>>']:
             let invalid = self.output(`icmp uge {ty} {right}, {width(kind)}`)
@@ -551,11 +553,10 @@ class ScalarFunction:
         let result = self.output(`{operation} {ty} {left}, {right}`)
         return Ok(Operand { kind: kind, value: result })
 
-    fn integer_division(self, token: Token, kind: string, left: string, right: string) -> string:
+    fn integer_division(self, token: Token, kind: string, left: string, right: string, remainder_only: bool) -> string:
         let ty = llvm_type(kind)
         let zero = self.output(`icmp eq {ty} {right}, 0`)
         self.guard(zero, '.zero_divisor', token)
-        let remainder_only = token.kind == '%'
         if not signed(kind):
             let operation = remainder_only ? 'urem' : 'udiv'
             return self.output(`{operation} {ty} {left}, {right}`)
@@ -583,8 +584,8 @@ class ScalarFunction:
         let adjustment = self.output(`zext i1 {changes} to {ty}`)
         return self.output(`sub {ty} {signed_quotient}, {adjustment}`)
 
-    fn float_operation(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let operation = match node.token.kind:
+    fn float_operation(self, node: Node, kind: string, spelling: string) -> Result[Operand, CodegenError]:
+        let operation = match spelling:
             '+' => 'fadd'
             '-' => 'fsub'
             '*' => 'fmul'

@@ -114,16 +114,7 @@
             self.lines.append(`    br label %{target}`)
             return Ok(true)
         if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
-            let slot = self.local_or_global(node.children.get(0).value)
-            if slot is not StorageSlot or node.token.kind not in ['=', ':=']:
-                return Err(unsupported(node))
-            let child = node.children.get(1)
-            let operand = try self.expression(child)
-            let converted = try self.coerce(operand, slot.kind, child)
-            let value = self.retain(Operand { kind: slot.kind, value: converted, owned: operand.owned })
-            if self.needs_storage(slot.kind):
-                self.release_slot(slot)
-            self.lines.append(`    store {llvm_type(slot.kind)} {value}, ptr {slot.address}`)
+            try self.assign_identifier(node)
             return Ok(false)
         if node.kind == 'CallExpression' and node.value == 'print' and self.signatures.get(qualified(self.scope, 'print')) is None and self.kinds.get(key(node.kind, node.token, node.value)) is Annotation:
             if node.children.len() != 1:
@@ -148,6 +139,30 @@
         if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember']:
             self.release(try self.expression(node))
             return Ok(false)
+        return Err(unsupported(node))
+
+    fn assign_identifier(self, node: Node) -> Result[Operand, CodegenError]:
+        let slot = self.local_or_global(node.children.get(0).value)
+        if slot is not StorageSlot:
+            return Err(unsupported(node))
+        let child = node.children.get(1)
+        let spelling = node.token.kind
+        let lowered = spelling in ['=', ':='] ? self.expression(child) : self.compound_identifier(node, slot.kind)
+        let operand = try lowered
+        let converted = try self.coerce(operand, slot.kind, child)
+        let value = self.retain(Operand { kind: slot.kind, value: converted, owned: operand.owned })
+        if self.needs_storage(slot.kind):
+            self.release_slot(slot)
+        self.lines.append(`    store {llvm_type(slot.kind)} {value}, ptr {slot.address}`)
+        return Ok(Operand { kind: slot.kind, value: value })
+
+    fn compound_identifier(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let spelling = node.token.kind
+        let operator = spelling.slice(0, spelling.len() - 1)
+        if signed(kind):
+            return self.integer_operation(node, kind, operator)
+        if floating(kind):
+            return self.float_operation(node, kind, operator)
         return Err(unsupported(node))
 
     fn literal_text(self, text: string) -> Operand:

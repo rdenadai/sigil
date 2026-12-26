@@ -582,6 +582,46 @@ def test_native_codegen_list_and_range_loops_keep_their_sources(native_codegen: 
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("overflow", [False, True])
+def test_native_codegen_compound_assignments_use_checked_arithmetic(
+    native_codegen: Path, tmp_path: Path, overflow: bool
+) -> None:
+    source = """fn increment(value: int32) -> int32:
+    let total = value
+    return (total += 1)
+fn main():
+    let total: int64 = -13
+    total //= 4
+    total *= 3
+    total -= 2
+    print(total)
+    total %= -3
+    print(total)
+    let real = 3.0
+    real *= 2.0
+    print(real)
+    let changed = (total += (total := 12))
+    print(changed)
+    print(total)
+"""
+    source += "    print(increment(2147483647))\n" if overflow else "    print(increment(5))\n"
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions())
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    if overflow:
+        assert execution.returncode != 0
+        assert "integer overflow" in execution.stderr
+    else:
+        assert (execution.returncode, execution.stdout, execution.stderr) == (0, "-14\n-2\n6\n10\n10\n6\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_list_index_failure_reports_index_and_length(native_codegen: Path, tmp_path: Path) -> None:
     source = "fn main():\n    let rows = [7]\n    print(rows.get(-1))\n"
     output = tmp_path / "program.o"
