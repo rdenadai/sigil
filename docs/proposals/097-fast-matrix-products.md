@@ -7,179 +7,161 @@ implemented:
 superseded-by:
 ---
 
-# Fast Matrix Products with BLAS
+# A Faster Matrix Product, Written in Sigil
 
-> **Status:** proposed. Answers [#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666). Extends
-> [SEP-059](059-numeric-matrices.md). The second part needs [SEP-094](094-native-dependencies.md).
+> **Status:** proposed. Answers [#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666). Changes how
+> `matmul` of [SEP-059](059-numeric-matrices.md) works, and nothing that a program sees.
 
 ## Motivation
 
-`a.matmul(b)` takes about half a second for two matrices with 1000 rows and columns. BLAS, the library
-behind NumPy, takes a tenth of that. It adds in another order and rounds less often, so its last
-digits differ, and SEP-059 promises the order and the rounding of `matmul`.
+`a.matmul(b)` takes about half a second for two matrices with 1000 rows and columns. A better order of
+the work needs less than half of that, with the same digits in the result. It can be written in Sigil, and
+then the standard library shows that Sigil is fast enough for such work.
 
-We measured how much of that speed needs BLAS. Most of it does not.
-
-## What we measured
-
-Two square matrices of `float64`, one thread, the time of one product:
-
-| Rows and columns | `matmul` today | a better loop, same digits | OpenBLAS |
-|---|---|---|---|
-| 10 | 0.4 µs | 0.5 µs | 0.3 µs |
-| 30 | 7 µs | 4 µs | 3 µs |
-| 100 | 0.25 ms | 0.11 ms | 0.07 ms |
-| 300 | 8 ms | 3 ms | 1.6 ms |
-| 1000 | 570 ms | 110 to 140 ms | 50 to 60 ms |
-
-- The better loop is an experiment in C, not part of Sigil. It works on small blocks that stay in the
-  registers and in the cache of the processor. Each element still adds its products from the first to
-  the last, so all results above were the same as today, bit for bit. OpenBLAS differed by up to 4e-14.
-- With six threads OpenBLAS needs 0.04 ms for 100 rows and 29 ms for 1000. That is about twice as
-  fast, for three times the work of the processor.
-- With six workers that multiply at once, OpenBLAS is 4 to 10 times slower with its twelve threads
-  than with one.
-- The BLAS that a Linux system has by default, the reference version, is as slow as `matmul` today.
-
-This was one computer (Intel i7-8750H, OpenBLAS 0.3.29) with other work running, so read the numbers
-as sizes and not as exact times. `float32` and ARM processors were not measured.
+This proposal also settles how numeric code of the standard library is built. The Fourier transforms of
+SEP-096 and the functions of SEP-098 need the same.
 
 ## Proposal
 
-There are two parts, and each can be approved without the other.
+`a.matmul(b)` and `matrix.matmul(a, b)` become faster for `float32` and `float64`.
 
-### Part 1: a faster `matmul`
+- **The same results, bit for bit.** Each element still adds its products from the first to the last, and
+  a product and the sum after it are rounded separately, as SEP-059 promises.
+- The same shapes, errors, and messages. No new name, no import, and nothing to install.
+- The new loop works on small blocks that stay in the cache of the processor, and on four rows at once.
 
-`a.matmul(b)` and `matrix.matmul(a, b)` get the better loop for `float32` and `float64`.
+One thread, `float64`, on an Intel i7-8750H with other work running:
 
-- Nothing changes for a program: the same results, errors, and shapes, on every processor.
-- There is nothing to install, and no new name to learn.
-- Integers keep the loop they have. It checks each product and each sum.
-- Small matrices, up to about 16 rows, keep today's loop, which is faster there.
-- On an Intel or AMD processor the runtime asks once whether it has AVX2. Without it the loop still
-  takes less than half of today's time for 1000 rows.
+| Rows and columns | Today | Sigil, optimized | Sigil in a normal build |
+|---|---|---|---|
+| 10 | 0.7 µs | 0.3 to 0.5 µs | 1.4 µs |
+| 100 | 0.45 ms | 0.18 ms | 0.9 ms |
+| 1000 | 500 to 580 ms | 190 to 260 ms | 860 to 1100 ms |
 
-### Part 2: `linalg.fast_matmul` with BLAS
+The same algorithm in C takes 170 ms with `-O3` and about 300 ms with `-O2`. So Sigil costs nothing here, if it
+is optimized. Without that, `matmul` would become slower than today.
 
-For programs that multiply large matrices all day, and do not need the same last digit everywhere:
+## How the parts fit together
 
-```sigil
-import std.numbers.linalg as linalg
+### Always optimized
 
-fn main() -> None:
-    let a = m![[1, 2], [3, 4]]
-    let b = m![[2, 0], [0, 2]]
-    print(linalg.fast_matmul(a, b))                       # [[2, 4], [6, 8]]
-```
+A normal build does not run `opt`, the optimizer of LLVM. The C runtime does not need it: it has its own
+optimized files. Numeric Sigil code gets the same treatment, and so it is fast in every build:
+
+- The inner loops are in modules of their own, the **kernels**, in `src/std/numbers/kernels/`.
+- The compiler builds them once, always with `opt -O3`, and keeps the object file in the cache where the
+  objects of the C runtime are. Every later program links it.
+- Only a program that uses matrices links them.
 
 | Question | Answer |
 |---|---|
-| Result | the same as `a.matmul(b)`, except for the last digits |
-| Shapes | all that `matmul` takes: vectors, tables, and more dimensions. A wrong shape ends the program |
-| Types | two matrices of `float64` or two of `float32`; `complex` when [#664](https://git.rdenadai.dev/rdenadai/sigil/issues/664) is done. An integer matrix is a compile-time error that names `matmul` |
-| How far the digits differ | about as far as `matmul` is from the exact result. Compare with `matrix.isclose` |
-| The same program twice | the same digits on one computer with one version of the library. Another processor can give others |
-| NaN and infinity | a row and a column without them never give one, unless the sum is too large. With them, use `matmul` when it matters whether the result is NaN or infinite |
-| The inputs | never changed |
-| A side of length 0 | as in `matmul`, without a call of the library |
-| A side above 2 147 483 647 | the loop of Part 1 does the work: the library counts with 32 bits |
+| Time of a build | about one second once, after an installation or a change of the compiler. Then only the link, as for the C runtime. `opt` itself takes 0.04 s for the matrix product, and 0.15 s for the kernels of SEP-098 |
+| Tools | `opt` is needed for a program with matrices also in a normal build. It comes with `llc`, in the same package |
+| Errors and positions | a kernel reports none. The code around it checks everything first, and reports the line of the call as today |
+| `sigil test --sanitize` | needs a second object with the checks, as the C runtime has. We tried it: an element behind the end is found |
+| Cache | the key has the text of the kernel, the compiler, and the version of `opt` and `llc` |
+| `comptime` | the kernels are linked into the runtime that evaluates expressions. `--check` builds nothing, as today |
 
-**Threads.** One product uses one thread, so workers stay independent and a program takes the share of
-the computer that it asks for. Who wants more sets `OPENBLAS_NUM_THREADS`, the variable that OpenBLAS has
-already. Sigil gets no option of its own.
+### From the method to the kernel
 
-**The library.** OpenBLAS 0.3.20 or later, with the BSD license. Only a program that uses
-`linalg.fast_matmul`, directly or through a package, needs it. When it is missing, the build ends:
+`matmul` is a method of a built-in type, so a program calls it without an import. That stays as it is:
 
-```text
-Error: linalg.fast_matmul needs OpenBLAS 0.3.20 or later, and the C compiler does not find cblas.h
-Debian, Ubuntu: sudo apt install libopenblas-dev
-Fedora: sudo dnf install openblas-devel
-Help: docs/lang/std/numbers/linalg.md
+1. The call goes to the C function that it goes to today, in `src/runtime/matrix/product.c`.
+2. This function checks the shapes, makes the result, and walks through the batches of matrices with more
+   than two dimensions.
+3. For each pair of tables it calls a kernel. A kernel is an `extern 'C'` export of Sigil
+   ([SEP-038](038-ffi.md)), so C calls it by its name.
+
+The kernel gets the addresses of the elements as `ptr[float64]` and reads them in an `unsafe:` block. All of
+this exists in Sigil. The names of the kernels start with `sigil_`, which the compiler keeps from programs, so
+the modules of the standard library need an exception there.
+
+```sigil
+# One step of the product: four rows of the second matrix at once.
+fn add_rows(row: ptr[float64], r0: ptr[float64], r1: ptr[float64], x0: float64, x1: float64, width: int64) -> None:
+    unsafe:
+        let j: int64 = 0
+        loop j < width:
+            row.offset(j).write(row.offset(j).read() + x0 * r0.offset(j).read() + x1 * r1.offset(j).read())
+            j += 1
 ```
 
-There is no silent change to another loop. A program would become slower, and give other digits, for a
-reason that nobody sees.
+(Shortened to two rows.)
 
-## Recommendation
+### What stays in C
 
-**Do Part 1 now, and wait with Part 2.** Part 1 brings `matmul` to about twice the time of OpenBLAS for
-everyone, for free. Part 2 brings the other half, for matrices with hundreds of rows, and asks for a
-library of about 45 MB. If SEP-098 ([#667](https://git.rdenadai.dev/rdenadai/sigil/issues/667))
-brings LAPACK one day, OpenBLAS comes with it, and Part 2 is then a small step.
+| Part | Why |
+|---|---|
+| shapes, batches, memory, and messages of `matmul` | they are not slow, and other methods share them |
+| integers | each product and each sum is checked, and the error names the element of the result. Sigil checks too, but then ends the program at the kernel, and `matrix.matmul` has to return an `Err` |
+| all other methods of a matrix | nothing is gained by moving them now |
+
+`float32` and `float64` need a kernel each: a generic function cannot take a `ptr[T]` today.
+
+## Is C the better choice?
+
+For `matmul` alone, yes: one loop in a file that exists would change, and the build would stay as it is. The
+speed is the same. Sigil is worth the extra step because the kernels of SEP-096 and SEP-098 use it too,
+because they avoid FFTW, BLAS, and LAPACK, and because each of them shows what the language can do.
 
 ## Complete example
 
-A recommendation from ratings. With Part 1 alone the program uses `matmul` twice, and with Part 2 it can
-choose:
+Nothing in it is new. It becomes faster:
 
 ```sigil
-import std.numbers.linalg as linalg
 import std.numbers.matrix as matrix
 
 fn main() -> None:
-    # Two people have rated three films.
+    # Two people have rated three films. How much do two films have in common?
     let ratings = m![[5, 1, 0], [4, 0, 2]]
-
-    # How much two films have in common: the same digits on every computer.
     let common = ratings.transpose().matmul(ratings)
     print(common)
     # [[41, 5, 8],
     #  [5, 1, 0],
     #  [8, 0, 4]]
 
-    # The same with BLAS, for a table with thousands of films.
-    let quick = linalg.fast_matmul(ratings.transpose(), ratings)
-    print(matrix.isclose(quick, common).all())            # true
-
-    # One person against all films: a vector works too.
-    print(linalg.fast_matmul(common, m![1, 0, 0]))        # [41, 5, 8]
+    # A vector, and a shape that does not fit
+    print(common.matmul(m![1, 0, 0]))                     # [41, 5, 8]
+    match matrix.matmul(ratings, ratings):
+        Ok(_) => print('fine')
+        Err(problem) => print(problem.message)
 ```
 
 ## Implementation notes
 
-- Part 1 changes `src/runtime/matrix/product.c`. It needs one block of the second matrix as a copy, 16 KiB.
-  A product and the sum after it stay two operations, so the combined instruction of new processors
-  (FMA) is not used. That is a good part of what is left to OpenBLAS.
-- Its test compares every bit with today's loop, for all sides from 0 to 40, some larger ones, and
-  values with NaN, infinities, and `-0.0`.
-- Part 2 adds one entry to the table of SEP-094: `openblas`, `cblas.h`, `cblas_dgemm`. Matrices lie row by
-  row in memory without gaps, as BLAS can read them, so nothing is copied.
-- Its tests compare with exact fractions, and with `matmul` within a bound that grows with the length of
-  the sum.
+- First [#679](https://git.rdenadai.dev/rdenadai/sigil/issues/679): a `for` over a range that is known only at run
+  time takes 649 ms where `loop` takes 189. With the repair the kernels can use `for`.
+- Then the build of the kernels, and then the product.
+- The test compares every bit with today's loop, which stays in the tests: all sides from 0 to 40, some
+  larger ones, vectors and batches, and values with NaN, infinities, and `-0.0`. It runs in a normal and in an
+  optimized build.
+- A benchmark checks that no size becomes slower, small ones included.
 
 ## Alternatives considered
 
-- **`matmul` itself calls BLAS.** No new name, but the promise of SEP-059 is gone: a test that
-  compares digits passes on one computer and fails on the next.
-- **BLAS when it is installed, and our loop when not.** The same program gives other digits on two
-  computers, and nobody knows why.
-- **An option**, `a.matmul(b, exact=false)`. A method that needs a library only for one value of an option
-  is hard to explain, and harder to build.
-- **`linalg.matmul`**, as #666 proposes. Then two functions with the same name differ in the last digits.
-  `fast_matmul` says what it gives.
-- **Any library with the interface of BLAS.** The default one of Linux is not faster than what we have, so
-  a program would need a library and gain nothing.
-- **Threads in our own loop.** Workers exist for that, and the numbers above show how the two get in each
-  other's way.
+- **BLAS** (OpenBLAS), as #666 proposes. About three times faster again for large matrices, but a library of
+  about 45 MB, other last digits on each computer, and threads that get in the way of workers.
+- **`opt` for every program, always.** Simple, and all code becomes faster. It added 11 to 150 ms to each
+  build of five programs, and it changes what a build without `--optimize` means. That is a question of its own.
+- **`opt` only for the functions of the standard library inside a program.** The same work again in each
+  build, and LLVM has no simple way to optimize a part of a file.
+- **A second kernel for newer processors** (AVX2). 0.15 instead of 0.18 ms for 100 rows, and 150 instead of
+  220 ms for 1000. Two versions to build and to choose from; it can come later.
 
 ## Decisions
 
 | Question | Recommendation |
 |---|---|
 | Does `matmul` keep its digits? | yes |
-| Threads of one product | one. `OPENBLAS_NUM_THREADS` changes it |
-| Library missing | the build ends with the message of SEP-094 |
-| `float64` with `float32` | a compile-time error, as in `matmul` |
-| Names of BLAS such as `dgemm`, and its factors alpha and beta | not visible |
+| Threads | none: workers exist for that |
+| Kernels in packages of users | no. A package has `--optimize` like every program |
 
 ## Decisions for review
 
 | Question | Recommendation |
 |---|---|
-| Part 1: a faster `matmul` with the same digits, now? | yes |
-| Part 2: BLAS as well, now or later? | later, when somebody waits for products with many hundreds of rows, or together with LAPACK |
-| The name in Part 2: `linalg.fast_matmul` or `linalg.matmul`? | `fast_matmul` |
+| Numeric code of the standard library is always optimized, and built once like the C runtime? | yes |
+| Integers in Sigil too? | later, if at all: they work, and the error message would need extra work |
 
 ## Not included
 
