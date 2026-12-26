@@ -68,6 +68,7 @@ class BuiltinMemberCodegenMixin:
         else:
             owner = "set" if receiver_type.name.startswith("set[") else "list"
         element = receiver_type.element
+        fixed = receiver_type.length if isinstance(receiver_type, ArrayType) else None
         if member.value == "len":
             return self._builder.call(length_function(self.module, owner), (receiver,), name="length")
         if member.value == "contains":
@@ -87,7 +88,7 @@ class BuiltinMemberCodegenMixin:
             fallback = self._store_member_operand(self._emit_fallback(arguments[1], element), element, "get_value")
             slot = self._void_pointer(fallback)
             if element in PLAIN_ELEMENTS:
-                self._builder.call(access_function(self, owner, "get", element), (receiver, index, slot))
+                self._builder.call(access_function(self, owner, "get", element, fixed), (receiver, index, slot))
             else:
                 runtime = self._builtin_member_runtime(f"sigil_{owner}_get_or", _FLAG, _POINTER, _LENGTH, _POINTER)
                 self._builder.call(runtime, (receiver, index, slot))
@@ -98,9 +99,9 @@ class BuiltinMemberCodegenMixin:
             operands = (receiver, self._emit_member_index(arguments[0]), self._void_pointer(slot))
             accessed = element if member.value == "get" else None
             if accessed is not None and "index" in member.metadata.get("proven_traps", ()):
-                self._builder.call(access_function(self, owner, "get", accessed), operands)
+                self._builder.call(access_function(self, owner, "get", accessed, fixed), operands)
             else:
-                self._emit_checked_member(name, *operands, element=accessed)
+                self._emit_checked_member(name, *operands, element=accessed, length=fixed)
             return self._load_member_element(slot, element)
         if member.value == "append":
             value, slot = self._emit_member_operand(arguments[0], element, "list_append_value")
@@ -110,7 +111,7 @@ class BuiltinMemberCodegenMixin:
             index = self._emit_member_index(arguments[0])
             value, slot = self._emit_member_operand(arguments[1], element, f"{owner}_{member.value}_value")
             accessed = element if member.value == "set" else None
-            self._emit_checked_member(f"{owner}_{member.value}", receiver, index, slot, element=accessed)
+            self._emit_checked_member(f"{owner}_{member.value}", receiver, index, slot, element=accessed, length=fixed)
             self._release_collection_operand(arguments[1], value, element)
         elif member.value in {"pop", "pop_first"}:
             slot = self._entry_alloca(self._collection_element_llvm_type(element), "list_pop_value")
@@ -331,7 +332,7 @@ class BuiltinMemberCodegenMixin:
         )
 
     def _emit_checked_member(
-        self: Any, name: str, *arguments: ir.Value, element: SemanticType | None = None
+        self: Any, name: str, *arguments: ir.Value, element: SemanticType | None = None, length: int | None = None
     ) -> ir.Value:
         """Call a runtime method that reports its status, and trap when it failed.
 
@@ -341,7 +342,7 @@ class BuiltinMemberCodegenMixin:
             runtime = self._builtin_member_runtime(f"sigil_{name}", _FLAG, *(argument.type for argument in arguments))
         else:
             owner, operation = name.split("_")
-            runtime = access_function(self, owner, operation, element)
+            runtime = access_function(self, owner, operation, element, length)
         status = self._builder.call(runtime, arguments, name=f"{name}_status")
 
         def index_error() -> tuple[tuple[ir.Value, ...], ir.Value | None]:
