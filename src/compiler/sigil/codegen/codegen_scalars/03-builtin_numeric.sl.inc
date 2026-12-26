@@ -1,3 +1,24 @@
+    fn provided_compare(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
+        if member.children.len() != 1:
+            return Err(unsupported(member))
+        let start = self.managed_slots.len()
+        let left = self.hold_argument(receiver)
+        let argument = member.children.get(0)
+        let other = Operand { kind: '', value: '' }
+        if argument.kind == 'SpreadExpression':
+            let spread = self.hold_argument(try self.expression(argument.children.get(0)))
+            let parts = tuple_parts(spread.kind)
+            if parts.len() != 1:
+                return Err(unsupported(argument))
+            let value = self.output(`extractvalue {self.layouts.llvm_type(spread.kind)} {spread.value}, 0`)
+            other := Operand { kind: parts.get(0), value: value }
+        else:
+            other := try self.expression(collection_argument(argument))
+        let right = self.hold_argument(try self.convert(other, receiver.kind, argument))
+        let order = try self.derived_order(left, right, member)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: 'int32', value: order })
+
     fn numeric_builtin(self, node: Node) -> Result[Operand, CodegenError]:
         let nodes: list[Node] = []
         for child in node.children:
@@ -10,7 +31,7 @@
         let ty = self.layouts.llvm_type(kind)
         let name = node.value
         let count: int64 = name == 'abs' ? 1 : 2
-        if nodes.len() != count or not scalar(kind):
+        if nodes.len() != count or name == 'abs' and not scalar(kind):
             return Err(unsupported(node))
         let start = self.managed_slots.len()
         let values: list[string] = []
@@ -31,8 +52,8 @@
             let value = self.output(`call {ty} @{callee}({ty} {left}, {ty} {right})`)
             return Ok(Operand { kind: kind, value: value })
         let first = ''
-        if kind == 'string':
-            let order = self.output(`call i32 @sigil_string_compare(ptr {left}, ptr {right})`)
+        if kind == 'string' or not scalar(kind):
+            let order = try self.derived_order(Operand { kind: kind, value: left }, Operand { kind: kind, value: right }, node)
             let predicate = take_min ? 'sle' : 'sge'
             first := self.output(`icmp {predicate} i32 {order}, 0`)
         else:

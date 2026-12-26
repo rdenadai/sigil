@@ -378,6 +378,8 @@
                 let checked = self.call_signature(member, signature, '')
                 self.annotate(member, checked, '@bound-method', layout.name, variant=self.records.apply_type('tuple', parameters))
                 return checked
+            if member.value == 'compare' and bounds.contains('Comparable'):
+                return self.provided_compare(member, receiver)
             if member.value == 'to_string' and self.records.covers(receiver, 'Stringable', self.active_generics):
                 if member.children.len() == 0:
                     return 'string'

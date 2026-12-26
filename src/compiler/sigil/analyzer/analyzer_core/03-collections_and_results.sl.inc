@@ -117,6 +117,15 @@
         if member.kind == 'CallExpression' and member.value == 'clone':
             if not receiver.starts_with('$') or self.records.covers(receiver, 'Cloneable', self.active_generics):
                 return self.clone_member(node, receiver, member, binding)
+        if member.kind == 'CallExpression' and member.value == 'compare' and not receiver.starts_with('$'):
+            if self.records.orderable(receiver, self.active_generics):
+                let inferred = self.provided_compare(member, receiver)
+                self.annotate(node, inferred, binding_index=binding)
+                return inferred
+            if text_scalar(receiver) or self.records.base(receiver) in ['tuple', 'tuple...']:
+                let shown = self.records.shown(receiver, source_types=true)
+                self.error(member.token, 'E0362', `Type '{shown}' has no members`)
+                return ''
         if receiver.starts_with('ptr[') or receiver == 'cstring' and not self.records.contains(receiver):
             return self.pointer_member(node, receiver, member, binding)
         if member.kind == 'CallExpression' and text_scalar(receiver):

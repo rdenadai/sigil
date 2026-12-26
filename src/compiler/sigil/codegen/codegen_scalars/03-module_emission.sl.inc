@@ -103,7 +103,8 @@ fn list_runtime() -> list[string]:
             'declare i8 @sigil_list_pop(ptr, i64, ptr)', 'declare i8 @sigil_list_pop_last(ptr, ptr)',
             'declare i8 @sigil_list_pop_first(ptr, ptr)', 'declare i8 @sigil_list_clear(ptr)',
             'declare i8 @sigil_list_reverse(ptr)', 'declare ptr @sigil_list_order(i8)',
-            'declare i8 @sigil_list_sort(ptr, i8, i8)', 'declare i8 @sigil_list_sort_keys(ptr, ptr, ptr, ptr, ptr, ptr, i8)']
+            'declare i8 @sigil_list_sort(ptr, i8, i8)', 'declare i8 @sigil_list_sort_by(ptr, ptr, i8)',
+            'declare i8 @sigil_list_sort_keys(ptr, ptr, ptr, ptr, ptr, ptr, i8)']
 
 fn text_runtime() -> list[string]:
     return ['declare i64 @sigil_string_scalar_length(ptr)', 'declare ptr @sigil_string_slice(ptr, i64, i64)',

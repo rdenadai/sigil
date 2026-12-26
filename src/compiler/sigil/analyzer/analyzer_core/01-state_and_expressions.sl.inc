@@ -2,7 +2,7 @@ from lexer_core import Token
 from parser_ast import Node
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, mentions_array_type, merge_class_orders
 from analyzer_text import text_method, text_scalar
-from analyzer_text_literals import string_escape_problem, valid_byte_literal, char_escape_problem, single_string_scalar
+from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
 from analyzer_collections import SortArguments, collection_argument, collection_method, mutates_collection, sort_arguments
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
@@ -145,7 +145,7 @@ export class ScalarAnalysis:
         if node.kind == 'BooleanLiteral':
             return 'bool'
         if node.kind == 'ByteLiteral':
-            if valid_byte_literal(node.value):
+            if byte_literal_value(node.value) is int64:
                 return 'byte'
             self.error(node.token, 'E0380', 'byte literal must decode to exactly one byte')
             return ''

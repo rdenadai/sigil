@@ -191,6 +191,8 @@
                 right := left
         if operator == '==' or operator == '!=' or operator == '<' or operator == '>' or operator == '<=' or operator == '>=':
             let equality = operator == '==' or operator == '!='
+            if not equality and left == right and self.classes.get(self.records.base(left)) is None:
+                return self.ordered_comparison(node.token, left)
             if self.records.contains_class(left) or self.records.contains_class(right):
                 return self.compare_classes(node, left, right, equality)
             let widened_float = not distributed and equality and floating_type(left) and floating_type(right)
@@ -355,14 +357,10 @@
             if left == right or self.records.class_as(left, other.name) == right or self.records.class_as(right, receiver.name) == left:
                 return 'bool'
         else if left == right:
-            let shown = self.records.shown(left, source_types=true)
-            let message = `Cannot compare {shown} with {shown}`
             if not left.contains('$') or not self.records.has_core_method(left, 'compare'):
-                let problem = self.records.order_problem(left, self.active_generics)
-                if problem is OrderProblem:
-                    self.error(node.token, 'E0300', message, note=problem.note, help=problem.help)
-                    return ''
-            self.require_nonblocking_method(left, 'compare', node.token, 'E0300', message)
+                return self.ordered_comparison(node.token, left)
+            let shown = self.records.shown(left, source_types=true)
+            self.check_order_effects(left, node.token, 'E0300', `Cannot compare {shown} with {shown}`)
             return 'bool'
         self.error(node.token, 'E0300', `Cannot compare {left} with {right}`)
         return ''
@@ -473,11 +471,10 @@
             let left = kinds.get(index)
             let right = kinds.get(index + 1)
             let operator = operators.get(index)
-            if left != right or self.records.contains_class(left) or self.records.junction(left):
+            if left != right or self.records.junction(left):
                 self.skip(operator.token)
                 return ''
-            if not self.records.orderable(left, self.active_generics):
-                self.error(operator.token, 'E0300', `Cannot compare {left} with {right}`)
+            if index == 0 and self.ordered_comparison(operator.token, left) == '':
                 return ''
         return 'bool'
 

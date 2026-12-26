@@ -178,15 +178,31 @@
             return None
         if kind != 'complex' and (numeric_type(kind) or kind in ['string', 'char'] or self.covers(kind, 'Comparable', active)):
             return None
+        if kind.starts_with('$'):
+            let name = self.shown(kind)
+            return OrderProblem { note: `'{name}' can be a type without an order`, help: `Declare it as [{name}: Comparable]` }
         if not self.has_core_method(kind, 'compare'):
             let layout = self.class_layouts.get(self.base(kind))
             if layout is ClassLayout:
                 let name = layout.node.value
-                let missing = self.root_method(kind, 'compare') is None
+                let owner = self.root_method(kind, 'compare')
+                let missing = owner is not ClassLayout
                 let note = missing ? `'{name}' has no method 'compare'` :
                            `'{name}.compare' does not have the signature that the built-in operation calls`
+                if owner is ClassLayout:
+                    let method = owner.methods.get('compare')
+                    if method is ClassMethod and method.signature.effects.len() != 0:
+                        let effects = ', '.join(method.signature.effects)
+                        note := `'{name}.compare' performs {effects}, and the runtime calls it where no handler can run`
                 let suffix = missing ? ` in '{name}'` : ', or compare with a method of another name'
                 return OrderProblem { note: note, help: ''.join(['Declare `fn compare(self, other: Self) -> int32`', suffix]) }
+            if self.protocol_layout(kind) is not None:
+                let shown = self.shown(kind, source_types=true)
+                return OrderProblem { note: `Two values of '{shown}' can have different types, which have no order together`,
+                                      help: 'Use a type parameter with a bound, whose values have one type' }
+            if self.contains(kind) or self.enum_type(kind) is not None:
+                let shown = self.shown(self.base(kind), source_types=true)
+                return OrderProblem { help: ''.join(['Write `@derive(Comparable)` before ', `'{shown}'`]) }
             return OrderProblem {}
         let owner = self.root_method(kind, 'compare')
         if owner is ClassLayout:

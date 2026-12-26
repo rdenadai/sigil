@@ -63,13 +63,27 @@ export fn single_string_scalar(raw: string) -> bool:
         return digits.len() <= 6 and digits_in(digits, HEX) and unicode_scalar(digits)
     return false
 
-export fn valid_byte_literal(raw: string) -> bool:
+export fn byte_literal_value(raw: string) -> Option[int64]:
     if not raw.starts_with('\\'):
-        return plain_byte(raw)
+        return plain_byte(raw) ? int64(char(raw)) : None
     let escape = raw.slice(1, raw.len())
-    return (PYTHON_ESCAPES.contains(escape) or
-            (escape.len() == 3 and escape.starts_with('x') and digits_in(escape.slice(1, 3), HEX)) or
-            (escape.len() <= 3 and digits_in(escape, '01234567')))
+    if escape.len() == 3 and escape.starts_with('x') and digits_in(escape.slice(1, 3), HEX):
+        return integer_literal(`0{escape}`)
+    if escape.len() <= 3 and digits_in(escape, '01234567'):
+        let value = integer_literal(`0o{escape}`)
+        return value is int64 ? value & 255 : None
+    return match escape:
+        '\\' => 92
+        '\'' => 39
+        '"' => 34
+        'a' => 7
+        'b' => 8
+        'f' => 12
+        'n' => 10
+        'r' => 13
+        't' => 9
+        'v' => 11
+        _ => None
 
 export fn char_escape_problem(raw: string) -> string:
     if raw.starts_with('\\u{') and raw.ends_with('}'):

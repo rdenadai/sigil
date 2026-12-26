@@ -5,7 +5,10 @@
             for part in supplied..expected:
                 missing.append(`'{signature.parameters.get(part).value}'`)
         let detail = missing.len() == 0 ? '' : `: missing {', '.join(missing)}`
-        self.error(node.token, 'E0306', `'{node.value}' expects {expected} arguments, got {supplied}{detail}`)
+        let help = ''
+        if signature.native_intrinsic == 'compare':
+            help := missing.len() == 0 ? 'Provide 1 arguments' : `Provide 'other'`
+        self.error(node.token, 'E0306', `'{node.value}' expects {expected} arguments, got {supplied}{detail}`, help=help)
 
     fn blocking_input(self, node: Node) -> string:
         if node.children.len() != 0:
@@ -79,7 +82,7 @@
                 self.annotate(use.node, use.kind, '@class-text')
         for use in self.checked_methods:
             if use.method.blocking:
-                self.error(use.token, use.code, use.message, note=use.note)
+                self.error(use.token, use.code, use.message, note=use.note, help=use.help)
         for signature in self.signatures:
             self.check_generator_blocking(signature)
         for layout in self.class_order:
@@ -288,30 +291,14 @@
                     return ''
                 left := common
                 right := common
-        for kind in [left, right]:
-            if self.records.has_core_method(kind, 'compare'):
-                let display = self.records.shown(kind)
-                let message = `{name} expects values that have an order, got {display}`
-                let method = self.core_class_method(kind, 'compare')
-                if method is ClassMethod and method.signature.blocking:
-                    self.error(node.token, 'E0307', message)
-                    return ''
-                self.require_nonblocking_method(kind, 'compare', node.token, 'E0307', message)
-            if not self.records.orderable(kind, self.active_generics):
-                let display = self.records.shown(kind)
-                let text = `{name} expects values that have an order, got {display}`
-                if kind.starts_with('$'):
-                    self.error(node.token, 'E0307', text, note=`'{display}' can be a type without an order`,
-                               help=`Declare it as [{display}: Comparable]`)
-                    return ''
-                if self.records.contains(kind) or self.records.enum_type(kind) is not None:
-                    self.error(node.token, 'E0307', text, help=''.join(['Write `@derive(Comparable)` before ', '\'', self.records.base(display), '\'']))
-                    return ''
-                if self.records.contains_class(kind) or self.records.protocol_layout(kind) is not None:
-                    self.skip(node.token)
-                    return ''
-                self.error(node.token, 'E0307', text)
+        for kind in (left == right ? [left] : [left, right]):
+            let display = self.records.shown(kind, source_types=true)
+            let message = `{name} expects values that have an order, got {display}`
+            let problem = self.records.order_problem(kind, self.active_generics)
+            if problem is OrderProblem:
+                self.error(node.token, 'E0307', message, note=problem.note, help=problem.help)
                 return ''
+            self.check_order_effects(kind, node.token, 'E0307', message)
         if left != right:
             self.error(node.token, 'E0307', `{name} expects arguments with the same type`)
             return ''

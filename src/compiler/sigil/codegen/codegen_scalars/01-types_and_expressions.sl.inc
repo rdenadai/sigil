@@ -12,6 +12,7 @@ from source_unit import CompileUnit
 from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
+from analyzer_text_literals import byte_literal_value
 from codegen_objects import CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_VALUE, protocol_box_table, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
@@ -252,8 +253,8 @@ class ScalarFunction:
             let result = try self.lower_core_arithmetic(receiver, object_call.reference_name, arguments, node)
             self.release_temporaries(start)
             return Ok(result)
-        if node.kind == 'IntegerLiteral':
-            let number = integer_literal(node.value)
+        if node.kind in ['IntegerLiteral', 'ByteLiteral']:
+            let number = node.kind == 'ByteLiteral' ? byte_literal_value(node.value) : integer_literal(node.value)
             if number is not int64:
                 return Err(unsupported(node))
             let value = floating(kind) ? self.output(`sitofp i64 {number} to {self.layouts.llvm_type(kind)}`) : number.to_string()
@@ -376,10 +377,13 @@ class ScalarFunction:
         return Err(unsupported(node))
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
-        if member.kind == 'CallExpression' and member.value == 'clone':
+        if member.kind == 'CallExpression' and member.value in ['clone', 'compare']:
             let info = self.kinds.get(key(member.kind, member.token, member.value))
-            if info is Annotation and info.reference_module == '@provided-clone':
-                return self.copy_value(receiver, member)
+            if info is Annotation:
+                if info.reference_module == '@provided-clone':
+                    return self.copy_value(receiver, member)
+                if info.reference_module == '@provided-compare':
+                    return self.provided_compare(receiver, member)
         let receiver_class = self.layouts.object_layout(receiver.kind)
         if receiver_class is LoweredClass:
             return self.object_member(receiver, member, token, receiver_class)
@@ -747,7 +751,7 @@ class ScalarFunction:
             self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'array', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
-                if family == 'class':
+                if family == 'class' or left.kind.starts_with('tuple['):
                     let order = try self.derived_order(left, right, operator)
                     return Ok(self.output(`icmp s{predicate} i32 {order}, 0`))
                 return Err(unsupported(operator))

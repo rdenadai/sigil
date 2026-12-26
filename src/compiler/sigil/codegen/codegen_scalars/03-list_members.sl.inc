@@ -80,7 +80,7 @@
         if member.kind != 'CallExpression':
             return Err(unsupported(member))
         let start = self.managed_slots.len()
-        let held = receiver.owned and member.children.len() != 0
+        let held = member.value == 'sort' or receiver.owned and member.children.len() != 0
         for child in member.children:
             let argument = collection_argument(child)
             if argument.kind not in ['Identifier', 'IntegerLiteral', 'FloatLiteral', 'BooleanLiteral',

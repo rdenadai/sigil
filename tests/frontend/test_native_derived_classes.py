@@ -139,6 +139,60 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_documented_comparable_program(native_codegen: Path, tmp_path: Path) -> None:
+    example = EXAMPLES / "03-advanced/16g-comparable.sl"
+    expected = (
+        "[0.9, 1.2, 1.10]\ntrue\ntrue\n1.5\n[cook, shop, sweep, rest]\ntrue\n"
+        "[(1.0, final), (2.0, alpha), (2.0, beta)]\n3\npear\n1.10\n"
+    )
+    assert native_output(native_codegen, tmp_path, example, RuntimeParts()) == expected
+
+
+@pytest.mark.e2e
+def test_native_ordering_retains_results_and_short_circuits(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "order.sl"
+    source.write_text(
+        """let calls: int32 = 0
+@derive(Comparable)
+class Key:
+    pub position: int32
+    fn new(position: int32):
+        self.position = position
+
+fn made(position: int32) -> Key:
+    calls := calls + 1
+    return Key(position)
+
+fn order[T: Comparable](left: T, right: T) -> int32:
+    return left.compare(other=right)
+
+fn key(value: int32) -> tuple[int32, int32]:
+    return (-value, value)
+
+fn main():
+    let argument = (2,)
+    print((1).compare(...argument))
+    print(b'\\xff'.compare(b'\\001'))
+    print(b'\\n'.compare(b'A'))
+    print(order(1, 3))
+    print(order(Key(2), Key(1)))
+    let earlier = made(1)
+    let tied = made(1)
+    print(max(earlier, tied) is earlier)
+    print(min((Key(2), 'second'), (Key(1), 'first')))
+    print(made(3) < made(2) < made(1))
+    print(calls)
+    let items = [1, 2, 3]
+    items.sort(by=key)
+    print(items)
+""",
+        encoding="utf-8",
+    )
+    expected = "-1\n1\n-1\n-1\n1\ntrue\n(Key, first)\nfalse\n4\n[3, 2, 1]\n"
+    assert native_output(native_codegen, tmp_path, source, RuntimeParts()) == expected
+
+
+@pytest.mark.e2e
 def test_native_unavailable_derived_method_through_base_aborts(native_codegen: Path, tmp_path: Path) -> None:
     source = tmp_path / "subclass.sl"
     source.write_text(

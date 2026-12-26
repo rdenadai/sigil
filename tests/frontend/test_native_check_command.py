@@ -73,6 +73,14 @@ def run_check(binary: Path, cwd: Path, *args: str) -> subprocess.CompletedProces
             ["analyzer"],
         ),
         ("fn copy[T](value: T) -> T:\n    return clone(value)\n", None, ["analyzer"]),
+        ("fn main():\n    print((1).compare())\n", None, ["analyzer"]),
+        ("fn main():\n    print((1).compare(...('wrong',)))\n", None, ["analyzer"]),
+        (
+            "class Key:\n    pub fn compare(self, other: Self) -> int32:\n        let _ = input()\n        return 0\n"
+            "fn main():\n    print(max((1, Key()), (1, Key())))\n",
+            None,
+            ["analyzer"],
+        ),
         (DERIVED_BOX + "fn main():\n    let ordered = Box(Box([1])) < Box(Box([2]))\n", None, ["analyzer"]),
         (DERIVED_BOX + "fn main():\n    let copied = copy(Box(Plain()))\n", None, ["analyzer"]),
         (DERIVED_BOX + "fn main():\n    let values = {Box([1])}\n", None, ["analyzer"]),

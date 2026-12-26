@@ -30,13 +30,15 @@ export class CheckedMethodUse:
     pub code: string
     pub message: string
     pub note: string
+    pub help: string
 
-    fn new(method: Signature, token: Token, code: string, message: string, note: string = ''):
+    fn new(method: Signature, token: Token, code: string, message: string, note: string = '', help: string = ''):
         self.method = method
         self.token = token
         self.code = code
         self.message = message
         self.note = note
+        self.help = help
 
 export class ProtocolPlacement:
     pub concrete: string

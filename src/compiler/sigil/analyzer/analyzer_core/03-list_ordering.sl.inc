@@ -38,13 +38,14 @@
             return ''
         let kind = self.records.shown(key)
         let message = callback is Node ? `list.sort cannot order by type {kind}` : `list.sort does not support element type {kind}`
-        if not self.records.orderable(key, self.active_generics):
+        let problem = self.records.order_problem(key, self.active_generics)
+        if problem is OrderProblem:
             if key.contains('$'):
                 self.skip(member.token)
                 return ''
-            self.error(member.token, 'E0300', message)
+            self.error(member.token, 'E0300', message, note=problem.note, help=problem.help)
             return ''
-        self.check_sort_comparator(key, member.token, message)
+        self.check_order_effects(key, member.token, 'E0300', message)
         let descending = arguments.descending
         if descending is Node:
             let value = collection_argument(descending)
@@ -58,14 +59,3 @@
         self.annotate(member, 'none', '@collection', receiver, variant='sort')
         self.annotate(node, 'none', binding_index=binding)
         return 'none'
-
-    fn check_sort_comparator(self, kind: string, token: Token, message: string) -> None:
-        if self.records.base(kind) in ['tuple', 'tuple...']:
-            for element in self.records.arguments(kind):
-                self.check_sort_comparator(element, token, message)
-        else:
-            let owner = self.records.root_method(kind, 'compare')
-            if owner is ClassLayout:
-                let method = owner.methods.get('compare')
-                if method is ClassMethod:
-                    self.checked_methods.append(CheckedMethodUse(method.signature, token, 'E0300', message))
