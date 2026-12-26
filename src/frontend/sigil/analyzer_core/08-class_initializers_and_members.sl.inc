@@ -636,7 +636,7 @@
         if index < 0 and node.value == 'len' and self.module_name != '' and self.lookup(node.value) < 0:
             if node.children.len() == 1:
                 let argument = self.expression_type(node.children.get(0))
-                if argument == 'string' or argument == 'tuple[]' or self.records.base(argument) in ['list', 'map', 'set', 'tuple', 'array']:
+                if argument == 'string' or argument == 'tuple[]' or self.records.base(argument) in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
                     return 'int64'
             self.skip(node.token)
             return ''

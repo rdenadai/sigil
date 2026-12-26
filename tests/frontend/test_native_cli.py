@@ -362,3 +362,29 @@ fn main():
     captured = capfd.readouterr()
     assert captured.out == "42\n"
     assert captured.err == ""
+
+
+@pytest.mark.e2e
+def test_native_variadic_tuple_storage_and_unpacking(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn values() -> tuple[int64, ...]:
+    let pair = (1, 2)
+    return pair
+fn main():
+    let numbers = values()
+    let (head, ...tail) = numbers
+    print(head)
+    print(tail)
+    print(2 in numbers)
+    for value in numbers:
+        print(value)
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "1\n(2,)\ntrue\n1\n2\n"
+    assert captured.err == ""

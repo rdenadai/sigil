@@ -82,6 +82,7 @@ export class Signature:
     pub c_import_name: string = ''
     pub native_intrinsic: string = ''
     pub comparison_uses: list[string] = []
+    pub iteration_uses: list[string] = []
 
     fn new(name: string, token: Token, parameters: list[Node], parameter_types: list[string], return_type: string, body: list[Node], generics: GenericParameters):
         self.name = name

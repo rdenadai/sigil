@@ -327,7 +327,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
         )
 
     register_witnesses(tables, types, wire_records | classes)
-    iterator_conversions = {}
+    storage_conversions = {}
     # Resolve every node before wiring defaults, which can belong to another module.
     for name, table in tables.items():
         analysis = result[name]
@@ -339,7 +339,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     kind = cls.attributes[field.value.name].type
                     node_types[id(field.children[0])] = kind if isinstance(kind, OptionType) else NONE
         annotated = {}
-        converted_iterators = iterator_conversions.setdefault(name, {})
+        converted_storage = storage_conversions.setdefault(name, {})
         for key, kind, owner, reference, binding_index, variant, selects_member in table["nodes"]:
             matches = nodes.get(key, ())
             if key[0] in {"Parameter", "TypeAnnotation"}:
@@ -385,8 +385,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 node.metadata["junction_resolved_member_types"] = wire_type(reference, types).elements
                 annotated[id(node)] = node
                 continue
-            if owner == "@iterator-conversion":
-                converted_iterators[id(node)] = (node, semantic, wire_type(reference, types))
+            if owner in {"@iterator-conversion", "@storage-conversion"}:
+                converted_storage[id(node)] = (node, semantic, wire_type(reference, types))
                 annotated[id(node)] = node
                 continue
             old = node_types.setdefault(id(node), semantic)
@@ -639,7 +639,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                         node.metadata.update(callee_effects=symbol.type.effects, performed_effects=symbol.type.effects)
                 if node.value in BUILTINS and symbol is None:
                     node.metadata.update(resolved_symbol=analysis["symbols"][node.value], is_builtin_call=True)
-        for target, widened, original_type in iterator_conversions[name].values():
+        for target, widened, original_type in storage_conversions[name].values():
             original = ASTNode(target.type, target.value, target.children, target.token, target.metadata)
             analysis.typed_nodes[id(original)] = original
             node_types[id(original)] = original_type

@@ -485,6 +485,16 @@
         let rest = count > 0 and children.get(count - 1).kind == 'RestPattern'
         let prefix = rest ? count - 1 : count
         let types = self.records.arguments(kind)
+        if self.records.base(kind) == 'tuple...':
+            if rest and prefix == 0:
+                return self.destructured_leaves(children.get(0), kind, leaves, names)
+            if rest and prefix == 1:
+                if not self.destructured_leaves(children.get(0), types.get(0), leaves, names):
+                    return false
+                let tail = self.records.apply_type('Option', [kind])
+                return self.destructured_leaves(children.get(1), tail, leaves, names)
+            self.error(pattern.token, 'E0376', 'Tuple pattern does not match subject tuple')
+            return false
         if self.records.base(kind) != 'tuple' or prefix > types.len() or not rest and prefix != types.len():
             self.error(pattern.token, 'E0376', 'Tuple pattern does not match subject tuple')
             return false

@@ -92,6 +92,8 @@ def wire_type(name, types):
             return MapType(*arguments)
         if family == "tuple":
             return TupleType(arguments)
+        if family == "tuple..." and len(arguments) == 1:
+            return TupleType(arguments, variadic=True)
         if family == "Result" and len(arguments) == 2:
             return ResultType(*arguments)
         if isinstance(record := types.get(family), (RecordType, ClassType, ProtocolType)):

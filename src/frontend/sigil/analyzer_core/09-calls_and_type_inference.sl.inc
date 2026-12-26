@@ -519,6 +519,9 @@
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, node.token):
                 return ''
+        for kind in signature.iteration_uses:
+            if not self.check_iteration_element(self.records.substitute(kind, bindings), node.token):
+                return ''
         if not self.validate_print_uses(signature, bindings, node.token):
             return ''
         let specialized = self.records.substitute(signature.return_type, bindings)

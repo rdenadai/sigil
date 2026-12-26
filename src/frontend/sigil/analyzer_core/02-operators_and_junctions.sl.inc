@@ -545,9 +545,10 @@
 
     fn tuple_type(self, node: Node, expected: string) -> string:
         let types: list[string] = []
-        let hints = self.records.base(expected) == 'tuple' ? self.records.arguments(expected) : []
+        let family = self.records.base(expected)
+        let hints = family in ['tuple', 'tuple...'] ? self.records.arguments(expected) : []
         for index in 0..node.children.len():
-            let hint = index < hints.len() ? hints.get(index) : ''
+            let hint = family == 'tuple...' ? hints.get(0) : index < hints.len() ? hints.get(index) : ''
             let value = node.children.get(index)
             let actual = self.expression_type(value, hint)
             if actual == '':
@@ -556,7 +557,10 @@
             if kind == '':
                 return ''
             types.append(kind)
-        return self.records.apply_type('tuple', types)
+        let written = self.records.apply_type('tuple', types)
+        if family == 'tuple...' and self.records.accepts(expected, written):
+            return expected
+        return written
 
     fn hash_collection_type(self, node: Node, expected: string) -> string:
         let family = node.kind == 'MapLiteral' ? 'map' : 'set'

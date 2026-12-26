@@ -1,10 +1,10 @@
-    fn contains_complex(self, kind: string, seen: set[string]) -> bool:
+    pub fn contains_complex(self, kind: string, seen: set[string] = {}) -> bool:
         if kind == 'complex':
             return true
         if seen.contains(kind) or self.specialization_grows(kind):
             return false
         let shape = self.base(kind)
-        if shape in ['list', 'array', 'Option', 'Result', 'Union']:
+        if shape in ['list', 'array', 'Option', 'Result', 'Union', 'tuple', 'tuple...']:
             for argument in self.arguments(kind):
                 if self.contains_complex(argument, seen):
                     return true
@@ -75,7 +75,7 @@
             return kind
         if family in ['map', 'set', 'list', 'Task'] or self.is_callable_kind(kind):
             return kind
-        if family in ['tuple', 'Option', 'Result', 'Union']:
+        if family in ['tuple', 'tuple...', 'Option', 'Result', 'Union']:
             for argument in self.arguments(kind):
                 let failure = self.unhashable_part(argument, seen)
                 if failure != '':
@@ -159,7 +159,7 @@
         return None
 
     pub fn orderable(self, kind: string, active: GenericParameters) -> bool:
-        if self.base(kind) == 'tuple':
+        if self.base(kind) in ['tuple', 'tuple...']:
             for part in self.arguments(kind):
                 if not self.orderable(part, active):
                     return false
@@ -320,6 +320,8 @@
             return '<lambda>'
         if shape.base.starts_with('fn:'):
             return shape.base.slice(3, shape.base.len())
+        if shape.base == 'tuple...':
+            return `tuple[{self.shown(shape.arguments.get(0))}, ...]`
         let parts: list[string] = []
         for argument in shape.arguments:
             parts.append(self.shown(argument))
@@ -338,6 +340,14 @@
             return false
         let wanted = self.applications.get(target)
         let given = self.applications.get(actual)
+        if wanted is AppliedRecord and wanted.base == 'tuple...' and given is AppliedRecord and given.base in ['tuple', 'tuple...']:
+            if given.arguments.len() == 0:
+                return false
+            let element = wanted.arguments.get(0)
+            for kind in given.arguments:
+                if not self.accepts(element, kind):
+                    return false
+            return true
         if self.junction(actual) and target == 'bool':
             for kind in self.arguments(actual):
                 if not self.accepts('bool', kind):
@@ -478,6 +488,13 @@
             if name == 'TUPLE' and node.children.len() == 0:
                 let tick = '`'
                 return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Type 'tuple' needs type arguments, as in {tick}tuple[int32, string]{tick}` })
+            if name == 'TUPLE':
+                if node.children.len() == 2 and node.children.get(1).value == 'ELLIPSIS':
+                    let element = try self.annotation(node.children.get(0), parameters, aliases)
+                    return Ok(self.apply_type('tuple...', [element]))
+                for argument in node.children:
+                    if argument.value == 'ELLIPSIS':
+                        return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'Tuple ellipsis must be the final type argument' })
             if (name in ['LIST', 'SET'] and node.children.len() == 1 or
                     name == 'MAP' and node.children.len() == 2 or name == 'TUPLE'):
                 let elements: list[string] = []
@@ -601,6 +618,12 @@
             return ''
         let written = self.applications.get(template)
         let obtained = self.applications.get(actual)
+        if written is AppliedRecord and written.base == 'tuple...' and obtained is AppliedRecord and obtained.base in ['tuple', 'tuple...']:
+            for kind in obtained.arguments:
+                let mismatch = self.infer(written.arguments.get(0), kind, fixed, found)
+                if mismatch != '':
+                    return mismatch
+            return ''
         if (written is AppliedRecord and obtained is AppliedRecord and written.arguments.len() == obtained.arguments.len() and
                 (written.base == obtained.base or self.is_callable_kind(template) and self.is_callable_kind(actual))):
             for index in 0..written.arguments.len():

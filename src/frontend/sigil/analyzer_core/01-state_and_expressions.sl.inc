@@ -526,6 +526,8 @@ export class ScalarAnalysis:
                 self.place_protocol(value, actual, needed, interface_layout, placement ?? value.token)
             return true
         if self.records.accepts(target, actual):
+            if target != actual and self.records.base(target) == 'tuple...' and self.records.base(actual) in ['tuple', 'tuple...']:
+                self.annotate(value, target, '@storage-conversion', actual)
             return true
         if (target == 'int8' and (actual == 'int32' or actual == 'int64') or target == 'int32' and actual == 'int64') and self.fixed_integer(value):
             let number = self.integer_constant(value)
@@ -664,7 +666,7 @@ export class ScalarAnalysis:
         if held == '':
             return ''
         let family = self.records.base(held)
-        let element = held == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array'] ? self.records.arguments(held).get(0) : ''
+        let element = held == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array', 'tuple...'] ? self.records.arguments(held).get(0) : ''
         if element == '' or self.records.contains_class(element):
             self.skip(node.token)
             return ''

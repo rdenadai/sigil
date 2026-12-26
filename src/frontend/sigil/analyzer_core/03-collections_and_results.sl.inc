@@ -250,7 +250,16 @@
         if source == 'string':
             return 'char'
         let base = self.records.base(source)
-        return base in ['Iterator', 'list', 'set', 'array', 'range'] ? self.records.arguments(source).get(0) : ''
+        return base in ['Iterator', 'list', 'set', 'array', 'range', 'tuple...'] ? self.records.arguments(source).get(0) : ''
+
+    fn check_iteration_element(self, kind: string, token: Token) -> bool:
+        if self.records.contains_complex(kind):
+            self.error(token, 'E0381', 'Complex values are not supported as collection elements')
+            return false
+        let signature = self.current_signature
+        if signature is Signature and kind.contains('$') and not signature.iteration_uses.contains(kind):
+            signature.iteration_uses.append(kind)
+        return true
 
     fn yield_statement(self, node: Node) -> None:
         let wanted = self.generator_type()
@@ -273,6 +282,8 @@
         let kind = delegates ? self.iterator_element(actual) : actual
         if kind == '':
             self.error(operand.token, 'E0300', `yield from requires an Iterator or a source accepted by iter(), not {self.records.shown(actual)}`)
+            return
+        if delegates and not self.check_iteration_element(kind, node.token):
             return
         if delegates ? kind != wanted : not self.can_store(wanted, kind, operand):
             let help = delegates ? `Delegate to a source of {wanted} values` : `Yield a value of type {wanted}`
@@ -304,8 +315,7 @@
             else:
                 self.skip(node.token)
             return ''
-        if element == 'complex' and self.records.base(source) != 'Iterator':
-            self.skip(argument.token)
+        if self.records.base(source) != 'Iterator' and not self.check_iteration_element(element, node.token):
             return ''
         if builtin == 'next' or builtin == 'to_list':
             let contents = self.records.apply_type(builtin == 'next' ? 'Option' : 'list', [element])

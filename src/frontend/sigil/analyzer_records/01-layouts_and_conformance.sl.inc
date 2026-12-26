@@ -410,7 +410,7 @@ export class RecordLayouts:
             return bound_failure(actual, protocol_name)
         if object_layout is ClassLayout and protocol_name == 'Comparable':
             return `Protocol 'Comparable' requires method 'compare'`
-        if protocol_name == 'Comparable' and self.base(actual) == 'tuple' and self.orderable(actual, active):
+        if protocol_name == 'Comparable' and self.base(actual) in ['tuple', 'tuple...'] and self.orderable(actual, active):
             return ''
         if protocol_name == 'Stringable' or protocol_name == 'Equatable':
             return ''
@@ -511,7 +511,7 @@ export class RecordLayouts:
             return true
         if shape == 'array':
             return self.hashable(self.arguments(kind).get(0), active, depth + 1, open_field)
-        if shape in ['Option', 'Result', 'tuple', 'Union']:
+        if shape in ['Option', 'Result', 'tuple', 'tuple...', 'Union']:
             for part in self.arguments(kind):
                 if not self.hashable(part, active, depth + 1, open_field):
                     return false

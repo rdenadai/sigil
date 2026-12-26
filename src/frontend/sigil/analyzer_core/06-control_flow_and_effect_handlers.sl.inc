@@ -111,7 +111,11 @@
             return
         let range_value = self.records.base(kind) == 'range'
         let mapping = self.records.base(kind) == 'map'
-        let collection = self.records.base(kind) in ['list', 'set', 'array', 'map']
+        let variadic = self.records.base(kind) == 'tuple...'
+        let collection = variadic or self.records.base(kind) in ['list', 'set', 'array', 'map']
+        if variadic:
+            let storage = self.records.apply_type('list', [self.records.arguments(kind).get(0)])
+            self.annotate(source, storage, '@storage-conversion', kind)
         let iterator = self.records.base(kind) == 'Iterator'
         let consumer_runs = self.generator_type() != '' and first_yield(node.children.get(2).children) is not None
         if iterator:
@@ -144,6 +148,8 @@
             self.error(duplicate.token, 'E0360', `Loop name '{duplicate.value}' is bound more than once`)
             return
         let element = kind == 'string' ? 'char' : self.records.arguments(kind).get(0)
+        if not self.check_iteration_element(element, node.token):
+            return
         let body = node.children.get(2).children
         self.end_repeated_narrowing(body, [])
         let before = self.copy_narrowing(self.narrowed)
@@ -306,7 +312,9 @@
             if actual != '' and expected != actual and protocol_target is RecordLayout and protocol_target.name == self.records.base(expected):
                 self.place_protocol(node.children.len() == 0 ? node : node.children.get(0), actual, expected, protocol_target, node.token)
                 return true
-            if actual != '' and not (self.records.accepts(expected, actual) or narrow and self.can_store(expected, actual, node.children.get(0))):
+            let accepts = (node.children.len() == 0 ? self.records.accepts(expected, actual) :
+                           self.can_store(expected, actual, node.children.get(0)))
+            if actual != '' and not accepts:
                 let diagnostic_type = self.scope == 'main' and expected in ['none', 'int32'] ? 'int32' : expected
                 self.error(node.token, 'E0300', `Cannot return {actual} from function returning {diagnostic_type}`)
             return true
