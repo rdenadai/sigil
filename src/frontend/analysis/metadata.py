@@ -429,7 +429,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 if owner == "@narrowed":
                     node.metadata[attribute] = NarrowedSymbol(
                         symbol.name,
-                        semantic,
+                        wire_type(variant, types) if variant else semantic,
                         is_mutable=symbol.is_mutable,
                         is_const=symbol.is_const,
                         is_initialized=True,
@@ -489,6 +489,10 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 node.value = TokenAnnotationTypes(reference.upper())
             elif owner == "@type-test":
                 node.metadata["union_select"] = wire_type(reference, types)
+                if node.type == ASTType.LOGICAL_EXPRESSION:
+                    node.type = ASTType.TYPE_TEST
+                    node.value = "is not" if node.value == "is not" else "is"
+                    node.children = node.children[:1]
             elif owner in {"@effect-operation", "@effect-clause"}:
                 module_name = name if namespace else None
                 node.metadata["resolved_effect"] = qualified_codegen_name(module_name, reference)

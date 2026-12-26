@@ -27,9 +27,10 @@
                 self.narrowed := before
                 self.apply_condition_facts(predicate, true)
                 body := branch.children.get(1).children
+            let entry = self.copy_narrowing(self.narrowed)
             let returns = self.scoped_statements(body)
             if not returns and block_falls_through(body):
-                reachable.append(self.copy_narrowing(self.narrowed))
+                reachable.append(self.common_narrowing([entry, self.narrowed]))
             all_return := all_return and returns
             if self.constructor:
                 outcomes.append(self.initialized_fields)
@@ -69,10 +70,11 @@
             snapshot.set(binding, self.known_integers.get(binding, 0))
         return snapshot
 
-    fn end_repeated_narrowing(self, body: list[Node], condition: list[Node]) -> None:
+    fn end_repeated_narrowing(self, body: list[Node], condition: list[Node], on_break: bool = false) -> None:
         if self.narrowed.len() == 0:
             return
-        for name in loop_repeated_names(body, condition):
+        let writes = on_break ? loop_break_names(body) : loop_repeated_names(body, condition)
+        for name in writes:
             let binding = self.lookup(name)
             if binding >= 0:
                 let _ = self.narrowed.remove(binding)
@@ -99,6 +101,7 @@
             self.narrowed := before
         else:
             self.narrowed := self.common_narrowing([before, self.narrowed])
+            self.end_repeated_narrowing(body, [], on_break=true)
         if condition.len() > 0 and not loop_has_break(body):
             self.apply_condition_facts(condition.get(0), false)
         return loop_never_exits(node)
@@ -174,10 +177,11 @@
                 })
             self.annotate(target, binding_type, binding_index=binding_index)
             index += 1
-        let _ = self.statements(body)
+        let exits = self.statements(body)
         self.loop_depth -= 1
         self.leave_scope()
-        self.narrowed := self.common_narrowing([before, self.narrowed])
+        self.narrowed := exits ? before : self.common_narrowing([before, self.narrowed])
+        self.end_repeated_narrowing(body, [], on_break=true)
 
     fn catch_binding(self, clause: Node) -> Option[Node]:
         if clause.children.len() == 1:
@@ -283,8 +287,11 @@
         else if node.kind in ['HandleExpression', 'ResumeExpression', 'AbortExpression']:
             let _ = self.expression_type(node)
         else if node.kind == 'AssertStatement':
-            let kind = self.expression_type(node.children.get(0))
-            if kind != '' and not self.records.accepts('bool', kind):
+            let condition = node.children.get(0)
+            let kind = self.expression_type(condition)
+            if self.records.accepts('bool', kind):
+                self.apply_condition_facts(condition, true)
+            else if kind != '':
                 self.error(node.token, 'E0300', `assert requires bool condition, got {kind}`)
         else if node.kind in ['YieldStatement', 'YieldFromStatement']:
             self.yield_statement(node)

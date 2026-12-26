@@ -95,37 +95,65 @@ fn add_names(target: set[string], source: set[string]) -> None:
 record LoopWrites:
     next_names: set[string]
     continue_names: set[string]
+    break_names: set[string] = {}
     falls_through: bool = true
     continues: bool = false
+    breaks: bool = false
 
 fn block_writes(body: list[Node]) -> LoopWrites:
     let next_names: set[string] = {}
     let continue_names: set[string] = {}
+    let break_names: set[string] = {}
     let continues = false
+    let breaks = false
     for node in body:
         let writes = statement_writes(node)
         if writes.continues:
             continues := true
             add_names(continue_names, next_names)
             add_names(continue_names, writes.continue_names)
+        if writes.breaks:
+            breaks := true
+            add_names(break_names, next_names)
+            add_names(break_names, writes.break_names)
         if not writes.falls_through:
-            return LoopWrites { next_names: {}, continue_names: continue_names, falls_through: false, continues: continues }
+            return LoopWrites { next_names: {}, continue_names: continue_names, break_names: break_names,
+                                falls_through: false, continues: continues, breaks: breaks }
         add_names(next_names, writes.next_names)
-    return LoopWrites { next_names: next_names, continue_names: continue_names, continues: continues }
+    return LoopWrites { next_names: next_names, continue_names: continue_names, break_names: break_names,
+                        continues: continues, breaks: breaks }
 
 fn statement_writes(node: Node) -> LoopWrites:
     let next_names: set[string] = {}
     let continue_names: set[string] = {}
     if node.kind == 'ContinueStatement':
         return LoopWrites { next_names: next_names, continue_names: continue_names, falls_through: false, continues: true }
-    if node.kind in ['BreakStatement', 'ReturnStatement', 'AbortExpression']:
+    if node.kind == 'BreakStatement':
+        return LoopWrites { next_names: next_names, continue_names: continue_names, falls_through: false, breaks: true }
+    if node.kind in ['ReturnStatement', 'AbortExpression']:
         return LoopWrites { next_names: next_names, continue_names: continue_names, falls_through: false }
+    if node.kind in ['LoopStatement', 'ForStatement']:
+        let conditional = node.kind == 'LoopStatement'
+        let body = node.children.get(conditional ? 1 : 2).children
+        let inner = block_writes(body)
+        add_names(next_names, inner.next_names)
+        add_names(next_names, inner.continue_names)
+        add_names(next_names, inner.break_names)
+        if conditional:
+            for expression in node.children.get(0).children:
+                assignment_names(expression, next_names)
+        else:
+            assignment_names(node.children.get(1), next_names)
+        return LoopWrites { next_names: next_names, continue_names: continue_names,
+                            falls_through: not conditional or not loop_never_exits(node) }
     if node.kind != 'ConditionalStatement':
         assignment_names(node, next_names)
-        return LoopWrites { next_names: next_names, continue_names: continue_names, falls_through: not (node.kind == 'LoopStatement' and loop_never_exits(node)) }
+        return LoopWrites { next_names: next_names, continue_names: continue_names }
     let tested: set[string] = {}
+    let break_names: set[string] = {}
     let falls_through = false
     let continues = false
+    let breaks = false
     let has_else = false
     for branch in node.children:
         let body = branch.children
@@ -143,10 +171,14 @@ fn statement_writes(node: Node) -> LoopWrites:
             add_names(continue_names, tested)
             add_names(continue_names, branch_writes.continue_names)
             continues := true
+        if branch_writes.breaks:
+            add_names(break_names, tested)
+            add_names(break_names, branch_writes.break_names)
+            breaks := true
     if not has_else:
         add_names(next_names, tested)
-    return LoopWrites { next_names: next_names, continue_names: continue_names,
-                        falls_through: falls_through or not has_else, continues: continues }
+    return LoopWrites { next_names: next_names, continue_names: continue_names, break_names: break_names,
+                        falls_through: falls_through or not has_else, continues: continues, breaks: breaks }
 
 export fn loop_repeated_names(body: list[Node], condition: list[Node]) -> set[string]:
     let writes = block_writes(body)
@@ -156,3 +188,6 @@ export fn loop_repeated_names(body: list[Node], condition: list[Node]) -> set[st
     for expression in condition:
         assignment_names(expression, repeated)
     return repeated
+
+export fn loop_break_names(body: list[Node]) -> set[string]:
+    return block_writes(body).break_names

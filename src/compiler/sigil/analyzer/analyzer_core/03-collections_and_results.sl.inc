@@ -120,6 +120,9 @@
                 return self.text_member(node, receiver, member, shape, binding)
 
         let family = self.records.base(receiver)
+        if family == 'Option':
+            self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
+            return ''
         if family not in ['list', 'set', 'map', 'array']:
             let result = self.record_member(receiver, member, node.token)
             self.annotate(node, result, binding_index=binding)
@@ -595,5 +598,9 @@
         if left == 'none' or right == 'none':
             let payload = left == 'none' ? right : left
             return self.records.base(payload) == 'Option' ? payload : self.records.apply_type('Option', [payload])
+        if self.records.base(left) == 'Option' and self.records.arguments(left).get(0) == right:
+            return left
+        if self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == left:
+            return right
         self.skip(node.token)
         return ''

@@ -113,6 +113,7 @@
                     self.error(guard.token, 'E0300', 'Match guard requires bool')
                 self.leave_scope()
                 return ''
+            self.apply_condition_facts(guard, true)
         let result = self.expression_type(arm.children.get(arm.children.len() - 1), expected)
         self.leave_scope()
         return result
@@ -154,10 +155,11 @@
         let absent = false
         let irrefutable_arm = false
         let patterns: list[Node] = []
-        if self.records.contains_class(subject) or (self.class_order.len() != 0 and self.composite_enum_match(subject)):
+        let family = self.records.base(subject)
+        let optional_class = family == 'Option' and self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout
+        if (not optional_class and self.records.contains_class(subject)) or (self.class_order.len() != 0 and self.composite_enum_match(subject)):
             self.skip(node.token)
             return ''
-        let family = self.records.base(subject)
         let enumeration = self.records.enum_type(subject)
         let union_subject = family == 'Union' or (family == 'Option' and self.records.base(self.records.arguments(subject).get(0)) == 'Union')
         if union_subject:
@@ -165,6 +167,8 @@
                 if self.records.enum_type(member) is not None:
                     self.skip(node.token)
                     return ''
+        let before = self.copy_narrowing(self.narrowed)
+        let outcomes: list[map[int64, string]] = []
         for index in 1..node.children.len():
             let arm = node.children.get(index)
             let pattern = arm.children.get(0)
@@ -172,7 +176,12 @@
                 let message = union_subject ? 'Match arm can never match: earlier arms cover every member it selects' : 'Match arm is unreachable after an irrefutable pattern'
                 self.error(pattern.token, 'E0321', message)
                 return ''
+            self.narrowed := self.copy_narrowing(before)
             let kind = self.match_arm(arm, subject, node.children.get(0), expected)
+            outcomes.append(self.narrowed)
+            self.narrowed := before
+            if arm.children.len() == 3:
+                self.end_repeated_narrowing([], [arm.children.get(1)])
             if kind == '':
                 return ''
             if union_subject and self.covered_union_arm(subject, pattern, patterns):
@@ -218,6 +227,9 @@
             if last.children.len() == 3:
                 self.error(node.token, 'E0376', `Match wildcard '_' must be unguarded to act as the catch-all arm`)
                 return ''
+        if not covered:
+            outcomes.append(before)
+        self.narrowed := self.common_narrowing(outcomes)
         if node.kind == 'MatchStatement':
             return subject
         if absent and results.len() == 0 and expected == '':

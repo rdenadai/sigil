@@ -131,6 +131,14 @@ class ScalarFunction:
             return self.global_slots.get(qualified(info.reference_module, info.reference_name))
         return None
 
+    fn load_slot(self, stored: StorageSlot, narrowed: string) -> Operand:
+        let ty = llvm_type(stored.kind)
+        let loaded = self.output(`load {ty}, ptr {stored.address}`)
+        if narrowed != stored.kind and stored.kind == `Option[{narrowed}]`:
+            let value = self.output(`extractvalue {ty} {loaded}, 1`)
+            return Operand { kind: narrowed, value: value }
+        return Operand { kind: stored.kind, value: loaded }
+
     fn coerce(self, operand: Operand, target: string, node: Node) -> Result[string, CodegenError]:
         if operand.kind == target:
             return Ok(operand.value)
@@ -196,8 +204,7 @@ class ScalarFunction:
             let stored = lexical is StorageSlot ? lexical : self.referenced_global(node)
             if stored is not StorageSlot:
                 return Err(unsupported(node))
-            let loaded = self.output(`load {llvm_type(stored.kind)}, ptr {stored.address}`)
-            return Ok(Operand { kind: stored.kind, value: loaded })
+            return Ok(self.load_slot(stored, kind))
         if node.kind == 'RecordLiteral':
             return self.record_expression(node, kind)
         if node.kind == 'ListLiteral':
@@ -223,9 +230,11 @@ class ScalarFunction:
                 let value = self.output(`load {llvm_type(imported.kind)}, ptr {imported.address}`)
                 return Ok(Operand { kind: imported.kind, value: value })
             let stored = self.local_or_global(node.value)
-            if stored is StorageSlot and (is_c_pointer(stored.kind) or self.layouts.get(stored.kind) is not None or list_element(stored.kind) != ''):
-                let value = self.output(`load {llvm_type(stored.kind)}, ptr {stored.address}`)
-                return self.member_access(Operand { kind: stored.kind, value: value }, node.children.get(0), node.token)
+            if stored is StorageSlot:
+                let info = self.kinds.get(key(node.kind, node.token, node.value))
+                let receiver = info is Annotation and info.reference_module == '@narrowed' ? info.variant : stored.kind
+                if is_c_pointer(receiver) or self.layouts.get(receiver) is not None or list_element(receiver) != '':
+                    return self.member_access(self.load_slot(stored, receiver), node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
             let receiver = try self.expression(node.children.get(0))
             return self.member_access(receiver, node.children.get(1), node.token)
@@ -250,6 +259,10 @@ class ScalarFunction:
         if node.kind == 'UnaryExpression' and node.token.kind == 'NOT' and kind == 'bool':
             let child = try self.condition(node.children.get(0))
             return Ok(Operand { kind: 'bool', value: self.output(`xor i1 {child}, true`) })
+        if node.token.kind == 'IS' and kind == 'bool':
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '@type-test':
+                return self.option_type_test(node, info.reference_name)
         if node.kind in ['BinaryExpression', 'LogicalExpression']:
             if kind == 'bool':
                 let result = node.token.kind in ['AND', 'OR'] ? try self.logic(node) : try self.compare(node)
@@ -626,6 +639,16 @@ class ScalarFunction:
     fn condition(self, node: Node) -> Result[string, CodegenError]:
         let operand = try self.expression(node)
         return operand.kind == 'bool' ? Ok(operand.value) : Err(unsupported(node))
+
+    fn option_type_test(self, node: Node, selected: string) -> Result[Operand, CodegenError]:
+        let subject = try self.expression(node.children.get(0))
+        let parts = sum_parts(subject.kind)
+        if parts.len() != 1 or parts.get(0) != selected:
+            return Err(unsupported(node))
+        let present = self.output(`extractvalue {llvm_type(subject.kind)} {subject.value}, 0`)
+        self.release(subject)
+        let matches = node.value == 'is not' ? self.output(`xor i1 {present}, true`) : present
+        return Ok(Operand { kind: 'bool', value: matches })
 
     fn compare(self, node: Node) -> Result[string, CodegenError]:
         let predicate = match node.token.kind:

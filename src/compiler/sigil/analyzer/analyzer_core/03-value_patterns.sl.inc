@@ -141,21 +141,59 @@
             return self.records.arguments(members.get(0))
         return members
 
-    fn type_test(self, node: Node) -> string:
-        let held = self.option_storage_type(node.children.get(0))
+    fn named_type_test(self, target: Node) -> Option[Node]:
+        if target.kind not in ['Identifier', 'ClassMemberAccess'] or self.lookup(target.value) >= 0:
+            return None
+        let name = target.value
+        let part = target
+        loop part.children.len() == 1 and part.children.get(0).kind == 'ClassMemberAccess':
+            part := part.children.get(0)
+            name := `{name}.{part.value}`
+        let arguments: list[Node] = []
+        if part.children.len() == 1 and part.children.get(0).kind == 'TypeArguments':
+            arguments := part.children.get(0).children
+        else if part.children.len() != 0:
+            return None
+        let parameter = self.active_generics.aliases.get(name, name)
+        let known = (self.active_generics.names.contains(parameter) or self.records.named_type(name) or
+                    self.records.contains(name) or self.records.enum_type(name) is not None or
+                    self.records.class_types.get(name) is not None or self.records.protocol_layout(name) is not None)
+        return known ? Node('TypeAnnotation', name, target.token, arguments) : None
+
+    fn testable_protocol(self, kind: string) -> bool:
+        return kind == 'sigil_module_3_std_8_language_4_core___Error' or self.records.protocol_layout(kind) is not None
+
+    fn type_test(self, node: Node, type_node: Node) -> string:
+        let subject = node.children.get(0)
+        let narrowed = subject.kind == 'Identifier' ? self.narrowed.get(self.lookup(subject.value), '') : ''
+        let held = self.testable_protocol(narrowed) ? self.expression_type(subject) : self.option_storage_type(subject)
         if held == '':
             return ''
         let family = self.records.base(held)
-        if family not in ['Union', 'Option']:
+        let protocol_value = self.testable_protocol(held)
+        if family not in ['Union', 'Option'] and not protocol_value:
             if numeric_type(held) or held in ['bool', 'string', 'char', 'byte', 'none']:
                 self.error(node.token, 'E0323', `Type test requires a union, Option or protocol subject, got {held}`)
             else:
                 self.skip(node.token)
             return ''
-        let type_node = node.children.get(1)
         let requested = self.annotation(type_node)
         if requested == '':
             return ''
+        if protocol_value:
+            let actual_name = held == 'sigil_module_3_std_8_language_4_core___Error' ? 'Error' : self.records.shown(held)
+            let requested_name = self.records.shown(requested)
+            if self.records.get(requested) is None and self.classes.get(self.records.base(requested)) is None:
+                self.error(type_node.token, 'E0322', `A value of protocol {actual_name} cannot be tested for {requested_name}`,
+                           note='A protocol value holds an object of a class, or a record',
+                           help=`Test for a class or a record that conforms to {actual_name}`)
+                return ''
+            let failure = self.records.value_conformance(requested, held, self.active_generics)
+            if failure != '':
+                self.error(type_node.token, 'E0322', `A value of protocol {actual_name} never holds {requested_name}`, note=failure)
+                return ''
+            self.annotate(node, 'bool', '@type-test', requested)
+            return 'bool'
         let variants = self.union_members(held)
         let selected = self.records.base(requested) == 'Union' ? self.records.arguments(requested) : [requested]
         for member in selected:

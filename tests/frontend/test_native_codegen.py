@@ -199,6 +199,41 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_tests_and_narrows_named_option_payload(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "model.sl").write_text("export record Entry:\n    text: string\n")
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import model as model
+from model import Entry
+fn make(label: string) -> Option[model.Entry]:
+    return Entry { text: `{label}!` }
+fn choose(use_existing: bool, existing: Option[model.Entry]) -> Option[model.Entry]:
+    let result = use_existing ? existing : Entry { text: 'new' }
+    return result
+fn inspect(item: Option[model.Entry]) -> string:
+    if item is not model.Entry:
+        return 'absent'
+    return item.text
+fn main():
+    print(make('temporary') is model.Entry)
+    print(inspect(choose(true, make('present'))))
+    print(inspect(choose(true, None)))
+    print(inspect(choose(false, None)))
+"""
+    )
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "compile-object", source, output], text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "true\npresent!\nabsent\nnew\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_widens_numeric_ternary_arms(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn choose(first: bool, wide: int64) -> int64:
     let value = first ? 1 : wide

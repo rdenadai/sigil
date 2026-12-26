@@ -23,6 +23,10 @@
         let rhs = node.children.get(1)
         if operator == 'IN' or node.value == 'not in':
             return self.membership_type(node, lhs, rhs)
+        if operator == 'IS':
+            let target = self.named_type_test(rhs)
+            if target is Node:
+                return self.type_test(node, target)
         let compare = operator in ['==', '!=']
         let right_index = compare and rhs.kind == 'Identifier' ? self.lookup(rhs.value) : -1
         let widen = expected in ['@wide-float', 'float64'] and self.literal_arithmetic(node)

@@ -8,7 +8,7 @@ from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTex
 from analyzer_effects import EffectOperations, HandlerCoverage
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_pointer, is_c_scalar
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
-from analyzer_flow import block_falls_through, loop_has_break, loop_never_exits, loop_repeated_names
+from analyzer_flow import block_falls_through, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure
 from analyzer_ownership import analyze_owned_body
 from analyzer_matrix import broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact
@@ -192,11 +192,15 @@ export class ScalarAnalysis:
                 return self.super_method(node, expected)
             let receiver = self.lookup(node.value)
             if receiver >= 0 and node.children.len() == 1:
-                let kind = self.bindings.get(receiver).type_name
+                let declared = self.bindings.get(receiver).type_name
+                let kind = self.narrowed.get(receiver, declared)
                 let layout = self.classes.get(self.records.base(kind))
-                if layout is ClassLayout:
-                    return self.class_member(node, layout, node.children.get(0), receiver, receiver_kind=kind, expected=expected)
-                return kind == '' ? '' : self.value_member(node, kind, node.children.get(0), receiver)
+                let selected = node.children.get(0)
+                let result = (layout is ClassLayout ? self.class_member(node, layout, selected, receiver, receiver_kind=kind, expected=expected) :
+                              kind == '' ? '' : self.value_member(node, kind, selected, receiver))
+                if kind != declared:
+                    self.annotate(node, result, '@narrowed', binding_index=receiver, variant=kind)
+                return result
             let class_name = self.records.class_types.get(node.value, '')
             let layout = self.classes.get(class_name)
             if layout is ClassLayout:
@@ -305,7 +309,7 @@ export class ScalarAnalysis:
         if node.kind == 'MatchExpression' or node.kind == 'MatchStatement':
             return self.match_value(node, expected)
         if node.kind == 'TypeTest':
-            return self.type_test(node)
+            return self.type_test(node, node.children.get(1))
         if node.kind == 'AssignmentExpression':
             return self.assignment(node)
         self.skip(node.token)

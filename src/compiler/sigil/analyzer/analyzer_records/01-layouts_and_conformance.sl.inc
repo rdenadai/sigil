@@ -417,7 +417,11 @@ export class RecordLayouts:
                     return `Record '{layout.source_name}' cannot conform to protocol '{required_layout.name}' with methods`
                 return self.check_fields(layout, actual, required_layout, required)
             return bound_failure(actual, protocol_name)
-        if protocol_name == 'Error':
+        if protocol_name in ['Error', 'sigil_module_3_std_8_language_4_core___Error']:
+            if object_layout is ClassLayout:
+                let shape = RecordLayout('Error', object_layout.node.token, GenericParameters())
+                shape.add(RecordField { name: 'message', kind: 'string', has_default: false })
+                return self.check_class_fields(object_layout, actual, shape, 'Error')
             if layout is RecordLayout:
                 let core = self.protocol_layout('sigil_module_3_std_8_language_4_core___Error')
                 if core is RecordLayout:

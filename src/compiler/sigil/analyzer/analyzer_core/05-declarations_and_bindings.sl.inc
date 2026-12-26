@@ -747,6 +747,12 @@
                 subject := left.kind == 'NoneLiteral' ? right : left
                 selected := 'none'
                 keep := truth != (condition.token.kind == '!=' or condition.value == 'is not')
+            else if condition.token.kind == 'IS':
+                let target = self.named_type_test(right)
+                if target is Node:
+                    subject := left
+                    selected := self.annotation(target)
+                    keep := truth != (condition.value == 'is not')
         if subject.kind != 'Identifier' or selected == '':
             return
         let index = self.lookup(subject.value)
@@ -757,6 +763,9 @@
             return
         let held = self.narrowed.get(index, symbol.type_name)
         let family = self.records.base(held)
+        if self.testable_protocol(held) and keep and selected != 'none':
+            self.narrowed.set(index, selected)
+            return
         if family not in ['Union', 'Option']:
             return
         if family == 'Option' and selected == 'none' and keep:

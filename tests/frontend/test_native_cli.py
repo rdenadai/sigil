@@ -91,6 +91,108 @@ fn main():
     assert json.loads(capsys.readouterr().out)["diagnostics"] == []
 
 
+@pytest.mark.parametrize("header", ["for index in 0..n:", "loop n > 0:"])
+def test_native_check_drops_option_narrowing_after_break(
+    native_frontend: None, capsys: pytest.CaptureFixture[str], tmp_path: Path, header: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        f"""class Folder:
+    pub size: int32 = 0
+fn inspect(item: Option[Folder], n: int32) -> int32:
+    let current = item
+    if current is None:
+        return 0
+    {header}
+        if n == 2:
+            current := None
+            break
+    return current.size
+"""
+    )
+
+    assert main(["check", "--format=json", str(source)]) == 0
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [(item["code"], item["message"]) for item in diagnostics] == [
+        ("E0362", "Type 'Option[Folder]' has no members")
+    ]
+
+
+@pytest.mark.e2e
+def test_native_runs_present_protocol_type_tests(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """record Small:
+    message: string
+    n: int32
+fn inspect(problem: Option[Error]) -> int32:
+    return problem is not None and problem is Small ? problem.n : 0
+fn main():
+    let problem: Error = Small { message: 'small', n: 7 }
+    print(inspect(problem))
+    print(inspect(None))
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    output = capfd.readouterr()
+    assert (output.out, output.err) == ("7\n0\n", "")
+
+
+@pytest.mark.e2e
+def test_native_runs_matches_on_optional_class_instances(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Widget:
+    pub label: string = 'value'
+fn label_of(item: Option[Widget]) -> string:
+    return match item:
+        obj: Widget => obj.label
+        None => 'empty'
+fn guarded_label(item: Option[Widget]) -> string:
+    return match item:
+        obj if obj is not None => obj.label
+        _ => 'empty'
+fn main():
+    print(label_of(Widget()))
+    print(label_of(None))
+    print(guarded_label(Widget()))
+    print(guarded_label(None))
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    output = capfd.readouterr()
+    assert (output.out, output.err) == ("value\nempty\nvalue\nempty\n", "")
+
+
+@pytest.mark.e2e
+def test_native_runs_nominal_option_type_tests(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """record Entry:
+    number: int32
+fn inspect(item: Option[Entry]) -> int32:
+    if item is Entry:
+        return item.number
+    return -1
+fn main():
+    print(inspect(Entry { number: 4 }))
+    print(inspect(None))
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    output = capfd.readouterr()
+    assert (output.out, output.err) == ("4\n-1\n", "")
+
+
 @pytest.mark.e2e
 def test_native_runs_nested_class_field_assignments(
     native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
