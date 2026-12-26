@@ -426,7 +426,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                         if key[0] in {"VariableDeclaration", "ConstantDeclaration"}
                         else "resolved_symbol"
                     )
-                if owner == "@narrowed":
+                if owner == "@narrowed" or (owner == "@field-target" and variant):
                     node.metadata[attribute] = NarrowedSymbol(
                         symbol.name,
                         wire_type(variant, types) if variant else semantic,
@@ -471,12 +471,19 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             if owner == "@narrowed":
                 continue
             if owner == "@field-target":
-                receiver = ASTNode(node.type, node.value, node.children, node.token, dict(node.metadata))
-                parent = receiver.children[0]
-                while parent.children[0].children:
-                    parent = parent.children[0]
-                member = parent.children[0]
-                parent.children = []
+                member = node.children[0]
+                if member.children:
+                    receiver = ASTNode(node.type, node.value, node.children, node.token, dict(node.metadata))
+                    parent = member
+                    while parent.children[0].children:
+                        parent = parent.children[0]
+                    member = parent.children[0]
+                    parent.children = []
+                else:
+                    symbol = node.metadata.get("resolved_local_receiver") or node.metadata["resolved_receiver_symbol"]
+                    receiver = ASTNode(
+                        ASTType.IDENTIFIER, node.value, token=node.token, metadata={"resolved_symbol": symbol}
+                    )
                 node_types[id(receiver)] = wire_type(reference, types)
                 node.value = f".sigil.native.field.{key[1]}.{key[2]}"
                 node.children = [member]

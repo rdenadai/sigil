@@ -157,7 +157,7 @@
         let patterns: list[Node] = []
         let family = self.records.base(subject)
         let optional_class = family == 'Option' and self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout
-        if (not optional_class and self.records.contains_class(subject)) or (self.class_order.len() != 0 and self.composite_enum_match(subject)):
+        if (family != 'Result' and not optional_class and self.records.contains_class(subject)) or (self.class_order.len() != 0 and self.composite_enum_match(subject)):
             self.skip(node.token)
             return ''
         let enumeration = self.records.enum_type(subject)

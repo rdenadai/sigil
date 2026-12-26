@@ -210,11 +210,18 @@ class Group:
     pub lead: WorkerRef
     fn new(lead: WorkerRef):
         self.lead = lead
-fn update(group: Group):
-    group.lead.current.done := true
-    group.lead.current.count += 7
+fn complete(worker: Option[Worker]):
+    if worker is Worker:
+        worker.done := true
+fn update(group: Option[Group]):
+    if group is Group:
+        complete(group.lead.current)
+        group.lead.current.count += 7
 fn main():
-    let worker = Worker()
+    let loaded: Result[Worker, string] = Ok(Worker())
+    let worker = match loaded:
+        Ok(found) => found
+        Err(_) => Worker()
     update(Group(WorkerRef(worker)))
     print(worker.done)
     print(worker.count)

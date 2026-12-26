@@ -562,8 +562,12 @@
             self.initialized_fields.add(member.value)
             self.assigned_fields.add(member.value)
         self.annotate(member, kind)
+        let declared = self.bindings.get(binding).type_name
+        let narrowed = self.narrowed.get(binding, '')
         if projected is Node:
-            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding)
+            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding, variant=narrowed)
+        else if receiver_kind != declared:
+            self.annotate(left, kind, '@field-target', receiver_kind, binding_index=binding, variant=receiver_kind)
         else:
             self.annotate(left, kind, binding_index=binding)
         return kind

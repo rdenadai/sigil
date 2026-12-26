@@ -607,7 +607,7 @@
             if left.kind == 'ClassMemberAccess' and left.children.len() == 1:
                 let origin = self.lookup(left.value)
                 if origin >= 0:
-                    let receiver = self.bindings.get(origin).type_name
+                    let receiver = self.narrowed.get(origin, self.bindings.get(origin).type_name)
                     let interface_layout = self.records.protocol_layout(receiver)
                     if interface_layout is RecordLayout:
                         return self.protocol_assignment(node, left, receiver, interface_layout, origin)
