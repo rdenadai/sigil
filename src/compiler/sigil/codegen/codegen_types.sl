@@ -1,11 +1,11 @@
 from analyzer_classes import ClassLayout
 from analyzer_ffi import is_c_pointer
-from analyzer_records import EnumLayout, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
+from analyzer_records import EnumLayout, RecordField, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
 from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass, specialize_class
 from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
-from codegen_records import LoweredRecord, record_type
+from codegen_records import LoweredRecord, record_templates, record_type
 from codegen_unit import CompileUnit
 
 export fn integer_width(kind: string) -> int64:
@@ -98,6 +98,15 @@ fn finite_specialization(kind: string) -> bool:
             return false
     return true
 
+fn layout_bindings(kind: string, bracket: int64, parameters: list[string]) -> Option[map[string, string]]:
+    let arguments = bracket < 0 ? [] : type_arguments(kind, bracket + 1)
+    if arguments.len() != parameters.len() or (bracket >= 0 and (kind.contains('$') or not finite_specialization(kind))):
+        return None
+    let bindings: map[string, string] = {}
+    for index in 0..arguments.len():
+        bindings.set(`${parameters.get(index)}`, arguments.get(index))
+    return bindings
+
 export fn iterator_element(kind: string) -> string:
     return kind.starts_with('Iterator[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
 
@@ -112,7 +121,9 @@ export class FunctionSpecialization:
         self.bindings = bindings
 
 export class LoweredTypes:
-    pub records: map[string, LoweredRecord]
+    records: map[string, LoweredRecord] = {}
+    record_sources: map[string, LoweredRecord] = {}
+    pub pending_records: list[LoweredRecord] = []
     objects: map[string, LoweredClass] = {}
     object_sources: map[string, ClassLayout] = {}
     concrete_sources: map[string, ClassLayout] = {}
@@ -132,8 +143,8 @@ export class LoweredTypes:
     pub text_types: list[string] = []
     text_labels: set[string] = {}
 
-    fn new(records: map[string, LoweredRecord], units: list[CompileUnit]):
-        self.records = records
+    fn new(units: list[CompileUnit]):
+        self.record_sources := record_templates(units)
         for unit in units:
             self.modules.set(unit.analysis.module_name, unit)
             for layout in unit.analysis.class_order:
@@ -151,6 +162,10 @@ export class LoweredTypes:
                     self.process_handles.set(handle_kind, 'process_child')
                 else if handle_kind == 'sigil_module_3_std_6_system_7_process___Pipe':
                     self.process_handles.set(handle_kind, 'stream')
+        for name, template in self.record_sources:
+            if template.parameters.len() == 0:
+                self.records.set(name, template)
+                self.pending_records.append(template)
         for layout in self.protocols.values():
             let pending: list[string] = []
             for parent in layout.source.parents:
@@ -165,6 +180,33 @@ export class LoweredTypes:
                     layout.parents.append(ancestor.name)
                     for above in ancestor.source.parents:
                         pending.append(above)
+
+    pub fn record_layout(self, kind: string) -> Option[LoweredRecord]:
+        let loaded = self.records.get(kind)
+        if loaded is LoweredRecord:
+            return loaded
+        let bracket = kind.find('[') ?? -1
+        let base = bracket < 0 ? kind : kind.slice(0, bracket)
+        let template = self.record_sources.get(base)
+        if template is not LoweredRecord:
+            return None
+        let substitutions = layout_bindings(kind, bracket, template.parameters)
+        if substitutions is not map[string, string]:
+            return None
+        let layout = template
+        if substitutions.len() > 0:
+            let unit = self.modules.get(template.scope)
+            if unit is not CompileUnit:
+                return None
+            let fields: list[RecordField] = []
+            for field in template.fields:
+                let concrete = unit.analysis.records.substitute(field.kind, substitutions)
+                fields.append(RecordField { ...field, kind: concrete })
+            layout := LoweredRecord(kind, template.source_name, fields, template.scope)
+            layout.defaults := template.defaults
+        self.records.set(kind, layout)
+        self.pending_records.append(layout)
+        return layout
 
     pub fn has_classes(self) -> bool:
         return self.object_sources.len() != 0
@@ -182,15 +224,10 @@ export class LoweredTypes:
         let template = self.object_sources.get(base)
         if template is not ClassLayout:
             return None
-        let arguments = bracket < 0 ? [] : type_arguments(kind, bracket + 1)
-        if arguments.len() != template.generics.names.len() or (bracket >= 0 and (kind.contains('$') or not finite_specialization(kind))):
-            return None
+        let bindings = layout_bindings(kind, bracket, template.generics.names)
         let unit = self.modules.get(template.module_name)
-        if unit is not CompileUnit:
+        if unit is not CompileUnit or bindings is not map[string, string]:
             return None
-        let bindings: map[string, string] = {}
-        for index in 0..arguments.len():
-            bindings.set(`${template.generics.names.get(index)}`, arguments.get(index))
         let records = unit.analysis.records
         let concrete = specialize_class(template, kind, bindings, records)
         let projections: map[string, string] = { base: kind }
@@ -264,7 +301,7 @@ export class LoweredTypes:
         let item = iterator_element(kind)
         if item != '':
             return self.available(item)
-        if (scalar(kind) or is_c_pointer(kind) or self.records.get(kind) is LoweredRecord or
+        if (scalar(kind) or is_c_pointer(kind) or self.record_layout(kind) is LoweredRecord or
             self.protocols.get(kind) is LoweredProtocol or self.reference_family(kind) != ''):
             return true
         if kind.starts_with('tuple['):
@@ -283,7 +320,7 @@ export class LoweredTypes:
     pub fn hashable(self, kind: string) -> bool:
         if scalar(kind) or kind == 'none' or self.enums.get(kind) is EnumLayout:
             return true
-        let layout = self.records.get(kind)
+        let layout = self.record_layout(kind)
         if layout is LoweredRecord:
             for field in layout.fields:
                 if not self.hashable(field.kind):

@@ -79,7 +79,7 @@
             self.native_declarations.set(callee, `declare void @{callee}({', '.join(types)})`)
             self.lines.append(`    call void @{callee}({', '.join(arguments)})`)
             return Ok(None)
-        let layout = self.layouts.records.get(kind)
+        let layout = self.layouts.record_layout(kind)
         if layout is LoweredRecord:
             self.write_record_text(layout, layout.source_name, address)
             return Ok(None)
@@ -150,7 +150,7 @@
         self.lines.append(`    switch i64 {tag}, label %done [ { ' '.join(cases) } ]`)
         for index in 0..layout.variants.len():
             let variant = layout.variants.get(index)
-            let record_layout = self.layouts.records.get(layout.records.get(variant, ''))
+            let record_layout = self.layouts.record_layout(layout.records.get(variant, ''))
             self.lines.append(`variant{index}:`)
             if record_layout is LoweredRecord and record_layout.fields.len() > 0:
                 let fields = self.output(`getelementptr {header}, ptr {value}, i32 1`)

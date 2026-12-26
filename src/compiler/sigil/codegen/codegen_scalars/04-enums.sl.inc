@@ -5,7 +5,7 @@ fn emit_enum_constants(layouts: LoweredTypes, sections: list[string]) -> None:
     for name, layout in layouts.enums:
         for index in 0..layout.variants.len():
             let variant = layout.variants.get(index)
-            let fields = layouts.records.get(layout.records.get(variant, ''))
+            let fields = layouts.record_layout(layout.records.get(variant, ''))
             if fields is LoweredRecord and fields.fields.len() == 0:
                 let label = enum_constant(name, variant)
                 sections.append(`{label} = private constant \{ i64, ptr, i64 \} \{ i64 0, ptr null, i64 {index} \}`)

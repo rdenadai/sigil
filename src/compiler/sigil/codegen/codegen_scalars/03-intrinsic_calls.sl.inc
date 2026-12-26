@@ -61,7 +61,7 @@
         let pointer = 'null'
         for index in 0..enumeration.variants.len():
             let variant = enumeration.variants.get(index)
-            let layout = self.layouts.records.get(enumeration.records.get(variant, ''))
+            let layout = self.layouts.record_layout(enumeration.records.get(variant, ''))
             if layout is not LoweredRecord or layout.fields.len() != 0:
                 return Err(unsupported(node))
             let matched = self.output(`icmp eq i64 {place}, {index}`)

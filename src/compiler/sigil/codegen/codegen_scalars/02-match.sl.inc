@@ -90,7 +90,7 @@
         if pattern.kind == 'TuplePattern' and value.kind.starts_with('tuple['):
             return self.test_tuple_pattern(pattern, value, rejected, names)
         if pattern.kind == 'StructPattern':
-            let layout = self.layouts.records.get(value.kind)
+            let layout = self.layouts.record_layout(value.kind)
             if layout is not LoweredRecord:
                 return Err(unsupported(pattern))
             for field in pattern.children:
@@ -155,7 +155,7 @@
         self.require_pattern(self.output(`icmp eq i64 {tag}, {index}`), rejected)
         if pattern.children.len() == 0:
             return Ok(None)
-        let layout = self.layouts.records.get(enumeration.records.get(variant, ''))
+        let layout = self.layouts.record_layout(enumeration.records.get(variant, ''))
         if layout is not LoweredRecord:
             return Err(unsupported(pattern))
         let fields = self.output(`getelementptr {header}, ptr {value.value}, i32 1`)

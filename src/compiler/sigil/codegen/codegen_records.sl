@@ -9,13 +9,15 @@ export class LoweredRecord:
     pub fields: list[RecordField]
     pub scope: string
     pub defaults: map[string, Node] = {}
+    pub parameters: list[string]
     indices: map[string, int64] = {}
 
-    fn new(name: string, source_name: string, fields: list[RecordField], scope: string):
+    fn new(name: string, source_name: string, fields: list[RecordField], scope: string, parameters: list[string] = []):
         self.name = name
         self.source_name = source_name
         self.fields = fields
         self.scope = scope
+        self.parameters = parameters
         for index in 0..fields.len():
             self.indices.set(fields.get(index).name, index)
 
@@ -25,12 +27,12 @@ export class LoweredRecord:
 export fn record_type(name: string) -> string:
     return `%record.{encoding.hex(encoding.utf8(name))}`
 
-export fn record_layouts(units: list[CompileUnit]) -> map[string, LoweredRecord]:
+export fn record_templates(units: list[CompileUnit]) -> map[string, LoweredRecord]:
     let layouts: map[string, LoweredRecord] = {}
     for unit in units:
         for layout in unit.analysis.records.ordered:
-            if layout.generics.names.len() == 0:
-                layouts.set(layout.name, LoweredRecord(layout.name, layout.source_name, layout.fields, unit.analysis.module_name))
+            let template = LoweredRecord(layout.name, layout.source_name, layout.fields, unit.analysis.module_name, layout.generics.names)
+            layouts.set(layout.name, template)
         for parsed in unit.nodes:
             let node = parsed.kind == 'ExportDeclaration' and parsed.value == 'declaration' ? parsed.children.get(0) : parsed
             if node.kind == 'RecordDeclaration':

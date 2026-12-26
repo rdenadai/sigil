@@ -58,7 +58,7 @@
             seed := self.output(`call i64 @sigil_hash_field(i64 {seed}, i64 {widened})`)
             # Sigil zeroes inactive payloads. Reference hashing accepts those nulls.
             return self.hash_fields(kind, value, parts, 1, seed)
-        let record_layout = self.layouts.records.get(kind)
+        let record_layout = self.layouts.record_layout(kind)
         let fields = tuple_parts(kind)
         if record_layout is LoweredRecord:
             for field in record_layout.fields:

@@ -123,9 +123,17 @@ fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool
             return false
     return signature.return_type == 'none' or layouts.available(signature.return_type)
 
+fn emit_record_type(layout: LoweredRecord, layouts: LoweredTypes) -> Result[string, CodegenError]:
+    let types: list[string] = []
+    for field in layout.fields:
+        if not layouts.available(field.kind):
+            return Err(CodegenError { message: `Native codegen cannot lower record field type {field.kind}` })
+        types.append(layouts.llvm_type(field.kind))
+    return Ok(`{record_type(layout.name)} = type \{ {', '.join(types)} \}`)
+
 fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Signature], constants: map[string, string],
               layouts: LoweredTypes, element_types: set[string], native_declarations: map[string, string],
-              globals: map[string, StorageSlot], sections: list[string], class_types: list[string]) -> Result[None, CodegenError]:
+              globals: map[string, StorageSlot], sections: list[string], type_declarations: list[string]) -> Result[None, CodegenError]:
     if layout.source.bases.len() > 1 or layout.source.static_fields.len() != 0:
         return Err(unsupported(layout.source.node))
     let types = ['i64', 'ptr', 'i64']
@@ -133,7 +141,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
         if not layouts.available(field.kind):
             return Err(unsupported(field.node))
         types.append(layouts.llvm_type(field.kind))
-    class_types.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
+    type_declarations.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
     for field in layout.source.fields.values():
         if field.initialized:
             let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
@@ -207,14 +215,14 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
 
 export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenError]:
     let functions: map[string, Signature] = {}
-    let layouts = LoweredTypes(record_layouts(units), units)
+    let layouts = LoweredTypes(units)
     let last = units.len() - 1
     for index in 0..units.len():
         try register_unit(units.get(index), functions, layouts, index == last)
     if last < 0 or functions.get(qualified(units.get(last).analysis.module_name, 'main')) is None:
         return Err(CodegenError { message: 'Native codegen requires a main function' })
-    # LLVM must see the sized class type before parsing a field address.
-    let class_types: list[string] = []
+    # LLVM must see sized types before parsing instructions that access their fields.
+    let type_declarations: list[string] = []
     let sections = ['', global_text('.integer_overflow', 'integer overflow'),
                     global_text('.abs_overflow', 'abs: integer overflow'),
                     global_text('.zero_divisor', 'division by zero'),
@@ -290,13 +298,6 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
     for operator in ['sadd', 'ssub', 'smul']:
         for ty in ['i8', 'i32', 'i64']:
             sections.append(`declare \{ {ty}, i1 \} @llvm.{operator}.with.overflow.{ty}({ty}, {ty})`)
-    for name, record_layout in layouts.records:
-        let types: list[string] = []
-        for field in record_layout.fields:
-            if not layouts.available(field.kind):
-                return Err(CodegenError { message: `Native codegen cannot lower record field type {field.kind}` })
-            types.append(layouts.llvm_type(field.kind))
-        sections.append(`{record_type(name)} = type \{ {', '.join(types)} \}`)
     let element_types: set[string] = {}
     let globals: map[string, StorageSlot] = {}
     let initializers: list[string] = []
@@ -311,17 +312,24 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
             Err(problem) => problem.message
         if failure != '':
             return Err(CodegenError { message: `{unit.filename}: {failure}` })
+    let next_record: int64 = 0
     let next_class: int64 = 0
     let next_specialized: int64 = 0
     let next_default: int64 = 0
-    loop next_class < layouts.pending_objects.len() or next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len():
+    loop (next_record < layouts.pending_records.len() or next_class < layouts.pending_objects.len() or
+          next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len()):
+        if next_record < layouts.pending_records.len():
+            let layout = layouts.pending_records.get(next_record)
+            next_record += 1
+            type_declarations.append(try emit_record_type(layout, layouts))
+            continue
         if next_class < layouts.pending_objects.len():
             let layout = layouts.pending_objects.get(next_class)
             next_class += 1
             let unit = layouts.modules.get(layout.source.module_name)
             if unit is not CompileUnit:
                 return Err(unsupported(layout.source.node))
-            let failure = match emit_class(unit, layout, functions, constants, layouts, element_types, external, globals, sections, class_types):
+            let failure = match emit_class(unit, layout, functions, constants, layouts, element_types, external, globals, sections, type_declarations):
                 Ok(_) => ''
                 Err(issue) => issue.message
             if failure != '':
@@ -361,6 +369,6 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
         sections.append(declaration)
     for name, value in constants:
         sections.append(global_text(name, value))
-    sections.set(0, '\n'.join(class_types))
+    sections.set(0, '\n'.join(type_declarations))
     sections.append('')
     return Ok('\n'.join(sections))

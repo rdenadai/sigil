@@ -96,9 +96,9 @@ Generic class instances have a concrete field layout and method table, including
 single inheritance, constructors, and default arguments.
 It also covers scalar functions, checked integer operations,
 floating-point arithmetic, control flow, strings and string interpolation. It
-also supports records with explicit field values, `Option` and `Result`
-values, `??`, ternaries, and `try` with the same error type as the enclosing
-function. Fixed-arity C imports and typed pointer operations use the C ABI.
+also supports records with explicit field values, including concrete
+specializations of generic records. It supports `Option` and `Result` values,
+`??`, ternaries, and `try` with the same error type as the enclosing function. Fixed-arity C imports and typed pointer operations use the C ABI.
 Lists use the existing runtime for storage, element ownership and indexed
 operations. List elements can hold other lists, and record fields take frozen
 copies of lists. A `for` loop can use a list, a range expression, or a direct

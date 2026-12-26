@@ -185,3 +185,39 @@ fn main():
         "base=text-7; tag=fresh (fresh)\nbase=9000000000; tag=9000000000\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_codegen_specializes_record_storage_and_defaults(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "messages.sl").write_text(
+        """module messages
+
+export record Message[T]:
+    value: T
+    history: list[string] = []
+    fallback: Option[int32] = None
+
+export record Envelope[T]:
+    message: Message[T]
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from messages import Envelope, Message
+
+fn deliver[T](value: T) -> Envelope[T]:
+    return Envelope { message: Message { value: value } }
+
+fn main():
+    let number = deliver(7)
+    let words = [`text-{42}`]
+    let packet = deliver(words)
+    words.append('later')
+    print(number.message.value)
+    print(number.message.history.len())
+    print(number.message.fallback is None)
+    print(packet.message.value)
+    print(packet.message.history.len())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\n0\ntrue\n[text-42]\n0\n", "")

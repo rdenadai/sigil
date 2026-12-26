@@ -33,7 +33,7 @@
                 ProtocolWitness { concrete: operand.kind, requirement: parent })
         if self.layouts.object_layout(operand.kind) is LoweredClass:
             return Ok(self.protocol_pair(target, operand.value, witness, operand.owned))
-        if self.layouts.records.get(operand.kind) is not LoweredRecord:
+        if self.layouts.record_layout(operand.kind) is not LoweredRecord:
             return Err(unsupported(node))
         let ty = self.layouts.llvm_type(operand.kind)
         let slot = self.entry_slot(ty)
@@ -46,7 +46,7 @@
 
     fn protocol_unbox(self, source: Operand, kind: string) -> Operand:
         let data = self.protocol_part(source, 0)
-        let value = self.layouts.records.get(kind) is LoweredRecord ? self.boxed_record(data, kind) : data
+        let value = self.layouts.record_layout(kind) is LoweredRecord ? self.boxed_record(data, kind) : data
         return Operand { kind: kind, value: value }
 
     fn boxed_record(self, data: string, kind: string) -> string:

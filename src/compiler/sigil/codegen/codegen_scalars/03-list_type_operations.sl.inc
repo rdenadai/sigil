@@ -64,7 +64,7 @@
             let b = self.output(`extractvalue {ty} {right}, 0`)
             let same = self.output(`icmp eq {tag_type} {a}, {b}`)
             return self.equal_fields(ty, left, right, parts, 1, same)
-        let layout = self.layouts.records.get(kind)
+        let layout = self.layouts.record_layout(kind)
         if layout is LoweredRecord:
             let types: list[string] = []
             for field in layout.fields:

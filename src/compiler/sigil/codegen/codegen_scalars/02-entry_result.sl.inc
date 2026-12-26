@@ -21,7 +21,7 @@
         return Ok(self.output(`zext i1 {failed} to i32`))
 
     fn report_main_error_record(self, error: Operand) -> Result[None, CodegenError]:
-        let layout = self.layouts.records.get(error.kind)
+        let layout = self.layouts.record_layout(error.kind)
         if layout is not LoweredRecord:
             return Err(CodegenError { message: `Native codegen cannot report {error.kind}` })
         let ty = self.layouts.llvm_type(error.kind)

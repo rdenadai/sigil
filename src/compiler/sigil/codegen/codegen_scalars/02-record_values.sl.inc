@@ -1,5 +1,5 @@
     fn record_expression(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let layout = self.layouts.records.get(kind)
+        let layout = self.layouts.record_layout(kind)
         if layout is not LoweredRecord:
             return Err(unsupported(node))
         let aggregate = 'zeroinitializer'

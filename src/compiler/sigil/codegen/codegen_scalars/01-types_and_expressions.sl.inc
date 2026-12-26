@@ -14,7 +14,7 @@ from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from codegen_objects import CLASS_NAME_SLOT, CLASS_SNAPSHOT_SLOT, CLASS_TEXT_SLOT, LoweredClass, class_symbol, class_type
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_VALUE, protocol_box_table, protocol_tag, protocol_witness_name
-from codegen_records import LoweredRecord, record_layouts, record_type
+from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, scalar, set_element, sum_parts, task_result, tuple_parts, width
 from lexer_core import Token
 from parser_ast import Node
@@ -172,7 +172,7 @@ class ScalarFunction:
             let value = self.output(`extractvalue {ty} {loaded}, 1`)
             return Operand { kind: narrowed, value: value }
         if (narrowed != stored.kind and self.layouts.protocols.get(stored.kind) is LoweredProtocol and
-            (self.layouts.records.get(narrowed) is LoweredRecord or self.layouts.object_layout(narrowed) is LoweredClass)):
+            (self.layouts.record_layout(narrowed) is LoweredRecord or self.layouts.object_layout(narrowed) is LoweredClass)):
             return self.protocol_unbox(Operand { kind: stored.kind, value: loaded }, narrowed)
         return Operand { kind: stored.kind, value: loaded }
 
@@ -370,7 +370,7 @@ class ScalarFunction:
             return self.hashed_member(receiver, member, token)
         if scalar(receiver.kind):
             return self.lower_text_member(receiver, member, token)
-        let layout = self.layouts.records.get(receiver.kind)
+        let layout = self.layouts.record_layout(receiver.kind)
         if layout is not LoweredRecord or member.kind != 'ClassMemberAccess':
             return Err(unsupported(member))
         let index = layout.field_index(member.value)
@@ -704,7 +704,7 @@ class ScalarFunction:
             return Err(unsupported(operator))
         let family = self.layouts.reference_family(left.kind)
         let aggregate = (left.kind.starts_with('tuple[') or sum_parts(left.kind).len() != 0 or
-            self.layouts.records.get(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
+            self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'array', 'map', 'set'] or aggregate):
             if predicate not in ['eq', 'ne']:
                 return Err(unsupported(operator))
