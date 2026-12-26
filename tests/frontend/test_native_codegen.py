@@ -131,6 +131,8 @@ fn main():
     let negative = -7
     print(negative // 3)
     print(negative % 3)
+    print(negative // 4)
+    print(negative % 4)
     print(halve(7) / 2)
     print(bool(2))
     print(int32(-2.9))
@@ -145,7 +147,7 @@ fn main():
     executable = tmp_path / "program"
     assert compiler.link_program(output, executable, tmp_path, LinkOptions())
     execution = subprocess.run([executable], text=True, capture_output=True, timeout=15)
-    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "-3\n2\n1.75\ntrue\n-2\nfalse\n", "")
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "-3\n2\n-2\n1\n1.75\ntrue\n-2\nfalse\n", "")
 
 
 @pytest.mark.e2e

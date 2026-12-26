@@ -14,6 +14,16 @@ from parser_ast import Node
 fn signed(kind: string) -> bool:
     return kind in ['int8', 'int32', 'int64']
 
+fn power_of_two_shift(value: int64) -> int64:
+    if value < 1 or (value & (value - 1)) != 0:
+        return -1
+    let shift: int64 = 0
+    let remaining = value
+    loop remaining > 1:
+        remaining := remaining >> 1
+        shift += 1
+    return shift
+
 record Operand:
     kind: string
     value: string
@@ -427,6 +437,15 @@ class ScalarFunction:
             let checked = self.checked(operation, kind, left, right, node.token)
             return Ok(Operand { kind: kind, value: checked })
         if operator in ['//', '%'] and (signed(kind) or kind == 'byte'):
+            let divisor = signed_integer_literal(rhs) ?? 0
+            let shift = power_of_two_shift(divisor)
+            let bits = width(kind) - int64(signed(kind) ? 1 : 0)
+            if shift >= 0 and shift < bits:
+                # A positive power of two rounds the quotient down even for negative inputs.
+                let operation = kind == 'byte' ? 'lshr' : 'ashr'
+                let lowered = (operator == '%' ? self.output(`and {ty} {left}, {divisor - 1}`) :
+                               self.output(`{operation} {ty} {left}, {shift}`))
+                return Ok(Operand { kind: kind, value: lowered })
             let result = self.integer_division(node.token, kind, left, right)
             return Ok(Operand { kind: kind, value: result })
         if operator in ['<<', '>>']:
