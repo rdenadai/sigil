@@ -173,7 +173,7 @@ fn main() -> Result[None, Error]:
 
 ## Decisions
 
-| Question | Recommendation |
+| Question | Answer |
 |---|---|
 | Methods or fields for the parts? | methods, and `abs(z)` as for every number |
 | Infer `Matrix[complex]` from a literal? | no: a literal without a type is a `Matrix[float64]`, whatever is in it |
@@ -181,11 +181,6 @@ fn main() -> Result[None, Error]:
 | Does `matmul` of two vectors conjugate the left one? | no: write `a.conjugate().matmul(b)` |
 | `var` and `std`? | errors for now: that the variance of complex numbers is real surprises many |
 | `std.numbers.linalg` with complex matrices, now or later? | later, with LAPACK (#667), instead of a second version of our own C. Until then it is an error (E0307) |
-
-## Decisions for review
-
-| Question | Recommendation |
-|---|---|
 | `z / 0` ends the program today, and for floats it is an infinity. Which one for `complex`? | an infinity or a NaN, for one number and for a matrix: one wrong element should not end a program with a million good ones |
 | `complex` cannot be a key, but `hash(z)` works today and `complex` counts as `Hashable`. Keep that? | no: it is not `Hashable`, and `hash(z)` is an error. Then one rule explains all of it |
 | May a `Matrix[float64]` meet complex values without `convert`? SEP-059 asks for equal element types | yes: nothing is lost, and most formulas with complex numbers have real ones too |
