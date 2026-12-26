@@ -7,6 +7,8 @@
 #define SIGIL_CLASS_FROZEN (UINT64_C(1) << 63)
 #define SIGIL_CLASS_FLAGS (SIGIL_CLASS_FROZEN | SIGIL_CLASS_WATCHED)
 
+/* A thread takes this many ids at once: an atomic addition for each object costs more than the rest of its header. */
+#define CLASS_ID_BLOCK 1024
 static _Atomic uint64_t next_class_id = 1;
 const uint8_t sigil_vtable_marker = 0;
 const sigil_worker_hooks *sigil_workers;
@@ -116,7 +118,12 @@ void sigil_snapshot_leave(void *token) {
 }
 
 uint64_t sigil_class_new_id(void) {
-    return atomic_fetch_add_explicit(&next_class_id, 1, memory_order_relaxed);
+    static _Thread_local uint64_t next, end;
+    if (next == end) {
+        next = atomic_fetch_add_explicit(&next_class_id, CLASS_ID_BLOCK, memory_order_relaxed);
+        end = next + CLASS_ID_BLOCK;
+    }
+    return next++;
 }
 
 uint64_t sigil_hash_string(const char *value) {
@@ -129,6 +136,7 @@ uint64_t sigil_hash_string(const char *value) {
     return hash;
 }
 
+/* Generated code has the same retain and release (src/codegen/class_counts.py). */
 void sigil_class_retain(void *object) {
     if (object != NULL) {
         uint64_t header = ((uint64_t *)object)[0];
@@ -156,29 +164,33 @@ static void sigil_class_destroy(void *object) {
     free(object);
 }
 
-void sigil_class_release(void *object) {
-    if (object != NULL) {
-        uint64_t header = ((uint64_t *)object)[0];
-        uint64_t count = (header & ~SIGIL_CLASS_FLAGS) - 1;
-        ((uint64_t *)object)[0] = (header & SIGIL_CLASS_FLAGS) | count;
-        if (count != 0) return;
-        /* Before the object waits or loses its fields: code that runs until then must not get it back. */
-        if (header & SIGIL_CLASS_WATCHED) sigil_weak_clear(object);
-        if (destroying_object) {
-            if (sigil_release_tracer != NULL && sigil_release_tracer(object)) return;
-            *(void **)object = pending_objects;
-            pending_objects = object;
-            return;
-        }
-        destroying_object = 1;
-        sigil_class_destroy(object);
-        while (pending_objects != NULL) {
-            void *next = pending_objects;
-            pending_objects = *(void **)next;
-            sigil_class_destroy(next);
-        }
-        destroying_object = 0;
+/* Release an object that has one owner. */
+void sigil_class_release_last(void *object) {
+    uint64_t header = ((uint64_t *)object)[0];
+    ((uint64_t *)object)[0] = header & SIGIL_CLASS_FLAGS;
+    /* Before the object waits or loses its fields: code that runs until then must not get it back. */
+    if (header & SIGIL_CLASS_WATCHED) sigil_weak_clear(object);
+    if (destroying_object) {
+        if (sigil_release_tracer != NULL && sigil_release_tracer(object)) return;
+        *(void **)object = pending_objects;
+        pending_objects = object;
+        return;
     }
+    destroying_object = 1;
+    sigil_class_destroy(object);
+    while (pending_objects != NULL) {
+        void *next = pending_objects;
+        pending_objects = *(void **)next;
+        sigil_class_destroy(next);
+    }
+    destroying_object = 0;
+}
+
+void sigil_class_release(void *object) {
+    if (object == NULL) return;
+    uint64_t *header = object;
+    if ((*header & ~SIGIL_CLASS_FLAGS) == 1) sigil_class_release_last(object);
+    else --*header;
 }
 
 sigil_release_state sigil_class_release_suspend(void) {
