@@ -56,14 +56,11 @@
             return ''
         if left == '' or right == '':
             return ''
-        if operator == 'IS' and ((left == 'none' and self.records.base(right) == 'Option') or
-                                 (right == 'none' and self.records.base(left) == 'Option')):
-            return 'bool'
         let presence = ((left == 'none' and self.records.base(right) != 'Union') or
                         (right == 'none' and self.records.base(left) != 'Union'))
         if compare and not presence and (not self.supports_comparing_tasks(left, node.token) or not self.supports_comparing_tasks(right, node.token)):
             return ''
-        if self.records.base(left) == 'Matrix' or self.records.base(right) == 'Matrix':
+        if operator != 'IS' and (self.records.base(left) == 'Matrix' or self.records.base(right) == 'Matrix'):
             return self.matrix_binary(node, left, right)
         if self.records.junction(left) or self.records.junction(right):
             let adapted_right = self.adapt_junction_operand(rhs, right, self.homogeneous_number(left, 0))
@@ -159,6 +156,8 @@
         let lhs = node.children.get(0)
         let rhs = node.children.get(1)
         let operator = node.token.kind
+        if operator == 'IS':
+            return self.identity_type(node, left_kind, right_kind, distributed)
         let left = left_kind
         let right = right_kind
         if operator == 'AND' or operator == 'OR':
@@ -264,6 +263,54 @@
             if operator == '/' and integer_type(left):
                 return left == 'int64' ? 'float64' : 'float32'
         return left
+
+    fn identity_type(self, node: Node, left_kind: string, right_kind: string, distributed: bool) -> string:
+        let left = left_kind
+        let right = right_kind
+        if left == 'none' or right == 'none':
+            let held = left == 'none' ? right : left
+            if self.records.base(held) == 'Union':
+                return self.reject_union_absence(node.token, held)
+            return 'bool'
+        if left != right and not distributed and numeric_type(left) and numeric_type(right):
+            right := self.identity_literal(node.children.get(1), right, left)
+            if right == '':
+                return ''
+            if left != right:
+                left := self.identity_literal(node.children.get(0), left, right)
+                if left == '':
+                    return ''
+        let lhs = self.records.base(left)
+        let rhs = self.records.base(right)
+        let class_pair = self.classes.get(lhs) is ClassLayout and self.classes.get(rhs) is ClassLayout
+        if left == right and (numeric_type(left) or left in ['bool', 'char', 'string'] or class_pair or
+                              lhs in ['array', 'list', 'set', 'map', 'Matrix', 'range', 'Iterator']):
+            return 'bool'
+        if class_pair and left == lhs and right == rhs and (self.records.accepts(left, right) or self.records.accepts(right, left)):
+            return 'bool'
+        self.error(node.token, 'E0300', `Cannot compare identity of {self.records.shown(left)} with {self.records.shown(right)}`)
+        return ''
+
+    fn identity_literal(self, node: Node, actual: string, target: string) -> string:
+        if target == 'complex':
+            return actual
+        if target == 'byte':
+            let exact = signed_integer_literal(node)
+            if exact is int64 and (exact < 0 or exact > 255):
+                self.error(node.token, 'E0380', `Value {exact} out of range for byte`)
+                return ''
+        return self.adapt_junction_operand(node, actual, target)
+
+    fn reject_union_absence(self, token: Token, kind: string) -> string:
+        let note = 'A union cannot hold None'
+        let help = 'Remove the test; use Option[...] for a value that may be absent'
+        for member in self.records.arguments(kind):
+            if self.records.base(member) == 'Option':
+                note := 'A union cannot hold None; absence lives in its Option members'
+                help := ''.join(['Match the Option member, `o: ', self.records.shown(member), ' => ...`, and test `o is None` inside it'])
+                break
+        self.error(token, 'E0322', `None is not a member of {self.records.shown(kind)}`, note=note, help=help)
+        return ''
 
     fn core_class_method(self, kind: string, name: string) -> Option[ClassMethod]:
         let owner = self.records.root_method(kind, name)

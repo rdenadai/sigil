@@ -72,6 +72,10 @@ fn main() -> int32:
     [
         ("fn main() -> int32:\n    return false\n", "Cannot return bool"),
         (
+            "fn main():\n    let numbers = [1]\n    let words = ['a']\n    print(numbers is words)\n",
+            "E0300: Cannot compare identity of list[int32] with list[string]",
+        ),
+        (
             "fn main():\n    let values: array[int32, 2] = ![1, 2]\n",
             "Native codegen has no lowering for ArrayLiteral",
         ),
@@ -322,6 +326,39 @@ fn main():
     assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
     result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
     assert (result.returncode, result.stdout, result.stderr) == (0, "0\nvalue\n0\n0\n0\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_compares_identity_and_option_presence(native_codegen: Path, tmp_path: Path) -> None:
+    source = """fn fresh() -> list[int32]:
+    return [1, 2]
+fn text(n: int32) -> string:
+    return `item {n}`
+fn main():
+    let values = fresh()
+    let alias = values
+    print(values is alias)
+    print(values is not fresh())
+    print(values is not (values := fresh()))
+    print(text(4) is text(4))
+    print(None is None)
+    let maybe: Option[list[int32]] = None
+    print(maybe is None)
+    maybe := values
+    print(None is not maybe)
+    print(float64(1) is 1)
+    print(1 is not None)
+"""
+    output = tmp_path / "program.o"
+    build = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=20
+    )
+    assert (build.returncode, build.stdout, build.stderr) == (0, "", "")
+
+    executable = tmp_path / "program"
+    assert compiler.link_program(output, executable, tmp_path, LinkOptions(), sanitize=True)
+    result = subprocess.run([executable], text=True, capture_output=True, timeout=15)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\n" * 9, "")
 
 
 @pytest.mark.e2e

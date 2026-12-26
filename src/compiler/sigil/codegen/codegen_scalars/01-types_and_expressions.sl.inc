@@ -184,7 +184,10 @@ class ScalarFunction:
             return Err(unsupported(node))
         if node.kind == 'IntegerLiteral':
             let number = integer_literal(node.value)
-            return number is int64 ? Ok(Operand { kind: kind, value: number.to_string() }) : Err(unsupported(node))
+            if number is not int64:
+                return Err(unsupported(node))
+            let value = floating(kind) ? self.output(`sitofp i64 {number} to {llvm_type(kind)}`) : number.to_string()
+            return Ok(Operand { kind: kind, value: value })
         if node.kind == 'StringLiteral':
             return Ok(self.literal_text(try decode_text(node.value)))
         if node.kind == 'StringTemplate':
@@ -267,6 +270,7 @@ class ScalarFunction:
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@type-test':
                 return self.option_type_test(node, info.reference_name)
+            return self.identity(node)
         if node.kind in ['BinaryExpression', 'LogicalExpression']:
             if kind == 'bool':
                 let result = node.token.kind in ['AND', 'OR'] ? try self.logic(node) : try self.compare(node)

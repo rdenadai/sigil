@@ -225,12 +225,14 @@ fn main():
     update(Group(WorkerRef(worker)))
     print(worker.done)
     print(worker.count)
+    print(worker is worker)
+    print(worker is not Worker())
 """
     )
 
     assert main(["run", str(source)]) == 0
     output = capfd.readouterr()
-    assert (output.out, output.err) == ("true\n7\n", "")
+    assert (output.out, output.err) == ("true\n7\ntrue\ntrue\n", "")
 
 
 @pytest.mark.e2e
