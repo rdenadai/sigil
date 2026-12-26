@@ -61,6 +61,43 @@
     fn range_number(self, node: Node) -> Result[string, CodegenError]:
         return self.coerce(try self.expression(node), 'int64', node)
 
+    fn string_for(self, node: Node, source: Node) -> Result[bool, CodegenError]:
+        let initial = try self.expression(source)
+        let owned = Operand { kind: 'string', value: self.retain(initial), owned: true }
+        self.hold_temporary(owned)
+        let offset = self.entry_slot('i64')
+        let storage = self.entry_slot('i32')
+        let indexed = node.children.get(0).children.len() == 2
+        let index_slot = indexed ? self.entry_slot('i64') : ''
+        let label = self.next_label()
+        let condition = `string_test{label}`
+        let body = `string_body{label}`
+        let done = `string_done{label}`
+        self.lines.append(`    store i64 0, ptr {offset}`)
+        if indexed:
+            self.lines.append(`    store i64 0, ptr {index_slot}`)
+        self.lines.append(`    br label %{condition}`)
+        self.lines.append(`{condition}:`)
+        let position = self.output(`load i64, ptr {offset}`)
+        let next = self.output(`call i64 @sigil_string_next_scalar(ptr {owned.value}, i64 {position}, ptr {storage})`)
+        let more = self.output(`icmp ne i64 {next}, 0`)
+        self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
+        self.lines.append(`{body}:`)
+        self.lines.append(`    store i64 {next}, ptr {offset}`)
+        let value = self.output(`load i32, ptr {storage}`)
+        let item = Operand { kind: 'char', value: value }
+        let operands = [item]
+        if indexed:
+            let index = self.output(`load i64, ptr {index_slot}`)
+            let following = self.output(`add i64 {index}, 1`)
+            self.lines.append(`    store i64 {following}, ptr {index_slot}`)
+            operands.insert(0, Operand { kind: 'int64', value: index })
+        try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len() }, operands)
+        self.lines.append(`{done}:`)
+        let _ = self.managed_slots.pop()
+        self.release(owned)
+        return Ok(false)
+
     fn range_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
         let count = source.children.len()
         let start = count == 1 ? '0' : try self.range_number(source.children.get(0))
@@ -115,6 +152,8 @@
         let element = list_element(kind)
         if element != '':
             return self.list_for(node, source, element)
+        if kind == 'string':
+            return self.string_for(node, source)
         if kind.starts_with('range[') and (source.kind == 'RangeExpression' or
             source.kind == 'CallExpression' and source.value == 'range' and self.signatures.get(qualified(self.scope, 'range')) is None):
             return self.range_for(node, source, kind.slice(6, kind.len() - 1))

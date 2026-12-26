@@ -56,6 +56,7 @@ fn list_runtime() -> list[string]:
 
 fn text_runtime() -> list[string]:
     return ['declare i64 @sigil_string_scalar_length(ptr)', 'declare ptr @sigil_string_slice(ptr, i64, i64)',
+            'declare i64 @sigil_string_next_scalar(ptr, i64, ptr)',
             'declare ptr @sigil_string_repeat(ptr, i64)', 'declare ptr @sigil_string_pad_start(ptr, i64, i32)',
             'declare ptr @sigil_string_pad_end(ptr, i64, i32)', 'declare ptr @sigil_string_trim(ptr)',
             'declare ptr @sigil_string_trim_start(ptr)', 'declare ptr @sigil_string_trim_end(ptr)',

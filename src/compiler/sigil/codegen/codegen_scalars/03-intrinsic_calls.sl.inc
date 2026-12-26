@@ -15,12 +15,15 @@
             if kind not in ['float32', 'float64']:
                 return Err(unsupported(node))
             callee := `{callee}.{kind == 'float32' ? 'f32' : 'f64'}`
-        let element = list_element(kind)
+        let parts = sum_parts(kind)
+        let returned = parts.len() == 2 ? parts.get(0) : kind
+        let option = sum_parts(returned)
+        let element = list_element(option.len() == 1 ? option.get(0) : returned)
         if element != '':
             self.element_types.add(element)
             parameters.append('ptr')
             arguments.append(`ptr @{element_operations(element)}`)
-        let aggregate = sum_parts(kind).len() > 0
+        let aggregate = parts.len() > 0
         let slot = ''
         let ty = llvm_type(kind)
         let result_type = ty
