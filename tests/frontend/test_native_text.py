@@ -8,6 +8,7 @@ import pytest
 
 from src import main as compiler
 from src.cli.toolchain import LinkOptions
+from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
@@ -66,3 +67,82 @@ fn main():
     )
     expected = "1: 🙂\n2: λ\né\nok\n🙂\nfrom_hex: expected a digit at position 0 but got 'é'\n"
     assert (execution.returncode, execution.stdout, execution.stderr) == (0, expected, "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_formats_composite_values(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Kind:
+    Ready
+record Entry:
+    status: Kind
+    values: list[int64]
+fn outcome(good: bool) -> Result[list[int64], string]:
+    if good:
+        return Ok([7, 8])
+    return Err('failed')
+fn main():
+    let first: list[int64] = [1, 2]
+    let nested: list[list[int64]] = [first, []]
+    let missing: Option[string] = None
+    let some: Option[string] = '🙂'
+    let items: set[int64] = {9}
+    let named: map[string, list[int64]] = {'key': first}
+    let flags = (false, char('é'), byte(255), int8(-7))
+    print(`{first} {nested} {missing} {some} {items} {named}`)
+    print(`{flags} {(true,)} {()}`)
+    print(`{outcome(true)} {outcome(false)}`)
+    print(Entry { status: Kind.Ready, values: first })
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "[1, 2] [[1, 2], []] None 🙂 {9} {key: [1, 2]}\n"
+        "(false, U+00E9, 255, -7) (true,) ()\n"
+        "Ok([7, 8]) Err(failed)\nEntry { status: Ready, values: [1, 2] }\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_keeps_class_text_output_separate_from_templates(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Item:
+    pub value: string = 'value'
+    pub fn to_string(self) -> string:
+        print('from to_string')
+        let parts: list[string] = [self.value]
+        return `{parts}`
+fn main():
+    let item = Item()
+    print(`before {item} after`)
+    print(item)
+    print(string(item))
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (
+        0,
+        "from to_string\nbefore [value] after\nfrom to_string\n[value]\nfrom to_string\n[value]\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_releases_composite_template_text_on_try_failure(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn word(ok: bool) -> Result[string, string]:
+    if ok:
+        return Ok('last')
+    return Err('failed')
+fn format_line(ok: bool) -> Result[string, string]:
+    let values: list[string] = ['first', '🙂']
+    return Ok(`{values}: {try word(ok)}`)
+fn main():
+    print(format_line(false))
+    print(format_line(true))
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "Err(failed)\nOk([first, 🙂]: last)\n", "")

@@ -87,6 +87,8 @@ export class LoweredTypes:
     pub witnesses: map[string, ProtocolWitness] = {}
     pub defaults: list[DefaultExpression] = []
     default_labels: set[string] = {}
+    pub text_types: list[string] = []
+    text_labels: set[string] = {}
 
     fn new(records: map[string, LoweredRecord], units: list[CompileUnit]):
         self.records = records
@@ -125,6 +127,10 @@ export class LoweredTypes:
     pub fn register_default(self, definition: DefaultExpression) -> None:
         if self.default_labels.add(definition.label):
             self.defaults.append(definition)
+
+    pub fn register_text(self, kind: string) -> None:
+        if self.text_labels.add(kind):
+            self.text_types.append(kind)
 
     pub fn reference_family(self, kind: string) -> string:
         if kind == 'string':

@@ -5,13 +5,15 @@ from parser_ast import Node
 
 export class LoweredRecord:
     pub name: string
+    pub source_name: string
     pub fields: list[RecordField]
     pub scope: string
     pub defaults: map[string, Node] = {}
     indices: map[string, int64] = {}
 
-    fn new(name: string, fields: list[RecordField], scope: string):
+    fn new(name: string, source_name: string, fields: list[RecordField], scope: string):
         self.name = name
+        self.source_name = source_name
         self.fields = fields
         self.scope = scope
         for index in 0..fields.len():
@@ -28,7 +30,7 @@ export fn record_layouts(units: list[CompileUnit]) -> map[string, LoweredRecord]
     for unit in units:
         for layout in unit.analysis.records.ordered:
             if layout.generics.names.len() == 0:
-                layouts.set(layout.name, LoweredRecord(layout.name, layout.fields, unit.analysis.module_name))
+                layouts.set(layout.name, LoweredRecord(layout.name, layout.source_name, layout.fields, unit.analysis.module_name))
         for parsed in unit.nodes:
             let node = parsed.kind == 'ExportDeclaration' and parsed.value == 'declaration' ? parsed.children.get(0) : parsed
             if node.kind == 'RecordDeclaration':

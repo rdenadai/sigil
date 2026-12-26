@@ -1,0 +1,178 @@
+    fn format_composite_text(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
+        let kind = operand.kind
+        if not self.layouts.available(kind) and kind != 'none':
+            return Err(unsupported(node))
+        let printer = self.text_printer(kind)
+        let ty = self.layouts.payload_type(kind)
+        let slot = self.entry_slot(ty)
+        let value = kind == 'none' ? '0' : self.retain(operand)
+        self.lines.append(`    store {ty} {value}, ptr {slot}`)
+        self.native_declarations.set('sigil_text_begin', 'declare void @sigil_text_begin()')
+        self.native_declarations.set('sigil_text_end', 'declare ptr @sigil_text_end()')
+        self.lines.append('    call void @sigil_text_begin()')
+        self.lines.append(`    call void {printer}(ptr {slot})`)
+        let text = self.output('call ptr @sigil_text_end()')
+        self.release(Operand { ...operand, owned: true })
+        return Ok(Operand { kind: 'string', value: text, owned: true })
+
+    fn text_printer(self, kind: string) -> string:
+        # These callbacks already consume the ABI's address of an element, including byte-sized bools.
+        let runtime = match kind:
+            'string' => 'sigil_print_string_item'
+            'char' => 'sigil_print_char_item'
+            'byte' or 'bool' => `sigil_junction_print_{kind}`
+            'int8' => 'sigil_junction_print_i8'
+            'int32' => 'sigil_junction_print_i32'
+            'int64' => 'sigil_junction_print_i64'
+            'float32' => 'sigil_junction_print_f32'
+            'float64' => 'sigil_junction_print_f64'
+            _ => ''
+        if runtime != '':
+            self.native_declarations.set(runtime, `declare void @{runtime}(ptr)`)
+            return `@{runtime}`
+        self.layouts.register_text(kind)
+        return self.text_printer_name(kind)
+
+    fn text_printer_name(self, kind: string) -> string:
+        return `@.sigil.text.{encoding.hex(encoding.utf8(kind))}`
+
+    fn emit_text_printers(self, sections: list[string]) -> Result[None, CodegenError]:
+        # Translating a printer can discover more types. Register each before traversing its fields.
+        let index: int64 = 0
+        loop index < self.layouts.text_types.len():
+            let kind = self.layouts.text_types.get(index)
+            index += 1
+            self.lines := []
+            self.allocations := []
+            self.cursor := 0
+            try self.write_value_text(kind, '%address')
+            self.lines.append('    ret void')
+            let name = self.text_printer_name(kind)
+            for line in self.defined_function(`internal void {name}(ptr %address)`, self.lines):
+                sections.append(line)
+        return Ok(None)
+
+    fn put_text(self, text: string) -> None:
+        let name = `.text.{encoding.hex(encoding.utf8(text))}`
+        self.constants.set(name, text)
+        self.native_declarations.set('sigil_put', 'declare void @sigil_put(ptr)')
+        self.lines.append(`    call void @sigil_put(ptr @{name})`)
+
+    fn write_value_text(self, kind: string, address: string) -> Result[None, CodegenError]:
+        if kind == 'none':
+            self.put_text('None')
+            return Ok(None)
+        let family = self.layouts.reference_family(kind)
+        if family in ['list', 'set', 'map']:
+            let parts = match family:
+                'list' => [list_element(kind)]
+                'set' => [set_element(kind)]
+                _ => map_parts(kind)
+            let value = self.output(`load ptr, ptr {address}`)
+            let arguments = [`ptr {value}`]
+            let types = ['ptr']
+            for part in parts:
+                arguments.append(`ptr {self.text_printer(part)}`)
+                types.append('ptr')
+            let callee = `sigil_print_{family}`
+            self.native_declarations.set(callee, `declare void @{callee}({', '.join(types)})`)
+            self.lines.append(`    call void @{callee}({', '.join(arguments)})`)
+            return Ok(None)
+        let layout = self.layouts.records.get(kind)
+        if layout is LoweredRecord:
+            self.write_record_text(layout, layout.source_name, address)
+            return Ok(None)
+        let enumeration = self.layouts.enums.get(kind)
+        if enumeration is EnumLayout:
+            self.write_enum_text(enumeration, address)
+            return Ok(None)
+        let object_layout = self.layouts.objects.get(kind)
+        if object_layout is LoweredClass:
+            self.write_object_text(object_layout, address)
+            return Ok(None)
+        if kind.starts_with('tuple['):
+            let parts = tuple_parts(kind)
+            self.put_text('(')
+            for index in 0..parts.len():
+                if index != 0:
+                    self.put_text(', ')
+                self.write_text_field(kind, parts.get(index), address, index)
+            self.put_text(parts.len() == 1 ? ',)' : ')')
+            return Ok(None)
+        let parts = sum_parts(kind)
+        if parts.len() != 0:
+            self.write_sum_text(kind, parts, address)
+            return Ok(None)
+        return Err(CodegenError { message: `Native codegen cannot format {kind} as text` })
+
+    fn write_text_field(self, kind: string, part: string, address: string, index: int64) -> None:
+        let field = self.output(`getelementptr {self.layouts.llvm_type(kind)}, ptr {address}, i32 0, i32 {index}`)
+        self.lines.append(`    call void {self.text_printer(part)}(ptr {field})`)
+
+    fn write_record_text(self, layout: LoweredRecord, name: string, address: string) -> None:
+        self.put_text(''.join([name, ' { ']))
+        for index in 0..layout.fields.len():
+            let field = layout.fields.get(index)
+            self.put_text(index == 0 ? `{field.name}: ` : `, {field.name}: `)
+            self.write_text_field(layout.name, field.kind, address, index)
+        self.put_text(layout.fields.len() == 0 ? '}' : ' }')
+
+    fn write_sum_text(self, kind: string, parts: list[string], address: string) -> None:
+        let option = parts.len() == 1
+        let tag = self.output(`load {option ? 'i1' : 'i8'}, ptr {address}`)
+        let present = option ? tag : self.output(`icmp eq i8 {tag}, 1`)
+        self.lines.append(`    br i1 {present}, label %present, label %absent`)
+        self.lines.append('present:')
+        if not option:
+            self.put_text('Ok(')
+        self.write_text_field(kind, parts.get(0), address, 1)
+        if not option:
+            self.put_text(')')
+        self.lines.append('    br label %done')
+        self.lines.append('absent:')
+        if option:
+            self.put_text('None')
+        else:
+            self.put_text('Err(')
+            self.write_text_field(kind, parts.get(1), address, 2)
+            self.put_text(')')
+        self.lines.append('    br label %done')
+        self.lines.append('done:')
+
+    fn write_enum_text(self, layout: EnumLayout, address: string) -> None:
+        let value = self.output(`load ptr, ptr {address}`)
+        let header = '{ i64, ptr, i64 }'
+        let tag_address = self.output(`getelementptr {header}, ptr {value}, i32 0, i32 2`)
+        let tag = self.output(`load i64, ptr {tag_address}`)
+        let cases: list[string] = []
+        for index in 0..layout.variants.len():
+            cases.append(`i64 {index}, label %variant{index}`)
+        self.lines.append(`    switch i64 {tag}, label %done [ { ' '.join(cases) } ]`)
+        for index in 0..layout.variants.len():
+            let variant = layout.variants.get(index)
+            let record_layout = self.layouts.records.get(layout.records.get(variant, ''))
+            self.lines.append(`variant{index}:`)
+            if record_layout is LoweredRecord and record_layout.fields.len() > 0:
+                let fields = self.output(`getelementptr {header}, ptr {value}, i32 1`)
+                self.write_record_text(record_layout, variant, fields)
+            else:
+                self.put_text(variant)
+            self.lines.append('    br label %done')
+        self.lines.append('done:')
+
+    fn write_object_text(self, layout: LoweredClass, address: string) -> None:
+        let method = layout.method('to_string')
+        if (method is not ClassMethod or method.is_static or method.is_abstract or method.signature.asynchronous or
+            method.signature.return_type != 'string' or method.signature.parameters.len() != 0 or method.signature.effects.len() != 0):
+            self.put_text(layout.source.node.value)
+            return
+        let value = self.output(`load ptr, ptr {address}`)
+        let location = self.output(`getelementptr {class_type(layout.source.name)}, ptr {value}, i32 0, i32 1`)
+        let table = self.output(`load ptr, ptr {location}`)
+        let entry = self.output(`getelementptr ptr, ptr {table}, i64 {layout.method_slot('to_string')}`)
+        let callee = self.output(`load ptr, ptr {entry}`)
+        self.native_declarations.set('sigil_text_pause', 'declare ptr @sigil_text_pause()')
+        self.native_declarations.set('sigil_text_resume', 'declare void @sigil_text_resume(ptr, ptr)')
+        let paused = self.output('call ptr @sigil_text_pause()')
+        let text = self.output(`call ptr {callee}(ptr {value})`)
+        self.lines.append(`    call void @sigil_text_resume(ptr {paused}, ptr {text})`)

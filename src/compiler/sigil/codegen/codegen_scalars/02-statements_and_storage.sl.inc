@@ -131,11 +131,13 @@
         if node.kind == 'CallExpression' and node.value == 'print' and self.signatures.get(qualified(self.scope, 'print')) is None and self.kinds.get(key(node.kind, node.token, node.value)) is Annotation:
             if node.children.len() != 1:
                 return Err(unsupported(node))
-            let child = node.children.get(0)
+            let argument = node.children.get(0)
+            let child = argument.kind == 'SpreadExpression' ? argument.children.get(0).children.get(0) : argument
             let operand = try self.expression(child)
-            if operand.kind == 'string':
-                self.lines.append(`    call void @sigil_print_string(ptr {operand.value})`)
-                self.release(operand)
+            if operand.kind == 'string' or not scalar(operand.kind):
+                let text = try self.format_text(operand, child)
+                self.lines.append(`    call void @sigil_print_string(ptr {text.value})`)
+                self.release(text)
                 return Ok(false)
             let suffix = match operand.kind:
                 'bool' => 'bool'
@@ -188,6 +190,8 @@
     fn format_text(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == 'string':
             return Ok(operand)
+        if not scalar(operand.kind):
+            return self.format_composite_text(operand, node)
         let suffix = match operand.kind:
             'bool' => 'format_bool'
             'char' => 'string_from_scalar'

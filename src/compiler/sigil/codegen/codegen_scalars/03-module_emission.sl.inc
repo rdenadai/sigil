@@ -287,6 +287,9 @@ export fn emit_scalar_ir(units: list[CompileUnit]) -> Result[string, CodegenErro
     if layouts.witnesses.len() != 0:
         let witnesses = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
         try witnesses.emit_protocol_witnesses(sections)
+    if layouts.text_types.len() != 0:
+        let text = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
+        try text.emit_text_printers(sections)
     if element_types.len() > 0:
         let operations = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
         for kind in element_types:
