@@ -455,7 +455,7 @@
             self.error(node.token, 'E0300', 'try expression requires enclosing function to return Result')
             return ''
         let given = self.records.arguments(source)
-        if given.get(1) == 'Unknown':
+        if given.get(1) in ['Unknown', self.records.arguments(self.expected_return).get(1)]:
             return given.get(0)
         let required = self.records.arguments(self.expected_return).get(1)
         if required == 'sigil_module_3_std_8_language_4_core___Error':

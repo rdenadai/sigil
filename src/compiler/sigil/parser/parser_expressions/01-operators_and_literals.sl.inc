@@ -533,7 +533,8 @@ export class ExpressionParser:
             if op.kind == '|>' and minimum <= 1:
                 let _ = self.advance()
                 let first = self.peek()
-                if first.kind != '_' and first.kind != 'IDENTIFIER' and first.kind != 'SELF':
+                let qualified_receiver = first.kind in ['SELF', 'SUPER'] and self.tokens.get(self.position + 1).kind == '.'
+                if first.kind not in ['_', 'IDENTIFIER'] and not qualified_receiver:
                     return Err(ParseIssue { message: 'Pipe RHS must be identifier, function call, or placeholder expression', token: first })
                 let stage = first.kind == '_' ? try self.expression(3, depth + 1) : try self.postfix(depth + 1, true)
                 let typed_stage = stage.children.len() > 0 and stage.children.get(stage.children.len() - 1).kind == 'TypeArguments'

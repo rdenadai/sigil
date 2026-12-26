@@ -83,6 +83,31 @@ def test_native_run_with_module(native_frontend: None, capfd: pytest.CaptureFixt
 
 
 @pytest.mark.e2e
+def test_native_runs_qualified_pipes(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    (tmp_path / "arithmetic.sl").write_text("export fn double(value: int32) -> int32:\n    return value * 2\n")
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import arithmetic as numbers
+class Base:
+    fn adjust(self, value: int32) -> int32:
+        return value + 1
+class Derived(Base):
+    override fn adjust(self, value: int32) -> int32:
+        return value |> numbers.double |> super.adjust
+fn main():
+    let item = Derived()
+    print(20 |> item.adjust)
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert (captured.out, captured.err) == ("41\n", "")
+
+
+@pytest.mark.e2e
 @pytest.mark.parametrize(
     ("program", "output"),
     [

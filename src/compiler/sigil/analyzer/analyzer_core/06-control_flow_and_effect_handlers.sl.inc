@@ -323,7 +323,7 @@
                            self.can_store(expected, actual, node.children.get(0)))
             if actual != '' and not accepts:
                 let diagnostic_type = self.scope == 'main' and expected in ['none', 'int32'] ? 'int32' : expected
-                self.error(node.token, 'E0300', `Cannot return {actual} from function returning {diagnostic_type}`)
+                self.error(node.token, 'E0300', `Cannot return {self.records.shown(actual)} from function returning {self.records.shown(diagnostic_type)}`)
             return true
         else:
             self.skip(node.token)
@@ -754,15 +754,16 @@
         self.annotate(node, output)
 
     fn check_discarded_value(self, node: Node, result: string, match_arm: bool = false) -> None:
-        let spawned = node.kind == 'CallExpression' and node.value == 'spawn' and self.lookup('spawn') < 0 and self.functions.get('spawn') is None
+        let target = node.kind == 'PipeExpression' ? node.children.get(1) : node
+        let spawned = target.kind in ['CallExpression', 'Identifier'] and target.value == 'spawn' and self.lookup('spawn') < 0 and self.functions.get('spawn') is None
         let task = self.records.base(result) == 'Task'
-        if task and not spawned and node.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression']:
+        if task and not spawned and node.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PipeExpression']:
             self.error(node.token, 'E0309', 'Task is discarded without running',
                 note='Calling an async function creates a cold Task; its body runs only when awaited or spawned',
                 help='await it, spawn it, or discard it explicitly with \'let _ = ...\'')
         let returned = task and spawned ? self.records.arguments(result).get(0) : result
         if self.records.base(returned) == 'Result' and node.kind in [
-            'CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'TryExpression']:
+            'CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression']:
             let place = match_arm ? '`let _ = match ...`' : '`let _ = ...`'
             self.error(node.token, 'E0437', 'A failure would go unseen: this Result is discarded',
                 help=''.join(['Pass the error on with `try`, look at it with `match`, or discard it on purpose with ', place]))

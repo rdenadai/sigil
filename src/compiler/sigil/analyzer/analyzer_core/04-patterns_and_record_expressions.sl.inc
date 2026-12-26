@@ -657,7 +657,7 @@
                     self.error(member.token, 'E0372', `Generic record field default for '{member.value}' cannot depend on a type parameter`)
                     return
                 if written and not self.can_store(kind, actual, initializer):
-                    self.error(member.token, 'E0303', `Cannot assign {actual} to {kind}`)
+                    self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
                     return
                 kind := written ? kind : actual
             if self.records.base(kind) == 'Result' and self.records.base(self.records.arguments(kind).get(0)) == 'Union':

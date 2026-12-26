@@ -43,7 +43,7 @@
         self.before_instance := false
         self.statics.context := `class:{layout.name}`
         if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
-            self.error(member.token, 'E0300', `Cannot assign {actual} to {field.kind}`)
+            self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
 
     fn validate_static_initialization(self) -> None:
         if self.statics.fields.len() == 0:
@@ -88,7 +88,7 @@
                     let value = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
                     let actual = self.expression_type(value, field.kind)
                     if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
-                        self.error(member.token, 'E0300', `Cannot assign {actual} to {field.kind}`)
+                        self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
             else if member.kind == 'ClassMethod':
                 let method = layout.methods.get(member.value)
                 if method is ClassMethod and not method.is_abstract:
@@ -452,7 +452,7 @@
             self.skip(node.token)
             return ''
         if not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):
-            self.error(node.token, 'E0300', `Cannot assign {actual} to {kind}`)
+            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
         return kind
 
     fn class_assignment(self, node: Node, left: Node, layout: ClassLayout, binding: int64, receiver_kind: string) -> string:
@@ -505,7 +505,7 @@
                 self.error(node.token, 'E0300', `Cannot assign {result} to {kind}`)
                 return ''
         else if not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):
-            self.error(node.token, 'E0300', `Cannot assign {actual} to {kind}`)
+            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
         if own:
             self.initialized_fields.add(member.value)
             self.assigned_fields.add(member.value)

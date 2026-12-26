@@ -342,13 +342,25 @@ def native_codegen_analyses(graph, tables, wire_nodes):
         annotated = {}
         converted_storage = storage_conversions.setdefault(name, {})
         for key, _, owner, reference, *_ in table["nodes"]:
-            if owner != "@pipe-call":
+            if owner not in {"@pipe-call", "@pipe-member"}:
                 continue
             (pipe,) = nodes[key]
-            if pipe.type == ASTType.PIPE_EXPRESSION:
-                lhs, stage = pipe.children
+            if pipe.type != ASTType.PIPE_EXPRESSION or "pipe_member_call" in pipe.metadata:
+                continue
+            lhs, stage = pipe.children
+            if owner == "@pipe-call":
                 pipe.type, pipe.value, pipe.children = ASTType.CALL_EXPRESSION, reference, [lhs, *stage.children]
                 nodes["CallExpression", *key[1:4], reference] = [pipe]
+                continue
+            member = stage
+            while member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                member = member.children[0]
+            member.type, member.children = ASTType.CALL_EXPRESSION, [lhs, *member.children]
+            token = member.token
+            if token is None:
+                raise NativeUnsupported("pipeline member is missing its source token")
+            nodes["CallExpression", token.line, token.column, token.end_column, member.value] = [member]
+            pipe.metadata["pipe_member_call"] = stage
         for key, kind, owner, reference, binding_index, variant, selects_member in table["nodes"]:
             matches = nodes.get(key, ())
             if key[0] in {"Parameter", "TypeAnnotation"}:
@@ -546,7 +558,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 while member.type == ASTType.CLASS_MEMBER_ACCESS:
                     member = member.children[0]
                 node.children = [member]
-            elif owner == "@pipe-call":
+            elif owner in {"@pipe-call", "@pipe-member"}:
                 pass
             elif owner.startswith("@"):
                 native_class_callable(node, semantic, owner, reference, variant, classes, types)

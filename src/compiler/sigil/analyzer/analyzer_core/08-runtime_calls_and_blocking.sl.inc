@@ -105,7 +105,7 @@
     fn pipe_type(self, node: Node, expected: string) -> string:
         let left = node.children.get(0)
         let stage = node.children.get(1)
-        if stage.kind not in ['Identifier', 'CallExpression'] or stage.value == '_':
+        if stage.kind not in ['Identifier', 'CallExpression', 'ClassMemberAccess'] or stage.value == '_':
             self.skip(stage.token)
             return ''
         let previous_errors = self.errors.len()
@@ -115,6 +115,8 @@
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
                 self.error(node.token, 'E0361', `Unknown callable 'collect'`)
             return ''
+        if stage.kind == 'ClassMemberAccess':
+            return self.pipe_call(node, left, kind, stage, expected, qualified=true)
         let local_index = self.lookup(stage.value)
         let function_index = self.functions.get(stage.value, -1)
         let imported = self.imported_functions.get(stage.value)
@@ -128,10 +130,19 @@
             if local_index < 0 and (function_index >= 0 or imported is Signature and imported.native_intrinsic == ''):
                 self.error(stage.token, 'E0385', 'collection pipes must use transform(callback) instead of a bare function')
                 return ''
+        return self.pipe_call(node, left, kind, stage, expected)
+
+    fn lower_pipe_stage(self, stage: Node, left: Node, token: Token) -> Node:
+        if stage.kind == 'ClassMemberAccess' and stage.children.len() == 1:
+            let next = stage.children.get(0)
+            return Node(stage.kind, stage.value, stage.token, [self.lower_pipe_stage(next, left, next.token)])
         let arguments: list[Node] = [left]
         for part in stage.children:
             arguments.append(part)
-        let call = Node('CallExpression', stage.value, node.token, arguments)
+        return Node('CallExpression', stage.value, token, arguments)
+
+    fn pipe_call(self, node: Node, left: Node, kind: string, stage: Node, expected: string, qualified: bool = false) -> string:
+        let call = self.lower_pipe_stage(stage, left, qualified ? stage.token : node.token)
         let previous = self.pipe_input
         let previous_kind = self.pipe_input_kind
         self.pipe_input := left
@@ -139,7 +150,7 @@
         let inferred = self.expression_type(call, expected)
         self.pipe_input := previous
         self.pipe_input_kind := previous_kind
-        self.annotate(node, inferred, '@pipe-call', stage.value)
+        self.annotate(node, inferred, qualified ? '@pipe-member' : '@pipe-call', stage.value)
         return inferred
 
     fn call_type(self, node: Node, expected_result: string = '') -> string:
