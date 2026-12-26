@@ -576,6 +576,8 @@ class AssignmentsCodegenMixin:
             self._builder.store(stored_value, slot)
             if written.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, source_type or target_type)
+            elif self._is_raw_typeops_literal(written):
+                self._release_raw_typeops_argument(written, source_value, target_type)
             if not discard:
                 node.metadata["owned_typeops_result"] = True
             return result_value

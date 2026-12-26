@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from functools import partial
 
 from llvmlite import ir
 
@@ -231,6 +232,8 @@ class OperatorsCodegenMixin:
             new_real = self._builder.fsub(ac, bd, name="c_mul")
             new_imag = self._builder.fadd(ad, bc, name="c_mul")
         elif operator == "/":
+            real_l, imag_l, left_scale = self._scaled_complex(real_l, imag_l)
+            real_r, imag_r, right_scale = self._scaled_complex(real_r, imag_r)
             cc = self._builder.fmul(real_r, real_r, name="c_div")
             dd = self._builder.fmul(imag_r, imag_r, name="c_div")
             denom = self._builder.fadd(cc, dd, name="c_div")
@@ -243,6 +246,9 @@ class OperatorsCodegenMixin:
             num_imag = self._builder.fsub(bc, ad, name="c_div")
             new_real = self._builder.fdiv(num_real, denom, name="c_div")
             new_imag = self._builder.fdiv(num_imag, denom, name="c_div")
+            undo = self._builder.fdiv(right_scale, left_scale, name="c_scale")
+            for _ in range(2):
+                new_real, new_imag = (self._builder.fmul(part, undo, name="c_div") for part in (new_real, new_imag))
         else:
             raise self._error(f"Unsupported complex operator '{operator}'")
         result = ir.Constant(complex_type, None)
@@ -250,6 +256,24 @@ class OperatorsCodegenMixin:
         result = self._builder.insert_value(result, new_imag, 1, name="c_new")
         self._builder.store(result, slot)
         return slot
+
+    def _scaled_complex(self, real, imag):
+        """Multiply two parts twice by a power of two when their products would overflow or vanish.
+
+        Returns the parts and that power, which is 1 for all usual numbers. Half of the scale at a time keeps it
+        finite when a quotient needs it from both of its operands.
+        """
+        builder = self._builder
+        fabs = self.module.declare_intrinsic("llvm.fabs", [ir.DoubleType()])
+        sizes = [builder.call(fabs, (part,), name="c_size") for part in (real, imag)]
+        number = partial(ir.Constant, ir.DoubleType())
+        large = builder.or_(*(builder.fcmp_ordered(">", size, number(2.0**500)) for size in sizes))
+        small = builder.and_(*(builder.fcmp_ordered("<", size, number(2.0**-450)) for size in sizes))
+        scale = builder.select(small, number(2.0**300), number(1.0), name="c_scale")
+        scale = builder.select(large, number(2.0**-300), scale, name="c_scale")
+        for _ in range(2):
+            real, imag = (builder.fmul(part, scale, name="c_scaled") for part in (real, imag))
+        return real, imag, scale
 
     def _emit_complex_compare(self, operator, left, right):
         left_value = self._builder.load(left, name="c_eq_l") if isinstance(left.type, ir.PointerType) else left

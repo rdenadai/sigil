@@ -90,6 +90,12 @@ sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length
     return string_handle((uint8_t *)bytes, byte_length, scalar_length, SIGIL_BYTES_STATIC);
 }
 
+/* A literal is a constant with the count zero, which generated code uses as it is. A sanitized build has this function
+ * in between, so that a missing or an extra release of a literal is found there as for any other text. */
+sigil_string *sigil_string_literal(const sigil_string *constant) {
+    return sigil_string_new_static(constant->bytes, constant->byte_length, constant->scalar_length);
+}
+
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length) {
     uint64_t bad_offset;
     sigil_string *valid = sigil_string_from_utf8(bytes, byte_length, &bad_offset);
@@ -164,8 +170,9 @@ uint8_t sigil_string_to_scalar(const sigil_string *value, uint32_t *scalar) {
     return sigil_string_scalar_at(value, 0, scalar);
 }
 
+/* The count of a literal stays zero. */
 void sigil_string_retain(sigil_string *value) {
-    if (value != NULL) value->refcount++;
+    if (value != NULL && value->refcount != 0) value->refcount++;
 }
 
 void sigil_string_release(sigil_string *value) {
