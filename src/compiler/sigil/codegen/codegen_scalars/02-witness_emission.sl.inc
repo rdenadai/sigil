@@ -11,7 +11,7 @@
             let snapshot = '@.sigil.protocol.share_box'
             let equality = `{witness}.equals`
             if concrete_class is LoweredClass:
-                snapshot := class_symbol(concrete, 'frozen_copy')
+                snapshot := '@.sigil.class.snapshot'
                 equality := concrete_class.defines_equality() ? class_symbol(concrete, 'equals') : '@.sigil.class.same_identity'
             else if concrete_record is LoweredRecord:
                 if boxes.add(concrete):
@@ -23,11 +23,12 @@
             for method_name in layout.methods:
                 let required = layout.source.methods.get(method_name)
                 let actual = concrete_class is LoweredClass ? concrete_class.method(method_name) : None
-                if (required is not ClassMethod or actual is not ClassMethod or actual.is_static or actual.is_abstract or
+                if (required is not ClassMethod or actual is not ClassMethod or concrete_class is not LoweredClass or actual.is_static or
                     actual.signature.asynchronous or actual.signature.generics.names.len() != 0 or
                     actual.signature.parameter_types != required.signature.parameter_types or actual.signature.return_type != required.signature.return_type):
                     return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
-                let adapter = class_symbol(concrete, `method.{method_name}`)
+                let adapter = `{witness}.method.{encoding.hex(encoding.utf8(method_name))}`
+                self.emit_protocol_class_method(sections, adapter, concrete_class.method_slot(method_name), actual.signature)
                 entries.append(`ptr {adapter}`)
             for field in layout.source.fields:
                 let suffix = encoding.hex(encoding.utf8(field.name))
@@ -41,6 +42,22 @@
                 entries.append(`ptr {parent_table}`)
             sections.append(`{witness} = private constant [{entries.len()} x ptr] [{', '.join(entries)}]`)
         return Ok(None)
+
+    fn emit_protocol_class_method(self, sections: list[string], adapter: string, slot: int64, signature: Signature) -> None:
+        self.lines := []
+        let parameters = ['ptr %data']
+        let arguments: list[Operand] = []
+        for index in 0..signature.parameter_types.len():
+            let kind = signature.parameter_types.get(index)
+            let name = `%p{index}`
+            parameters.append(`{self.layouts.llvm_type(kind)} {name}`)
+            arguments.append(Operand { kind: kind, value: name })
+        let callee = self.object_dispatch('%data', slot)
+        let result = self.object_invoke(callee, signature.return_type, arguments, '%data')
+        let ty = self.layouts.llvm_type(result.kind)
+        self.lines.append(result.kind == 'none' ? '    ret void' : `    ret {ty} {result.value}`)
+        for line in self.defined_function(`internal {ty} {adapter}({', '.join(parameters)})`, self.lines):
+            sections.append(line)
 
     fn emit_boxed_equality(self, sections: list[string], name: string, concrete: string) -> None:
         self.lines := []

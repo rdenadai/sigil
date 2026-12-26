@@ -1,0 +1,75 @@
+    fn object_vtable(self, receiver: string) -> string:
+        let slot = self.output(`getelementptr inbounds %sigil.class_header, ptr {receiver}, i32 0, i32 1`)
+        return self.output(`load ptr, ptr {slot}`)
+
+    fn object_dispatch(self, receiver: string, slot: int64) -> string:
+        let table = self.object_vtable(receiver)
+        let address = self.output(`getelementptr inbounds ptr, ptr {table}, i64 {slot}`)
+        return self.output(`load ptr, ptr {address}`)
+
+    fn super_method_call(self, node: Node) -> Result[Operand, CodegenError]:
+        let member = node.children.get(0)
+        let info = self.kinds.get(key(member.kind, member.token, member.value))
+        let stored = self.values.get('self')
+        if info is not Annotation or info.reference_module != '@super' or stored is not StorageSlot:
+            return Err(unsupported(node))
+        let ancestor = self.layouts.objects.get(info.reference_name)
+        if ancestor is not LoweredClass:
+            return Err(unsupported(node))
+        let method = ancestor.source.methods.get(member.value)
+        if method is not ClassMethod:
+            return Err(unsupported(member))
+        let start = self.managed_slots.len()
+        let receiver = self.hold_argument(self.load_slot(stored, ancestor.source.name))
+        let instance = Operand { ...receiver, kind: ancestor.source.name }
+        let callee = class_symbol(ancestor.source.name, `method.{member.value}`)
+        let arguments = try self.call_arguments(member, method.signature, ancestor.source.module_name, callee, instance)
+        let result = self.object_invoke(callee, method.signature.return_type, arguments, instance.value)
+        self.release_temporaries(start)
+        return Ok(result)
+
+    fn super_constructor_call(self, node: Node, implicit: bool = false, forward_parameters: bool = false) -> Result[Operand, CodegenError]:
+        let stored = self.values.get('self')
+        if not self.constructing or stored is not StorageSlot:
+            return Err(unsupported(node))
+        let source = self.layouts.objects.get(stored.kind)
+        if source is not LoweredClass:
+            return Err(unsupported(node))
+        let parent = self.layouts.objects.get(source.parent_constructor)
+        if parent is not LoweredClass:
+            return Err(unsupported(node))
+        let constructor = parent.source.methods.get('new')
+        if constructor is not ClassMethod:
+            return Err(unsupported(node))
+        let start = self.managed_slots.len()
+        let receiver = self.hold_argument(self.load_slot(stored, parent.source.name))
+        let instance = Operand { ...receiver, kind: parent.source.name }
+        let callee = class_symbol(parent.source.name, 'method.new')
+        let implicit_parent = implicit ? parent : None
+        let values = try self.call_arguments(node, constructor.signature, parent.source.module_name, callee,
+                                             instance, implicit_parent, forward_parameters)
+        let result = self.object_invoke(callee, 'none', values, stored.address)
+        self.release_temporaries(start)
+        return Ok(result)
+
+    fn implicit_parent_argument(self, layout: LoweredClass, parameter: Node, receiver: Operand, kind: string) -> Result[Operand, CodegenError]:
+        let index = layout.field_index(parameter.value)
+        if index >= 0 and layout.fields.get(index).initialized:
+            let callee = class_symbol(layout.field_owners.get(index), `default.{parameter.value}`)
+            let value = self.object_invoke(callee, layout.fields.get(index).kind, [], receiver.value)
+            return self.convert(value, kind, parameter)
+        if kind.starts_with('Option['):
+            return Ok(Operand { kind: kind, value: 'zeroinitializer' })
+        return Err(unsupported(parameter))
+
+    fn lower_field_default(self, layout: LoweredClass, field: ClassField) -> Result[list[string], CodegenError]:
+        let receiver = Operand { kind: layout.source.name, value: '%self' }
+        let slot = self.entry_slot('ptr')
+        self.lines.append(`    store ptr {receiver.value}, ptr {slot}`)
+        self.values.set('self', StorageSlot { kind: receiver.kind, address: slot })
+        let child = field.node.children.get(field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
+        let value = try self.convert(try self.expression(child), field.kind, child)
+        let ty = self.layouts.llvm_type(field.kind)
+        self.lines.append(`    ret {ty} {self.retain(value)}`)
+        let name = class_symbol(layout.source.name, `default.{field.node.value}`)
+        return Ok(self.defined_function(`internal {ty} {name}(ptr %self)`, self.lines))

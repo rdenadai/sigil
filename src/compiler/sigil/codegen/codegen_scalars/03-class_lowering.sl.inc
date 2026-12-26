@@ -15,11 +15,7 @@
             let callee_name = class_symbol(owner.name, `method.{member.value}`)
             let instance = Operand { ...held, kind: owner.name }
             let values = try self.call_arguments(member, method.signature, owner.module_name, callee_name, instance)
-            # The first slots of the object and vtable match the runtime's class ABI.
-            let location = self.output(`getelementptr inbounds {class_type(layout.source.name)}, ptr {held.value}, i32 0, i32 1`)
-            let table = self.output(`load ptr, ptr {location}`)
-            let address = self.output(`getelementptr inbounds ptr, ptr {table}, i64 {layout.method_slot(member.value)}`)
-            let callee = self.output(`load ptr, ptr {address}`)
+            let callee = self.object_dispatch(held.value, layout.method_slot(member.value))
             let result = self.object_invoke(callee, method.signature.return_type, values, held.value)
             self.release_temporaries(start)
             return Ok(result)
@@ -140,6 +136,12 @@
             self.bind('self', Operand { kind: layout.source.name, value: '%self' })
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
+        if self.constructing and layout.parent_constructor != '':
+            let statements = signature.body
+            let head = statements.len() == 0 ? None : statements.get(0)
+            if head is not Node or head.kind != 'CallExpression' or head.value != 'super':
+                let invocation = Node('CallExpression', 'super', signature.token, [])
+                try self.super_constructor_call(invocation, implicit=true, forward_parameters=method.synthetic)
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
             if self.returns == 'none':
@@ -175,8 +177,8 @@
         for index in 0..layout.fields.len():
             let field = layout.fields.get(index)
             if field.initialized:
-                let child = field.node.children.get(field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
-                let value = try self.convert(try self.expression(child), field.kind, child)
+                let callee = class_symbol(layout.field_owners.get(index), `default.{field.node.value}`)
+                let value = self.object_invoke(callee, field.kind, [], instance)
                 self.store_object_field(self.object_field(holder, layout, index), value)
         let parameters: list[string] = []
         let result = instance
@@ -242,13 +244,18 @@
         self.lines.append('    %same = icmp eq ptr %left, %right')
         self.lines.append('    ret i1 %same')
         self.lines.append('compare:')
-        let result = self.object_invoke(class_symbol(name, 'method.equals'), 'bool', [Operand { kind: name, value: '%right' }], '%left')
+        let callee = self.object_dispatch('%left', layout.method_slot('equals'))
+        let result = self.object_invoke(callee, 'bool', [Operand { kind: name, value: '%right' }], '%left')
         self.lines.append(`    ret i1 {result.value}`)
         return self.defined_function(`i1 {class_symbol(name, 'equals')}(ptr %left, ptr %right)`, self.lines)
 
     fn lower_vtable(self, layout: LoweredClass) -> list[string]:
         let name = layout.source.name
-        let table = [`ptr {class_symbol(name, 'destroy')}`]
+        let text = layout.text_method()
+        let writer = text is ClassLayout ? class_symbol(text.name, 'method.to_string') : 'null'
+        let label = `.class.name.{encoding.hex(encoding.utf8(name))}`
+        self.constants.set(label, layout.source.node.value)
+        let table = [`ptr {class_symbol(name, 'destroy')}`, `ptr {class_symbol(name, 'frozen_copy')}`, `ptr @{label}`, `ptr {writer}`]
         for method in layout.method_order:
             let owner = layout.methods.get(method)
             if owner is ClassLayout:

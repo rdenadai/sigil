@@ -1,16 +1,27 @@
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 
+export const CLASS_SNAPSHOT_SLOT: int64 = 1
+export const CLASS_NAME_SLOT: int64 = 2
+export const CLASS_TEXT_SLOT: int64 = 3
+
 export class LoweredClass:
     pub source: ClassLayout
     pub fields: list[ClassField] = []
+    pub field_owners: list[string] = []
     pub methods: map[string, ClassLayout] = {}
     pub method_order: list[string] = []
+    pub parent_constructor: string = ''
     indices: map[string, int64] = {}
     slots: map[string, int64] = {}
 
     fn new(source: ClassLayout, catalog: map[string, ClassLayout]):
         self.source = source
+        for ancestor in 1..source.order.len():
+            let owner = catalog.get(source.order.get(ancestor))
+            if owner is ClassLayout and owner.methods.get('new') is ClassMethod:
+                self.parent_constructor := owner.name
+                break
         let index = source.order.len()
         loop index > 0:
             index -= 1
@@ -21,13 +32,15 @@ export class LoweredClass:
                     if prior < 0:
                         self.indices.set(name, self.fields.len())
                         self.fields.append(field)
+                        self.field_owners.append(owner.name)
                     else:
                         self.fields.set(prior, field)
+                        self.field_owners.set(prior, owner.name)
                 for name, method in owner.methods:
                     if name != 'new' and not method.is_static:
                         if self.methods.get(name) is None:
                             self.method_order.append(name)
-                            self.slots.set(name, self.method_order.len())
+                            self.slots.set(name, CLASS_TEXT_SLOT + self.method_order.len())
                         self.methods.set(name, owner)
 
     pub fn field_index(self, name: string) -> int64:
@@ -39,6 +52,16 @@ export class LoweredClass:
 
     pub fn method_slot(self, name: string) -> int64:
         return self.slots.get(name, -1)
+
+    pub fn text_method(self) -> Option[ClassLayout]:
+        let owner = self.methods.get('to_string')
+        if owner is ClassLayout:
+            let method = owner.methods.get('to_string')
+            if (method is ClassMethod and not method.is_abstract and not method.signature.asynchronous and
+                method.signature.generics.names.len() == 0 and method.signature.parameters.len() == 0 and
+                method.signature.effects.len() == 0 and method.signature.return_type == 'string'):
+                return owner
+        return None
 
     pub fn defines_equality(self) -> bool:
         let method = self.method('equals')

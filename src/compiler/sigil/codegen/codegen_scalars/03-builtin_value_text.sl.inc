@@ -86,9 +86,8 @@
         if enumeration is EnumLayout:
             self.write_enum_text(enumeration, address)
             return Ok(None)
-        let object_layout = self.layouts.objects.get(kind)
-        if object_layout is LoweredClass:
-            self.write_object_text(object_layout, address)
+        if self.layouts.objects.get(kind) is LoweredClass:
+            self.write_object_text(address)
             return Ok(None)
         if kind.starts_with('tuple['):
             let parts = tuple_parts(kind)
@@ -160,19 +159,24 @@
             self.lines.append('    br label %done')
         self.lines.append('done:')
 
-    fn write_object_text(self, layout: LoweredClass, address: string) -> None:
-        let method = layout.method('to_string')
-        if (method is not ClassMethod or method.is_static or method.is_abstract or method.signature.asynchronous or
-            method.signature.return_type != 'string' or method.signature.parameters.len() != 0 or method.signature.effects.len() != 0):
-            self.put_text(layout.source.node.value)
-            return
+    fn write_object_text(self, address: string) -> None:
         let value = self.output(`load ptr, ptr {address}`)
-        let location = self.output(`getelementptr {class_type(layout.source.name)}, ptr {value}, i32 0, i32 1`)
-        let table = self.output(`load ptr, ptr {location}`)
-        let entry = self.output(`getelementptr ptr, ptr {table}, i64 {layout.method_slot('to_string')}`)
-        let callee = self.output(`load ptr, ptr {entry}`)
+        let table = self.object_vtable(value)
+        let entry = self.output(`getelementptr ptr, ptr {table}, i64 {CLASS_TEXT_SLOT}`)
+        let writer = self.output(`load ptr, ptr {entry}`)
+        let custom = self.output(`icmp ne ptr {writer}, null`)
+        self.lines.append(`    br i1 {custom}, label %custom_text, label %class_name`)
+        self.lines.append('class_name:')
+        let name_address = self.output(`getelementptr ptr, ptr {table}, i64 {CLASS_NAME_SLOT}`)
+        let name = self.output(`load ptr, ptr {name_address}`)
+        self.native_declarations.set('sigil_put', 'declare void @sigil_put(ptr)')
+        self.lines.append(`    call void @sigil_put(ptr {name})`)
+        self.lines.append('    br label %done')
+        self.lines.append('custom_text:')
         self.native_declarations.set('sigil_text_pause', 'declare ptr @sigil_text_pause()')
         self.native_declarations.set('sigil_text_resume', 'declare void @sigil_text_resume(ptr, ptr)')
         let paused = self.output('call ptr @sigil_text_pause()')
-        let text = self.output(`call ptr {callee}(ptr {value})`)
+        let text = self.output(`call ptr {writer}(ptr {value})`)
         self.lines.append(`    call void @sigil_text_resume(ptr {paused}, ptr {text})`)
+        self.lines.append('    br label %done')
+        self.lines.append('done:')

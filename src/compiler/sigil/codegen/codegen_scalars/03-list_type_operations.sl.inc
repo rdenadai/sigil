@@ -4,9 +4,8 @@
             self.release(operand)
             return copy
         let object_layout = self.layouts.objects.get(operand.kind)
-        if object_layout is LoweredClass and not object_layout.source.is_abstract:
-            let factory = class_symbol(operand.kind, 'frozen_copy')
-            let copy = self.output(`call ptr {factory}(ptr {operand.value})`)
+        if object_layout is LoweredClass:
+            let copy = self.output(`call ptr @.sigil.class.snapshot(ptr {operand.value})`)
             self.release(operand)
             return copy
         let family = self.layouts.reference_family(operand.kind)

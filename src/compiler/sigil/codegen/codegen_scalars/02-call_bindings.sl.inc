@@ -4,7 +4,8 @@
         return Operand { ...value, owned: false }
 
     fn call_arguments(self, node: Node, signature: Signature, scope: string, callee: string,
-                      receiver: Operand = Operand { kind: '', value: '' }) -> Result[list[Operand], CodegenError]:
+                      receiver: Operand = Operand { kind: '', value: '' }, implicit_parent: Option[LoweredClass] = None,
+                      forward_parameters: bool = false) -> Result[list[Operand], CodegenError]:
         let values: list[Operand] = []
         let fixed = signature.parameters.len()
         for kind in signature.parameter_types:
@@ -39,12 +40,23 @@
             if values.get(index).value != '':
                 continue
             let parameter = signature.parameters.get(index)
+            let kind = signature.parameter_types.get(index)
+            if forward_parameters:
+                let stored = self.values.get(parameter.value)
+                if stored is StorageSlot:
+                    let forwarded = try self.convert(self.load_slot(stored, stored.kind), kind, parameter)
+                    values.set(index, self.hold_argument(forwarded))
+                    continue
+            if parameter.children.len() < 2 and implicit_parent is LoweredClass:
+                let fallback = try self.implicit_parent_argument(implicit_parent, parameter, receiver, kind)
+                values.set(index, self.hold_argument(fallback))
+                continue
             if parameter.children.len() < 2 or callee == '':
                 return Err(unsupported(node))
             let prefix: list[Operand] = []
             let initializer = parameter.children.get(1)
             let label = `{callee}.default.{index}`
-            let default = DefaultExpression(label, scope, initializer, signature.parameter_types.get(index))
+            let default = DefaultExpression(label, scope, initializer, kind)
             if receiver.kind != '':
                 prefix.append(receiver)
                 default.add_parameter('self', receiver.kind)

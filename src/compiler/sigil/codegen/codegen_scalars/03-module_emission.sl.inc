@@ -98,7 +98,7 @@ fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
 fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Signature], constants: map[string, string],
               layouts: LoweredTypes, element_types: set[string], native_declarations: map[string, string],
               globals: map[string, StorageSlot], sections: list[string]) -> Result[None, CodegenError]:
-    if layout.source.bases.len() != 0 or layout.source.static_fields.len() != 0:
+    if layout.source.bases.len() > 1 or layout.source.static_fields.len() != 0:
         return Err(unsupported(layout.source.node))
     let types = ['i64', 'ptr', 'i64']
     for field in layout.fields:
@@ -106,6 +106,11 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
             return Err(unsupported(field.node))
         types.append(layouts.llvm_type(field.kind))
     sections.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
+    for field in layout.source.fields.values():
+        if field.initialized:
+            let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+            for line in try emitter.lower_field_default(layout, field):
+                sections.append(line)
     for method in layout.source.methods.values():
         if method.is_abstract:
             continue
