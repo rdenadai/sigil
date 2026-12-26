@@ -46,3 +46,18 @@ fn main():
     assert result.returncode == -signal.SIGILL
     assert result.stdout == ""
     assert "abs: integer overflow" in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_codegen_keeps_float64_precision_in_generic_inference(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn both[T](first: T, second: T) -> list[T]:
+    return [first, second]
+fn main():
+    let rate: float64 = 0.25
+    print(both(0.1, rate))
+    print(both(rate, -(0.1)))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "[0.1, 0.25]\n[0.25, -0.1]\n", "")

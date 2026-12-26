@@ -707,6 +707,8 @@
         if rank >= 2 and (floating_type(target) or target == 'int64'):
             return target
         if floating_type(target) and compatible(target, actual):
+            if target == 'float64' and actual == 'float32' and rank == 1:
+                let _ = self.adapt_junction_operand(value, actual, target)
             return target
         return actual
 
