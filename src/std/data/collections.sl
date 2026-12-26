@@ -110,10 +110,6 @@ export class PersistentVector[T]:
         next.tail := tail
         return next
 
-    fn check(self, operation: string, index: int64) -> None:
-        if index < 0 or index >= self.size:
-            index_error(operation, index, self.size)
-
     # The list that holds the element at `index`, which is valid.
     fn chunk(self, index: int64) -> list[T]:
         if index >= self.size - self.tail.len():
@@ -153,7 +149,8 @@ export class PersistentVector[T]:
         return self.size
 
     pub fn get(self, index: int64) -> T:
-        self.check('PersistentVector.get', index)
+        if not (0 <= index < self.size):
+            index_error('PersistentVector.get', index, self.size)
         return self.chunk(index).get(index & 31)
 
     # The compiler calls it for `get(index, fallback)`.
@@ -166,7 +163,8 @@ export class PersistentVector[T]:
         return self.tail.get(self.tail.len() - 1)
 
     pub fn set(self, index: int64, value: T) -> PersistentVector[T]:
-        self.check('PersistentVector.set', index)
+        if not (0 <= index < self.size):
+            index_error('PersistentVector.set', index, self.size)
         if index >= self.size - self.tail.len():
             return self.version(self.size, self.depth, self.root, replaced(self.tail, index & 31, value))
         return self.version(self.size, self.depth, self.with_item(self.root, self.depth, index, value), self.tail)
@@ -184,7 +182,8 @@ export class PersistentVector[T]:
         return self.version(self.size + 1, depth, root, [value])
 
     fn set_in_place(self, index: int64, value: T) -> PersistentVector[T]:
-        self.check('PersistentVector.set', index)
+        if not (0 <= index < self.size):
+            index_error('PersistentVector.set', index, self.size)
         if index >= self.size - self.tail.len():
             if not list_held_once(self.tail):
                 self.tail := [...self.tail]

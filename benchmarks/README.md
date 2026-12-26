@@ -111,6 +111,44 @@ Here `noise` means that the middle halves of the two sets of samples overlap, or
 runner also times a fixed piece of Python in each round, and `--compare` warns when that one or the load changed. Even
 so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 of 22 times, up to 1.33.
 
+## Versions of a collection
+
+`persistent_versions/` compares a `PersistentVector[int64]` with a `list[int64]` that is cloned for each version to keep:
+
+```sh
+uv run python benchmarks/persistent_versions/run.py
+uv run python benchmarks/persistent_versions/run.py --size 1000000 --rounds 16 --updates 1 1000 --output versions.json
+```
+
+Each round changes some elements, `updates`, spread over the collection. With `one` version nothing else holds the
+collection, and with `many` each round first keeps the version before it. The program checks every element of every
+version at the end, and the runner checks their sums against a model in Python.
+
+The columns are the time of an update with its share of the copies, the allocations and the memory that a round adds,
+and the time of a `get`. `allocations.c` counts, so these two numbers are the same in every run; it needs Linux and
+the GNU linker. A vector that is updated in place allocates nothing:
+
+```text
+32768 elements, 64 rounds, load 3.2
+ updates versions           ns/update  allocs/round  KiB/round  ns/read
+       1 one      vector        118.2           0.0        0.0     44.4
+       1 one      list            9.5           0.0        0.0      0.9
+       1 many     vector       1920.4          22.1        1.8     45.4
+       1 many     list       184979.2           2.1      260.1      0.9
+      64 one      vector         87.0           0.0        0.0     45.9
+      64 one      list            8.6           0.0        0.0      0.9
+      64 many     vector        737.4         304.1       42.1     45.3
+      64 many     list         2904.7           2.1      260.1      0.9
+    1024 one      vector         91.0           0.0        0.0     47.1
+    1024 one      list            2.6           0.0        0.0      0.9
+    1024 many     vector        453.7        3183.1      454.6     46.2
+    1024 many     list          190.3           2.1      260.1      0.9
+   32768 one      vector        100.7           0.0        0.0     50.2
+   32768 one      list            2.6           0.0        0.0      0.9
+   32768 many     vector        115.2        3183.1      454.6     50.4
+   32768 many     list            8.6           2.1      260.1      0.9
+```
+
 ## Example
 
 Times depend on the machine: these show only what the output looks like. A laptop, while other programs ran:
