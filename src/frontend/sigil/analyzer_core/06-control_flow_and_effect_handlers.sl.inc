@@ -251,7 +251,7 @@
             self.destructure(node)
         else if node.kind == 'AssignmentExpression':
             let _ = self.expression_type(node)
-        else if (node.kind in ['CallExpression', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression'] or
+        else if (node.kind in ['CallExpression', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'PipeExpression'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
             let result = self.expression_type(node)
             if node.kind != 'MatchStatement':

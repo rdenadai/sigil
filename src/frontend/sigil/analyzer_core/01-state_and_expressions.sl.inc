@@ -49,6 +49,8 @@ export class ScalarAnalysis:
     try_scope_depth: int64 = 0
     before_instance: bool = false
     conditional_value_depth: int64 = 0
+    pipe_input: Option[Node] = None
+    pipe_input_kind: string = ''
     lambda_depth: int64 = 0
     receiver_aliases: set[int64] = {}
     receiver_values: set[int64] = {}
@@ -113,6 +115,9 @@ export class ScalarAnalysis:
                                                 binding_index: binding_index, variant: variant, selects_member: selects_member })
 
     fn expression_type(self, node: Node, expected: string = '') -> string:
+        let input = self.pipe_input
+        if input is Node and node.token == input.token and node.kind == input.kind and node.value == input.value:
+            return self.pipe_input_kind
         let conditional = self.constructor and node.kind in ['CoalesceExpression', 'LogicalExpression', 'TernaryExpression', 'MatchExpression']
         if conditional:
             self.conditional_value_depth += 1
@@ -166,6 +171,8 @@ export class ScalarAnalysis:
             return 'none'
         if node.kind == 'Parenthesized' and node.children.len() == 1:
             return self.infer_expression(node.children.get(0), expected)
+        if node.kind == 'PipeExpression':
+            return self.pipe_type(node, expected)
         if node.kind == 'CallExpression':
             return self.call_type(node, expected)
         if node.kind == 'CastExpression':

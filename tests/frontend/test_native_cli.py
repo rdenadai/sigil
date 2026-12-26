@@ -420,3 +420,28 @@ fn main():
     )
     assert result.stdout == "first\nsecond\nthird\nvalue fourth\n"
     assert result.stderr == ""
+
+
+@pytest.mark.e2e
+def test_native_pipeline_connects_calls_and_iterators(
+    native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn double(value: int32) -> int32:
+    return value * 2
+fn offset(value: int32, amount: int32 = 2) -> int32:
+    return value + amount
+fn main() -> Result[None, PipelineError]:
+    21 |> double |> print
+    print(40 |> offset(amount=3))
+    let output = [1, 2, 3] |> transform(lambda x: int32 => x + 1) |> filter(lambda x => x > 2) |> to_list
+    print(try output)
+    return Ok(None)
+"""
+    )
+
+    assert main(["run", str(source)]) == 0
+    captured = capfd.readouterr()
+    assert captured.out == "42\n43\n[3, 4]\n"
+    assert captured.err == ""

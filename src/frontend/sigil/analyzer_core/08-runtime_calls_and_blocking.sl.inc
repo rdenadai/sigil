@@ -96,6 +96,46 @@
                 if reference.target.blocking:
                     self.skip(reference.token)
 
+    fn pipe_type(self, node: Node, expected: string) -> string:
+        let left = node.children.get(0)
+        let stage = node.children.get(1)
+        if stage.kind not in ['Identifier', 'CallExpression'] or stage.value == '_':
+            self.skip(stage.token)
+            return ''
+        let previous_errors = self.errors.len()
+        let kind = self.expression_type(left)
+        if kind == '':
+            if (self.errors.len() > previous_errors and stage.value == 'collect' and self.lookup('collect') < 0 and
+                self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
+                self.error(node.token, 'E0361', `Unknown callable 'collect'`)
+            return ''
+        let local_index = self.lookup(stage.value)
+        let function_index = self.functions.get(stage.value, -1)
+        let imported = self.imported_functions.get(stage.value)
+        if stage.value == 'assert_matches' and local_index < 0 and function_index < 0 and imported is None:
+            self.error(stage.token, 'E0385', 'assert_matches cannot be a pipe stage')
+            return ''
+        if self.records.base(kind) in ['list', 'set']:
+            if stage.kind == 'Identifier' and stage.value == 'collect':
+                self.error(stage.token, 'E0385', 'collection pipes must use to_list() instead of collect')
+                return ''
+            if local_index < 0 and (function_index >= 0 or imported is Signature and imported.native_intrinsic == ''):
+                self.error(stage.token, 'E0385', 'collection pipes must use transform(callback) instead of a bare function')
+                return ''
+        let arguments: list[Node] = [left]
+        for part in stage.children:
+            arguments.append(part)
+        let call = Node('CallExpression', stage.value, node.token, arguments)
+        let previous = self.pipe_input
+        let previous_kind = self.pipe_input_kind
+        self.pipe_input := left
+        self.pipe_input_kind := kind
+        let inferred = self.expression_type(call, expected)
+        self.pipe_input := previous
+        self.pipe_input_kind := previous_kind
+        self.annotate(node, inferred, '@pipe-call', stage.value)
+        return inferred
+
     fn call_type(self, node: Node, expected_result: string = '') -> string:
         let binding = self.lookup(node.value)
         if binding >= 0 and self.records.is_callable_kind(self.bindings.get(binding).type_name):
@@ -141,6 +181,8 @@
             return self.print_type(node)
         if index < 0 and node.value == 'range' and binding < 0:
             return self.builtin_range(node)
+        if index < 0 and binding < 0 and node.value in ['transform', 'filter']:
+            return self.iterator_callback(node)
         if index < 0 and binding < 0 and node.value in ['iter', 'next', 'take', 'skip', 'to_list']:
             for argument in node.children:
                 if argument.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:

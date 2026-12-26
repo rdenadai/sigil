@@ -340,6 +340,14 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                     node_types[id(field.children[0])] = kind if isinstance(kind, OptionType) else NONE
         annotated = {}
         converted_storage = storage_conversions.setdefault(name, {})
+        for key, _, owner, reference, *_ in table["nodes"]:
+            if owner != "@pipe-call":
+                continue
+            (pipe,) = nodes[key]
+            if pipe.type == ASTType.PIPE_EXPRESSION:
+                lhs, stage = pipe.children
+                pipe.type, pipe.value, pipe.children = ASTType.CALL_EXPRESSION, reference, [lhs, *stage.children]
+                nodes["CallExpression", *key[1:4], reference] = [pipe]
         for key, kind, owner, reference, binding_index, variant, selects_member in table["nodes"]:
             matches = nodes.get(key, ())
             if key[0] in {"Parameter", "TypeAnnotation"}:
@@ -468,6 +476,9 @@ def native_codegen_analyses(graph, tables, wire_nodes):
             elif owner == "@yield-source":
                 node.metadata["yield_from_element"] = wire_type(reference, types)
             elif owner == "@builtin-spread":
+                for argument in node.children:
+                    if argument.type == ASTType.SPREAD_EXPRESSION:
+                        argument.metadata["spread_items"] = tuple(argument.children[0].children)
                 node.metadata["builtin_spread_arguments"] = tuple(
                     element
                     for child in node.children
@@ -534,6 +545,8 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 while member.type == ASTType.CLASS_MEMBER_ACCESS:
                     member = member.children[0]
                 node.children = [member]
+            elif owner == "@pipe-call":
+                pass
             elif owner.startswith("@"):
                 native_class_callable(node, semantic, owner, reference, variant, classes, types)
             elif owner:

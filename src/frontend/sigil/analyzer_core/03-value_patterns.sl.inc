@@ -1,0 +1,270 @@
+    fn bind_pattern(self, node: Node, subject: string, names: PatternBindings) -> bool:
+        if not names.add(PatternBinding { name: node.value, kind: subject, token: node.token }):
+            self.error(node.token, 'E0360', `Pattern name '{node.value}' is bound more than once`)
+            return false
+        self.annotate(node, subject)
+        return true
+
+    fn pattern_literal(self, node: Node, subject: string) -> string:
+        let actual = self.infer_expression(node, '')
+        if actual == '':
+            return ''
+        let integer = signed_integer_literal(node)
+        let rank = argument_rank(node)
+        let type_name = actual
+        if integer is not None and subject in ['int8', 'int32', 'int64', 'float32', 'float64']:
+            if not self.fits_narrow_literal(subject, node):
+                return ''
+            type_name := subject
+        else if rank == 1 and floating_type(actual) and floating_type(subject):
+            type_name := subject
+        self.annotate(node, type_name)
+        return type_name
+
+    fn range_pattern(self, pattern: Node, subject: string) -> bool:
+        if not (subject in ['int8', 'int32', 'int64']):
+            self.error(pattern.token, 'E0300', 'Range pattern requires an integer subject')
+            return false
+        let lower = pattern.children.get(0)
+        let upper = pattern.children.get(1)
+        let lower_type = self.pattern_literal(lower, subject)
+        let upper_type = self.pattern_literal(upper, subject)
+        if lower_type == '' or upper_type == '':
+            return false
+        if lower_type != subject or upper_type != subject:
+            self.error(pattern.token, 'E0300', 'Match range endpoints must match the integer subject type')
+            return false
+        let start = signed_integer_literal(lower)
+        let stop = signed_integer_literal(upper)
+        if start is None or stop is None:
+            self.error(pattern.token, 'E0376', 'Match range endpoints must be integer constants')
+            return false
+        if (start ?? 0) > (stop ?? 0):
+            self.error(pattern.token, 'E0376', 'Match range start must not exceed its end')
+            return false
+        return true
+
+    fn alternative_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
+        let common = PatternBindings()
+        if not self.check_pattern(pattern.children.get(0), subject, common):
+            return false
+        for index in 1..pattern.children.len():
+            let alternative = PatternBindings()
+            if not self.check_pattern(pattern.children.get(index), subject, alternative):
+                return false
+            if not common.agrees(alternative):
+                self.error(pattern.token, 'E0376', 'OR pattern alternatives must define the same bindings')
+                return false
+        for binding in common.ordered:
+            if not names.add(binding):
+                self.error(pattern.token, 'E0360', `Pattern name '{binding.name}' is bound more than once`)
+                return false
+        return true
+
+    fn record_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
+        let layout = self.records.get(subject)
+        let written = self.records.get(pattern.value)
+        if layout is RecordLayout and written is RecordLayout and layout.name == written.name:
+            return self.record_pattern_fields(pattern, subject, layout, names)
+        self.skip(pattern.token)
+        return false
+
+    fn record_pattern_fields(self, pattern: Node, subject: string, layout: RecordLayout, names: PatternBindings) -> bool:
+        let fields: set[string] = {}
+        let arguments = self.records.bindings(layout, subject)
+        for field in pattern.children:
+            if field.kind == 'RestPattern':
+                if field.value != '_':
+                    if self.records.owner_of_variant(layout.name) is not None:
+                        self.error(field.token, 'E0376', 'A variant pattern cannot name the rest of the fields')
+                    else:
+                        self.skip(field.token)
+                    return false
+                continue
+            if fields.contains(field.value):
+                self.error(field.token, 'E0360', `Record field '{field.value}' appears more than once`)
+                return false
+            fields.add(field.value)
+            let entry = layout.field(field.value)
+            if entry is RecordField:
+                let kind = self.records.substitute(entry.kind, arguments)
+                if not self.check_pattern(field.children.get(0), kind, names):
+                    return false
+            else:
+                let message = self.records.owner_of_variant(layout.name) is not None ? `Unknown variant field '{field.value}'` : `Unknown record field '{field.value}'`
+                self.error(field.token, 'E0308', message)
+                return false
+        return true
+
+    fn enum_pattern(self, pattern: Node, subject: string, enumeration: EnumLayout, names: PatternBindings, selects_member: bool) -> Option[bool]:
+        if not (pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'BareStructPattern', 'StructPattern']):
+            return None
+        let variant = variant_name(pattern)
+        let layout = self.records.get(enumeration.records.get(variant, ''))
+        if pattern.value.contains('.'):
+            let written = self.records.get(pattern.value)
+            if written is RecordLayout:
+                let owner = self.records.owner_of_variant(written.name)
+                if owner is EnumLayout and owner.name != enumeration.name:
+                    self.error(pattern.token, 'E0300', `'{pattern.value}' is a variant of {owner.source_name}, and the subject is {enumeration.name}`)
+                    return false
+                if owner is None:
+                    self.error(pattern.token, 'E0376', `'{pattern.value}' is a type, not a variant`)
+                    return false
+            else:
+                let parts = pattern.value.split('.')
+                let _ = parts.pop()
+                let owner = self.records.enum_type('.'.join(parts))
+                if owner is EnumLayout:
+                    self.error(pattern.token, 'E0362', `Enum '{owner.source_name}' has no variant '{variant}'`)
+                else:
+                    self.error(pattern.token, 'E0361', `Unknown variant '{pattern.value}'`)
+                return false
+        if layout is RecordLayout:
+            if pattern.kind == 'ShorthandPattern':
+                self.error(pattern.token, 'E0324', `'{variant}' names the field and a variant of {enumeration.name}`)
+                return false
+            if pattern.kind == 'StructPattern' and layout.fields.len() == 0:
+                self.error(pattern.token, 'E0308', `Variant '{layout.source_name}' has no fields`)
+                return false
+            self.annotate(pattern, subject, variant=variant, selects_member=selects_member)
+            let record_type = self.records.apply_type(layout.name, self.records.arguments(subject))
+            return self.record_pattern_fields(pattern, record_type, layout, names)
+        if pattern.kind == 'StructPattern':
+            self.error(pattern.token, 'E0362', `Enum '{enumeration.source_name}' has no variant '{variant}'`)
+            return false
+        return None
+
+    fn union_members(self, held: string) -> list[string]:
+        let members = self.records.arguments(held)
+        if self.records.base(held) == 'Option' and self.records.base(members.get(0)) == 'Union':
+            return self.records.arguments(members.get(0))
+        return members
+
+    fn type_test(self, node: Node) -> string:
+        let held = self.option_storage_type(node.children.get(0))
+        if held == '':
+            return ''
+        let family = self.records.base(held)
+        if family not in ['Union', 'Option']:
+            if numeric_type(held) or held in ['bool', 'string', 'char', 'byte', 'none']:
+                self.error(node.token, 'E0323', `Type test requires a union, Option or protocol subject, got {held}`)
+            else:
+                self.skip(node.token)
+            return ''
+        let type_node = node.children.get(1)
+        let requested = self.annotation(type_node)
+        if requested == '':
+            return ''
+        let variants = self.union_members(held)
+        let selected = self.records.base(requested) == 'Union' ? self.records.arguments(requested) : [requested]
+        for member in selected:
+            if not variants.contains(member):
+                self.error(type_node.token, 'E0322', `{self.records.shown(requested)} is not a member of {self.records.shown(held)}`)
+                return ''
+        self.annotate(node, 'bool', '@type-test', requested)
+        return 'bool'
+
+    fn union_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
+        let variants = self.union_members(subject)
+        if pattern.kind == 'TypePattern':
+            let annotation = pattern.children.get(1)
+            let selected = self.annotation(annotation)
+            if selected == '':
+                return false
+            let cases = self.records.base(selected) == 'Union' ? self.records.arguments(selected) : [selected]
+            for kind in cases:
+                if not variants.contains(kind):
+                    self.error(annotation.token, 'E0322', `{self.records.shown(selected)} is not a member of {self.records.shown(subject)}`)
+                    return false
+            self.annotate(pattern, selected, selects_member=true)
+            return self.check_pattern(pattern.children.get(0), selected, names)
+        if pattern.kind == 'NoneLiteral':
+            if self.records.base(subject) == 'Option':
+                self.annotate(pattern, subject)
+                return true
+            self.error(pattern.token, 'E0322', `None is not a member of {self.records.shown(subject)}`)
+            return false
+        if pattern.kind == 'RangePattern':
+            let signed = signed_integer_literal(pattern.children.get(0))
+            let upper = signed_integer_literal(pattern.children.get(1))
+            if signed is None or upper is None:
+                self.skip(pattern.token)
+                return false
+            let preferred = fits_int32(signed ?? 0) and fits_int32(upper ?? 0) ? 'int32' : 'int64'
+            let selected = self.pattern_union_member(variants, preferred, pattern.children.get(0))
+            if selected == '' or not integer_type(selected):
+                self.error(pattern.token, 'E0322', `No member of {self.records.shown(subject)} holds a {preferred} literal`)
+                return false
+            self.annotate(pattern, selected, selects_member=true)
+            return self.range_pattern(pattern, selected)
+        if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral',
+                            'StringLiteral', 'BooleanLiteral', 'UnaryExpression']:
+            let actual = self.infer_expression(pattern, '')
+            if actual == '':
+                return false
+            let selected = self.pattern_union_member(variants, actual, pattern)
+            if selected == '':
+                self.error(pattern.token, 'E0322', `No member of {self.records.shown(subject)} holds a {actual} literal`)
+                return false
+            if self.pattern_literal(pattern, selected) == '':
+                return false
+            self.annotate(pattern, selected, selects_member=true)
+            return true
+        self.skip(pattern.token)
+        return false
+
+    fn pattern_union_member(self, variants: list[string], actual: string, pattern: Node) -> string:
+        if variants.contains(actual):
+            return actual
+        for candidate in ['int32', 'int64', 'float32', 'float64', 'complex']:
+            if variants.contains(candidate) and self.records.accepts(candidate, actual):
+                return candidate
+        if variants.contains('int8') and self.can_store('int8', actual, pattern):
+            return 'int8'
+        for kind in variants:
+            if self.records.accepts(kind, actual):
+                return kind
+        return ''
+
+    fn whole_member_pattern(self, pattern: Node) -> bool:
+        if irrefutable(pattern):
+            return true
+        if pattern.kind in ['StructPattern', 'TuplePattern']:
+            for child in pattern.children:
+                if child.kind == 'RestPattern':
+                    continue
+                let nested = child.kind == 'MapEntry' ? child.children.get(0) : child
+                if not self.whole_member_pattern(nested):
+                    return false
+            return true
+        return false
+
+    fn covered_member(self, candidate: string, patterns: list[Node], literal_coverage: bool = true) -> bool:
+        let positive = false
+        let negative = false
+        for pattern in patterns:
+            if irrefutable(pattern):
+                return true
+            if pattern.kind == 'TypePattern' and self.whole_member_pattern(pattern.children.get(0)):
+                let kind = self.annotation(pattern.children.get(1))
+                if kind == candidate or (self.records.base(kind) == 'Union' and self.records.arguments(kind).contains(candidate)):
+                    return true
+            if candidate == 'bool' and pattern.kind == 'BooleanLiteral':
+                positive := positive or pattern.value == 'true'
+                negative := negative or pattern.value == 'false'
+        return literal_coverage and positive and negative
+
+    fn covers_union(self, subject: string, patterns: list[Node]) -> bool:
+        if self.records.base(subject) == 'Option':
+            let absent = false
+            for pattern in patterns:
+                if irrefutable(pattern):
+                    return true
+                absent := absent or pattern.kind == 'NoneLiteral'
+            if not absent:
+                return false
+        for candidate in self.union_members(subject):
+            if not self.covered_member(candidate, patterns):
+                return false
+        return true
