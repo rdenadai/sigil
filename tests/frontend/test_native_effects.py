@@ -221,3 +221,88 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "stopping\ncleanup\naborted 3\ncleanup\ncontinued 90\n3\ncleanup\ncontinued 4\n", "")
+
+
+@pytest.mark.e2e
+def test_native_dispatches_effectful_to_string_with_template_cleanup(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Content:
+    fn read() -> string:
+        ...
+
+class Secret:
+    pub fn to_string(self) -> string & {Content}:
+        try:
+            return perform Content.read()
+        finally:
+            print('cleanup')
+
+class Hidden(Secret):
+    pass
+
+class Quiet(Secret):
+    pub override fn to_string(self) -> string:
+        return 'quiet'
+
+fn render(value: Secret) -> string & {Content}:
+    print(value)
+    return string(value)
+
+fn prefix() -> string:
+    print('prefix')
+    return 'left:'
+
+fn main():
+    let item: Secret = Hidden()
+    let line = handle render(item):
+        effect Content.read() => resume 'value'
+    print(line)
+    let interrupted = handle `{prefix()} {item}`:
+        effect Content.read() => abort 'cancelled'
+    print(interrupted)
+    let quiet = Quiet()
+    print(quiet)
+    let upcast: Secret = quiet
+    let final = handle `{upcast}`:
+        effect Content.read() => resume 'ignored'
+    print(final)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "cleanup\nvalue\ncleanup\nvalue\nprefix\ncleanup\ncancelled\nquiet\nquiet\n", "")
+
+
+@pytest.mark.e2e
+def test_native_preserves_effects_of_lambdas_and_generic_local_functions(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Adjust:
+    fn calculate(value: int32) -> int32:
+        ...
+
+fn run(step: Callable[int32, int32] & {Adjust}, value: int32) -> int32 & {Adjust}:
+    return step(value)
+
+fn main():
+    let offset = 3
+    fn adjusted[T](unused: T, value: int32) -> int32 & {Adjust}:
+        try:
+            return perform Adjust.calculate(value + offset)
+        finally:
+            print('local cleanup')
+    let direct = handle adjusted(true, 2):
+        effect Adjust.calculate(value) => resume value * 10
+    print(direct)
+    let twice = lambda value: int32 -> int32 & {Adjust} => perform Adjust.calculate(value + offset)
+    let indirect = handle run(twice, 4):
+        effect Adjust.calculate(value) => abort -value
+    print(indirect)
+    let saved = adjusted[bool]
+    let delayed = handle saved(false, 1):
+        effect Adjust.calculate(value) => resume value * 5
+    print(delayed)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "local cleanup\n50\n-7\nlocal cleanup\n20\n", "")

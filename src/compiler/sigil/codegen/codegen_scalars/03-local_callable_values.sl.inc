@@ -22,8 +22,7 @@
         let body = node.children
         if node.children.len() > 0 and node.children.get(0).kind == 'Parameters':
             let header = node.children.get(0)
-            if (header.value.contains('async') or node.children.get(4).value != '' or
-                (not generic and node.children.get(3).children.len() != 0)):
+            if header.value.contains('async') or (not generic and node.children.get(3).children.len() != 0):
                 return Err(unsupported(node))
             parameters := header.children
             body := node.children.get(2).children
@@ -121,6 +120,10 @@
         let signature = declared.signature
         let emitter = self.local_callable_emitter(declared, kind, captures, siblings)
         emitter.returns := signature.return_type
+        if has_callable_user_effects(kind):
+            emitter.effect_handlers := '%handlers'
+            emitter.effect_signal := '%signal'
+            emitter.effect_returns := true
         let arguments = emitter.local_parameters(signature, signature.parameters.len(), with_context=true)
         if not (try emitter.block(signature.body, scoped=false)):
             if emitter.returns == 'none':

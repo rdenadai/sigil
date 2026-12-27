@@ -794,7 +794,7 @@
             if kind.contains('$'):
                 self.defer_text_cast(kind)
                 continue
-            if text_scalar(refinement_storage(kind)):
+            if text_scalar(refinement_storage(kind)) or self.class_text_operand(part, kind):
                 continue
             if self.composite_text_kind(kind):
                 let shown = self.records.shown(kind, source_types=true)
@@ -803,18 +803,6 @@
                 continue
             if self.text_container(kind, 0):
                 continue
-            let layout = self.classes.get(self.records.base(kind))
-            if layout is ClassLayout:
-                let owner = self.find_class_owner(layout, 'to_string', true)
-                if owner is None:
-                    continue
-                if owner is ClassLayout and part.kind in ['Identifier', 'ClassMemberAccess']:
-                    let method = owner.methods.get('to_string')
-                    if method is ClassMethod and not method.is_static:
-                        let signature = self.member_signature(kind, owner, method)
-                        if signature.parameters.len() == 0 and signature.return_type == 'string':
-                            self.track_blocking_call(part, method.signature)
-                            continue
             if kind == 'none' or self.records.is_callable_kind(kind):
                 self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)
             else:

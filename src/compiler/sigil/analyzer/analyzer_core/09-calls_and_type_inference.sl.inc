@@ -719,13 +719,32 @@
         return false
 
     fn class_text_operand(self, node: Node, kind: string) -> bool:
-        if self.classes.get(self.records.base(kind)) is None:
+        let layout = self.classes.get(self.records.base(kind))
+        if layout is not ClassLayout:
             return false
-        let method = self.core_class_method(kind, 'to_string')
-        if method is not ClassMethod:
+        let owner = self.find_class_owner(layout, 'to_string', true)
+        if owner is not ClassLayout:
             return true
-        if not self.records.has_core_method(kind, 'to_string'):
+        let method = owner.methods.get('to_string')
+        if method is not ClassMethod:
             return false
+        let signature = method.signature
+        if (method.is_static or signature.asynchronous or signature.generics.names.len() != 0 or
+            signature.parameter_types.len() != 0 or signature.return_type != 'string'):
+            return false
+        if signature.effects.len() != 0:
+            if node.kind not in ['Identifier', 'ClassMemberAccess']:
+                let effects: list[string] = []
+                for required in signature.effects:
+                    let definition = self.exports.effect_catalog.get(required)
+                    effects.append(definition is EffectOperations ? definition.name : required)
+                effects.sort()
+                self.error(node.token, 'E0307',
+                    `'{self.records.shown(kind)}.to_string' performs {', '.join(effects)}, so its value needs a name`,
+                    help='Assign the value to a variable first')
+            else:
+                let _ = self.require_call_effects(signature.effects, node.token)
+            return true
         self.track_blocking_call(node, method.signature)
         if node.kind not in ['Identifier', 'ClassMemberAccess']:
             self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0307',

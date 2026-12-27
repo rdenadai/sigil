@@ -81,6 +81,7 @@ export class ScalarAnalysis:
     pipe_input: Option[Node] = None
     pipe_input_kind: string = ''
     lambda_depth: int64 = 0
+    lambda_effects: list[string] = []
     receiver_aliases: set[int64] = {}
     receiver_values: set[int64] = {}
     current_signature: Option[Signature] = None
@@ -479,9 +480,12 @@ export class ScalarAnalysis:
         let returns = parts.get(1).children
         let body = parts.get(2).children
         let effects = parts.get(4)
-        if (parts.get(3).children.len() != 0 or params.value != '' or effects.value != '' or
-                effects.children.len() != 0 or body.len() != 1):
+        if (parts.get(3).children.len() != 0 or params.value != '' or effects.value != '' and effects.children.len() == 0 or
+                body.len() != 1 or self.constructor and effects.children.len() != 0):
             self.skip(node.token)
+            return ''
+        let required = self.declared_effects(effects)
+        if required is not list[string]:
             return ''
         let capture_problem = self.lambda_capture_problem(body.get(0), params.children)
         if capture_problem != '':
@@ -515,8 +519,14 @@ export class ScalarAnalysis:
             return ''
         if result.starts_with('$') and not self.active_generics.names.contains(result.slice(1, result.len())):
             result := ''
+        let enclosing_effects = self.lambda_effects
+        let enclosing_handlers = self.effect_coverage
+        let enclosing_finally = self.finally_depth
         self.enter_scope()
         self.lambda_depth += 1
+        self.lambda_effects := required
+        self.effect_coverage := []
+        self.finally_depth := 0
         let scope = self.scope
         self.scope := `{scope}.lambda`
         for index in 0..params.children.len():
@@ -531,6 +541,9 @@ export class ScalarAnalysis:
         let inferred = self.expression_type(value, result)
         self.scope := scope
         self.lambda_depth -= 1
+        self.lambda_effects := enclosing_effects
+        self.effect_coverage := enclosing_handlers
+        self.finally_depth := enclosing_finally
         self.leave_scope()
         if inferred == '':
             return ''
@@ -538,7 +551,8 @@ export class ScalarAnalysis:
             self.error(value.token, 'E0300', `Cannot return {self.records.shown(inferred)} from lambda returning {self.records.shown(result)}`)
             return ''
         types.append(result == '' ? inferred : result)
-        return self.records.apply_type('Lambda', types)
+        let family = required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)
+        return self.records.apply_type(family, types)
 
     fn named_function_value(self, node: Node, candidate: Signature) -> string:
         self.function_references.append(FunctionReference(candidate, node.token))
@@ -603,14 +617,14 @@ export class ScalarAnalysis:
                 return ''
             if target == 'string' and source == 'cstring' and not self.records.contains(source):
                 continue
+            if target == 'string' and self.class_text_operand(operand, source):
+                continue
             if target == 'string' and self.composite_text_kind(source):
                 let shown = self.records.shown(source, source_types=true)
                 if not self.check_composite_text(source, node.token, 'E0300', `Cannot cast {shown} to string`, {}):
                     return ''
                 continue
             if not castable(source, target):
-                if target == 'string' and self.class_text_operand(operand, source):
-                    continue
                 if target == 'string' or target == 'bool':
                     if source != 'complex' and source != 'none' and self.records.base(source) != source:
                         self.skip(node.token)

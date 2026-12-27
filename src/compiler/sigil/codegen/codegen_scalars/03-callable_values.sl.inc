@@ -137,7 +137,7 @@
         let context = ','.join([kind, shape, ','.join(specialization)])
         let name = `.sigil.lambda{self.source_label}.{node.token.line}.{node.token.column}.{encoding.hex(encoding.utf8(context))}`
         if self.native_declarations.get(name) is None:
-            try self.define_lambda(name, parameters, body, parts, shape, names, slots)
+            try self.define_lambda(name, parameters, body, parts, shape, names, slots, has_callable_user_effects(kind))
         let values: list[Operand] = []
         for slot in slots:
             values.append(self.load_slot(slot, slot.kind))
@@ -145,11 +145,15 @@
         return Ok(self.packed_callable(kind, `@{name}`, environment))
 
     fn define_lambda(self, name: string, parameters: list[Node], body: Node, parts: list[string], shape: string,
-                     names: list[string], slots: list[StorageSlot], c_abi: bool = false) -> Result[None, CodegenError]:
+                     names: list[string], slots: list[StorageSlot], effectful: bool = false, c_abi: bool = false) -> Result[None, CodegenError]:
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.substitutions := self.substitutions
         emitter.returns := parts.get(parts.len() - 1)
+        if effectful:
+            emitter.effect_handlers := '%handlers'
+            emitter.effect_signal := '%signal'
+            emitter.effect_returns := true
         self.install_captures(emitter, names, slots, shape)
         let arguments = c_abi ? [] : ['ptr %environment', 'ptr %handlers', 'ptr %signal']
         for index in 0..parameters.len():

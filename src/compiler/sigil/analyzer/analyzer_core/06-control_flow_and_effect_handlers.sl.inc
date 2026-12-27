@@ -537,14 +537,17 @@
             self.error(token, 'E0375', 'An assert_matches pattern cannot perform an effect; bind the value with let first')
             return false
         let current = self.current_signature
-        if self.checking_default or self.lambda_depth > 0 or current is None and self.current_class != '':
+        if self.checking_default or current is None and self.current_class != '':
             self.skip(token)
             return false
         let catalog = self.effect_catalog.get(effect_name)
         if catalog is None:
             catalog := self.exports.effect_catalog.get(effect_name)
         let identity = catalog is EffectOperations ? catalog.canonical : effect_name
-        if current is Signature and current.effects.contains(identity):
+        if self.lambda_depth > 0:
+            if self.lambda_effects.contains(identity):
+                return true
+        else if current is Signature and current.effects.contains(identity):
             return true
         if effect_name == 'Blocking':
             if self.in_async_function():

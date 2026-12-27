@@ -12,11 +12,16 @@
         let block = headed ? node.children.get(2) : Node('Block', '', node.token, node.children)
         let generics = self.empty_generics
         let available = self.active_generics
+        let required: list[string] = []
         if headed:
             let effects = node.children.get(4)
-            if node.children.get(0).value != '++' or effects.value != '' or effects.children.len() != 0:
+            if node.children.get(0).value != '++' or effects.value != '' and effects.children.len() == 0:
                 self.skip(node.token)
                 return
+            let declared = self.declared_effects(effects)
+            if declared is not list[string]:
+                return
+            required := declared
             let header = node.children.get(3)
             if header.children.len() > 0:
                 generics := self.generic_names(header, node.token)
@@ -37,6 +42,7 @@
             return
         let signature = Signature(name, node.token, parameters, [], 'none', block.children, generics)
         signature.module_name := self.module_name
+        signature.effects := required
         let before_signature = self.current_signature
         let before_generics = self.active_generics
         self.current_signature := signature
@@ -50,7 +56,7 @@
         for kind in signature.parameter_types:
             parts.append(kind)
         parts.append(signature.return_type)
-        let closure_kind = self.records.apply_type('Callable', parts)
+        let closure_kind = self.records.apply_type(callable_effect_family('Callable', required), parts)
         let binding = self.bindings.len()
         self.bind_declaration(node, closure_kind, None, immutable_pattern=true)
         self.local_functions.set(binding, signature)

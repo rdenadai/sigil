@@ -175,7 +175,7 @@ fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool
     return signature.return_type == 'none' or layouts.available(signature.return_type)
 
 fn supported_method_signature(signature: Signature, layouts: LoweredTypes) -> bool:
-    if user_effects(signature) and (signature.name in ['new', 'to_string'] or signature.generator_element != ''):
+    if user_effects(signature) and (signature.name == 'new' or signature.generator_element != ''):
         return false
     return supported_body_signature(signature, layouts)
 

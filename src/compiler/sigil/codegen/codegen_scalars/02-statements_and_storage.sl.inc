@@ -251,6 +251,16 @@
             return Ok(operand)
         if operand.kind == 'complex':
             return Ok(self.complex_text(operand.value))
+        let instance = self.layouts.object_layout(operand.kind)
+        if instance is LoweredClass:
+            let method = instance.method('to_string')
+            if (method is ClassMethod and not method.is_static and user_effects(method.signature) and
+                method.signature.generics.names.len() == 0 and method.signature.parameter_types.len() == 0 and
+                method.signature.return_type == 'string'):
+                let start = self.managed_slots.len()
+                let held = self.hold_argument(operand)
+                let target = self.method_dispatch_label(instance.source.name, method.signature, [], from_super=false)
+                return self.invoke_method(target, method.signature, [], start, node, held.value)
         if not scalar(operand.kind):
             return self.format_composite_text(operand, node)
         let suffix = match operand.kind:
