@@ -371,6 +371,7 @@
         let signature = Signature(declared.name, declared.token, declared.parameters, parameters, returns, [], self.empty_generics)
         signature.blocking := declared.blocking
         signature.asynchronous := declared.asynchronous
+        signature.effects := declared.effects
         return signature
 
     fn generic_static_member(self, node: Node, expected: string) -> string:

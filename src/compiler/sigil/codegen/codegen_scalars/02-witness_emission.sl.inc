@@ -36,13 +36,13 @@
                     let actual = concrete_class.method(method_name)
                     if actual is not ClassMethod or not self.witness_method_matches(concrete_class, required.signature, actual):
                         return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
-                    self.emit_protocol_class_method(sections, adapter, witness, concrete_class.method_slot(method_name),
+                    self.emit_protocol_class_method(sections, adapter, witness, concrete_class,
                                                     required.signature, actual.signature, layout.name)
                     entries.append(`ptr {adapter}`)
-                else if method_name == 'equals' and required.signature.parameter_types == ['$Self'] and required.signature.return_type == 'bool':
+                else if not user_effects(required.signature) and method_name == 'equals' and required.signature.parameter_types == ['$Self'] and required.signature.return_type == 'bool':
                     self.emit_protocol_record_equals(sections, adapter, witness, equality)
                     entries.append(`ptr {adapter}`)
-                else if method_name == 'hash' and required.signature.parameter_types.len() == 0 and required.signature.return_type == 'int64' and hasher != 'null':
+                else if not user_effects(required.signature) and method_name == 'hash' and required.signature.parameter_types.len() == 0 and required.signature.return_type == 'int64' and hasher != 'null':
                     entries.append(`ptr {hasher}`)
                 else:
                     return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
@@ -61,7 +61,8 @@
 
     fn witness_method_matches(self, concrete: LoweredClass, required: Signature, method: ClassMethod) -> bool:
         let actual = method.signature
-        if (method.is_static or actual.asynchronous or actual.generics.names.len() != 0 or user_effects(actual) or user_effects(required) or
+        if (method.is_static or actual.asynchronous or actual.generics.names.len() != 0 or
+            (user_effects(actual) and not user_effects(required)) or
             actual.return_type != protocol_return_kind(required.return_type, concrete.source.name) or
             actual.parameter_types.len() != required.parameter_types.len()):
             return false
@@ -72,10 +73,15 @@
                 return false
         return true
 
-    fn emit_protocol_class_method(self, sections: list[string], adapter: string, witness: string, slot: int64,
+    fn emit_protocol_class_method(self, sections: list[string], adapter: string, witness: string, concrete: LoweredClass,
                                   required: Signature, signature: Signature, protocol_kind: string) -> None:
         self.lines := []
         let parameters = ['ptr %data']
+        if user_effects(required):
+            self.effect_handlers := '%handlers'
+            self.effect_signal := '%signal'
+            parameters.append('ptr %handlers')
+            parameters.append('ptr %signal')
         let arguments: list[Operand] = []
         for index in 0..signature.parameter_types.len():
             let kind = signature.parameter_types.get(index)
@@ -85,8 +91,10 @@
             parameters.append(`{parameter_type} {name}`)
             let data = needs_witness ? self.protocol_self_data(name, witness) : name
             arguments.append(Operand { kind: kind, value: data })
-        let callee = self.object_dispatch('%data', slot, signature.name)
-        let result = self.object_invoke(callee, signature.return_type, arguments, '%data')
+        let effectful = user_effects(signature)
+        let callee = (effectful ? method_dispatch_symbol(concrete.source.name, signature.name, [], from_super=false) :
+                      self.object_dispatch('%data', concrete.method_slot(signature.name), signature.name))
+        let result = self.object_invoke(callee, signature.return_type, arguments, '%data', effectful)
         let kind = protocol_return_kind(required.return_type, protocol_kind)
         let ty = self.layouts.llvm_type(kind)
         let value = self.rebox_protocol_result(result, required.return_type, protocol_kind, witness)

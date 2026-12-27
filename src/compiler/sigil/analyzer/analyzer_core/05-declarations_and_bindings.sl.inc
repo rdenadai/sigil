@@ -183,7 +183,9 @@
 
     fn same_protocol_method(self, first: ClassMethod, second: ClassMethod) -> bool:
         return (first.is_static == second.is_static and first.signature.return_type == second.signature.return_type and
-                first.signature.parameter_types == second.signature.parameter_types)
+                first.signature.parameter_types == second.signature.parameter_types and
+                not self.adds_method_effects(first.signature, second.signature) and
+                not self.adds_method_effects(second.signature, first.signature))
 
     fn inherit_protocol(self, target: RecordLayout, parent: RecordLayout, kind: string, token: Token) -> None:
         let bindings = self.records.bindings(parent, kind)
@@ -214,6 +216,8 @@
             let substituted = Signature(name, signature.token, signature.parameters, parameters, returns, [], signature.generics)
             substituted.pure := signature.pure
             substituted.blocking := signature.blocking
+            substituted.asynchronous := signature.asynchronous
+            substituted.effects := signature.effects
             let inherited = ClassMethod(method.node, substituted, is_static=method.is_static, public=true, explicit_self=method.explicit_self)
             let existing = target.methods.get(name)
             if existing is ClassMethod and not self.same_protocol_method(existing, inherited):
@@ -237,12 +241,19 @@
         if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or parts.get(3).children.len() != 0:
             self.skip(method.token)
             return
+        if static_method and effect_list.children.len() != 0:
+            self.error(method.token, 'E0386', `Static requirement '{method.value}' cannot perform effects`,
+                       help='Require an instance method, or pass the value in')
+            return
+        if asynchronous and effect_list.children.len() != 0:
+            self.error(method.token, 'E0374', 'async functions cannot declare effects')
+            return
+        let required = self.declared_effects(effect_list, protocol_requirement=true)
+        if required is not list[string]:
+            return
         let blocking = false
-        for declared_effect in effect_list.children:
-            if declared_effect.value != 'Blocking':
-                self.skip(declared_effect.token)
-                return
-            blocking := true
+        for item in effect_list.children:
+            blocking := blocking or item.value == 'Blocking'
         if not static_method and (params.children.len() == 0 or params.children.get(0).value != 'self'):
             self.error(method.token, 'E0386', `Protocol method '{method.value}' must declare 'self' as its first parameter`)
             return
@@ -282,7 +293,9 @@
         let signature = Signature(method.value, method.token, parameters, kinds, produced, [], self.empty_generics)
         signature.asynchronous := asynchronous
         signature.blocking := blocking
-        signature.pure := not blocking and (params.value in ['+pure+', 'async+pure+'] or effect_list.value == 'explicit')
+        signature.effects := required
+        signature.pure := (not blocking and required.len() == 0 and
+                           (params.value in ['+pure+', 'async+pure+'] or effect_list.value == 'explicit'))
         let requirement = ClassMethod(method, signature, is_static=static_method, public=true, explicit_self=not static_method)
         let existing = layout.methods.get(method.value)
         if existing is ClassMethod and not self.same_protocol_method(existing, requirement):

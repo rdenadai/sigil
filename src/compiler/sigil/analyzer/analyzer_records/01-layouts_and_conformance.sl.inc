@@ -653,7 +653,10 @@ export class RecordLayouts:
             let wanted = requirement.signature
             let given = implementation.signature
             if given.blocking and not wanted.blocking:
-                return `Protocol '{required_layout.name}' method '{name}' adds effects`
+                return `Protocol '{required_layout.source_name}' method '{name}' adds effects`
+            for effect_name in given.effects:
+                if not wanted.effects.contains(effect_name):
+                    return `Protocol '{required_layout.source_name}' method '{name}' adds effects`
             let binding = self.class_bindings(owner_kind)
             let mismatch = `Protocol '{required_layout.source_name}' method '{name}' has incompatible signature`
             if wanted.parameters.len() != given.parameters.len() or given.generics.names.len() != 0:

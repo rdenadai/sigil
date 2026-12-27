@@ -87,3 +87,58 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "9\n", "")
+
+
+@pytest.mark.e2e
+def test_native_effectful_protocol_witnesses_dispatch_bound_methods(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Choose:
+    fn ask(value: int32) -> int32:
+        ...
+
+protocol Picker:
+    fn pick(self, value: int32) -> int32 & {Choose}:
+        ...
+
+protocol SizedPicker(Picker):
+    fn size(self) -> int32:
+        ...
+
+class Base:
+    pub fn pick(self, value: int32) -> int32 & {Choose}:
+        try:
+            return perform Choose.ask(value)
+        finally:
+            print('cleanup')
+    pub fn size(self) -> int32:
+        return 20
+
+class Pure(Base):
+    pub override fn pick(self, value: int32) -> int32:
+        return value + 50
+
+fn box(value: Base) -> SizedPicker:
+    return value
+
+fn ask(picker: Picker, value: int32) -> int32 & {Choose}:
+    return picker.pick(value)
+
+fn main():
+    let saved: Picker = box(Base())
+    let direct = handle ask(saved, 2):
+        effect Choose.ask(value) => resume value * 3
+    print(direct)
+    let bound = saved.pick
+    let cancelled = handle bound(3):
+        effect Choose.ask(value) => abort value + 90
+    print(cancelled)
+    let specialized: Picker = box(Pure())
+    let quiet = specialized.pick
+    let result = handle quiet(4):
+        effect Choose.ask(value) => resume -value
+    print(result)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "cleanup\n6\ncleanup\n93\n54\n", "")

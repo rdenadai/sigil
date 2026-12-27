@@ -149,6 +149,11 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
         functions.set(qualified(unit.analysis.module_name, signature.name), signature)
     return Ok(None)
 
+fn method_dispatch_symbol(receiver: string, name: string, arguments: list[string], from_super: bool) -> string:
+    let mode = from_super ? 'super' : 'virtual'
+    let suffix = encoding.hex(encoding.utf8(', '.join(arguments)))
+    return class_symbol(receiver, `{mode}.{name}.{suffix}`)
+
 fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
     return signature.generics.names.len() == 0 and supported_body_signature(signature, layouts)
 

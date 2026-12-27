@@ -7,9 +7,7 @@
         return Ok(specialization)
 
     fn method_dispatch_label(self, receiver: string, signature: Signature, arguments: list[string], from_super: bool) -> string:
-        let mode = from_super ? 'super' : 'virtual'
-        let suffix = encoding.hex(encoding.utf8(', '.join(arguments)))
-        let label = class_symbol(receiver, `{mode}.{signature.name}.{suffix}`)
+        let label = method_dispatch_symbol(receiver, signature.name, arguments, from_super)
         self.layouts.register_method_dispatch(MethodDispatch(label, receiver, signature, arguments, from_super))
         return label
 

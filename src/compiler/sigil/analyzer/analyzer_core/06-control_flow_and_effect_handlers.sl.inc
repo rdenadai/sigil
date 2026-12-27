@@ -608,9 +608,6 @@
         let coverage = HandlerCoverage()
         let clauses: list[Signature] = []
         let subject = node.children.get(0)
-        if self.in_async_function():
-            self.skip(subject.token)
-            return ''
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             let count = clause.children.len()
@@ -672,10 +669,12 @@
             self.annotate(action, result)
         return result
 
-    fn declared_effects(self, effects: Node) -> Option[list[string]]:
+    fn declared_effects(self, effects: Node, protocol_requirement: bool = false) -> Option[list[string]]:
         let required: list[string] = []
         for name in effects.children:
             if name.value == 'Blocking':
+                if protocol_requirement:
+                    continue
                 self.skip(name.token)
                 return None
             let definition = self.effect_catalog.get(name.value)

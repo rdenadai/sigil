@@ -21,8 +21,7 @@
 
     fn protocol_method_value(self, node: Node, receiver: string, member: Node, binding: int64,
                              interface_layout: RecordLayout, method: ClassMethod) -> string:
-        if (method.is_static or method.signature.asynchronous or method.signature.generics.names.len() != 0 or
-            method.signature.effects.len() != 0):
+        if method.is_static or method.signature.asynchronous or method.signature.generics.names.len() != 0:
             self.skip(member.token)
             return ''
         if not self.bound_receiver_available(node, receiver, member, binding):

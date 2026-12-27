@@ -15,6 +15,25 @@
         self.native_declarations.set(symbol, `{symbol} = private constant i8 0`)
         return symbol
 
+    fn register_protocol_witness(self, concrete: string, layout: LoweredProtocol) -> string:
+        let witness = protocol_witness_name(layout.name, concrete)
+        if self.layouts.witnesses.get(witness) is ProtocolWitness:
+            return witness
+        self.layouts.witnesses.set(witness, ProtocolWitness { concrete: concrete, requirement: layout.name })
+        let instance = self.layouts.object_layout(concrete)
+        if instance is LoweredClass:
+            for name in layout.methods:
+                let required = layout.source.methods.get(name)
+                let actual = instance.method(name)
+                if (required is ClassMethod and actual is ClassMethod and user_effects(required.signature) and
+                    user_effects(actual.signature) and actual.signature.generics.names.len() == 0):
+                    let _ = self.method_dispatch_label(concrete, actual.signature, [], from_super=false)
+        for name in layout.parents:
+            let parent = self.layouts.protocols.get(name)
+            if parent is LoweredProtocol:
+                let _ = self.register_protocol_witness(concrete, parent)
+        return witness
+
     fn convert_protocol(self, operand: Operand, target: string, layout: LoweredProtocol, node: Node) -> Result[Operand, CodegenError]:
         let source = self.layouts.protocols.get(operand.kind)
         if source is LoweredProtocol:
@@ -26,11 +45,7 @@
             let table = self.protocol_part(operand, 1)
             let witness = self.protocol_slot(table, index)
             return Ok(self.protocol_pair(target, self.protocol_part(operand, 0), witness, operand.owned))
-        let witness = protocol_witness_name(layout.name, operand.kind)
-        self.layouts.witnesses.set(witness, ProtocolWitness { concrete: operand.kind, requirement: layout.name })
-        for parent in layout.parents:
-            self.layouts.witnesses.set(protocol_witness_name(parent, operand.kind),
-                ProtocolWitness { concrete: operand.kind, requirement: parent })
+        let witness = self.register_protocol_witness(operand.kind, layout)
         if self.layouts.object_layout(operand.kind) is LoweredClass:
             return Ok(self.protocol_pair(target, operand.value, witness, operand.owned))
         if self.layouts.record_layout(operand.kind) is not LoweredRecord:
@@ -74,7 +89,7 @@
         if member.kind == 'CallExpression':
             let method = layout.source.methods.get(member.value)
             if (method is not ClassMethod or method.is_static or method.signature.asynchronous or
-                method.signature.generics.names.len() != 0 or method.signature.effects.len() != 0):
+                method.signature.generics.names.len() != 0):
                 return Err(unsupported(member))
             let start = self.managed_slots.len()
             let held = Operand { ...receiver, value: self.retain(receiver), owned: true }
@@ -84,13 +99,12 @@
                 types.append(kind == '$Self' ? receiver.kind : kind)
             let returns = protocol_return_kind(method.signature.return_type, receiver.kind)
             let call = Signature(member.value, member.token, method.signature.parameters, types, returns, [], method.signature.generics)
+            call.effects := method.signature.effects
             let arguments = try self.call_arguments(member, call, self.scope, '')
             let data = self.protocol_part(held, 0)
             let table = self.protocol_part(held, 1)
             let callee = self.protocol_slot(table, index)
-            let result = self.object_invoke(callee, returns, arguments, data)
-            self.release_temporaries(start)
-            return Ok(result)
+            return self.invoke_method(callee, call, arguments, start, member, data)
         let field = layout.source.field(member.value)
         if member.kind != 'ClassMemberAccess' or field is not RecordField:
             return Err(unsupported(member))
