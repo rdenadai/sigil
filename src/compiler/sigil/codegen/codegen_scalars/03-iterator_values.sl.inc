@@ -171,9 +171,7 @@
         self.iterator_pull(iterator, storage, body, done, failed)
         self.lines.append(`{failed}:`)
         let reason = Operand { kind: PIPELINE_ERROR_KIND, value: self.iterator_failure(iterator), owned: true }
-        let converted = try self.convert(reason, sum_parts(self.returns).get(1), node)
-        let returned = self.pack_result(self.returns, self.retain(converted), success=false)
-        try self.emit_return_value(Operand { kind: self.returns, value: returned, owned: true })
+        try self.emit_error(reason, node)
         self.lines.append(`{body}:`)
         let value = self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: true }

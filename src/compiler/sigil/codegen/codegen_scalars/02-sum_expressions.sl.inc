@@ -52,8 +52,7 @@
 
     fn propagate_result(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
         let found = sum_parts(operand.kind)
-        let wanted = sum_parts(self.returns)
-        if found.len() != 2 or wanted.len() != 2:
+        if found.len() != 2:
             return Err(unsupported(node))
         let ty = self.layouts.llvm_type(operand.kind)
         let label = self.next_label()
@@ -63,9 +62,7 @@
         self.lines.append(`try_err{label}:`)
         let failed = self.output(`extractvalue {ty} {operand.value}, 2`)
         let error = Operand { kind: found.get(1), value: failed, owned: operand.owned }
-        let converted = try self.convert(error, wanted.get(1), node)
-        let returned = self.pack_result(self.returns, self.retain(converted), success=false)
-        try self.emit_return_value(Operand { kind: self.returns, value: returned, owned: true })
+        try self.emit_error(error, node)
         self.lines.append(`try_ok{label}:`)
         let success = self.output(`extractvalue {ty} {operand.value}, 1`)
         return Ok(Operand { kind: found.get(0), value: success, owned: operand.owned })

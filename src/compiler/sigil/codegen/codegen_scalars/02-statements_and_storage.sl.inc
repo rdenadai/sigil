@@ -124,16 +124,15 @@
             return self.loop_statement(node)
         if node.kind == 'ForStatement':
             return self.for_statement(node)
+        if node.kind == 'TryStatement':
+            return self.emit_try_statement(node)
         if self.generator_kind != '' and node.kind == 'YieldStatement':
             try self.emit_yield(node)
             return Ok(false)
         if self.generator_kind != '' and node.kind == 'YieldFromStatement':
             return self.emit_yield_from(node)
         if node.kind in ['BreakStatement', 'ContinueStatement'] and self.loops.len() > 0:
-            let labels = self.loops.get(self.loops.len() - 1)
-            let target = node.kind == 'BreakStatement' ? labels.exit : labels.entry
-            self.unwind(labels.scope_start)
-            self.lines.append(`    br label %{target}`)
+            try self.emit_loop_exit(node.kind == 'BreakStatement')
             return Ok(true)
         if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
             let slot = self.assignment_slot(node.children.get(0))
@@ -164,7 +163,7 @@
             let value = try self.coerce(operand, kind, child)
             self.lines.append(`    call void @sigil_print_{suffix}({self.layouts.llvm_type(kind)} {value})`)
             return Ok(false)
-        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'TryExpression']:
+        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'TryExpression', 'PipeExpression']:
             self.release(try self.expression(node))
             return Ok(false)
         return Err(unsupported(node))

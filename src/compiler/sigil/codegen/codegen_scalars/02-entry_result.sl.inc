@@ -52,6 +52,12 @@
         return Ok(None)
 
     fn emit_return_value(self, value: Operand) -> Result[None, CodegenError]:
+        if self.try_frames.len() == 0 and self.pending_exits.len() == 0:
+            return self.emit_immediate_return(value)
+        let owned = Operand { ...value, value: self.retain(value), owned: true }
+        return self.emit_control_exit(ControlExit { payload: owned })
+
+    fn emit_immediate_return(self, value: Operand) -> Result[None, CodegenError]:
         if self.entry and self.returns.starts_with('Result['):
             let status = try self.main_result_status(value)
             self.release(value)

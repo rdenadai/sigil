@@ -1,0 +1,144 @@
+    fn emit_error(self, error: Operand, node: Node) -> Result[None, CodegenError]:
+        let depth = self.try_frames.len()
+        loop depth > 0:
+            let frame = self.try_frames.get(depth - 1)
+            if frame.dispatch != '':
+                let converted = try self.convert(error, frame.kind, node)
+                let payload = Operand { ...converted, value: self.retain(converted), owned: true }
+                let destination = ControlExit { payload: payload, label: frame.dispatch, address: frame.address,
+                                               scope_start: frame.scope_start, try_depth: depth, loop_depth: frame.loop_depth }
+                return self.emit_control_exit(destination)
+            depth -= 1
+        let parts = sum_parts(self.returns)
+        if parts.len() != 2:
+            return Err(unsupported(node))
+        let converted = try self.convert(error, parts.get(1), node)
+        let result = self.pack_result(self.returns, self.retain(converted), success=false)
+        return self.emit_return_value(Operand { kind: self.returns, value: result, owned: true })
+
+    fn emit_loop_exit(self, breaking: bool) -> Result[None, CodegenError]:
+        let depth = self.loops.len()
+        let loop_labels = self.loops.get(depth - 1)
+        let target = breaking ? loop_labels.exit : loop_labels.entry
+        let keep = self.try_frames.len()
+        loop keep > 0 and self.try_frames.get(keep - 1).loop_depth >= depth:
+            keep -= 1
+        let transfer = ControlExit { payload: Operand { kind: 'none', value: '0' }, label: target,
+                                     scope_start: loop_labels.scope_start, try_depth: keep, loop_depth: depth }
+        return self.emit_control_exit(transfer)
+
+    fn emit_control_exit(self, transfer: ControlExit) -> Result[None, CodegenError]:
+        if self.try_frames.len() == transfer.try_depth and self.pending_exits.len() == 0:
+            return self.emit_exit_target(transfer)
+        # This branch may exit while other paths still need the current lexical state.
+        let outer_slots = self.managed_slots
+        let outer_names = self.values
+        let outer_loops = self.loops
+        let outer_frames = self.try_frames
+        let suspended = self.pending_exits
+        self.managed_slots := []
+        for slot in outer_slots:
+            self.managed_slots.append(slot)
+        self.try_frames := []
+        for frame in outer_frames:
+            self.try_frames.append(frame)
+        self.loops := []
+        for labels in outer_loops:
+            self.loops.append(labels)
+        self.pending_exits := []
+        for outer in suspended:
+            if outer.loop_depth >= transfer.loop_depth:
+                self.release(outer.payload)
+            else:
+                self.pending_exits.append(outer)
+        let transferred = false
+        loop self.try_frames.len() > transfer.try_depth and not transferred:
+            let frame = self.try_frames.get(self.try_frames.len() - 1)
+            let _ = self.try_frames.pop()
+            self.release_temporaries(frame.scope_start)
+            self.values := frame.variables
+            loop self.loops.len() > frame.loop_depth:
+                let _ = self.loops.pop()
+            self.pending_exits.append(ControlExit { payload: transfer.payload, loop_depth: frame.loop_depth })
+            transferred := try self.block(frame.cleanup)
+            let _ = self.pending_exits.pop()
+        if not transferred:
+            try self.emit_exit_target(transfer)
+        self.pending_exits := suspended
+        self.try_frames := outer_frames
+        self.loops := outer_loops
+        self.values := outer_names
+        self.managed_slots := outer_slots
+        return Ok(None)
+
+    fn emit_exit_target(self, transfer: ControlExit) -> Result[None, CodegenError]:
+        if transfer.label == '':
+            return self.emit_immediate_return(transfer.payload)
+        if transfer.address != '':
+            let value = transfer.payload
+            self.lines.append(`    store {self.layouts.payload_type(value.kind)} {value.value}, ptr {transfer.address}`)
+        self.unwind(transfer.scope_start)
+        self.lines.append(`    br label %{transfer.label}`)
+        return Ok(None)
+
+    fn emit_try_statement(self, node: Node) -> Result[bool, CodegenError]:
+        let cleanup: list[Node] = []
+        let catcher: Option[Node] = None
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if clause.kind == 'FinallyClause':
+                cleanup := clause.children
+            else if catcher is None:
+                catcher := clause
+        let start = self.managed_slots.len()
+        let label = self.next_label()
+        let done = `try_cleanup{label}`
+        let frame = TryFrame(self.values, cleanup, start, self.loops.len())
+        if catcher is Node:
+            let parts = sum_parts(self.returns)
+            if parts.len() != 2:
+                return Err(unsupported(node))
+            frame.kind := parts.get(1)
+            frame.dispatch := `try_catch{label}`
+            frame.address := self.entry_slot(self.layouts.payload_type(frame.kind))
+        self.try_frames.append(frame)
+        let finished = try self.block(node.children.get(0).children)
+        let _ = self.try_frames.pop()
+        if not finished:
+            self.lines.append(`    br label %{done}`)
+        let caught = true
+        if catcher is Node:
+            self.lines.append(`{frame.dispatch}:`)
+            caught := try self.emit_catch(catcher, frame)
+            if not caught:
+                self.lines.append(`    br label %{done}`)
+        if finished and caught:
+            return Ok(true)
+        self.lines.append(`{done}:`)
+        return self.block(cleanup)
+
+    fn emit_catch(self, clause: Node, frame: TryFrame) -> Result[bool, CodegenError]:
+        let values = self.values
+        self.values := {}
+        for name, slot in values:
+            self.values.set(name, slot)
+        let reason = self.output(`load {self.layouts.payload_type(frame.kind)}, ptr {frame.address}`)
+        let error = Operand { kind: frame.kind, value: reason, owned: true }
+        let binding: Option[Node] = None
+        if clause.children.len() > 1:
+            let pattern = clause.children.get(0)
+            binding := pattern.kind == 'ResultPattern' ? pattern.children.get(0) : pattern
+        if binding is Node and binding.kind in ['IdentifierPattern', 'Identifier'] and binding.value != '_':
+            self.bind(binding.value, error)
+        else:
+            self.release(error)
+        let handler = TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth)
+        self.try_frames.append(handler)
+        let done = try self.block(clause.children.get(clause.children.len() - 1).children, scoped=false)
+        let _ = self.try_frames.pop()
+        if not done:
+            self.unwind(frame.scope_start)
+        loop self.managed_slots.len() > frame.scope_start:
+            let _ = self.managed_slots.pop()
+        self.values := values
+        return Ok(done)

@@ -66,12 +66,37 @@ record RangeBounds:
     forward: string
     inclusive: string
 
+record ControlExit:
+    payload: Operand
+    label: string = ''
+    address: string = ''
+    scope_start: int64 = 0
+    try_depth: int64 = 0
+    loop_depth: int64 = 0
+
+class TryFrame:
+    pub variables: map[string, StorageSlot]
+    pub cleanup: list[Node]
+    pub scope_start: int64
+    pub loop_depth: int64
+    pub kind: string = ''
+    pub dispatch: string = ''
+    pub address: string = ''
+
+    fn new(variables: map[string, StorageSlot], cleanup: list[Node], scope_start: int64, loop_depth: int64):
+        self.variables = variables
+        self.cleanup = cleanup
+        self.scope_start = scope_start
+        self.loop_depth = loop_depth
+
 class ScalarFunction:
     lines: list[string] = []
     allocations: list[string] = []
     managed_slots: list[StorageSlot] = []
     constants: map[string, string]
     loops: list[LoopLabels] = []
+    try_frames: list[TryFrame] = []
+    pending_exits: list[ControlExit] = []
     values: map[string, StorageSlot] = {}
     global_slots: map[string, StorageSlot]
     returns: string = ''
