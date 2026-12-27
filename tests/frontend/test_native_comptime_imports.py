@@ -24,11 +24,11 @@ from factor import next as bump
 
 const OFFSET: int32 = 10
 
-pure fn local(value: int32) -> int32:
+pure fn adjust(value: int32) -> int32:
     return bump(value) + OFFSET
 
 export pure fn score(value: int32) -> int32:
-    return local(value) * STEP + base.FACTOR
+    return adjust(value) * STEP + base.FACTOR
 """,
         encoding="utf-8",
     )
@@ -38,10 +38,10 @@ from formula import score as imported_score
 
 const OFFSET: int32 = 100
 
-pure fn local(value: int32) -> int32:
+pure fn adjust(value: int32) -> int32:
     return value + OFFSET
 
-const QUALIFIED = comptime calc.score(local(1))
+const QUALIFIED = comptime calc.score(adjust(1))
 const DIRECT = comptime imported_score(2)
 
 fn main() -> None:
