@@ -128,6 +128,7 @@
             kind := self.class_iterator(source, kind, layout, object_method)
             if kind == '':
                 return
+        let junction = self.records.junction(kind)
         let range_value = self.records.base(kind) == 'range'
         let mapping = self.records.base(kind) == 'map'
         let object_entry = object_method == 'iter' and self.records.base(self.iterator_element(kind)) == 'Entry'
@@ -157,8 +158,11 @@
             self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {kind}`)
             return
         let text = refinement_storage(kind) == 'string'
-        if not range_value and not collection and not iterator and not text:
+        if not range_value and not collection and not iterator and not junction and not text:
             self.error(source.token, 'E0300', 'Value is not iterable')
+            return
+        if junction and targets.len() != 1:
+            self.error(node.token, 'E0376', 'Junction iteration requires one binding')
             return
         if range_value and targets.len() != 1:
             self.error(node.token, 'E0376', 'Indexed for requires key and value bindings')
@@ -168,7 +172,7 @@
             let duplicate = targets.get(1)
             self.error(duplicate.token, 'E0360', `Loop name '{duplicate.value}' is bound more than once`)
             return
-        let element = text ? 'char' : self.records.arguments(kind).get(0)
+        let element = junction ? kind : text ? 'char' : self.records.arguments(kind).get(0)
         if not self.check_iteration_element(element, node.token):
             return
         let statements = node.children.get(2).children

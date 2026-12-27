@@ -11,6 +11,11 @@
             self.release(operand)
             return copy
         let family = self.layouts.reference_family(operand.kind)
+        if family == 'junction':
+            self.native_declarations.set('sigil_junction_copy', 'declare ptr @sigil_junction_copy(ptr)')
+            let copy = self.output(`call ptr @sigil_junction_copy(ptr {operand.value})`)
+            self.release(operand)
+            return copy
         if family in ['list', 'array', 'map', 'set', 'matrix']:
             if family == 'matrix':
                 self.native_declarations.set('sigil_matrix_copy_frozen', 'declare ptr @sigil_matrix_copy_frozen(ptr)')
@@ -61,6 +66,10 @@
         if family == 'matrix':
             self.native_declarations.set('sigil_matrix_equals', 'declare i8 @sigil_matrix_equals(ptr, ptr)')
             let status = self.output(`call i8 @sigil_matrix_equals(ptr {left}, ptr {right})`)
+            return self.output(`icmp ne i8 {status}, 0`)
+        if family == 'junction':
+            self.native_declarations.set('sigil_junction_equals', 'declare i8 @sigil_junction_equals(ptr, ptr)')
+            let status = self.output(`call i8 @sigil_junction_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)
         if family in ['string', 'list', 'array', 'map', 'set', 'tuple']:
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)

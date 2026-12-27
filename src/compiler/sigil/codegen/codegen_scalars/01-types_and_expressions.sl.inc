@@ -25,7 +25,7 @@ from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_H
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, MethodDispatch, MethodDispatchTarget, array_parts, c_callback_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, option_part, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
-from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, callable_kind, callable_parts, element_operations, fixed_tuple_kind, matrix_element_kind, variadic_tuple_element
+from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, callable_kind, callable_parts, element_operations, fixed_tuple_kind, junction_kind, junction_parts, matrix_element_kind, variadic_tuple_element
 from lexer_core import Token
 from parser_ast import Node
 
@@ -329,6 +329,10 @@ class ScalarFunction:
             (target == refinement_storage(operand.kind) or
              target.starts_with('.refined.') and self.unit.analysis.records.accepts(target, operand.kind))):
             return Ok(Operand { ...operand, kind: target })
+        if target == 'bool' and junction_kind(operand.kind):
+            return self.collapse_junction(operand, node)
+        if junction_kind(operand.kind) and junction_kind(target):
+            return self.retype_junction(operand, target, node)
         if callable_kind(operand.kind) and callable_kind(target):
             return Ok(Operand { ...operand, kind: target })
         if (not target.starts_with('.refined.') and fixed_tuple_kind(operand.kind) and fixed_tuple_kind(target) and
@@ -467,6 +471,8 @@ class ScalarFunction:
             return self.cast_refinement_literal(node, kind)
         if object_call is Annotation and object_call.reference_module == '@refinement-literal':
             return Ok(Operand { kind: kind, value: object_call.reference_name })
+        if object_call is Annotation and object_call.reference_module == '@junction-number' and object_call.reference_name != '':
+            return Ok(Operand { kind: kind, value: object_call.reference_name })
         if object_call is Annotation and object_call.reference_module == '@check-refinement-number':
             let value = Operand { kind: refinement_storage(kind), value: object_call.reference_name }
             return self.check_refined_operand(node, kind, value)
@@ -546,6 +552,10 @@ class ScalarFunction:
             return self.record_expression(node, kind)
         if kind.starts_with('range[') and self.inline_range(node):
             return self.range_value(node, kind)
+        if node.kind == 'JunctionLiteral':
+            return self.junction_literal(node, kind)
+        if node.kind == 'IndexExpression' and junction_kind(kind):
+            return self.junction_index(node)
         if node.kind == 'ListLiteral':
             return self.list_literal(node, kind)
         if node.kind == 'ArrayLiteral':
@@ -614,6 +624,9 @@ class ScalarFunction:
             let child = try self.expression(node.children.get(0))
             let result = node.token.kind == '-' ? self.output(`fneg {self.layouts.llvm_type(kind)} {child.value}`) : child.value
             return Ok(Operand { kind: kind, value: result })
+        if node.kind == 'UnaryExpression' and junction_kind(kind):
+            let value = try self.expression(node.children.get(0))
+            return self.distribute_unary(node, value, kind)
         if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-'] and signed(kind):
             let number = signed_integer_literal(node)
             if number is int64:
@@ -638,6 +651,8 @@ class ScalarFunction:
         if node.token.kind == 'IN' or node.value == 'not in':
             return self.membership(node)
         if node.kind in ['BinaryExpression', 'LogicalExpression']:
+            if junction_kind(kind):
+                return self.junction_binary(node, kind)
             if kind == 'bool':
                 let result = node.token.kind in ['AND', 'OR'] ? try self.logic(node) : try self.compare(node)
                 return Ok(Operand { kind: 'bool', value: result })

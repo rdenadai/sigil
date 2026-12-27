@@ -43,6 +43,12 @@ export fn width(kind: string) -> int64:
 export fn list_element(kind: string) -> string:
     return kind.starts_with('list[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
 
+export fn junction_kind(kind: string) -> bool:
+    return kind in ['any', 'all'] or kind.ends_with(']') and (kind.starts_with('any[') or kind.starts_with('all['))
+
+export fn junction_parts(kind: string) -> list[string]:
+    return junction_kind(kind) and kind.ends_with(']') ? type_arguments(kind, 4) : []
+
 export fn c_callback_parts(kind: string) -> list[string]:
     return is_c_callback(kind) and kind.ends_with(']') ? type_arguments(kind, 4) : []
 
@@ -402,6 +408,8 @@ export class LoweredTypes:
             return 'range'
         if kind == 'string' or kind.starts_with('.refined.string.'):
             return 'string'
+        if junction_kind(kind):
+            return 'junction'
         if list_element(kind) != '':
             return 'list'
         if kind.starts_with('array['):
@@ -426,6 +434,11 @@ export class LoweredTypes:
         if kind.starts_with('.refined.'):
             return self.available(refinement_storage(kind))
         if kind == JSON_TYPE:
+            return true
+        if junction_kind(kind):
+            for part in junction_parts(kind):
+                if part != 'none' and not self.available(part):
+                    return false
             return true
         let element = list_element(kind)
         if element != '':
@@ -532,7 +545,7 @@ export class LoweredTypes:
         return scalar_llvm_type(kind)
 
     pub fn element_storage_type(self, kind: string) -> string:
-        return refinement_storage(kind) == 'bool' ? 'i8' : self.llvm_type(kind)
+        return kind == 'none' or refinement_storage(kind) == 'bool' ? 'i8' : self.llvm_type(kind)
 
 fn scalar_llvm_type(kind: string) -> string:
     if is_c_pointer(kind) or is_c_callback(kind):

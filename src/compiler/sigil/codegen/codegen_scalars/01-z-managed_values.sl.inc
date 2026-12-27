@@ -20,7 +20,7 @@
         if family != '':
             let operation = retaining ? 'retain' : 'release'
             let callee = `sigil_{family}_{operation}`
-            if family in ['task', 'matrix'] or self.layouts.native_handles.get(operand.kind) is string:
+            if family in ['task', 'matrix', 'junction'] or self.layouts.native_handles.get(operand.kind) is string:
                 self.native_declarations.set(callee, `declare void @{callee}(ptr)`)
             self.lines.append(`    call void @{callee}(ptr {operand.value})`)
             return

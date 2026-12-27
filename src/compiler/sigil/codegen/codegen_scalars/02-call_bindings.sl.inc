@@ -27,7 +27,8 @@
     fn call_arguments(self, node: Node, signature: Signature, scope: string, callee: string,
                       receiver: Operand = Operand { kind: '', value: '' }, implicit_parent: Option[LoweredClass] = None,
                       forward_parameters: bool = false, bindings: map[string, string] = {},
-                      forwarded: map[string, Operand] = {}, closure_environment: string = '') -> Result[list[Operand], CodegenError]:
+                      forwarded: map[string, Operand] = {}, closure_environment: string = '',
+                      distributed: set[int64] = {}) -> Result[list[Operand], CodegenError]:
         let values: list[Operand] = []
         let fixed = signature.parameters.len()
         for kind in signature.parameter_types:
@@ -57,7 +58,8 @@
                     return Err(unsupported(part))
                 values.append(self.hold_argument(value))
             else:
-                let converted = try self.convert(value, signature.parameter_types.get(parameter), expression)
+                let converted = (distributed.contains(parameter) ? value :
+                    try self.convert(value, signature.parameter_types.get(parameter), expression))
                 values.set(parameter, self.hold_argument(converted))
         for index in 0..fixed:
             if values.get(index).value != '':

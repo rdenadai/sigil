@@ -35,7 +35,7 @@
         let bindings = node.children.get(0).children
         let read_associated = family == 'map' and bindings.len() == 2 and bindings.get(1).kind != 'WildcardPattern'
         let index_slot = self.entry_slot('i64')
-        let storage = self.entry_slot(self.layouts.element_storage_type(element))
+        let storage = family == 'junction' ? 'null' : self.entry_slot(self.layouts.element_storage_type(element))
         let associated_slot = read_associated ? self.entry_slot(self.layouts.element_storage_type(associated)) : 'null'
         let label = self.next_label()
         let condition = `for_test{label}`
@@ -46,17 +46,27 @@
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
         let index = self.output(`load i64, ptr {index_slot}`)
-        let length = self.collection_length(owned)
+        let length = ''
+        if family == 'junction':
+            self.native_declarations.set('sigil_junction_length', 'declare i64 @sigil_junction_length(ptr)')
+            length := self.output(`call i64 @sigil_junction_length(ptr {owned.value})`)
+        else:
+            length := self.collection_length(owned)
         let more = self.output(`icmp ult i64 {index}, {length}`)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
-        if family == 'map':
+        let value = 'null'
+        if family == 'junction':
+            if bindings.get(0).kind != 'WildcardPattern':
+                value := self.junction_at(owned.value, index, source.token)
+        else if family == 'map':
             let _ = self.output(`call i8 @sigil_map_entry_at(ptr {owned.value}, i64 {index}, ptr {storage}, ptr {associated_slot})`)
         else:
             let storage_family = self.layouts.reference_family(initial.kind)
             let access = storage_family == 'list' ? list_access_name(element, 'get') : `sigil_{storage_family}_get`
             let _ = self.output(`call i8 @{access}(ptr {owned.value}, i64 {index}, ptr {storage})`)
-        let value = self.load_element(storage, element)
+        if family != 'junction':
+            value := self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: self.needs_storage(element) }
         let operands = [item]
         if bindings.len() == 2:
@@ -273,6 +283,8 @@
     fn for_statement(self, node: Node) -> Result[bool, CodegenError]:
         let source = node.children.get(1)
         let kind = self.node_kind(source)
+        if junction_kind(kind):
+            return self.collection_for(node, source, 'junction', kind)
         let iterator = iterator_element(kind)
         if iterator != '':
             return self.iterator_for(node, source, iterator)

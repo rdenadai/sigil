@@ -265,6 +265,11 @@
                 continue
             if text_scalar(refinement_storage(kind)) or self.class_text_operand(part, kind):
                 continue
+            if self.records.junction(kind):
+                if self.records.junction_printable(kind):
+                    continue
+                self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)
+                return ''
             if self.composite_text_kind(kind):
                 let shown = self.records.shown(kind, source_types=true)
                 if not self.check_composite_text(kind, part.token, 'E0300', `string interpolation does not support value type {shown}`, {}):

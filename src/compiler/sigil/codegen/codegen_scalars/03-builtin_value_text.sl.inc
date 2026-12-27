@@ -18,6 +18,8 @@
     fn text_printer(self, kind: string) -> string:
         if kind.starts_with('.refined.'):
             return self.text_printer(refinement_storage(kind))
+        if junction_kind(kind):
+            return self.junction_printer(kind)
         if matrix_element_kind(kind) != '':
             self.native_declarations.set('sigil_matrix_print_item', 'declare void @sigil_matrix_print_item(ptr)')
             return '@sigil_matrix_print_item'

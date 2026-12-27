@@ -1,0 +1,69 @@
+    fn simple_junction_selector(self, member: Node) -> bool:
+        if member.kind == 'ClassMemberAccess':
+            return member.children.len() == 0 or self.simple_junction_selector(member.children.get(0))
+        if member.kind != 'CallExpression':
+            return false
+        for argument in member.children:
+            if argument.kind not in ['IntegerLiteral', 'FloatLiteral', 'StringLiteral', 'CharLiteral', 'ByteLiteral', 'BooleanLiteral', 'NoneLiteral']:
+                return false
+        return true
+
+    fn distribute_unary(self, node: Node, value: Operand, kind: string) -> Result[Operand, CodegenError]:
+        let inputs = junction_parts(value.kind)
+        let outputs = junction_parts(kind)
+        if inputs.len() != outputs.len():
+            return Err(unsupported(node))
+        let case_type = '{ ptr, ptr, ptr, ptr, ptr }'
+        let array_type = `[{inputs.len()} x {case_type}]`
+        let cases = inputs.len() == 0 ? 'null' : self.entry_slot(array_type)
+        for index in 0..inputs.len():
+            let input = inputs.get(index)
+            let result = outputs.get(index)
+            let apply = try self.junction_unary_callback(node, input, result)
+            self.element_types.add(result)
+            let fields = [self.junction_tag(input), `@{element_operations(result)}`, self.junction_tag(result),
+                          self.junction_printer(result), apply]
+            let item = self.output(`getelementptr inbounds {array_type}, ptr {cases}, i32 0, i64 {index}`)
+            for field in 0..fields.len():
+                let slot = self.output(`getelementptr inbounds {case_type}, ptr {item}, i32 0, i32 {field}`)
+                self.lines.append(`    store ptr {fields.get(field)}, ptr {slot}`)
+        self.native_declarations.set('sigil_junction_map_unary', 'declare ptr @sigil_junction_map_unary(ptr, i8, ptr, i64)')
+        let result = self.output(`call ptr @sigil_junction_map_unary(ptr {value.value}, i8 {self.junction_mode(kind)}, ptr {cases}, i64 {inputs.len()})`)
+        self.release(value)
+        return Ok(Operand { kind: kind, value: result, owned: true })
+
+    fn junction_unary_callback(self, node: Node, source: string, kind: string) -> Result[string, CodegenError]:
+        let context = encoding.hex(encoding.utf8(','.join([node.kind, node.token.kind, node.value, source, kind])))
+        let name = `.sigil.junction.unary{self.source_label}.{node.token.line}.{node.token.column}.{context}`
+        if self.native_declarations.get(name) is None:
+            let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                         self.element_types, self.native_declarations, self.global_slots)
+            let input = Operand { kind: source, value: emitter.load_element('%operand', source) }
+            let result = (junction_kind(source) ? try emitter.distribute_unary(node, input, kind) :
+                node.kind == 'UnaryExpression' ? try emitter.junction_unary_member(node, kind, input) :
+                try emitter.member_access(input, node, node.token))
+            let stored = kind == 'none' ? '0' : emitter.retain(result)
+            emitter.store_element('%result', kind, stored)
+            emitter.lines.append('    ret void')
+            let header = `internal void @{name}(ptr %operand, ptr %result)`
+            self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return Ok(`@{name}`)
+
+    fn junction_unary_member(self, node: Node, kind: string, input: Operand) -> Result[Operand, CodegenError]:
+        let operation = node.token.kind
+        let ty = self.layouts.llvm_type(kind)
+        let value = input.value
+        if operation == 'NOT' and kind == 'bool':
+            return Ok(Operand { kind: kind, value: self.output(`xor i1 {value}, true`) })
+        if operation == '~' and signed(kind):
+            return Ok(Operand { kind: kind, value: self.output(`xor {ty} {value}, -1`) })
+        if operation == '-' and kind == 'complex':
+            let (real, imag) = self.complex_parts(value)
+            let a = self.output(`fneg double {real}`)
+            let b = self.output(`fneg double {imag}`)
+            return Ok(Operand { kind: kind, value: self.pack_complex(a, b) })
+        if operation == '-' and floating(kind):
+            return Ok(Operand { kind: kind, value: self.output(`fneg {ty} {value}`) })
+        if operation == '-' and signed(kind):
+            return Ok(Operand { kind: kind, value: self.checked('ssub', kind, '0', value, node.token) })
+        return Err(unsupported(node))

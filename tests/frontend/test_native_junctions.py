@@ -1,0 +1,90 @@
+"""Exercise lifted operations, owned members, and junction control flow."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_junction_filters_and_indexes_members(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn positive(values: any[int32]) -> bool:
+    return values > 0
+
+fn main():
+    let candidates: any[int32] = any(1, -2, 3)
+    let requirements: all[int32] = all(1, -2, 3)
+    print(positive(candidates))
+    if candidates > 0:
+        print(candidates)
+    if requirements > 0:
+        print('unreachable')
+    else:
+        print(requirements)
+    print(candidates)
+    let pairs = any((1, 'x', true), (2, 'y', false))
+    print(pairs[1])
+    let empty: any[int32] = any()
+    print(empty)
+    print(positive(empty))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "true\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nany((2, 'y', false))\nany()\nfalse\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_junction_evaluates_call_arguments_once(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn increment(item: int32) -> int32:
+    return item + 1
+
+fn add(left: int32, right: int32) -> int32:
+    return left + right
+
+fn message(prefix: string, count: int32) -> string:
+    return `{prefix}{count}`
+
+fn label() -> string:
+    print('label once')
+    return 'n='
+
+fn main():
+    print(increment(any(1, 2)))
+    print(add(any(1, 2), all(10, 20)))
+    print(increment(any(all(1, 2), 3)))
+    print(message(count=any(3, 4), prefix=label()))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "any(2, 3)\nany(11, 21, 12, 22)\nany(all(2, 3), 4)\nlabel once\nany('n=3', 'n=4')\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_junction_index_reports_source_location(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn main():
+    let candidates = any(1, 2)
+    print(candidates[2])
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        1,
+        "",
+        f"Runtime error: junction index 2 out of range for length 2\n  --> {source}:3:21\n",
+    )

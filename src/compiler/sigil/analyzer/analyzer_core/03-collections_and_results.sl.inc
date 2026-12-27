@@ -112,6 +112,11 @@
         return kind
 
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
+        if self.records.junction(receiver):
+            let kind = self.junction_member_type(node, receiver, member, 0)
+            self.annotate(member, kind, '@junction-member')
+            self.annotate(node, kind, binding_index=binding)
+            return kind
         if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
             if receiver == 'string' and member.value == 'join':
                 return self.builtin_method_value(node, receiver, member, binding, ['list[string]', 'string'])

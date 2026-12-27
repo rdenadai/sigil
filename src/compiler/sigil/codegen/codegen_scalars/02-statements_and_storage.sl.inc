@@ -30,6 +30,8 @@
         return Ok(finished)
 
     fn conditional(self, node: Node) -> Result[bool, CodegenError]:
+        if self.junction_view_condition(node):
+            return self.junction_conditional(node)
         let group = self.next_label()
         let merge = `join{group}`
         let continues = false

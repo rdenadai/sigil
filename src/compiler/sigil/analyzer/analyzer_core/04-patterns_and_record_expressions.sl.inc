@@ -153,7 +153,7 @@
         if arm.children.len() == 3:
             let guard = arm.children.get(1)
             let kind = self.expression_type(guard)
-            if kind != 'bool':
+            if not self.records.accepts('bool', kind):
                 if kind != '':
                     self.error(guard.token, 'E0300', 'Match guard requires bool')
                 self.leave_scope()

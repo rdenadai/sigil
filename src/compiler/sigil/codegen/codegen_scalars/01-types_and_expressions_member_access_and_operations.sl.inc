@@ -1,5 +1,10 @@
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let method_value = self.kinds.get(key(member.kind, member.token, member.value))
+        if junction_kind(receiver.kind):
+            if (method_value is not Annotation or method_value.reference_module != '@junction-member' or
+                not self.simple_junction_selector(member)):
+                return Err(unsupported(member))
+            return self.distribute_unary(member, receiver, self.resolve_kind(method_value.inferred))
         if method_value is Annotation and method_value.reference_module == '@bound-method-value':
             return self.bound_method_value(receiver, member, self.resolve_kind(method_value.inferred))
         if method_value is Annotation and method_value.reference_module == '@bound-builtin-method-value':
@@ -350,7 +355,20 @@
         let c_text: list[string] = []
         let foreign = target.c_import_name != ''
         let start = self.managed_slots.len()
-        let values = try self.call_arguments(invocation, target, scope, callee, bindings=bindings)
+        let produced = self.node_kind(node)
+        let distributed: set[int64] = junction_kind(produced) ? self.junction_parameters(invocation, target) : {}
+        if (distributed.len() != 0 and (foreign or target.native_intrinsic != '' or user_effects(target) or
+            target.asynchronous or declared.generics.names.len() != 0 or target.measure_group != '' or self.has_precondition(target))):
+            return Err(unsupported(node))
+        if distributed.len() > 1:
+            for argument in invocation.children:
+                if argument.kind == 'NamedArgument':
+                    return Err(unsupported(argument))
+        let values = try self.call_arguments(invocation, target, scope, callee, bindings=bindings, distributed=distributed)
+        if distributed.len() != 0:
+            let result = try self.distribute_call(node, produced, target, callee, values, distributed)
+            self.release_temporaries(start)
+            return Ok(result)
         if target.native_intrinsic != '':
             let result = try self.native_call(target, values, node)
             self.release_temporaries(start)
@@ -395,6 +413,9 @@
 
     fn condition(self, node: Node) -> Result[string, CodegenError]:
         let operand = try self.expression(node)
+        if junction_kind(operand.kind):
+            let result = try self.collapse_junction(operand, node)
+            return Ok(result.value)
         return refinement_storage(operand.kind) == 'bool' ? Ok(operand.value) : Err(unsupported(node))
 
     fn emit_type_test(self, node: Node, selected: string) -> Result[Operand, CodegenError]:
