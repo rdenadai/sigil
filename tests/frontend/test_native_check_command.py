@@ -1055,6 +1055,25 @@ def test_static_preconditions_on_scalar_calls(
     ]
 
 
+def test_static_precondition_keeps_the_clause_message(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        r"""fn selected(value: int32) -> int32:
+    requires value > 0, 'positive\nplease'
+    return value
+fn main():
+    print(selected(-1))
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["message"], diagnostic["note"]) == (
+        "E0401",
+        "This call breaks the contract of 'selected': requires value > 0",
+        r"positive\nplease",
+    )
+
+
 def test_static_precondition_preserves_short_circuit_calls(native_check_binary: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """fn guarded(x: int32, enabled: bool) -> int32:

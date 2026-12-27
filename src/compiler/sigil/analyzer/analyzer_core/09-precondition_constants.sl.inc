@@ -104,11 +104,12 @@
         for clause in signature.body:
             if clause.kind != 'ContractClause':
                 return
-            if clause.value != 'requires' or clause.children.len() != 2:
+            if clause.value != 'requires':
                 continue
             let truth = self.contract_truth(clause.children.get(0), integers, booleans)
             if truth is bool and not truth:
                 let text = self.precondition_excerpt(clause, lines)
                 let name = signature.class_constructor ? 'new' : signature.name
-                self.error(call.token, 'E0401', `This call breaks the contract of '{name}': {text}`)
+                let note = clause.children.len() > 2 ? clause.children.get(2).value : ''
+                self.error(call.token, 'E0401', `This call breaks the contract of '{name}': {text}`, note=note)
                 return
