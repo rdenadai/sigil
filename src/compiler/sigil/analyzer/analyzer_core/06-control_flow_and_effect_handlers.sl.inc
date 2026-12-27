@@ -81,8 +81,11 @@
 
     fn loop_statement(self, node: Node) -> bool:
         let condition = node.children.get(0).children
-        let body = node.children.get(1).children
+        let statements = node.children.get(1).children
+        let clauses = leading_contracts(statements)
+        let body = after_contracts(statements, clauses.len())
         self.end_repeated_narrowing(body, condition)
+        self.check_loop_contracts(clauses)
         if condition.len() > 0:
             let actual = self.expression_type(condition.get(0))
             if actual != '' and not self.records.accepts('bool', actual):
@@ -167,7 +170,12 @@
         let element = kind == 'string' ? 'char' : self.records.arguments(kind).get(0)
         if not self.check_iteration_element(element, node.token):
             return
-        let body = node.children.get(2).children
+        let statements = node.children.get(2).children
+        let clauses = leading_contracts(statements)
+        let body = after_contracts(statements, clauses.len())
+        if clauses.len() != 0 and (not range_value or targets.get(0).kind not in ['IdentifierPattern', 'WildcardPattern']):
+            self.skip(clauses.get(0).token)
+            return
         self.end_repeated_narrowing(body, [])
         let before = self.copy_narrowing(self.narrowed)
         let entry_fields = self.initialized_fields
@@ -197,6 +205,8 @@
                 break
             for leaf in leaves:
                 self.bind_declaration(leaf.pattern, leaf.kind, None)
+        if bound:
+            self.check_loop_contracts(clauses)
         let exits = bound and self.statements(body)
         self.loop_depth -= 1
         self.leave_scope()
@@ -313,7 +323,7 @@
         if node.kind == 'ContractClause':
             if node.value == 'ensures':
                 self.check_postcondition(node)
-            else if node.value == 'invariant':
+            else if node.value == 'invariant' and self.scope.starts_with('.record.invariant.'):
                 self.check_invariant(node)
             else:
                 self.check_precondition(node)

@@ -42,7 +42,7 @@
         try self.contract_check(node, 'caller', 'caller', self.contract_caller)
         return Ok(false)
 
-    fn contract_check(self, node: Node, origin: string, blame: string, caller: string) -> Result[None, CodegenError]:
+    fn enter_contract_condition(self, node: Node) -> string:
         let expression = self.source_text(node.token, node.children.get(1).token)
         let place = self.contract_location(node.token)
         let condition = node.children.get(0)
@@ -52,14 +52,22 @@
             self.native_declarations.set('sigil_contract_enter', 'declare ptr @sigil_contract_enter(ptr)')
             self.native_declarations.set('sigil_contract_leave', 'declare void @sigil_contract_leave(ptr)')
             outer := self.output(`call ptr @sigil_contract_enter(ptr {inside})`)
-        let holds = try self.condition(condition)
+        return outer
+
+    fn leave_contract_condition(self, outer: string) -> None:
         if outer != '':
             self.lines.append(`    call void @sigil_contract_leave(ptr {outer})`)
+
+    fn guard_contract(self, node: Node, holds: string, origin: string, blame: string, caller: string,
+                      reason: string = '') -> Result[None, CodegenError]:
+        let expression = self.source_text(node.token, node.children.get(1).token)
+        let place = self.contract_location(node.token)
         self.native_declarations.set('sigil_contract_fail', 'declare void @sigil_contract_fail(ptr, ptr, ptr, ptr)')
         let label = self.next_label()
         self.lines.append(`    br i1 {holds}, label %requires_ok{label}, label %requires_failed{label}`)
         self.lines.append(`requires_failed{label}:`)
-        let message = node.children.len() == 3 ? `: {try decode_text(node.children.get(2).value)}` : ''
+        let message = (reason != '' ? `: {reason}` :
+            node.children.len() == 3 ? `: {try decode_text(node.children.get(2).value)}` : '')
         let report = self.contract_text(`{expression}{message}\n  --> {place}`)
         let origin_text = self.contract_text(origin)
         let blame_text = self.contract_text(blame)
@@ -67,6 +75,12 @@
         self.lines.append('    unreachable')
         self.lines.append(`requires_ok{label}:`)
         return Ok(None)
+
+    fn contract_check(self, node: Node, origin: string, blame: string, caller: string) -> Result[None, CodegenError]:
+        let outer = self.enter_contract_condition(node)
+        let holds = try self.condition(node.children.get(0))
+        self.leave_contract_condition(outer)
+        return self.guard_contract(node, holds, origin, blame, caller)
 
     fn has_precondition(self, signature: Signature) -> bool:
         for node in signature.body:

@@ -1,5 +1,21 @@
 from parser_ast import Node
 
+export fn leading_contracts(body: list[Node]) -> list[Node]:
+    let clauses: list[Node] = []
+    for statement in body:
+        if statement.kind != 'ContractClause':
+            break
+        clauses.append(statement)
+    return clauses
+
+export fn after_contracts(body: list[Node], count: int64) -> list[Node]:
+    if count == 0:
+        return body
+    let commands: list[Node] = []
+    for index in count..body.len():
+        commands.append(body.get(index))
+    return commands
+
 record LoopExits:
     break_reachable: bool = false
     next_reachable: bool = true

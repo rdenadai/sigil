@@ -17,7 +17,8 @@
                         self.bind(name, value)
                 self.release(operand)
         self.loops.append(labels)
-        let terminated = try self.block(node.children.get(2).children, scoped=false)
+        let statements = node.children.get(2).children
+        let terminated = try self.block(after_contracts(statements, leading_contracts(statements).len()), scoped=false)
         let _ = self.loops.pop()
         if not terminated:
             self.unwind(labels.scope_start)
@@ -211,6 +212,10 @@
 
     fn range_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
         let bounds = try self.range_source(source)
+        let checks = self.prepare_loop_contracts(leading_contracts(node.children.get(2).children))
+        let binding = node.children.get(0).children.get(0)
+        let variable = binding.kind == 'IdentifierPattern' ? binding.value : ''
+        let outer = self.values
         let position = self.entry_slot('i64')
         let label = self.next_label()
         let condition = `range_test{label}`
@@ -223,9 +228,14 @@
         self.lines.append(`    br i1 {empty}, label %{done}, label %{condition}`)
         self.lines.append(`{condition}:`)
         let current = self.output(`load i64, ptr {position}`)
+        if checks.len() != 0:
+            let fits = self.bind_range_contract_value(variable, element, current)
+            try self.check_loop_header(checks, variable, fits)
         let enters = self.range_before_stop(bounds, current)
         self.lines.append(`    br i1 {enters}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
+        try self.check_loop_entry(checks)
+        self.values := outer
         let value = element == 'int64' ? current : self.output(`trunc i64 {current} to {self.layouts.llvm_type(element)}`)
         try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len() },
                           [Operand { kind: element, value: value }])
@@ -233,13 +243,32 @@
         let old = self.output(`load i64, ptr {position}`)
         let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {bounds.stride})`)
         let overflowed = self.output(`extractvalue \{ i64, i1 \} {stepped}, 1`)
-        self.lines.append(`    br i1 {overflowed}, label %{done}, label %{next_block}`)
+        let overflow = checks.len() == 0 ? done : `range_overflow{label}`
+        self.lines.append(`    br i1 {overflowed}, label %{overflow}, label %{next_block}`)
+        if checks.len() != 0:
+            self.lines.append(`{overflow}:`)
+            try self.check_loop_header(checks, variable, 'false')
+            self.lines.append(`    br label %{done}`)
         self.lines.append(`{next_block}:`)
         let next = self.output(`extractvalue \{ i64, i1 \} {stepped}, 0`)
         self.lines.append(`    store i64 {next}, ptr {position}`)
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{done}:`)
         return Ok(false)
+
+    fn bind_range_contract_value(self, name: string, kind: string, current: string) -> string:
+        if name == '':
+            return 'true'
+        let ty = self.layouts.llvm_type(kind)
+        let value = kind == 'int64' ? current : self.output(`trunc i64 {current} to {ty}`)
+        let slot = self.entry_slot(ty)
+        self.lines.append(`    store {ty} {value}, ptr {slot}`)
+        self.values := self.values.clone()
+        self.values.set(name, StorageSlot { kind: kind, address: slot })
+        if kind == 'int64':
+            return 'true'
+        let extended = self.output(`{kind == 'byte' ? 'zext' : 'sext'} {ty} {value} to i64`)
+        return self.output(`icmp eq i64 {current}, {extended}`)
 
     fn for_statement(self, node: Node) -> Result[bool, CodegenError]:
         let source = node.children.get(1)

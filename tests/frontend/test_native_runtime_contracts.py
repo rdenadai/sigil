@@ -81,3 +81,48 @@ fn main() -> None:
     assert "contract violated: invariant units > 0: the count is positive" in result.stderr
     assert "limits.sl:3:5" in result.stderr
     assert "main.sl:6:20" in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_range_checks_invariants_before_the_last_loop_test(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn main() -> None:
+    for i in 1..3:
+        invariant i < 3
+        print(i)
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert result.returncode != 0
+    assert result.stdout == "1\n2\n"
+    assert "contract violated: invariant i < 3" in result.stderr
+    assert "blame: loop" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("measure", "stdout", "reason"),
+    [("4", "0\n", "the value did not get smaller"), ("-1", "", "the value is negative")],
+)
+@pytest.mark.e2e
+def test_native_checks_each_loop_measure(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path, measure: str, stdout: str, reason: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        f"""fn main() -> None:
+    let i = 0
+    loop i < 2:
+        decreases {measure}
+        print(i)
+        i += 1
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert result.returncode != 0
+    assert result.stdout == stdout
+    assert f"decreases {measure}: {reason}" in result.stderr

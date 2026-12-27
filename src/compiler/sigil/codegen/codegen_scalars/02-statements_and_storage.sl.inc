@@ -59,15 +59,20 @@
     fn loop_statement(self, node: Node) -> Result[bool, CodegenError]:
         let group = self.next_label()
         let condition = node.children.get(0).children
+        let statements = node.children.get(1).children
+        let clauses = leading_contracts(statements)
+        let checks = self.prepare_loop_contracts(clauses)
         let labels = LoopLabels { entry: `loop{group}`, exit: `exit{group}`, scope_start: self.managed_slots.len() }
         let body = `body{group}`
         self.lines.append(`    br label %{labels.entry}`)
         self.lines.append(`{labels.entry}:`)
+        try self.check_loop_header(checks)
         let decision = condition.len() == 0 ? 'true' : try self.condition(condition.get(0))
         self.lines.append(`    br i1 {decision}, label %{body}, label %{labels.exit}`)
         self.lines.append(`{body}:`)
+        try self.check_loop_entry(checks)
         self.loops.append(labels)
-        let finished = try self.block(node.children.get(1).children)
+        let finished = try self.block(after_contracts(statements, clauses.len()))
         let _ = self.loops.pop()
         if not finished:
             self.lines.append(`    br label %{labels.entry}`)

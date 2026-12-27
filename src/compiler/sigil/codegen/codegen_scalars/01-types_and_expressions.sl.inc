@@ -6,7 +6,7 @@ from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, priority_queue_ranked, sort_arguments
 from analyzer_effects import EffectOperations, callable_effects
 from analyzer_ffi import is_c_pointer
-from analyzer_flow import loop_never_exits
+from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_pipes import replace_pipe_placeholder
 from analyzer_scalars import compatible, integer_literal
@@ -101,6 +101,10 @@ record LoopLabels:
     entry: string
     exit: string
     scope_start: int64
+
+record LoopContract:
+    clause: Node
+    previous: string = ''
 
 record RangeBounds:
     start: string
