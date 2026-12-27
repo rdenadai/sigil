@@ -1,9 +1,9 @@
-    fn json_record_functions(self, node: Node, layout: RecordLayout, request: Node, protocol: string) -> list[Node]:
+    fn json_record_functions(self, node: Node, layout: RecordLayout, request: Node, requirement: string) -> list[Node]:
         let library = self.modules.get(JSON_MODULE)
         if library is not ModuleExports or layout.generics.names.len() != 0:
             self.skip(request.token)
             return []
-        let decoding = protocol == FROM_JSON
+        let decoding = requirement == FROM_JSON
         if decoding and layout.invariants.len() != 0:
             self.skip(request.token)
             return []

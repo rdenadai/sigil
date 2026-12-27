@@ -1,3 +1,4 @@
+from analyzer_scalars import minimum_integer_magnitude
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
@@ -485,6 +486,10 @@ class LocalPurity:
         return None
 
     fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        if node.kind == 'UnaryExpression' and node.token.kind == '-':
+            let argument = node.children.get(0)
+            if argument.kind == 'IntegerLiteral' and minimum_integer_magnitude(argument.value):
+                return None
         if node.kind == 'PerformExpression' and self.allowed_effect != '':
             let operation = self.info(node, module_name)
             if operation is not Annotation or operation.reference_name != self.allowed_effect:
