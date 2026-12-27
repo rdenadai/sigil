@@ -41,3 +41,24 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "count: \n11\n10\n2\n4\n4\n", "")
+
+
+@pytest.mark.e2e
+def test_native_local_defaults_keep_the_defining_scope(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub value: int32 = 0
+fn main():
+    let step = 5
+    let counter = Counter()
+    fn advance(amount: int32 = step, extra: int32 = amount + 1):
+        counter.value += amount + extra
+    fn twice(step: int32):
+        advance()
+        advance(extra=step, amount=step + 1)
+    twice(2)
+    print(counter.value)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "16\n", "")
