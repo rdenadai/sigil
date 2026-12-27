@@ -11,6 +11,16 @@
     fn object_member(self, receiver: Operand, member: Node, token: Token, layout: LoweredClass) -> Result[Operand, CodegenError]:
         if member.kind == 'CallExpression':
             let info = self.kinds.get(key(member.kind, member.token, member.value))
+            if info is Annotation and info.reference_module == '@callable-field':
+                let index = layout.field_index(member.value)
+                if index < 0:
+                    return Err(unsupported(member))
+                let start = self.managed_slots.len()
+                let held = self.hold_argument(receiver)
+                let slot = self.object_field(held, layout, index)
+                let result = try self.call_value(member, slot, slot.kind)
+                self.release_temporaries(start)
+                return Ok(result)
             let invocation = info is Annotation and info.reference_module == '@method-fallback' ? collection_get_fallback(member) : member
             let method = layout.method(invocation.value)
             if method is not ClassMethod:

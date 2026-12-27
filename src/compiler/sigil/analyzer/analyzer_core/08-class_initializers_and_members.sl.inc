@@ -524,6 +524,19 @@
                     return result
         let opposite = self.find_class_owner(layout, name, not calling)
         if opposite is ClassLayout:
+            if calling and not on_class:
+                let field = opposite.fields.get(name)
+                if field is ClassField:
+                    let kind = self.projected_field(receiver, opposite, field)
+                    if self.records.is_callable_kind(kind):
+                        if not self.can_access_class_member(opposite, field.public, member, 'attribute'):
+                            return ''
+                        if self.constructor and node.value == 'self' and not self.constructor_can_read(node, member):
+                            return ''
+                        let result = self.check_callable_arguments(member, kind)
+                        self.annotate(member, result, '@callable-field')
+                        self.annotate(node, result, binding_index=binding)
+                        return result
             if not calling and name != 'new':
                 let method = opposite.methods.get(name)
                 if method is ClassMethod:

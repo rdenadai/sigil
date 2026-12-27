@@ -550,6 +550,12 @@ export class ScalarAnalysis:
         return kind
 
     fn callable_value(self, node: Node, index: int64, kind: string, narrowed: bool) -> string:
+        let result = self.check_callable_arguments(node, kind)
+        let route = narrowed ? '@narrowed-callable' : ''
+        self.annotate(node, result, route, narrowed ? kind : '', binding_index=index)
+        return result
+
+    fn check_callable_arguments(self, node: Node, kind: string) -> string:
         for requested in callable_effects(kind):
             if self.finally_depth != 0:
                 self.error(node.token, 'E0375', 'finally cannot suspend')
@@ -576,8 +582,6 @@ export class ScalarAnalysis:
                 return self.junction_task_error(node.token)
             if actual != '' and not self.can_store(wanted, actual, argument):
                 self.error(argument.token, 'E0307', `Argument {position + 1} expects {wanted}, got {actual}`)
-        let route = narrowed ? '@narrowed-callable' : ''
-        self.annotate(node, result, route, narrowed ? kind : '', binding_index=index)
         return result
 
     fn cast_expression(self, node: Node) -> string:
