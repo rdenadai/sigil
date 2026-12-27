@@ -324,6 +324,8 @@ class ScalarFunction:
             return self.emit_match(node, kind)
         if node.kind == 'CoalesceExpression':
             return self.coalesce(node, kind)
+        if node.kind == 'SafeMemberExpression':
+            return self.safe_member(node, kind)
         if node.kind == 'ChainedComparisonExpression':
             return self.compare_chain(node)
         if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
