@@ -306,6 +306,9 @@
         if self.module_name == 'std.files.io':
             self.register_file_io(anchor)
             return
+        if self.module_name == 'std.files.digest':
+            self.register_digest(anchor)
+            return
         if self.module_name == 'std.files.gzip':
             self.register_gzip(anchor)
             return

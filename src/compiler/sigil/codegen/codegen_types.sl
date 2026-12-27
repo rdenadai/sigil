@@ -246,6 +246,8 @@ export class LoweredTypes:
                     self.native_handles.set(handle_kind, 'sqlite_request')
                 else if handle_kind == 'sigil_module_3_std_8_language_4_weak___Cell':
                     self.native_handles.set(handle_kind, 'weak_cell')
+                else if handle_kind == 'sigil_module_3_std_5_files_6_digest___State':
+                    self.native_handles.set(handle_kind, 'digest_state')
                 else if handle_kind == 'sigil_module_3_std_5_files_4_gzip___Stream':
                     self.native_handles.set(handle_kind, 'gzip_stream')
         if self.has_multiple_inheritance:
