@@ -53,7 +53,7 @@
                 value := float_constant(child.value)
             else if element != 'bool':
                 let number = signed_integer_literal(child)
-                if number is int64:
+                if number is int64 and (element != 'float32' or number >= -16777216 and number <= 16777216):
                     value := floating(element) ? float_constant(number.to_string()) : number.to_string()
             if value == '':
                 return None

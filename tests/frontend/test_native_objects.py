@@ -244,3 +244,68 @@ fn main():
 
     result = build_and_run(native_codegen, tmp_path, files=True)
     assert (result.returncode, result.stdout, result.stderr) == (0, "2\nλ\n0\ntrue\ntrue\n", "")
+
+@pytest.mark.e2e
+def test_native_codegen_accesses_and_rearranges_matrices(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn mark(label: string, value: int64) -> int64:
+    print(label)
+    return value
+fn main():
+    let m: Matrix[int64] = m![[1, 2], [3, 4]]
+    let at = [1, 0]
+    let reversed = [1, 0]
+    print(m.rank())
+    print(m.size())
+    print(m.dtype())
+    print(m.shape())
+    print(m.get([0, 1]))
+    print(m.get(at))
+    m.set(value=mark('value', 9), indices=[mark('row', 1), mark('column', 0)])
+    print(m.get(at))
+    print(m.copy())
+    print(m.transpose())
+    print(m.reshape([4]))
+    print(m.permute_axes(reversed))
+    print(m.expand_dims(0).squeeze(0))
+    print(m.flip(1))
+    print(m.repeat(axis=0, count=2))
+    print(m.diagonal())
+    let booleans: Matrix[bool] = m![true, false]
+    booleans.set([1], true)
+    print(booleans.get([1]))
+    let f32: Matrix[float32] = m![16777218, 0.25]
+    print(f32)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == """2
+4
+int64
+[2, 2]
+2
+3
+row
+column
+value
+9
+[[1, 2],
+ [9, 4]]
+[[1, 9],
+ [2, 4]]
+[1, 2, 9, 4]
+[[1, 9],
+ [2, 4]]
+[[1, 2],
+ [9, 4]]
+[[2, 1],
+ [4, 9]]
+[[1, 2],
+ [1, 2],
+ [9, 4],
+ [9, 4]]
+[1, 4]
+true
+[16777218, 0.25]
+"""

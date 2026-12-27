@@ -28,6 +28,7 @@ from lexer_core import Token
 from parser_ast import Node
 
 const EFFECT_HANDLER = '{ ptr, ptr, ptr, ptr }'
+const MATRIX_HEADER = '{ i64, i64, i64, i8, i8, ptr, [0 x i64] }'
 
 fn signed(kind: string) -> bool:
     return kind in ['int8', 'int32', 'int64']
@@ -541,6 +542,8 @@ class ScalarFunction:
         if protocol_layout is LoweredProtocol:
             return self.protocol_member(receiver, protocol_layout, member, token)
         let family = self.layouts.reference_family(receiver.kind)
+        if family == 'matrix':
+            return self.matrix_member(receiver, member)
         if family in ['list', 'array']:
             return self.sequence_member(receiver, member, token, family)
         if self.layouts.reference_family(receiver.kind) in ['map', 'set']:
