@@ -628,4 +628,16 @@ int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *in
     free(environment);
     return error == 0 ? sigilc_wait_git(child) : -error;
 }
+/* The synchronous package command validates the private copy before changing the index. */
+int32_t sigilc_publish_test(char *executable, char *build, char *tree) {
+    char *arguments[] = {executable, "test", "--build-dir", build, tree, NULL};
+    pid_t child;
+    int error = posix_spawnp(&child, executable, NULL, NULL, arguments, environ);
+    if (error != 0) return -error;
+    int status;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) return -errno;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -ECHILD;
+}
 #endif

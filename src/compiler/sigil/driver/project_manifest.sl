@@ -34,6 +34,7 @@ export record ProjectManifest:
     version: string
     dependencies: map[string, ProjectDependency]
     members: Option[list[string]] = None
+    registries: map[string, string] = {}
     lock_root: string = ''
     lock_name: string = 'sigil.lock'
     cached: bool = false
@@ -314,7 +315,7 @@ fn parse_manifest(folder: string, filename: string, text: string, tables: map[st
             return Err(manifest_failure(filename, '[dependencies] needs a [package]; declare them in a member', text, code='E0343'))
         dependencies := try read_dependencies(filename, text, section, registries, offset)
     return Ok(ProjectManifest { root: folder, filename: filename, lines: source_lines(text),
-                                name: name, version: version, dependencies: dependencies, members: members })
+                                name: name, version: version, dependencies: dependencies, members: members, registries: registries })
 
 export fn parse_script_manifest(folder: string, filename: string, text: string, offset: int64) -> Result[ProjectManifest, SourceFailure]:
     return match toml.parse(text):

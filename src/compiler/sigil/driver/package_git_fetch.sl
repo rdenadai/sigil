@@ -16,6 +16,7 @@ extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> i
 extern 'C' fn mkdtemp(pattern: ptr[byte]) -> cstring
 extern 'C' fn chmod(filename: string, mode: int32) -> int32
 extern 'C' fn rename(source: string, destination: string) -> int32
+extern 'C' fn sigilc_publish_test(executable: string, build: string, tree: string) -> int32
 extern 'C' fn sigilc_git_run(arguments: ptr[byte], count: int64, size: int64, input: string, output: string) -> int32
 
 record BlobEntry:
@@ -430,3 +431,18 @@ export fn read_git_index(name: string, url: string, commit: string = '') -> Resu
     let result = read_index(source, url, commit, work)
     let _ = fs.remove_dir(work, recursive=true)
     return result
+
+fn git_text(request: GitRequest, work: string, operation: string, args: list[string]) -> Result[string, Error]:
+    let output = try git(request, work, operation, args)
+    return Ok((try encoding.from_utf8(output)).trim())
+
+export fn package_git_command(name: string, operation: string, args: list[string]) -> Result[string, Error]:
+    let request = GitRequest { name: name, source: '', checksum: '' }
+    let work = try fs.temp_dir()
+    let result = git_text(request, work, operation, args)
+    let _ = fs.remove_dir(work, recursive=true)
+    return result
+
+export fn run_native_publish_tests(executable: string, build: string, tree: string) -> int32:
+    unsafe:
+        return sigilc_publish_test(executable, build, tree)

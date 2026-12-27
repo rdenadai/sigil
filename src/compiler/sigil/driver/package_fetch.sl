@@ -212,17 +212,20 @@ export record ManifestEdit:
     before: string
     after: string
 
+export fn install_project_text(filename: string, expected: Option[string], desired: string) -> Result[None, Error]:
+    let actual = try read_metadata(filename, filename, false)
+    if expected != actual:
+        return Err(manifest_failure(filename, `'{filename}' changed during the package command`))
+    if expected == desired:
+        return Ok(None)
+    let mode = try publication_mode(filename, filename)
+    let work = try temporary_folder(path.parent(filename))
+    return publish_lock(work, filename, desired, mode)
+
 fn replace_manifest_text(edit: ManifestEdit, restore: bool = false) -> Result[None, Error]:
     let expected = restore ? edit.after : edit.before
     let desired = restore ? edit.before : edit.after
-    let actual = try read_metadata(edit.filename, edit.filename, false)
-    if expected != actual:
-        return Err(manifest_failure(edit.filename, `'{edit.filename}' changed during the package command`))
-    if expected == desired:
-        return Ok(None)
-    let mode = try publication_mode(edit.filename, edit.filename)
-    let work = try temporary_folder(path.parent(edit.filename))
-    return publish_lock(work, edit.filename, desired, mode)
+    return install_project_text(edit.filename, expected, desired)
 
 fn report_rollback(edit: ManifestEdit, issue: Result[None, Error], message: string) -> Result[None, Error]:
     return match replace_manifest_text(edit, restore=true):

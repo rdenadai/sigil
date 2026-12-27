@@ -133,3 +133,16 @@ export fn git_tree_checksum(folder: string) -> Result[string, Error]:
         EVP_MD_CTX_free(entry)
         free(memory)
         return result
+
+export fn package_sha256(text: string) -> Result[string, Error]:
+    unsafe:
+        let ctx = EVP_MD_CTX_new()
+        let memory = calloc(CHUNK, 1)
+        if ctx.is_null() or memory.is_null():
+            EVP_MD_CTX_free(ctx)
+            free(memory)
+            return Err(crypto_error())
+        let digest = digest_link(ctx, memory, text)
+        EVP_MD_CTX_free(ctx)
+        free(memory)
+        return Ok(encoding.hex(try digest))

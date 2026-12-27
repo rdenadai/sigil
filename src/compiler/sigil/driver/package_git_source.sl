@@ -61,7 +61,7 @@ export fn git_url_problem(url: string) -> Option[GitUrlProblem]:
                 return None
     return GitUrlProblem { message: `git dependency '{shown}' must be a URL or an absolute path` }
 
-fn quoted_folder(text: string) -> string:
+export fn quoted_folder(text: string) -> string:
     let items: list[string] = []
     for octet in encoding.utf8(text):
         if ((b'a' <= octet and octet <= b'z') or (b'A' <= octet and octet <= b'Z') or
