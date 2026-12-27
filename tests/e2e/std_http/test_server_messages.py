@@ -158,6 +158,13 @@ def test_requests_that_come_together(server: Server) -> None:
     assert answers.count(b"HTTP/1.1 200") == 3
 
 
+def test_fragmented_request_keeps_the_next_request_in_the_buffer(server: Server) -> None:
+    answers = talk(server.port, POST + b"Content-Len", b"gth: 4\r\n\r\nab", b"cd" + GET + LAST)
+    assert answers.count(b"HTTP/1.1 200") == 2
+    assert b"POST|/show|[]|127.0.0.1|abcd|" in answers
+    assert b"GET|/show|[]|127.0.0.1||" in answers
+
+
 def test_a_body_that_nobody_reads(server: Server) -> None:
     unread = b"POST /none HTTP/1.1\r\nHost: h\r\nContent-Length: 60000\r\n\r\n" + b"x" * 60000
     assert talk(server.port, unread + GET + LAST).count(b"HTTP/1.1 ") == 2
