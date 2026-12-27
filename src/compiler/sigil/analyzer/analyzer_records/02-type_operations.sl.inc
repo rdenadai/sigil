@@ -59,7 +59,11 @@
         return self.conformance(actual, interface_layout, active)
 
     pub fn error_conformance(self, actual: string) -> string:
-        return self.conformance(actual, 'Error', GenericParameters())
+        let builtin = 'sigil_module_3_std_8_language_4_core___Error'
+        if actual == builtin:
+            return ''
+        let required = self.protocol_layout(builtin) is RecordLayout ? builtin : 'Error'
+        return self.conformance(actual, required, GenericParameters())
 
     pub fn contains_class(self, kind: string) -> bool:
         if kind == JSON_TYPE:

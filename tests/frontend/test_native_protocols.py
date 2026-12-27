@@ -11,6 +11,30 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_codegen_forwards_an_existing_error_protocol_value(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "relay.sl").write_text(
+        """module relay
+export fn forward(issue: Error) -> Result[int32, Error]:
+    return Err(issue)
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from relay import forward
+record Invalid:
+    message: string
+fn main():
+    let issue: Error = Invalid { message: 'forwarded'.upper() }
+    print(match forward(issue):
+        Ok(_) => 'unexpected success'
+        Err(forwarded) => forwarded.message
+    )
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "FORWARDED\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_propagates_protocol_errors_across_modules(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "checks.sl").write_text(
         """module checks
