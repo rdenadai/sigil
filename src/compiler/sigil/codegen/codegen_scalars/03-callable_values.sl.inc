@@ -1,0 +1,166 @@
+    fn packed_callable(self, kind: string, target: string, environment: string) -> Operand:
+        let callee = self.output(`insertvalue {CALLABLE_VALUE} zeroinitializer, ptr {target}, 0`)
+        let value = self.output(`insertvalue {CALLABLE_VALUE} {callee}, ptr {environment}, 1`)
+        return Operand { kind: kind, value: value, owned: true }
+
+    fn equal_callables(self, left: string, right: string) -> string:
+        let target_a = self.output(`extractvalue {CALLABLE_VALUE} {left}, 0`)
+        let target_b = self.output(`extractvalue {CALLABLE_VALUE} {right}, 0`)
+        let environment_a = self.output(`extractvalue {CALLABLE_VALUE} {left}, 1`)
+        let environment_b = self.output(`extractvalue {CALLABLE_VALUE} {right}, 1`)
+        let target = self.output(`icmp eq ptr {target_a}, {target_b}`)
+        let environment = self.output(`icmp eq ptr {environment_a}, {environment_b}`)
+        return self.output(`and i1 {target}, {environment}`)
+
+    fn named_callable(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is not Annotation or info.reference_name == '' or info.reference_module.starts_with('@'):
+            return Err(unsupported(node))
+        let callee = self.signatures.get(qualified(info.reference_module, info.reference_name))
+        if callee is not Signature or callee.c_import_name != '' or callee.native_intrinsic != '' or callee.generics.names.len() != 0:
+            return Err(unsupported(node))
+        let target = symbol(callee.module_name, callee.name)
+        let name = `{target}.callable`
+        if self.native_declarations.get(name) is None:
+            let parameters = ['ptr %environment']
+            let arguments: list[string] = []
+            for index in 0..callee.parameter_types.len():
+                let ty = self.layouts.payload_type(callee.parameter_types.get(index))
+                let argument = `{ty} %arg{index}`
+                parameters.append(argument)
+                arguments.append(argument)
+            let result = self.layouts.llvm_type(callee.return_type)
+            let call = `call {result} {target}({', '.join(arguments)})`
+            let lines = [`define internal {result} {name}({', '.join(parameters)}) \{`, 'entry:']
+            if result == 'void':
+                lines.append(`    {call}`)
+                lines.append('    ret void')
+            else:
+                lines.append(`    %returned = {call}`)
+                lines.append(`    ret {result} %returned`)
+            lines.append('}')
+            self.native_declarations.set(name, '\n'.join(lines))
+        return Ok(self.packed_callable(kind, name, 'null'))
+
+    fn call_value(self, node: Node, slot: StorageSlot) -> Result[Operand, CodegenError]:
+        let parts = callable_parts(slot.kind)
+        if parts.len() != node.children.len() + 1:
+            return Err(unsupported(node))
+        let start = self.managed_slots.len()
+        let closure = self.hold_argument(self.load_slot(slot, slot.kind))
+        let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
+        let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
+        let arguments = [`ptr {environment}`]
+        for index in 0..node.children.len():
+            let argument = node.children.get(index)
+            let value = self.hold_argument(try self.convert(try self.expression(argument), parts.get(index), argument))
+            arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
+        let kind = parts.get(parts.len() - 1)
+        let call = `call {self.layouts.llvm_type(kind)} {target}({', '.join(arguments)})`
+        let value = '0'
+        if kind == 'none':
+            self.lines.append(`    {call}`)
+        else:
+            value := self.output(call)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
+
+    fn collect_lambda_captures(self, node: Node, excluded: set[string], captures: set[string]) -> None:
+        if node.kind == 'LambdaExpression':
+            let nested = excluded.clone()
+            for parameter in node.children.get(0).children:
+                nested.add(parameter.value)
+            self.collect_lambda_captures(node.children.get(2).children.get(0), nested, captures)
+            return
+        if (node.kind in ['Identifier', 'CallExpression', 'ClassMemberAccess'] and
+            not excluded.contains(node.value) and self.values.get(node.value) is StorageSlot):
+            captures.add(node.value)
+        for child in node.children:
+            self.collect_lambda_captures(child, excluded, captures)
+
+    fn lambda_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let parts = callable_parts(kind)
+        let parameters = node.children.get(0).children
+        if parts.len() != parameters.len() + 1:
+            return Err(unsupported(node))
+        let body = node.children.get(2).children.get(0)
+        let excluded: set[string] = {}
+        for parameter in parameters:
+            excluded.add(parameter.value)
+        let captures: set[string] = {}
+        self.collect_lambda_captures(body, excluded, captures)
+        let names: list[string] = []
+        for capture in captures:
+            names.append(capture)
+        names.sort()
+        let types: list[string] = []
+        let slots: list[StorageSlot] = []
+        for capture in names:
+            let slot = self.values.get(capture)
+            if slot is not StorageSlot:
+                return Err(unsupported(node))
+            slots.append(slot)
+            types.append(self.layouts.payload_type(slot.kind))
+        let shape = `\{ {', '.join(types)} \}`
+        let binding_names = self.substitutions.keys()
+        binding_names.sort()
+        let specialization: list[string] = []
+        for binding in binding_names:
+            specialization.append(self.substitutions.get(binding, ''))
+        let context = ','.join([kind, shape, ','.join(specialization)])
+        let name = `.sigil.lambda{self.source_label}.{node.token.line}.{node.token.column}.{encoding.hex(encoding.utf8(context))}`
+        if self.native_declarations.get(name) is None:
+            try self.define_lambda(name, parameters, body, parts, shape, names, slots)
+        let environment = names.len() == 0 ? 'null' : self.lambda_environment(name, shape, slots)
+        return Ok(self.packed_callable(kind, `@{name}`, environment))
+
+    fn define_lambda(self, name: string, parameters: list[Node], body: Node, parts: list[string], shape: string,
+                     names: list[string], slots: list[StorageSlot]) -> Result[None, CodegenError]:
+        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        emitter.substitutions := self.substitutions
+        emitter.returns := parts.get(parts.len() - 1)
+        for index in 0..names.len():
+            let address = emitter.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)
+            emitter.values.set(names.get(index), StorageSlot { kind: slots.get(index).kind, address: address })
+        let arguments = ['ptr %environment']
+        for index in 0..parameters.len():
+            let kind = parts.get(index)
+            let value = `%arg{index}`
+            arguments.append(`{self.layouts.payload_type(kind)} {value}`)
+            emitter.bind(parameters.get(index).value, Operand { kind: kind, value: value })
+        if emitter.returns == 'none':
+            if body.kind == 'CallExpression' and body.value == 'print':
+                let _ = try emitter.statement(body)
+            else:
+                emitter.release(try emitter.expression(body))
+            try emitter.emit_return_value(Operand { kind: 'none', value: '0' })
+        else:
+            let value = try emitter.convert(try emitter.expression(body), emitter.returns, body)
+            try emitter.emit_return_value(value)
+        let header = `internal {self.layouts.llvm_type(emitter.returns)} @{name}({', '.join(arguments)})`
+        self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return Ok(None)
+
+    fn lambda_environment(self, name: string, shape: string, slots: list[StorageSlot]) -> string:
+        let destructor_name = `@{name}.release`
+        if self.native_declarations.get(destructor_name) is None:
+            let destructor = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                            self.element_types, self.native_declarations, self.global_slots)
+            for index in 0..slots.len():
+                let kind = slots.get(index).kind
+                if destructor.needs_storage(kind):
+                    let address = destructor.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)
+                    destructor.release_slot(StorageSlot { kind: kind, address: address })
+            destructor.lines.append('    ret void')
+            let header = `internal void {destructor_name}(ptr %environment)`
+            self.native_declarations.set(destructor_name, '\n'.join(destructor.defined_function(header, destructor.lines)))
+        self.native_declarations.set('sigil_closure_alloc', 'declare ptr @sigil_closure_alloc(i64, ptr)')
+        let size = `ptrtoint (ptr getelementptr ({shape}, ptr null, i32 1) to i64)`
+        let environment = self.output(`call ptr @sigil_closure_alloc(i64 {size}, ptr {destructor_name})`)
+        for index in 0..slots.len():
+            let slot = slots.get(index)
+            let value = self.retain(self.load_slot(slot, slot.kind))
+            let address = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {index}`)
+            self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {address}`)
+        return environment

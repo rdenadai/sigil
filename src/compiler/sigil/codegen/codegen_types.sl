@@ -125,6 +125,18 @@ fn layout_bindings(kind: string, bracket: int64, parameters: list[string]) -> Op
 export fn iterator_element(kind: string) -> string:
     return kind.starts_with('Iterator[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
 
+export const CALLABLE_VALUE = '{ ptr, ptr }'
+
+export fn callable_kind(kind: string) -> bool:
+    return (kind.starts_with('Callable[') or kind.starts_with('PureCallable[') or
+            kind.starts_with('Lambda[') or kind.starts_with('fn:'))
+
+export fn callable_parts(kind: string) -> list[string]:
+    if not callable_kind(kind):
+        return []
+    let bracket = kind.find('[') ?? -1
+    return bracket >= 0 and kind.ends_with(']') ? type_arguments(kind, bracket + 1) : []
+
 export class FunctionSpecialization:
     pub label: string
     pub signature: Signature
@@ -331,6 +343,11 @@ export class LoweredTypes:
         let item = iterator_element(kind)
         if item != '':
             return self.available(item)
+        if callable_kind(kind):
+            for part in callable_parts(kind):
+                if part != 'none' and not self.available(part):
+                    return false
+            return true
         if (scalar(kind) or is_c_pointer(kind) or self.record_layout(kind) is LoweredRecord or
             self.protocols.get(kind) is LoweredProtocol or self.reference_family(kind) != ''):
             return true
@@ -383,6 +400,8 @@ export class LoweredTypes:
     pub fn llvm_type(self, kind: string) -> string:
         if self.protocols.get(kind) is LoweredProtocol:
             return PROTOCOL_VALUE
+        if callable_kind(kind):
+            return CALLABLE_VALUE
         if self.reference_family(kind) != '':
             return 'ptr'
         if kind.starts_with('tuple['):

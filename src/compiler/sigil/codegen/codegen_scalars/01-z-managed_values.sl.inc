@@ -1,8 +1,15 @@
     fn needs_storage(self, kind: string) -> bool:
-        return (self.layouts.reference_family(kind) != '' or self.layouts.record_layout(kind) is LoweredRecord or
+        return (callable_kind(kind) or self.layouts.reference_family(kind) != '' or self.layouts.record_layout(kind) is LoweredRecord or
                 self.layouts.protocols.get(kind) is LoweredProtocol or tagged_parts(kind).len() > 0 or kind.starts_with('tuple['))
 
     fn track_value(self, operand: Operand, retaining: bool) -> None:
+        if callable_kind(operand.kind):
+            let operation = retaining ? 'retain' : 'release'
+            let callee = `sigil_closure_{operation}`
+            self.native_declarations.set(callee, `declare void @{callee}(ptr)`)
+            let environment = self.output(`extractvalue {CALLABLE_VALUE} {operand.value}, 1`)
+            self.lines.append(`    call void @{callee}(ptr {environment})`)
+            return
         if self.layouts.protocols.get(operand.kind) is LoweredProtocol:
             let operation = retaining ? 'retain' : 'release'
             let data = self.protocol_part(operand, 0)

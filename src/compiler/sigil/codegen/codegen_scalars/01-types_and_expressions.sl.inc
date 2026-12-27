@@ -18,7 +18,7 @@ from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_H
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, option_part, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
-from codegen_types import variadic_tuple_element
+from codegen_types import CALLABLE_VALUE, callable_kind, callable_parts, variadic_tuple_element
 from lexer_core import Token
 from parser_ast import Node
 
@@ -191,6 +191,8 @@ class ScalarFunction:
     fn convert(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == target:
             return Ok(target == 'none' ? Operand { kind: target, value: '0' } : operand)
+        if callable_kind(operand.kind) and callable_kind(target):
+            return Ok(Operand { ...operand, kind: target })
         if operand.kind.starts_with('Union['):
             return self.convert_union(operand, target, node)
         if target.starts_with('Union['):
@@ -302,6 +304,10 @@ class ScalarFunction:
                 let stored = try self.update_slot(node, slot)
                 return Ok(Operand { ...stored, value: self.retain(stored), owned: self.needs_storage(stored.kind) })
             return self.assign_object_field(node)
+        if node.kind == 'LambdaExpression':
+            return self.lambda_value(node, kind)
+        if kind.starts_with('fn:') and node.kind in ['Identifier', 'ClassMemberAccess'] and self.local_or_global(node.value) is None:
+            return self.named_callable(node, kind)
         if node.kind == 'Identifier':
             let lexical = self.local_or_global(node.value)
             let stored = lexical is StorageSlot ? lexical : self.referenced_global(node)
@@ -681,6 +687,10 @@ class ScalarFunction:
 
     fn call(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if node.kind == 'CallExpression':
+            let slot = self.local_or_global(node.value)
+            if slot is StorageSlot and callable_kind(slot.kind):
+                return self.call_value(node, slot)
         if info is Annotation and info.reference_module == '@provided-clone':
             return self.copy_value(try self.expression(node.children.get(0)), node)
         if info is Annotation and info.reference_module == '@provided-hash':

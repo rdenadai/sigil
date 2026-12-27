@@ -40,6 +40,8 @@
     fn equal_values(self, kind: string, left: string, right: string) -> string:
         if kind == 'none':
             return 'true'
+        if callable_kind(kind):
+            return self.equal_callables(left, right)
         if self.layouts.enums.get(kind) is EnumLayout:
             return self.equal_enums(left, right)
         if self.layouts.protocols.get(kind) is LoweredProtocol:
