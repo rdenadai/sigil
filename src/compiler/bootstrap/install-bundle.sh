@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Install a Linux x86-64 bundle after verifying a separately trusted digest.
+set -euo pipefail
+
+if [[ $# -ne 4 ]]; then
+    printf '%s\n' 'usage: install-bundle.sh ARCHIVE EXPECTED_SHA256 SOURCE_REVISION NEW_INSTALL_DIR' >&2
+    exit 2
+fi
+
+archive=$(realpath -e -- "$1")
+digest=${2,,}
+revision=$3
+destination=$(realpath -m -- "$4")
+if [[ ! "$digest" =~ ^[0-9a-f]{64}$ || ! "$revision" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+    printf '%s\n' 'Supply the pinned archive SHA-256 and source commit ID.' >&2
+    exit 2
+fi
+if [[ -e "$4" || -L "$4" ]]; then
+    printf '%s\n' 'The install directory already exists.' >&2
+    exit 2
+fi
+
+parent=$(dirname -- "$destination")
+workspace=$(mktemp -d -- "$parent/.sigil-install.XXXXXXXX")
+trap 'rm -rf -- "$workspace"' EXIT
+# Use one immutable snapshot for verification and extraction.
+cp -- "$archive" "$workspace/archive"
+actual=$(sha256sum < "$workspace/archive")
+if [[ "${actual%% *}" != "$digest" ]]; then
+    printf '%s\n' 'The bundle digest does not match the pinned SHA-256.' >&2
+    exit 2
+fi
+
+prefix=sigil-linux-x86_64
+contents="$workspace/contents"
+mkdir -m 755 -- "$contents"
+# Stream only the expected members into private files. The archive cannot set
+# installed modes or choose output paths.
+for file in sigil sigil.runtime.a LICENSE BUILD-INFO SHA256SUMS; do
+    tar -xOzf "$workspace/archive" -- "$prefix/$file" > "$contents/$file"
+done
+(
+    cd -- "$contents"
+    sha256sum -- sigil sigil.runtime.a LICENSE BUILD-INFO | cmp - SHA256SUMS
+    IFS= read -r source_line < BUILD-INFO
+    if [[ "$source_line" != "source_revision=$revision" ]]; then
+        printf '%s\n' 'The bundle source revision does not match the pinned commit ID.' >&2
+        exit 2
+    fi
+    chmod 755 -- sigil
+    chmod 644 -- sigil.runtime.a LICENSE BUILD-INFO SHA256SUMS
+)
+
+mv -nT -- "$contents" "$destination"
+if [[ -d "$contents" ]]; then
+    printf '%s\n' 'The install directory already exists.' >&2
+    exit 2
+fi
+printf 'Installed %s\n' "$destination/sigil"

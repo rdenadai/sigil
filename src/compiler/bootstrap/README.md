@@ -32,4 +32,11 @@ bash src/compiler/bootstrap/bundle.sh "$PWD" /path/to/new-install \
     "$revision" "$epoch" ./sigil-linux-x86_64.tar.gz
 ```
 
-Extract the archive and keep `sigil.runtime.a` alongside `sigil`. The checksum file covers the binaries, license, and source information. Run `sha256sum -c SHA256SUMS` from the extracted directory to verify its contents. The host still needs the native shared libraries and platform linker used by the compiler and generated programs.
+Install a versioned seed from a new archive using the SHA-256 and source commit pinned by the trusted build or release metadata.
+
+```sh
+bash src/compiler/bootstrap/install-bundle.sh ./sigil-linux-x86_64.tar.gz \
+    "$trusted_sha256" "$trusted_revision" /path/to/seed
+```
+
+The installer verifies the archive digest, the source commit, and the checksums for the compiler, C runtime archive, license, and build information. It keeps `sigil.runtime.a` alongside `sigil`. The host supplies the native shared libraries and platform linker used by the compiler and generated programs.
