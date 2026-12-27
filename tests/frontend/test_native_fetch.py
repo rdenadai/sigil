@@ -1,0 +1,160 @@
+"""The standalone compiler writes compatible local dependency locks without Python on PATH."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from src.packages.lock import parse_lock
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def compiler_path() -> Path:
+    binary = os.environ.get("SIGIL_NATIVE_CODEGEN")
+    if binary is None:
+        pytest.skip("requires the standalone Sigil compiler")
+    return Path(binary).absolute()
+
+
+def package(root: Path, name: str, dependencies: dict[str, str] | None = None, *, workspace: str = "") -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    text = f'[package]\nname = "{name}"\nversion = "1.2.3"\n'
+    if workspace:
+        text += f"\n[workspace]\nmembers = {workspace}\n"
+    if dependencies:
+        text += "\n[dependencies]\n"
+        for dependency, value in dependencies.items():
+            text += f"{dependency} = {value}\n"
+    (root / "sigil.toml").write_text(text)
+
+
+def fetch(binary: Path, target: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(binary), "fetch", *args, str(target)],
+        env={**os.environ, "PATH": ""},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def reference(target: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "src.cli", "fetch", str(target)], cwd=ROOT, capture_output=True, text=True, timeout=30
+    )
+
+
+def test_native_fetch_matches_reference_for_transitive_paths(compiler_path: Path, tmp_path: Path) -> None:
+    root = tmp_path / "app"
+    package(root, "app", {"a": '{ path = "../a" }'})
+    package(tmp_path / "a", "a", {"b": '{ path = "../b" }'})
+    package(tmp_path / "b", "b")
+    lock = root / "sigil.lock"
+    denied = fetch(compiler_path, root, "--locked")
+    assert denied.returncode == 1
+    assert "no sigil.lock" in denied.stderr
+    assert not lock.exists()
+    result = fetch(compiler_path, root)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "Updated sigil.lock\n")
+    expected = lock.read_bytes()
+    entries = parse_lock(expected.decode(), str(lock))
+    assert list(entries) == ["a", "b"]
+    assert [entry.source for entry in entries.values()] == ["path+../a", "path+../b"]
+    mtime = lock.stat().st_mtime_ns
+    for flags in [(), ("--locked",)]:
+        repeated = fetch(compiler_path, root, *flags)
+        assert (repeated.returncode, repeated.stdout, repeated.stderr) == (0, "", "")
+        assert lock.stat().st_mtime_ns == mtime
+    lock.unlink()
+    checked = reference(root)
+    assert checked.returncode == 0, checked.stderr
+    assert lock.read_bytes() == expected
+
+
+def test_native_fetch_updates_shared_lock_from_member(compiler_path: Path, tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    member = root / "member"
+    package(root, "workspace", workspace='["first", "member"]')
+    package(root / "first", "first", {"local": '{ path = "../local" }'})
+    package(member, "member", {"extra": '{ path = "../extra" }'})
+    package(root / "local", "local")
+    package(root / "extra", "extra")
+    lock = root / "sigil.lock"
+    done = fetch(compiler_path, member)
+    assert done.returncode == 0, done.stderr
+    assert not (member / "sigil.lock").exists()
+    expected = lock.read_bytes()
+    assert list(parse_lock(expected.decode(), str(lock))) == ["extra", "local"]
+    lock.unlink()
+    checked = reference(member)
+    assert checked.returncode == 0, checked.stderr
+    assert lock.read_bytes() == expected
+
+
+def test_native_fetch_compares_old_lock_before_updating(compiler_path: Path, tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    dependency = tmp_path / "words"
+    package(root, "project", {"words": '{ path = "../words" }'})
+    package(dependency, "words")
+    lock = root / "sigil.lock"
+    assert fetch(compiler_path, root).returncode == 0
+    prior = lock.read_bytes()
+    lock.chmod(0o640)
+    manifest = dependency / "sigil.toml"
+    manifest.write_text(manifest.read_text().replace("1.2.3", "2.0.0"))
+    denied = fetch(compiler_path, root, "--locked")
+    assert denied.returncode == 1
+    assert "does not match the manifest" in denied.stderr
+    assert "2.0.0" in denied.stderr
+    assert lock.read_bytes() == prior
+    assert fetch(compiler_path, root).returncode == 0
+    assert b"2.0.0" in lock.read_bytes()
+    assert lock.stat().st_mode & 0o777 == 0o640
+    assert list(root.glob(".sigil-lock-*")) == []
+
+
+@pytest.mark.parametrize("kind", ["symlink", "remote", "invalid"])
+def test_native_fetch_leaves_lock_untouched_on_failure(compiler_path: Path, tmp_path: Path, kind: str) -> None:
+    root = tmp_path / "app"
+    package(root, "app", {"a": '{ git = "https://example.test/a.git" }'} if kind == "remote" else {})
+    lock = root / "sigil.lock"
+    existing = b"version = 1\n" if kind != "invalid" else b"version = invalid\n"
+    target = root / "target" if kind == "symlink" else lock
+    target.write_bytes(existing)
+    if kind == "symlink":
+        lock.symlink_to(target)
+    result = fetch(compiler_path, root)
+    assert result.returncode == 1
+    assert {
+        "symlink": "not a regular file",
+        "remote": "cannot verify or materialize remote dependency",
+        "invalid": "invalid lock file",
+    }[kind] in result.stderr
+    assert target.read_bytes() == existing
+    assert lock.is_symlink() == (kind == "symlink")
+    assert list(root.glob(".sigil-lock-*")) == []
+
+
+def test_native_fetch_writes_script_lock(compiler_path: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "scripts"
+    folder.mkdir()
+    script = folder / "hello.sl"
+    script.write_text(
+        '# /// sigil\n# [dependencies]\n# words = { path = "../words" }\n# ///\nfn main() -> None:\n    print(1)\n'
+    )
+    package(tmp_path / "words", "words")
+    lock = folder / "hello.sl.lock"
+    result = fetch(compiler_path, script)
+    assert result.returncode == 0, result.stderr
+    expected = lock.read_bytes()
+    assert parse_lock(expected.decode(), str(lock))["words"].source == "path+../words"
+    lock.unlink()
+    checked = reference(script)
+    assert checked.returncode == 0, checked.stderr
+    assert lock.read_bytes() == expected

@@ -11,6 +11,7 @@ from project_paths import canonical_path, xdg_directory
 const FETCH_HINT = 'run `sigil fetch`'
 
 export class PackageResolution:
+    pub local: map[string, LockEntry] = {}
     pub available: map[string, ProjectManifest] = {}
     pub pending: map[string, string] = {}
     pub remote: map[string, LockEntry] = {}
@@ -178,7 +179,17 @@ export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution
     let lock: map[string, LockEntry] = {}
     if project.dependencies.len() != 0:
         lock := try read_lock(project.lock_root == '' ? project.root : project.lock_root, project.lock_name)
-    let queue = [project]
+    try visit_dependencies(resolved, project, [project], lock, {})
+    if project.name != '':
+        resolved.available.set(project.name, project)
+    return Ok(resolved)
+
+# Fetch uses a queue containing every workspace root, while check starts with the entry package.
+fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roots: list[ProjectManifest],
+                      lock: map[string, LockEntry], owners: map[string, string], local_only: bool = false) -> Result[None, SourceFailure]:
+    let queue: list[ProjectManifest] = []
+    for member in roots:
+        queue.append(member)
     let at: int64 = 0
     loop at < queue.len():
         let origin = queue.get(at)
@@ -188,10 +199,29 @@ export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution
         for name in names:
             let item = origin.dependencies.get(name)
             if item is ProjectDependency:
+                if local_only and item.local_path == '':
+                    let message = `native fetch cannot verify or materialize remote dependency '{name}' yet`
+                    return Err(dependency_error(origin, item, message, 'E0343'))
                 let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item) :
                      try choose_remote(resolved, project, origin, item, lock))
                 if added is ProjectManifest:
+                    let owner = owners.get(name)
+                    if owner is string and added.root != owner:
+                        let wanted = `path+{from_folder(project.root, added.root)}`
+                        let message = `version conflict for package '{name}': this requires {wanted}, but the package at '{owner}' has that name`
+                        return Err(dependency_error(origin, item, message, 'E0340'))
+                    if local_only:
+                        let relative = from_folder(project.root, added.root)
+                        let entry = LockEntry { version: added.version, source: `path+{relative}`, checksum: '', repository: '' }
+                        resolved.local.set(name, entry)
                     queue.append(added)
-    if project.name != '':
-        resolved.available.set(project.name, project)
-    return Ok(resolved)
+    return Ok(None)
+
+export fn resolve_local_roots(project: ProjectManifest, roots: list[ProjectManifest]) -> Result[map[string, LockEntry], SourceFailure]:
+    let resolved = PackageResolution()
+    let owners: map[string, string] = {}
+    for member in roots:
+        if member.name != '':
+            owners.set(member.name, canonical_path(member.root) ?? member.root)
+    try visit_dependencies(resolved, project, roots, {}, owners, local_only=true)
+    return Ok(resolved.local)

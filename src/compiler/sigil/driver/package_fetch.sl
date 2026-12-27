@@ -1,0 +1,190 @@
+import std.files.fs as fs
+import std.files.io as io
+import std.files.path as path
+import std.formats.encoding as encoding
+from compiler_diagnostics import SourceFailure
+from lexer_core import source_lines
+from project_lock import LockEntry, read_lock, render_lock
+from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata, read_package_manifest
+from project_packages import resolve_local_roots
+from project_paths import canonical_path
+from script_manifest import source_manifest
+
+extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
+extern 'C' fn mkdtemp(pattern: ptr[byte]) -> cstring
+extern 'C' fn chmod(filename: string, mode: int32) -> int32
+extern 'C' fn rename(source: string, destination: string) -> int32
+extern 'C' fn unlink(filename: string) -> int32
+extern 'C' fn rmdir(directory: string) -> int32
+
+const USAGE = 'usage: sigil fetch [--locked] [project folder or script]'
+
+fn temporary_folder(folder: string) -> Result[string, SourceFailure]:
+    let pattern = path.join(folder, '.sigil-lock-XXXXXX')
+    let size = encoding.utf8(pattern).len() + 1
+    unsafe:
+        let memory = calloc(size, 1)
+        if not memory.is_null():
+            let _ = snprintf(memory, size, '%s', pattern)
+            let created = mkdtemp(memory)
+            let directory = created.is_null() ? '' : string(created)
+            free(memory)
+            if directory != '':
+                return Ok(directory)
+    return Err(manifest_failure(folder, `could not stage a lock file in '{folder}'`, code='E0343'))
+
+fn publish_lock(work: string, target: string, text: string, mode: int32) -> Result[None, Error]:
+    let staged = path.join(work, 'lock')
+    return match fs.write_text(staged, text):
+        Ok(_) => install_lock(work, staged, target, mode)
+        Err(issue) => abandon_lock(work, staged, issue)
+
+fn abandon_lock(work: string, staged: string, issue: Error) -> Result[None, Error]:
+    unsafe:
+        let _ = unlink(staged)
+        let _ = rmdir(work)
+    return Err(issue)
+
+fn install_lock(work: string, staged: string, target: string, mode: int32) -> Result[None, Error]:
+    unsafe:
+        let success = (mode < 0 or chmod(staged, mode) == 0) and rename(staged, target) == 0
+        if not success:
+            let _ = unlink(staged)
+        let _ = rmdir(work)
+        if not success:
+            return Err(manifest_failure(target, `could not publish lock file '{target}'`, code='E0343'))
+    return Ok(None)
+
+fn fetch_manifest(target: string) -> Result[Option[ProjectManifest], Error]:
+    let absolute = try path.absolute(target)
+    let folder = fs.is_dir(absolute) ? absolute : path.parent(absolute)
+    let declared = try find_manifest(folder)
+    if declared is ProjectManifest:
+        if declared.lock_root != '' and declared.lock_root != declared.root:
+            return Ok(try read_package_manifest(declared.lock_root, path.join(declared.lock_root, 'sigil.toml')))
+        return Ok(declared)
+    if path.extension(absolute).lower() != '.sl' or not fs.is_file(absolute):
+        return Ok(None)
+    let text = try read_metadata(absolute, path.name(absolute), false, document='script')
+    if text is string:
+        return Ok(try source_manifest(folder, path.name(absolute), source_lines(text), None))
+    return Ok(None)
+
+fn member_error(project: ProjectManifest, member: string, message: string) -> SourceFailure:
+    return manifest_failure(project.filename, `workspace member '{member}': {message}`, code='E0343')
+
+fn workspace_roots(project: ProjectManifest) -> Result[list[ProjectManifest], SourceFailure]:
+    let members = project.members
+    if members is not list[string]:
+        return Ok([project])
+    let roots: list[ProjectManifest] = []
+    let names: map[string, string] = {}
+    let base = canonical_path(project.root) ?? project.root
+    if project.name != '':
+        roots.append(project)
+        names.set(project.name, base)
+    for member in members:
+        let folder = path.join(base, member)
+        if not fs.is_dir(folder):
+            return Err(member_error(project, member, 'not a folder'))
+        if canonical_path(folder) != folder:
+            return Err(member_error(project, member, 'a member cannot be reached through a symlink'))
+        let manifest = try read_package_manifest(folder, path.join(member, 'sigil.toml'))
+        if manifest.members is not None:
+            return Err(member_error(project, member, 'a member cannot be a workspace'))
+        let previous = names.get(manifest.name)
+        if previous is string:
+            return Err(member_error(project, member, `the package '{manifest.name}' is already in '{previous}'`))
+        names.set(manifest.name, member)
+        roots.append(manifest)
+    return Ok(roots)
+
+fn describe(entry: LockEntry) -> string:
+    return entry.version == '' ? entry.source : `{entry.version} from {entry.source}`
+
+fn lock_changes(old: map[string, LockEntry], entries: map[string, LockEntry]) -> list[string]:
+    let changes: list[string] = []
+    let removed = old.keys()
+    removed.sort()
+    for name in removed:
+        if not entries.contains(name):
+            changes.append(`nothing requires '{name}'`)
+    let names = entries.keys()
+    names.sort()
+    for name in names:
+        let current = entries.get(name)
+        let before = old.get(name)
+        if before is not LockEntry:
+            changes.append(`'{name}' is not locked`)
+        else if current is LockEntry and current != before:
+            changes.append(`'{name}' is locked as {describe(before)}, but it is {describe(current)}`)
+    return changes
+
+fn sync_local(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
+    let folder = project.lock_root == '' ? project.root : project.lock_root
+    let display = project.lock_name
+    let target = path.join(folder, display)
+    let prior = try read_metadata(target, display, false, document=`'{display}'`)
+    let old = try read_lock(folder, display)
+    let roots = try workspace_roots(project)
+    if locked and prior is not string:
+        for member in roots:
+            if member.dependencies.len() != 0:
+                return Err(manifest_failure(display, `no {display}; run 'sigil fetch' and commit it`, code='E0343'))
+    let entries = try resolve_local_roots(project, roots)
+    if locked:
+        let changes = lock_changes(old, entries)
+        if changes.len() != 0:
+            let detail = '\n  '.join(changes)
+            return Err(manifest_failure(display, `{display} does not match the manifest; run 'sigil fetch' and commit it:\n  {detail}`, code='E0343'))
+        return Ok(false)
+    if entries.len() == 0 and prior is not string:
+        return Ok(false)
+    let rewritten = render_lock(entries)
+    if prior == rewritten:
+        return Ok(false)
+    let mode = try publication_mode(target, display)
+    let work = try temporary_folder(folder)
+    try publish_lock(work, target, rewritten, mode)
+    return Ok(true)
+
+fn publication_mode(target: string, display: string) -> Result[int32, SourceFailure]:
+    return match fs.info(target, follow=false):
+        Ok(details) => details.kind == 'file' ? Ok(details.mode) : Err(manifest_failure(display, `'{display}' is not a regular file`, code='E0343'))
+        Err(_) => Ok(-1)
+
+fn fetch(target: string, locked: bool) -> Result[None, Error]:
+    let project = try fetch_manifest(target)
+    if project is not ProjectManifest:
+        return Err(manifest_failure(target, `no sigil.toml or '# /// sigil' script block at '{target}'`, code='E0343'))
+    if try sync_local(project, locked):
+        let _ = io.stderr().write_line(`Updated {project.lock_name}`)
+    return Ok(None)
+
+export fn fetch_command(args: list[string]) -> int32:
+    let target = ''
+    let locked = false
+    let positional = false
+    for index in 1..args.len():
+        let arg = args.get(index)
+        if not positional and arg in ['--help', '-h']:
+            print(USAGE)
+            return 0
+        if not positional and arg == '--':
+            positional := true
+        else if not positional and arg == '--locked':
+            locked := true
+        else if (not positional and arg.starts_with('-')) or target != '':
+            let _ = io.stderr().write_line(USAGE)
+            return 2
+        else:
+            target := arg
+    return match fetch(target == '' ? '.' : target, locked):
+        Ok(_) => 0
+        Err(issue) => fetch_error(issue.message)
+
+fn fetch_error(message: string) -> int32:
+    let _ = io.stderr().write_line(`Error: {message}`)
+    return 1
