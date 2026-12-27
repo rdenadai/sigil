@@ -671,14 +671,44 @@ test 'continues after failure':
 
 
 @pytest.mark.e2e
-def test_standalone_rejects_parameterized_tests(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+def test_standalone_runs_scalar_property_tests(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
     source = tmp_path / "property.sl"
-    source.write_text("test 'property'(value: int32):\n    assert value == value\n", encoding="utf-8")
+    source.write_text(
+        "test 'property'(value: int32, text: string, flag: bool):\n"
+        "    assert value == value and text == text and flag == flag\n",
+        encoding="utf-8",
+    )
     directory = tmp_path / "isolated build"
-    result = invoke(standalone_linker, source, "test", f"--build-dir={directory}", str(source))
-    assert result.returncode != 0
-    assert "does not support parameters in 'property'" in result.stderr
+    result = invoke(
+        standalone_linker,
+        source,
+        "test",
+        "--cases=7",
+        "--seed=18446744073709551615",
+        f"--build-dir={directory}",
+        str(source),
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS property (7 cases)\n1 passed, 0 failed\n", "")
     assert not list(directory.iterdir())
+
+    invalid = invoke(standalone_linker, source, "test", "--seed=18446744073709551616", str(source))
+    assert invalid.returncode == 2
+    assert "--seed expects" in invalid.stderr
+
+
+@pytest.mark.e2e
+def test_standalone_property_reports_the_seed_and_failing_arguments(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text("test 'property'(value: int32):\n    assert value != value\n")
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=3", str(source))
+    assert (result.returncode, result.stderr) == (1, "")
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert outcome["exit"] == -6
+    assert outcome["property"]["seed"] == 42
+    assert outcome["property"]["cases"] == 1
+    assert outcome["property"]["counterexample"]["value"] == "9892048"
 
 
 @pytest.mark.e2e

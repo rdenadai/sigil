@@ -1,5 +1,6 @@
 from analyzer_symbols import Signature
 from codegen_errors import CodegenError
+from codegen_property_cases import scalar_shape
 from source_unit import CompileUnit
 
 export fn find_test_cases(unit: CompileUnit, names: list[string]) -> Result[list[Signature], CodegenError]:
@@ -12,8 +13,11 @@ export fn find_test_cases(unit: CompileUnit, names: list[string]) -> Result[list
         let signature = available.get(`test '{name}'`)
         if signature is not Signature:
             return Err(CodegenError { message: `No native test named '{name}'` })
-        if signature.parameters.len() != 0:
-            return Err(CodegenError { message: `Native test execution does not support parameters in '{name}'` })
+        if signature.parameters.len() != 0 and signature.asynchronous:
+            return Err(CodegenError { message: `Native property test '{name}' cannot use await yet` })
+        for kind in signature.parameter_types:
+            if scalar_shape(kind) == 0:
+                return Err(CodegenError { message: `Native property test '{name}' has no generator for '{kind}' yet` })
         cases.append(signature)
     return Ok(cases)
 
@@ -27,7 +31,7 @@ export fn test_dispatch(cases: list[Signature], initialize_environment: bool, in
     let lines = [
         'define i32 @main(i32 %argc, ptr %argv) {',
         'entry:',
-        '    %has_case = icmp eq i32 %argc, 2',
+        '    %has_case = icmp sge i32 %argc, 2',
         '    br i1 %has_case, label %argument, label %invalid',
         'argument:',
         '    %argument_slot = getelementptr ptr, ptr %argv, i64 1',
@@ -54,7 +58,11 @@ export fn test_dispatch(cases: list[Signature], initialize_environment: bool, in
     for index in 0..cases.len():
         lines.append(`case{index}:`)
         let label = test_case_name(index)
-        if cases.get(index).asynchronous:
+        if cases.get(index).parameters.len() != 0:
+            native_declarations.set('sigil_property_run', 'declare i32 @sigil_property_run(i32, ptr, ptr)')
+            lines.append(`    %property{index} = call i32 @sigil_property_run(i32 %argc, ptr %argv, ptr {label}.case)`)
+            lines.append(`    ret i32 %property{index}`)
+        else if cases.get(index).asynchronous:
             native_declarations.set('sigil_task_run_main', 'declare i8 @sigil_task_run_main(ptr, ptr)')
             native_declarations.set('sigil_task_release', 'declare void @sigil_task_release(ptr)')
             native_declarations.set('sigil_task_exit_status', 'declare i32 @sigil_task_exit_status(i32)')

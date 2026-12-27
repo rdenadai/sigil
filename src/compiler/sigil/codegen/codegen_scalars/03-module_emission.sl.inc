@@ -398,6 +398,9 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                 try emitter.lower(signature, false, [])
             for line in lowered:
                 sections.append(line)
+            if signature.parameters.len() != 0:
+                for line in property_wrapper(emitter.specialized_label, index, signature, layouts, constants, external):
+                    sections.append(line)
         for line in test_dispatch(test_cases, environment, entry_steps, external):
             sections.append(line)
     if script is Signature:

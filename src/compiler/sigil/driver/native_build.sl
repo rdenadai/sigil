@@ -14,7 +14,8 @@ from project_manifest import read_metadata
 from source_project import load_project
 from source_targets import directory_sources
 from source_unit import CompileUnit
-from test_report import TestOutcome, case_passed, report_case, report_tests, run_case
+from test_properties import PropertySettings, property_seed
+from test_report import TestOutcome, case_passed, report_case, report_tests, run_case, run_property_case
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -27,7 +28,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [link options] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -44,6 +45,7 @@ class BuildOptions:
     pub fail_fast: bool = false
     pub capture: bool = true
     pub output_format: string = 'text'
+    pub properties: PropertySettings = PropertySettings {}
     pub keep_intermediates: bool = false
 
 record BuildArtifact:
@@ -69,14 +71,18 @@ class TestCompilation:
         self.units = units
         self.names = names
 
+record NativeTestCase:
+    name: string
+    parameterized: bool
+
 class NativeTestFile:
     pub filename: string
-    pub names: list[string]
+    pub cases: list[NativeTestCase]
     pub build: BuildPlan
 
-    fn new(filename: string, names: list[string], build: BuildPlan):
+    fn new(filename: string, cases: list[NativeTestCase], build: BuildPlan):
         self.filename = filename
-        self.names = names
+        self.cases = cases
         self.build = build
 
 export class TestPlan:
@@ -88,6 +94,35 @@ export class TestPlan:
     pub report: bool = true
     pub diagnostics: list[Diagnostic] = []
     pub diagnostic_file: string = ''
+    pub properties: PropertySettings = PropertySettings {}
+
+fn normalize_number(text: string, maximum: string) -> Option[string]:
+    if text == '':
+        return None
+    for letter in text:
+        if letter < c'0' or letter > c'9':
+            return None
+    let index: int64 = 0
+    for letter in text:
+        if letter != c'0' or index + 1 == text.len():
+            break
+        index += 1
+    let value = text.slice(index, text.len())
+    if value.len() > maximum.len() or (value.len() == maximum.len() and value > maximum):
+        return None
+    return value
+
+fn property_option(options: BuildOptions, flag: string, text: string) -> Result[None, CodegenError]:
+    let seed = flag == '--seed'
+    let maximum = seed ? '18446744073709551615' : '1000000000'
+    let value = normalize_number(text, maximum)
+    let minimum = seed ? '0' : '1'
+    if value is not string or (not seed and value == '0'):
+        return Err(CodegenError { message: `{flag} expects a whole number from {minimum} to {maximum}` })
+    let settings = options.properties
+    options.properties := seed ? PropertySettings { ...settings, seed: value } :
+        PropertySettings { ...settings, count: int64(value) }
+    return Ok(None)
 
 fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
     let options = BuildOptions()
@@ -127,7 +162,8 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             let flag = equals is int64 ? argument.slice(0, equals) : argument
             let test_filter = testing and flag == '--filter'
             let test_format = testing and flag == '--format'
-            if not test_filter and not test_format and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
+            let property_flag = testing and flag in ['--cases', '--seed']
+            if not test_filter and not test_format and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
                 return Err(CodegenError { message: `Unknown option '{flag}'` })
             let value = ''
             if equals is int64:
@@ -137,7 +173,9 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
                 index += 1
             if value == '' and (not test_filter or equals is None):
                 return Err(CodegenError { message: `Option '{flag}' needs a value` })
-            if test_format:
+            if property_flag:
+                try property_option(options, flag, value)
+            else if test_format:
                 if value not in ['text', 'json']:
                     return Err(CodegenError { message: 'Expected --format=text or --format=json' })
                 options.output_format := value
@@ -397,12 +435,15 @@ fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     let units = try load_project(source)
     let entry = units.get(units.len() - 1)
     let names: list[string] = []
+    let cases: list[NativeTestCase] = []
     for declaration in entry.nodes:
         if declaration.kind == 'TestDeclaration' and declaration.value.contains(options.test_filter):
+            let parameters = declaration.children.get(0).children.get(0).children
             names.append(declaration.value)
+            cases.append(NativeTestCase { name: declaration.value, parameterized: parameters.len() != 0 })
     if names.len() > 0:
         let plan = try make_plan(options, tests=TestCompilation(units, names))
-        suite.tests.append(NativeTestFile(test_display(source), names, plan))
+        suite.tests.append(NativeTestFile(test_display(source), cases, plan))
     return Ok(None)
 
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
@@ -441,6 +482,7 @@ fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
         return test_option_error(suite, 'Native tests build executables')
     suite.fail_fast := options.fail_fast
     suite.capture := options.capture
+    suite.properties := PropertySettings { ...options.properties, seed: property_seed(options.properties.seed) }
     suite.json := options.output_format == 'json'
     if suite.json and not suite.capture:
         return test_option_error(suite, '--no-capture cannot be combined with --format=json')
@@ -484,12 +526,13 @@ export async fn finish_tests(suite: TestPlan) -> int32:
     let failures: int64 = 0
     let passed: int64 = 0
     for file in suite.tests:
-        for index in 0..file.names.len():
+        for index in 0..file.cases.len():
             if suite.fail_fast and failures != 0:
                 break
-            let name = file.names.get(index)
+            let item = file.cases.get(index)
             let program = file.build.artifacts.get(0).staged
-            let result = await run_case(program, file.filename, name, index, suite.capture)
+            let result = (item.parameterized ? await run_property_case(program, file.filename, item.name, index, suite.capture, suite.properties) :
+                          await run_case(program, file.filename, item.name, index, suite.capture))
             if case_passed(result):
                 passed += 1
             else:

@@ -2,6 +2,7 @@ import std.chrono.time as time
 import std.formats.encoding as encoding
 import std.system.process as process
 from compiler_diagnostics import Diagnostic, diagnostic_rows, json_string
+from test_properties import PropertyReport, PropertySettings, run_property
 
 extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
@@ -14,6 +15,7 @@ export record TestOutcome:
     stdout: string = ''
     stderr: string = ''
     message: string = ''
+    property: Option[PropertyReport] = None
 
 fn exit_message(signal: int32) -> string:
     let label = match signal:
@@ -64,8 +66,20 @@ export async fn run_case(program: string, filename: string, name: string, index:
         Ok(finished) => process_outcome(filename, name, finished)
         Err(_) => TestOutcome { filename: filename, name: name, message: `timed out after {TIMEOUT}s` }
 
+export async fn run_property_case(program: string, filename: string, name: string, index: int64, capture: bool,
+                                  settings: PropertySettings) -> TestOutcome:
+    let property = await run_property(program, index, settings, capture)
+    let finished = property.process
+    if finished is process.ProcessResult:
+        let outcome = finished_outcome(filename, name, finished)
+        let message = (outcome.message == '' and not property.report.complete ?
+                       'property ended before completing its cases' : outcome.message)
+        return TestOutcome { ...outcome, property: property.report, message: message }
+    return TestOutcome { filename: filename, name: name, message: property.error, property: property.report }
+
 export fn case_passed(result: TestOutcome) -> bool:
-    return (result.status ?? -1) == 0
+    let property = result.property
+    return (result.status ?? -1) == 0 and (property is not PropertyReport or property.complete)
 
 fn write_report(descriptor: int32, text: string) -> None:
     if text != '':
@@ -77,17 +91,36 @@ fn write_report(descriptor: int32, text: string) -> None:
                 let _ = dprintf(descriptor, '%s', parts.get(index))
 
 export fn report_case(result: TestOutcome) -> None:
+    let property = result.property
     if case_passed(result):
-        write_report(1, `PASS {result.name}\n`)
+        if property is PropertyReport:
+            write_report(1, `PASS {result.name} ({property.cases} cases)\n`)
+        else:
+            write_report(1, `PASS {result.name}\n`)
     else:
         let status = result.status
         let description = result.message
-        if status is int32:
+        if status is int32 and property is not PropertyReport:
             let code = status < 0 ? 128 - status : status
             description := `exit {code}`
         write_report(1, `FAIL {result.name} ({description})\n`)
         write_report(1, result.stdout)
         write_report(2, result.stderr)
+        if property is PropertyReport:
+            write_report(1, `property failed after {property.cases} cases with seed {property.seed}\n`)
+            for argument in property.counterexample:
+                write_report(1, `counterexample: {argument.name} = {argument.text}\n`)
+
+fn property_json(report: PropertyReport) -> string:
+    let values: list[string] = []
+    for argument in report.counterexample:
+        values.append(''.join([json_string(argument.name), ':', json_string(argument.text)]))
+    let example = values.len() == 0 ? 'null' : ''.join(['{', ','.join(values), '}'])
+    return ''.join([
+        '{"seed":', report.seed, ',"cases":', report.cases.to_string(),
+        ',"shrinks":0,"counterexample":', example, ',"flaky":', report.flaky ? 'true' : 'false',
+        ',"saved":false,"solved":false}',
+    ])
 
 fn case_json(result: TestOutcome) -> string:
     let passed = case_passed(result)
@@ -101,6 +134,9 @@ fn case_json(result: TestOutcome) -> string:
         ''.join(['"stderr":', json_string(result.stderr)]),
         ''.join(['"message":', passed ? 'null' : json_string(result.message)]),
     ]
+    let property = result.property
+    if property is PropertyReport:
+        fields.append(''.join(['"property":', property_json(property)]))
     return ''.join(['{', ','.join(fields), '}'])
 
 export fn report_tests(results: list[TestOutcome], diagnostics: list[Diagnostic], filename: string) -> None:

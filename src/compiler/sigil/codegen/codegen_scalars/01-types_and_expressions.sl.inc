@@ -11,6 +11,7 @@ from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Sig
 from codegen_defaults import DefaultExpression, default_uses_try
 from source_unit import CompileUnit
 from codegen_test_entry import test_case_name, test_dispatch
+from codegen_property_cases import property_wrapper
 from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant

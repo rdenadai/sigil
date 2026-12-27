@@ -1,0 +1,145 @@
+import std.chrono.time as time
+import std.files.path as path
+import std.formats.encoding as encoding
+import std.system.process as process
+
+extern 'C' fn getpid() -> int32
+extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
+extern 'C' fn read(descriptor: int32, memory: ptr[byte], count: int64) -> int64
+extern 'C' fn close(descriptor: int32) -> int32
+extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn unlink(filename: string) -> int32
+
+const OUTPUT_LIMIT: int64 = 65536
+const PASSED: int64 = -1
+const NO_VALUE: int64 = -2
+
+export record PropertySettings:
+    seed: string = ''
+    count: int64 = 100
+
+export record PropertyArgument:
+    name: string
+    text: string
+
+export record PropertyReport:
+    seed: string
+    cases: int64
+    complete: bool = false
+    value_failed: bool = false
+    flaky: bool = false
+    counterexample: list[PropertyArgument] = []
+
+record PropertyRun:
+    status: Option[process.ProcessResult] = None
+    timeout: bool = false
+    error: string = ''
+
+export record PropertyResult:
+    process: Option[process.ProcessResult] = None
+    error: string = ''
+    report: PropertyReport
+
+fn pid_text() -> string:
+    unsafe:
+        return getpid().to_string()
+
+export fn property_seed(requested: string) -> string:
+    if requested != '':
+        return requested
+    return time.now().since_epoch().nanoseconds().to_string()
+
+fn read_bytes(filename: string, limit: int64) -> list[byte]:
+    let bytes: list[byte] = []
+    unsafe:
+        let descriptor = sigilc_open_regular(filename, 1)
+        if descriptor < 0:
+            return bytes
+        let buffer = calloc(limit, 1)
+        if not buffer.is_null():
+            let used: int64 = 0
+            loop used < limit:
+                let length = read(descriptor, buffer.offset(used), limit - used)
+                if length <= 0:
+                    break
+                used += length
+            for index in 0..used:
+                bytes.append(buffer.offset(index).read())
+            free(buffer)
+        let _ = close(descriptor)
+    return bytes
+
+fn status_word(bytes: list[byte], offset: int64) -> Option[int64]:
+    if bytes.len() < offset + 8:
+        return None
+    let word: int64 = 0
+    for position in 0..8:
+        word := word | (int64(bytes.get(offset + int64(position))) << (int64(position) * 8))
+    return word
+
+fn shown_arguments(filename: string) -> list[PropertyArgument]:
+    let parts = encoding.from_utf8_lossy(read_bytes(filename, OUTPUT_LIMIT)).split('\0')
+    let arguments: list[PropertyArgument] = []
+    let index: int64 = 0
+    loop index + 2 < parts.len():
+        arguments.append(PropertyArgument { name: parts.get(index), text: parts.get(index + 1) })
+        index += 2
+    return arguments
+
+fn remove_temporary(filename: string) -> None:
+    unsafe:
+        let _ = unlink(filename)
+
+async fn inherited_process(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
+    let child = try await process.start(program, args, stdin=process.Stdio.Null, kill_on_drop=true)
+    let status = try await process.wait(child)
+    return Ok(process.ProcessResult { status: status, stdout: [], stderr: [] })
+
+async fn execute(program: string, args: list[string], seconds: int64, capture: bool) -> PropertyRun:
+    let task = capture ? process.run(program, args) : inherited_process(program, args)
+    let result = await time.timeout(task, time.seconds(float64(seconds)))
+    return match result:
+        Ok(inner) => process_result(inner)
+        Err(_) => PropertyRun { timeout: true, error: `timed out after {seconds}s` }
+
+fn process_result(result: Result[process.ProcessResult, process.ProcessError]) -> PropertyRun:
+    return match result:
+        Ok(finished) => PropertyRun { status: finished }
+        Err(problem) => PropertyRun { error: problem.message }
+
+fn property_complete(run: PropertyRun, status: Option[int64]) -> bool:
+    let actual = run.status
+    return actual is process.ProcessResult and process.success(actual.status) and (status ?? 0) == PASSED
+
+export async fn run_property(program: string, index: int64, settings: PropertySettings, capture: bool) -> PropertyResult:
+    let folder = path.parent(program)
+    let status_file = path.join(folder, 'property-status')
+    let shown_file = path.join(folder, 'property-values')
+    let index_text = index.to_string()
+    let owner = pid_text()
+    let args = [index_text, 'run', owner, '', status_file, settings.seed, '0', settings.count.to_string()]
+    let initial = await execute(program, args, 60, capture)
+    let words = read_bytes(status_file, 16)
+    let state = status_word(words, 0)
+    remove_temporary(status_file)
+    if property_complete(initial, state):
+        let report = PropertyReport { seed: settings.seed, cases: settings.count, complete: true }
+        return PropertyResult { process: initial.status, report: report }
+    let rejected_value = (state ?? 0) == NO_VALUE
+    let last = (rejected_value ? status_word(words, 8) : state) ?? -1
+    let failed = last >= 0 and last < settings.count
+    let report = PropertyReport { seed: settings.seed, cases: failed ? last + 1 : 0, value_failed: rejected_value }
+    if not failed or rejected_value:
+        return PropertyResult { process: initial.status, error: initial.error, report: report }
+    let rerun_args = [index_text, 'run', owner, shown_file, status_file, settings.seed, last.to_string(), '1']
+    let rerun = await execute(program, rerun_args, 10, true)
+    let replay = status_word(read_bytes(status_file, 8), 0)
+    let values = shown_arguments(shown_file)
+    remove_temporary(status_file)
+    remove_temporary(shown_file)
+    if property_complete(rerun, replay):
+        let final_report = PropertyReport { ...report, flaky: not initial.timeout }
+        return PropertyResult { process: initial.status, error: initial.error, report: final_report }
+    let final_report = PropertyReport { ...report, counterexample: values }
+    return PropertyResult { process: rerun.status, error: rerun.error, report: final_report }
