@@ -134,6 +134,8 @@
   {"path": "04-expert/21l-tls.sl", "exit_code": 0, "stdout": "hello Ana\nTlsFailed: the certificate of '127.0.0.1' is for another name\nTlsFailed: the certificate of 'localhost' comes from nobody that this program trusts\ndone\n"},
   {"path": "04-expert/21m-http.sl", "exit_code": 0, "stdout": "[{\"name\":\"Bia\",\"age\":30}]\n210\n201 {\"name\":\"Ana\",\"age\":41}\nBia is 30\nAna is 41\n400 false\n404\n/users\nBadUrl\nstopped\n"},
   {"path": "04-expert/21n-task-groups.sl", "exit_code": 0, "stdout": "user 7: closed\nrights of 7: closed\nvisit counted\nuser 7, rights of 7\nuser 0: closed\nrights of 0: closed\nno such user\nuser 8: closed\nvisit counted\nrights of 8: closed\nno result after 500ms\n"},
+  {"path": "04-expert/21o-http-async-adapter.sl", "exit_code": 0, "stdout": "201 {\"text\":\"draft\",\"raw_path\":\"/n%6Ftes\",\"labels\":[\"a\",\"b\"],\"tags\":[\"first\",\"second\"]}\n404\n405\n422\n400\n"},
+  {"path": "04-expert/21p-http-sync-adapter.sl", "exit_code": 0, "stdout": "201 {\"text\":\"draft\",\"raw_path\":\"/n%6Ftes\",\"labels\":[\"a\",\"b\"],\"tags\":[\"first\",\"second\"]}\n404\n405\n422\n400\n"},
   {"path": "04-expert/23-linear-types.sl", "exit_code": 0, "stdout": "[done, cancelled: ana has only 30]\n{ana: 30, bia: 90}\ndone\ncancelled: ana has only 30\n\n3 names\n"},
   {"path": "04-expert/26-iterators.sl", "exit_code": 0, "stdout": "1\n2\n2\n3\n"},
   {"path": "04-expert/27-lazy-pipeline.sl", "exit_code": 0, "stdout": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n"},

@@ -715,13 +715,17 @@ export class MultiMap[K, V]:
         self.size := self.size + 1
 
     pub fn get(self, key: K) -> Option[V]:
-        let values: list[V] = self.entries.get(key, [])
-        return values.len() == 0 ? None : values.get(0)
+        let values = self.entries.get(key)
+        if values is None or values.len() == 0:
+            return None
+        return values.get(0)
 
     # The compiler calls it for `get(key, fallback)`.
     fn get_or(self, key: K, fallback: V) -> V:
-        let values: list[V] = self.entries.get(key, [])
-        return values.len() == 0 ? fallback : values.get(0)
+        let values = self.entries.get(key)
+        if values is None or values.len() == 0:
+            return fallback
+        return values.get(0)
 
     pub fn get_all(self, key: K) -> list[V]:
         return [...self.entries.get(key, [])]

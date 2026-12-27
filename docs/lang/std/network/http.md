@@ -270,6 +270,41 @@ async fn logged(request: Request) -> Result[Response, Error]:
     return answer
 ```
 
+### Adapting an external framework
+
+An adapter can dispatch a `Request` to a route and return that route's
+`Result[Response, Error]`. The
+[async example](../../../examples/04-expert/21o-http-async-adapter.sl) passes an
+async handler to `std.network.http.serve`. The
+[sync example](../../../examples/04-expert/21p-http-sync-adapter.sl) uses an
+ordinary function with `std.network.http_sync.serve`. Both use the public HTTP
+modules.
+
+- Use `request.method` and the decoded `request.path()` to compare an exact
+  route. `request.url.path` keeps the percent escapes. A router that matches
+  separate segments can use `request.url.parts()`, so an encoded slash stays
+  inside its segment.
+- Read query values from `request.url.query` and headers from `request.headers`.
+  `get(name)` reads the first value. `get_all(name)` keeps repeated values.
+  Header names are case-insensitive. A framework can pass a `Headers` value
+  to a response to send repeated fields.
+- Read the body once. Let `try` propagate errors from `request.json_as[T]()`
+  to the server, which knows the appropriate HTTP status for failures recorded
+  on that request. Use `request.status_of(error)` when logging one. Use
+  `try http.json(value)` when constructing a JSON response, because
+  serialization returns a `Result`.
+- Choose application statuses in the adapter. The examples return 404 for an
+  unknown route, 405 with `Allow` for a known route with another method, and
+  422 when a successfully decoded note is empty.
+
+Run either example without arguments to exercise its handler using requests
+created in memory. Pass a port to run the same adapter as a server.
+
+```sh
+sigil run docs/examples/04-expert/21o-http-async-adapter.sl -- 8080
+sigil run docs/examples/04-expert/21p-http-sync-adapter.sl -- 8081
+```
+
 ## `Request` and `Response`
 
 | `Request` | `Response` | |
