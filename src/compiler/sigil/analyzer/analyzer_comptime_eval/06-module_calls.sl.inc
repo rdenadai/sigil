@@ -18,6 +18,9 @@
         self.records := self.call_layouts(address)
 
     fn defining_module(self, signature: Signature, fallback: string) -> string:
+        # A refinement proof provides only the helpers and globals of its defining scope.
+        if self.modules.len() == 0:
+            return fallback
         return signature.module_name == '' ? fallback : signature.module_name
 
     fn constant_module_function(self, name: string, address: string) -> Option[Signature]:
