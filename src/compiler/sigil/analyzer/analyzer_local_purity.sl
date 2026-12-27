@@ -436,6 +436,31 @@ class LocalPurity:
                 return PurityFailure { token: node.token }
         return None
 
+    fn for_loop(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: node.token }
+        let iterable = node.children.get(1)
+        let builtin_families = ['range', 'list', 'array', 'map', 'set', 'string']
+        if unit.layouts.base(self.kind(iterable, module_name)) in builtin_families:
+            return self.sequence(node.children, module_name, owner)
+        # A fresh iterator over one of these collections advances only its own cursor.
+        if iterable.kind != 'CallExpression' or iterable.value != 'iter' or iterable.children.len() != 1:
+            return PurityFailure { token: node.token }
+        let info = self.info(iterable, module_name)
+        if (info is not Annotation or info.reference_module != '' or info.binding_index >= 0 or
+            unit.proof_functions.get('iter') is not None):
+            return PurityFailure { token: node.token }
+        let source = iterable.children.get(0)
+        if unit.layouts.base(self.kind(source, module_name)) not in builtin_families:
+            return PurityFailure { token: node.token }
+        for index in 1..node.children.len():
+            let part = index == 1 ? source : node.children.get(index)
+            let failure = self.node(part, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+        return None
+
     fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
         if node.kind == 'PerformExpression' and self.allowed_effect != '':
             let operation = self.info(node, module_name)
@@ -489,12 +514,7 @@ class LocalPurity:
                 if part.kind != 'TemplateText' and not self.structural(self.kind(part, module_name), unit, {}):
                     return PurityFailure { token: part.token }
         else if node.kind == 'ForStatement':
-            let unit = self.units.get(module_name)
-            if unit is not ModuleExports:
-                return PurityFailure { token: node.token }
-            let source = self.kind(node.children.get(1), module_name)
-            if unit.layouts.base(source) not in ['range', 'list', 'array', 'map', 'set', 'string']:
-                return PurityFailure { token: node.token }
+            return self.for_loop(node, module_name, owner)
         else if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
             let unit = self.units.get(module_name)
             if unit is not ModuleExports:
