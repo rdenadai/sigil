@@ -30,6 +30,8 @@ class LocalPurity:
     allowed_effect: string = ''
     contract_mode: bool = false
     type_arguments: map[string, string] = {}
+    method_mode: bool = false
+    constructor_owner: string = ''
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
         self.units.set(home, entry)
@@ -144,9 +146,11 @@ class LocalPurity:
         let name = `{module_name}:{index}`
         return self.fresh_literals.contains(name) and not self.assigned.contains(name)
 
-    pub fn prove(self, signature: Signature, module_name: string) -> Option[PurityFailure]:
-        if signature.class_callable:
+    pub fn prove(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
+        if signature.class_callable and owner == '':
             return PurityFailure { token: signature.token }
+        self.method_mode := owner != ''
+        self.borrowed_inputs := self.method_mode
         let unit = self.units.get(module_name)
         if unit is not ModuleExports:
             return PurityFailure { token: signature.token }
@@ -160,7 +164,7 @@ class LocalPurity:
         loop true:
             let count = self.allocated.len()
             self.checked := {}
-            let failure = self.routine(signature, module_name, '')
+            let failure = self.routine(signature, module_name, owner)
             if failure is PurityFailure or self.allocated.len() == count:
                 return failure
 
@@ -197,14 +201,18 @@ class LocalPurity:
         if self.borrowed_inputs:
             for statement in signature.body:
                 self.collect_local_storage(statement, module_name)
+        let previous_constructor = self.constructor_owner
+        self.constructor_owner := signature.name == 'new' ? owner : ''
         # Check defaults in the callee's scope too, including calls that omit an argument.
         for param in signature.parameters:
             if param.children.len() > 1:
                 let failure = self.node(param.children.get(1), module_name, owner)
                 if failure is PurityFailure:
                     let _ = self.active.remove(key)
+                    self.constructor_owner := previous_constructor
                     return failure
         let failure = self.sequence(signature.body, module_name, owner)
+        self.constructor_owner := previous_constructor
         let _ = self.active.remove(key)
         if failure is None:
             self.checked.add(key)
@@ -267,6 +275,12 @@ class LocalPurity:
         let declared = self.classes.get(info.reference_name)
         let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
         if declared is not ClassLayout:
+            return PurityFailure { token: site.token }
+        if self.method_mode and info.reference_module != '@super':
+            let method = declared.methods.get(method_name)
+            if method is ClassMethod and method.signature.pure:
+                # Every override must keep the base's promise of purity.
+                return None
             return PurityFailure { token: site.token }
         if info.reference_module == '@super':
             let method = declared.methods.get(site.value)
@@ -426,6 +440,11 @@ class LocalPurity:
             let unit = self.units.get(module_name)
             if unit is ModuleExports and self.unit_enum(info.inferred, unit):
                 return None
+        if writing and self.method_mode:
+            let owns_self = (owner != '' and owner == self.constructor_owner and node.kind == 'ClassMemberAccess'
+                and node.value == 'self' and node.children.len() == 1 and node.children.get(0).children.len() == 0)
+            if not owns_self:
+                return PurityFailure { token: node.token }
         if node.kind == 'ReceiverMember':
             let receiver = node.children.get(0)
             let failure = self.node(receiver, module_name, owner)
@@ -553,6 +572,11 @@ class LocalPurity:
             return self.node(node.children.get(0), module_name, owner)
         if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
             let target = node.children.get(0)
+            if (self.method_mode and owner != self.constructor_owner and target.kind == 'ClassMemberAccess'
+                and target.value == 'self' and target.children.len() == 1 and target.children.get(0).children.len() == 0):
+                let field = target.children.get(0).value
+                return PurityFailure { token: node.token, description: 'changes `self`', code: 'E0391',
+                                       note: `The function assigns the field '{field}'` }
             let failure = target.kind == 'Identifier' ? self.identifier(target, module_name, true) :
                 self.member(target, module_name, owner, true)
             if failure is PurityFailure or node.children.len() == 1:
@@ -620,10 +644,10 @@ class LocalPurity:
         return self.sequence(node.children, module_name, owner)
 
 export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
-                             imports: map[string, ModuleExports], allowed_effect: string = '') -> Option[PurityFailure]:
+                             imports: map[string, ModuleExports], allowed_effect: string = '', owner: string = '') -> Option[PurityFailure]:
     let proof = LocalPurity(module_name, unit, imports)
     proof.allowed_effect := allowed_effect
-    return proof.prove(signature, module_name)
+    return proof.prove(signature, module_name, owner)
 
 fn contract_write(node: Node) -> Option[PurityFailure]:
     if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:

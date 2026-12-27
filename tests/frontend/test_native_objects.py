@@ -444,3 +444,25 @@ fn main() -> Result[None, Error]:
     )
     result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(gzip=True))
     assert (result.returncode, result.stdout, result.stderr) == (0, "hello world\nTooLarge\n", "")
+
+
+@pytest.mark.e2e
+def test_native_regex_preserves_match_lifetimes_and_parse_errors(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        r"""import std.formats.regex as regex
+from std.formats.regex import Match
+
+fn main():
+    let pattern = regex.compile(r'(?<word>\p{L}+)')
+    let matches = pattern.find_all('Água café')
+    print(pattern.match('azul'))
+    for place in matches:
+        print(place.get('word') ?? 'missing')
+    print(pattern.replace('um dois', '${word}!'))
+    match regex.parse('a(b'):
+        Ok(_) => print('accepted')
+        Err(issue) => print(issue.position)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(patterns=True))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\nÁgua\ncafé\num! dois!\n1\n", "")

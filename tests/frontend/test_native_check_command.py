@@ -1447,3 +1447,56 @@ class Both(First, Second):
         "E0400",
         "The bases 'First' and 'Second' of 'Both' require different things for 'debit'",
     )
+
+
+def test_native_pure_methods_can_read_borrowed_fields(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Shelf:
+    items: list[string]
+
+    fn new(items: list[string]):
+        self.items = items
+
+    pub pure fn first(self) -> string:
+        return self.items.get(0)
+
+    pub pure fn label(self) -> string:
+        return `Book: {self.first()}`
+
+fn main():
+    print(Shelf(['Patterns']).label())
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_native_pure_methods_reject_changing_a_borrowed_receiver(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub value: int32 = 0
+
+    pub pure fn increase(self):
+        self.value += 1
+
+fn main():
+    Counter().increase()
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (
+        diagnostic["code"],
+        diagnostic["line"],
+        diagnostic["column"],
+        diagnostic["message"],
+        diagnostic["note"],
+    ) == (
+        "E0391",
+        5,
+        20,
+        "'increase' is declared pure but changes `self`",
+        "The function assigns the field 'value'",
+    )

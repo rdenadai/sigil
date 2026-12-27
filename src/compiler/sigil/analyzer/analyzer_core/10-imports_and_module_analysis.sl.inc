@@ -287,6 +287,9 @@
         if self.module_name == 'std.formats.binary':
             self.register_binary(anchor)
             return
+        if self.module_name == 'std.formats.regex':
+            self.register_regex(anchor)
+            return
         if self.module_name == 'std.formats.json':
             self.records.install_json()
             self.exports.named_types.set('Json', JSON_TYPE)
@@ -437,14 +440,22 @@
                 return true
             if self.has_contract_clause(declaration):
                 return true
-            if declaration.kind != 'FunctionDeclaration' or declaration.children.len() < 5 or declaration.children.get(0).kind != 'Parameters':
-                continue
-            if declaration.children.get(0).value in ['+pure+', 'async+pure+']:
+            if self.has_pure_signature(declaration):
                 return true
-            let effects = declaration.children.get(4)
-            if effects.value == 'explicit' and effects.children.len() == 0:
-                return true
+            if declaration.kind == 'ClassDeclaration':
+                for part in declaration.children:
+                    let method = part.kind == 'FinishingMethod' ? part.children.get(0) : part
+                    if method.kind == 'ClassMethod' and self.has_pure_signature(method.children.get(1)):
+                        return true
         return false
+
+    fn has_pure_signature(self, node: Node) -> bool:
+        if node.kind != 'FunctionDeclaration' or node.children.len() < 5 or node.children.get(0).kind != 'Parameters':
+            return false
+        if node.children.get(0).value in ['+pure+', 'async+pure+']:
+            return true
+        let effects = node.children.get(4)
+        return effects.value == 'explicit' and effects.children.len() == 0
 
     fn publish_purity(self) -> None:
         if not self.capture_purity and not self.capture_types:
@@ -467,14 +478,17 @@
             return true
         return proof.description == '' and prove_local_purity(signature, self.module_name, self.exports, self.modules) is None
 
-    fn check_purity(self, signature: Signature, scope: string, fields: map[string, string]) -> None:
+    fn check_purity(self, signature: Signature, scope: string, fields: map[string, string], owner: string = '') -> None:
         let original = self.initial_purity(signature, scope, fields)
         if original is not PurityFailure:
             return
-        let failure = original.description == '' ? prove_local_purity(signature, self.module_name, self.exports, self.modules) : original
+        let failure = original.description == '' ? prove_local_purity(signature, self.module_name, self.exports, self.modules, owner=owner) : original
         if failure is PurityFailure:
             if failure.description == '':
                 self.skip(original.token)
+            else if failure.code == 'E0391':
+                self.error(failure.token, failure.code, `'{signature.name}' is declared pure but {failure.description}`,
+                           note=failure.note, help='Change a copy that has a name of its own, or finish the changes of a new object before you store it, or drop `pure`')
             else:
                 self.error(failure.token, 'E0390', `'{signature.name}' is declared pure but {failure.description}`,
                            note=failure.note, help='Remove the statement, or drop `pure`')
@@ -501,7 +515,7 @@
                             self.skip(method.node.token)
                             continue
                 if method.signature.pure and not method.is_abstract:
-                    self.check_purity(method.signature, `{layout.node.value}.{name}`, fields)
+                    self.check_purity(method.signature, `{layout.node.value}.{name}`, fields, owner=layout.name)
 
     fn strip_finishes(self, node: Node) -> Node:
         if node.kind == 'ClassDeclaration':
@@ -702,7 +716,7 @@
             self.attach_property_generators(signature, generators)
 
     pub fn analyze(self, source: list[Node]) -> None:
-        self.capture_purity := self.purity_annotations_needed(source)
+        self.capture_purity := not self.capture_types and self.purity_annotations_needed(source)
         self.install_standard_intrinsics(source)
         if self.module_name != '':
             self.exports.layouts := self.records
