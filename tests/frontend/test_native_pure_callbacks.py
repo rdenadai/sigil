@@ -120,3 +120,49 @@ fn main():
     assert len(issues) == 1
     assert issues[0]["code"] == "E0393"
     assert "'Stateful.change' is not pure" in issues[0]["message"]
+
+
+@pytest.mark.e2e
+def test_native_pure_function_can_read_a_collection_field(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Bag:
+    pub numbers: list[int64] = [2, 3]
+
+pure fn total(bag: Bag) -> int64:
+    let sum: int64 = 0
+    for number in bag.numbers:
+        sum += number
+    return sum
+
+fn main():
+    print(total(Bag()))
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "5\n", "")
+
+
+def test_native_pure_function_rejects_mutating_a_borrowed_field(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Bag:
+    pub numbers: list[int64] = []
+
+pure fn corrupt(bag: Bag) -> None:
+    bag.numbers.append(3)
+
+fn main():
+    corrupt(Bag())
+""",
+        encoding="utf-8",
+    )
+    run = subprocess.run(
+        [native_codegen, "check", "--format=json", source],
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=20,
+    )
+    issues = json.loads(run.stdout)["diagnostics"]
+    assert issues and issues[0]["stage"] == "analyzer"

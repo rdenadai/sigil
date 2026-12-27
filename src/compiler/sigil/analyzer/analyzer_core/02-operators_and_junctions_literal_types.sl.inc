@@ -88,6 +88,8 @@
             return refinement_storage(actual)
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
+        if self.classes.get(self.records.base(target)) is ClassLayout and self.records.accepts(target, actual):
+            return target
         if (target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union[') or
             self.records.protocol_layout(target) is RecordLayout):
             if self.can_store(target, actual, value):

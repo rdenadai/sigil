@@ -1,5 +1,5 @@
 from analyzer_scalars import minimum_integer_magnitude, refinement_storage
-from analyzer_classes import ClassLayout, ClassMethod
+from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
 from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout
@@ -28,6 +28,7 @@ class LocalPurity:
     owned_parameters: set[string] = {}
     assigned: set[string] = {}
     borrowed_inputs: bool = false
+    borrowed_classes: bool = false
     allowed_effect: string = ''
     contract_mode: bool = false
     type_arguments: map[string, string] = {}
@@ -217,9 +218,11 @@ class LocalPurity:
                 let pure_callable = unit.layouts.base(kind) == 'PureCallable'
                 let interface_layout = unit.layouts.protocol_layout(kind)
                 let method_only = interface_layout is RecordLayout and interface_layout.fields.len() == 0
-                if not pure_callable and not method_only and not self.structural(kind, unit, {}):
+                let reference = self.classes.get(unit.layouts.base(kind)) is ClassLayout
+                if not reference and not pure_callable and not method_only and not self.structural(kind, unit, {}):
                     return PurityFailure { token: signature.token }
                 self.borrowed_inputs := true
+                self.borrowed_classes := self.borrowed_classes or reference
         # Discoveries in one branch can supply a new dynamic receiver to an earlier branch.
         # Repeat with the larger set until the call graph has no new allocation sites.
         loop true:

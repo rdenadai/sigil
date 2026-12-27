@@ -17,6 +17,16 @@
     fn selector(self, node: Node, module_name: string, owner: string, writing: bool,
                 receiver: string = '', owned_collection: bool = false) -> Option[PurityFailure]:
         let unit = self.units.get(module_name)
+        if self.borrowed_classes and unit is ModuleExports and node.kind in ['Identifier', 'ClassMemberAccess']:
+            let field = self.borrowed_class_field_type(unit, receiver, node.value)
+            if field != '':
+                if writing:
+                    if owner == '' or owner != self.constructor_owner:
+                        return impurity_at(node, `changes the field '{node.value}' of a borrowed object`)
+                else:
+                    if node.children.len() == 0:
+                        return None
+                    return self.selector(node.children.get(0), module_name, owner, false, field)
         if unit is ModuleExports and node.kind == 'ClassMemberAccess':
             let layout = unit.layouts.get(receiver)
             if layout is RecordLayout:
@@ -59,6 +69,19 @@
         if node.kind != 'ClassMemberAccess' or node.children.len() > 1 or info.reference_module != '':
             return PurityFailure { token: node.token }
         return node.children.len() == 0 ? None : self.selector(node.children.get(0), module_name, owner, writing, info.inferred)
+
+    fn borrowed_class_field_type(self, unit: ModuleExports, receiver: string, name: string) -> string:
+        let kind = self.classes.get(unit.layouts.base(receiver))
+        if kind is not ClassLayout:
+            return ''
+        for ancestor in kind.order:
+            let source = self.classes.get(ancestor)
+            if source is ClassLayout:
+                let field = source.fields.get(name)
+                if field is ClassField:
+                    let projected = unit.layouts.class_as(receiver, ancestor)
+                    return unit.layouts.substitute(field.kind, unit.layouts.class_bindings(projected))
+        return ''
 
     fn member(self, node: Node, module_name: string, owner: string, writing: bool = false) -> Option[PurityFailure]:
         let info = self.info(node, module_name)

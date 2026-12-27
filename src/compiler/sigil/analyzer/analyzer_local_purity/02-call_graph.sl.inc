@@ -112,7 +112,7 @@
         let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
         if declared is not ClassLayout:
             return PurityFailure { token: site.token }
-        if (self.method_mode or self.contract_mode) and info.reference_module != '@super':
+        if (self.method_mode or self.contract_mode or self.borrowed_classes) and info.reference_module != '@super':
             let method = declared.methods.get(method_name)
             if method is ClassMethod and method.signature.pure:
                 # Every override must keep the base's promise of purity.
