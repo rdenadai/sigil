@@ -555,6 +555,9 @@ class LocalPurity:
         else if node.kind == 'ForStatement':
             return self.for_loop(node, module_name, owner)
         else if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
+            # An empty collection does not call key equality or hashing.
+            if node.children.len() == 0:
+                return None
             let unit = self.units.get(module_name)
             if unit is not ModuleExports:
                 return PurityFailure { token: node.token }
