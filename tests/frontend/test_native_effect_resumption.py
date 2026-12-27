@@ -9,6 +9,39 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_multishot_snapshots_locals_updated_by_a_prefix_loop(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Pick:
+    fn value(message: string) -> int32:
+        ...
+
+fn choose() -> int32 & {Pick}:
+    let total = 0
+    let label = 'item'
+    loop total < 3:
+        total += 1
+        label := `{label} {total}`
+    let choice = perform Pick.value(label)
+    return total + choice
+
+fn main() -> None:
+    let found = handle choose():
+        effect Pick.value(message):
+            print(message)
+            let first = resume 4
+            let second = resume 5
+            return first + second
+    print(found)
+""",
+        "item 1 2 3\n15\n",
+    )
+
+
+@pytest.mark.e2e
 def test_multi_shot_resume_cleans_each_completed_or_discarded_branch(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """effect Choice:
