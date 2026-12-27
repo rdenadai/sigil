@@ -801,3 +801,37 @@ def test_standalone_shows_passing_output_only_when_requested(
         "child output\nPASS pass\n1 passed, 0 failed\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_standalone_build_and_run_sync_the_workspace_lock_but_check_does_not(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    examples = Path(__file__).resolve().parents[2] / "docs/examples/02-intermediate"
+    project = tmp_path / "workspace"
+    shutil.copytree(examples / "21b-workspace", project)
+    source = project / "app" / "main.sl"
+    lock = project / "sigil.lock"
+    original = lock.read_bytes()
+    lock.unlink()
+
+    checked = invoke(standalone_linker, source, "check", str(source))
+    assert checked.returncode == 0, checked.stderr
+    assert not lock.exists()
+
+    built = invoke(standalone_linker, source, "build", str(source))
+    assert (built.returncode, built.stdout, built.stderr) == (0, "", "Updated sigil.lock\n")
+    assert lock.read_bytes() == original
+    assert not (source.parent / "sigil.lock").exists()
+
+    manifest = project / "libs" / "text" / "sigil.toml"
+    prior_manifest = manifest.read_text()
+    version_line = next(line for line in prior_manifest.splitlines() if line.startswith("version"))
+    manifest.write_text(prior_manifest.replace(version_line, 'version = "5.0.0"'))
+    checked = invoke(standalone_linker, source, "check", str(source))
+    assert checked.returncode == 0, checked.stderr
+    assert lock.read_bytes() == original
+
+    ran = invoke(standalone_linker, source, "run", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "== workspace ==\n", "Updated sigil.lock\n")
+    assert b'version = "5.0.0"' in lock.read_bytes()

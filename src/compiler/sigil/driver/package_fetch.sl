@@ -356,3 +356,13 @@ export fn fetch_command(args: list[string]) -> int32:
 fn fetch_error(message: string) -> int32:
     let _ = io.stderr().write_line(`Error: {message}`)
     return 1
+
+export fn prepare_packages_for_build(target: string) -> Result[None, Error]:
+    let project = try fetch_manifest(target)
+    if project is not ProjectManifest:
+        return Ok(None)
+    let folder = project.lock_root == '' ? project.root : project.lock_root
+    let workspace = project.members is not None or folder != project.root
+    if workspace or project.dependencies.len() != 0 or fs.exists(path.join(folder, project.lock_name)):
+        let _ = try sync_packages(project)
+    return Ok(None)
