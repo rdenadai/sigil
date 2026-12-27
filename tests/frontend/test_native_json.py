@@ -71,3 +71,35 @@ fn main() -> Result[None, Error]:
 
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "9\ntrue\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_json_dispatches_custom_classes_inside_collections(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.json as json
+from std.formats.json import Json, JsonError
+
+class Color:
+    pub name: string
+
+    fn new(self, name: string):
+        self.name = name
+
+    pub static fn from_json(value: Json) -> Result[Color, JsonError]:
+        return match value:
+            name: string => Ok(Color(name))
+            _ => Err(JsonError { message: 'expected color name' })
+
+    pub fn to_json(self) -> Json:
+        return self.name
+
+fn main() -> Result[None, Error]:
+    let colors = try json.parse_as[list[Color]]('["red", "blue"]')
+    print(try json.dump(colors))
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, '["red","blue"]\n', "")

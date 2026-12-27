@@ -362,9 +362,6 @@
                 self.error(member.token, 'E0411', ''.join([`'{member.value}' cannot have @finishes, because `, '`', operator, '` calls it']),
                            help='Remove @finishes, or give the method another name')
                 return
-        if member.value == 'to_json':
-            self.skip(member.token)
-            return
         let generated = first_yield(body)
         let element = ''
         if generated is Node:
