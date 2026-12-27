@@ -7,7 +7,10 @@ import std.system.process as process
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_artifacts, compile_test
 from codegen_errors import CodegenError
+from lexer_core import source_lines
+from project_manifest import read_metadata
 from source_project import load_project
+from source_targets import directory_sources
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -20,7 +23,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [link options] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] file.sl'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -34,6 +37,8 @@ class BuildOptions:
     pub program_args: list[string] = []
     pub emits: list[string] = []
     pub test_name: Option[string] = None
+    pub test_filter: string = ''
+    pub fail_fast: bool = false
     pub keep_intermediates: bool = false
 
 record BuildArtifact:
@@ -62,10 +67,12 @@ class NativeTest:
 export class TestPlan:
     pub status: int32 = 0
     pub tests: list[NativeTest] = []
+    pub fail_fast: bool = false
 
 fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
     let options = BuildOptions()
     options.run := args.get(0) == 'run'
+    let testing = args.get(0) == 'test'
     let index: int64 = 1
     let positional = false
     let arguments_started = false
@@ -86,13 +93,17 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
         if not positional and argument == '--keep-intermediates':
             options.keep_intermediates := true
             continue
+        if not positional and testing and argument == '--fail-fast':
+            options.fail_fast := true
+            continue
         if not positional and argument == '--optimize':
             options.optimize := true
             continue
         if not positional and argument.starts_with('-'):
             let equals = argument.find('=')
             let flag = equals is int64 ? argument.slice(0, equals) : argument
-            if flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
+            let test_filter = testing and flag == '--filter'
+            if not test_filter and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
                 return Err(CodegenError { message: `Unknown option '{flag}'` })
             let value = ''
             if equals is int64:
@@ -100,9 +111,11 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             else if index < args.len():
                 value := args.get(index)
                 index += 1
-            if value == '':
+            if value == '' and (not test_filter or equals is None):
                 return Err(CodegenError { message: `Option '{flag}' needs a value` })
-            if flag == '--build-dir':
+            if test_filter:
+                options.test_filter := value
+            else if flag == '--build-dir':
                 options.directory := value
             else if flag == '--link-search':
                 options.search.append(`-L{value}`)
@@ -323,12 +336,38 @@ export async fn finish_build(plan: BuildPlan) -> int32:
     cleanup(plan)
     return status
 
-fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
+fn test_source(filename: string) -> Result[bool, Error]:
+    if filename.ends_with('_test.sl'):
+        return Ok(true)
+    let content = try read_metadata(filename, filename, false, document='source')
+    if content is not string:
+        return Ok(false)
+    for line in source_lines(content):
+        if line.starts_with('test') and line.len() > 4:
+            let tail = line.slice(4, line.len())
+            let declaration = tail.trim_start()
+            if tail != declaration and declaration.starts_with('\u{27}'):
+                return Ok(true)
+    return Ok(false)
+
+fn discover_tests(target: string) -> Result[list[string], Error]:
+    let info = try fs.info(target, follow=false)
+    if info.kind == 'directory':
+        let found: list[string] = []
+        for filename in try directory_sources(target):
+            if try test_source(filename):
+                found.append(filename)
+        return Ok(found)
+    if info.kind != 'file' or path.extension(target).lower() != '.sl':
+        return Err(CodegenError { message: `Expected a regular .sl file or directory: '{target}'` })
+    return Ok([target])
+
+fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     let source = try path.absolute(options.source)
     let units = try load_project(source)
     let entry = units.get(units.len() - 1)
     for declaration in entry.nodes:
-        if declaration.kind == 'TestDeclaration':
+        if declaration.kind == 'TestDeclaration' and declaration.value.contains(options.test_filter):
             options.run := true
             options.test_name := declaration.value
             let plan = try make_plan(options)
@@ -336,6 +375,14 @@ fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
                 suite.status := plan.status
                 return Ok(None)
             suite.tests.append(NativeTest(declaration.value, plan))
+    return Ok(None)
+
+fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
+    for source in try discover_tests(options.source):
+        options.source := source
+        try collect_file(options, suite)
+        if suite.status != 0:
+            break
     return Ok(None)
 
 fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
@@ -350,6 +397,7 @@ fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
         return suite
     if options.emits != ['exe']:
         return test_option_error(suite, 'Native tests build executables')
+    suite.fail_fast := options.fail_fast
     suite.status := match collect_tests(options, suite):
         Ok(_) => suite.status
         Err(problem) => check_failure(options.source, 'text', problem)
@@ -371,14 +419,17 @@ export async fn finish_tests(suite: TestPlan) -> int32:
     if suite.status != 0:
         return suite.status
     let failures: int64 = 0
+    let passed: int64 = 0
     for item in suite.tests:
+        if suite.fail_fast and failures != 0:
+            cleanup(item.build)
+            continue
         let status = await finish_build(item.build)
         if status == 0:
             print(`PASS {item.name}`)
+            passed += 1
         else:
             print(`FAIL {item.name} (exit {status})`)
             failures += 1
-    if suite.tests.len() != 0:
-        let passed = suite.tests.len() - failures
-        print(`{passed} passed, {failures} failed`)
+    print(`{passed} passed, {failures} failed`)
     return failures == 0 ? 0 : 1

@@ -704,3 +704,38 @@ def test_standalone_keeps_ir_and_object_when_requested(
     failed = invoke(standalone_linker, source, "build", *flags, "--link-lib=sigil_missing_ir_test_library", str(source))
     assert failed.returncode != 0 and "sigil_missing_ir_test_library" in failed.stderr
     assert {item.name: item.read_bytes() for item in destination.iterdir()} == before
+
+
+@pytest.mark.e2e
+def test_standalone_discovers_and_filters_tests_in_directory(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    project = tmp_path / "suite"
+    project.mkdir()
+    (project / "nested").mkdir()
+    (project / ".hidden").mkdir()
+    (project / "a.sl").write_text("test 'keep first':\n    assert true\ntest 'skip':\n    assert false\n")
+    (project / "nested" / "b_test.sl").write_text("test 'keep nested':\n    assert true\n")
+    (project / ".hidden" / "hidden_test.sl").write_text("test 'keep hidden':\n    assert false\n")
+    (project / "link_test.sl").symlink_to(project / ".hidden" / "hidden_test.sl")
+    (project / "other.sl").write_text("fn main(:\n")
+
+    build = tmp_path / "artifacts"
+    result = invoke(standalone_linker, project / "a.sl", "test", str(project), "--filter=keep", f"--build-dir={build}")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout.splitlines() == ["PASS keep first", "PASS keep nested", "2 passed, 0 failed"]
+    assert not list(build.iterdir())
+
+
+@pytest.mark.e2e
+def test_standalone_test_fail_fast_removes_unrun_artifacts(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "test.sl"
+    source.write_text("test 'fail':\n    assert false\ntest 'unrun':\n    print('unexpected')\n")
+    build = tmp_path / "artifacts"
+    result = invoke(standalone_linker, source, "test", "--fail-fast", str(source), f"--build-dir={build}")
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["FAIL fail (exit 134)", "0 passed, 1 failed"]
+    assert "assertion failed" in result.stderr
+    assert not list(build.iterdir())
