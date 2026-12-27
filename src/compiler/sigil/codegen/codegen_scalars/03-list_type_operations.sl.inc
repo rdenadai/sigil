@@ -50,7 +50,7 @@
         let family = self.layouts.reference_family(kind)
         if family == 'range':
             return self.equal_ranges(kind, left, right)
-        if family in ['string', 'list', 'array', 'map', 'set']:
+        if family in ['string', 'list', 'array', 'map', 'set', 'tuple']:
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)
         let ty = self.layouts.llvm_type(kind)

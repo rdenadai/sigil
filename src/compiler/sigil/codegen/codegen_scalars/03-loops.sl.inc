@@ -47,7 +47,8 @@
         if family == 'map':
             let _ = self.output(`call i8 @sigil_map_entry_at(ptr {owned.value}, i64 {index}, ptr {storage}, ptr {associated_slot})`)
         else:
-            let access = family == 'list' ? list_access_name(element, 'get') : `sigil_{family}_get`
+            let storage_family = self.layouts.reference_family(initial.kind)
+            let access = storage_family == 'list' ? list_access_name(element, 'get') : `sigil_{storage_family}_get`
             let _ = self.output(`call i8 @{access}(ptr {owned.value}, i64 {index}, ptr {storage})`)
         let value = self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: self.needs_storage(element) }
@@ -238,6 +239,9 @@
     fn for_statement(self, node: Node) -> Result[bool, CodegenError]:
         let source = node.children.get(1)
         let kind = self.node_kind(source)
+        let tuple_element = variadic_tuple_element(kind)
+        if tuple_element != '':
+            return self.collection_for(node, source, 'tuple', tuple_element)
         let element = list_element(kind)
         if element != '':
             return self.collection_for(node, source, 'list', element)

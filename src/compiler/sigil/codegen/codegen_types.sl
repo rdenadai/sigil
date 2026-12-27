@@ -71,6 +71,9 @@ export fn tagged_parts(kind: string) -> list[string]:
 export fn tuple_parts(kind: string) -> list[string]:
     return kind.starts_with('tuple[') and kind.ends_with(']') ? type_arguments(kind, 6) : []
 
+export fn variadic_tuple_element(kind: string) -> string:
+    return kind.starts_with('tuple...[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
+
 fn type_arguments(kind: string, start: int64) -> list[string]:
     let parts: list[string] = []
     let depth = 0
@@ -278,6 +281,8 @@ export class LoweredTypes:
             self.text_types.append(kind)
 
     pub fn reference_family(self, kind: string) -> string:
+        if variadic_tuple_element(kind) != '':
+            return 'tuple'
         if kind in ['range[int32]', 'range[int64]', 'range[int8]', 'range[byte]']:
             return 'range'
         if kind == 'string':
@@ -308,6 +313,9 @@ export class LoweredTypes:
         let element = list_element(kind)
         if element != '':
             return self.available(element)
+        let tuple_element = variadic_tuple_element(kind)
+        if tuple_element != '':
+            return self.available(tuple_element)
         if kind.starts_with('array['):
             let parts = array_parts(kind)
             return parts.len() == 2 and self.available(parts.get(0))
@@ -346,6 +354,9 @@ export class LoweredTypes:
             return true
         if kind.starts_with('array['):
             return self.hashable(array_parts(kind).get(0), payload)
+        let tuple_element = variadic_tuple_element(kind)
+        if tuple_element != '':
+            return self.hashable(tuple_element, payload)
         if payload and self.reference_family(kind) in ['list', 'map', 'set']:
             return true
         let layout = self.record_layout(kind)

@@ -1,3 +1,45 @@
+    fn variadic_tuple_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let element = variadic_tuple_element(kind)
+        let values: list[string] = []
+        for part in node.children:
+            let item = try self.convert(try self.expression(part), element, part)
+            let snapshot = Operand { kind: element, value: self.snapshot(item), owned: self.needs_storage(element) }
+            values.append(self.hold_argument(snapshot).value)
+        let result = self.variadic_tuple_from_values(kind, element, values, node.token)
+        self.release_temporaries(start)
+        return Ok(result)
+
+    fn widen_fixed_tuple(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let held = self.hold_argument(operand)
+        let parts = tuple_parts(held.kind)
+        let ty = self.layouts.llvm_type(held.kind)
+        let element = variadic_tuple_element(target)
+        let values: list[string] = []
+        for index in 0..parts.len():
+            let field = self.output(`extractvalue {ty} {held.value}, {index}`)
+            let converted = try self.convert(Operand { kind: parts.get(index), value: field }, element, node)
+            values.append(self.hold_argument(converted).value)
+        let result = self.variadic_tuple_from_values(target, element, values, node.token)
+        self.release_temporaries(start)
+        return Ok(result)
+
+    fn variadic_tuple_from_values(self, kind: string, element: string, values: list[string], token: Token) -> Operand:
+        self.element_types.add(element)
+        let ops = element_operations(element)
+        let count = values.len()
+        let data = 'null'
+        if count > 0:
+            let storage_type = `[{count} x {self.layouts.element_storage_type(element)}]`
+            data := self.entry_slot(storage_type)
+            for index in 0..count:
+                let slot = self.output(`getelementptr inbounds {storage_type}, ptr {data}, i32 0, i64 {index}`)
+                self.store_element(slot, element, values.get(index))
+        let result = self.output(`call ptr @sigil_tuple_new(ptr @{ops}, ptr {data}, i64 {count})`)
+        self.guard(self.output(`icmp eq ptr {result}, null`), '.out_of_memory', token)
+        return Operand { kind: kind, value: result, owned: true }
+
     fn tuple_literal(self, node: Node, kind: string, direct: Option[Node] = None) -> Result[Operand, CodegenError]:
         let parts = tuple_parts(kind)
         if parts.len() != node.children.len():
