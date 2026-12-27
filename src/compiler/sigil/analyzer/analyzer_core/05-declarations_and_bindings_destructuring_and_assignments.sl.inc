@@ -197,6 +197,7 @@
         let operation = spelling.slice(0, spelling.len() - 1)
         let method = arithmetic_method(operation)
         let protocol_operation = method != '' and (target.starts_with('$') or
+                                  self.records.record_arithmetic(target, method) is Signature or
                                   self.records.has_core_method(target, method, allow_user_effects=true))
         if not matrix and not protocol_operation and (not numeric_type(target) or not numeric_type(actual)):
             self.skip(node.token)

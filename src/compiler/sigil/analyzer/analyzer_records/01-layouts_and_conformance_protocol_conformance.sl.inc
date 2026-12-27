@@ -126,6 +126,7 @@
             'Subtractable' => 'subtract'
             'Multipliable' => 'multiply'
             'Divisible' => 'divide'
+            'Negatable' => 'negate'
             _ => ''
         if arithmetic != '' and object_layout is ClassLayout:
             let owner = self.root_method(actual, arithmetic)
@@ -134,7 +135,9 @@
                 if implementation is ClassMethod and not implementation.signature.blocking and not implementation.signature.asynchronous:
                     return ''
             return bound_failure(self.shown(actual), protocol_name)
-        if arithmetic != '' and self.base(actual) == 'Matrix':
+        if arithmetic != '' and self.record_arithmetic(actual, arithmetic) is Signature:
+            return ''
+        if arithmetic not in ['', 'negate'] and self.base(actual) == 'Matrix':
             let element = self.arguments(actual).get(0)
             if arithmetic != 'divide' or floating_type(element) or element == 'complex':
                 return ''
@@ -149,8 +152,8 @@
             'Addable' => numeric_type(actual) or actual == 'string'
             'Subtractable' => numeric_type(actual)
             'Multipliable' => numeric_type(actual)
-            'Divisible' => floating_type(actual)
-            'Negatable' => numeric_type(actual)
+            'Divisible' => floating_type(actual) or actual == 'complex'
+            'Negatable' => numeric_type(actual) and actual != 'byte'
             _ => false
         if accepts:
             return ''

@@ -337,6 +337,12 @@
         let kind = refinement_storage(self.expression_type(node.children.get(0), expected))
         if kind == '':
             return ''
+        if node.token.kind == '-' and self.records.record_arithmetic(kind, 'negate') is Signature:
+            self.annotate(node, kind, '@record-arithmetic', 'negate')
+            return kind
+        if node.token.kind == '-' and self.records.covers(kind, 'Negatable', self.active_generics):
+            self.annotate(node, kind, '@generic-arithmetic', 'negate')
+            return kind
         if node.token.kind == '-' and self.records.has_core_method(kind, 'negate', allow_user_effects=true):
             let owner = self.records.root_method(kind, 'negate')
             if owner is ClassLayout:

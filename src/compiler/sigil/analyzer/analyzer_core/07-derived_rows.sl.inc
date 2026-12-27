@@ -24,6 +24,14 @@
             let collected: set[string] = {}
             for request in self.derived_names.get(node.value, []):
                 let derived_protocol = self.records.protocol_layout(request.value)
+                if (request.value in ['Addable', 'Subtractable', 'Negatable'] and
+                    (derived_protocol is None or derived_protocol.name.starts_with('sigil_module_3_std_8_language_4_core___'))):
+                    if not collected.add(request.value):
+                        self.error(request.token, 'E0410', `'{request.value}' is already in this @derive`, help='Remove one of the two')
+                        return generated
+                    for routine in self.record_arithmetic_functions(layout, request):
+                        generated.append(routine)
+                    continue
                 if derived_protocol is not RecordLayout or derived_protocol.name not in [
                     'sigil_module_3_std_4_data_6_sqlite___FromRow', FROM_JSON, TO_JSON, CORE_DEFAULT, SETTINGS_TYPE
                 ]:
@@ -57,7 +65,7 @@
             if node.kind == 'RecordDeclaration' and self.derived_names.get(node.value) is not None:
                 let layout = self.records.get(node.value)
                 if layout is RecordLayout:
-                    for name in ['from_row', 'from_json', 'to_json', 'from_settings', 'default']:
+                    for name in ['from_row', 'from_json', 'to_json', 'from_settings', 'default', 'add', 'subtract', 'negate']:
                         let index = self.functions.get(record_static_name(node.value, name), -1)
                         if index >= 0:
                             let routine = self.signatures.get(index)
@@ -69,6 +77,42 @@
                                         bounds.append(requirement)
                                     routine.generics.bounds.set(parameter, bounds)
                             layout.static_methods.set(name, routine)
+
+    fn record_arithmetic_functions(self, layout: RecordLayout, request: Node) -> list[Node]:
+        if layout.generics.names.len() != 0:
+            self.skip(request.token)
+            return []
+        let name = request.value == 'Addable' ? 'add' : request.value == 'Subtractable' ? 'subtract' : 'negate'
+        let names = {'derive_arithmetic': record_static_name(layout.source_name, name), 'GeneratedRecord': layout.source_name}
+        let fields: list[string] = []
+        for field in layout.fields:
+            let refined = self.records.refinements.get(field.kind)
+            let source = `left.{field.name}`
+            let other = `right.{field.name}`
+            if refined is RefinementLayout:
+                let storage = refinement_storage(field.kind)
+                source := `{storage}({source})`
+                other := `{storage}({other})`
+            let arguments = name == 'negate' ? '' : other
+            let supplied = `({source}).{name}({arguments})`
+            if refined is RefinementLayout:
+                let parameter = `GeneratedRefinement{fields.len()}`
+                let alias = record_static_name(layout.source_name, `{name}.refinement.{fields.len()}`)
+                self.records.import_named_type(alias, field.kind, self.records)
+                names.set(parameter, alias)
+                supplied := `{parameter}({supplied})`
+            fields.append(`{field.name}: {supplied}`)
+        let parameters = name == 'negate' ? 'left: GeneratedRecord' : 'left: GeneratedRecord, right: GeneratedRecord'
+        let lines = [`fn derive_arithmetic({parameters}) -> GeneratedRecord:`,
+                     `    return GeneratedRecord \{ {', '.join(fields)} \}`]
+        let scanned = scan(lines)
+        let parsed = Parser(scanned.tokens).parse()
+        if scanned.errors.len() != 0 or parsed.errors.len() != 0:
+            self.skip(request.token)
+            return []
+        let offset = self.exports.contract_lines.len() + self.generated_positions
+        self.generated_positions += lines.len() + 1
+        return [self.derived_source_node(parsed.nodes.get(0), names, {}, offset)]
 
     fn sqlite_row_functions(self, node: Node, layout: RecordLayout, request: Node) -> list[Node]:
         let library = self.modules.get('std.data.sqlite')

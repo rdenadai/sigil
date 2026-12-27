@@ -218,7 +218,7 @@
         let child = node.children.get(1)
         let operator = spelling in ['=', ':='] ? '' : spelling.slice(0, spelling.len() - 1)
         let method = arithmetic_method(operator)
-        if method != '' and self.layouts.object_layout(kind) is LoweredClass:
+        if method != '' and (self.layouts.object_layout(kind) is LoweredClass or self.layouts.record_layout(kind) is LoweredRecord):
             let start = self.managed_slots.len()
             let receiver = self.hold_argument(Operand { kind: kind, value: before })
             let argument = self.hold_argument(try self.expression(child))

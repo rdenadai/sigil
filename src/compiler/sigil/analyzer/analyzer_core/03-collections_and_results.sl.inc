@@ -155,9 +155,9 @@
                 return inferred
         if receiver.starts_with('ptr[') or receiver == 'cstring' and not self.records.contains(receiver):
             return self.pointer_member(node, receiver, member, binding)
-        if (member.kind == 'CallExpression' and numeric_type(receiver) and
+        if (member.kind == 'CallExpression' and (numeric_type(receiver) or self.records.record_arithmetic(receiver, member.value) is Signature) and
             member.value in ['add', 'subtract', 'multiply', 'divide', 'negate']):
-            return self.primitive_arithmetic_member(node, member, receiver, binding, expected)
+            return self.provided_arithmetic_member(node, member, receiver, binding, expected)
         let raw = refinement_storage(receiver)
         if member.kind == 'CallExpression' and text_scalar(raw):
             let shape = text_method(raw, member.value, member.children.len(), member.token)

@@ -250,8 +250,15 @@
                 self.error(node.token, 'E0300', `Cannot compare {left} with {right}`)
                 return ''
             return 'bool'
+        let method = arithmetic_method(operator)
+        if method != '' and self.records.record_arithmetic(left, method) is Signature:
+            if left != right:
+                self.error(node.token, 'E0300',
+                           `Cannot perform operation '{operator}' between {self.records.shown(left)} and {self.records.shown(right)}`)
+                return ''
+            self.annotate(node, left, '@record-arithmetic', method)
+            return left
         if self.records.contains_class(left) or self.records.contains_class(right):
-            let method = arithmetic_method(operator)
             let owner = self.records.root_method(left, method)
             if owner is ClassLayout and self.records.has_core_method(left, method, allow_user_effects=true):
                 let declared = owner.methods.get(method)

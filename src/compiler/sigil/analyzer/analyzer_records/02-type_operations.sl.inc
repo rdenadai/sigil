@@ -181,6 +181,10 @@
                     return layout
         return None
 
+    pub fn record_arithmetic(self, kind: string, name: string) -> Option[Signature]:
+        let layout = self.get(kind)
+        return layout is RecordLayout ? layout.static_methods.get(name) : None
+
     pub fn has_core_method(self, kind: string, name: string, allow_user_effects: bool = false) -> bool:
         let owner = self.root_method(kind, name)
         if owner is not ClassLayout:

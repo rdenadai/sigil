@@ -752,15 +752,16 @@
         if compound:
             let operation = node.token.kind.slice(0, node.token.kind.len() - 1)
             let method = arithmetic_method(operation)
-            let object_arithmetic = method != '' and self.records.has_core_method(kind, method, allow_user_effects=true)
-            if not object_arithmetic and (not numeric_type(kind) or not numeric_type(actual)):
+            let provided_operation = method != '' and (self.records.record_arithmetic(kind, method) is Signature or
+                                     self.records.has_core_method(kind, method, allow_user_effects=true))
+            if not provided_operation and (not numeric_type(kind) or not numeric_type(actual)):
                 self.skip(node.token)
                 return ''
             let token = Token { ...node.token, kind: operation, value: operation }
             let result = self.scalar_binary(Node('BinaryExpression', operation, token, node.children), kind, actual)
             if result == '':
                 return ''
-            if result == 'complex' and kind != 'complex' or object_arithmetic and not self.records.accepts(kind, result):
+            if result == 'complex' and kind != 'complex' or provided_operation and not self.records.accepts(kind, result):
                 self.error(node.token, 'E0300', `Cannot assign {result} to {kind}`)
                 return ''
         else if not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):

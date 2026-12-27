@@ -9,6 +9,28 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_derived_record_arithmetic_checks_refined_fields(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Percent = int32 where value >= 0 and value <= 100
+
+@derive(Addable)
+record Progress:
+    done: Percent
+
+fn main():
+    let start = Progress { done: 40 }
+    let next = Progress { done: 30 }
+    print((start + next).done)
+    let _ = start + Progress { done: 70 }
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert result.returncode != 0
+    assert result.stdout == "70\n"
+    assert "contract violated: Percent requires" in result.stderr
+
+
+@pytest.mark.e2e
 def test_native_codegen_constructs_imported_records_with_defaults_and_spreads(
     native_codegen: Path, tmp_path: Path
 ) -> None:

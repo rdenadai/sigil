@@ -22,7 +22,8 @@
                 let defaults = false
                 for requested in names:
                     let shape = self.records.protocol_layout(requested.value)
-                    defaults := defaults or shape is RecordLayout and shape.name == CORE_DEFAULT
+                    defaults := (defaults or shape is RecordLayout and shape.name == CORE_DEFAULT or
+                                 requested.value in ['Addable', 'Subtractable', 'Negatable'])
                 if not defaults and self.modules.get('std.data.sqlite') is None and self.modules.get(JSON_MODULE) is None:
                     return node
             else if subject.kind != 'ClassDeclaration':

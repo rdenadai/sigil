@@ -197,6 +197,12 @@
 
     fn lower_core_arithmetic(self, receiver: Operand, name: string, args: list[Operand], node: Node) -> Result[Operand, CodegenError]:
         let kind = receiver.kind
+        let template = self.layouts.record_layout(kind)
+        if template is LoweredRecord:
+            let member = record_static_name(template.source_name, name)
+            if self.signatures.get(qualified(template.scope, member)) is not Signature:
+                return Err(unsupported(node))
+            return Ok(self.object_invoke(symbol(template.scope, member), kind, [receiver, ...args]))
         let layout = self.layouts.object_layout(kind)
         if layout is LoweredClass:
             let method = layout.method(name)

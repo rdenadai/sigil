@@ -491,8 +491,9 @@ class ScalarFunction:
             return self.primitive_static_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module == '@array-default':
             return self.default_array(kind, node)
-        if object_call is Annotation and (object_call.reference_module == '@class-arithmetic' or
-            object_call.reference_module == '@generic-arithmetic' and self.layouts.object_layout(kind) is LoweredClass):
+        if object_call is Annotation and (object_call.reference_module in ['@class-arithmetic', '@record-arithmetic'] or
+            object_call.reference_module == '@generic-arithmetic' and
+            (self.layouts.object_layout(kind) is LoweredClass or self.layouts.record_layout(kind) is LoweredRecord)):
             let start = self.managed_slots.len()
             let receiver = self.hold_argument(try self.expression(node.children.get(0)))
             let arguments: list[Operand] = []
