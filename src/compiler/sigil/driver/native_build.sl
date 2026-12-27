@@ -387,13 +387,13 @@ export fn prepare_build(args: list[string], legacy: bool = false) -> BuildPlan:
     plan.legacy_run := legacy and plan.run
     return plan
 
-async fn invoke(program: string, args: list[string]) -> int32:
+async fn invoke(program: string, args: list[string], legacy: bool = false) -> int32:
     let launched = await process.start(program, args, kill_on_drop=true)
     let status = match launched:
         Ok(child) => await process.wait(child)
         Err(issue) => Err(issue)
     return match status:
-        Ok(exit_status) => exit_status.code ?? (128 + (exit_status.signal ?? 0))
+        Ok(exit_status) => exit_status.code ?? (legacy ? -(exit_status.signal ?? 0) : 128 + (exit_status.signal ?? 0))
         Err(issue) => report_wait_error(program, issue.message)
 
 fn report_wait_error(program: string, message: string) -> int32:
@@ -458,7 +458,7 @@ export async fn finish_build(plan: BuildPlan) -> int32:
             if plan.legacy_run:
                 status := await publish_legacy_program(artifact)
                 if status == 0:
-                    let result = await time.timeout(invoke(program, plan.program_args), time.seconds(10.0))
+                    let result = await time.timeout(invoke(program, plan.program_args, legacy=true), time.seconds(10.0))
                     status := match result:
                         Ok(code) => code
                         Err(_) => legacy_timeout(program, plan.program_args)

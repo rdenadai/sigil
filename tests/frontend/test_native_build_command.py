@@ -770,3 +770,23 @@ def test_legacy_run_accepts_options_after_source_and_forwards_arguments(
     program = source.parent / "build" / "main"
     published = subprocess.run([program, "persisted"], capture_output=True, text=True, timeout=10, check=False)
     assert (published.returncode, published.stdout, published.stderr) == (7, "persisted\n", "")
+
+
+@pytest.mark.e2e
+def test_run_and_legacy_run_preserve_their_signal_exit_statuses(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn main() -> None:
+    let maximum: int64 = 9223372036854775807
+    print(maximum + 1)
+""",
+        encoding="utf-8",
+    )
+    modern = invoke(standalone_linker, source, "run", str(source))
+    legacy = invoke(standalone_linker, source, "legacy", str(source), "--run")
+    assert modern.returncode == 132
+    assert legacy.returncode == 252
+    assert modern.stderr == legacy.stderr
+    assert "overflow" in legacy.stderr

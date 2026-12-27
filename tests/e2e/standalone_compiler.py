@@ -49,8 +49,8 @@ def compile_program(
         timeout=timeout,
         check=False,
     )
-    if result.returncode < 0:
-        result.returncode = 128 - result.returncode
+    # This harness emulates sigilc --run, whose exit status is the child's low byte.
+    result.returncode &= 0xFF
     result.stdout = compiled.stdout + result.stdout
     result.stderr = compiled.stderr + result.stderr
     return result
