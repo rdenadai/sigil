@@ -5,6 +5,7 @@ import std.formats.encoding as encoding
 from std.files.io import IoError
 from compiler_diagnostics import SourceFailure
 from lexer_core import source_lines
+from package_git_fetch import PinnedGit, materialize
 from project_lock import LockEntry, read_lock, render_lock
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata, read_package_manifest
 from project_packages import resolve_fetch_roots
@@ -123,7 +124,7 @@ fn lock_changes(old: map[string, LockEntry], entries: map[string, LockEntry]) ->
             changes.append(`'{name}' is locked as {describe(before)}, but it is {describe(current)}`)
     return changes
 
-fn sync_cached(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
+fn sync_packages(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
     let folder = project.lock_root == '' ? project.root : project.lock_root
     let display = project.lock_name
     let target = path.join(folder, display)
@@ -134,7 +135,17 @@ fn sync_cached(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
         for member in roots:
             if member.dependencies.len() != 0:
                 return Err(manifest_failure(display, `no {display}; run 'sigil fetch' and commit it`, code='E0343'))
-    let entries = try resolve_fetch_roots(project, roots, old)
+    let resolution = try resolve_fetch_roots(project, roots, old)
+    let fetched: set[string] = {}
+    loop resolution.missing is not None:
+        let missing = resolution.missing
+        if missing is PinnedGit:
+            if fetched.contains(missing.name):
+                return Err(manifest_failure(display, `package '{missing.name}' is still missing after fetching it`, code='E0342'))
+            fetched.add(missing.name)
+            try materialize(missing)
+            resolution := try resolve_fetch_roots(project, roots, old)
+    let entries = resolution.entries
     if locked:
         let changes = lock_changes(old, entries)
         if changes.len() != 0:
@@ -160,7 +171,7 @@ fn fetch(target: string, locked: bool) -> Result[None, Error]:
     let project = try fetch_manifest(target)
     if project is not ProjectManifest:
         return Err(manifest_failure(target, `no sigil.toml or '# /// sigil' script block at '{target}'`, code='E0343'))
-    if try sync_cached(project, locked):
+    if try sync_packages(project, locked):
         let _ = io.stderr().write_line(`Updated {project.lock_name}`)
     return Ok(None)
 

@@ -42,7 +42,7 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
         for path in sorted(stage.iterdir()):
             if path.is_file() and path.suffix == ".sl":
                 source = path
-                if path.name in {"native_build.sl", "package_git_tree.sl"} and (
+                if path.name in {"native_build.sl", "package_git_tree.sl", "package_git_fetch.sl"} and (
                     not llvm or not sys.platform.startswith("linux")
                 ):
                     source = path.with_suffix(".sl.inc")

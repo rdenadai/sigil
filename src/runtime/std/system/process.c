@@ -9,6 +9,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef __linux__
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <time.h>
+#endif
+
 extern char **environ;
 
 /* Natives of std.system.process: child processes over uv_spawn (SEP-044). Their pipes are the streams of
@@ -534,3 +541,91 @@ _Noreturn void sigil_process_exit(int32_t code) {
     }
     _exit(code);
 }
+
+#ifdef __linux__
+/* The synchronous compiler driver passes Git arguments through argv.
+ * Its redirections live inside a private work directory. The caller supplies
+ * packed NUL-terminated arguments, excluding argv[0]. */
+static int sigilc_wait_git(pid_t child) {
+    int status;
+    struct timespec start;
+    int has_clock = clock_gettime(CLOCK_MONOTONIC, &start) == 0;
+    for (;;) {
+        pid_t done = waitpid(child, &status, has_clock ? WNOHANG : 0);
+        if (done == child) break;
+        if (done < 0) {
+            if (errno == EINTR) continue;
+            return -errno;
+        }
+        struct timespec now;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            has_clock = 0;
+            continue;
+        }
+        if (now.tv_sec - start.tv_sec >= 600) {
+            (void)kill(-child, SIGKILL);
+            while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+            return -ETIMEDOUT;
+        }
+        (void)nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -ECHILD;
+}
+
+int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *input, const char *output) {
+    if (count <= 0 || count > 64 || size < count || (uint64_t)size > SIZE_MAX) return -EINVAL;
+    char *arguments[66] = {"git"};
+    char *cursor = packed;
+    char *end = packed + size;
+    for (int64_t i = 0; i < count; ++i) {
+        char *zero = memchr(cursor, 0, (size_t)(end - cursor));
+        if (zero == NULL) return -EINVAL;
+        arguments[i + 1] = cursor;
+        cursor = zero + 1;
+    }
+    if (cursor != end) return -EINVAL;
+
+    size_t length = 0;
+    while (environ[length] != NULL) ++length;
+    char **environment = calloc(length + 3, sizeof(*environment));
+    if (environment == NULL) return -ENOMEM;
+    size_t copied = 0;
+    int ssh_configured = 0;
+    for (size_t i = 0; i < length; ++i) {
+        const char *item = environ[i];
+        if (strncmp(item, "GIT_TERMINAL_PROMPT=", 20) == 0) continue;
+        if (strncmp(item, "GIT_SSH=", 8) == 0 || strncmp(item, "GIT_SSH_COMMAND=", 16) == 0) ssh_configured = 1;
+        environment[copied++] = environ[i];
+    }
+    environment[copied++] = "GIT_TERMINAL_PROMPT=0";
+    if (!ssh_configured) environment[copied++] = "GIT_SSH_COMMAND=ssh -o BatchMode=yes";
+
+    posix_spawn_file_actions_t actions;
+    int error = posix_spawn_file_actions_init(&actions);
+    if (error != 0) {
+        free(environment);
+        return -error;
+    }
+    error = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, *input == 0 ? "/dev/null" : input,
+                                            O_RDONLY | O_NOFOLLOW, 0);
+    if (error == 0)
+        error = posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, output,
+                                                O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+    if (error == 0)
+        error = posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawnattr_t attributes;
+    int initialized = 0;
+    if (error == 0) {
+        error = posix_spawnattr_init(&attributes);
+        initialized = error == 0;
+    }
+    if (error == 0) error = posix_spawnattr_setpgroup(&attributes, 0);
+    if (error == 0) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    pid_t child;
+    if (error == 0) error = posix_spawnp(&child, "git", &actions, &attributes, arguments, environment);
+    if (initialized) posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&actions);
+    free(environment);
+    return error == 0 ? sigilc_wait_git(child) : -error;
+}
+#endif

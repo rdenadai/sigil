@@ -1,6 +1,7 @@
 import std.files.fs as fs
 import std.files.path as path
 from compiler_diagnostics import Diagnostic, SourceFailure
+from package_git_fetch import PinnedGit
 from package_git_source import is_local_git
 from package_git_tree import git_tree_checksum
 from package_versions import release_version, version_matches
@@ -16,6 +17,7 @@ export class PackageResolution:
     pub available: map[string, ProjectManifest] = {}
     pub pending: map[string, string] = {}
     pub remote: map[string, LockEntry] = {}
+    pub missing_git: Option[PinnedGit] = None
     pub default_index: Option[string] = None
 
 fn dependency_error(origin: ProjectManifest, item: ProjectDependency, message: string, code: string) -> SourceFailure:
@@ -219,8 +221,12 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
                 let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item) :
                      try choose_remote(resolved, project, origin, item, lock, verify_cached=fetch))
                 if fetch and resolved.pending.contains(name):
+                    let pinned = resolved.remote.get(name)
+                    if pinned is LockEntry and cache_leaf(pinned.checksum) is not None:
+                        resolved.missing_git := PinnedGit { name: name, source: pinned.source, checksum: pinned.checksum }
+                        return Ok(None)
                     let reason = resolved.pending.get(name, 'package is not fetched')
-                    let message = `{reason}; native fetch currently requires a pinned Git package in the cache`
+                    let message = `{reason}; native fetch currently requires a pinned Git package`
                     return Err(dependency_error(origin, item, message, 'E0342'))
                 if added is ProjectManifest:
                     let owner = owners.get(name)
@@ -235,7 +241,12 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
                     queue.append(added)
     return Ok(None)
 
-export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest], lock: map[string, LockEntry]) -> Result[map[string, LockEntry], SourceFailure]:
+export record FetchResolution:
+    entries: map[string, LockEntry]
+    missing: Option[PinnedGit]
+
+export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest],
+                              lock: map[string, LockEntry]) -> Result[FetchResolution, SourceFailure]:
     let resolved = PackageResolution()
     let owners: map[string, string] = {}
     for member in roots:
@@ -246,4 +257,4 @@ export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManif
         let entry = resolved.remote.get(name)
         if entry is LockEntry:
             resolved.local.set(name, entry)
-    return Ok(resolved.local)
+    return Ok(FetchResolution { entries: resolved.local, missing: resolved.missing_git })
