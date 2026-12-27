@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Rebuild a Linux x86-64 compiler from an existing native compiler and runtime.
+set -euo pipefail
+if [[ $# -ne 5 ]]; then
+    printf '%s\n' 'usage: rebuild.sh REPO_ROOT SEED_COMPILER RUNTIME_ARCHIVE LLVM_LIBRARY NEW_OUTPUT_DIR' >&2
+    exit 2
+fi
+repo=$(realpath -e -- "$1")
+seed=$(realpath -e -- "$2")
+runtime=$(realpath -e -- "$3")
+llvm=$(realpath -e -- "$4")
+if [[ ! -x "$seed" || ! -f "$runtime" || ! -f "$llvm" ]]; then
+    printf '%s\n' 'A native seed compiler, C runtime archive and LLVM library are required.' >&2
+    exit 2
+fi
+mkdir -- "$5"
+output=$(realpath -e -- "$5")
+workspace=$(mktemp -d -- "$output/.bootstrap.XXXXXXXX")
+trap 'rm -rf -- "$workspace"' EXIT
+export SIGIL_RUNTIME_ARCHIVE="$runtime"
+"$seed" build --optimize --build-dir "$workspace/tools" "$repo/src/compiler/bootstrap/prepare_sources.sl"
+"$workspace/tools/prepare_sources" "$repo" "$workspace/snapshot"
+
+source_file="$workspace/snapshot/frontend.sl"
+llvm_directory=$(dirname -- "$llvm")
+"$seed" build --optimize --build-dir "$workspace/compiled" \
+    "--link-arg=$llvm" --link-arg=-Xlinker --link-arg=-rpath \
+    --link-arg=-Xlinker "--link-arg=$llvm_directory" "$source_file"
+
+candidate="$workspace/compiled/frontend"
+# Both compilers see the same source paths, options and empty executable search path.
+(
+    cd "$workspace/snapshot"
+    PATH='' "$seed" compile-object frontend.sl "$workspace/seed.o"
+    PATH='' "$candidate" compile-object frontend.sl "$workspace/rebuilt.o"
+)
+cmp -- "$workspace/seed.o" "$workspace/rebuilt.o"
+cp -- "$runtime" "$output/sigil.runtime.a"
+mv -- "$candidate" "$output/sigil"
+printf 'Reproduced compiler object and installed %s\n' "$output/sigil"
