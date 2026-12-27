@@ -543,7 +543,7 @@ class ScalarFunction:
             return self.protocol_member(receiver, protocol_layout, member, token)
         let family = self.layouts.reference_family(receiver.kind)
         if family == 'matrix':
-            return self.matrix_member(receiver, member)
+            return self.matrix_member(receiver, member, token)
         if family in ['list', 'array']:
             return self.sequence_member(receiver, member, token, family)
         if self.layouts.reference_family(receiver.kind) in ['map', 'set']:

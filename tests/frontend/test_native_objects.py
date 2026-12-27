@@ -341,3 +341,72 @@ Ok([[8, 8],
  [1, 1]]
 Err(MatrixError { reason: Shape, message: matrix.add: the shapes [2, 2] and [3] do not fit together: axis 1 of the result would need length 2 and 3 })
 """
+
+
+@pytest.mark.e2e
+def test_native_codegen_reduces_and_converts_matrices(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.numbers.matrix import MatrixError
+fn main() -> Result[None, MatrixError]:
+    let a: Matrix[int64] = m![[1, 2], [3, 4]]
+    let mask: Matrix[bool] = m![[true, false], [false, true]]
+    print(a.sum())
+    print(a.sum(axis=0))
+    print(a.mean())
+    print(a.mean(1))
+    print(a.argmin(axis=1))
+    print(a.cumsum(0))
+    print(a.argsort(1))
+    print(a.median())
+    print(a.var(ddof=1))
+    print(a.std(ddof=1, axis=1))
+    print(a.quantile(axis=1, part=0.5))
+    print(a.matmul(a))
+    print(a.clip(upper=3, lower=2))
+    print(mask.all(0))
+    print(mask.any())
+    print(mask.negated())
+    print(mask.both(mask.negated()))
+    print((try a.convert[float32]()).sqrt().pow(2.0))
+    let wide = try a.convert[float64]()
+    print(wide.dtype())
+    print(try a.to_rows())
+    print(try a.to_flat_list())
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == """10
+[[4, 6]]
+2.5
+[[1.5],
+ [3.5]]
+[[0],
+ [0]]
+[[1, 2],
+ [4, 6]]
+[[0, 1],
+ [0, 1]]
+2.5
+1.6666666666666667
+[[0.7071067811865476],
+ [0.7071067811865476]]
+[[1.5],
+ [3.5]]
+[[7, 10],
+ [15, 22]]
+[[2, 2],
+ [3, 3]]
+[[false, false]]
+true
+[[false, true],
+ [true, false]]
+[[false, false],
+ [false, false]]
+[[1, 1.9999999],
+ [3, 4]]
+float64
+[[1, 2], [3, 4]]
+[1, 2, 3, 4]
+"""

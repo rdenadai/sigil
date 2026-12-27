@@ -1,9 +1,9 @@
-    fn matrix_member(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
+    fn matrix_member(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         if member.kind != 'CallExpression':
             return Err(unsupported(member))
         let start = self.managed_slots.len()
         let held = self.hold_argument(receiver)
-        let value = try self.matrix_operation_member(held, member)
+        let value = try self.matrix_operation_member(held, member, token)
         self.release_temporaries(start)
         return Ok(value)
 
@@ -11,7 +11,7 @@
         let slot = self.output(`getelementptr inbounds {MATRIX_HEADER}, ptr {matrix}, i32 0, i32 {index}`)
         return self.output(`load {ty}, ptr {slot}`)
 
-    fn matrix_operation_member(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
+    fn matrix_operation_member(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let matrix = receiver.value
         let element = matrix_element_kind(receiver.kind)
         let name = member.value
@@ -25,7 +25,7 @@
             let shape = self.output(`call ptr @sigil_matrix_shape(ptr {matrix}, ptr @{element_operations('int64')})`)
             return Ok(Operand { kind: 'list[int64]', value: shape, owned: true })
         if name in ['get', 'set']:
-            return self.matrix_element_access(receiver, member, element)
+            return self.matrix_element_access(receiver, member, element, token)
         if name == 'convert':
             let kind = self.node_kind(member)
             let result = sum_parts(kind)
@@ -37,7 +37,7 @@
             let ty = self.layouts.llvm_type(kind)
             let slot = self.matrix_result_slot(ty)
             self.native_declarations.set('sigil_matrix_convert', 'declare void @sigil_matrix_convert(ptr, i32, ptr)')
-            self.matrix_position(member.token)
+            self.matrix_position(token)
             self.lines.append(`    call void @sigil_matrix_convert(ptr {matrix}, i32 {dtype}, ptr {slot})`)
             return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {slot}`), owned: true })
         if name in ['copy', 'transpose', 'reshape', 'permute_axes', 'squeeze', 'expand_dims', 'flip', 'repeat', 'diagonal', 'nonzero']:
@@ -61,12 +61,12 @@
                 parameters := 'ptr, i64, i64'
                 arguments := `ptr {matrix}, i64 {count}, i64 {axis}`
             self.native_declarations.set(callee, `declare ptr @{callee}({parameters})`)
-            self.matrix_position(member.token)
+            self.matrix_position(token)
             let value = self.output(`call ptr @{callee}({arguments})`)
             return Ok(Operand { kind: name == 'nonzero' ? 'Matrix[int64]' : receiver.kind, value: value, owned: true })
-        return Err(unsupported(member))
+        return self.matrix_numeric_member(receiver, member, element, token)
 
-    fn matrix_element_access(self, receiver: Operand, member: Node, element: string) -> Result[Operand, CodegenError]:
+    fn matrix_element_access(self, receiver: Operand, member: Node, element: string, token: Token) -> Result[Operand, CodegenError]:
         let writing = member.value == 'set'
         let indices = self.matrix_member_argument(member, 'indices', 0)
         let written = indices.kind == 'ListLiteral'
@@ -86,10 +86,10 @@
             stored := try self.coerce(try self.expression(value), element, value)
         let place = ''
         if written:
-            place := self.matrix_written_address(receiver.value, element, positions, writing, member.token)
+            place := self.matrix_written_address(receiver.value, element, positions, writing, token)
         else:
             self.native_declarations.set('sigil_matrix_element', 'declare ptr @sigil_matrix_element(ptr, ptr, i8)')
-            self.matrix_position(member.token)
+            self.matrix_position(token)
             place := self.output(`call ptr @sigil_matrix_element(ptr {receiver.value}, ptr {list_value}, i8 {writing ? 1 : 0})`)
         if writing:
             self.store_element(place, element, stored)
