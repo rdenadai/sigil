@@ -118,13 +118,7 @@
             let parameter = position
             if argument.kind == 'NamedArgument':
                 named_seen := true
-                parameter := -1
-                let candidate: int64 = 0
-                for named in signature.parameters:
-                    if named.value == argument.value:
-                        parameter := candidate
-                        break
-                    candidate += 1
+                parameter := signature.parameter_index(argument.value)
                 if parameter < 0:
                     let noun = parent_pool ? 'super argument' : 'argument'
                     self.error(argument.token, 'E0363', `Unknown {noun} '{argument.value}'`)

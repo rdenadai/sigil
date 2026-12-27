@@ -108,6 +108,12 @@ export class Signature:
         self.return_type = return_type
         self.body = body
 
+    pub fn parameter_index(self, name: string) -> int64:
+        for index in 0..self.parameters.len():
+            if self.parameters.get(index).value == name:
+                return index
+        return -1
+
 export class CollectionCheck:
     pub signature: Signature
     pub bindings: map[string, string]

@@ -454,11 +454,13 @@ fn main() -> None:
     print(comptime numbers.total(3))
     print(comptime numbers.total(3, 22))
     print(comptime numbers.total(3, 22, 5))
+    print(comptime numbers.total(next=6, base=3))
+    print(comptime numbers.total(3, final=8))
 """,
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "200\n14\n23\n5\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "200\n14\n23\n5\n7\n8\n", "")
 
 
 @pytest.mark.e2e
