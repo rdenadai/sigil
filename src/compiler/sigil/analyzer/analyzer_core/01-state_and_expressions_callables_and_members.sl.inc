@@ -17,6 +17,8 @@
             return ''
         let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         let contextual = self.records.is_callable_kind(target) ? self.records.arguments(target) : []
+        if effects.value == '' and callable_effects(target).contains('Blocking'):
+            required.append('Blocking')
         let pure_callback = self.records.base(target) == 'PureCallable' and required.len() == 0
         if pure_callback and not self.capture_types:
             self.capture_purity := true
@@ -96,8 +98,10 @@
         let family = pure_callback ? 'PureCallable' : required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)
         return self.records.apply_type(family, types)
 
-    fn named_function_value(self, node: Node, candidate: Signature) -> string:
-        self.function_references.append(FunctionReference(candidate, node.token))
+    fn named_function_value(self, node: Node, candidate: Signature, expected: string = '') -> string:
+        let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        if not callable_effects(target).contains('Blocking'):
+            self.function_references.append(FunctionReference(candidate, node.token))
         let types = candidate.parameter_types.clone()
         types.append(candidate.return_type)
         let family = callable_effect_family(`fn:{candidate.name}`, candidate.effects)
@@ -112,12 +116,8 @@
         return result
 
     fn check_callable_arguments(self, node: Node, kind: string) -> string:
-        for requested in callable_effects(kind):
-            if self.finally_depth != 0:
-                self.error(node.token, 'E0375', 'finally cannot suspend')
-                return ''
-            if not self.require_effect(requested, node.token):
-                return ''
+        if not self.require_call_effects(callable_effects(kind), node.token):
+            return ''
         let types = self.records.arguments(kind)
         let count = types.len() - 1
         let result = types.get(count)

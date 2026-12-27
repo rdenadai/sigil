@@ -66,10 +66,15 @@
             return true
         if effect_name == 'Blocking':
             if self.in_async_function():
-                self.error(token, 'E0374', 'Blocking call in async fn would stop every Task')
-            else:
+                self.error(token, 'E0374', 'Blocking call in async fn would stop every Task',
+                           help='The call reads input, uses files, or computes for long. Await io.read_line(), io.read_text() or io.write_text() instead, or do it in a worker')
+                return false
+            if self.lambda_depth > 0:
                 self.skip(token)
-            return false
+                return false
+            if current is Signature:
+                current.blocking := true
+            return true
         if operation != '':
             if self.covered_operation(identity, operation):
                 return true

@@ -367,6 +367,7 @@
         if self.module_name != '':
             self.exports.layouts := self.records
             self.exports.class_catalog := self.classes
+            self.exports.numeric_expansions := self.numeric_expansions
         let nodes: list[Node] = []
         let exported: list[Node] = []
         for node in source:
@@ -438,6 +439,9 @@
                 self.register(node)
             else if node.kind == 'ExternWrapper':
                 self.register_extern(node)
+        for node in nodes:
+            if node.kind == 'LiteralDeclaration':
+                self.declare_numeric_literal(node)
         self.bind_record_derives(nodes)
         self.bind_refinement_functions(nodes)
         self.check_derived_ordering(nodes)
@@ -479,7 +483,7 @@
                     self.publish(item.value, item.token)
             else if node.kind == 'EnumDeclaration' and self.records.enum_type(node.value) is None:
                 self.skip(node.token)
-            else if node.kind != 'RecordDeclaration' and node.kind != 'RefinementDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'ExternDeclaration' and node.kind != 'EffectDeclaration':
+            else if node.kind != 'RecordDeclaration' and node.kind != 'RefinementDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'LiteralDeclaration' and node.kind != 'ExternDeclaration' and node.kind != 'EffectDeclaration':
                 let name = `statement:{node.token.line}:{node.token.column}`
                 self.statics.roots.append(StaticRoot { name: name, token: node.token })
                 self.statics.context := name

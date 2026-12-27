@@ -398,6 +398,13 @@ class ScalarFunction:
         return Ok(self.output(`trunc {from_type} {operand.value} to {to_type}`))
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
+            node.children.get(0).kind == 'CustomNumericLiteral'):
+            let expanded = self.unit.analysis.numeric_expansions.get(constant_site(node))
+            if expanded is Node:
+                let conversion = expanded.children.get(0)
+                let value = try self.expression(conversion)
+                return self.convert(value, self.node_kind(node), conversion)
         if node.kind == 'DerivedDefaultValue':
             return self.default_operand(self.resolve_kind(node.value), node)
         if node.kind == 'BooleanLiteral':

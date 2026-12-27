@@ -6,6 +6,13 @@
         self.home_imports := imports
         self.home_paths := paths
 
+    fn numeric_expansion(self, node: Node) -> Option[Node]:
+        let site = constant_site(node)
+        if self.comptime_module == self.comptime_home:
+            return self.home_numeric_expansions.get(site)
+        let owner = self.modules.get(self.comptime_module)
+        return owner is ModuleExports ? owner.numeric_expansions.get(site) : None
+
     fn call_layouts(self, address: string) -> RecordLayouts:
         let owner = self.modules.get(address)
         if address != self.comptime_home and owner is ModuleExports:

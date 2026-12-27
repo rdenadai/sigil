@@ -251,6 +251,32 @@ class Loud(Counter):
             None,
             ["analyzer"],
         ),
+        (
+            "literal ticks: float64 = $value * 2\nconst duration = comptime 4ticks\n",
+            None,
+            [],
+        ),
+        (
+            "literal ticks: int32 = $value * 2\npure fn time() -> int32:\n    return 4ticks\n",
+            None,
+            [],
+        ),
+        ("let sensor = 4ticks\n", None, ["analyzer"]),
+        ("literal ticks: int32 = 1\n", None, ["analyzer"]),
+        ("literal ticks: int32 = $value\nliteral ticks: int32 = $value\n", None, ["analyzer"]),
+        ("literal i: complex = $value\n", None, ["analyzer"]),
+        (
+            "fn read() -> string:\n    return input()\n"
+            "fn read_any(reader: Callable[string] & {Blocking}) -> string:\n    return reader()\n"
+            "fn output():\n    let source: Callable[string] & {Blocking} = read\n    print(read_any(source))\n",
+            None,
+            [],
+        ),
+        (
+            "async fn read_async(reader: Callable[string] & {Blocking}) -> string:\n    return reader()\n",
+            None,
+            ["analyzer"],
+        ),
         (LINEAR_LIST, None, []),
         (CONTRACT_ON_VIRTUAL_READ, None, []),
         (CONTRACT_ON_VIRTUAL_READ + IMPURE_OVERRIDE, None, ["analyzer"]),

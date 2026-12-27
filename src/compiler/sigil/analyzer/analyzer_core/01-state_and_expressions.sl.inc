@@ -2,7 +2,7 @@ import std.formats.regex as regex
 from std.formats.regex import RegexError
 from source_text import decode_source_text
 from analyzer_records import WEAK_TYPE, RefinementLayout, record_static_name
-from lexer_core import Token, scan
+from lexer_core import Token, scan, valid_numeric_suffix
 from parser_ast import Node
 from parser_core import Parser
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, first_method_precondition, has_method_postcondition, mentions_array_type, merge_class_orders
@@ -99,6 +99,8 @@ export class ScalarAnalysis:
     pub exports: ModuleExports = ModuleExports()
     pub annotations: list[Annotation] = []
     pub comptime_values: map[string, ConstantValue] = {}
+    pub numeric_expansions: map[string, Node] = {}
+    numeric_literals: map[string, Node] = {}
     pub call_placements: list[CallPlacement] = []
     pub specialized_calls: list[SpecializedCall] = []
     self_kind: string = ''
@@ -196,6 +198,12 @@ export class ScalarAnalysis:
             return actual == refinement_storage(node.value) ? node.value : ''
         if node.kind == 'ComptimeExpression':
             return self.comptime_expression(node, self.refinement_storage_hint(expected))
+        if node.kind == 'CustomNumericLiteral':
+            return self.custom_numeric_type(node, node, false)
+        if node.kind == 'NumericValuePlaceholder':
+            self.errors.append(AnalysisIssue { token: node.token, code: 'E0383',
+                                               message: '\'$value\' is only valid inside a literal declaration' })
+            return ''
         if node.kind == 'IntegerLiteral':
             let value = integer_literal(node.value)
             if value is None:
@@ -335,12 +343,15 @@ export class ScalarAnalysis:
                            help='Write a function that calls it in an unsafe: block, and use that function as the value')
                 return ''
             if candidate is Signature and candidate.generics.names.len() == 0 and node.value != 'main':
-                return self.named_function_value(node, candidate)
+                return self.named_function_value(node, candidate, expected)
         if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
             return self.binary_type(node, expected)
         if node.kind == 'ChainedComparisonExpression':
             return self.chained_comparison(node)
         if node.kind == 'UnaryExpression':
+            let operand = node.children.get(0)
+            if node.token.kind == '-' and operand.kind == 'CustomNumericLiteral':
+                return self.custom_numeric_type(node, operand, true)
             let hint = self.refinement_storage_hint(expected)
             return self.unary_type(node, hint in ['@wide-float', 'float64'] and self.literal_arithmetic(node) ? '@wide-float' : '')
         if node.kind == 'RangeExpression':

@@ -348,6 +348,8 @@
         else if node.kind == 'TypeAliasDeclaration':
             if self.scope != '' or self.parent_scopes.len() != 0:
                 self.error(node.token, 'E0400', `The type '{node.value}' has to be declared outside of functions`)
+        else if node.kind == 'LiteralDeclaration':
+            self.error(node.token, 'E0371', 'Numeric literal declarations must be at module scope')
         else if node.kind == 'OwnedDeclaration':
             let declaration = node.children.get(0)
             if self.scope == '':

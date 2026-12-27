@@ -193,6 +193,13 @@
         return None
 
     fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
+            node.children.get(0).kind == 'CustomNumericLiteral'):
+            let unit = self.units.get(module_name)
+            if unit is ModuleExports:
+                let expanded = unit.numeric_expansions.get(`{node.token.line}:{node.token.column}`)
+                if expanded is Node:
+                    return self.node(expanded.children.get(0), module_name, owner)
         if node.kind == 'UnaryExpression' and node.token.kind == '-':
             let argument = node.children.get(0)
             if argument.kind == 'IntegerLiteral' and minimum_integer_magnitude(argument.value):

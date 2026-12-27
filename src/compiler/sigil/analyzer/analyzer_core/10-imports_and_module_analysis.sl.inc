@@ -215,7 +215,7 @@
                     for kind in declared.parameter_types:
                         self.records.import_type(kind, exported.layouts)
                     self.records.import_type(declared.return_type, exported.layouts)
-                    return self.named_function_value(node, declared)
+                    return self.named_function_value(node, declared, expected)
             if not exported.incomplete and not exported.other_names.contains(member.value) and exported.functions.get(member.value) is None and exported.values.get(member.value) is None and exported.record_types.get(member.value) is None and exported.class_names.get(member.value) is None:
                 self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`)
                 return ''

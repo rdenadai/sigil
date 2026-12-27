@@ -43,6 +43,7 @@
                 encoding_aliases.add(alias)
         let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases, encoding_aliases)
         evaluator.install_comptime_imports(self.module_name, self.modules, self.imported_functions, self.module_paths)
+        evaluator.home_numeric_expansions := self.numeric_expansions
         let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)

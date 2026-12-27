@@ -97,6 +97,7 @@ export class ConstantEvaluator:
     modules: map[string, ModuleExports] = {}
     home_imports: map[string, Signature] = {}
     home_paths: map[string, string] = {}
+    pub home_numeric_expansions: map[string, Node] = {}
     module_globals: map[string, ConstantScope] = {}
     steps: int64 = 0
     propagated_result: Option[ConstantValue] = None
@@ -121,6 +122,12 @@ export class ConstantEvaluator:
         self.steps += 1
         if self.steps > MAX_STEPS or depth > MAX_DEPTH:
             return Err(step_limit())
+        if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
+            node.children.get(0).kind == 'CustomNumericLiteral'):
+            let expanded = self.numeric_expansion(node)
+            if expanded is Node:
+                let value = try self.evaluate(expanded.children.get(0), locals, depth + 1, expanded.value)
+                return constant_cast(expanded.value, value)
         if node.kind == 'IntegerLiteral':
             let value = integer_literal(node.value)
             if value is int64:
