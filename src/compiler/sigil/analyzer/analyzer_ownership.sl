@@ -218,6 +218,10 @@ class OwnershipWalker:
             if self.places.len() > 0:
                 self.unknown(member.token)
             return
+        # These list operations do not call user code. Arguments mentioning
+        # another owned place were rejected above.
+        if self.records.base(place.kind) == 'list' and member.value in ['append', 'len']:
+            return
         let method = self.owned_method(place, member.value)
         if method is not Signature:
             self.unknown(member.token)
@@ -266,6 +270,13 @@ class OwnershipWalker:
             return
         if node.kind in ['TypeAnnotation', 'IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
                          'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'ComplexLiteral', 'SourceEnd']:
+            return
+        if node.kind in ['ListLiteral', 'TupleLiteral', 'ArrayLiteral', 'MapLiteral', 'MapEntry', 'SetLiteral']:
+            if self.mentions_owned(node):
+                self.unknown(node.token)
+                return
+            for child in node.children:
+                self.expression(child, 'read')
             return
         if node.kind == 'LogicalExpression' and node.token.kind in ['AND', 'OR']:
             let left = node.children.get(0)
@@ -565,7 +576,7 @@ class OwnershipWalker:
             self.local_names.add(decl.value)
             if owned:
                 let kind = self.binding_kind(decl)
-                if (kind not in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'] and
+                if (self.records.base(kind) != 'list' and kind not in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'] and
                     self.records.class_layouts.get(self.records.base(kind)) is None):
                     self.unknown(decl.token)
                     return false

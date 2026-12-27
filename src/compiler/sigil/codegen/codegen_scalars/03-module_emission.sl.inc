@@ -36,8 +36,9 @@ fn executable_module_statement(node: Node) -> bool:
 
 fn source_declaration(parsed: Node) -> Node:
     let subject = parsed
-    loop subject.kind in ['DerivedAttribute', 'ReprAttribute'] or subject.kind == 'ExportDeclaration' and subject.value == 'declaration':
-        subject := subject.children.get(subject.kind in ['DerivedAttribute', 'ReprAttribute'] ? 1 : 0)
+    let attributes = ['DerivedAttribute', 'ReprAttribute', 'FinishesAttribute']
+    loop subject.kind in attributes or subject.kind == 'ExportDeclaration' and subject.value == 'declaration':
+        subject := subject.children.get(subject.kind in attributes ? 1 : 0)
     return subject
 
 fn module_initialization(unit: CompileUnit) -> list[Node]:

@@ -34,6 +34,37 @@ fn finish(choice: Result[None, string]) -> string:
         Err(_) => """
 
 
+LINEAR_LIST = """@finishes(names)
+fn announce(names: list[string]) -> None:
+    print(names.len())
+
+fn main() -> None:
+    let counts = {'ana': 1}
+    linear let names = ['ana']
+    names.append('bia')
+    announce(names)
+"""
+
+
+CONTRACT_ON_VIRTUAL_READ = """class Counter:
+    values: list[int32] = [1]
+
+    pub fn size(self) -> int64:
+        return len(self.values)
+
+    pub fn check_size(self) -> int64:
+        ensures result == self.size()
+        return 1
+"""
+
+IMPURE_OVERRIDE = """
+class Loud(Counter):
+    pub override fn size(self) -> int64:
+        print('called')
+        return 1
+"""
+
+
 @pytest.mark.parametrize(
     ("source", "dependency", "stages"),
     [
@@ -220,6 +251,10 @@ fn finish(choice: Result[None, string]) -> string:
             None,
             ["analyzer"],
         ),
+        (LINEAR_LIST, None, []),
+        (CONTRACT_ON_VIRTUAL_READ, None, []),
+        (CONTRACT_ON_VIRTUAL_READ + IMPURE_OVERRIDE, None, ["analyzer"]),
+        (LINEAR_LIST + "    names.append('caio')\n", None, ["analyzer"]),
         (LINEAR_MATCH + "transaction.commit()\n", None, []),
         (LINEAR_MATCH + "'unfinished'\n", None, ["analyzer"]),
     ],

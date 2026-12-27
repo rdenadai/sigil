@@ -322,6 +322,7 @@ export fn prove_contract_conditions(conditions: list[Node], module_name: string,
                                     imports: map[string, ModuleExports]) -> list[Option[PurityFailure]]:
     let proof = LocalPurity(module_name, unit, imports)
     proof.borrowed_inputs := true
+    proof.borrowed_classes := true
     proof.contract_mode := true
     let failures: list[Option[PurityFailure]] = []
     for condition in conditions:

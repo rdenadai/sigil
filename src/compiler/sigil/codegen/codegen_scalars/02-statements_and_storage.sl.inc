@@ -111,6 +111,10 @@
                 let operand = try self.expression(child)
                 try self.emit_return_value(try self.convert(operand, self.returns, child))
             return Ok(true)
+        if node.kind == 'OwnedDeclaration':
+            # The analyzer enforces ownership. Lower the checked value to the same
+            # scoped storage and cleanup as an ordinary declaration.
+            return self.statement(node.children.get(0))
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
             let first = node.children.get(0)
             if first.kind == 'TypeAnnotation' and node.children.len() < 2:

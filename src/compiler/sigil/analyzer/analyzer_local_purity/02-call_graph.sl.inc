@@ -65,14 +65,16 @@
         return None
 
     fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node,
-                    types: map[string, string] = {}, owned: list[int64] = []) -> Option[PurityFailure]:
+                    types: map[string, string] = {}, owned: list[int64] = [], display: string = '',
+                    overriding: bool = false) -> Option[PurityFailure]:
         let failure = self.routine(signature, module_name, owner, types, owned)
         if failure is not PurityFailure:
             return None
         if failure.description == '':
             return failure
-        let action = `calls '{signature.name}'`
-        let note = `'{signature.name}' {failure.action} at line {failure.token.line}`
+        let target = display == '' ? signature.name : display
+        let action = overriding ? `can call the override '{target}'` : `calls '{target}'`
+        let note = `'{target}' {failure.action} at line {failure.token.line}`
         let steps = failure.note == '' ? note : ''.join([note, '; ', failure.note])
         return PurityFailure { token: site.token, description: `{action}, which {failure.reason}`,
                                action: action, reason: failure.reason, note: steps }
@@ -107,6 +109,19 @@
         self.type_arguments := previous
         return None
 
+    fn contract_receiver_open(self, base: string) -> bool:
+        # An importing module is checked later and may add overrides.
+        for unit in self.units.values():
+            for exported in unit.class_names.values():
+                let layout = self.classes.get(exported)
+                if layout is ClassLayout and layout.order.contains(base):
+                    return true
+            for exported in unit.named_types.values():
+                let layout = self.classes.get(unit.layouts.base(exported))
+                if layout is ClassLayout and layout.order.contains(base):
+                    return true
+        return false
+
     fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
         let declared = self.classes.get(info.reference_name)
         let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
@@ -117,7 +132,8 @@
             if method is ClassMethod and method.signature.pure:
                 # Every override must keep the base's promise of purity.
                 return None
-            return PurityFailure { token: site.token }
+            if not self.contract_mode:
+                return PurityFailure { token: site.token }
         if info.reference_module == '@super':
             let method = declared.methods.get(site.value)
             if method is ClassMethod:
@@ -128,12 +144,12 @@
             return PurityFailure { token: site.token }
         let receiver = self.resolved_type(info.variant, module_name)
         let base = unit.layouts.base(receiver)
-        if self.classes.get(base) is None:
+        if self.classes.get(base) is None or self.contract_mode and self.contract_receiver_open(base):
             return PurityFailure { token: site.token }
         let targets: set[string] = {}
         let rejected: Option[PurityFailure] = None
         for concrete in self.classes.values():
-            if not self.allocated.contains(concrete.name) or not concrete.order.contains(base):
+            if not concrete.order.contains(base) or not self.contract_mode and not self.allocated.contains(concrete.name):
                 continue
             for name in concrete.order:
                 let target = self.classes.get(name)
@@ -148,12 +164,17 @@
                     let source = concrete.name == base ? receiver : concrete.self_kind
                     let target_kind = unit.layouts.class_as(source, target.name)
                     let types = unit.layouts.class_bindings(target_kind)
-                    let failure = self.through_call(method.signature, target.module_name, target.name, site, types)
+                    let display = self.contract_mode ? `{target.node.value}.{method_name}` : ''
+                    let failure = self.through_call(method.signature, target.module_name, target.name, site, types,
+                                                    display=display, overriding=self.contract_mode and target.name != declared.name)
                     if failure is PurityFailure and rejected is None:
                         rejected := failure
                 break
-        # With several possible implementations this proof cannot attribute an effect to one call.
-        return rejected is not None and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
+        if self.contract_mode and targets.len() == 0:
+            return PurityFailure { token: site.token }
+        # Contract diagnostics can name the override. Other proof callers retain a
+        # conservative result for calls with several possible implementations.
+        return rejected is not None and not self.contract_mode and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
 
     fn owned_arguments(self, invocation: Node, signature: Signature, module_name: string) -> list[int64]:
         let owned: list[int64] = []
