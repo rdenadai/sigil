@@ -76,7 +76,7 @@
     fn local_function_types(self, signature: Signature, returned: list[Node]) -> bool:
         let names: set[string] = {}
         for parameter in signature.parameters:
-            if parameter.children.len() == 0 or parameter.children.len() > 2 or parameter.value == '_':
+            if parameter.children.len() == 0 or parameter.children.len() > 2:
                 self.skip(parameter.token)
                 return false
             if not names.add(parameter.value):

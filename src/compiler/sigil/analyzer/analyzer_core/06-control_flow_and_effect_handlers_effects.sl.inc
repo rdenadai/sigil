@@ -272,9 +272,6 @@
                 let kind = self.annotation(written, generics)
                 if kind == '':
                     return
-                if param.value == '_':
-                    self.skip(param.token)
-                    return
                 parameters.append(param)
                 parameter_types.append(kind)
             body := body.get(2).children
