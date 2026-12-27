@@ -104,9 +104,10 @@ build/sigil-native build --emit=staticlib --emit=shared --emit=header library.sl
 
 Static and shared libraries use `libNAME.a` and `libNAME.so`. The generated
 `NAME.h` declares the C symbols, including aliases declared with `as`. This path
-supports C scalar types, `cstring`, typed pointers and `None`. Exported functions
+supports C scalar types, `cstring`, typed pointers, `None`, and records with
+explicit `@repr(C)` layouts. The native backend can pass named functions and
+non-capturing lambdas as callbacks to imported C functions. Exported functions
 must be effect-pure. Library state is initialized on the first call from C.
-Aggregate C layouts and callbacks remain in the migration backlog.
 
 ### Test and manage projects with the native CLI
 
@@ -114,7 +115,9 @@ The standalone CLI reads package manifests and lockfiles. It offers `new`,
 `fetch`, `add`, `remove`, `update`, `tree` and `publish` for supported project
 and registry configurations. Use `fetch --locked` to require the existing
 resolution. The native runner discovers test files and supports property
-generators with a fixed seed, shrinking and replay of saved failures.
+generators with a fixed seed, shrinking and replay of saved failures. Generators
+for supported nominal refinements check the original predicates before passing
+a sample into the property.
 
 ```sh
 build/sigil-native fetch --locked path/to/project
