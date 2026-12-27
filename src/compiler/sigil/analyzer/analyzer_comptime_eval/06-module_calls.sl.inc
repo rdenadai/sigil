@@ -8,7 +8,10 @@
 
     fn call_layouts(self, address: string) -> RecordLayouts:
         let owner = self.modules.get(address)
-        return address != self.comptime_home and owner is ModuleExports ? owner.layouts : self.home_layouts
+        if address != self.comptime_home and owner is ModuleExports:
+            return owner.layouts
+        let home = self.home_layouts
+        return home is RecordLayouts ? home : self.records
 
     fn enter_comptime_module(self, address: string) -> None:
         self.comptime_module := address

@@ -70,7 +70,7 @@ export class ConstantEvaluator:
     records: RecordLayouts
     math_aliases: set[string]
     encoding_aliases: set[string]
-    home_layouts: RecordLayouts
+    home_layouts: Option[RecordLayouts] = None
     comptime_home: string = ''
     comptime_module: string = ''
     modules: map[string, ModuleExports] = {}
