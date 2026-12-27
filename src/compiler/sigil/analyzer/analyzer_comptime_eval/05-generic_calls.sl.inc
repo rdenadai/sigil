@@ -56,13 +56,14 @@
                 return Err(unsupported(node))
         locals.types := types
         let result_kind = target.substitute(signature.return_type, types)
-        match self.bind_constant_parameters(signature, values, locals, target, defining_module, depth):
+        let failure: Option[ConstantProblem] = match self.bind_constant_parameters(signature, values, locals, target, defining_module, depth):
             Ok(_) => None
-            Err(problem):
-                self.records.import_type(result_kind, target)
-                let returned = try self.catch_constant_return(problem, result_kind, depth)
-                let value = returned.value
-                return value is ConstantValue ? Ok(value) : Err(problem)
+            Err(problem) => problem
+        if failure is ConstantProblem:
+            self.records.import_type(result_kind, target)
+            let returned = try self.catch_constant_return(failure, result_kind, depth)
+            let value = returned.value
+            return value is ConstantValue ? Ok(value) : Err(failure)
         if signature.native_intrinsic == 'sigil_enum_variant_at':
             self.records.import_type(result_kind, target)
             return self.constant_enum_variant_at(node, result_kind, values.get(0).number)
