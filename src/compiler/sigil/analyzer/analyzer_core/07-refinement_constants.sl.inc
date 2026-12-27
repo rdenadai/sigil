@@ -4,21 +4,38 @@
             return self.refinement_real_proof(predicate, value)
         let helpers: map[string, Signature] = {}
         let owner = layout.predicate
-        if owner is Signature and owner.module_name == self.module_name and predicate.kind == 'CallExpression':
-            let index = self.functions.get(predicate.value, -1)
-            if index >= 0:
-                let helper = self.signatures.get(index)
-                if helper.pure and helper.body.len() == 1 and helper.body.get(0).kind == 'ReturnStatement':
-                    let statements = helper.body.get(0).children
-                    if statements.len() == 1 and self.refinement_constant_syntax(statements.get(0), {}, layout.builtin_length):
-                        helpers.set(predicate.value, helper)
-        let globals = owner is Signature and owner.module_name == self.module_name ? self.comptime_environment(true) : {}
+        if owner is Signature and predicate.kind == 'CallExpression':
+            let helper = self.refinement_lexical_helper(owner.module_name, predicate.value)
+            if helper is Signature and helper.pure and helper.body.len() == 1 and helper.body.get(0).kind == 'ReturnStatement':
+                let statements = helper.body.get(0).children
+                if statements.len() == 1 and self.refinement_constant_syntax(statements.get(0), {}, layout.builtin_length):
+                    helpers.set(predicate.value, helper)
+        let globals = owner is Signature ? self.refinement_lexical_constants(owner.module_name) : {}
         let evaluator = ConstantEvaluator(helpers, globals, self.records, {})
         let locals = {'value': value}
         for name, item in globals:
             if name != 'value':
                 locals.set(name, item)
         return self.refinement_constant_condition(predicate, evaluator, locals, helpers, layout.builtin_length)
+
+    fn refinement_lexical_helper(self, module_name: string, name: string) -> Option[Signature]:
+        if module_name == self.module_name:
+            let index = self.functions.get(name, -1)
+            return index < 0 ? None : self.signatures.get(index)
+        let owner = self.modules.get(module_name)
+        return owner is ModuleExports ? owner.proof_functions.get(name) : None
+
+    fn refinement_lexical_constants(self, module_name: string) -> map[string, ConstantValue]:
+        if module_name == self.module_name:
+            return self.comptime_environment(true)
+        let constants: map[string, ConstantValue] = {}
+        let owner = self.modules.get(module_name)
+        if owner is ModuleExports:
+            for binding in owner.proof_bindings:
+                let known = binding.integer_value
+                if binding.module_name == module_name and not binding.mutable and known is int64 and integer_type(binding.type_name):
+                    constants.set(binding.name, ConstantValue(binding.type_name, known))
+        return constants
 
     fn refinement_real_proof(self, node: Node, value: ConstantValue) -> Option[bool]:
         if node.kind == 'ChainedComparisonExpression':

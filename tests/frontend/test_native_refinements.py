@@ -455,3 +455,45 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "0.5\n1\n-1.25\n40\nok\n", "")
+
+
+@pytest.mark.parametrize("condition", ["value > BASE", "bounded(value)"])
+def test_native_refinement_proves_literals_in_its_defining_scope(
+    native_codegen: Path, tmp_path: Path, condition: str
+) -> None:
+    (tmp_path / "bands.sl").write_text(
+        f"""module bands
+
+const BASE: int32 = 10
+
+pure fn bounded(value: int32) -> bool:
+    return value > BASE
+
+export type Upper = int32 where {condition}
+"""
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from bands import Upper
+
+const BASE: int32 = 1
+
+pure fn bounded(value: int32) -> bool:
+    return true
+
+fn main():
+    let wrong: Upper = 5
+    print(wrong)
+"""
+    )
+    output = tmp_path / "program.o"
+    result = subprocess.run(
+        [native_codegen, "compile-object", source, output],
+        text=True,
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, "PATH": ""},
+    )
+    assert result.returncode == 2, result.stderr
+    assert f"E0401: 5 is not a valid Upper: requires {condition}" in result.stdout
+    assert not output.exists()
