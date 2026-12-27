@@ -61,6 +61,33 @@ record StorageSlot:
     kind: string
     address: string
 
+record LocalCaptures:
+    names: list[string]
+    slots: list[StorageSlot]
+    values: list[Operand]
+    shape: string
+
+record LocalRequest:
+    binding: int64
+    call: SpecializedCall
+
+record LocalContext:
+    binding: int64
+    arguments: list[string]
+    substitutions: map[string, string]
+
+class LocalVariant:
+    pub binding: string
+    pub kind: string
+    pub routine: LocalCallable
+    pub substitutions: map[string, string]
+
+    fn new(binding: string, kind: string, routine: LocalCallable, substitutions: map[string, string]):
+        self.binding = binding
+        self.kind = kind
+        self.routine = routine
+        self.substitutions = substitutions
+
 fn qualified(scope: string, name: string) -> string:
     return `{scope}:{name}`
 
@@ -356,6 +383,11 @@ class ScalarFunction:
             if node.kind == 'ClassMemberAccess':
                 return self.super_method_call(node)
         let object_call = self.kinds.get(key(node.kind, node.token, node.value))
+        if object_call is Annotation and object_call.reference_module == '@local-function-reference':
+            let slot = self.local_callable_slot(node, object_call)
+            if slot is StorageSlot:
+                return Ok(self.load_slot(slot, kind))
+            return Err(unsupported(node))
         if object_call is Annotation and object_call.reference_module == '@assert-comparison':
             return self.assert_value_comparison(node, object_call.reference_name)
         if node.kind == 'AssertMatchesCall':
@@ -825,10 +857,12 @@ class ScalarFunction:
 
     fn call(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
-        if node.kind == 'CallExpression':
-            let slot = self.local_or_global(node.value)
+        if node.kind == 'CallExpression' or (node.kind == 'IndexedCall' and info is Annotation and info.reference_module == '@local-function'):
+            let slot = self.local_callable_slot(node, info)
             if slot is StorageSlot and callable_kind(slot.kind):
                 return self.call_value(node, slot)
+            if info is Annotation and info.reference_module == '@local-function':
+                return Err(unsupported(node))
         if info is Annotation and info.reference_module == '@provided-clone':
             return self.copy_value(try self.expression(node.children.get(0)), node)
         if info is Annotation and info.reference_module == '@provided-hash':

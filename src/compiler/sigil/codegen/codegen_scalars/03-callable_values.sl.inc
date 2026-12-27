@@ -87,12 +87,19 @@
                 nested.add(parameter.value)
             self.collect_lambda_captures(node.children.get(2).children.get(0), nested, captures, before_binding)
             return
-        if (node.kind in ['Identifier', 'CallExpression', 'ClassMemberAccess'] and
-            not excluded.contains(node.value) and self.values.get(node.value) is StorageSlot):
+        if node.kind in ['Identifier', 'CallExpression', 'ClassMemberAccess', 'IndexedCall', 'IndexExpression'] and not excluded.contains(node.value):
             let found = self.kinds.get(key(node.kind, node.token, node.value))
             let binding = found is Annotation ? found.binding_index : -1
             if before_binding < 0 or binding < 0 or binding < before_binding:
-                captures.add(node.value)
+                if self.values.get(node.value) is StorageSlot:
+                    captures.add(node.value)
+                if found is Annotation and found.reference_module in ['@local-function', '@local-function-reference']:
+                    let request = self.specializations.get(key(node.kind, node.token, node.value))
+                    if request is SpecializedCall:
+                        let prefix = self.generic_local_prefix(binding)
+                        for slot in self.values.keys():
+                            if slot.starts_with(prefix):
+                                captures.add(slot)
         for child in node.children:
             self.collect_lambda_captures(child, excluded, captures, before_binding)
 

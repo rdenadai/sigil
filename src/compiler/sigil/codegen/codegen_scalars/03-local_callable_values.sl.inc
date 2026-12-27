@@ -14,31 +14,38 @@
             self.local_callables.set(slot.address, declaration)
 
     fn declare_local_callable(self, node: Node) -> Result[None, CodegenError]:
-        let kind = self.node_kind(node)
-        let parts = callable_parts(kind)
-        if parts.len() == 0:
+        let declaration = self.kinds.get(key(node.kind, node.token, node.value))
+        if declaration is not Annotation:
             return Err(unsupported(node))
+        let generic = declaration.reference_module == '@local-generic-function'
         let parameters: list[Node] = []
         let body = node.children
         if node.children.len() > 0 and node.children.get(0).kind == 'Parameters':
             let header = node.children.get(0)
-            if header.value.contains('async') or node.children.get(3).children.len() != 0 or node.children.get(4).value != '':
+            if (header.value.contains('async') or node.children.get(4).value != '' or
+                (not generic and node.children.get(3).children.len() != 0)):
                 return Err(unsupported(node))
             parameters := header.children
             body := node.children.get(2).children
-        if parts.len() != parameters.len() + 1:
-            return Err(unsupported(node))
-        let declaration = self.kinds.get(key(node.kind, node.token, node.value))
-        let binding = declaration is Annotation ? declaration.binding_index : -1
+        let captures = try self.local_captures(node, parameters, body, declaration.binding_index)
+        if generic:
+            return self.declare_generic_local(node, declaration, parameters, body, captures)
+        let kind = self.resolve_kind(declaration.inferred)
+        let routine = try self.local_routine(node, kind, parameters, body, captures.shape, self.substitutions)
+        if self.native_declarations.get(routine.label.slice(1, routine.label.len())) is None:
+            try self.define_local_callable(routine, kind, captures)
+        let name = routine.label.slice(1, routine.label.len())
+        let environment = self.capture_environment(name, captures.shape, captures.values)
+        self.bind_local_callable(node.value, self.packed_callable(kind, routine.label, environment), routine)
+        return Ok(None)
+
+    fn local_captures(self, node: Node, parameters: list[Node], body: list[Node], binding: int64) -> Result[LocalCaptures, CodegenError]:
         let excluded: set[string] = {node.value}
         let captures: set[string] = {}
-        let parameter_types: list[string] = []
-        for index in 0..parameters.len():
-            let parameter = parameters.get(index)
+        for parameter in parameters:
             if parameter.children.len() > 1:
                 self.collect_lambda_captures(parameter.children.get(1), excluded, captures, binding)
             excluded.add(parameter.value)
-            parameter_types.append(parts.get(index))
         for statement in body:
             self.collect_lambda_captures(statement, excluded, captures, binding)
         let names: list[string] = []
@@ -56,34 +63,46 @@
             values.append(self.load_slot(captured, captured.kind))
             types.append(self.layouts.payload_type(captured.kind))
         let shape = `\{ {', '.join(types)} \}`
-        let bindings = self.substitutions.keys()
+        return Ok(LocalCaptures { names: names, slots: slots, values: values, shape: shape })
+
+    fn local_routine(self, node: Node, kind: string, parameters: list[Node], body: list[Node], shape: string,
+                     substitutions: map[string, string]) -> Result[LocalCallable, CodegenError]:
+        let parts = callable_parts(kind)
+        if parts.len() != parameters.len() + 1:
+            return Err(unsupported(node))
+        let parameter_types: list[string] = []
+        for index in 0..parameters.len():
+            parameter_types.append(parts.get(index))
+        let bindings = substitutions.keys()
         bindings.sort()
         let specialization: list[string] = []
         for parameter in bindings:
-            specialization.append(self.substitutions.get(parameter, ''))
+            specialization.append(substitutions.get(parameter, ''))
         let context = ','.join([kind, shape, ','.join(specialization)])
         let name = `.sigil.local{self.source_label}.{node.token.line}.{node.token.column}.{encoding.hex(encoding.utf8(context))}`
         let signature = Signature(node.value, node.token, parameters, parameter_types, parts.get(parts.len() - 1), body, GenericParameters())
-        let declared = LocalCallable(signature, `@{name}`)
-        if self.native_declarations.get(name) is None:
-            try self.define_local_callable(declared, kind, shape, names, slots)
-        let environment = self.capture_environment(name, shape, values)
-        self.bind_local_callable(node.value, self.packed_callable(kind, declared.label, environment), declared)
-        return Ok(None)
+        return Ok(LocalCallable(signature, `@{name}`))
 
-    fn local_callable_emitter(self, declared: LocalCallable, kind: string, shape: string, names: list[string],
-                              slots: list[StorageSlot]) -> ScalarFunction:
+    fn local_callable_emitter(self, declared: LocalCallable, kind: string, captures: LocalCaptures,
+                              siblings: list[LocalVariant]) -> ScalarFunction:
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.substitutions := self.substitutions
-        self.install_captures(emitter, names, slots, shape)
-        # The caller keeps the environment alive throughout the body.
-        let recursive = emitter.packed_callable(kind, declared.label, '%environment')
-        let slot = emitter.entry_slot(CALLABLE_VALUE)
-        emitter.lines.append(`    store {CALLABLE_VALUE} {recursive.value}, ptr {slot}`)
-        emitter.values.set(declared.signature.name, StorageSlot { kind: kind, address: slot })
-        emitter.local_callables.set(slot, declared)
+        self.install_captures(emitter, captures.names, captures.slots, captures.shape)
+        if siblings.len() == 0:
+            emitter.bind_recursive_callable(declared.signature.name, kind, declared)
+        else:
+            for variant in siblings:
+                emitter.bind_recursive_callable(variant.binding, variant.kind, variant.routine)
         return emitter
+
+    fn bind_recursive_callable(self, name: string, kind: string, routine: LocalCallable) -> None:
+        # The caller keeps the environment alive throughout the body.
+        let recursive = self.packed_callable(kind, routine.label, '%environment')
+        let slot = self.entry_slot(CALLABLE_VALUE)
+        self.lines.append(`    store {CALLABLE_VALUE} {recursive.value}, ptr {slot}`)
+        self.values.set(name, StorageSlot { kind: kind, address: slot })
+        self.local_callables.set(slot, routine)
 
     fn local_parameters(self, signature: Signature, count: int64, with_context: bool = false) -> list[string]:
         let arguments = ['ptr %environment']
@@ -97,10 +116,10 @@
             self.bind(signature.parameters.get(index).value, Operand { kind: kind, value: value })
         return arguments
 
-    fn define_local_callable(self, declared: LocalCallable, kind: string, shape: string, names: list[string],
-                             slots: list[StorageSlot]) -> Result[None, CodegenError]:
+    fn define_local_callable(self, declared: LocalCallable, kind: string, captures: LocalCaptures,
+                             siblings: list[LocalVariant] = []) -> Result[None, CodegenError]:
         let signature = declared.signature
-        let emitter = self.local_callable_emitter(declared, kind, shape, names, slots)
+        let emitter = self.local_callable_emitter(declared, kind, captures, siblings)
         emitter.returns := signature.return_type
         let arguments = emitter.local_parameters(signature, signature.parameters.len(), with_context=true)
         if not (try emitter.block(signature.body, scoped=false)):
@@ -115,7 +134,7 @@
             if parameter.children.len() < 2:
                 continue
             let initializer = parameter.children.get(1)
-            let default_emitter = self.local_callable_emitter(declared, kind, shape, names, slots)
+            let default_emitter = self.local_callable_emitter(declared, kind, captures, siblings)
             let inputs = default_emitter.local_parameters(signature, index)
             let expected = signature.parameter_types.get(index)
             let returned = try self.local_default_result(signature, initializer, expected)
