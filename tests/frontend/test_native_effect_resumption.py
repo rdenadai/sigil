@@ -10,6 +10,43 @@ from tests.frontend.test_native_objects import build_and_run
 
 @pytest.mark.e2e
 @pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        ("            loop true:\n                return resume 7\n            return 0", "closed\nclosed\n7\n"),
+        (
+            "            try:\n                return resume 7\n            finally:\n                print('clause')",
+            "closed\nclause\nclosed\n7\n",
+        ),
+    ],
+)
+def test_native_resume_inside_loop_or_finally_keeps_the_original_frame(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clause: str, expected: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        f"""effect Pick:
+    fn value() -> int32:
+        ...
+
+fn choose() -> int32 & {{Pick}}:
+    try:
+        return perform Pick.value()
+    finally:
+        print('closed')
+
+fn main() -> None:
+    let found = handle choose():
+        effect Pick.value():
+{clause}
+    print(found)
+""",
+        expected,
+    )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
     ("prefix", "expected"),
     [
         ("    loop total < 3:\n        total += 1\n        label := `{label} {total}`", "item 1 2 3\n15\n"),

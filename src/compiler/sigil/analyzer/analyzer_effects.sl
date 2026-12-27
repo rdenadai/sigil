@@ -54,6 +54,10 @@ export fn single_shot_clause(clause: Node) -> Option[list[Node]]:
     let body: list[Node] = []
     for index in 0..count:
         body.append(clause.children.get(index))
+    let consuming = last_resumes(body)
+    for statement in body:
+        if has_resume(statement, consuming):
+            return None
     return single_shot_body(body)
 
 fn single_shot_body(body: list[Node], allow_try: bool = false) -> Option[list[Node]]:
