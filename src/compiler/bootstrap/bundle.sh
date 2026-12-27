@@ -39,13 +39,14 @@ trap 'rm -rf -- "$workspace"' EXIT
 contents="$workspace/sigil-linux-x86_64"
 mkdir -m 755 -- "$contents"
 install -m 755 -- "$installed/sigil" "$contents/sigil"
+install -m 755 -- "$repo/src/compiler/bootstrap/sigilc" "$contents/sigilc"
 install -m 644 -- "$installed/sigil.runtime.a" "$contents/sigil.runtime.a"
 install -m 644 -- "$repo/LICENSE" "$contents/LICENSE"
 (
     cd -- "$contents"
     umask 022
     printf 'source_revision=%s\nsource_date_epoch=%s\ntarget=linux-x86_64\n' "$revision" "$epoch" > BUILD-INFO
-    sha256sum -- sigil sigil.runtime.a LICENSE BUILD-INFO > SHA256SUMS
+    sha256sum -- sigil sigil.runtime.a LICENSE BUILD-INFO sigilc > SHA256SUMS
 )
 
 tar --format=ustar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \

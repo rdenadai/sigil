@@ -36,18 +36,26 @@ contents="$workspace/contents"
 mkdir -m 755 -- "$contents"
 # Stream only the expected members into private files. The archive cannot set
 # installed modes or choose output paths.
-for file in sigil sigil.runtime.a LICENSE BUILD-INFO SHA256SUMS; do
+components=(sigil sigil.runtime.a LICENSE BUILD-INFO)
+entries=$(tar -tzf "$workspace/archive")
+if [[ $'\n'"${entries}"$'\n' == *$'\n'"${prefix}/sigilc"$'\n'* ]]; then
+    components+=(sigilc)
+fi
+for file in "${components[@]}" SHA256SUMS; do
     tar -xOzf "$workspace/archive" -- "$prefix/$file" > "$contents/$file"
 done
 (
     cd -- "$contents"
-    sha256sum -- sigil sigil.runtime.a LICENSE BUILD-INFO | cmp - SHA256SUMS
+    sha256sum -- "${components[@]}" | cmp - SHA256SUMS
     IFS= read -r source_line < BUILD-INFO
     if [[ "$source_line" != "source_revision=$revision" ]]; then
         printf '%s\n' 'The bundle source revision does not match the pinned commit ID.' >&2
         exit 2
     fi
     chmod 755 -- sigil
+    if [[ -f sigilc ]]; then
+        chmod 755 -- sigilc
+    fi
     chmod 644 -- sigil.runtime.a LICENSE BUILD-INFO SHA256SUMS
 )
 

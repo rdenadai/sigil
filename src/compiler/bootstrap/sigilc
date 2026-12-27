@@ -1,0 +1,5 @@
+#!/bin/sh
+# Keep the traditional flags available alongside the standalone compiler.
+set -eu
+directory=$(dirname -- "$(realpath -e -- "$0")")
+exec "$directory/sigil" legacy "$@"

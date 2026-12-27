@@ -39,4 +39,4 @@ bash src/compiler/bootstrap/install-bundle.sh ./sigil-linux-x86_64.tar.gz \
     "$trusted_sha256" "$trusted_revision" /path/to/seed
 ```
 
-The installer verifies the archive digest, the source commit, and the checksums for the compiler, C runtime archive, license, and build information. It keeps `sigil.runtime.a` alongside `sigil`. The host supplies the native shared libraries and platform linker used by the compiler and generated programs.
+The installer verifies the archive digest, the source commit, and the checksums for the compiler, C runtime archive, license, and build information. It keeps `sigil.runtime.a` alongside `sigil`. Bundles built by a compiler with the legacy command also install `sigilc` beside it. Use `sigilc --check --format=json file.sl` for the editor protocol, or `sigilc file.sl --run -- arguments` for the traditional run form. The host supplies the native shared libraries and platform linker used by the compiler and generated programs.
