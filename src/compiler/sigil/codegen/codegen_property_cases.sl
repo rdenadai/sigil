@@ -1,6 +1,7 @@
 from analyzer_scalars import integer_literal
 from analyzer_symbols import Signature
-from codegen_types import LoweredTypes, array_parts, element_operations, list_element, map_parts, set_element, sum_parts, tuple_parts, union_parts, variadic_tuple_element
+from codegen_records import LoweredRecord
+from codegen_types import LoweredTypes, array_parts, callable_kind, element_operations, list_element, map_parts, set_element, sum_parts, tuple_parts, union_parts, variadic_tuple_element
 
 # These numbers and the shape layout are shared with src/runtime/testing/property.h.
 const SCALARS = ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']
@@ -12,6 +13,7 @@ const SHAPE_VARIADIC_TUPLE: int64 = 15
 const SHAPE_TUPLE: int64 = 16
 const SHAPE_OPTION: int64 = 17
 const SHAPE_RESULT: int64 = 18
+const SHAPE_RECORD: int64 = 20
 const SHAPE_NATIVE_UNION: int64 = 22
 
 record PropertyShape:
@@ -62,31 +64,53 @@ export fn property_type_supported(kind: string, depth: int64 = 0) -> bool:
     return true
 
 fn add_shape(lines: list[string], names: map[string, string], prefix: string, kind: string,
-             layouts: LoweredTypes, elements: set[string]) -> string:
+             layouts: LoweredTypes, elements: set[string], seen: map[string, string]) -> string:
+    let earlier = seen.get(kind)
+    if earlier is string:
+        return earlier
     let shape_kind = property_shape(kind)
     let shape = `@{prefix}.shape`
+    seen.set(kind, shape)
     let ops = kind == 'none' ? 'null' : `@{element_operations(kind)}`
     if kind != 'none':
         elements.add(kind)
-    names.set(`{prefix}.type`, kind == 'none' ? 'None' : kind)
+    let parts_kind = shape_kind.parts
+    let number = shape_kind.number
+    let shown = kind == 'none' ? 'None' : kind
+    let fields: list[string] = []
+    let record_type = layouts.record_layout(kind)
+    if record_type is LoweredRecord:
+        parts_kind := []
+        number := SHAPE_RECORD
+        shown := record_type.source_name
+        for index in 0..record_type.fields.len():
+            let name = `{prefix}.field{index}`
+            let field = record_type.fields.get(index)
+            names.set(name, field.name)
+            fields.append(`ptr @{name}`)
+            parts_kind.append(field.kind)
+    names.set(`{prefix}.type`, shown)
     let parts: list[string] = []
     let offsets: list[string] = []
-    for index in 0..shape_kind.parts.len():
-        let part = shape_kind.parts.get(index)
-        let child = add_shape(lines, names, `{prefix}.part{index}`, part, layouts, elements)
+    for index in 0..parts_kind.len():
+        let part = parts_kind.get(index)
+        let child = add_shape(lines, names, `{prefix}.part{index}`, part, layouts, elements, seen)
         parts.append(`ptr {child}`)
-        if shape_kind.number in [SHAPE_TUPLE, SHAPE_OPTION, SHAPE_RESULT, SHAPE_NATIVE_UNION]:
-            let field = index + (shape_kind.number == SHAPE_TUPLE ? 0 : 1)
+        if number in [SHAPE_TUPLE, SHAPE_OPTION, SHAPE_RESULT, SHAPE_NATIVE_UNION, SHAPE_RECORD]:
+            let field = index + (number in [SHAPE_TUPLE, SHAPE_RECORD] ? 0 : 1)
             let ty = layouts.llvm_type(kind)
             offsets.append(`i64 ptrtoint (ptr getelementptr ({ty}, ptr null, i32 0, i32 {field}) to i64)`)
     let children = parts.len() == 0 ? 'null' : `@{prefix}.parts`
     let positions = offsets.len() == 0 ? 'null' : `@{prefix}.offsets`
+    let labels = fields.len() == 0 ? 'null' : `@{prefix}.fields`
     if parts.len() > 0:
         lines.append(`{children} = private constant [{parts.len()} x ptr] [{', '.join(parts)}]`)
     if offsets.len() > 0:
         lines.append(`{positions} = private constant [{offsets.len()} x i64] [{', '.join(offsets)}]`)
+    if fields.len() > 0:
+        lines.append(`{labels} = private constant [{fields.len()} x ptr] [{', '.join(fields)}]`)
     let layout = '{ i64, ptr, ptr, i64, i64, ptr, ptr, ptr, ptr }'
-    lines.append(`{shape} = private constant {layout} \{ i64 {shape_kind.number}, ptr {ops}, ptr @{prefix}.type, i64 {shape_kind.length}, i64 {parts.len()}, ptr {children}, ptr {positions}, ptr null, ptr null \}`)
+    lines.append(`{shape} = private constant {layout} \{ i64 {number}, ptr {ops}, ptr @{prefix}.type, i64 {shape_kind.length}, i64 {parts.len()}, ptr {children}, ptr {positions}, ptr {labels}, ptr null \}`)
     return shape
 
 export fn property_wrapper(label: string, case_index: int64, signature: Signature,
@@ -96,12 +120,13 @@ export fn property_wrapper(label: string, case_index: int64, signature: Signatur
     declarations.set('sigil_property_argument', 'declare void @sigil_property_argument(ptr, ptr, ptr)')
     let lines: list[string] = []
     let shapes: list[string] = []
+    let seen: map[string, string] = {}
     for index in 0..signature.parameters.len():
         let kind = signature.parameter_types.get(index)
         let parameter = signature.parameters.get(index).value
         let prefix = `.sigil.property.{case_index}.{index}`
         constants.set(`{prefix}.name`, parameter)
-        shapes.append(add_shape(lines, constants, prefix, kind, layouts, elements))
+        shapes.append(add_shape(lines, constants, prefix, kind, layouts, elements, seen))
     lines.append(`define internal void {label}.case() \{`)
     lines.append('entry:')
     let arguments: list[string] = []
@@ -111,14 +136,21 @@ export fn property_wrapper(label: string, case_index: int64, signature: Signatur
         let shape = shapes.get(index)
         lines.append(`    %slot{index} = alloca {llvm_type}`)
         lines.append(`    store {llvm_type} zeroinitializer, ptr %slot{index}`)
-        lines.append(`    call void @sigil_property_generate(ptr {shape}, ptr %slot{index})`)
+        if signature.test_generators.get(index) is None:
+            lines.append(`    call void @sigil_property_generate(ptr {shape}, ptr %slot{index})`)
+        else if kind == 'none':
+            lines.append(`    call void {label}.generator.{index}()`)
+        else:
+            lines.append(`    %drawn{index} = call {llvm_type} {label}.generator.{index}()`)
+            lines.append(`    store {llvm_type} %drawn{index}, ptr %slot{index}`)
         lines.append(`    call void @sigil_property_argument(ptr @.sigil.property.{case_index}.{index}.name, ptr {shape}, ptr %slot{index})`)
         lines.append(`    %argument{index} = load {llvm_type}, ptr %slot{index}`)
         arguments.append(`{llvm_type} %argument{index}`)
     lines.append(`    call void {label}({', '.join(arguments)})`)
     for index in 0..signature.parameters.len():
         let kind = signature.parameter_types.get(index)
-        if kind == 'string' or property_shape(kind).number >= SHAPE_LIST:
+        if (layouts.reference_family(kind) != '' or property_shape(kind).number >= SHAPE_LIST or callable_kind(kind) or
+            layouts.protocols.contains(kind) or layouts.record_layout(kind) is LoweredRecord):
             lines.append(`    call void @{element_operations(kind)}.release(ptr %slot{index})`)
     lines.append('    ret void')
     lines.append('}')

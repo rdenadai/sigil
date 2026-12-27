@@ -22,6 +22,9 @@ from analyzer_scalars import castable, compatible, finite_decimal, fitting_decim
 from analyzer_standard_math import math_intrinsics
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
+const PROPERTY_DRAW = 'std.language.testing.Draw'
+const PRIVATE_DRAW = '.test.Draw'
+
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
     pub errors: list[AnalysisIssue] = []

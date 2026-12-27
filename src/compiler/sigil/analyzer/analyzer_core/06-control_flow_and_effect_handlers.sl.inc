@@ -461,9 +461,9 @@
                     self.error(node.token, 'E0360', `Effect '{node.value}' is reserved or already declared`)
                 else:
                     let identity = self.module_name == '' ? node.value : `{self.module_name}.{node.value}`
-                    let effect = EffectOperations(node.value, identity)
-                    self.effect_catalog.set(node.value, effect)
-                    self.exports.effect_catalog.set(effect.canonical, effect)
+                    let definition = EffectOperations(node.value, identity)
+                    self.effect_catalog.set(node.value, definition)
+                    self.exports.effect_catalog.set(definition.canonical, definition)
 
     fn declare_effect(self, node: Node) -> None:
         let catalog = self.effect_catalog.get(node.value)
@@ -507,7 +507,9 @@
         if self.checking_default or self.lambda_depth > 0 or current is None and self.current_class != '':
             self.skip(token)
             return false
-        let catalog = self.effect_catalog.get(effect_name) ?? self.exports.effect_catalog.get(effect_name)
+        let catalog = self.effect_catalog.get(effect_name)
+        if catalog is None:
+            catalog := self.exports.effect_catalog.get(effect_name)
         let identity = catalog is EffectOperations ? catalog.canonical : effect_name
         if current is Signature and current.effects.contains(identity):
             return true
@@ -567,7 +569,9 @@
                 return ''
         if not self.require_effect(reference.value, node.token, contract.name):
             return ''
-        self.annotate(node, contract.return_type, '@effect-operation', reference.value)
+        let definition = self.effect_catalog.get(reference.value)
+        let identity = definition is EffectOperations ? definition.canonical : reference.value
+        self.annotate(node, contract.return_type, '@effect-operation', identity)
         return contract.return_type
 
     fn handle_effect(self, node: Node, expected: string) -> string:
@@ -585,8 +589,8 @@
             let contract = self.get_operation(references, clause.token)
             if contract is not Signature:
                 return ''
-            let effect = self.effect_catalog.get(references.value)
-            let identity = effect is EffectOperations ? effect.canonical : references.value
+            let definition = self.effect_catalog.get(references.value)
+            let identity = definition is EffectOperations ? definition.canonical : references.value
             if not coverage.add(identity, contract.name):
                 self.error(clause.token, 'E0360', `Duplicate handler for '{references.value}.{contract.name}'`)
                 return ''
@@ -599,6 +603,11 @@
         let _ = self.effect_coverage.pop()
         if result == '':
             return ''
+        if node.value == 'property-generator' and result != expected:
+            let explicit_literal = subject.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral']
+            if not explicit_literal or not self.can_store(expected, result, subject):
+                self.error(subject.token, 'E0300', `The generator gives {self.records.shown(result)}, not {self.records.shown(expected)}`)
+                return ''
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             let count = clause.children.len()
@@ -668,11 +677,11 @@
                 if effect_node.value == 'Blocking':
                     self.skip(node.token)
                     return
-                let effect = self.effect_catalog.get(effect_node.value)
-                if effect is not EffectOperations:
+                let definition = self.effect_catalog.get(effect_node.value)
+                if definition is not EffectOperations:
                     self.error(node.token, 'E0361', `Unknown effect '{effect_node.value}'`)
                     return
-                required_effects.append(effect.canonical)
+                required_effects.append(definition.canonical)
             if node.kind == 'MainDeclaration' and required_effects.len() != 0:
                 self.skip(node.token)
                 return

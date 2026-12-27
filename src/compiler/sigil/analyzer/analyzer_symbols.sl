@@ -92,6 +92,7 @@ export class Signature:
     pub c_export_name: string = ''
     pub c_variadic: bool = false
     pub native_intrinsic: string = ''
+    pub test_generators: map[int64, Signature] = {}
     pub comparison_uses: list[string] = []
     pub iteration_uses: list[string] = []
 

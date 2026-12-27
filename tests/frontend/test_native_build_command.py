@@ -774,6 +774,62 @@ def test_standalone_generates_compound_property_arguments(
 
 
 @pytest.mark.e2e
+def test_standalone_property_runs_draw_and_explicit_record_generator(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """record Point:
+    x: int32
+    name: string
+
+fn point(value: int32) -> Point:
+    return Point { x: value, name: 'point' }
+
+test 'explicit'(point_value: Point from point(7), chosen: int32 from perform Draw.int32(3, 8),
+                coin: bool from perform Draw.bool(), fixed: int64 from 9):
+    assert point_value.x == 7 and point_value.name == 'point'
+    assert chosen >= 3 and chosen <= 8
+    assert coin == coin
+    assert fixed == 9
+
+test 'reports'(value: Point from point(7)):
+    assert value.x == 0
+""",
+        encoding="utf-8",
+    )
+    outcome = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=12", "--max-shrinks=0", str(source)
+    )
+    assert (outcome.returncode, outcome.stderr) == (1, "")
+    passed, failed = json.loads(outcome.stdout)["results"]
+    assert passed["status"] == "pass"
+    assert failed["property"]["counterexample"] == {"value": "Point { x: 7, name: 'point' }"}
+
+
+@pytest.mark.e2e
+def test_standalone_rejects_effects_other_than_draw_in_generators(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "effectful.sl"
+    source.write_text(
+        """fn impure() -> int32:
+    print('outside the property')
+    return 7
+
+test 'effectful'(value: int32 from impure()):
+    assert value == 7
+""",
+        encoding="utf-8",
+    )
+    checked = invoke(standalone_linker, source, "check", "--format=json", str(source))
+    assert (checked.returncode, checked.stderr) == (0, "")
+    (diagnostic,) = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == "E0375"
+    assert diagnostic["message"] == "A generator can perform only Draw"
+
+
+@pytest.mark.e2e
 def test_standalone_keeps_ir_and_object_when_requested(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:

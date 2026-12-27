@@ -1,15 +1,17 @@
-    fn effect_operation(self, reference: Node) -> Result[Signature, CodegenError]:
-        let catalog = self.unit.analysis.effect_catalog.get(reference.value)
+    fn effect_operation(self, reference: Node, identity: string = '') -> Result[Signature, CodegenError]:
+        let catalog = (identity == '' ? self.unit.analysis.effect_catalog.get(reference.value) :
+            self.unit.analysis.exports.effect_catalog.get(identity))
         if catalog is EffectOperations:
             let operation = catalog.operations.get(reference.children.get(0).value)
             if operation is Signature:
                 return Ok(operation)
         return Err(unsupported(reference))
 
-    fn effect_key(self, reference: Node) -> string:
+    fn effect_key(self, reference: Node, identity: string = '') -> string:
         let operation = reference.children.get(0).value
-        let effect = self.unit.analysis.effect_catalog.get(reference.value)
-        let holder = effect is EffectOperations ? effect.canonical : qualified(self.scope, reference.value)
+        let definition = self.unit.analysis.effect_catalog.get(reference.value)
+        let holder = (identity != '' ? identity :
+            definition is EffectOperations ? definition.canonical : qualified(self.scope, reference.value))
         let qualified_name = `{holder}.{operation}`
         let label = `.sigil.effect.key.{encoding.hex(encoding.utf8(qualified_name))}`
         self.constants.set(label, qualified_name)
@@ -65,7 +67,9 @@
         if self.effect_signal == 'null':
             return Err(unsupported(node))
         let reference = node.children.get(node.children.len() - 1)
-        let contract = try self.effect_operation(reference)
+        let annotation = self.kinds.get(key(node.kind, node.token, node.value))
+        let identity = annotation is Annotation and annotation.reference_module == '@effect-operation' ? annotation.reference_name : ''
+        let contract = try self.effect_operation(reference, identity)
         let start = self.managed_slots.len()
         let argument_type = self.effect_argument_type(contract)
         let payload = self.entry_slot(argument_type)
@@ -77,7 +81,7 @@
             self.lines.append(`    store {self.layouts.payload_type(kind)} {value.value}, ptr {slot}`)
         let kind = contract.return_type
         let result = self.entry_slot(self.layouts.payload_type(kind))
-        let frame = self.effect_lookup(self.effect_key(reference))
+        let frame = self.effect_lookup(self.effect_key(reference, identity))
         let callback_slot = self.output(`getelementptr inbounds {EFFECT_HANDLER}, ptr {frame}, i32 0, i32 2`)
         let env_slot = self.output(`getelementptr inbounds {EFFECT_HANDLER}, ptr {frame}, i32 0, i32 3`)
         let callback = self.output(`load ptr, ptr {callback_slot}`)

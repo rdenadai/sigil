@@ -15,8 +15,9 @@ export fn find_test_cases(unit: CompileUnit, names: list[string]) -> Result[list
             return Err(CodegenError { message: `No native test named '{name}'` })
         if signature.parameters.len() != 0 and signature.asynchronous:
             return Err(CodegenError { message: `Native property test '{name}' cannot use await yet` })
-        for kind in signature.parameter_types:
-            if not property_type_supported(kind):
+        for index in 0..signature.parameter_types.len():
+            let kind = signature.parameter_types.get(index)
+            if signature.test_generators.get(index) is None and not property_type_supported(kind):
                 return Err(CodegenError { message: `Native property test '{name}' has no generator for '{kind}' yet` })
         cases.append(signature)
     return Ok(cases)

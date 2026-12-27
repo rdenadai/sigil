@@ -27,9 +27,9 @@
         let binding = exported.values.get(name)
         let record_type = exported.record_types.get(name, '')
         let class_type = exported.class_names.get(name, '')
-        let effect = exported.effects.get(name)
+        let definition = exported.effects.get(name)
         let named_type = exported.named_types.get(name, '')
-        if (fn_symbol is None and binding is None and record_type == '' and class_type == '' and named_type == '' and effect is None and
+        if (fn_symbol is None and binding is None and record_type == '' and class_type == '' and named_type == '' and definition is None and
                 not exported.other_names.contains(name)):
             if exported.incomplete:
                 self.skip(item.token)
@@ -50,10 +50,10 @@
         else if binding is Binding:
             self.records.import_type(binding.type_name, exported.layouts)
             self.imported_values.set(alias, binding)
-        else if effect is EffectOperations:
-            self.effect_catalog.set(alias, effect)
+        else if definition is EffectOperations:
+            self.effect_catalog.set(alias, definition)
             self.imported_types.add(alias)
-            self.import_effect_types(effect, exported.layouts)
+            self.import_effect_types(definition, exported.layouts)
         else:
             self.imported_types.add(alias)
             if class_type != '':
@@ -68,12 +68,12 @@
             self.records.class_types.set(`{alias}.{name}`, exported.class_names.get(name, ''))
         for name in exported.record_types.keys():
             self.records.import_alias(`{alias}.{name}`, exported.record_types.get(name, ''), exported.layouts)
-        for name, effect in exported.effects:
-            self.effect_catalog.set(`{alias}.{name}`, effect)
-            self.import_effect_types(effect, exported.layouts)
+        for name, definition in exported.effects:
+            self.effect_catalog.set(`{alias}.{name}`, definition)
+            self.import_effect_types(definition, exported.layouts)
 
-    fn import_effect_types(self, effect: EffectOperations, source: RecordLayouts) -> None:
-        for operation in effect.operations.values():
+    fn import_effect_types(self, definition: EffectOperations, source: RecordLayouts) -> None:
+        for operation in definition.operations.values():
             self.records.import_type(operation.return_type, source)
             for kind in operation.parameter_types:
                 self.records.import_type(kind, source)
@@ -121,8 +121,8 @@
                 self.skip(node.token)
                 return
             self.import_class_catalog(exported)
-            for effect in exported.effect_catalog.values():
-                self.exports.effect_catalog.set(effect.canonical, effect)
+            for definition in exported.effect_catalog.values():
+                self.exports.effect_catalog.set(definition.canonical, definition)
             if node.children.len() > 0 and node.children.get(0).kind == 'ImportedName':
                 let initial = self.errors.len()
                 for item in node.children:
@@ -209,9 +209,9 @@
             self.publish_pattern(child)
 
     fn publish(self, name: string, token: Token) -> None:
-        let effect = self.effect_catalog.get(name)
-        if effect is EffectOperations:
-            self.exports.effects.set(name, effect)
+        let definition = self.effect_catalog.get(name)
+        if definition is EffectOperations:
+            self.exports.effects.set(name, definition)
             return
         if self.records.named_type(name):
             let kind = match self.records.alias_type(name):
@@ -391,6 +391,8 @@
         for parsed in nodes:
             let node = self.unwrap_derived(parsed)
             let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
+            if declaration.kind == 'TestDeclaration' and declaration.children.len() > 1:
+                return true
             if declaration.kind == 'FunctionDeclaration' and declaration.children.get(0).value in ['+pure+', 'async+pure+']:
                 return true
             if declaration.kind == 'FunctionDeclaration' and declaration.children.get(4).value == 'explicit' and declaration.children.get(4).children.len() == 0:
@@ -610,16 +612,17 @@
         if self.tests.get(routine.value) is not None:
             self.error(declaration.token, 'E0360', `Duplicate test name '{declaration.value}'`)
             return
-        if declaration.children.len() != 1:
-            self.skip(declaration.token)
-            return
         let parameters = routine.children.get(0).children
         let kinds: list[string] = []
+        let generators: map[string, Node] = {}
+        for index in 1..declaration.children.len():
+            let written = declaration.children.get(index)
+            generators.set(written.value, written.children.get(0))
         for parameter in parameters:
             let kind = self.annotation(parameter.children.get(0))
             if kind == '':
                 return
-            let missing = self.missing_test_generator(kind)
+            let missing = generators.get(parameter.value) is None ? self.missing_test_generator(kind) : ''
             if missing != '':
                 let name = parameter.value
                 self.error(declaration.token, 'E0396', `Test parameter '{name}' has no builtin generator for '{self.records.shown(missing)}'`,
@@ -635,6 +638,8 @@
         self.tests.set(routine.value, self.tests.len())
         self.signatures.append(signature)
         self.function_body(signature)
+        if generators.len() > 0:
+            self.attach_property_generators(signature, generators)
 
     pub fn analyze(self, source: list[Node]) -> None:
         self.capture_purity := self.purity_annotations_needed(source)
@@ -778,6 +783,7 @@
             if self.module_name != '':
                 self.publish_purity()
                 self.check_purity_promises()
+                self.check_property_generators()
             self.validate_static_initialization()
             self.report_large_floats()
             for layout in self.records.ordered:

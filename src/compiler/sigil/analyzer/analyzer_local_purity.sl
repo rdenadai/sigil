@@ -26,6 +26,7 @@ class LocalPurity:
     fresh_literals: set[string] = {}
     assigned: set[string] = {}
     borrowed_inputs: bool = false
+    allowed_effect: string = ''
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
         self.units.set(home, entry)
@@ -150,9 +151,13 @@ class LocalPurity:
             if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
                 return None
             return PurityFailure { token: signature.token }
-        if (signature.asynchronous or signature.generator_element != '' or signature.blocking or
-            signature.effects.len() != 0 or signature.c_import_name != ''):
+        if (signature.asynchronous or signature.generator_element != '' or signature.blocking or signature.c_import_name != ''):
             return PurityFailure { token: signature.token }
+        for requested in signature.effects:
+            if requested != self.allowed_effect:
+                if self.allowed_effect == '':
+                    return PurityFailure { token: signature.token }
+                return impurity_at(Node('FunctionDeclaration', signature.name, signature.token, []), 'can perform another effect')
         let key = `{module_name}:{owner}:{signature.name}`
         if self.checked.contains(key) or not self.active.add(key):
             return None
@@ -416,6 +421,15 @@ class LocalPurity:
         return None
 
     fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        if node.kind == 'PerformExpression' and self.allowed_effect != '':
+            let operation = self.info(node, module_name)
+            if operation is not Annotation or operation.reference_name != self.allowed_effect:
+                return impurity_at(node, 'can perform another effect')
+            for index in 0..(node.children.len() - 1):
+                let failure = self.node(node.children.get(index), module_name, owner)
+                if failure is PurityFailure:
+                    return failure
+            return None
         if node.kind == 'Identifier':
             return self.identifier(node, module_name, false)
         if node.kind in ['ReceiverMember', 'ClassMemberAccess']:
@@ -486,5 +500,7 @@ class LocalPurity:
         return self.sequence(node.children, module_name, owner)
 
 export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
-                             imports: map[string, ModuleExports]) -> Option[PurityFailure]:
-    return LocalPurity(module_name, unit, imports).prove(signature, module_name)
+                             imports: map[string, ModuleExports], allowed_effect: string = '') -> Option[PurityFailure]:
+    let proof = LocalPurity(module_name, unit, imports)
+    proof.allowed_effect := allowed_effect
+    return proof.prove(signature, module_name)

@@ -42,7 +42,7 @@
         let aggregate = parts.len() > 0
         let slot = ''
         let ty = self.layouts.llvm_type(kind)
-        let result_type = ty
+        let result_type = callee == 'sigil_draw_bool' ? 'i8' : ty
         if aggregate:
             slot := self.entry_slot(ty)
             parameters.append('ptr')
@@ -60,6 +60,8 @@
                 result := self.output(`load {ty}, ptr {slot}`)
         else:
             result := self.output(call)
+            if callee == 'sigil_draw_bool':
+                result := self.output(`icmp ne i8 {result}, 0`)
         return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
 
     fn enum_variant_at(self, kind: string, place: string, node: Node) -> Result[Operand, CodegenError]:

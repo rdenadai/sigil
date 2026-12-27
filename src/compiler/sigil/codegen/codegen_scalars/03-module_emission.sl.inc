@@ -399,6 +399,13 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             for line in lowered:
                 sections.append(line)
             if signature.parameters.len() != 0:
+                for parameter in 0..signature.parameters.len():
+                    let generator = signature.test_generators.get(parameter)
+                    if generator is Signature:
+                        let body = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
+                        body.specialized_label := `{emitter.specialized_label}.generator.{parameter}`
+                        for line in try body.lower(generator, false, []):
+                            sections.append(line)
                 for line in property_wrapper(emitter.specialized_label, index, signature, layouts, constants, external, element_types):
                     sections.append(line)
         for line in test_dispatch(test_cases, environment, entry_steps, external):
