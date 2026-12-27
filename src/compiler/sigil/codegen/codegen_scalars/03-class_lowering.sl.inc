@@ -180,6 +180,8 @@
             receiver := self.load_slot(binding, narrowed)
         else:
             return Err(unsupported(node))
+        if info is Annotation and info.reference_module == '@junction-write':
+            return self.assign_junction_field(node, member, receiver, self.resolve_kind(info.inferred))
         loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
             let field = Node(member.kind, member.value, member.token, [])
             receiver := try self.member_access(receiver, field, member.token)
@@ -295,7 +297,7 @@
                 return Err(unsupported(method.node))
         return Ok(self.defined_function(`{self.layouts.llvm_type(self.returns)} {name}({', '.join(parameters)})`, self.lines))
 
-    fn allocate_instance(self, layout: LoweredClass, frozen_identity: string = '') -> Operand:
+    fn allocate_instance(self, layout: LoweredClass, copied_identity: string = '', freeze: string = 'true') -> Operand:
         let name = layout.source.name
         let ty = class_type(name)
         let table = class_symbol(name, 'vtable')
@@ -303,11 +305,12 @@
         let instance = self.output(`call ptr @calloc(i64 1, i64 {bytes})`)
         let absent = self.output(`icmp eq ptr {instance}, null`)
         self.guard(absent, '.out_of_memory', layout.source.node.token)
-        let header = frozen_identity == '' ? '1' : '-9223372036854775807'
+        let header = (copied_identity == '' ? '1' :
+                      self.output(`select i1 {freeze}, i64 -9223372036854775807, i64 1`))
         self.lines.append(`    store i64 {header}, ptr {instance}`)
         let location = self.output(`getelementptr inbounds {ty}, ptr {instance}, i32 0, i32 1`)
         self.lines.append(`    store ptr {table}, ptr {location}`)
-        let identity = frozen_identity == '' ? self.output('call i64 @sigil_class_new_id()') : frozen_identity
+        let identity = copied_identity == '' ? self.output('call i64 @sigil_class_new_id()') : copied_identity
         let id_slot = self.output(`getelementptr inbounds {ty}, ptr {instance}, i32 0, i32 2`)
         self.lines.append(`    store i64 {identity}, ptr {id_slot}`)
         return Operand { kind: name, value: instance, owned: true }
@@ -354,12 +357,12 @@
         self.lines.append(`    ret ptr {result}`)
         return Ok(self.defined_function(`ptr {class_symbol(name, 'factory')}({', '.join(parameters)})`, self.lines))
 
-    fn lower_frozen_copy(self, layout: LoweredClass) -> list[string]:
+    fn lower_class_copy(self, layout: LoweredClass) -> list[string]:
         let name = layout.source.name
         if name.starts_with(`{WEAK_TYPE}[`):
             self.lines.append('    call void @sigil_class_retain(ptr %source)')
             self.lines.append('    ret ptr %source')
-            return self.defined_function(`ptr {class_symbol(name, 'frozen_copy')}(ptr %source)`, self.lines)
+            return self.defined_function(`ptr {class_symbol(name, 'copy')}(ptr %source, i1 %freeze)`, self.lines)
         let missing = self.output('icmp eq ptr %source, null')
         self.lines.append(`    br i1 {missing}, label %absent, label %present`)
         self.lines.append('absent:')
@@ -376,15 +379,15 @@
         let before = Operand { kind: name, value: '%source' }
         let id_slot = self.output(`getelementptr inbounds {class_type(name)}, ptr %source, i32 0, i32 2`)
         let identity = self.output(`load i64, ptr {id_slot}`)
-        let instance = self.allocate_instance(layout, identity)
+        let instance = self.allocate_instance(layout, identity, '%freeze')
         for index in 0..layout.fields.len():
             let old_slot = self.object_field(before, layout, index)
-            let copied = self.snapshot(self.load_slot(old_slot, old_slot.kind))
+            let copied = self.snapshot(self.load_slot(old_slot, old_slot.kind), '%freeze')
             let new_slot = self.object_field(instance, layout, index)
             self.lines.append(`    store {self.layouts.llvm_type(new_slot.kind)} {copied}, ptr {new_slot.address}`)
         self.lines.append(`    call void @sigil_snapshot_leave(ptr {visit})`)
         self.lines.append(`    ret ptr {instance.value}`)
-        return self.defined_function(`ptr {class_symbol(name, 'frozen_copy')}(ptr %source)`, self.lines)
+        return self.defined_function(`ptr {class_symbol(name, 'copy')}(ptr %source, i1 %freeze)`, self.lines)
 
     fn lower_destroy(self, layout: LoweredClass) -> list[string]:
         let name = layout.source.name
@@ -402,7 +405,7 @@
         let writer = text is ClassLayout ? class_symbol(text.name, 'method.to_string') : 'null'
         let label = `.class.name.{encoding.hex(encoding.utf8(name))}`
         self.constants.set(label, layout.source.node.value)
-        let table = [`ptr {class_symbol(name, 'destroy')}`, `ptr {class_symbol(name, 'frozen_copy')}`, `ptr @{label}`, `ptr {writer}`]
+        let table = [`ptr {class_symbol(name, 'destroy')}`, `ptr {class_symbol(name, 'copy')}`, `ptr @{label}`, `ptr {writer}`]
         let root = layout.equality_root == '' ? 'null' : class_symbol(layout.equality_root, 'equality_root')
         let equal_owner = layout.methods.get('equals')
         let equality = root != 'null' and equal_owner is ClassLayout ? class_symbol(equal_owner.name, 'method.equals') : 'null'

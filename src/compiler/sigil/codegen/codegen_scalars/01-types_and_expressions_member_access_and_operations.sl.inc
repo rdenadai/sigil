@@ -318,6 +318,8 @@
         if node.kind == 'CallExpression' or (node.kind == 'IndexedCall' and info is Annotation and info.reference_module == '@local-function'):
             let slot = self.local_callable_slot(node, info)
             if slot is StorageSlot:
+                if info is Annotation and info.reference_module == '@junction-callable':
+                    return self.call_junction_value(node, slot, info)
                 let kind = info is Annotation and info.reference_module == '@narrowed-callable' ? self.resolve_kind(info.reference_name) : slot.kind
                 if callable_kind(kind):
                     return self.call_value(node, slot, kind)

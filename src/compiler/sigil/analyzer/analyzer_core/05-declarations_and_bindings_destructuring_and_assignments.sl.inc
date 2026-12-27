@@ -257,6 +257,8 @@
                 let origin = self.lookup(left.value)
                 if origin >= 0:
                     let receiver = self.narrowed.get(origin, self.bindings.get(origin).type_name)
+                    if self.records.junction(receiver):
+                        return self.junction_field_assignment(node, left, receiver, origin)
                     if self.records.base(receiver) == 'Entry':
                         self.error(left.token, 'E0365', 'Invalid assignment target')
                         return ''

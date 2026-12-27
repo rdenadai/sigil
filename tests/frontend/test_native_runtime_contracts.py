@@ -544,3 +544,63 @@ fn main() -> None:
     )
     result = invoke(standalone_linker, source, "run", str(source))
     assert (result.returncode, result.stdout, result.stderr) == (0, "7\n", "")
+
+
+@pytest.mark.e2e
+def test_native_junction_field_write_uses_one_rhs_for_all_members(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Counter:
+    pub count: int32 = 1
+
+class Box:
+    pub inner: Counter = Counter()
+
+fn increment() -> int32:
+    print('increment')
+    return 2
+
+fn main() -> None:
+    let boxes: any[all[Box], Box] = any(all(Box(), Box()), Box())
+    print((boxes.inner.count += increment()))
+    boxes.inner.count := 9
+    print(boxes.inner.count)
+    let values: any[all[int32], int32] = any(all(1, 2), 3)
+    print(values++)
+    print(values)
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "increment\nany(all(3, 3), 3)\nany(all(9, 9), 9)\nany(all(1, 2), 3)\nany(all(2, 3), 4)\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_junction_snapshot_freezes_only_the_copy(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Counter:
+    pub n: int32 = 1
+
+fn main() -> None:
+    let active: any[Counter] = any(Counter())
+    let saved = (active,)
+    active.n := 7
+    let (frozen,) = saved
+    print(active.n)
+    print(frozen.n)
+    frozen.n := 9
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert (result.returncode, result.stdout) == (1, "any(7)\nany(1)\n")
+    assert "cannot change a frozen object" in result.stderr

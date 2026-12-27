@@ -21,3 +21,147 @@
         if layout is ClassLayout:
             return self.class_member(node, layout, member, -1, receiver_kind=receiver)
         return self.value_member(node, receiver, member, -1)
+
+    fn junction_field_type(self, target: Node, receiver: string, member: Node, depth: int64) -> string:
+        if depth >= 32:
+            self.skip(member.token)
+            return ''
+        if self.records.junction(receiver):
+            let fields: list[string] = []
+            for child in self.records.arguments(receiver):
+                let kind = self.junction_field_type(target, child, member, depth + 1)
+                if kind == '':
+                    return ''
+                fields.append(kind)
+            return self.records.apply_type(self.records.base(receiver), fields)
+        if member.kind != 'ClassMemberAccess' or member.children.len() > 1:
+            self.error(member.token, 'E0365', 'Junction field writes require field access')
+            return ''
+        let layout = self.classes.get(self.records.base(receiver))
+        if layout is not ClassLayout:
+            self.skip(member.token)
+            return ''
+        let owner = self.find_class_owner(layout, member.value, false)
+        if owner is not ClassLayout:
+            self.error(target.token, 'E0362', `Unknown member '{member.value}' on '{layout.node.value}'`)
+            return ''
+        let field = owner.fields.get(member.value)
+        if field is not ClassField or not self.can_access_class_member(owner, field.public, member, 'attribute'):
+            return ''
+        self.depend_on_class(layout)
+        let kind = self.projected_field(receiver, owner, field)
+        if member.children.len() == 1:
+            return self.junction_field_type(target, kind, member.children.get(0), depth + 1)
+        if field.constant:
+            self.error(target.token, 'E0366', `Cannot assign to constant member '{member.value}'`)
+            return ''
+        return kind
+
+    fn junction_write_accepts(self, node: Node, field: string, actual: string, operation: string) -> bool:
+        if self.records.junction(field):
+            for child in self.records.arguments(field):
+                if not self.junction_write_accepts(node, child, actual, operation):
+                    return false
+            return true
+        let value = node.children.get(1)
+        if operation == ':=':
+            if self.can_store(field, actual, value):
+                return true
+        else:
+            if not numeric_type(field) or field == 'complex':
+                self.error(node.token, 'E0382', 'Compound assignment requires numeric junction fields')
+                return false
+            let token = Token { ...node.token, kind: operation, value: operation }
+            let expression = Node('BinaryExpression', operation, token, node.children)
+            if self.scalar_binary(expression, field, actual, distributed=true) == '':
+                return false
+            if self.records.accepts(field, actual):
+                return true
+        self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field)}`)
+        return false
+
+    fn junction_field_assignment(self, node: Node, target: Node, receiver: string, binding: int64) -> string:
+        let member = target.children.get(target.kind == 'ReceiverMember' ? 1 : 0)
+        let field = self.junction_field_type(target, receiver, member, 0)
+        if field == '':
+            return ''
+        let value = node.children.get(1)
+        let actual = self.expression_type(value, self.homogeneous_number(field, 0))
+        if actual == '':
+            return ''
+        if self.records.junction(actual):
+            self.error(node.token, 'E0382', 'Junction-valued assignment is not supported')
+            return ''
+        let spelling = node.token.kind
+        let operation = spelling == ':=' ? spelling : spelling.slice(0, spelling.len() - 1)
+        if not self.junction_write_accepts(node, field, actual, operation):
+            return ''
+        self.annotate(target, field, '@junction-write', receiver, binding_index=binding)
+        return spelling == ':=' ? actual : field
+
+    fn junction_callable_members(self, kind: string, members: list[string], depth: int64) -> bool:
+        if depth >= 32:
+            return false
+        if self.records.junction(kind):
+            for child in self.records.arguments(kind):
+                if not self.junction_callable_members(child, members, depth + 1):
+                    return false
+            return true
+        if not self.records.is_callable_kind(kind):
+            return false
+        members.append(kind)
+        return true
+
+    fn junction_callable(self, node: Node, kind: string, binding: int64) -> string:
+        let members: list[string] = []
+        if not self.junction_callable_members(kind, members, 0) or members.len() == 0:
+            self.error(node.token, 'E0364', `'{node.value}' is not callable`)
+            return ''
+        let parameters = self.records.arguments(members.get(0))
+        let count = parameters.len() - 1
+        let returns = parameters.get(count)
+        for member in members:
+            if self.records.arguments(member) != parameters:
+                self.error(node.token, 'E0382', 'Callable junction members require compatible signatures')
+                return ''
+            if self.records.base(returns) == 'Task':
+                return self.junction_task_error(node.token)
+            let effects: list[string] = []
+            for requirement in callable_effects(member):
+                if requirement != 'Blocking':
+                    effects.append(requirement)
+            if effects.len() != 0:
+                effects.sort()
+                self.error(node.token, 'E0431', `A junction cannot call a function with effects for each member: it performs {', '.join(effects)}`,
+                           help='Handle the effect inside the function, or keep the values in a list and loop over it')
+                return ''
+            if not self.require_call_effects(callable_effects(member), node.token):
+                return ''
+        if node.children.len() != count:
+            self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {node.children.len()}`)
+            return ''
+        let distributed = [kind]
+        let indices = ['0']
+        for index in 0..count:
+            let argument = node.children.get(index)
+            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+                self.skip(argument.token)
+                return ''
+            let wanted = parameters.get(index)
+            let actual = self.expression_type(argument, wanted)
+            if actual == '':
+                return ''
+            if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
+                if not self.junction_argument_fits(wanted, actual, 0):
+                    self.skip(argument.token)
+                    return ''
+                distributed.append(actual)
+                indices.append(string(index + 1))
+            else if not self.can_store(wanted, actual, argument):
+                self.error(argument.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`)
+                return ''
+        let result = self.junction_call_result(distributed, returns, 0)
+        if result == '':
+            self.skip(node.token)
+        self.annotate(node, result, '@junction-callable', kind, binding_index=binding, variant=','.join(indices))
+        return result

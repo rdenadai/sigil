@@ -165,7 +165,7 @@
         if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
             let slot = self.assignment_slot(node.children.get(0))
             if slot is StorageSlot:
-                try self.update_slot(node, slot)
+                self.release(try self.update_slot(node, slot))
             else:
                 self.release(try self.assign_object_field(node))
             return Ok(false)
@@ -200,12 +200,17 @@
         return Ok(Operand { kind: 'none', value: '0' })
 
     fn update_slot(self, node: Node, slot: StorageSlot) -> Result[Operand, CodegenError]:
+        let postfix = node.token.kind in ['++', '--']
+        if postfix and junction_kind(slot.kind):
+            let previous = self.load_slot(slot, slot.kind)
+            let updated = try self.distribute_unary(node, previous, slot.kind)
+            self.lines.append(`    store ptr {updated.value}, ptr {slot.address}`)
+            return Ok(Operand { ...previous, owned: true })
         let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
         let value = self.retain(try self.assignment_value(node, slot.kind, before))
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
         self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {slot.address}`)
-        let postfix = node.token.kind in ['++', '--']
         return Ok(Operand { kind: slot.kind, value: postfix ? before : value })
 
     fn assignment_value(self, node: Node, kind: string, before: string) -> Result[Operand, CodegenError]:

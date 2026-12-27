@@ -372,6 +372,12 @@
         let kind = binding.type_name
         if kind.starts_with('.refined.'):
             return self.refinement_assignment_error(kind, node.token)
+        if self.records.junction(kind):
+            if not binding.mutable:
+                self.error(node.token, 'E0365', 'Postfix increment requires mutable junction identifier')
+                return ''
+            self.annotate(operand, kind, binding_index=index)
+            return self.unary_result(node, kind, 0)
         if not binding.mutable or kind == 'complex' or not numeric_type(kind):
             self.skip(node.token)
             return ''
@@ -386,7 +392,7 @@
 
     fn unary_result(self, node: Node, kind: string, depth: int64) -> string:
         if self.records.junction(kind):
-            if depth >= 32 or node.token.kind in ['++', '--', '+']:
+            if depth >= 32 or node.token.kind == '+':
                 self.skip(node.token)
                 return ''
             let results: list[string] = []
@@ -396,6 +402,11 @@
                     return ''
                 results.append(result)
             return self.records.apply_type(self.records.base(kind), results)
+        if depth > 0 and node.token.kind in ['++', '--']:
+            if numeric_type(kind) or kind in ['byte', 'complex']:
+                return kind
+            self.error(node.token, 'E0382', 'Postfix increment requires numeric junction members')
+            return ''
         if node.token.kind == 'NOT':
             if kind != 'bool':
                 self.error(node.token, 'E0300', `Unary 'not' requires bool`)

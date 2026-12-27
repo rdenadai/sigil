@@ -34,7 +34,7 @@
             combinations := next
         return combinations
 
-    fn distribute_call(self, node: Node, kind: string, signature: Signature, callee: string, values: list[Operand],
+    fn distribute_call(self, node: Node, kind: string, signature: Option[Signature], callee: string, values: list[Operand],
                        distributed: set[int64]) -> Result[Operand, CodegenError]:
         let members = junction_parts(kind)
         let combinations = self.junction_call_combinations(values, distributed)
@@ -79,7 +79,7 @@
         let result = self.output(`call ptr @sigil_junction_map_call(i64 {values.len()}, ptr {arguments}, i8 {self.junction_mode(kind)}, ptr {cases}, i64 {members.len()})`)
         return Ok(Operand { kind: kind, value: result, owned: true })
 
-    fn junction_call_callback(self, node: Node, kind: string, signature: Signature, callee: string, types: list[string],
+    fn junction_call_callback(self, node: Node, kind: string, signature: Option[Signature], callee: string, types: list[string],
                               distributed: set[int64]) -> Result[string, CodegenError]:
         let context = encoding.hex(encoding.utf8(','.join([callee, kind, ','.join(types)])))
         let name = `.sigil.junction.call{self.source_label}.{node.token.line}.{node.token.column}.{context}`
@@ -98,7 +98,7 @@
             let result = Operand { kind: 'none', value: '0' }
             if nested.len() != 0:
                 result := try emitter.distribute_call(node, kind, signature, callee, values, nested)
-            else:
+            else if signature is Signature:
                 let placed: list[Operand] = []
                 for index in 0..values.len():
                     let value = try emitter.convert(values.get(index), signature.parameter_types.get(index), node)
@@ -108,8 +108,45 @@
                     result := Operand { kind: 'none', value: '0' }
                 for value in placed:
                     emitter.release(value)
+            else:
+                result := try emitter.invoke_junction_callable(node, values)
             emitter.store_element('%result', kind, emitter.retain(result))
             emitter.lines.append('    ret void')
             let header = `internal void @{name}(ptr %arguments, ptr %result)`
             self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(`@{name}`)
+
+    fn call_junction_value(self, node: Node, slot: StorageSlot, info: Annotation) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let receiver = self.resolve_kind(info.reference_name)
+        let values = [self.hold_argument(self.load_slot(slot, receiver))]
+        for argument in node.children:
+            values.append(self.hold_argument(try self.expression(argument)))
+        let distributed: set[int64] = {}
+        for index in info.variant.split(','):
+            distributed.add(int64(index))
+        let result = try self.distribute_call(node, self.resolve_kind(info.inferred), None, '', values, distributed)
+        self.release_temporaries(start)
+        return Ok(result)
+
+    fn invoke_junction_callable(self, node: Node, values: list[Operand]) -> Result[Operand, CodegenError]:
+        let closure = values.get(0)
+        let parts = callable_parts(closure.kind)
+        if parts.len() != values.len() or has_callable_user_effects(closure.kind):
+            return Err(unsupported(node))
+        let callee = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
+        let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
+        let arguments = [`ptr {environment}`, 'ptr null', 'ptr null']
+        let start = self.managed_slots.len()
+        for index in 1..values.len():
+            let value = self.hold_argument(try self.convert(values.get(index), parts.get(index - 1), node.children.get(index - 1)))
+            arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
+        let result = parts.get(parts.len() - 1)
+        let call = `call {self.layouts.llvm_type(result)} {callee}({', '.join(arguments)})`
+        let value = '0'
+        if result == 'none':
+            self.lines.append(`    {call}`)
+        else:
+            value := self.output(call)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: result, value: value, owned: self.needs_storage(result) })

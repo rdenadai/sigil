@@ -1,4 +1,4 @@
-    fn snapshot(self, operand: Operand) -> string:
+    fn snapshot(self, operand: Operand, freeze: string = 'true') -> string:
         if self.layouts.protocol_layout(operand.kind) is LoweredProtocol:
             let copy = self.output(`call {PROTOCOL_VALUE} @.sigil.protocol.snapshot({PROTOCOL_VALUE} {operand.value})`)
             self.release(operand)
@@ -7,13 +7,24 @@
         if object_layout is LoweredClass:
             if self.unit.analysis.records.immutable_collection_contents(operand.kind):
                 return self.retain(operand)
-            let copy = self.output(`call ptr @.sigil.class.snapshot(ptr {operand.value})`)
+            let copy = self.output(`call ptr @.sigil.class.copy(ptr {operand.value}, i1 {freeze})`)
             self.release(operand)
             return copy
         let family = self.layouts.reference_family(operand.kind)
         if family == 'junction':
             self.native_declarations.set('sigil_junction_copy', 'declare ptr @sigil_junction_copy(ptr)')
             let copy = self.output(`call ptr @sigil_junction_copy(ptr {operand.value})`)
+            if freeze != 'false':
+                self.native_declarations.set('sigil_junction_freeze', 'declare zeroext i8 @sigil_junction_freeze(ptr)')
+                if freeze == 'true':
+                    self.lines.append(`    call zeroext i8 @sigil_junction_freeze(ptr {copy})`)
+                else:
+                    let label = self.next_label()
+                    self.lines.append(`    br i1 {freeze}, label %junction_freeze{label}, label %junction_copied{label}`)
+                    self.lines.append(`junction_freeze{label}:`)
+                    self.lines.append(`    call zeroext i8 @sigil_junction_freeze(ptr {copy})`)
+                    self.lines.append(`    br label %junction_copied{label}`)
+                    self.lines.append(`junction_copied{label}:`)
             self.release(operand)
             return copy
         if family in ['list', 'array', 'map', 'set', 'matrix']:
@@ -41,7 +52,7 @@
             let kind = parts.get(index)
             if self.needs_storage(kind):
                 let field = self.output(`extractvalue {ty} {operand.value}, {index + 1}`)
-                let frozen = self.snapshot(Operand { kind: kind, value: field })
+                let frozen = self.snapshot(Operand { kind: kind, value: field }, freeze)
                 copy := self.output(`insertvalue {ty} {copy}, {self.layouts.llvm_type(kind)} {frozen}, {index + 1}`)
         self.release(operand)
         return copy
@@ -118,14 +129,22 @@
         let retain = managed ? `@{name}.retain` : 'null'
         let release = managed ? `@{name}.release` : 'null'
         let copy_owns = managed ? 1 : 0
+        let freezes = self.layouts.object_layout(kind) is LoweredClass or junction_kind(kind) or tagged_parts(kind).len() != 0 and managed
+        let freeze_callback = freezes ? `@{name}.freeze` : 'null'
         let hash_callback = self.layouts.hashable(kind, payload=true) ? `@{name}.hash` : 'null'
-        self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr null, ptr @{name}.equals, ptr {hash_callback}, ptr @{name}.equals, i8 1 \}`)
+        self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr {freeze_callback}, ptr @{name}.equals, ptr {hash_callback}, ptr @{name}.equals, i8 1 \}`)
         if managed:
             self.lines.append(`define internal void @{name}.copy(ptr %target, ptr %source) \{`)
             let loaded = self.load_element('%source', kind)
-            self.store_element('%target', kind, self.snapshot(Operand { kind: kind, value: loaded }))
+            self.store_element('%target', kind, self.snapshot(Operand { kind: kind, value: loaded }, 'false'))
             self.lines.append('    ret void')
             self.lines.append('}')
+            if freezes:
+                self.lines.append(`define internal zeroext i8 @{name}.freeze(ptr %source) \{`)
+                let before = Operand { kind: kind, value: self.load_element('%source', kind), owned: true }
+                self.store_element('%source', kind, self.snapshot(before))
+                self.lines.append('    ret i8 1')
+                self.lines.append('}')
             for retaining in [true, false]:
                 let operation = retaining ? 'retain' : 'release'
                 self.lines.append(`define internal void @{name}.{operation}(ptr %source) \{`)

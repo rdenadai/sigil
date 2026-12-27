@@ -174,6 +174,8 @@
             let kind = self.narrowed.get(binding, declared)
             if self.records.is_callable_kind(kind):
                 return self.callable_value(node, binding, kind, narrowed=kind != declared)
+            if self.records.junction(kind):
+                return self.junction_callable(node, kind, binding)
         let index = self.functions.get(node.value, -1)
         if node.value == 'super' and self.current_class != '':
             return self.super_constructor(node)

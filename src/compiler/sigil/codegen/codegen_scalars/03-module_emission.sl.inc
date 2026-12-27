@@ -235,7 +235,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
         for line in emitter.lower_vtable(layout):
             sections.append(line)
         let snapshot = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
-        for line in snapshot.lower_frozen_copy(layout):
+        for line in snapshot.lower_class_copy(layout):
             sections.append(line)
     return Ok(None)
 
