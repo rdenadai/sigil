@@ -64,6 +64,11 @@
         let creating = annotation.reference_module == '@new'
         let kind = self.resolve_kind(creating ? annotation.inferred : annotation.variant)
         if annotation.reference_module == '@bound-static':
+            let selector = node.children.get(0)
+            let reference = self.kinds.get(key(selector.kind, selector.token, selector.value))
+            let reader = self.unit.analysis.records.builtin_json_reader(kind)
+            if reference is Annotation and reference.reference_name == FROM_JSON and reader != '':
+                return self.lower_builtin_json_reader(selector, kind, reader)
             let template = self.layouts.record_layout(kind)
             if template is LoweredRecord:
                 return self.lower_record_static(node, template)

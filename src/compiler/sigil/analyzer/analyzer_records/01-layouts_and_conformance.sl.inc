@@ -15,6 +15,8 @@ export fn record_static_name(record_name: string, method: string) -> string:
 
 # Json has a closed, recursive layout. Its name is the leaf spelling used in its list and map members.
 export const JSON_TYPE = 'sigil_module_3_std_7_formats_4_json___Json'
+export const JSON_MODULE = 'std.formats.json'
+export const FROM_JSON = 'sigil_module_3_std_7_formats_4_json___FromJson'
 export const TO_JSON = 'sigil_module_3_std_7_formats_4_json___ToJson'
 export const JSON_PAYLOAD = `Union[bool, float64, int64, list[{JSON_TYPE}], map[string, {JSON_TYPE}], string]`
 
@@ -482,6 +484,17 @@ export class RecordLayouts:
         return (method is ClassMethod and not method.is_static and method.signature.parameter_types == ['$Self'] and
                 method.signature.return_type == 'int32')
 
+    pub fn builtin_json_reader(self, kind: string) -> string:
+        if kind == JSON_TYPE:
+            return 'json_from_json'
+        if kind in ['none', 'bool', 'byte', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
+            return `{kind}_from_json`
+        let shape = self.base(kind)
+        if shape in ['list', 'Option'] or shape == 'map' and self.arguments(kind).get(0) == 'string':
+            let family = shape == 'Option' ? 'option' : shape
+            return `{family}_from_json`
+        return ''
+
     fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {}) -> string:
         if visited.contains(required):
             return ''
@@ -503,6 +516,12 @@ export class RecordLayouts:
             return bound_failure(self.shown(actual), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))
         if protocol_name == TO_JSON and self.accepts(JSON_TYPE, actual):
+            return ''
+        if protocol_name == FROM_JSON and self.builtin_json_reader(actual) != '':
+            let shape = self.base(actual)
+            if actual != JSON_TYPE and shape in ['list', 'map', 'Option']:
+                let element = self.arguments(actual).get(shape == 'map' ? 1 : 0)
+                return self.conformance(element, required, active, {})
             return ''
         if protocol_name == 'Cloneable' or protocol_name == 'sigil_module_3_std_8_language_4_core___Cloneable':
             if self.clone_problem(actual, active) is None:
