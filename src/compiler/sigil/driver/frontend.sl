@@ -95,8 +95,35 @@ fn object_status(source: string, filename: string, destination: string) -> int32
         Ok(_) => 0
         Err(issue) => codegen_failure(issue)
 
+fn command_help() -> string:
+    return '\n'.join([
+        'usage: sigil <command> [options]', '',
+        '  build   Compile a Sigil program or C library',
+        '  run     Compile and run a Sigil program',
+        '  check   Check a Sigil source file',
+        '  test    Run a test file or discover tests in a directory',
+        '  fmt     Format files or standard input',
+        '  lint    Report lint findings',
+        '  new     Create a project',
+        '  fetch   Fetch the project dependencies',
+        '  add     Add a dependency',
+        '  remove  Remove a dependency',
+        '  update  Update the package lock',
+        '  tree    Show the dependency tree',
+        '  publish Update a package registry index',
+        '',
+        'For command options, run sigil <command> --help.',
+    ])
+
+
 fn compile_before_executor() -> int32:
     let args = env.args()
+    if args.len() == 0:
+        let _ = io.stderr().write_line('usage: sigil <command> [options]')
+        return 2
+    if args.len() == 1 and args.get(0) in ['-h', '--help']:
+        print(command_help())
+        return 0
     if args.len() > 0 and args.get(0) == 'fmt':
         return format_command(args, packet)
     if args.len() > 0 and args.get(0) == 'lint':
@@ -121,7 +148,9 @@ const test_plan = prepare_tests(env.args())
 
 async fn main() -> Result[None, Error]:
     let args = env.args()
-    if args.len() > 0 and (args.get(0) in ['check', 'fmt', 'lint'] or is_package_command(args.get(0))):
+    if args.len() == 0 or (args.len() == 1 and args.get(0) in ['-h', '--help']):
+        process.exit(project_status)
+    if args.get(0) in ['check', 'fmt', 'lint'] or is_package_command(args.get(0)):
         process.exit(project_status)
     if args.len() > 0 and args.get(0) == 'test':
         process.exit(await finish_tests(test_plan))
