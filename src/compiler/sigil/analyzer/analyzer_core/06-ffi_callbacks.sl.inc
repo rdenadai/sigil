@@ -50,7 +50,8 @@
             if actual == '':
                 return ''
             if self.records.arguments(actual) != required:
-                self.error(node.token, 'E0352', `Callback of type {actual} does not match {expected}`)
+                self.error(node.token, 'E0350', `Callback of type {actual} does not match {expected}`,
+                           help='A C callback has exactly the parameter and return types of its cfn type')
                 return ''
             self.annotate(node, expected, '@ffi-callback-lambda', actual)
             return expected
@@ -71,7 +72,8 @@
         let actual = signature.parameter_types.clone()
         actual.append(signature.return_type)
         if actual != required:
-            self.error(node.token, 'E0352', `Callback of type Callable[{', '.join(actual)}] does not match {expected}`)
+            self.error(node.token, 'E0350', `Callback of type Callable[{', '.join(actual)}] does not match {expected}`,
+                       help='A C callback has exactly the parameter and return types of its cfn type')
             return ''
         self.c_callback_references.append(FunctionReference(signature, node.token))
         self.annotate(node, expected, '@ffi-callback', signature.name, variant=signature.module_name)

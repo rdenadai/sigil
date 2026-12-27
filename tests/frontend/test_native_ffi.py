@@ -180,3 +180,19 @@ def test_variadic_c_calls_enforce_the_boundary(
     assert result.returncode == 2
     assert message in result.stdout
     assert not output.exists()
+
+
+def test_native_c_callback_rejects_a_lambda_that_captures_locals(native_codegen: Path, tmp_path: Path) -> None:
+    source = """extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr[byte], ptr[byte], int32]) -> None
+fn main():
+    let score = 42
+    unsafe:
+        qsort(ptr[byte](), 0, 1, lambda left, right => score)
+"""
+    output = tmp_path / "callback.o"
+    result = subprocess.run(
+        [native_codegen, "emit-object", output], input=source, text=True, capture_output=True, timeout=15
+    )
+    assert result.returncode == 2
+    assert "E0350: A C callback must name a top-level function or be a lambda that captures nothing" in result.stdout
+    assert not output.exists()

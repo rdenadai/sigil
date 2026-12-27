@@ -856,3 +856,54 @@ fn main():
         "  caller: main.sl:13:18\n"
         "  blame: caller\n",
     )
+
+
+@pytest.mark.e2e
+def test_standalone_c_header_matches_nested_record_layout(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "layout.sl"
+    source.write_text(
+        """@repr(C)
+record Inner:
+    flag: bool
+    small: int8
+@repr(C)
+record Cell:
+    inner: Inner
+    next: ptr[Cell]
+    weight: float64
+export extern 'C' fn weight(location: ptr[Cell]) -> float64:
+    unsafe:
+        return location.read().weight
+""",
+        encoding="utf-8",
+    )
+    built = invoke(standalone_linker, source, "build", "--emit=shared", "--emit=header", str(source))
+    assert (built.returncode, built.stdout, built.stderr) == (0, "", "")
+
+    build = tmp_path / "build"
+    client = tmp_path / "client.c"
+    executable = tmp_path / "client"
+    client.write_text(
+        """#include "layout.h"
+int main(void) {
+    struct Cell location = { .inner = { .flag = true, .small = 1 }, .weight = 3.5 };
+    return weight(&location) == 3.5 ? 0 : 1;
+}
+""",
+        encoding="utf-8",
+    )
+    _, environment = standalone_linker
+    linked = subprocess.run(
+        ["cc", "-Wall", "-Werror", "-I", build, client, build / "liblayout.so", "-o", executable],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert (linked.returncode, linked.stdout, linked.stderr) == (0, "", "")
+    execution = subprocess.run([executable], env=environment, capture_output=True, text=True, check=False, timeout=10)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "", "")
