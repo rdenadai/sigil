@@ -19,7 +19,11 @@ fn main() -> Result[None, Error]:
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, 'limits = [1, 0.5]\n\n[log]\nlevel = "info"\n\n', "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        'limits = [1, 0.5]\n\n[log]\nlevel = "info"\n\n',
+        "",
+    )
 
 
 @pytest.mark.e2e
