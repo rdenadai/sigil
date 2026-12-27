@@ -5,6 +5,10 @@
         let callee = target.native_intrinsic
         if callee == 'sigil_enum_variant_at':
             return self.enum_variant_at(kind, values.get(0).value, node)
+        if callee == 'sigil_value_clone':
+            return self.copy_value(values.get(0), node)
+        if callee in ['sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal']:
+            return self.collection_value_operation(callee, values, node)
         let parameters: list[string] = []
         let arguments: list[string] = []
         for value in values:
@@ -13,7 +17,9 @@
             let ty = self.layouts.llvm_type(value.kind)
             parameters.append(ty)
             arguments.append(`{ty} {value.value}`)
-        if callee.starts_with('llvm.'):
+        if callee == 'llvm.ctpop' and kind == 'int64':
+            callee := 'llvm.ctpop.i64'
+        else if callee.starts_with('llvm.'):
             if kind not in ['float32', 'float64']:
                 return Err(unsupported(node))
             callee := `{callee}.{kind == 'float32' ? 'f32' : 'f64'}`

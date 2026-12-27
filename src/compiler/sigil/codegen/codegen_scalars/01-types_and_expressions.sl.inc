@@ -805,6 +805,8 @@ class ScalarFunction:
             bindings := specialized.bindings
             if target.native_intrinsic == '':
                 self.layouts.register_specialization(specialized)
+        if target.native_intrinsic in ['sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once']:
+            return self.unique_collection_value(target.native_intrinsic, invocation)
         let arguments: list[string] = []
         let c_text: list[string] = []
         let foreign = target.c_import_name != ''

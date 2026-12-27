@@ -512,7 +512,10 @@
             if bindings.get(`${name}`, '') == '':
                 self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`)
                 return ''
-        if signature.native_intrinsic != '' and not signature.class_callable:
+        if signature.native_intrinsic != '' and not signature.class_callable and signature.native_intrinsic not in [
+            'sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once',
+            'sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal', 'sigil_value_clone'
+        ]:
             for key in bindings.keys():
                 let kind = bindings.get(key, '')
                 if self.records.contains_class(kind):

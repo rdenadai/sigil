@@ -62,6 +62,27 @@ export fn check(index: int64, length: int64):
     assert reply.stdout.count(f"INTRINSIC\t{'index_error'.encode().hex()}\t".encode()) == 2
 
 
+def test_native_analyzer_specializes_standard_collection_queries(native_frontend: None) -> None:
+    frontend = NativeFrontend.configured()
+    assert frontend is not None
+    prelude = (STD_MODULE_ROOT / "language/core.sl").read_bytes().hex()
+    source = """module std.data.collections
+class Value:
+    marker: int32 = 1
+export fn query(item: Value, values: list[Value]) -> bool:
+    let unique = list_held_once(values) and item_held_once(values, 0) and object_held_once(item)
+    let same = values_equal(item, item) and hash_of(item) == hash_of(item)
+    let secret = secret_hash_of(item)
+    let copied = clone_of([popcount(7)])
+    return unique and same and copied.get(0) == 3 and secret == secret
+"""
+    packet = f"sigil-native-analysis/1\n{prelude}\nstd.data.collections\t{source.encode().hex()}"
+    reply = frontend.run("semantic-wire", ["-"], packet.encode(), "<stdlib>")
+    assert (reply.returncode, reply.stderr) == (0, b"")
+    assert b"UNSUPPORTED\t" not in reply.stdout
+    assert b"SEMANTIC\t" not in reply.stdout
+
+
 @pytest.mark.e2e
 def test_native_list_spread_retains_objects_and_preserves_order(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(

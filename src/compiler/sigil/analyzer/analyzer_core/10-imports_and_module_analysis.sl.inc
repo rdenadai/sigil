@@ -281,6 +281,8 @@
         if self.module_name in ['std.data.collections', 'std.data.collections.queues']:
             self.register_std_native(anchor, 'index_error', 'sigil_index_error', ['operation', 'index', 'length'],
                                      ['string', 'int64', 'int64'], 'none', is_pure=true)
+            if self.module_name == 'std.data.collections':
+                self.register_collection_natives(anchor)
             return
         if self.module_name == 'std.chrono.time':
             self.register_time(anchor)
