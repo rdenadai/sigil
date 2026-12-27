@@ -2,6 +2,12 @@
 
 The runner compares one workload with two compiler executables, validates a known output on every run and emits paired CPU, wall time and peak RSS samples as CSV. It uses GNU time on Linux, alternates order and discards the first pair as warm-up. Use `run` to time generated programs, `build-cold` to time builds in fresh directories or `build-warm` to time builds that reuse their object caches. Choose a workload long enough for GNU time's centisecond resolution.
 
+Pass the saved CSV to `compare summary samples.csv` to report the median
+ratio of new to old for CPU time, wall time and peak memory. It uses the same
+paired verdict as the reference runner. A difference under 3%, or agreement
+in fewer than 90% of pairs, is labelled `noise`. A zero timing sample marks
+that metric as `unmeasurable`.
+
 From the repository root, with a native compiler and its runtime archive:
 
 ```sh

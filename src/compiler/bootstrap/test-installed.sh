@@ -18,6 +18,11 @@ mkdir -- "$output/diagnostics"
     --build-dir "$output/sanitized-tests" tests/properties/text_test.sl
 "$compiler" build --build-dir "$output/tools" tests/benchmarks/native/compare.sl
 "$output/tools/compare" validate "$compiler" "$output/benchmarks"
+samples="$output/benchmark-pairs.csv"
+printf '%s\n' 'variant,trial,user_s,system_s,wall_s,peak_kib' \
+    'old,1,0.8,0.2,2.0,100' 'new,1,0.3,0.2,2.0,125' > "$samples"
+summary=$("$output/tools/compare" summary "$samples")
+[[ "$summary" == $'metric,new_over_old,verdict\ncpu_s,0.5,better\nwall_s,1,noise\npeak_kib,1.25,worse' ]]
 package=docs/examples/02-intermediate/21-packages
 workspace=docs/examples/02-intermediate/21b-workspace
 "$compiler" fetch --locked "$package"

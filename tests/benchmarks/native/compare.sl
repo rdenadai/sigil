@@ -5,6 +5,7 @@ import std.files.io as io
 import std.files.path as path
 import std.system.env as env
 import std.system.process as process
+from paired_report import summarize_pairs
 
 @derive(FromJson)
 record ValidationCase:
@@ -142,6 +143,16 @@ async fn validate_suite(args: list[string]) -> Result[bool, Error]:
 
 async fn main() -> int32:
     let args = env.args()
+    if args.get(0, '') == 'summary':
+        if args.len() != 2:
+            print('usage: compare summary SAMPLES_CSV')
+            return 2
+        let valid = match await io.read_text(args.get(1)):
+            Err(error) => failure('summary', error.message)
+            Ok(report) => match summarize_pairs(report):
+                Err(error) => failure('summary', error.message)
+                Ok(_) => true
+        return valid ? 0 : 1
     if args.get(0, '') == 'validate':
         if args.len() not in [3, 4]:
             print('usage: compare validate COMPILER BUILD_DIR [WORKLOAD]')
