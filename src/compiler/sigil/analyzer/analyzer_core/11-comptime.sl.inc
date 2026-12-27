@@ -64,6 +64,9 @@
             if self.records.base(part.kind) == 'Result':
                 self.error(node.token, 'E0407', 'native comptime cannot embed a Result inside this value yet')
                 return ''
+            if self.records.class_layouts.get(self.records.base(part.kind)) is ClassLayout:
+                self.error(node.token, 'E0407', 'native comptime cannot embed a class inside this value yet')
+                return ''
             size += 8 + part.text.len()
             if size > 1048576 or pending.len() + part.items.len() > 131072:
                 self.error(node.token, 'E0409', 'the value is larger than 1 MiB')

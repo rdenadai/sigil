@@ -173,6 +173,23 @@ fn arithmetic(operator: string, left: int64, right: int64, kind: string) -> Resu
         return Ok(operator == '//' ? left // right : left % right)
     if operator == '**':
         return power(left, right, kind)
+    if operator == '&':
+        return Ok(left & right)
+    if operator == '|':
+        return Ok(left | right)
+    if operator == '^':
+        return Ok(left ^ right)
+    if operator in ['<<', '>>']:
+        let bits = kind in ['byte', 'int8'] ? 8 : kind == 'int32' ? 32 : 64
+        if right < 0 or right >= int64(bits):
+            return Err(constant_failure('the shift count is negative, or not less than the number of bits'))
+        if kind == 'byte':
+            return Ok(int64(operator == '<<' ? byte(left) << byte(right) : byte(left) >> byte(right)))
+        if kind == 'int8':
+            return Ok(int64(operator == '<<' ? int8(left) << int8(right) : int8(left) >> int8(right)))
+        if kind == 'int32':
+            return Ok(int64(operator == '<<' ? int32(left) << int32(right) : int32(left) >> int32(right)))
+        return Ok(operator == '<<' ? left << right : left >> right)
     return Err(ConstantProblem { message: `comptime evaluation does not support '{operator}' yet` })
 
 fn real_binary(operator: string, left: ConstantValue, right: ConstantValue, hint: string) -> Result[ConstantValue, ConstantProblem]:
@@ -243,6 +260,9 @@ export fn constant_unary(operator: string, value: ConstantValue) -> Result[Const
         return Ok(boolean_value(value.number == 0))
     if operator == '+':
         return Ok(value)
+    if operator == '~' and integer_type(value.kind):
+        let inverted = value.kind == 'byte' ? value.number ^ 255 : ~value.number
+        return scalar_value(value.kind, inverted)
     if operator == '-':
         if floating_type(value.kind):
             return floating_value(value.kind, -value.real)

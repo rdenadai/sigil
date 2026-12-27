@@ -73,7 +73,7 @@
     fn assign_local(self, node: Node, locals: ConstantScope, depth: int64) -> Result[None, ConstantProblem]:
         let target = node.children.get(0)
         if target.kind != 'Identifier':
-            return Err(unsupported(node))
+            return self.constant_object_assignment(node, target, locals, depth + 1)
         let scope = locals.owner(target.value)
         if scope is not ConstantScope or not scope.writable:
             return Err(ConstantProblem { code: 'E0406', message: `comptime cannot change '{target.value}' outside the called function` })
@@ -124,7 +124,7 @@
 
     fn for_statement(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantControl, ConstantProblem]:
         let bindings = node.children.get(0).children
-        if bindings.len() != 1 or bindings.get(0).kind != 'IdentifierPattern':
+        if bindings.len() != 1 or bindings.get(0).kind not in ['IdentifierPattern', 'WildcardPattern']:
             return Err(unsupported(node))
         let iterable = node.children.get(1)
         let body = node.children.get(2).children
@@ -187,6 +187,8 @@
             if statement.kind == 'ReturnStatement' and statement.children.len() == 1:
                 let value = try self.evaluate(statement.children.get(0), locals, depth + 1, hint)
                 return Ok(ConstantControl('return', value))
+            if statement.kind == 'ReturnStatement' and statement.children.len() == 0:
+                return Ok(ConstantControl('return', ConstantValue('none')))
             if statement.kind in ['BreakStatement', 'ContinueStatement']:
                 return Ok(ConstantControl(statement.token.kind.lower()))
             if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:

@@ -253,6 +253,9 @@
 
     fn member_call(self, receiver: ConstantValue, member: Node, locals: ConstantScope, depth: int64,
                    writable: bool) -> Result[ConstantValue, ConstantProblem]:
+        let object_layout = self.constant_class(receiver.kind)
+        if object_layout is ClassLayout:
+            return self.constant_object_member(receiver, object_layout, member, locals, depth + 1, writable)
         if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
             for index in 0..receiver.fields.len():
                 if receiver.fields.get(index) == member.value:
@@ -266,6 +269,19 @@
         if receiver.kind == 'string' and count == 1:
             let argument = try self.evaluate(member.children.get(0), locals, depth)
             return self.string_method(receiver.text, member, argument)
+        if receiver.kind == 'string' and member.value == 'replace' and count == 2:
+            let before = try self.evaluate(member.children.get(0), locals, depth)
+            let after = try self.evaluate(member.children.get(1), locals, depth)
+            if before.kind != 'string' or after.kind != 'string':
+                return Err(unsupported(member))
+            if before.text == '':
+                return Err(unsupported(member))
+            if after.text.len() > before.text.len():
+                let extra = after.text.len() - before.text.len()
+                let occurrences = receiver.text.split(before.text).len() - 1
+                if occurrences > (1048576 - receiver.text.len()) // extra:
+                    return Err(ConstantProblem { code: 'E0409', message: 'the value is larger than 1 MiB' })
+            return Ok(string_value(receiver.text.replace(before.text, after.text)))
         if family in ['list', 'array', 'tuple'] and member.value == 'get' and count == 1:
             let index = try self.evaluate(member.children.get(0), locals, depth)
             if index.number < 0 or index.number >= receiver.items.len():

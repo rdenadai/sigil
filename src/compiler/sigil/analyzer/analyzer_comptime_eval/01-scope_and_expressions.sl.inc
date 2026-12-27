@@ -1,5 +1,6 @@
 import std.numbers.math as math
 import std.formats.encoding as encoding
+from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
 from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, type_name
 from analyzer_symbols import Signature
@@ -30,6 +31,8 @@ class ConstantScope:
     pub values: map[string, ConstantValue]
     parent: Option[ConstantScope]
     pub writable: bool
+    pub method_class: string = ''
+    pub constructing: bool = false
 
     fn new(values: map[string, ConstantValue], parent: Option[ConstantScope] = None, writable: bool = true):
         self.values = values
@@ -134,6 +137,12 @@ export class ConstantEvaluator:
             let source = try self.evaluate(node.children.get(0), locals, depth + 1, kind)
             return constant_cast(kind, source)
         if node.kind == 'CallExpression':
+            if node.value == 'super':
+                return self.constant_super(node, locals, depth + 1)
+            if locals.owner(node.value) is None and not self.functions.contains(node.value):
+                let layout = self.constant_class(node.value)
+                if layout is ClassLayout:
+                    return self.constant_constructor(node, layout, locals, depth + 1)
             if node.value in ['Ok', 'Err'] and node.children.len() == 1 and not self.functions.contains(node.value):
                 return self.result_literal(node, locals, depth + 1, hint)
             return self.function_call(node, locals, depth + 1)
