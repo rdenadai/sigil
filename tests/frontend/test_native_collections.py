@@ -83,6 +83,37 @@ export fn query(item: Value, values: list[Value]) -> bool:
     assert b"SEMANTIC\t" not in reply.stdout
 
 
+def test_native_analyzer_resolves_standard_collection_fallback_get(native_frontend: None) -> None:
+    frontend = NativeFrontend.configured()
+    assert frontend is not None
+    prelude = (STD_MODULE_ROOT / "language/core.sl").read_bytes().hex()
+    standard = """module std.data.collections
+export class Lookup[K, V]:
+    pub fn get(self, key: K) -> Option[V]:
+        return None
+
+    fn get_or(self, key: K, fallback: V) -> V:
+        return fallback
+"""
+    client = """module client
+from std.data.collections import Lookup
+
+fn with_fallback(items: Lookup[int32, string]) -> string:
+    return items.get(1, 'fallback')
+
+fn optional_values(items: Lookup[int32, Option[string]]) -> Option[string]:
+    return items.get(key=1)
+
+fn ordinary_get(items: Lookup[int32, string]) -> Option[string]:
+    return items.get(1)
+"""
+    packet = f"sigil-native-analysis/1\n{prelude}\nstd.data.collections\t{standard.encode().hex()}\nclient\t{client.encode().hex()}"
+    reply = frontend.run("semantic-wire", ["-"], packet.encode(), "<stdlib>")
+    assert (reply.returncode, reply.stderr) == (0, b"")
+    assert b"UNSUPPORTED\t" not in reply.stdout
+    assert b"SEMANTIC\t" not in reply.stdout
+
+
 @pytest.mark.e2e
 def test_native_list_spread_retains_objects_and_preserves_order(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(

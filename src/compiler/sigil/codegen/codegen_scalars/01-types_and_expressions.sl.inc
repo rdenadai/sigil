@@ -3,7 +3,7 @@ from analyzer_comptime_math import ConstantValue
 import std.files.path as path
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
-from analyzer_collections import SortArguments, collection_argument, sort_arguments
+from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, sort_arguments
 from analyzer_ffi import is_c_pointer
 from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND

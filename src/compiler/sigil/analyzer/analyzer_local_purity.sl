@@ -171,6 +171,7 @@ class LocalPurity:
 
     fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
         let declared = self.classes.get(info.reference_name)
+        let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
         if declared is not ClassLayout:
             return PurityFailure { token: site.token }
         if info.reference_module == '@super':
@@ -193,7 +194,7 @@ class LocalPurity:
                 let target = self.classes.get(name)
                 if target is not ClassLayout:
                     return PurityFailure { token: site.token }
-                let method = target.methods.get(site.value)
+                let method = target.methods.get(method_name)
                 if method is not ClassMethod:
                     continue
                 if method.is_static or method.is_abstract or method.derived != '':
@@ -292,7 +293,7 @@ class LocalPurity:
             let failure = self.sequence(node.children, module_name, owner)
             if failure is PurityFailure:
                 return failure
-            if info.reference_module in ['@method', '@super']:
+            if info.reference_module in ['@method', '@method-fallback', '@super']:
                 return self.dispatch(node, info, module_name)
             if info.reference_module == '@collection' and self.collection(node, info.reference_name, module_name):
                 return None

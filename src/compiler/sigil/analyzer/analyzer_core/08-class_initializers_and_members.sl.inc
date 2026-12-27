@@ -396,8 +396,18 @@
         return self.class_member(access, layout, member, -1, on_class=true, receiver_kind=receiver, expected=expected)
 
     fn class_member(self, node: Node, layout: ClassLayout, member: Node, binding: int64, on_class: bool = false, receiver_kind: string = '', expected: string = '') -> string:
-        let name = member.value
         let calling = member.kind == 'CallExpression'
+        let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
+        let invocation = member
+        if not on_class and calling and member.value == 'get':
+            let fallback_owner = self.find_class_owner(layout, 'get_or', true)
+            if fallback_owner is ClassLayout and fallback_owner.module_name in ['std.data.collections', 'std.network.http.wire']:
+                let types = self.records.arguments(receiver)
+                let optional_values = types.len() == 2 and self.records.base(types.get(1)) == 'Option'
+                if member.children.len() == 2 or optional_values and collection_only_key(member):
+                    invocation := collection_get_fallback(member)
+        let name = invocation.value
+        let fallback = name != member.value
         let storage = self.static_owner(layout, name)
         if storage is ClassLayout and member.kind == 'ClassMemberAccess':
             if not on_class:
@@ -416,7 +426,7 @@
             if calling:
                 let method = owner.methods.get(name)
                 if method is ClassMethod:
-                    if not self.can_access_class_member(owner, method.public, member, 'method'):
+                    if not fallback and not self.can_access_class_member(owner, method.public, member, 'method'):
                         return ''
                     if name == 'new':
                         self.error(member.token, 'E0368', `Constructor 'new' must be called on its class`)
@@ -428,7 +438,6 @@
                     self.depend_on_class(layout)
                     if self.constructor and (node.value == 'self' or self.receiver_aliases.contains(binding)) and not self.allow_constructor_dispatch(member.token):
                         return ''
-                    let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
                     if not self.check_derived_use(receiver, owner, method, member.token):
                         return ''
                     if name == 'to_string' and self.records.has_core_method(receiver, name):
@@ -437,9 +446,9 @@
                     let root = node
                     loop root.kind == 'ReceiverMember':
                         root := root.children.get(0)
-                    let result = self.call_signature(member, self.member_signature(receiver, owner, method), expected,
+                    let result = self.call_signature(invocation, self.member_signature(receiver, owner, method), expected,
                                                      obligation_anchor=root.token)
-                    self.annotate(member, result, '@method', owner.name, variant=receiver)
+                    self.annotate(member, result, fallback ? '@method-fallback' : '@method', owner.name, variant=receiver)
                     if on_class:
                         self.annotate(node, result, '@static-receiver', layout.name, variant=receiver)
                     else:

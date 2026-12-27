@@ -10,19 +10,21 @@
 
     fn object_member(self, receiver: Operand, member: Node, token: Token, layout: LoweredClass) -> Result[Operand, CodegenError]:
         if member.kind == 'CallExpression':
-            let method = layout.method(member.value)
+            let info = self.kinds.get(key(member.kind, member.token, member.value))
+            let invocation = info is Annotation and info.reference_module == '@method-fallback' ? collection_get_fallback(member) : member
+            let method = layout.method(invocation.value)
             if method is not ClassMethod:
                 return Err(unsupported(member))
             let start = self.managed_slots.len()
             let held = self.hold_argument(receiver)
-            let owner = layout.methods.get(member.value)
+            let owner = layout.methods.get(invocation.value)
             if owner is not ClassLayout:
                 return Err(unsupported(member))
-            let callee_name = class_symbol(owner.name, `method.{member.value}`)
+            let callee_name = class_symbol(owner.name, `method.{invocation.value}`)
             let instance = Operand { ...held, kind: owner.name }
-            let values = try self.call_arguments(member, method.signature, owner.module_name, callee_name, instance,
+            let values = try self.call_arguments(invocation, method.signature, owner.module_name, callee_name, instance,
                                                  bindings=method.signature.class_bindings)
-            let callee = self.object_dispatch(held.value, layout.method_slot(member.value), member.value)
+            let callee = self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value)
             let result = self.object_invoke(callee, method.signature.return_type, values, held.value)
             self.release_temporaries(start)
             return Ok(result)

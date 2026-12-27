@@ -3,9 +3,9 @@ from parser_ast import Node
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, mentions_array_type, merge_class_orders
 from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
+from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, collection_method, collection_only_key, mutates_collection, sort_arguments
 from analyzer_comptime_eval import ConstantEvaluator, constant_site
 from analyzer_comptime_math import ConstantProblem, ConstantValue, scalar_value
-from analyzer_collections import SortArguments, collection_argument, collection_method, mutates_collection, sort_arguments
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name

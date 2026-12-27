@@ -5,6 +5,21 @@ from analyzer_symbols import AnalysisIssue, GenericParameters, Signature
 export fn mutates_collection(method: string) -> bool:
     return method in ['append', 'insert', 'set', 'pop', 'pop_first', 'add', 'remove', 'reverse', 'clear', 'sort']
 
+export fn collection_only_key(call: Node) -> bool:
+    if call.children.len() != 1:
+        return false
+    let argument = call.children.get(0)
+    return argument.kind not in ['SpreadExpression', 'TypeArguments'] and (argument.kind != 'NamedArgument' or argument.value == 'key')
+
+export fn collection_get_fallback(call: Node) -> Node:
+    let arguments: list[Node] = []
+    for argument in call.children:
+        arguments.append(argument)
+    if arguments.len() == 1:
+        let absent = Node('NoneLiteral', '', call.token, [])
+        arguments.append(arguments.get(0).kind == 'NamedArgument' ? Node('NamedArgument', 'fallback', call.token, [absent]) : absent)
+    return Node(call.kind, 'get_or', call.token, arguments)
+
 export class SortArguments:
     pub callback: Option[Node]
     pub descending: Option[Node]
