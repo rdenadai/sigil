@@ -134,16 +134,20 @@ export class Connection:
 
     async fn more(self) -> Result[bool, HttpError]:
         # A client can be quiet for long, and there are many of them.
-        if self.at == self.data.len():
+        if self.at != 0 and self.at == self.data.len():
             self.data := []
             self.at := 0
         let found = try await within(net.read(self.stream, int32(PIECE)), self.left())
         if found is None:
             return Ok(false)
-        let rest: list[byte] = []
-        append_bytes(rest, self.data, self.at, self.data.len())
-        append_bytes(rest, found, 0, found.len())
-        self.data := rest
+        if self.at == self.data.len():
+            # The runtime gives this read its own list.
+            self.data := found
+        else:
+            let rest: list[byte] = []
+            append_bytes(rest, self.data, self.at, self.data.len())
+            append_bytes(rest, found, 0, found.len())
+            self.data := rest
         self.at := 0
         return Ok(true)
 
@@ -262,8 +266,13 @@ export pure fn is_token(text: string) -> bool:
     for letter in encoding.utf8(text):
         let small = byte(letter | 0x20)
         let plain = small >= b'a' and small <= b'z' or letter >= b'0' and letter <= b'9'
-        if not plain and not encoding.utf8('!#$%&\'*+-.^_`|~').contains(letter):
-            return false
+        if not plain:
+            let punctuation = match letter:
+                b'!' or b'#' or b'$' or b'%' or b'&' or b'\'' or b'*' => true
+                b'+' or b'-' or b'.' or b'^' or b'_' or b'`' or b'|' or b'~' => true
+                _ => false
+            if not punctuation:
+                return false
     return text != ''
 
 # How a message shows where its body ends
