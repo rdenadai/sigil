@@ -502,6 +502,7 @@
             return
         self.validate_virtual_preconditions(layout)
         self.validate_inherited_postconditions(layout)
+        self.validate_inherited_pure_dispatch(layout)
         self.validate_static_names(layout)
         self.validate_inherited_members(layout)
         let constructor = layout.methods.get('new')

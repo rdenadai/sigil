@@ -644,3 +644,31 @@ def test_native_purity_checks_each_path_that_returns_a_list(
     assert (checked.returncode, checked.stderr) == (0, "")
     diagnostics = json.loads(checked.stdout)["diagnostics"]
     assert (not diagnostics) is allowed, diagnostics
+
+
+def test_native_rejects_an_impure_method_taken_from_another_base(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Loud:
+    pub fn size(self) -> int32:
+        print('called')
+        return 2
+
+class Quiet:
+    pub pure fn size(self) -> int32:
+        return 2
+
+class Combined(Loud, Quiet):
+    pub name: string = 'combined'
+
+fn measure(value: Quiet) -> int32:
+    ensures result == value.size()
+    return 2
+
+fn main() -> None:
+    print(measure(Combined()))
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"]
