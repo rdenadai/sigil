@@ -11,13 +11,21 @@ export class ConstantValue:
     pub real: float64
     pub text: string
     pub items: list[ConstantValue]
+    pub fields: list[string]
+    pub variant: string
+    pub frozen: bool
+    pub revision: int64 = 0
 
-    fn new(kind: string, number: int64 = 0, real: float64 = 0.0, text: string = '', items: list[ConstantValue] = []):
+    fn new(kind: string, number: int64 = 0, real: float64 = 0.0, text: string = '', items: list[ConstantValue] = [],
+           fields: list[string] = [], variant: string = '', frozen: bool = false):
         self.kind = kind
         self.number = number
         self.real = real
         self.text = text
         self.items = items
+        self.fields = fields
+        self.variant = variant
+        self.frozen = frozen
 
 export record ConstantProblem:
     code: string = 'E0405'
@@ -66,6 +74,10 @@ export fn constant_text(value: ConstantValue) -> Result[string, ConstantProblem]
 export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
     if kind == value.kind:
         return Ok(value)
+    if kind.starts_with('Option['):
+        let element = kind.slice(7, kind.len() - 1)
+        let items = value.kind == 'none' ? [] : [try constant_cast(element, value)]
+        return Ok(ConstantValue(kind, items=items))
     if kind == 'string':
         return Ok(string_value(try constant_text(value)))
     if kind == 'bool':
@@ -73,12 +85,40 @@ export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantVa
     if floating_type(kind):
         return floating_value(kind, real_of(value))
     if integer_type(kind):
+        if value.kind == 'string':
+            return parse_integer(kind, value.text)
         if floating_type(value.kind):
             if value.real < -9223372036854775808.0 or value.real >= 9223372036854775808.0:
                 return Err(constant_failure('the float value does not fit the integer type'))
             return scalar_value(kind, int64(value.real))
         return scalar_value(kind, value.number)
     return Err(ConstantProblem { code: 'E0407', message: `native comptime cannot embed '{kind}' yet` })
+
+fn parse_integer(kind: string, text: string) -> Result[ConstantValue, ConstantProblem]:
+    # Accumulating a negative number also covers the minimum signed value.
+    let start: int64 = 0
+    let end = text.len()
+    loop start < end and int32(char(text.slice(start, start + 1))) in [9, 10, 11, 12, 13, 32]:
+        start += 1
+    let sign = start < end ? text.slice(start, start + 1) : ''
+    let negative = sign == '-'
+    if sign in ['+', '-']:
+        start += 1
+    if end > start and text.ends_with('\n'):
+        end -= 1
+    if start == end:
+        return Err(constant_failure('invalid integer conversion'))
+    let limit = negative ? LOW : -HIGH
+    let result: int64 = 0
+    for digit in text.slice(start, end):
+        let decimal = int64(digit) - 48
+        if decimal < 0 or decimal > 9 or result < -922337203685477580:
+            return Err(constant_failure('invalid integer conversion'))
+        let scaled = result * 10
+        if scaled < limit + decimal:
+            return Err(constant_failure('invalid integer conversion'))
+        result := scaled - decimal
+    return scalar_value(kind, negative ? result : -result)
 
 fn product(left: int64, right: int64) -> Result[int64, ConstantProblem]:
     if left == 0 or right == 0:
@@ -173,6 +213,8 @@ fn string_binary(operator: string, left: string, right: string) -> Result[Consta
 export fn constant_binary(operator: string, left: ConstantValue, right: ConstantValue, hint: string = '') -> Result[ConstantValue, ConstantProblem]:
     if left.kind == 'string' and right.kind == 'string':
         return string_binary(operator, left.text, right.text)
+    if not scalar_constant(left.kind) or not scalar_constant(right.kind):
+        return Err(ConstantProblem { message: `comptime evaluation does not support '{operator}' for these types yet` })
     if operator == '/' or floating_type(left.kind) or floating_type(right.kind):
         return real_binary(operator, left, right, hint)
     let a = left.number
@@ -192,6 +234,9 @@ export fn constant_binary(operator: string, left: ConstantValue, right: Constant
                 left.kind == 'int32' or right.kind == 'int32' ? 'int32' : left.kind)
     let value = try arithmetic(operator, a, b, kind)
     return scalar_value(kind, value)
+
+fn scalar_constant(kind: string) -> bool:
+    return integer_type(kind) or floating_type(kind) or kind in ['char', 'bool', 'none']
 
 export fn constant_unary(operator: string, value: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
     if operator == 'NOT':

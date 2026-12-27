@@ -10,15 +10,36 @@
             return Ok(Operand { kind: kind, value: stored.number == 0 ? 'false' : 'true' })
         if kind == 'none' or width(kind) != 0:
             return Ok(Operand { kind: kind, value: stored.number.to_string() })
+        if kind.starts_with('Option['):
+            let payload = (stored.items.len() == 0 ? Operand { kind: 'none', value: '0' } :
+                try self.comptime_operand(node, stored.items.get(0)))
+            return self.convert(payload, kind, node)
+        if stored.variant != '' and stored.fields.len() == 0:
+            return Ok(Operand { kind: kind, value: enum_constant(kind, stored.variant) })
         let children: list[Node] = []
         for item in stored.items:
             let location = self.next_label().to_string()
             self.comptime_slots.set(location, item)
             children.append(Node('EmbeddedComptime', location, node.token, []))
+        if kind.starts_with('map['):
+            let pairs: list[Node] = []
+            for index in range(0, children.len(), 2):
+                pairs.append(Node('MapEntry', '', node.token, [children.get(index), children.get(index + 1)]))
+            return self.hashed_literal(Node('MapLiteral', '', node.token, pairs), kind)
+        if kind.starts_with('set['):
+            return self.hashed_literal(Node('SetLiteral', '', node.token, children), kind)
         if kind.starts_with('list['):
             return self.list_literal(Node('ListLiteral', '', node.token, children), kind)
         if kind.starts_with('array['):
             return self.array_literal(Node('ArrayLiteral', '', node.token, children), kind)
         if kind.starts_with('tuple['):
             return self.tuple_literal(Node('TupleLiteral', '', node.token, children), kind)
+        if (stored.fields.len() == children.len() and
+            (stored.variant != '' or self.layouts.record_layout(kind) is LoweredRecord)):
+            let fields: list[Node] = []
+            for index in 0..children.len():
+                fields.append(Node('NamedArgument', stored.fields.get(index), node.token, [children.get(index)]))
+            let record_node = Node('RecordLiteral', '', node.token, fields)
+            return stored.variant == '' ? self.record_expression(record_node, kind) :
+                self.enum_record_expression(record_node, kind, stored.variant)
         return Err(unsupported(node))

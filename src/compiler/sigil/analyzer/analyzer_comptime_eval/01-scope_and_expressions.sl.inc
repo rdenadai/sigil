@@ -1,0 +1,133 @@
+import std.numbers.math as math
+from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
+from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, type_name
+from analyzer_symbols import Signature
+from analyzer_records import EnumLayout, RecordField, RecordLayout, RecordLayouts
+from analyzer_text_literals import byte_literal_value
+from source_text import decode_source_text
+from parser_ast import Node
+
+const MAX_DEPTH: int64 = 128
+const MAX_STEPS: int64 = 50000
+
+export fn constant_site(node: Node) -> string:
+    return `{node.token.line}:{node.token.column}`
+
+fn unknown_value(name: string) -> ConstantProblem:
+    return ConstantProblem { message: `the value of '{name}' is not known at compile time` }
+
+fn unsupported(node: Node) -> ConstantProblem:
+    return ConstantProblem { message: `comptime evaluation does not support {node.kind} yet` }
+
+fn step_limit() -> ConstantProblem:
+    return ConstantProblem { code: 'E0409', message: 'comptime evaluation exceeded its step or recursion limit' }
+
+fn effectful() -> ConstantProblem:
+    return ConstantProblem { code: 'E0406', message: 'this comptime expression can perform an effect' }
+
+class ConstantScope:
+    pub values: map[string, ConstantValue]
+    parent: Option[ConstantScope]
+    pub writable: bool
+
+    fn new(values: map[string, ConstantValue], parent: Option[ConstantScope] = None, writable: bool = true):
+        self.values = values
+        self.parent = parent
+        self.writable = writable
+
+    pub fn owner(self, name: string) -> Option[ConstantScope]:
+        if self.values.contains(name):
+            return self
+        let outer = self.parent
+        return outer is ConstantScope ? outer.owner(name) : None
+
+    pub fn value(self, name: string) -> Option[ConstantValue]:
+        let scope = self.owner(name)
+        return scope is ConstantScope ? scope.values.get(name) : None
+
+class ConstantControl:
+    pub kind: string
+    pub value: Option[ConstantValue]
+
+    fn new(kind: string = '', value: Option[ConstantValue] = None):
+        self.kind = kind
+        self.value = value
+
+record ConstantRange:
+    first: int64
+    last: int64
+    step: int64
+    kind: string
+    inclusive: bool
+
+export class ConstantEvaluator:
+    functions: map[string, Signature]
+    globals: map[string, ConstantValue]
+    records: RecordLayouts
+    math_aliases: set[string]
+    steps: int64 = 0
+
+    fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts, math_aliases: set[string]):
+        self.functions = functions
+        self.globals = globals
+        self.records = records
+        self.math_aliases = math_aliases
+
+    pub fn expression(self, node: Node, locals: map[string, ConstantValue], hint: string = '') -> Result[ConstantValue, ConstantProblem]:
+        return self.evaluate(node, ConstantScope(locals, writable=false), 0, hint)
+
+    fn evaluate(self, node: Node, locals: ConstantScope, depth: int64, hint: string = '') -> Result[ConstantValue, ConstantProblem]:
+        self.steps += 1
+        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+            return Err(step_limit())
+        if node.kind == 'IntegerLiteral':
+            let value = integer_literal(node.value)
+            if value is int64:
+                return Ok(ConstantValue(fits_int32(value) ? 'int32' : 'int64', value))
+            return Err(constant_failure('integer literal is out of range'))
+        if node.kind in ['StringLiteral', 'TemplateText', 'CharLiteral']:
+            return self.string_literal(node, hint)
+        if node.kind == 'ByteLiteral':
+            let number = byte_literal_value(node.value)
+            return number is int64 ? Ok(ConstantValue('byte', number)) : Err(unsupported(node))
+        if node.kind == 'NoneLiteral':
+            return Ok(ConstantValue('none'))
+        if node.kind == 'StringTemplate':
+            return self.string_template(node, locals, depth + 1)
+        if node.kind in ['ListLiteral', 'ArrayLiteral', 'TupleLiteral']:
+            return self.sequence_literal(node, locals, depth + 1, hint)
+        if node.kind in ['MapLiteral', 'SetLiteral']:
+            return self.hashed_literal(node, locals, depth + 1, hint)
+        if node.kind == 'RecordLiteral':
+            return self.record_literal(node, locals, depth + 1, hint)
+        if node.kind == 'IndexExpression':
+            return self.sequence_item(node, locals, depth + 1)
+        if node.kind == 'FloatLiteral':
+            return self.float_literal(node, hint)
+        if node.kind == 'BooleanLiteral':
+            return Ok(boolean_value(node.value.lower() == 'true'))
+        if node.kind == 'Identifier':
+            let value = locals.value(node.value)
+            return value is ConstantValue ? Ok(value) : Err(unknown_value(node.value))
+        if node.kind in ['Parenthesized', 'ComptimeExpression']:
+            return self.evaluate(node.children.get(0), locals, depth + 1, hint)
+        if node.kind == 'UnaryExpression':
+            let value = try self.evaluate(node.children.get(0), locals, depth + 1, hint)
+            return constant_unary(node.token.kind, value)
+        if node.kind in ['BinaryExpression', 'LogicalExpression']:
+            return self.binary_expression(node, locals, depth + 1, hint)
+        if node.kind == 'TernaryExpression':
+            let condition = try self.evaluate(node.children.get(0), locals, depth + 1)
+            let branch = condition.number != 0 ? 1 : 2
+            return self.evaluate(node.children.get(branch), locals, depth + 1, hint)
+        if node.kind == 'CastExpression':
+            let kind = type_name(node.value)
+            let source = try self.evaluate(node.children.get(0), locals, depth + 1, kind)
+            return constant_cast(kind, source)
+        if node.kind == 'CallExpression':
+            return self.function_call(node, locals, depth + 1)
+        if node.kind in ['ClassMemberAccess', 'ReceiverMember']:
+            return self.member_expression(node, locals, depth + 1, hint)
+        if node.kind in ['AwaitExpression', 'PerformExpression', 'HandleExpression']:
+            return Err(effectful())
+        return Err(unsupported(node))

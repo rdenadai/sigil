@@ -27,7 +27,8 @@
         if inferred == '':
             return ''
         if (not integer_type(inferred) and not floating_type(inferred) and inferred not in ['bool', 'char', 'string', 'none'] and
-            self.records.base(inferred) not in ['list', 'array', 'tuple']):
+            self.records.base(inferred) not in ['list', 'array', 'tuple', 'map', 'set', 'Option'] and
+            self.records.get(inferred) is None and self.records.enum_type(inferred) is None):
             self.error(node.token, 'E0407', 'native comptime cannot embed this result type yet')
             return ''
         let functions: map[string, Signature] = {}

@@ -400,6 +400,8 @@ class ScalarFunction:
                 return Err(unsupported(node))
             return Ok(self.load_slot(stored, kind))
         if node.kind == 'RecordLiteral':
+            if object_call is Annotation and object_call.variant != '' and self.layouts.enums.get(kind) is EnumLayout:
+                return self.enum_record_expression(node, kind, object_call.variant)
             return self.record_expression(node, kind)
         if kind.starts_with('range[') and self.inline_range(node):
             return self.range_value(node, kind)

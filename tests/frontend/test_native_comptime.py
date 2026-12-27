@@ -1,4 +1,4 @@
-"""Check native compile-time scalar evaluation and error boundaries."""
+"""Check native compile-time evaluation, emitted values and error boundaries."""
 
 import json
 import os
@@ -8,6 +8,102 @@ import subprocess
 import pytest
 
 from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_comptime_embeds_maps_with_enum_and_record_values(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """enum Rule:
+    Every
+    Port { number: int32 }
+
+record Route:
+    name: string
+    rules: list[Rule]
+
+fn read_routes(text: string) -> map[string, Route]:
+    let routes: map[string, Route] = {}
+    for word in text.split(';'):
+        let parts = word.split('=')
+        let rules = [Rule.Every]
+        if parts.get(1) != '*':
+            rules := [Rule.Port { number: int32(parts.get(1)) }]
+        routes.set(parts.get(0), Route { name: parts.get(0), rules: rules })
+    return routes
+
+fn port(rule: Rule) -> int32:
+    return match rule:
+        Rule.Every => 0
+        Rule.Port { number } => number
+
+const ROUTES = comptime read_routes('web=8080;all=*;web=443')
+
+fn main() -> None:
+    let missing = Route { name: 'missing', rules: [Rule.Port { number: 99 }] }
+    print(len(ROUTES))
+    print(port(ROUTES.get('web', missing).rules.get(0)))
+    print(port(ROUTES.get('all', missing).rules.get(0)))
+    print(port(missing.rules.get(0)))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\n443\n0\n99\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_binds_tuple_sizes_and_embeds_options(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn size() -> tuple[int32, int32]:
+    return (3, 2)
+
+fn find(key: string) -> Option[int32]:
+    return {'present': 4}.get(key)
+
+const (WIDTH, HEIGHT) = comptime size()
+const MISSING = comptime find('absent')
+const PRESENT = comptime find('present')
+
+fn main() -> None:
+    let row: array[int32, WIDTH] = ![HEIGHT, HEIGHT, HEIGHT]
+    print(row)
+    print(MISSING ?? 5)
+    print(PRESENT ?? 6)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "[2, 2, 2]\n5\n4\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_preserves_collection_snapshots(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """record Packet:
+    sequence: list[int32]
+
+fn captured() -> tuple[Packet, list[list[int32]], map[string, list[int32]]]:
+    let sequence = [1]
+    let packet = Packet { sequence: sequence }
+    let rows = [sequence]
+    let table = {'before': sequence}
+    sequence.append(2)
+    table.set('after', sequence)
+    return (packet, rows, table)
+
+fn main() -> None:
+    let (packet, rows, table) = comptime captured()
+    print(packet.sequence)
+    print(rows)
+    print(table)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "[1]\n[[1]]\n{before: [1], after: [1, 2]}\n", "")
 
 
 @pytest.mark.e2e

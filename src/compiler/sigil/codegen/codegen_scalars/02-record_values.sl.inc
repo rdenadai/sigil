@@ -41,6 +41,27 @@
         let _ = self.managed_slots.pop()
         return Ok(Operand { kind: kind, value: aggregate, owned: true })
 
+    fn enum_record_expression(self, node: Node, kind: string, variant: string) -> Result[Operand, CodegenError]:
+        let enumeration = self.layouts.enums.get(kind)
+        if enumeration is not EnumLayout:
+            return Err(unsupported(node))
+        let payload_kind = enumeration.records.get(variant, '')
+        let tag: int64 = 0
+        loop tag < enumeration.variants.len() and enumeration.variants.get(tag) != variant:
+            tag += 1
+        if tag == enumeration.variants.len() or payload_kind == '':
+            return Err(unsupported(node))
+        let payload = try self.record_expression(node, payload_kind)
+        let ty = self.layouts.llvm_type(payload_kind)
+        let slot = self.entry_slot(ty)
+        self.lines.append(`    store {ty} {payload.value}, ptr {slot}`)
+        let operations = element_operations(payload_kind)
+        let table = `@.sigil.enum.table.{encoding.hex(encoding.utf8(payload_kind))}`
+        self.element_types.add(payload_kind)
+        self.native_declarations.set(table, `{table} = private constant [2 x ptr] [ptr @sigil_enum_destroy, ptr @{operations}]`)
+        let pointer = self.output(`call ptr @sigil_enum_new(ptr {table}, i64 {tag}, ptr {slot})`)
+        return Ok(Operand { kind: kind, value: pointer, owned: true })
+
     fn insert_record_field(self, ty: string, aggregate: string, index: int64, operand: Operand, replacing: bool) -> string:
         let field_type = self.layouts.llvm_type(operand.kind)
         let value = self.snapshot(operand)

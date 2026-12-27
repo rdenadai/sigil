@@ -1,0 +1,320 @@
+    fn string_literal(self, node: Node, hint: string) -> Result[ConstantValue, ConstantProblem]:
+        let text = decode_source_text(node.value)
+        return match text:
+            Ok(value) => self.decoded_text(node, hint, value)
+            Err(problem) => Err(ConstantProblem { message: problem.message })
+
+    fn decoded_text(self, node: Node, hint: string, value: string) -> Result[ConstantValue, ConstantProblem]:
+        if node.kind == 'CharLiteral' or hint == 'char':
+            if value.len() != 1:
+                return Err(constant_failure('char literal must decode to one character'))
+            return Ok(ConstantValue('char', int64(char(value))))
+        return Ok(string_value(value))
+
+    fn string_template(self, node: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        let pieces: list[string] = []
+        let count: int64 = 0
+        for child in node.children:
+            let value = try self.evaluate(child, locals, depth)
+            let text = try constant_text(value)
+            count += text.len()
+            if count > 1048576:
+                return Err(ConstantProblem { code: 'E0409', message: 'the value is larger than 1 MiB' })
+            pieces.append(text)
+        return Ok(string_value(''.join(pieces)))
+
+    fn sequence_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
+        let family = match node.kind:
+            'ListLiteral' => 'list'
+            'ArrayLiteral' => 'array'
+            _ => 'tuple'
+        let known = self.records.base(hint) == family ? self.records.arguments(hint) : []
+        let items: list[ConstantValue] = []
+        let item_types: list[string] = []
+        let element = family != 'tuple' and known.len() > 0 ? known.get(0) : ''
+        for index in 0..node.children.len():
+            let child = node.children.get(index)
+            let wanted = (family == 'tuple' and index < known.len() ? known.get(index) : element)
+            let value = try self.evaluate(child, locals, depth, wanted)
+            let item = wanted == '' ? value : try constant_cast(wanted, value)
+            items.append(try self.snapshot(item, depth))
+            item_types.append(item.kind)
+            if family != 'tuple':
+                element := item.kind
+        if family != 'tuple' and element == '':
+            return Err(unsupported(node))
+        let parts = (family == 'tuple' ? item_types :
+                     family == 'array' ? [element, items.len().to_string()] : [element])
+        let kind = self.records.apply_type(family, parts)
+        return Ok(ConstantValue(kind, items=items))
+
+    fn sequence_item(self, node: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        let value = try self.evaluate(node.children.get(0), locals, depth)
+        let number = try self.evaluate(node.children.get(1), locals, depth)
+        let position = number.number
+        if value.kind == 'string':
+            if position < 0 or position >= value.text.len():
+                return Err(constant_failure('string index is out of bounds'))
+            let character = char(value.text.slice(position, position + 1))
+            return Ok(ConstantValue('char', int64(character)))
+        if self.records.base(value.kind) not in ['list', 'array', 'tuple']:
+            return Err(unsupported(node))
+        if position < 0 or position >= value.items.len():
+            return Err(constant_failure('collection index is out of bounds'))
+        return Ok(value.items.get(position))
+
+    fn hashed_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
+        let mapping = node.kind == 'MapLiteral' or self.records.base(hint) == 'map' and node.children.len() == 0
+        let family = mapping ? 'map' : 'set'
+        let known = self.records.base(hint) == family ? self.records.arguments(hint) : []
+        let key_kind = known.len() > 0 ? known.get(0) : ''
+        let item_kind = known.len() > 1 ? known.get(1) : ''
+        let items: list[ConstantValue] = []
+        for child in node.children:
+            let key = try self.evaluate(mapping ? child.children.get(0) : child, locals, depth, key_kind)
+            if key_kind == '':
+                key_kind := key.kind
+            let needle = try constant_cast(key_kind, key)
+            let index = try self.hashed_index(items, needle, mapping)
+            if mapping:
+                let value = try self.evaluate(child.children.get(1), locals, depth, item_kind)
+                if item_kind == '':
+                    item_kind := value.kind
+                let stored = try constant_cast(item_kind, value)
+                self.map_store(items, index, needle, try self.snapshot(stored, depth))
+            else if index < 0:
+                items.append(needle)
+        if key_kind == '' or mapping and item_kind == '':
+            return Err(unsupported(node))
+        let kind = self.records.apply_type(family, mapping ? [key_kind, item_kind] : [key_kind])
+        return Ok(ConstantValue(kind, items=items))
+
+    fn hashed_index(self, items: list[ConstantValue], needle: ConstantValue, mapping: bool) -> Result[int64, ConstantProblem]:
+        let stride: int64 = mapping ? 2 : 1
+        let kind = needle.kind
+        if not integer_type(kind) and not floating_type(kind) and kind not in ['bool', 'string', 'char']:
+            return Err(ConstantProblem { message: `comptime cannot compare hashed keys of type '{kind}' yet` })
+        for position in range(0, items.len(), stride):
+            self.steps += 1
+            if self.steps > MAX_STEPS:
+                return Err(step_limit())
+            let key = items.get(position)
+            let same = (kind == 'string' ? key.text == needle.text :
+                floating_type(kind) ? key.real == needle.real : key.number == needle.number)
+            if same:
+                return Ok(position)
+        return Ok(-1)
+
+    fn map_store(self, items: list[ConstantValue], index: int64, key: ConstantValue, value: ConstantValue) -> None:
+        if index < 0:
+            items.append(key)
+            items.append(value)
+        else:
+            items.set(index + 1, value)
+
+    fn hashed_method(self, receiver: ConstantValue, member: Node, locals: ConstantScope, depth: int64,
+                     mapping: bool, writable: bool) -> Result[ConstantValue, ConstantProblem]:
+        let name = member.value
+        let count = member.children.len()
+        if count < 1 or count > 2:
+            return Err(unsupported(member))
+        let types = self.records.arguments(receiver.kind)
+        let key_kind = types.get(0)
+        let key = try constant_cast(key_kind, try self.evaluate(member.children.get(0), locals, depth, key_kind))
+        let items = receiver.items
+        let index = try self.hashed_index(items, key, mapping)
+        if name == 'contains' and count == 1:
+            return Ok(boolean_value(index >= 0))
+        if name in ['set', 'add', 'remove'] and not writable:
+            return Err(effectful())
+        if name in ['set', 'add', 'remove'] and receiver.frozen:
+            return Err(constant_failure('cannot change a frozen collection'))
+        if not mapping:
+            if name == 'add' and count == 1:
+                if index < 0:
+                    items.append(key)
+                    receiver.revision += 1
+                return Ok(boolean_value(index < 0))
+            if name == 'remove' and count == 1:
+                if index >= 0:
+                    let _ = items.remove(index)
+                    receiver.revision += 1
+                return Ok(boolean_value(index >= 0))
+            return Err(unsupported(member))
+        let item_kind = types.get(1)
+        let fallback = count == 2 ? try self.evaluate(member.children.get(1), locals, depth, item_kind) : ConstantValue('none')
+        if name == 'set' and count == 2:
+            let converted = try constant_cast(item_kind, fallback)
+            self.map_store(items, index, key, try self.snapshot(converted, depth))
+            return Ok(ConstantValue('none'))
+        if name == 'get':
+            let found = index >= 0 ? items.get(index + 1) : fallback
+            let result = count == 2 ? item_kind : self.records.apply_type('Option', [item_kind])
+            return constant_cast(result, found)
+        return Err(unsupported(member))
+
+    fn record_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
+        let layout = self.records.get(node.value)
+        if layout is not RecordLayout:
+            return Err(unsupported(node))
+        let enumeration = self.records.owner_of_variant(layout.name)
+        let result = enumeration is EnumLayout ? enumeration.name : layout.name
+        let contextual = self.records.base(hint) == result ? hint : result
+        let arguments = self.records.arguments(contextual)
+        if layout.generics.names.len() != arguments.len():
+            return Err(unsupported(node))
+        let bindings = self.records.bindings(layout, self.records.apply_type(layout.name, arguments))
+        let values: map[string, ConstantValue] = {}
+        for argument in node.children:
+            if argument.kind == 'SpreadExpression':
+                let value = try self.evaluate(argument.children.get(0), locals, depth, contextual)
+                for index in 0..value.fields.len():
+                    values.set(value.fields.get(index), value.items.get(index))
+                continue
+            if argument.kind != 'NamedArgument':
+                return Err(unsupported(argument))
+            let field = layout.field(argument.value)
+            if field is not RecordField:
+                return Err(unsupported(argument))
+            let kind = self.records.substitute(field.kind, bindings)
+            let source = try self.evaluate(argument.children.get(0), locals, depth, kind)
+            values.set(field.name, try self.snapshot(try constant_cast(kind, source), depth))
+        let fields: list[string] = []
+        let items: list[ConstantValue] = []
+        for field in layout.fields:
+            let value = values.get(field.name)
+            if value is not ConstantValue:
+                return Err(ConstantProblem { message: `comptime cannot evaluate the default for '{field.name}' yet` })
+            fields.append(field.name)
+            items.append(value)
+        let names = layout.source_name.split('.')
+        let variant = enumeration is EnumLayout ? names.get(names.len() - 1) : ''
+        return Ok(ConstantValue(contextual, items=items, fields=fields, variant=variant))
+
+    fn snapshot(self, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        let family = self.records.base(value.kind)
+        if value.frozen or family not in ['list', 'array', 'map', 'set', 'tuple', 'Option']:
+            return Ok(value)
+        self.steps += 1 + value.items.len()
+        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+            return Err(step_limit())
+        let items: list[ConstantValue] = []
+        for part in value.items:
+            items.append(try self.snapshot(part, depth + 1))
+        return Ok(ConstantValue(value.kind, items=items, frozen=true))
+
+    fn module_math(self, member: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        if member.kind != 'CallExpression':
+            return match member.value:
+                'PI' => floating_value('float64', math.PI)
+                'TAU' => floating_value('float64', math.TAU)
+                'E' => floating_value('float64', math.E)
+                _ => Err(unsupported(member))
+        if member.children.len() != 1:
+            return Err(unsupported(member))
+        let input = try self.evaluate(member.children.get(0), locals, depth, 'float64')
+        let number = (try constant_cast('float64', input)).real
+        return match member.value:
+            'sin' => floating_value('float64', math.sin(number))
+            'cos' => floating_value('float64', math.cos(number))
+            'sqrt' => floating_value('float64', math.sqrt(number))
+            'exp' => floating_value('float64', math.exp(number))
+            'log' => floating_value('float64', math.log(number))
+            'floor' => floating_value('float64', math.floor(number))
+            'ceil' => floating_value('float64', math.ceil(number))
+            'trunc' => floating_value('float64', math.trunc(number))
+            'round' => floating_value('float64', math.round(number))
+            _ => Err(unsupported(member))
+
+    fn member_expression(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
+        if node.kind == 'ReceiverMember' and node.children.len() == 2:
+            let receiver = try self.evaluate(node.children.get(0), locals, depth)
+            return self.member_call(receiver, node.children.get(1), locals, depth, true)
+        if node.children.len() != 1:
+            return Err(unsupported(node))
+        let member = node.children.get(0)
+        let owner = locals.owner(node.value)
+        if owner is not ConstantScope:
+            let enumeration = self.records.enum_type(node.value)
+            if enumeration is EnumLayout and member.kind == 'ClassMemberAccess':
+                let layout = self.records.get(enumeration.records.get(member.value, ''))
+                let kind = self.records.base(hint) == enumeration.name ? hint : enumeration.name
+                if layout is RecordLayout and layout.fields.len() == 0 and enumeration.generics.names.len() == self.records.arguments(kind).len():
+                    return Ok(ConstantValue(kind, variant=member.value))
+            return self.math_aliases.contains(node.value) ? self.module_math(member, locals, depth) :
+                Err(unknown_value(node.value))
+        let value = owner.value(node.value)
+        if value is not ConstantValue:
+            return Err(unknown_value(node.value))
+        return self.member_call(value, member, locals, depth, owner.writable)
+
+    fn member_call(self, receiver: ConstantValue, member: Node, locals: ConstantScope, depth: int64,
+                   writable: bool) -> Result[ConstantValue, ConstantProblem]:
+        if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+            for index in 0..receiver.fields.len():
+                if receiver.fields.get(index) == member.value:
+                    return Ok(receiver.items.get(index))
+        if member.kind != 'CallExpression':
+            return Err(unsupported(member))
+        let family = self.records.base(receiver.kind)
+        let count = member.children.len()
+        if member.value == 'len' and count == 0:
+            return Ok(ConstantValue('int64', self.length(receiver)))
+        if receiver.kind == 'string' and count == 1:
+            let argument = try self.evaluate(member.children.get(0), locals, depth)
+            return self.string_method(receiver.text, member, argument)
+        if family in ['list', 'array', 'tuple'] and member.value == 'get' and count == 1:
+            let index = try self.evaluate(member.children.get(0), locals, depth)
+            if index.number < 0 or index.number >= receiver.items.len():
+                return Err(constant_failure('collection index is out of bounds'))
+            return Ok(receiver.items.get(index.number))
+        if family == 'list' and member.value == 'append' and count == 1:
+            if not writable:
+                return Err(effectful())
+            if receiver.frozen:
+                return Err(constant_failure('cannot change a frozen list'))
+            let element = self.records.arguments(receiver.kind).get(0)
+            let value = try self.evaluate(member.children.get(0), locals, depth, element)
+            receiver.items.append(try self.snapshot(try constant_cast(element, value), depth))
+            receiver.revision += 1
+            return Ok(ConstantValue('none'))
+        if family in ['map', 'set']:
+            return self.hashed_method(receiver, member, locals, depth, family == 'map', writable)
+        return Err(unsupported(member))
+
+    fn length(self, value: ConstantValue) -> int64:
+        return (value.kind == 'string' ? value.text.len() :
+            self.records.base(value.kind) == 'map' ? value.items.len() // 2 : value.items.len())
+
+    fn string_method(self, receiver: string, member: Node, argument: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
+        if member.value == 'join' and self.records.base(argument.kind) in ['list', 'array', 'tuple']:
+            let pieces: list[string] = []
+            let count: int64 = 0
+            for item in argument.items:
+                if item.kind != 'string':
+                    return Err(unsupported(member))
+                count += item.text.len() + (pieces.len() == 0 ? 0 : receiver.len())
+                if count > 1048576:
+                    return Err(ConstantProblem { code: 'E0409', message: 'the value is larger than 1 MiB' })
+                pieces.append(item.text)
+            return Ok(string_value(receiver.join(pieces)))
+        if argument.kind != 'string':
+            return Err(unsupported(member))
+        if member.value == 'split' and argument.text != '':
+            let items: list[ConstantValue] = []
+            for piece in receiver.split(argument.text):
+                items.append(string_value(piece))
+            return Ok(ConstantValue(self.records.apply_type('list', ['string']), items=items))
+        return match member.value:
+            'starts_with' => Ok(boolean_value(receiver.starts_with(argument.text)))
+            'ends_with' => Ok(boolean_value(receiver.ends_with(argument.text)))
+            'contains' => Ok(boolean_value(receiver.contains(argument.text)))
+            _ => Err(unsupported(member))
+
+    fn float_literal(self, node: Node, hint: string) -> Result[ConstantValue, ConstantProblem]:
+        let text = node.value.replace('_', '')
+        let kind = hint == 'float64' or not fitting_decimal(text, 'float32') ? 'float64' : 'float32'
+        return match float64.parse(text):
+            Ok(value) => floating_value(kind, value)
+            Err(_) => fitting_decimal(text, 'float64') ? floating_value(kind, 0.0) :
+                Err(constant_failure('float literal is out of range'))

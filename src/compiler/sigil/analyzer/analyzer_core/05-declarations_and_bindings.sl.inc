@@ -448,6 +448,11 @@
         if not self.destructured_leaves(pattern, kind, leaves, names):
             return
         let replacing = node.kind == 'DestructuringAssignment'
+        let integers: map[string, int64] = {}
+        if not replacing and node.value == 'const' and value.kind == 'ComptimeExpression':
+            let computed = self.comptime_values.get(constant_site(value))
+            if computed is ConstantValue:
+                self.comptime_pattern_integers(pattern, computed, integers)
         let scoped = self.scope != '' or self.parent_scopes.len() > 0
         let occupied = scoped ? self.local_names : self.module_names
         for leaf in leaves:
@@ -484,7 +489,20 @@
                                   self.records.contains(target.value)):
                     self.skip(target.token)
                     return
-                self.bind_declaration(target, leaf.kind, None, immutable_pattern=node.value == 'const')
+                self.bind_declaration(target, leaf.kind, integers.get(target.value), immutable_pattern=node.value == 'const')
+
+    fn comptime_pattern_integers(self, pattern: Node, value: ConstantValue, integers: map[string, int64]) -> None:
+        if pattern.kind in ['IdentifierPattern', 'ShorthandPattern'] and integer_type(value.kind):
+            integers.set(pattern.value, value.number)
+        else if pattern.kind == 'TuplePattern' and self.records.base(value.kind) == 'tuple':
+            for index in 0..pattern.children.len():
+                if index < value.items.len():
+                    self.comptime_pattern_integers(pattern.children.get(index), value.items.get(index), integers)
+        else if pattern.kind == 'StructPattern':
+            for field in pattern.children:
+                for index in 0..value.fields.len():
+                    if value.fields.get(index) == field.value:
+                        self.comptime_pattern_integers(field.children.get(0), value.items.get(index), integers)
 
     fn destructured_leaves(self, pattern: Node, kind: string, leaves: list[DestructuredLeaf], names: set[string]) -> bool:
         if pattern.kind == 'WildcardPattern' or pattern.value == '_':
