@@ -1,0 +1,432 @@
+    fn yield_statement(self, node: Node) -> None:
+        let wanted = self.generator_type()
+        let delegates = node.kind == 'YieldFromStatement'
+        let label = delegates ? 'yield from' : 'yield'
+        if wanted == '':
+            if self.current_class != '' or self.lambda_depth != 0:
+                self.skip(node.token)
+                return
+            let message = self.in_async_function() ? 'yield is not allowed in an async function' : `{label} is only allowed in a function body`
+            self.error(node.token, 'E0326', message)
+            return
+        if self.finally_depth != 0:
+            self.error(node.token, 'E0326', `{label} is not allowed inside finally`)
+            return
+        let operand = node.children.get(0)
+        let actual = self.expression_type(operand, delegates ? '' : wanted)
+        if actual == '':
+            return
+        let kind = delegates ? self.iterator_element(actual) : actual
+        if kind == '':
+            self.error(operand.token, 'E0300', `yield from requires an Iterator or a source accepted by iter(), not {self.records.shown(actual)}`)
+            return
+        if delegates and not self.check_iteration_element(kind, node.token):
+            return
+        if delegates ? kind != wanted : not self.can_store(wanted, kind, operand):
+            let help = delegates ? `Delegate to a source of {wanted} values` : `Yield a value of type {wanted}`
+            self.error(operand.token, 'E0300', `Cannot yield {self.records.shown(kind)} from a generator of Iterator[{wanted}]`, help=help)
+            return
+        if delegates:
+            self.annotate(node, 'none', '@yield-source', kind)
+        else:
+            self.annotate(node, 'none')
+
+    fn iterator_callback(self, node: Node) -> string:
+        let name = node.value
+        let reducing = name == 'reduce'
+        let terminal = reducing or name == 'each'
+        let count: int64 = reducing ? 3 : 2
+        let arguments: list[Node] = []
+        let anchors: list[Token] = []
+        let spread = false
+        for argument in node.children:
+            if argument.kind == 'SpreadExpression':
+                let value = argument.children.get(0)
+                if value.kind != 'TupleLiteral':
+                    self.skip(argument.token)
+                    return ''
+                spread := true
+                for item in value.children:
+                    arguments.append(item)
+                    anchors.append(argument.token)
+            else if argument.kind in ['NamedArgument', 'TypeArguments']:
+                self.skip(argument.token)
+                return ''
+            else:
+                arguments.append(argument)
+                anchors.append(argument.token)
+        if arguments.len() != count:
+            self.error(node.token, 'E0306', `{name} expects {count} argument(s), got {arguments.len()}`,
+                       help=`Provide {count} arguments`)
+            return ''
+        let source = self.expression_type(arguments.get(0))
+        if source == '':
+            return ''
+        let element = self.iterator_element(source)
+        if element == '':
+            let detail = terminal ? '' : ' as its first argument'
+            self.error(node.token, 'E0307', `{name} expects an iterable source{detail}`)
+            return ''
+        if not self.check_iteration_element(element, node.token):
+            return ''
+        let seed = reducing ? self.expression_type(arguments.get(1)) : 'none'
+        if seed == '':
+            return ''
+        let callback = arguments.get(count - 1)
+        let anchor = anchors.get(count - 1)
+        if callback.kind == 'Identifier' and self.lookup(callback.value) < 0:
+            let index = self.functions.get(callback.value, -1)
+            let target = index < 0 ? self.imported_functions.get(callback.value) : self.signatures.get(index)
+            if target is Signature:
+                if terminal:
+                    self.track_blocking_call(node, target)
+                else if target.effects.len() > 0 or target.blocking:
+                    self.error(anchor, 'E0375', `{name} callback must be effect-set pure`)
+                    return ''
+        let parts = reducing ? [seed, element, seed] : [element, name == 'filter' ? 'bool' : (terminal ? 'none' : '')]
+        let contextual = self.records.apply_type('Callable', parts)
+        let kind = self.expression_type(callback, contextual)
+        if kind == '':
+            return ''
+        let types = self.records.arguments(kind)
+        if not self.records.is_callable_kind(kind) or types.len() != count:
+            self.error(anchor, 'E0307', `{name} expects a {reducing ? 'binary' : 'unary'} callback`)
+            return ''
+        let required = callable_effects(kind)
+        if terminal:
+            for requirement in required:
+                if requirement == 'Blocking':
+                    if self.in_async_function():
+                        self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task')
+                        return ''
+                else:
+                    if self.finally_depth != 0:
+                        self.error(node.token, 'E0375', 'finally cannot suspend')
+                        return ''
+                    if not self.require_effect(requirement, node.token):
+                        return ''
+            if reducing and (types.get(0) != seed or types.get(1) != element):
+                self.error(anchor, 'E0307', 'reduce callback parameters do not match seed and element types')
+                return ''
+            if reducing and types.get(2) != seed:
+                self.error(anchor, 'E0307', 'reduce callback must return the accumulator type')
+                return ''
+            if not reducing and (types.get(0) != element or types.get(1) != 'none'):
+                self.error(anchor, 'E0307', 'each callback must be T -> None')
+                return ''
+            let result = self.records.apply_type('Result', [seed, PIPELINE_ERROR_KIND])
+            if spread:
+                self.annotate(node, result, '@builtin-spread')
+            return result
+        if required.len() != 0:
+            self.error(anchor, 'E0375', `{name} callback must be effect-set pure`)
+            return ''
+        if types.get(0) != element:
+            self.error(anchor, 'E0307', `{name} callback parameter does not match element type`)
+            return ''
+        let result = types.get(1)
+        if name == 'transform' and result == 'none':
+            self.error(anchor, 'E0307', 'transform callback must return a value')
+            return ''
+        if name == 'filter' and result != 'bool':
+            self.error(anchor, 'E0307', 'filter callback must return bool')
+            return ''
+        if not self.check_iteration_element(result, callback.token):
+            return ''
+        let output = self.records.apply_type('Iterator', [name == 'filter' ? element : result])
+        if spread:
+            self.annotate(node, output, '@builtin-spread')
+        return output
+
+    fn iterator_call(self, node: Node) -> string:
+        let builtin = node.value
+        let expected: int64 = builtin in ['take', 'skip'] ? 2 : 1
+        if node.children.len() != expected:
+            self.error(node.token, 'E0306', `{builtin} expects {expected} argument(s), got {node.children.len()}`)
+            return ''
+        let argument = node.children.get(0)
+        let source = self.expression_type(argument)
+        if source == '':
+            return ''
+        if builtin == 'iter':
+            let layout = self.classes.get(self.records.base(source))
+            if layout is ClassLayout:
+                return self.class_iterator(node, source, layout, 'iter', 'iter expects an iterable source', 'E0307')
+        let element = self.iterator_element(source)
+        if builtin == 'next':
+            if self.records.base(source) != 'Iterator':
+                self.error(node.token, 'E0307', 'next expects Iterator')
+                return ''
+        else if element == '':
+            if builtin == 'iter':
+                self.error(node.token, 'E0307', 'iter requires a variadic tuple, list, set, array, range, or string')
+            else:
+                self.skip(node.token)
+            return ''
+        if self.records.base(source) != 'Iterator' and not self.check_iteration_element(element, node.token):
+            return ''
+        if builtin == 'next' or builtin == 'to_list':
+            let contents = self.records.apply_type(builtin == 'next' ? 'Option' : 'list', [element])
+            return self.records.apply_type('Result', [contents, PIPELINE_ERROR_KIND])
+        if expected == 2:
+            let count = node.children.get(1)
+            let kind = self.expression_type(count)
+            if kind not in ['int8', 'int32', 'int64']:
+                self.error(count.token, 'E0307', `{builtin} expects an integer count`)
+                return ''
+            let known = self.integer_constant(count)
+            if (known ?? 0) < 0:
+                self.skip(count.token)
+                return ''
+        return self.records.apply_type('Iterator', [element])
+
+    fn reversed_call(self, node: Node) -> string:
+        if node.children.len() != 1 or node.children.get(0).kind == 'NamedArgument':
+            self.error(node.token, 'E0306', 'reversed expects exactly one value')
+            return ''
+        let source = node.children.get(0)
+        if source.kind == 'SpreadExpression':
+            self.error(node.token, 'E0381', 'reversed cannot spread its argument')
+            return ''
+        if source.kind == 'TypeArguments':
+            self.skip(node.token)
+            return ''
+        let kind = self.expression_type(source)
+        if kind == '':
+            return ''
+        let family = self.records.base(kind)
+        if kind == 'string' or family in ['list', 'array', 'range', 'tuple...']:
+            let element = self.iterator_element(kind)
+            return self.check_iteration_element(element, node.token) ? self.records.apply_type('Iterator', [element]) : ''
+        let layout = self.classes.get(family)
+        if layout is ClassLayout:
+            return self.class_iterator(node, kind, layout, 'reversed', `reversed does not support {self.records.shown(kind)}`, 'E0307')
+        if kind.starts_with('$') or self.records.protocol_layout(kind) is RecordLayout:
+            self.skip(node.token)
+            return ''
+        let help = family == 'Matrix' ? 'Use `to_flat_list()` for its elements, or `to_rows()` for its rows' :
+                   'Use a list, an array, a tuple[T, ...], a string, or a range'
+        self.error(node.token, 'E0307', `reversed does not support {self.records.shown(kind)}`, help=help)
+        return ''
+
+    fn in_async_function(self) -> bool:
+        let signature = self.current_signature
+        return signature is Signature and signature.asynchronous and self.lambda_depth == 0 and not self.checking_default
+
+    fn task_builtin(self, node: Node) -> string:
+        let name = node.value
+        if node.children.len() != 1 or node.children.get(0).kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+            self.error(node.token, 'E0306', `{name} expects one positional Task argument`)
+            return ''
+        if name == 'spawn' and not self.in_async_function():
+            self.error(node.token, 'E0374', 'spawn is only valid inside async fn')
+            return ''
+        let kind = self.expression_type(node.children.get(0))
+        if kind == '':
+            return ''
+        if self.records.base(kind) != 'Task':
+            self.error(node.token, 'E0307', `{name} expects a Task, got {self.records.shown(kind)}`)
+            return ''
+        let result = name == 'spawn' ? kind : 'none'
+        self.annotate(node, result, '@task-builtin', name)
+        return result
+
+    fn await_task(self, node: Node) -> string:
+        if not self.in_async_function():
+            self.error(node.token, 'E0374', 'await is only valid inside async fn')
+            return ''
+        if self.finally_depth != 0:
+            self.error(node.token, 'E0374', 'await is not allowed inside finally')
+            return ''
+        let task = self.expression_type(node.children.get(0))
+        if task == '':
+            return ''
+        if self.records.base(task) != 'Task':
+            self.error(node.token, 'E0300', `await expects a Task, got {self.records.shown(task)}`)
+            return ''
+        return self.records.arguments(task).get(0)
+
+    fn try_expression(self, node: Node, expected: string) -> string:
+        if self.finally_depth != 0:
+            self.error(node.token, 'E0300', 'try in finally requires an exhaustive catch')
+            return ''
+        let returns_result = self.records.base(self.expected_return) == 'Result'
+        let hint = expected
+        if returns_result and expected != '' and self.records.base(expected) != 'Result':
+            hint := self.records.apply_type('Result', [expected, self.records.arguments(self.expected_return).get(1)])
+        let operand = node.children.get(0)
+        let source = self.expression_type(operand, hint)
+        if source == '':
+            return ''
+        if self.records.base(source) != 'Result':
+            self.error(node.token, 'E0300', 'try expression requires Result value')
+            return ''
+        if not returns_result:
+            self.error(node.token, 'E0300', 'try expression requires enclosing function to return Result')
+            return ''
+        let given = self.records.arguments(source)
+        if given.get(1) in ['Unknown', self.records.arguments(self.expected_return).get(1)]:
+            return given.get(0)
+        let required = self.records.arguments(self.expected_return).get(1)
+        if required == 'sigil_module_3_std_8_language_4_core___Error':
+            let reason = given.get(1) == PIPELINE_ERROR_KIND ? '' : self.records.error_conformance(given.get(1))
+            if reason != '':
+                self.error(node.token, 'E0305', reason)
+                return ''
+        else if not self.records.accepts(required, given.get(1)):
+            self.error(node.token, 'E0300', 'try expression error type is incompatible with enclosing Result')
+            return ''
+        return given.get(0)
+
+    fn safe_member_expression(self, node: Node, expected: string) -> string:
+        let receiver = self.option_storage_type(node.children.get(0))
+        if receiver == '':
+            return ''
+        if self.records.base(receiver) != 'Option':
+            self.error(node.token, 'E0300', 'Receiver of ?. must be Option')
+            return ''
+        let selector = node.children.get(1)
+        let inner = self.records.arguments(receiver).get(0)
+        let layout = self.classes.get(self.records.base(inner))
+        self.conditional_value_depth += 1
+        let value = layout is ClassLayout ? self.class_member(node, layout, selector, -1, receiver_kind=inner, expected=expected) :
+                    self.record_member(inner, selector, selector.token, expected)
+        self.conditional_value_depth -= 1
+        if value == '':
+            return ''
+        let result = self.records.base(value) == 'Option' ? value : self.records.apply_type('Option', [value])
+        self.annotate(node, result, '@safe-member')
+        return result
+
+    fn open_result_issue(self, node: Node, kind: string) -> Option[AnalysisIssue]:
+        if self.records.base(kind) != 'Result' or not self.records.arguments(kind).contains('Unknown'):
+            return None
+        if node.kind != 'CallExpression' or (node.value != 'Ok' and node.value != 'Err'):
+            return None
+        let missing = node.value == 'Ok' ? 'error' : 'success'
+        return AnalysisIssue { token: node.token, code: 'E0373', message: `Cannot infer the {missing} type of '{node.value}'` }
+
+    fn result_constructor(self, node: Node, expected: string) -> string:
+        let arguments: list[Node] = []
+        for argument in node.children:
+            if argument.kind == 'NamedArgument':
+                self.error(argument.token, 'E0306', `'{node.value}' takes no named arguments`)
+                return ''
+            if argument.kind == 'SpreadExpression':
+                self.skip(argument.token)
+                return ''
+            if argument.kind != 'TypeArguments':
+                arguments.append(argument)
+        if arguments.len() != 1:
+            self.error(node.token, 'E0306', `{node.value} expects one argument`)
+            return ''
+        let ok = node.value == 'Ok'
+        let typed = self.records.base(expected) == 'Result'
+        let kinds = typed ? self.records.arguments(expected) : []
+        let value = arguments.get(0)
+        let required = typed ? kinds.get(ok ? 0 : 1) : ''
+        let actual = self.expression_type(value, required)
+        if actual == '':
+            return ''
+        if not typed:
+            let kind = self.records.apply_type('Result', ok ? [actual, 'Unknown'] : ['Unknown', actual])
+            let issue = self.open_result_issue(node, kind)
+            if issue is AnalysisIssue:
+                self.open_results.append(issue)
+            return kind
+        return self.check_result_payload(node.value, value, actual, required) ? expected : ''
+
+    fn needs_collection_context(self, node: Node, direct: bool = false) -> bool:
+        let value = node
+        loop value.kind == 'Parenthesized':
+            value := value.children.get(0)
+        if not direct and value.kind == 'TernaryExpression':
+            return self.needs_collection_context(value.children.get(1)) and self.needs_collection_context(value.children.get(2))
+        return value.kind in ['ListLiteral', 'ArrayLiteral', 'MapLiteral', 'SetLiteral'] and value.children.len() == 0
+
+    fn collection_context(self, expected: string) -> string:
+        let payload = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        return self.records.base(payload) in ['list', 'array', 'map', 'set'] ? payload : ''
+
+    fn conditional_value(self, node: Node, expected: string) -> string:
+        let condition = self.expression_type(node.children.get(0))
+        if condition == '':
+            return ''
+        if not self.records.accepts('bool', condition):
+            self.error(node.token, 'E0300', 'Ternary condition requires bool')
+            return ''
+        let wide_choice = expected in ['@wide-float', 'float64'] and self.is_numeric_choice(node, 'float64')
+        let hint = (wide_choice ? '@wide-float' :
+                    self.records.junction(expected) or self.records.base(expected) == 'Result' ? expected : '')
+        let collection_hint = self.collection_context(expected)
+        let left_arm = node.children.get(1)
+        let right_arm = node.children.get(2)
+        let left_empty = self.needs_collection_context(left_arm)
+        let right_empty = self.needs_collection_context(right_arm)
+        let arm_hint = collection_hint != '' and (left_empty or right_empty) ? collection_hint : hint
+        let defer_left = left_empty and arm_hint == '' and not right_empty
+        let previous = self.copy_narrowing(self.narrowed)
+        self.apply_condition_facts(node.children.get(0), true)
+        let left = defer_left ? '' : self.expression_type(left_arm, arm_hint)
+        let positive = self.copy_narrowing(self.narrowed)
+        self.narrowed := previous
+        self.apply_condition_facts(node.children.get(0), false)
+        let right_context = right_empty and arm_hint == '' ? left : arm_hint
+        let right = self.expression_type(right_arm, right_context)
+        let negative = self.narrowed
+        if defer_left and right != '':
+            self.narrowed := positive
+            left := self.expression_type(left_arm, right)
+        self.narrowed := self.common_narrowing([positive, negative])
+        if left == 'none' and node.children.get(1).kind == 'CallExpression':
+            self.error(node.children.get(1).token, 'E0300', 'This branch of the ternary has no value')
+            return ''
+        if right == 'none' and node.children.get(2).kind == 'CallExpression':
+            self.error(node.children.get(2).token, 'E0300', 'This branch of the ternary has no value')
+            return ''
+        if left == '' or right == '':
+            return ''
+        if left == 'none' and right == 'none':
+            self.error(node.token, 'E0373', 'Ternary result cannot be none')
+            return ''
+        let left_junction = self.records.junction(left)
+        let right_junction = self.records.junction(right)
+        if left_junction != right_junction:
+            self.error(node.token, 'E0382', 'Ternary branches must both be junctions or both be scalar values')
+            return ''
+        if left_junction:
+            let mode = self.records.base(left)
+            if mode != self.records.base(right):
+                self.error(node.token, 'E0382', 'Ternary junction branches must use the same mode')
+                return ''
+            if hint != '':
+                if not self.records.accepts(hint, left) or not self.records.accepts(hint, right):
+                    self.error(node.token, 'E0382', `Ternary branch type is not allowed by expected junction type {hint}`)
+                    return ''
+                return hint
+            let members: list[string] = []
+            for member in self.records.arguments(left):
+                members.append(member)
+            for member in self.records.arguments(right):
+                members.append(member)
+            return self.records.apply_type(mode, members)
+        if left == right:
+            return left
+        if self.records.base(left) == 'Result':
+            let joined = self.close_result_choices([left_arm, right_arm], [left, right], node.token)
+            if joined is string:
+                return joined
+        if numeric_type(left) and numeric_type(right):
+            for kind in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
+                if left == kind or right == kind:
+                    return kind
+        if left == 'none' or right == 'none':
+            let payload = left == 'none' ? right : left
+            return self.records.base(payload) == 'Option' ? payload : self.records.apply_type('Option', [payload])
+        if self.records.base(left) == 'Option' and self.records.arguments(left).get(0) == right:
+            return left
+        if self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == left:
+            return right
+        if self.errors.len() == 0 and self.unsupported is None:
+            return self.join_disjoint_branches([left, right], node.token)
+        return ''

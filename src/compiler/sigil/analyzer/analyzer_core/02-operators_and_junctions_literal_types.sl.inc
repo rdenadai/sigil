@@ -1,0 +1,299 @@
+    fn range_type(self, node: Node) -> string:
+        let lower = self.expression_type(node.children.get(0))
+        let upper = self.expression_type(node.children.get(1))
+        if lower == '' or upper == '':
+            return ''
+        if not integer_type(lower) or not integer_type(upper):
+            self.error(node.token, 'E0300', 'Range bounds must be integer types')
+            return ''
+        let element = lower == upper ? lower : lower == 'int64' or upper == 'int64' ? 'int64' : 'int32'
+        return self.records.apply_type('range', [element])
+
+    fn junction_literal(self, node: Node, expected: string) -> string:
+        let mode = node.value.lower()
+        let scalar_place = expected.starts_with('@call:') ? expected.slice(6, expected.len()) : ''
+        let contextual = self.records.junction(expected) and not expected.contains('$')
+        let allowed = contextual ? self.records.arguments(expected) : []
+        if contextual and self.records.base(expected) != mode:
+            self.error(node.token, 'E0373', `Cannot initialize {self.records.base(expected)} junction with {mode} constructor`)
+            return ''
+        if not contextual and node.children.len() == 0:
+            self.error(node.token, 'E0373', `Empty {mode} junction requires an expected type`)
+            return ''
+        let placed: list[string] = []
+        for child in node.children:
+            let hint = allowed.len() == 1 ? allowed.get(0) : ''
+            if hint == '' and child.kind == 'JunctionLiteral':
+                let matching: list[string] = []
+                for place in allowed:
+                    if self.records.base(place) == child.value.lower():
+                        matching.append(place)
+                if matching.len() == 1:
+                    hint := matching.get(0)
+            if child.kind == 'JunctionLiteral' and scalar_place != '':
+                hint := expected
+            let literal_float = (hint == 'float64' or scalar_place == 'float64') and argument_rank(child) == 1
+            let actual = self.expression_type(child, literal_float ? '@wide-float' : hint)
+            if actual == '':
+                return ''
+            if self.records.holds_task(actual):
+                self.error(child.token, 'E0382', `A junction cannot hold '{self.records.shown(actual)}', because nothing can await a Task inside it`)
+                return ''
+            if self.records.base(actual) == 'Union':
+                for allowed_kind in allowed:
+                    if self.records.base(allowed_kind) != 'Union' and self.records.accepts(allowed_kind, actual):
+                        self.skip(child.token)
+                        return ''
+                self.error(child.token, 'E0382', `{self.records.shown(actual)} is not supported as a junction member`)
+                return ''
+            let chosen = actual
+            if numeric_type(scalar_place) and signed_integer_literal(child) is not None:
+                if not self.fits_narrow_literal(scalar_place, child):
+                    return ''
+                if scalar_place != 'byte':
+                    chosen := scalar_place
+            if contextual and not allowed.contains(actual):
+                chosen := ''
+                for target in allowed:
+                    let protocol_target = self.records.protocol_layout(target)
+                    if protocol_target is RecordLayout:
+                        if self.records.value_conformance(actual, target, self.active_generics) == '':
+                            self.place_protocol(child, actual, target, protocol_target, child.token)
+                            chosen := target
+                            break
+                        continue
+                    let signed = signed_integer_literal(child) is not None
+                    if target in ['int8', 'int32'] and signed and not self.fits_narrow_literal(target, child):
+                        return ''
+                    let literal_number = signed and floating_type(target) and integer_type(actual)
+                    if not literal_number and (not self.can_store(target, actual, child) or
+                            not (self.records.junction_retype(actual, target) or target == 'int8' and signed)):
+                        continue
+                    if (self.records.contains_class(actual) or self.records.contains_class(target) or
+                            (floating_type(target) and floating_type(actual) and argument_rank(child) == 1)):
+                        self.skip(child.token)
+                        return ''
+                    chosen := target
+                    break
+                if chosen == '':
+                    self.error(child.token, 'E0382', `Junction member type {actual} is not allowed by {expected}`)
+                    return ''
+            placed.append(chosen)
+        let result = contextual ? expected : self.records.apply_type(mode, placed)
+        self.annotate(node, result, '@junction-tags', self.records.apply_type('tuple', placed))
+        return result
+
+    fn collection_placement(self, target: string, actual: string, value: Node) -> string:
+        if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
+            return target
+        if target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union['):
+            if self.can_store(target, actual, value):
+                return target
+            self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
+            return ''
+        return self.fit_generic_argument(target, actual, value)
+
+    fn collection_literal_member(self, node: Node, kind: string) -> bool:
+        let family = self.records.base(kind)
+        return match node.kind:
+            'ArrayLiteral' => family == 'array'
+            'ListLiteral' => family == 'list'
+            'MapLiteral' => family == 'map'
+            'SetLiteral' => family == 'set' or (node.children.len() == 0 and family == 'map')
+            'TupleLiteral' => family == 'tuple...' or (family in ['tuple', 'Entry'] and self.records.arguments(kind).len() == node.children.len())
+            _ => false
+
+    fn collection_literal_hint(self, node: Node, expected: string) -> string:
+        let payload = expected
+        loop self.records.base(payload) == 'Option':
+            payload := self.records.arguments(payload).get(0)
+        if self.records.base(payload) != 'Union':
+            return payload
+        let hint = ''
+        for arm in self.records.arguments(payload):
+            let member = self.records.base(arm) == 'Option' ? self.records.arguments(arm).get(0) : arm
+            if self.collection_literal_member(node, member):
+                if hint != '':
+                    return payload
+                hint := member
+        return hint == '' ? payload : hint
+
+    fn sequence_type(self, node: Node, expected: string) -> string:
+        let family = node.kind == 'ArrayLiteral' ? 'array' : 'list'
+        let hint = ''
+        let expected_family = self.records.base(expected)
+        if expected_family == family or (family == 'list' and expected_family == 'array'):
+            let element = self.records.arguments(expected).get(0)
+            if node.children.len() == 0 or not element.contains('$'):
+                hint := element
+        let element = hint
+        let deferred: list[Node] = []
+        for item in node.children:
+            if hint == '' and self.needs_collection_context(item, direct=true):
+                deferred.append(item)
+                continue
+            let spread = item.kind == 'SpreadExpression' and family == 'list'
+            let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, hint)
+            if actual == '':
+                return ''
+            let placed = actual
+            if not spread and hint != '':
+                placed := self.collection_placement(hint, actual, item)
+                let target_family = self.records.base(hint)
+                if (placed == actual and actual != hint and target_family in ['list', 'array', 'map', 'set'] and
+                    self.records.base(actual) == target_family and self.records.accepts(hint, actual)):
+                    placed := hint
+            if placed == '':
+                return ''
+            if family == 'array' and hint != '' and not self.can_store(hint, placed, item):
+                self.error(item.token, 'E0300', `Cannot assign {placed} to {hint}`)
+                return ''
+            if element != '' and element != placed:
+                # Joining heterogeneous or widened collection elements is a separate semantic path.
+                self.skip(item.token)
+                return ''
+            element := placed
+        if element == '' or element == 'none':
+            self.skip(node.token)
+            return ''
+        for item in deferred:
+            let actual = self.expression_type(item, element)
+            if actual == '':
+                return ''
+            if actual != element:
+                self.error(item.token, 'E0300', `Cannot assign {actual} to {element}`)
+                return ''
+        let shape = family == 'array' ? [element, string(node.children.len())] : [element]
+        return self.checked_collection(self.records.apply_type(family, shape), node.token)
+
+    fn check_key_conversion(self, target: string, source: string, value: Node) -> bool:
+        if not self.records.merges_key_values(target, source):
+            return true
+        if signed_integer_literal(value) is not None:
+            return true
+        self.error(value.token, 'E0300', `Converting {source} to {target} can merge different keys`)
+        return false
+
+    fn key_hint(self, hint: string, value: Node) -> string:
+        if self.records.base(hint) != 'tuple' or value.kind != 'TupleLiteral':
+            return self.expression_type(value, hint)
+        let types: list[string] = []
+        let fields = self.records.arguments(hint)
+        for index in 0..value.children.len():
+            let child = value.children.get(index)
+            let wanted = index < fields.len() ? fields.get(index) : ''
+            let actual = self.key_hint(wanted, child)
+            if actual == '' or not self.check_key_conversion(wanted, actual, child):
+                return ''
+            types.append(self.fit_generic_argument(wanted, actual, child))
+        let kind = self.records.apply_type('tuple', types)
+        self.annotate(value, kind)
+        return kind
+
+    fn tuple_type(self, node: Node, expected: string) -> string:
+        let types: list[string] = []
+        let family = self.records.base(expected)
+        let hints = family in ['tuple', 'tuple...', 'Entry'] ? self.records.arguments(expected) : []
+        for index in 0..node.children.len():
+            let hint = family == 'tuple...' ? hints.get(0) : index < hints.len() ? hints.get(index) : ''
+            let value = node.children.get(index)
+            let actual = self.expression_type(value, hint)
+            if actual == '':
+                return ''
+            let kind = hint != '' ? self.fit_generic_argument(hint, actual, value) : actual
+            if kind == '':
+                return ''
+            types.append(kind)
+        let written = self.records.apply_type('tuple', types)
+        if family == 'tuple...' and self.records.accepts(expected, written):
+            return expected
+        return written
+
+    fn hash_collection_type(self, node: Node, expected: string) -> string:
+        let family = node.kind == 'MapLiteral' ? 'map' : 'set'
+        if node.children.len() == 0:
+            if self.records.base(expected) in ['map', 'set']:
+                return self.checked_collection(expected, node.token)
+            self.skip(node.token)
+            return ''
+        let key = ''
+        let value = ''
+        let arguments = self.records.base(expected) == family ? self.records.arguments(expected) : []
+        let key_hint = arguments.len() > 0 ? arguments.get(0) : ''
+        let value_hint = arguments.len() > 1 ? arguments.get(1) : ''
+        for entry in node.children:
+            if family == 'map' and (entry.kind != 'MapEntry' or entry.children.len() != 2):
+                self.skip(entry.token)
+                return ''
+            let first = family == 'map' ? entry.children.get(0) : entry
+            let next = self.key_hint(key_hint, first)
+            if next == '' or not self.check_key_conversion(key_hint, next, first):
+                return ''
+            let placed = self.collection_placement(key_hint, next, first)
+            if placed == '' or key != '' and placed != key:
+                self.skip(entry.token)
+                return ''
+            key := placed
+            if family == 'map':
+                let second = entry.children.get(1)
+                let actual = self.expression_type(second, value_hint)
+                if actual == '':
+                    return ''
+                let optional = self.records.base(value_hint) == 'Option' and self.records.accepts(value_hint, actual)
+                let stored = optional ? value_hint : self.collection_placement(value_hint, actual, second)
+                if stored == '' or value != '' and stored != value:
+                    self.skip(entry.token)
+                    return ''
+                value := stored
+        let kinds = family == 'map' ? [key, value] : [key]
+        return self.checked_collection(self.records.apply_type(family, kinds), node.token)
+
+    fn string_template(self, node: Node) -> string:
+        for part in node.children:
+            if part.kind == 'TemplateText':
+                self.annotate(part, 'string')
+                continue
+            let kind = self.expression_type(part)
+            if kind == '':
+                return ''
+            self.remember_text_evaluation(part, kind)
+            if kind.contains('$'):
+                self.defer_text_cast(kind)
+                continue
+            if text_scalar(refinement_storage(kind)) or self.class_text_operand(part, kind):
+                continue
+            if self.composite_text_kind(kind):
+                let shown = self.records.shown(kind, source_types=true)
+                if not self.check_composite_text(kind, part.token, 'E0300', `string interpolation does not support value type {shown}`, {}):
+                    return ''
+                continue
+            if self.text_container(kind, 0):
+                continue
+            if kind == 'none' or self.records.is_callable_kind(kind):
+                self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)
+            else:
+                self.skip(part.token)
+            return ''
+        self.annotate(node, 'string', '@template')
+        return 'string'
+
+    fn defer_text_cast(self, kind: string, member: bool = false) -> None:
+        let signature = self.current_signature
+        if signature is Signature:
+            let deferred = member ? signature.text_members : signature.text_casts
+            if not deferred.contains(kind):
+                deferred.append(kind)
+
+    fn text_container(self, kind: string, depth: int64) -> bool:
+        if depth >= 32:
+            return false
+        let family = self.records.base(kind)
+        if family not in ['list', 'array', 'set', 'map', 'tuple', 'Option', 'Result', 'Union']:
+            return false
+        let parts = self.records.arguments(kind)
+        let end = family == 'array' ? 1 : parts.len()
+        for index in 0..end:
+            let part = parts.get(index)
+            if part != 'none' and not text_scalar(part) and not self.text_container(part, depth + 1):
+                return false
+        return true
