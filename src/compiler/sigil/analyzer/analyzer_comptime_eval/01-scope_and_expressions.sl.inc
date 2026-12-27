@@ -1,4 +1,5 @@
 import std.numbers.math as math
+import std.formats.encoding as encoding
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
 from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, type_name
 from analyzer_symbols import Signature
@@ -65,13 +66,16 @@ export class ConstantEvaluator:
     globals: map[string, ConstantValue]
     records: RecordLayouts
     math_aliases: set[string]
+    encoding_aliases: set[string]
     steps: int64 = 0
 
-    fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts, math_aliases: set[string]):
+    fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts,
+           math_aliases: set[string], encoding_aliases: set[string]):
         self.functions = functions
         self.globals = globals
         self.records = records
         self.math_aliases = math_aliases
+        self.encoding_aliases = encoding_aliases
 
     pub fn expression(self, node: Node, locals: map[string, ConstantValue], hint: string = '') -> Result[ConstantValue, ConstantProblem]:
         return self.evaluate(node, ConstantScope(locals, writable=false), 0, hint)

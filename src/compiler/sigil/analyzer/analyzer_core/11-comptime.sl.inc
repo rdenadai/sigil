@@ -37,10 +37,14 @@
             if index >= 0:
                 functions.set(name, self.signatures.get(index))
         let math_aliases: set[string] = {}
+        let encoding_aliases: set[string] = {}
         for alias in self.module_paths.keys():
-            if self.module_paths.get(alias, '') == 'std.numbers.math':
-                let _ = math_aliases.add(alias)
-        let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases)
+            let address = self.module_paths.get(alias, '')
+            if address == 'std.numbers.math':
+                math_aliases.add(alias)
+            else if address == 'std.formats.encoding':
+                encoding_aliases.add(alias)
+        let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases, encoding_aliases)
         let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)

@@ -241,8 +241,11 @@
                 let kind = self.records.base(hint) == enumeration.name ? hint : enumeration.name
                 if layout is RecordLayout and layout.fields.len() == 0 and enumeration.generics.names.len() == self.records.arguments(kind).len():
                     return Ok(ConstantValue(kind, variant=member.value))
-            return self.math_aliases.contains(node.value) ? self.module_math(member, locals, depth) :
-                Err(unknown_value(node.value))
+            if self.math_aliases.contains(node.value):
+                return self.module_math(member, locals, depth)
+            if self.encoding_aliases.contains(node.value):
+                return self.module_encoding(member, locals, depth)
+            return Err(unknown_value(node.value))
         let value = owner.value(node.value)
         if value is not ConstantValue:
             return Err(unknown_value(node.value))
