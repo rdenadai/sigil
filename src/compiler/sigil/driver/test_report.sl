@@ -118,7 +118,7 @@ fn property_json(report: PropertyReport) -> string:
     let example = values.len() == 0 ? 'null' : ''.join(['{', ','.join(values), '}'])
     return ''.join([
         '{"seed":', report.seed, ',"cases":', report.cases.to_string(),
-        ',"shrinks":0,"counterexample":', example, ',"flaky":', report.flaky ? 'true' : 'false',
+        ',"shrinks":', report.shrinks.to_string(), ',"counterexample":', example, ',"flaky":', report.flaky ? 'true' : 'false',
         ',"saved":false,"solved":false}',
     ])
 

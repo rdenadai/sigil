@@ -28,7 +28,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [link options] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -116,12 +116,14 @@ fn property_option(options: BuildOptions, flag: string, text: string) -> Result[
     let seed = flag == '--seed'
     let maximum = seed ? '18446744073709551615' : '1000000000'
     let value = normalize_number(text, maximum)
-    let minimum = seed ? '0' : '1'
-    if value is not string or (not seed and value == '0'):
+    let minimum = flag == '--cases' ? '1' : '0'
+    if value is not string or (flag == '--cases' and value == '0'):
         return Err(CodegenError { message: `{flag} expects a whole number from {minimum} to {maximum}` })
     let settings = options.properties
-    options.properties := seed ? PropertySettings { ...settings, seed: value } :
-        PropertySettings { ...settings, count: int64(value) }
+    options.properties := match flag:
+        '--seed' => PropertySettings { ...settings, seed: value }
+        '--cases' => PropertySettings { ...settings, count: int64(value) }
+        _ => PropertySettings { ...settings, max_shrinks: int64(value) }
     return Ok(None)
 
 fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
@@ -162,7 +164,7 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             let flag = equals is int64 ? argument.slice(0, equals) : argument
             let test_filter = testing and flag == '--filter'
             let test_format = testing and flag == '--format'
-            let property_flag = testing and flag in ['--cases', '--seed']
+            let property_flag = testing and flag in ['--cases', '--seed', '--max-shrinks']
             if not test_filter and not test_format and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
                 return Err(CodegenError { message: `Unknown option '{flag}'` })
             let value = ''

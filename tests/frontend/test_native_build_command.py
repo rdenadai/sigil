@@ -702,7 +702,9 @@ def test_standalone_property_reports_the_seed_and_failing_arguments(
 ) -> None:
     source = tmp_path / "property.sl"
     source.write_text("test 'property'(value: int32):\n    assert value != value\n")
-    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=3", str(source))
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=3", "--max-shrinks=0", str(source)
+    )
     assert (result.returncode, result.stderr) == (1, "")
     (outcome,) = json.loads(result.stdout)["results"]
     assert outcome["exit"] == -6
@@ -899,3 +901,45 @@ test 'async':
     result = invoke(standalone_linker, source, "test", str(source))
     assert (result.returncode, result.stdout, result.stderr) == (0, "PASS sync\nPASS async\n2 passed, 0 failed\n", "")
     assert invocations.read_text() == "linked\n"
+
+
+@pytest.mark.e2e
+def test_standalone_shrinks_a_property_without_changing_the_failed_assertion(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text("test 'property'(value: int32):\n    assert value >= 0\n    assert value < 3\n")
+    result = invoke(
+        standalone_linker,
+        source,
+        "test",
+        "--format=json",
+        "--seed=42",
+        "--cases=1",
+        "--max-shrinks=100",
+        str(source),
+    )
+    assert (result.returncode, result.stderr) == (1, "")
+    (outcome,) = json.loads(result.stdout)["results"]
+    report = outcome["property"]
+    assert report["counterexample"] == {"value": "3"}
+    assert report["shrinks"] > 0
+    assert "assert value < 3" in outcome["stderr"]
+
+
+@pytest.mark.e2e
+def test_standalone_property_keeps_only_the_tail_of_noisy_output(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        "test 'noisy'(value: int32):\n"
+        "    for index in 0..32:\n"
+        "        print('xyz'.repeat(2048))\n"
+        "    print('finished')\n"
+    )
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=1", str(source))
+    assert (result.returncode, result.stderr) == (0, "")
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert len(outcome["stdout"]) == 65536
+    assert outcome["stdout"].endswith("finished\n")

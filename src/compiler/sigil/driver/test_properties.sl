@@ -1,5 +1,6 @@
 import std.chrono.time as time
 import std.files.path as path
+import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.process as process
 
@@ -12,12 +13,14 @@ extern 'C' fn free(memory: ptr[byte]) -> None
 extern 'C' fn unlink(filename: string) -> int32
 
 const OUTPUT_LIMIT: int64 = 65536
+const MAX_CHOICES: int64 = 65536
 const PASSED: int64 = -1
 const NO_VALUE: int64 = -2
 
 export record PropertySettings:
     seed: string = ''
     count: int64 = 100
+    max_shrinks: int64 = 1000
 
 export record PropertyArgument:
     name: string
@@ -29,6 +32,7 @@ export record PropertyReport:
     complete: bool = false
     value_failed: bool = false
     flaky: bool = false
+    shrinks: int64 = 0
     counterexample: list[PropertyArgument] = []
 
 record PropertyRun:
@@ -40,6 +44,37 @@ export record PropertyResult:
     process: Option[process.ProcessResult] = None
     error: string = ''
     report: PropertyReport
+
+class ShrinkSearch:
+    pub best: list[int64]
+    pub remaining: int64
+    pub shrinks: int64 = 0
+    pub started: time.Instant = time.monotonic()
+    pub program: string
+    pub index: string
+    pub owner: string
+    pub status_file: string = ''
+    pub shown_file: string = ''
+    pub input_file: string = ''
+    pub failure: string
+
+    fn new(program: string, index: string, owner: string, best: list[int64], remaining: int64, failure: string):
+        self.program = program
+        self.index = index
+        self.owner = owner
+        self.best = best
+        self.remaining = remaining
+        self.failure = failure
+        let folder = path.parent(program)
+        self.status_file := path.join(folder, 'property-status')
+        self.shown_file := path.join(folder, 'property-values')
+        self.input_file := path.join(folder, 'property-choices')
+
+record PropertyReplay:
+    execution: PropertyRun
+    used: list[int64] = []
+    shown: list[PropertyArgument] = []
+    failed: bool = false
 
 fn pid_text() -> string:
     unsafe:
@@ -96,8 +131,40 @@ async fn inherited_process(program: string, args: list[string]) -> Result[proces
     let status = try await process.wait(child)
     return Ok(process.ProcessResult { status: status, stdout: [], stderr: [] })
 
+async fn read_output(pipe: process.Pipe) -> Result[list[byte], process.ProcessError]:
+    let ring: list[byte] = []
+    let next: int64 = 0
+    loop true:
+        let chunk = try await process.read(pipe, 16384)
+        if chunk is not list[byte]:
+            break
+        for value in chunk:
+            if ring.len() < OUTPUT_LIMIT:
+                ring.append(value)
+            else:
+                ring.set(next, value)
+                next := (next + 1) % OUTPUT_LIMIT
+    if next == 0:
+        return Ok(ring)
+    let ordered: list[byte] = []
+    for index in 0..ring.len():
+        ordered.append(ring.get((next + index) % ring.len()))
+    return Ok(ordered)
+
+async fn captured_process(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
+    let child = try await process.start(program, args, stdin=process.Stdio.Null, stdout=process.Stdio.Pipe,
+                                        stderr=process.Stdio.Pipe, kill_on_drop=true)
+    let output = process.stdout(child)
+    let errors = process.stderr(child)
+    if output is not process.Pipe or errors is not process.Pipe:
+        return Err(process.ProcessError { reason: process.ProcessReason.Closed, message: 'Could not capture a test stream' })
+    let stderr = spawn(read_output(errors))
+    let stdout = spawn(read_output(output))
+    let status = try await process.wait(child)
+    return Ok(process.ProcessResult { status: status, stdout: try await stdout, stderr: try await stderr })
+
 async fn execute(program: string, args: list[string], seconds: int64, capture: bool) -> PropertyRun:
-    let task = capture ? process.run(program, args) : inherited_process(program, args)
+    let task = capture ? captured_process(program, args) : inherited_process(program, args)
     let result = await time.timeout(task, time.seconds(float64(seconds)))
     return match result:
         Ok(inner) => process_result(inner)
@@ -111,6 +178,146 @@ fn process_result(result: Result[process.ProcessResult, process.ProcessError]) -
 fn property_complete(run: PropertyRun, status: Option[int64]) -> bool:
     let actual = run.status
     return actual is process.ProcessResult and process.success(actual.status) and (status ?? 0) == PASSED
+
+fn used_choices(bytes: list[byte]) -> list[int64]:
+    let choices: list[int64] = []
+    let offset: int64 = 8
+    loop offset + 8 <= bytes.len():
+        choices.append(status_word(bytes, offset) ?? 0)
+        offset += 8
+    return choices
+
+fn encode_choices(choices: list[int64]) -> list[byte]:
+    let bytes: list[byte] = []
+    for number in choices:
+        for position in 0..8:
+            bytes.append(byte((number >> (int64(position) * 8)) & 255))
+    return bytes
+
+fn failure_key(run: PropertyRun) -> string:
+    let finished = run.status
+    if finished is not process.ProcessResult:
+        return ''
+    let status = finished.status.code ?? -(finished.status.signal ?? 1)
+    let lines = encoding.from_utf8_lossy(finished.stderr).lines()
+    let reason = ''
+    let place = ''
+    for line in lines:
+        if line.starts_with('assertion failed:') or line.starts_with('contract violated:'):
+            reason := line
+        else if line.starts_with('  --> '):
+            place := line
+        else if reason == '' and line != '':
+            reason := line
+    return ''.join([status.to_string(), ':', reason, ':', place])
+
+fn unsigned_less(left: int64, right: int64) -> bool:
+    let bias = int64.lowest()
+    return (left ^ bias) < (right ^ bias)
+
+fn simpler(left: list[int64], right: list[int64]) -> bool:
+    if left.len() != right.len():
+        return left.len() < right.len()
+    for index in 0..left.len():
+        let a = left.get(index)
+        let b = right.get(index)
+        if a != b:
+            return unsigned_less(a, b)
+    return false
+
+fn can_try(search: ShrinkSearch) -> bool:
+    return search.remaining > 0 and search.started.elapsed().seconds() < 60.0
+
+async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool) -> PropertyReplay:
+    let written = await io.write_bytes(search.input_file, encode_choices(choices), atomic=true)
+    let ready = match written:
+        Ok(_) => true
+        Err(_) => false
+    if not ready:
+        return PropertyReplay { execution: PropertyRun {} }
+    let shown_file = show ? search.shown_file : ''
+    let args = [search.index, 'replay', search.owner, shown_file, search.status_file, search.input_file]
+    let execution = await execute(search.program, args, show ? 10 : 1, true)
+    let words = read_bytes(search.status_file, (MAX_CHOICES + 1) * 8)
+    let position = status_word(words, 0) ?? NO_VALUE
+    let values = show ? shown_arguments(search.shown_file) : []
+    remove_temporary(search.status_file)
+    remove_temporary(search.shown_file)
+    remove_temporary(search.input_file)
+    return PropertyReplay {
+        execution: execution, used: used_choices(words), shown: values,
+        failed: position >= 0 and failure_key(execution) == search.failure,
+    }
+
+async fn try_smaller(search: ShrinkSearch, choices: list[int64]) -> bool:
+    if not can_try(search) or not simpler(choices, search.best):
+        return false
+    search.remaining -= 1
+    let replay = await replay_property(search, choices, false)
+    if replay.failed and simpler(replay.used, search.best):
+        search.best := replay.used
+        search.shrinks += 1
+        return true
+    return false
+
+async fn replace_choice(search: ShrinkSearch, index: int64, value: int64) -> bool:
+    if index >= search.best.len() or not unsigned_less(value, search.best.get(index)):
+        return false
+    let candidate = search.best.clone()
+    candidate.set(index, value)
+    return await try_smaller(search, candidate)
+
+async fn lower_choice(search: ShrinkSearch, index: int64) -> None:
+    let original = search.best.get(index)
+    if original == 0:
+        return
+    for small in [int64(0), int64(1), int64(2)]:
+        if await replace_choice(search, index, small):
+            return
+    if original < 0:
+        let _ = await replace_choice(search, index, original >> 1)
+        if index >= search.best.len() or search.best.get(index) < 0:
+            return
+    let high = search.best.get(index)
+    let low = high & 1
+    loop high - low > 2 and can_try(search):
+        let middle = low + ((high - low) // 4) * 2
+        if middle == low:
+            break
+        if await replace_choice(search, index, middle):
+            high := middle
+        else:
+            low := middle
+    if high > 0:
+        let _ = await replace_choice(search, index, high - 1)
+
+async fn remove_blocks(search: ShrinkSearch) -> None:
+    let size = search.best.len() // 2
+    loop size > 0 and can_try(search):
+        let start = search.best.len() - size
+        loop start >= 0 and can_try(search):
+            let candidate: list[int64] = []
+            for index in 0..search.best.len():
+                if index < start or index >= start + size:
+                    candidate.append(search.best.get(index))
+            if await try_smaller(search, candidate):
+                let last = search.best.len() - size
+                start := start < last ? start : last
+            else:
+                start -= 1
+        size := size // 2
+
+async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
+    let previous: int64 = -1
+    loop can_try(search) and previous != search.shrinks:
+        previous := search.shrinks
+        await remove_blocks(search)
+        let count = search.best.len()
+        loop count > 0 and can_try(search):
+            count -= 1
+            if count < search.best.len():
+                await lower_choice(search, count)
+    return await replay_property(search, search.best, true)
 
 export async fn run_property(program: string, index: int64, settings: PropertySettings, capture: bool) -> PropertyResult:
     let folder = path.parent(program)
@@ -134,12 +341,21 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
         return PropertyResult { process: initial.status, error: initial.error, report: report }
     let rerun_args = [index_text, 'run', owner, shown_file, status_file, settings.seed, last.to_string(), '1']
     let rerun = await execute(program, rerun_args, 10, true)
-    let replay = status_word(read_bytes(status_file, 8), 0)
+    let replay_words = read_bytes(status_file, (MAX_CHOICES + 1) * 8)
+    let replay = status_word(replay_words, 0)
     let values = shown_arguments(shown_file)
     remove_temporary(status_file)
     remove_temporary(shown_file)
     if property_complete(rerun, replay):
         let final_report = PropertyReport { ...report, flaky: not initial.timeout }
         return PropertyResult { process: initial.status, error: initial.error, report: final_report }
+    let choices = used_choices(replay_words)
+    let failure = failure_key(rerun)
+    if settings.max_shrinks > 0 and choices.len() > 0 and choices.len() < MAX_CHOICES and failure != '':
+        let search = ShrinkSearch(program, index_text, owner, choices, settings.max_shrinks, failure)
+        let simplified = await shrink_property(search)
+        if simplified.failed:
+            let found = PropertyReport { ...report, counterexample: simplified.shown, shrinks: search.shrinks }
+            return PropertyResult { process: simplified.execution.status, error: simplified.execution.error, report: found }
     let final_report = PropertyReport { ...report, counterexample: values }
     return PropertyResult { process: rerun.status, error: rerun.error, report: final_report }
