@@ -78,7 +78,10 @@
 
     fn contract_check(self, node: Node, origin: string, blame: string, caller: string) -> Result[None, CodegenError]:
         let outer = self.enter_contract_condition(node)
+        let previous = self.current_measure
+        self.current_measure := ''
         let holds = try self.condition(node.children.get(0))
+        self.current_measure := previous
         self.leave_contract_condition(outer)
         return self.guard_contract(node, holds, origin, blame, caller)
 

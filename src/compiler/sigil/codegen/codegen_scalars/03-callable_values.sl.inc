@@ -27,6 +27,8 @@
             if user_effects(callee):
                 arguments.append('ptr %handlers')
                 arguments.append('ptr %signal')
+            if callee.measure_group != '':
+                arguments.append('i64 -1')
             for index in 0..callee.parameter_types.len():
                 let ty = self.layouts.payload_type(callee.parameter_types.get(index))
                 let argument = `{ty} %arg{index}`

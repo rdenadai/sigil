@@ -93,6 +93,8 @@ export class Signature:
     pub c_variadic: bool = false
     pub native_intrinsic: string = ''
     pub test_generators: map[int64, Signature] = {}
+    pub recursive_measure: Option[Node] = None
+    pub measure_group: string = ''
     pub comparison_uses: list[string] = []
     pub iteration_uses: list[string] = []
 

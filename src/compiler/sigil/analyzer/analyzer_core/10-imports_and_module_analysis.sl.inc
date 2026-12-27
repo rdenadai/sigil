@@ -754,6 +754,7 @@
         self.bind_record_derives(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
+        self.enable_recursion_checks()
         self.analyze_record_invariants()
         for layout in self.class_order:
             for field in layout.static_fields.values():
@@ -806,6 +807,7 @@
                     self.publish(declaration.value, declaration.token)
         if self.errors.len() == 0 and self.unsupported is None:
             self.validate_constructor_dispatches()
+            self.check_measured_cycles()
         if self.errors.len() == 0 and self.unsupported is None:
             for check in self.collection_checks:
                 for index in check.checked..check.signature.type_uses.len():

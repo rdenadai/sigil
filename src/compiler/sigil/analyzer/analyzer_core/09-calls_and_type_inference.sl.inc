@@ -28,6 +28,8 @@
     fn call_signature(self, node: Node, signature: Signature, expected_result: string, parent_call: bool = false,
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
                       obligation_anchor: Option[Token] = None, origin: Option[Node] = None) -> string:
+        if self.check_recursion:
+            self.track_recursive_call(node, signature)
         if signature.c_import_name != '' and self.unsafe_depth == 0:
             self.error(node.token, 'E0353', `The call of the C function '{signature.c_import_name}' needs an unsafe: block`,
                        help='The compiler cannot see what C does with its arguments; mark the call with unsafe:')

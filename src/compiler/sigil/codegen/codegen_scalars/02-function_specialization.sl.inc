@@ -24,6 +24,8 @@
         signature.effects := declared.effects
         signature.generator_element := declared.generator_element
         signature.native_intrinsic := declared.native_intrinsic
+        signature.measure_group := declared.measure_group
+        signature.recursive_measure := declared.recursive_measure
         let specialized = `{label}.types.{encoding.hex(encoding.utf8(', '.join(arguments)))}`
         let instance = FunctionSpecialization(specialized, signature, bindings)
         instance.arguments := arguments

@@ -37,9 +37,12 @@
 
     fn loop_measure(self, clause: Node) -> Result[string, CodegenError]:
         let context = self.enter_contract_condition(clause)
+        let previous = self.current_measure
+        self.current_measure := ''
         let expression = clause.children.get(0)
         let operand = try self.expression(expression)
         let measure = try self.coerce(operand, 'int64', expression)
+        self.current_measure := previous
         self.leave_contract_condition(context)
         return Ok(measure)
 

@@ -1,0 +1,16 @@
+    fn prepare_recursive_measure(self, signature: Signature) -> Result[None, CodegenError]:
+        let clause = signature.recursive_measure
+        if clause is not Node:
+            return Err(CodegenError { message: `Missing recursive measure for {signature.name}` })
+        for condition in leading_contracts(signature.body):
+            if condition.value == 'requires':
+                try self.precondition(condition)
+        let measure = try self.loop_measure(clause)
+        let first = self.output('icmp slt i64 %previous.measure, 0')
+        let smaller = self.output(`icmp slt i64 {measure}, %previous.measure`)
+        let allowed = self.output(`or i1 {first}, {smaller}`)
+        try self.guard_contract(clause, allowed, 'caller', 'function', self.contract_caller, 'the value did not get smaller')
+        let positive = self.output(`icmp sge i64 {measure}, 0`)
+        try self.guard_contract(clause, positive, 'caller', 'function', self.contract_caller, 'the value is negative')
+        self.current_measure := measure
+        return Ok(None)

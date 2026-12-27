@@ -321,12 +321,16 @@
             self.skip(node.token)
             return false
         if node.kind == 'ContractClause':
+            self.contract_depth += 1
             if node.value == 'ensures':
                 self.check_postcondition(node)
             else if node.value == 'invariant' and self.scope.starts_with('.record.invariant.'):
                 self.check_invariant(node)
+            else if node.value == 'decreases':
+                self.check_recursive_measure(node)
             else:
                 self.check_precondition(node)
+            self.contract_depth -= 1
         else if node.kind == 'FunctionDeclaration':
             self.local_function(node)
         else if node.kind == 'TypeAliasDeclaration':

@@ -129,7 +129,7 @@
         if node.kind == 'AssertStatement':
             return self.assertion(node)
         if node.kind == 'ContractClause':
-            if node.value == 'ensures':
+            if node.value == 'ensures' or self.measure_group != '':
                 return Ok(false)
             if node.value == 'invariant':
                 try self.contract_check(node, 'literal', 'record literal', self.contract_caller)
@@ -293,6 +293,9 @@
             self.effect_returns := true
             parameters.append('ptr %handlers')
             parameters.append('ptr %signal')
+        self.measure_group := signature.measure_group
+        if self.measure_group != '':
+            parameters.append('i64 %previous.measure')
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
         try self.lower_body(signature)
@@ -309,9 +312,11 @@
         return initialize_environment ? ['i32 %argc', 'ptr %argv'] : []
 
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
-        if self.has_precondition(signature) or signature.name.starts_with('.record.invariant.'):
+        if self.has_precondition(signature) or signature.name.starts_with('.record.invariant.') or signature.measure_group != '':
             self.contract_caller := self.take_contract_caller()
         self.prepare_postconditions(signature)
+        if self.measure_group != '':
+            try self.prepare_recursive_measure(signature)
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
             if self.returns != 'none':

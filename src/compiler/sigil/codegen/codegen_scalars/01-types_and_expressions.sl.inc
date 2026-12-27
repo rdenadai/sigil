@@ -175,6 +175,8 @@ class ScalarFunction:
     effect_signal: string = 'null'
     postconditions: list[Node] = []
     postcondition_values: map[string, StorageSlot] = {}
+    measure_group: string = ''
+    current_measure: string = ''
     effect_returns: bool = false
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
@@ -920,6 +922,9 @@ class ScalarFunction:
                 return Err(unsupported(node))
             arguments.append(`ptr {self.effect_handlers}`)
             arguments.append(`ptr {self.effect_signal}`)
+        if target.measure_group != '':
+            let previous = target.measure_group == self.measure_group and self.current_measure != '' ? self.current_measure : '-1'
+            arguments.append(`i64 {previous}`)
         for argument in values:
             let value = argument.value
             if foreign and argument.kind == 'string':
@@ -927,7 +932,7 @@ class ScalarFunction:
                 c_text.append(value)
             let ty = foreign ? c_parameter_type(argument.kind) : self.layouts.payload_type(argument.kind)
             arguments.append(`{ty} {value}`)
-        if self.has_precondition(target):
+        if self.has_precondition(target) or target.measure_group != '':
             self.mark_contract_call(node)
         if scope == 'std.numbers.matrix' and self.scope != scope:
             self.matrix_call_position(node.token)

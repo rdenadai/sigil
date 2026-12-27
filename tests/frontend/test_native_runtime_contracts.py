@@ -126,3 +126,51 @@ def test_native_checks_each_loop_measure(
     assert result.returncode != 0
     assert result.stdout == stdout
     assert f"decreases {measure}: {reason}" in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_recursive_contract_compares_measures_across_mutual_calls(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """pure fn even(number: int32) -> bool:
+    requires number >= 0
+    ensures result == (number % 2 == 0)
+    decreases number
+    return number == 0 or odd(number - 1)
+
+pure fn odd(number: int32) -> bool:
+    requires number >= 0
+    decreases number
+    return number > 0 and even(number - 1)
+
+fn main() -> None:
+    print(even(10))
+    print(odd(11))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_recursive_contract_rejects_a_non_decreasing_call(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn stalled(number: int32) -> int32:
+    decreases number
+    return number == 0 ? 0 : stalled(number)
+
+fn main() -> None:
+    print(stalled(1))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert result.returncode != 0
+    assert "contract violated: decreases number: the value did not get smaller" in result.stderr
+    assert "caller: " in result.stderr

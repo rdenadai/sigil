@@ -93,6 +93,9 @@ export class ScalarAnalysis:
     pub capture_types: bool = false
     capture_purity: bool = false
     pending_contracts: list[ContractProofRequest] = []
+    check_recursion: bool = false
+    contract_depth: int64 = 0
+    direct_calls: map[string, map[string, Token]] = {}
     imported_values: map[string, Binding] = {}
     imported_functions: map[string, Signature] = {}
     module_paths: map[string, string] = {}
