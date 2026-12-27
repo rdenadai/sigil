@@ -127,6 +127,22 @@ build/sigil-native test --filter 'split then join' --format=json tests/propertie
 
 Coverage of package, test runner and program behavior is tracked in #466.
 
+### Audit runnable examples with Sigil
+
+Run from the repository root with a standalone compiler and its runtime
+archive. The runner checks the shared Python fixture for expected exit codes
+and output, then compares each normal build with an optimized build.
+
+```sh
+compiler=/absolute/path/to/sigil
+"$compiler" build --optimize --build-dir build/audit-tools tests/e2e/run_examples.sl
+build/audit-tools/run_examples "$compiler" build/example-audit
+```
+
+Pass a path substring as the third argument to select a group of examples.
+The command exits with a failure after reporting all mismatches. During the
+migration, the failing examples are tracked in #466.
+
 ### Completion criteria
 
 - Match the reference compiler for tokens, ASTs, diagnostic messages and source
