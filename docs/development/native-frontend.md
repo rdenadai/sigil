@@ -10,11 +10,12 @@ uv run sigil check docs/examples/01-basics/02-variables.sl
 uv run pytest tests/frontend -q
 ```
 
-The environment variable selects the experimental frontend for `sigil check`,
-`sigil build`, `sigil run`, `sigil fmt`, and `sigil test` with the built-in property generators. The CLI sends source snapshots to the executable
-and uses its AST, diagnostics, and semantic metadata. The compiler uses the
-existing LLVM backend to emit programs. The bootstrap itself uses the Python
-compiler so it can start from a checkout without a native executable.
+The environment variable selects the experimental frontend adapter for
+`sigil check`, `sigil build`, `sigil run`, `sigil fmt`, and `sigil test`. The
+Python CLI sends source snapshots to the executable and uses its AST,
+diagnostics and semantic metadata. The stage-0 bootstrap starts from a
+checkout using the Python compiler. The standalone commands below use the
+native frontend and LLVM code generator.
 
 The Sigil compiler sources live under `src/compiler/sigil`, with separate directories
 for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
@@ -36,9 +37,8 @@ build/sigil-frontend check --format=json docs/examples/01-basics/02-variables.sl
 
 Text mode writes diagnostics to stderr and exits 1 on a source error. JSON
 mode writes the `sigilc.diagnostics/1` envelope to stdout and exits 0 after
-checking the source, including when the envelope contains errors. Package
-resolution, solver verification and full diagnostic parity are still tracked
-in #466.
+checking the source, including when the envelope contains errors. Full
+diagnostic parity and solver verification are tracked in #466.
 
 ## Final goal for the self-hosted compiler
 
@@ -71,6 +71,12 @@ invocations use an empty `PATH`. The command installs stage 2 at the output path
 after the stage 2 and stage 3 objects match byte for byte. `--unoptimized` skips
 optimization of stage 1. The native object commands still optimize their output.
 
+A compatible native seed can rebuild the compiler and its C runtime using
+Linux tools and LLVM 20. The rebuild compiles the source preparer in Sigil and
+checks that both compilers emit identical objects. Follow the native bootstrap
+instructions for the runtime headers and exact commands.
+[Native bootstrap](../../src/compiler/bootstrap/README.md)
+
 ### Build and run executables
 
 On Linux x86-64, bootstrap with `--with-runtime` to package the C runtime
@@ -100,8 +106,23 @@ Static and shared libraries use `libNAME.a` and `libNAME.so`. The generated
 `NAME.h` declares the C symbols, including aliases declared with `as`. This path
 supports C scalar types, `cstring`, typed pointers and `None`. Exported functions
 must be effect-pure. Library state is initialized on the first call from C.
-Aggregate C layouts, callbacks and package resolution still need work in the
-native pipeline.
+Aggregate C layouts and callbacks remain in the migration backlog.
+
+### Test and manage projects with the native CLI
+
+The standalone CLI reads package manifests and lockfiles. It offers `new`,
+`fetch`, `add`, `remove`, `update`, `tree` and `publish` for supported project
+and registry configurations. Use `fetch --locked` to require the existing
+resolution. The native runner discovers test files and supports property
+generators with a fixed seed, shrinking and replay of saved failures.
+
+```sh
+build/sigil-native fetch --locked path/to/project
+build/sigil-native test --seed 466 --cases 25 tests/properties/text_test.sl
+build/sigil-native test --filter 'split then join' --format=json tests/properties/text_test.sl
+```
+
+Coverage of package, test runner and program behavior is tracked in #466.
 
 ### Completion criteria
 
