@@ -426,6 +426,15 @@
                 if layout is RecordLayout:
                     layout.source_name := source_name
                     self.define_protocol(entry, layout)
+        for source_name in ['Default', 'Parsable', 'Bounded', 'Closeable']:
+            let entry = catalog.get(source_name)
+            if entry is Node:
+                let canonical = `sigil_module_3_std_8_language_4_core___{source_name}`
+                let parameters = self.generic_names(entry.children.get(0), entry.token)
+                self.records.declare_protocol(source_name, entry.token, parameters, qualified=canonical)
+                let layout = self.records.protocol_layout(canonical)
+                if layout is RecordLayout:
+                    self.define_protocol(entry, layout)
         let pipeline = catalog.get('PipelineError')
         if pipeline is Node:
             let name = 'sigil_module_3_std_8_language_4_core___PipelineError'

@@ -8,6 +8,9 @@ from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParamete
 
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
+export const CORE_DEFAULT = 'sigil_module_3_std_8_language_4_core___Default'
+export const CORE_PARSABLE = 'sigil_module_3_std_8_language_4_core___Parsable'
+export const CORE_BOUNDED = 'sigil_module_3_std_8_language_4_core___Bounded'
 export const WEAK_TYPE = 'sigil_module_3_std_8_language_4_weak___Weak'
 
 export fn record_static_name(record_name: string, method: string) -> string:
@@ -515,6 +518,9 @@ export class RecordLayouts:
         return (method is ClassMethod and not method.is_static and method.signature.parameter_types == ['$Self'] and
                 method.signature.return_type == 'int32')
 
+    pub fn has_primitive_static(self, kind: string) -> bool:
+        return kind in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']
+
     pub fn builtin_json_reader(self, kind: string) -> string:
         if kind == JSON_TYPE:
             return 'json_from_json'
@@ -553,6 +559,13 @@ export class RecordLayouts:
         if self.is_callable_kind(actual):
             return bound_failure(self.shown(actual), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))
+        if protocol_name == CORE_DEFAULT and (self.has_primitive_static(actual) or
+                actual == 'none' or self.base(actual) in ['Option', 'list', 'map', 'set']):
+            return ''
+        if protocol_name == CORE_PARSABLE and (self.has_primitive_static(actual) or self.refinements.get(actual) is not None):
+            return ''
+        if protocol_name == CORE_BOUNDED and self.has_primitive_static(actual) and actual not in ['bool', 'string']:
+            return ''
         if protocol_name == TO_JSON and self.accepts(JSON_TYPE, actual):
             return ''
         if protocol_name in [FROM_JSON, TO_JSON]:

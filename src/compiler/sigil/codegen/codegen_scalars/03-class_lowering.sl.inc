@@ -82,8 +82,25 @@
             let selector = node.children.get(0)
             let reference = self.kinds.get(key(selector.kind, selector.token, selector.value))
             let reader = self.json_reader_name(kind)
-            if reference is Annotation and reference.reference_name == FROM_JSON and reader != '':
-                return self.lower_builtin_json_reader(selector, kind, reader)
+            if reference is Annotation:
+                let requirement = reference.reference_name
+                if requirement == FROM_JSON and reader != '':
+                    return self.lower_builtin_json_reader(selector, kind, reader)
+                if requirement in [CORE_DEFAULT, CORE_PARSABLE, CORE_BOUNDED] and self.unit.analysis.records.has_primitive_static(kind):
+                    return self.primitive_static_value(node, kind, self.node_kind(node))
+                if requirement == CORE_DEFAULT and (kind == 'none' or option_part(kind) != '' or
+                        self.layouts.reference_family(kind) in ['list', 'set', 'map']):
+                    return self.default_operand(kind, selector)
+                if requirement == CORE_PARSABLE:
+                    let refined = self.unit.analysis.records.refinements.get(kind)
+                    let parse = refined is RefinementLayout ? refined.parsing : None
+                    if parse is Signature:
+                        let start = self.managed_slots.len()
+                        let callee = symbol(parse.module_name, parse.name)
+                        let values = try self.call_arguments(selector, parse, parse.module_name, callee)
+                        let result = self.object_invoke(callee, parse.return_type, values)
+                        self.release_temporaries(start)
+                        return Ok(result)
             let template = self.layouts.record_layout(kind)
             if template is LoweredRecord:
                 return self.lower_record_static(node, template)

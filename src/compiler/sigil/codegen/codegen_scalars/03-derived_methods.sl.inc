@@ -166,6 +166,9 @@
         if field.initialized:
             let callee = class_symbol(layout.field_owners.get(index), `default.{field.node.value}`)
             return Ok(self.object_invoke(callee, kind, [], instance.value))
+        return self.default_operand(kind, node)
+
+    fn default_operand(self, kind: string, node: Node) -> Result[Operand, CodegenError]:
         if kind == 'string':
             return Ok(self.literal_text(''))
         if floating(kind):
