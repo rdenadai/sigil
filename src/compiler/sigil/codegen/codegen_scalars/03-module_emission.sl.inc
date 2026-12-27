@@ -133,9 +133,9 @@ fn array_runtime() -> list[string]:
             'declare i8 @sigil_array_get_or(ptr, i64, ptr)', 'declare i8 @sigil_array_set(ptr, i64, ptr)',
             'declare i8 @sigil_array_contains(ptr, ptr)', 'declare i8 @sigil_array_equals(ptr, ptr)']
 
-fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: LoweredTypes, is_entry: bool) -> Result[None, CodegenError]:
+fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: LoweredTypes, is_entry: bool, omit_main: bool) -> Result[None, CodegenError]:
     for signature in unit.analysis.signatures:
-        if unit.analysis.tests.get(signature.name) is not None:
+        if unit.analysis.tests.get(signature.name) is not None or omit_main and signature.name == 'main':
             continue
         if signature.native_intrinsic != '' or signature.generics.names.len() != 0:
             functions.set(qualified(unit.analysis.module_name, signature.name), signature)
@@ -217,7 +217,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
 fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: map[string, string],
              layouts: LoweredTypes, element_types: set[string],
              native_declarations: map[string, string], globals: map[string, StorageSlot],
-             initializers: list[string], declarations: list[Node], sections: list[string]) -> Result[None, CodegenError]:
+             initializers: list[string], declarations: list[Node], sections: list[string], omit_main: bool) -> Result[None, CodegenError]:
     if declarations.len() != 0:
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
         let lowered = try emitter.lower_globals(declarations, module_initializer(unit.analysis.module_name))
@@ -236,6 +236,8 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             if not layouts.is_class_template(name) and layouts.object_layout(name) is None:
                 return Err(unsupported(node))
             continue
+        if omit_main and node.kind == 'MainDeclaration':
+            continue
         if node.kind not in ['FunctionDeclaration', 'MainDeclaration']:
             return Err(unsupported(node))
         let signature = functions.get(qualified(unit.analysis.module_name, node.value))
@@ -251,20 +253,20 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             sections.append(line)
     return Ok(None)
 
-export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false) -> Result[string, CodegenError]:
+export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_entry: Option[Signature] = None) -> Result[string, CodegenError]:
     let functions: map[string, Signature] = {}
     let layouts = LoweredTypes(units)
     let last = units.len() - 1
     for index in 0..units.len():
-        try register_unit(units.get(index), functions, layouts, index == last)
+        try register_unit(units.get(index), functions, layouts, index == last, index == last and test_entry is Signature)
     if last < 0:
         return Err(CodegenError { message: 'Native codegen requires an entry source' })
     let entry = units.get(last)
-    let script: Option[Signature] = None
+    let script = test_entry
     let entry_function = functions.get(qualified(entry.analysis.module_name, 'main'))
     if library and entry_function is Signature:
         return Err(CodegenError { message: 'A library for C cannot declare main' })
-    if not library and entry_function is None:
+    if not library and entry_function is None and script is None:
         for node in entry.nodes:
             if executable_module_statement(node):
                 script := Signature('main', node.token, [], [], 'none', [], GenericParameters())
@@ -366,7 +368,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false) -> Res
     let entry_steps = exports.len() == 0 ? initializers : [EXPORT_INIT]
     for unit in units:
         let steps = module_steps.get(unit.analysis.module_name, [])
-        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, entry_steps, steps, sections):
+        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, entry_steps, steps, sections, test_entry is Signature and unit.filename == entry.filename):
             Ok(_) => ''
             Err(problem) => problem.message
         if failure != '':
@@ -374,7 +376,9 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false) -> Res
     if script is Signature:
         let environment = functions.get(qualified('std.system.env', 'args')) is Signature
         let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
-        for line in try emitter.lower(script, environment, entry_steps):
+        let lowered = script.asynchronous ? try emitter.lower_async(script, environment, entry_steps) :
+            try emitter.lower(script, environment, entry_steps)
+        for line in lowered:
             sections.append(line)
     let next_record: int64 = 0
     let next_class: int64 = 0

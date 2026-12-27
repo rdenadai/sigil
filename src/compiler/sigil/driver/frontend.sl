@@ -6,7 +6,7 @@ from analyzer_graph import analyze_graph
 from check_command import check_command
 from codegen_driver import compile_object, emit_object
 from codegen_errors import CodegenError
-from native_build import finish_build, prepare_build
+from native_build import finish_build, finish_tests, prepare_build, prepare_tests
 from package_fetch import fetch_command
 from lexer_core import Token, scan, source_lines
 from parser_ast import Node
@@ -109,11 +109,14 @@ fn compile_before_executor() -> int32:
 
 const project_status = compile_before_executor()
 const build_plan = prepare_build(env.args())
+const test_plan = prepare_tests(env.args())
 
 async fn main() -> Result[None, Error]:
     let args = env.args()
     if args.len() > 0 and args.get(0) in ['check', 'fetch']:
         process.exit(project_status)
+    if args.len() > 0 and args.get(0) == 'test':
+        process.exit(await finish_tests(test_plan))
     if args.len() > 0 and args.get(0) in ['build', 'run']:
         process.exit(await finish_build(build_plan))
     if args.len() == 2:

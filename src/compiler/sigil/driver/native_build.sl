@@ -5,8 +5,9 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from check_command import check_failure
-from codegen_driver import compile_artifacts
+from codegen_driver import compile_artifacts, compile_test
 from codegen_errors import CodegenError
+from source_project import load_project
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -19,6 +20,8 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [link options] file [program arguments]'
 
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] file.sl'
+
 class BuildOptions:
     pub source: string = ''
     pub directory: string = 'build'
@@ -30,6 +33,7 @@ class BuildOptions:
     pub link_args: list[string] = []
     pub program_args: list[string] = []
     pub emits: list[string] = []
+    pub test_name: Option[string] = None
 
 record BuildArtifact:
     kind: string
@@ -45,6 +49,18 @@ export class BuildPlan:
     pub linker_args: list[string] = []
     pub program_args: list[string] = []
     pub run: bool = false
+
+class NativeTest:
+    pub name: string
+    pub build: BuildPlan
+
+    fn new(name: string, build: BuildPlan):
+        self.name = name
+        self.build = build
+
+export class TestPlan:
+    pub status: int32 = 0
+    pub tests: list[NativeTest] = []
 
 fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
     let options = BuildOptions()
@@ -193,12 +209,15 @@ fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
     for flag in ['-Wl,--gc-sections', '-lm']:
         arguments.append(flag)
     plan.linker_args := arguments
-    let compiled = match make_artifacts(plan, source, archive, options.optimize, library, header_file):
+    let compiled = match make_artifacts(plan, source, archive, options.optimize, library, header_file, options.test_name):
         Ok(_) => plan
         Err(issue) => failed_compilation(plan, options.source, issue)
     return Ok(compiled)
 
-fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string) -> Result[None, Error]:
+fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string,
+                  test_name: Option[string]) -> Result[None, Error]:
+    if test_name is string:
+        return compile_test(source, plan.object_file, test_name, optimized)
     try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
@@ -286,3 +305,63 @@ export async fn finish_build(plan: BuildPlan) -> int32:
                     break
     cleanup(plan)
     return status
+
+fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
+    let source = try path.absolute(options.source)
+    let units = try load_project(source)
+    let entry = units.get(units.len() - 1)
+    for declaration in entry.nodes:
+        if declaration.kind == 'TestDeclaration':
+            options.run := true
+            options.test_name := declaration.value
+            let plan = try make_plan(options)
+            if plan.status != 0:
+                suite.status := plan.status
+                return Ok(None)
+            suite.tests.append(NativeTest(declaration.value, plan))
+    return Ok(None)
+
+fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
+    let _ = io.stderr().write_line(message)
+    let _ = io.stderr().write_line(TEST_USAGE)
+    suite.status := 2
+    return suite
+
+fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
+    if options.help:
+        print(TEST_USAGE)
+        return suite
+    if options.emits != ['exe']:
+        return test_option_error(suite, 'Native tests build executables')
+    suite.status := match collect_tests(options, suite):
+        Ok(_) => suite.status
+        Err(problem) => check_failure(options.source, 'text', problem)
+    if suite.status != 0:
+        for item in suite.tests:
+            cleanup(item.build)
+        suite.tests := []
+    return suite
+
+export fn prepare_tests(args: list[string]) -> TestPlan:
+    let suite = TestPlan()
+    if args.len() == 0 or args.get(0) != 'test':
+        return suite
+    return match read_options(args):
+        Ok(options) => setup_tests(options, suite)
+        Err(problem) => test_option_error(suite, problem.message)
+
+export async fn finish_tests(suite: TestPlan) -> int32:
+    if suite.status != 0:
+        return suite.status
+    let failures: int64 = 0
+    for item in suite.tests:
+        let status = await finish_build(item.build)
+        if status == 0:
+            print(`PASS {item.name}`)
+        else:
+            print(`FAIL {item.name} (exit {status})`)
+            failures += 1
+    if suite.tests.len() != 0:
+        let passed = suite.tests.len() - failures
+        print(`{passed} passed, {failures} failed`)
+    return failures == 0 ? 0 : 1

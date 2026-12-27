@@ -521,3 +521,50 @@ def test_standalone_runs_documented_path_packages(
 
     result = invoke(standalone_linker, source, "run", "--optimize", str(source))
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+
+@pytest.mark.e2e
+def test_standalone_executes_each_test_without_running_main(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "example.sl"
+    source.write_text(
+        """fn twice(value: int64) -> int64:
+    return value * 2
+
+fn main() -> None:
+    print('ordinary main')
+
+test 'passes':
+    assert twice(21) == 42
+
+test 'fails':
+    assert twice(3) == 9
+
+test 'continues after failure':
+    assert twice(-3) == -6
+""",
+        encoding="utf-8",
+    )
+    directory = tmp_path / "isolated build"
+    result = invoke(standalone_linker, source, "test", f"--build-dir={directory}", str(source))
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "PASS passes",
+        "FAIL fails (exit 134)",
+        "PASS continues after failure",
+        "2 passed, 1 failed",
+    ]
+    assert "assertion failed: assert twice(3) == 9" in result.stderr
+    assert not list(directory.iterdir())
+
+
+@pytest.mark.e2e
+def test_standalone_rejects_parameterized_tests(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text("test 'property'(value: int32):\n    assert value == value\n", encoding="utf-8")
+    directory = tmp_path / "isolated build"
+    result = invoke(standalone_linker, source, "test", f"--build-dir={directory}", str(source))
+    assert result.returncode != 0
+    assert "does not support parameters in 'property'" in result.stderr
+    assert not list(directory.iterdir())
