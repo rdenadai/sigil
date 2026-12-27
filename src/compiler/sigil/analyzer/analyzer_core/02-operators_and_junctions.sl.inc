@@ -646,12 +646,22 @@
             if node.children.len() == 0 or not element.contains('$'):
                 hint := element
         let element = hint
+        let deferred: list[Node] = []
         for item in node.children:
+            if hint == '' and self.needs_collection_context(item, direct=true):
+                deferred.append(item)
+                continue
             let spread = item.kind == 'SpreadExpression' and family == 'list'
             let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, hint)
             if actual == '':
                 return ''
-            let placed = spread or hint == '' ? actual : self.collection_placement(hint, actual, item)
+            let placed = actual
+            if not spread and hint != '':
+                placed := self.collection_placement(hint, actual, item)
+                let target_family = self.records.base(hint)
+                if (placed == actual and actual != hint and target_family in ['list', 'array', 'map', 'set'] and
+                    self.records.base(actual) == target_family and self.records.accepts(hint, actual)):
+                    placed := hint
             if placed == '':
                 return ''
             if family == 'array' and hint != '' and not self.can_store(hint, placed, item):
@@ -665,6 +675,13 @@
         if element == '' or element == 'none':
             self.skip(node.token)
             return ''
+        for item in deferred:
+            let actual = self.expression_type(item, element)
+            if actual == '':
+                return ''
+            if actual != element:
+                self.error(item.token, 'E0300', `Cannot assign {actual} to {element}`)
+                return ''
         let shape = family == 'array' ? [element, string(node.children.len())] : [element]
         return self.checked_collection(self.records.apply_type(family, shape), node.token)
 
