@@ -172,6 +172,11 @@
             let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
             let actual = actual_types.get(selected)
             let wanted = signature.parameter_types.get(part)
+            if signature.name == 'matrix.set' and part == 1 and actual != '' and matrix_element(wanted) and signed_integer_literal(value) is None:
+                let help = matrix_conversion(actual, wanted)
+                if help != '':
+                    self.error(value.token, 'E0300', `Cannot use {self.records.shown(actual)} as an element of Matrix[{wanted}]`, help=help)
+                    break
             if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)

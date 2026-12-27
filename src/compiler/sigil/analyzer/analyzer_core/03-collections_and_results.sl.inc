@@ -146,6 +146,8 @@
                 return self.provided_text_member(node, receiver, member, binding)
 
         let family = self.records.base(receiver)
+        if family == 'Matrix' and member.kind == 'CallExpression':
+            return self.matrix_member(node, receiver, member, binding)
         if family == 'Option':
             self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
             return ''

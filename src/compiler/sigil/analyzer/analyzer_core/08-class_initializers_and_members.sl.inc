@@ -472,7 +472,8 @@
                         if member.children.len() != 1:
                             self.skip(member.token)
                             return ''
-                        if field.constant and family in ['list', 'set', 'map', 'array'] and mutates_collection(part.value):
+                        if (field.constant and (family == 'Matrix' and part.value == 'set' or
+                            family in ['list', 'set', 'map', 'array'] and mutates_collection(part.value))):
                             self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
                             return ''
                         result := self.projected_member(member, kind, part)

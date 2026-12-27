@@ -406,6 +406,47 @@ pure fn mutate(rows: list[list[int32]]) -> int64:
     assert json.loads(checked.stdout)["diagnostics"]
 
 
+def test_native_matrix_access_and_shape_members(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let items: Matrix[int8] = m![[1, 2], [3, 4]]
+    let at = [0, 1]
+    let picked: int8 = items.get(at)
+    items.set(value=6, indices=[1, 0])
+    let dtype: string = items.dtype()
+    let dimension: int64 = items.size() + items.rank()
+    let shape: list[int64] = items.shape()
+    let reshaped: Matrix[int8] = items.copy().transpose().reshape(shape)
+    let expanded: Matrix[int8] = items.permute_axes([1, 0]).squeeze(0).expand_dims(0).flip(0)
+    let repeated: Matrix[int8] = items.diagonal().repeat(count=2, axis=0)
+    let nonzero: Matrix[int64] = items.nonzero()
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("instructions", "code", "message"),
+    [
+        ("const items = m![1]\n    items.set([0], 2)", "E0366", "Cannot mutate constant Matrix"),
+        ("let items = m![1]\n    items.set([0], true)", "E0300", "Cannot use bool as an element of Matrix[float64]"),
+        ("let items = m![1]\n    print(items.len())", "E0362", "Unknown matrix member 'len'"),
+    ],
+)
+def test_native_reports_invalid_matrix_members(
+    native_check_binary: Path, tmp_path: Path, instructions: str, code: str, message: str
+) -> None:
+    (tmp_path / "main.sl").write_text(f"fn main():\n    {instructions}\n", encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == code
+    assert message in diagnostic["message"]
+
+
 def test_native_project_root_and_package_modules(
     native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
