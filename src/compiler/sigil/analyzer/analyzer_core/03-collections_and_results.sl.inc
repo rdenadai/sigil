@@ -789,5 +789,6 @@
             return left
         if self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == left:
             return right
-        self.skip(node.token)
+        if self.errors.len() == 0 and self.unsupported is None:
+            return self.join_disjoint_branches([left, right], node.token)
         return ''

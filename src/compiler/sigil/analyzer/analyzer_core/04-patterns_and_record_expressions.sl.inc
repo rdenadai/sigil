@@ -298,8 +298,9 @@
             self.error(node.token, 'E0373', 'Every arm of the match is None')
             return ''
         let result = self.close_result_choices(values, results, node.token) ?? self.join_match_types(results)
+        if result == '' and self.errors.len() == 0 and self.unsupported is None:
+            result := self.join_disjoint_branches(results, node.token)
         if result == '':
-            self.skip(node.token)
             return ''
         if pending.len() != 0:
             let hint = self.collection_context(result)

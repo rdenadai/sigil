@@ -35,6 +35,17 @@
         members.sort()
         return self.apply_type('Union', members)
 
+    pub fn union_issue(self, kind: string, token: Token) -> Option[AnalysisIssue]:
+        let parts = self.arguments(kind)
+        if parts.contains('none'):
+            return AnalysisIssue { token: token, code: 'E0300', message: `Union cannot include None: {kind}`,
+                                   help: 'Use Option[...] for a value that may be absent' }
+        for part in parts:
+            if (self.contains_class(part) or self.protocol_layout(part) is not None or self.is_callable_kind(part)
+                or self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']):
+                return AnalysisIssue { token: token, code: '', message: '' }
+        return None
+
     pub fn apply_type(self, name: string, arguments: list[string]) -> string:
         if arguments.len() == 0 and name != 'tuple':
             return name
@@ -550,13 +561,8 @@
                 for child in node.children:
                     members.append(try self.annotation(child, parameters, aliases, self_type))
                 let kind = self.union_type(members)
-                if self.arguments(kind).contains('none'):
-                    return Err(AnalysisIssue { token: node.token, code: 'E0300', message: `Union cannot include None: {kind}` })
-                for part in self.arguments(kind):
-                    if (self.contains_class(part) or self.protocol_layout(part) is not None or
-                            self.is_callable_kind(part) or self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']):
-                        return Err(AnalysisIssue { token: node.token, code: '', message: '' })
-                return Ok(kind)
+                let issue = self.union_issue(kind, node.token)
+                return issue is AnalysisIssue ? Err(issue) : Ok(kind)
             if node.children.len() == 0 and self.resolving_names.len() != 0 and builtin_protocol(name):
                 return Ok(name)
             let protocol_name = self.value_protocol_name(name)

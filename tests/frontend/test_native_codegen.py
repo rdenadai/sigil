@@ -591,6 +591,32 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_choice_joins_values_with_distinct_types(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn choose(by_list: bool) -> Union[list[int32], string]:
+    return match by_list:
+        true => [7, 8]
+        false => 'branch'.upper()
+
+fn describe(value: Union[list[int32], string]) -> string:
+    return match value:
+        items: list[int32] => string(items.get(0))
+        text: string => text
+
+fn main():
+    print(describe(choose(true)))
+    print(describe(choose(false)))
+    let number = true ? 9 : 'unused'
+    print(match number:
+        value: int32 => string(value)
+        text: string => text)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\nBRANCH\n9\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_branches_on_options_and_results(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn halve(x: int32) -> Result[int32, string]:
     if x < 0:
