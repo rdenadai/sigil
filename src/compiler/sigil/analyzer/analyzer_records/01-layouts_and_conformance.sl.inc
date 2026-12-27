@@ -78,6 +78,7 @@ export class RecordLayout:
     pub associated_types: list[string] = []
     pub fields: list[RecordField] = []
     pub defaults: map[string, Node] = {}
+    pub default_routines: map[string, Signature] = {}
     pub row_open: bool = false
     pub c_layout: bool = false
     pub ordered_by_fields: bool = false

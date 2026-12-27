@@ -65,7 +65,10 @@
             if declared.has_default:
                 let default_name = `stored_default{index}`
                 let index = column.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
-                defaults.set(default_name, column.children.get(index))
+                let initializer = column.children.get(index)
+                let expression = self.literal_field_default(initializer) ? initializer :
+                    Node('CallExpression', self.record_initializer_name(layout, column.value), initializer.token, [])
+                defaults.set(default_name, expression)
                 lines.append(`    let {found}: {element} = '{column.value}' in fields ? {read} : {default_name}`)
             else:
                 lines.append(`    let {found}: {element} = {read}`)

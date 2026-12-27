@@ -433,7 +433,8 @@
         if self.errors.len() == 0 and self.unsupported is None:
             for layout in self.class_order:
                 self.inherit_constructor(layout)
-        self.generated_functions := self.refinement_functions(nodes)
+        for generated in self.refinement_functions(nodes):
+            self.generated_functions.append(generated)
         for generated in self.add_record_derives(nodes):
             self.generated_functions.append(generated)
         for generated in self.generated_functions:
@@ -447,6 +448,7 @@
             if node.kind == 'LiteralDeclaration':
                 self.declare_numeric_literal(node)
         self.bind_record_derives(nodes)
+        self.bind_record_initializers()
         self.bind_refinement_functions(nodes)
         self.check_derived_ordering(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:

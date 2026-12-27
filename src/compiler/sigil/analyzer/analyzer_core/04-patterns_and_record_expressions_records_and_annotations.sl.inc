@@ -276,9 +276,13 @@
                 field_types.set(index, placed)
         if not spread:
             for entry in layout.fields:
-                if not entry.has_default and not supplied.contains(entry.name):
-                    self.error(node.token, 'E0302', `Missing required field '{entry.name}'`)
-                    return ''
+                if not supplied.contains(entry.name):
+                    if not entry.has_default:
+                        self.error(node.token, 'E0302', `Missing required field '{entry.name}'`)
+                        return ''
+                    let initializer = layout.default_routines.get(entry.name)
+                    if initializer is Signature:
+                        self.track_blocking_call(node, initializer)
         let result = generic ? self.finish_specialization(layout, node, found) : layout.name
         if result == '':
             return ''
@@ -405,19 +409,22 @@
             let has_default = not written or member.children.len() == 2
             if has_default:
                 let initializer = member.children.get(written ? 1 : 0)
-                if not self.literal_field_default(initializer):
-                    self.skip(initializer.token)
-                    return
-                let actual = self.expression_type(initializer, kind)
-                if actual == '':
-                    return
                 if kind.contains('$'):
                     self.error(member.token, 'E0372', `Generic record field default for '{member.value}' cannot depend on a type parameter`)
                     return
-                if written and not self.can_store(kind, actual, initializer):
-                    self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
-                    return
-                kind := written ? kind : actual
+                if self.literal_field_default(initializer):
+                    let actual = self.expression_type(initializer, kind)
+                    if actual == '':
+                        return
+                    if written and not self.can_store(kind, actual, initializer):
+                        self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
+                        return
+                    kind := written ? kind : actual
+                else:
+                    if not written or layout.c_layout or self.records.owner_of_variant(layout.name) is not None:
+                        self.skip(initializer.token)
+                        return
+                    self.generate_record_initializer(layout, member, first, initializer)
                 layout.defaults.set(member.value, initializer)
             if self.records.base(kind) == 'Result' and self.records.base(self.records.arguments(kind).get(0)) == 'Union':
                 self.skip(member.token)
@@ -433,3 +440,28 @@
             layout.add(RecordField { name: member.value, kind: kind, has_default: has_default })
         if layout.c_layout:
             self.validate_c_record(node, layout)
+
+    fn generate_record_initializer(self, layout: RecordLayout, member: Node, kind: Node, initializer: Node) -> None:
+        let anchor = member.token
+        let name = self.record_initializer_name(layout, member.value)
+        let returned = Node('ReturnStatement', '', initializer.token, [initializer])
+        self.generated_functions.append(Node('FunctionDeclaration', name, anchor, [
+            Node('Parameters', '++', anchor, []),
+            Node('ReturnType', '', anchor, [kind]),
+            Node('Block', '', anchor, [returned]),
+            Node('TypeParameters', '', anchor, []),
+            Node('EffectList', '', anchor, []),
+        ]))
+
+    fn record_initializer_name(self, layout: RecordLayout, field: string) -> string:
+        return record_static_name(layout.source_name, `field_default.{field}`)
+
+    fn bind_record_initializers(self) -> None:
+        for layout in self.records.ordered:
+            for field in layout.fields:
+                if not field.has_default:
+                    continue
+                let name = self.record_initializer_name(layout, field.name)
+                let index = self.functions.get(name, -1)
+                if index >= 0:
+                    layout.default_routines.set(field.name, self.signatures.get(index))
