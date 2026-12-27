@@ -70,7 +70,7 @@
                     continue
                 request_node := statement
                 break
-            if wrapped is None and forwarding is None and self.suspension_prefix_loop(statement, saved):
+            if wrapped is None and forwarding is None and self.suspension_prefix_control(statement, saved):
                 prefix.append(statement)
                 continue
             if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
@@ -112,33 +112,6 @@
         let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings,
                                           remainder, frame_kinds, forwarding, prefix_performs=prefix_performs)
         return self.emit_suspension(node, clause, kind, suspension)
-
-    fn suspension_prefix_loop(self, statement: Node, saved: list[Node]) -> bool:
-        if statement.kind != 'LoopStatement':
-            return false
-        for test in statement.children.get(0).children:
-            if not self.effect_factory_quiet(test):
-                return false
-        let local_names: set[string] = {}
-        for declaration in saved:
-            let kind = self.node_kind(declaration)
-            if self.suspension_value(kind) or kind == 'string':
-                local_names.add(declaration.value)
-        for command in statement.children.get(1).children:
-            if command.kind in ['BreakStatement', 'ContinueStatement']:
-                continue
-            if command.kind == 'AssignmentExpression':
-                let target = command.children.get(0)
-                if target.kind != 'Identifier' or target.value not in local_names or
-                    not self.effect_factory_quiet(command.children.get(1)):
-                    return false
-            else if command.kind == 'CallExpression' and command.value == 'print':
-                for argument in command.children:
-                    if not self.effect_factory_quiet(argument):
-                        return false
-            else:
-                return false
-        return true
 
     fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
         if node.kind != 'PerformExpression' or operations.len() == 0:

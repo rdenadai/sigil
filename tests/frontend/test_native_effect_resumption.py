@@ -9,22 +9,31 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("prefix", "expected"),
+    [
+        ("    loop total < 3:\n        total += 1\n        label := `{label} {total}`", "item 1 2 3\n15\n"),
+        (
+            "    for step in 1..4:\n        if step == 2:\n            continue\n"
+            "        total += 1\n        label := `{label} {step}`",
+            "item 1 3\n13\n",
+        ),
+    ],
+)
 def test_multishot_snapshots_locals_updated_by_a_prefix_loop(
-    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str, expected: str
 ) -> None:
     monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
     run_with_asan(
         tmp_path,
-        """effect Pick:
+        f"""effect Pick:
     fn value(message: string) -> int32:
         ...
 
-fn choose() -> int32 & {Pick}:
+fn choose() -> int32 & {{Pick}}:
     let total = 0
     let label = 'item'
-    loop total < 3:
-        total += 1
-        label := `{label} {total}`
+{prefix}
     let choice = perform Pick.value(label)
     return total + choice
 
@@ -37,7 +46,7 @@ fn main() -> None:
             return first + second
     print(found)
 """,
-        "item 1 2 3\n15\n",
+        expected,
     )
 
 
