@@ -19,9 +19,11 @@
 
     pub fn fieldless_enum(self, kind: string) -> Option[EnumLayout]:
         let enumeration = self.enum_type(kind)
-        if enumeration is not EnumLayout or enumeration.generics.names.len() != 0:
+        if enumeration is not EnumLayout or enumeration.generics.names.len() != self.arguments(kind).len():
             return None
         for name in enumeration.variants:
+            if not self.variant_viable(enumeration, name, kind):
+                continue
             let member = self.get(enumeration.records.get(name, ''))
             if member is not RecordLayout or member.fields.len() != 0:
                 return None

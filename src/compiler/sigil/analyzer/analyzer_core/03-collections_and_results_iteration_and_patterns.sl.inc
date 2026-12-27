@@ -380,7 +380,7 @@
         let right_arm = node.children.get(2)
         let left_empty = self.needs_collection_context(left_arm)
         let right_empty = self.needs_collection_context(right_arm)
-        let arm_hint = collection_hint != '' and (left_empty or right_empty) ? collection_hint : hint
+        let arm_hint = collection_hint != '' and (left_empty or right_empty or collection_hint.contains('.refined.')) ? collection_hint : hint
         let defer_left = left_empty and arm_hint == '' and not right_empty
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)

@@ -98,14 +98,18 @@
         if enumeration is not EnumLayout:
             return Err(unsupported(node))
         let pointer = 'null'
-        for index in 0..enumeration.variants.len():
-            let variant = enumeration.variants.get(index)
-            let layout = self.layouts.record_layout(enumeration.records.get(variant, ''))
+        let index: int64 = 0
+        for variant in enumeration.variants:
+            let name = enumeration.records.get(variant, '')
+            if name == '':
+                continue
+            let layout = self.layouts.record_layout(name)
             if layout is not LoweredRecord or layout.fields.len() != 0:
                 return Err(unsupported(node))
             let matched = self.output(`icmp eq i64 {place}, {index}`)
             let value = enum_constant(enumeration.name, variant)
             pointer := self.output(`select i1 {matched}, ptr {value}, ptr {pointer}`)
+            index += 1
         let present = self.output(`icmp ne ptr {pointer}, null`)
         let ty = self.layouts.llvm_type(kind)
         let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 {present}, 0`)

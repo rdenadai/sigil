@@ -454,8 +454,30 @@
     fn json_literal_tree(self, node: Node) -> bool:
         if node.kind in ['BooleanLiteral', 'FloatLiteral', 'IntegerLiteral', 'NoneLiteral', 'StringLiteral']:
             return true
+        if node.kind == 'SetLiteral':
+            return node.children.len() == 0
+        if node.kind == 'Parenthesized':
+            return self.json_literal_tree(node.children.get(0))
         if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-']:
-            return node.children.get(0).kind in ['FloatLiteral', 'IntegerLiteral']
+            return self.json_literal_tree(node.children.get(0))
+        if node.kind == 'CastExpression':
+            return self.records.accepts(JSON_TYPE, type_name(node.value))
+        if node.kind in ['Identifier', 'ClassMemberAccess']:
+            let position = self.lookup(node.value)
+            if position >= 0:
+                let declared = self.bindings.get(position).type_name
+                let receiver = self.narrowed.get(position, declared)
+                if node.kind == 'Identifier':
+                    return self.records.accepts(JSON_TYPE, receiver)
+                if node.children.len() == 1:
+                    let kind = self.json_leaf_field(receiver, node.children.get(0))
+                    return kind != '' and self.records.accepts(JSON_TYPE, kind)
+            return false
+        if node.kind == 'CallExpression' and self.lookup(node.value) < 0:
+            let position = self.functions.get(node.value, -1)
+            let routine = position >= 0 ? self.signatures.get(position) : self.imported_functions.get(node.value)
+            return (routine is Signature and not routine.asynchronous and routine.generics.names.len() == 0 and
+                    self.records.accepts(JSON_TYPE, routine.return_type))
         if node.kind not in ['ListLiteral', 'MapLiteral']:
             return false
         for child in node.children:
@@ -466,6 +488,27 @@
             else if not self.json_literal_tree(child):
                 return false
         return true
+
+    fn json_leaf_field(self, receiver: string, member: Node) -> string:
+        if member.kind != 'ClassMemberAccess':
+            return ''
+        let kind = ''
+        let layout = self.classes.get(self.records.base(receiver))
+        if layout is ClassLayout:
+            let owner = self.find_class_owner(layout, member.value, false)
+            if owner is ClassLayout:
+                let field = owner.fields.get(member.value)
+                if field is ClassField:
+                    kind := self.projected_field(receiver, owner, field)
+        else:
+            let record_layout = self.records.get(receiver)
+            if record_layout is RecordLayout:
+                let field = record_layout.field(member.value)
+                if field is RecordField:
+                    kind := self.records.substitute(field.kind, self.records.bindings(record_layout, receiver))
+        if kind == '' or member.children.len() != 1:
+            return kind
+        return self.json_leaf_field(kind, member.children.get(0))
 
     fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node, inherited_precondition: Option[Signature]) -> string:
         for kind in signature.parameter_types:

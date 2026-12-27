@@ -688,6 +688,18 @@ class ScalarFunction:
         if node.kind == 'ClassMemberAccess':
             if object_call is Annotation and object_call.reference_module == '' and object_call.variant != '' and self.layouts.enum_layout(kind) is EnumLayout:
                 return Ok(Operand { kind: kind, value: enum_constant(kind, object_call.variant) })
+            if object_call is Annotation and object_call.reference_module == '@enum-projection':
+                let member = node.children.get(0)
+                loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+                    let projection = self.kinds.get(key(member.kind, member.token, member.value))
+                    if projection is Annotation and projection.reference_module == '@enum-receiver':
+                        let receiver = self.resolve_kind(projection.inferred)
+                        if self.layouts.enum_layout(receiver) is EnumLayout:
+                            return self.member_access(Operand { kind: receiver, value: enum_constant(receiver, projection.variant) },
+                                                      member.children.get(0), node.token)
+                        break
+                    member := member.children.get(0)
+                return Err(unsupported(node))
             let imported = self.referenced_global(node)
             if imported is StorageSlot:
                 let located = self.load_slot(imported, kind)

@@ -93,13 +93,14 @@
                 else:
                     self.error(member.token, 'E0302', `Variant '{layout.source_name}' is built with braces`)
                 return ''
-            if member.children.len() != 0:
+            let selector = member.kind == 'ClassMemberAccess' and member.children.len() == 1 ? member.children.get(0) : None
+            if selector is None and member.children.len() != 0:
                 self.skip(member.token)
                 return ''
             if layout.fields.len() != 0:
                 self.error(node.token, 'E0302', `Variant '{layout.source_name}' has fields`)
                 return ''
-            let placed = self.expected_enum(expected, enumeration)
+            let placed = selector is None ? self.expected_enum(expected, enumeration) : ''
             let result = placed
             let written = node.children.get(node.children.len() - 1)
             if written.kind == 'TypeArguments':
@@ -125,6 +126,12 @@
                     self.open_variants.append(OpenVariant { label: layout.source_name, token: node.token })
             if not self.check_variant_destination(enumeration, member.value, result, placed, node.token):
                 return ''
+            if selector is Node:
+                let projected = self.projected_member(member, result, selector, expected)
+                if projected != '':
+                    self.annotate(member, result, '@enum-receiver', variant=member.value)
+                    self.annotate(node, projected, '@enum-projection')
+                return projected
             self.annotate(node, result, variant=member.value)
             return result
         return None

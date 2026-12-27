@@ -78,10 +78,13 @@
         let enumeration = self.records.fieldless_enum(element)
         if enumeration is not EnumLayout:
             return Err(unsupported(node))
-        if place < 0 or place >= enumeration.variants.len():
-            return Ok(ConstantValue(kind))
-        let value = ConstantValue(element, variant=enumeration.variants.get(place))
-        return Ok(ConstantValue(kind, items=[value]))
+        let index: int64 = 0
+        for variant in enumeration.variants:
+            if self.records.variant_viable(enumeration, variant, element):
+                if index == place:
+                    return Ok(ConstantValue(kind, items=[ConstantValue(element, variant=variant)]))
+                index += 1
+        return Ok(ConstantValue(kind))
 
     fn constant_type_arguments(self, written: Node, signature: Signature, caller: ConstantScope,
                                types: map[string, string], target: RecordLayouts) -> Result[None, ConstantProblem]:

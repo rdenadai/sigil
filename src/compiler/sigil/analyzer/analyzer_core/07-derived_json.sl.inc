@@ -18,7 +18,7 @@
             return []
         self.records.import_named_type('.derive.json.error', error, library.layouts)
         if decoding:
-            for name in ['fields_of', 'field', 'field_result', 'converted', 'checked', 'problem']:
+            for name in ['fields_of', 'items_of', 'field', 'field_result', 'inside', 'converted', 'checked', 'problem']:
                 let helper = library.proof_functions.get(name)
                 if helper is not Signature:
                     self.skip(request.token)
@@ -59,16 +59,8 @@
             let found = `field{index}_`
             fields.set(column.value, found)
             let read = `try read_field[{element}](fields, '{column.value}')`
-            if self.records.refinements.get(declared.kind) is RefinementLayout:
-                let wide_name = `GeneratedWide{index}`
-                let wide_alias = record_static_name(layout.source_name, `json_wide{index}`)
-                names.set(wide_name, wide_alias)
-                self.records.import_named_type(wide_alias, refinement_storage(declared.kind), self.records)
-                let reader = `read_checked{index}`
-                names.set(reader, record_static_name(layout.source_name, `json_read{index}`))
-                readers.append(`fn {reader}(value: GeneratedJson) -> Result[{element}, GeneratedError]:`)
-                readers.append(`    return read_checked({element}.from(try read_converted[{wide_name}](value)))`)
-                readers.append('')
+            if self.json_contains_checked_part(declared.kind):
+                let reader = self.json_checked_reader(layout.source_name, declared.kind, element, names, readers)
                 read := `try read_field_result[{element}]('{column.value}', '{column.value}' in fields, {reader}(fields.get('{column.value}')))`
             if declared.has_default:
                 let default_name = `stored_default{index}`
@@ -103,8 +95,86 @@
         self.generated_positions += readers.len() + 1
         let routines: list[Node] = []
         for routine in parsed.nodes:
-            routines.append(self.derived_source_node(routine, names, defaults, offset))
+            let generated = self.derived_source_node(routine, names, defaults, offset)
+            if routine.value == 'write_codec' and parameters.len() != 0:
+                let children = [generated.children.get(0), generated.children.get(1), generated.children.get(2),
+                                self.json_codec_parameters(node.children.get(0), layout.generics, requirement),
+                                generated.children.get(4)]
+                generated := Node(generated.kind, generated.value, generated.token, children)
+            routines.append(generated)
         return routines
+
+    fn json_codec_parameters(self, original: Node, declared: GenericParameters, requirement: string) -> Node:
+        let parameters: list[Node] = []
+        for parameter in original.children:
+            if self.records.covers(`${parameter.value}`, requirement, declared):
+                parameters.append(parameter)
+                continue
+            let at = parameter.token
+            let required = Node('TypeAnnotation', requirement, at, [])
+            let existing = parameter.children.get(0, required)
+            let bounds: list[Node] = [required]
+            if parameter.children.len() != 0:
+                if existing.kind == 'BoundTypes':
+                    for bound in existing.children:
+                        bounds.append(bound)
+                else:
+                    bounds.append(existing)
+            let annotation = bounds.len() == 1 ? required : Node('BoundTypes', '', at, bounds)
+            parameters.append(Node(parameter.kind, parameter.value, at, [annotation]))
+        return Node(original.kind, original.value, original.token, parameters)
+
+    fn json_checked_collection(self, kind: string) -> string:
+        if kind == JSON_TYPE:
+            return ''
+        return match self.records.base(kind):
+            'Option' => 'Option'
+            'list' => 'list'
+            'map' => self.records.arguments(kind).get(0) == 'string' ? 'map' : ''
+            _ => ''
+
+    fn json_collection_part(self, kind: string) -> string:
+        return self.records.arguments(kind).get(self.records.base(kind) == 'map' ? 1 : 0)
+
+    fn json_contains_checked_part(self, kind: string) -> bool:
+        let element = kind
+        loop self.json_checked_collection(element) != '':
+            element := self.json_collection_part(element)
+        return self.records.refinements.get(element) is RefinementLayout
+
+    fn json_checked_reader(self, record_name: string, kind: string, element: string,
+                           names: map[string, string], readers: list[string]) -> string:
+        let index = names.len()
+        let reader = `read_checked{index}`
+        names.set(reader, record_static_name(record_name, `json_read{index}`))
+        let collection = self.json_checked_collection(kind)
+        let argument = collection == '' ? refinement_storage(kind) : self.json_collection_part(kind)
+        let part = `GeneratedPart{index}`
+        let alias = record_static_name(record_name, `json_part{index}`)
+        names.set(part, alias)
+        self.records.import_named_type(alias, argument, self.records)
+        let nested = collection == '' ? '' : self.json_checked_reader(record_name, argument, part, names, readers)
+        readers.append(`fn {reader}(value: GeneratedJson) -> Result[{element}, GeneratedError]:`)
+        if collection == '':
+            readers.append(`    return read_checked({element}.from(try read_converted[{part}](value)))`)
+        else if collection == 'Option':
+            readers.append('    if value is None:')
+            readers.append('        return Ok(None)')
+            readers.append(`    return Ok(try {nested}(value))`)
+        else if collection == 'list':
+            readers.append(`    let found: {element} = []`)
+            readers.append('    for item in try read_items_of(value):')
+            readers.append(`        let position = ''.join(['[', string(found.len()), ']'])`)
+            readers.append(`        found.append(try read_inside[{part}](position, {nested}(item)))`)
+            readers.append('    return Ok(found)')
+        else:
+            readers.append('    let entries = try read_fields_of(value)')
+            readers.append(`    let found: {element} = \{\}`)
+            readers.append('    for key in entries:')
+            readers.append(`        found.set(key, try read_field_result[{part}](key, true, {nested}(entries.get(key))))`)
+            readers.append('    return Ok(found)')
+        readers.append('')
+        return reader
 
     fn json_field_names(self, node: Node, fields: map[string, string], selector: bool = false) -> Node:
         let value = not selector and node.kind in ['Identifier', 'ClassMemberAccess'] ? fields.get(node.value, node.value) : node.value

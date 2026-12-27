@@ -1,3 +1,4 @@
+from analyzer_records import JSON_TYPE
 from analyzer_scalars import integer_literal, refinement_storage
 from analyzer_symbols import Signature
 from codegen_errors import CodegenError
@@ -63,6 +64,9 @@ export fn property_type_supported(kind: string, depth: int64 = 0) -> bool:
     let shape = property_shape(kind)
     if shape.number == 0 or depth >= 32:
         return false
+    # Its recursive arms descend through collections whose sizes drop with depth.
+    if kind == JSON_TYPE:
+        return true
     for part in shape.parts:
         if (part == 'none' and shape.number >= SHAPE_LIST and shape.number <= SHAPE_VARIADIC_TUPLE) or not property_type_supported(part, depth + 1):
             return false

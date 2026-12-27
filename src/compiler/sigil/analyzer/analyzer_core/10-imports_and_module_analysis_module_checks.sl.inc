@@ -294,7 +294,7 @@
         if kind.starts_with('.refined.'):
             return self.missing_test_generator(refinement_storage(kind)) == '' ? '' : kind
         if kind == JSON_TYPE:
-            return kind
+            return ''
         if kind in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
             return ''
         let family = self.records.base(kind)

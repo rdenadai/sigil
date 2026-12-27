@@ -57,6 +57,11 @@ test 'a value that was written reads back to an equal one'(value: Json from any_
 test 'an object reads back as a map'(value: map[string, Json] from map_value(3)):
     assert_eq(json.parse(json.dump(value) |> text_of()) |> map_of(), value)
 
+test 'generated JSON values can be copied recursively'(value: Json, fields: map[string, Json], items: list[Json]):
+    assert_eq(value.clone(), value)
+    assert_eq(fields.clone(), fields)
+    assert_eq(string(items.clone()), string(items))
+
 fn tokens() -> string & {Draw}:
     let parts = ['{', '}', '[', ']', ',', ':', '"a"', '"', '\\', '\\u00e9', '\\ud83d', '1', '-', '.', 'e', '0', 'null', ' ', 'é', '\u{0}']
     let text = ''

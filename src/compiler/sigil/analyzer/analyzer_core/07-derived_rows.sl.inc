@@ -86,15 +86,7 @@
                     for name in ['from_row', 'from_json', 'to_json', 'from_settings', 'default', 'add', 'subtract', 'negate']:
                         let index = self.functions.get(record_static_name(node.value, name), -1)
                         if index >= 0:
-                            let routine = self.signatures.get(index)
-                            if name in ['from_json', 'to_json']:
-                                let requirement = name == 'from_json' ? FROM_JSON : TO_JSON
-                                for parameter in layout.generics.names:
-                                    let bounds = layout.generics.bounds.get(parameter, []).clone()
-                                    if not bounds.contains(requirement):
-                                        bounds.append(requirement)
-                                    routine.generics.bounds.set(parameter, bounds)
-                            layout.static_methods.set(name, routine)
+                            layout.static_methods.set(name, self.signatures.get(index))
 
     fn check_derived_ordering(self, nodes: list[Node]) -> None:
         for node in nodes:
