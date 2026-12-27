@@ -11,9 +11,10 @@
         if kind == 'none' or width(kind) != 0:
             return Ok(Operand { kind: kind, value: stored.number.to_string() })
         if option_part(kind) != '':
-            let payload = (stored.items.len() == 0 ? Operand { kind: 'none', value: '0' } :
-                try self.comptime_operand(node, stored.items.get(0)))
-            return self.convert(payload, kind, node)
+            if stored.items.len() == 0:
+                return Ok(Operand { kind: kind, value: 'zeroinitializer' })
+            let payload = try self.comptime_operand(node, stored.items.get(0))
+            return self.present_option(kind, payload, node)
         if kind.starts_with('Union[') and stored.items.len() == 1:
             let payload = try self.comptime_operand(node, stored.items.get(0))
             return self.inject_union(payload, kind, node)
