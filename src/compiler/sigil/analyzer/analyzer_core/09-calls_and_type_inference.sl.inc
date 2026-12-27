@@ -512,17 +512,18 @@
             if bindings.get(`${name}`, '') == '':
                 self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`)
                 return ''
-        for key in bindings.keys():
-            let kind = bindings.get(key, '')
-            if not signature.class_callable and self.records.contains_class(kind):
-                let supported = signature.hash_uses.contains(key)
-                for bound in signature.generics.bounds.get(key.slice(1, key.len()), []):
-                    let interface_layout = self.records.protocol_layout(bound)
-                    if bound in ['Cloneable', 'Comparable', 'Equatable', 'Hashable'] or interface_layout is RecordLayout and interface_layout.methods.len() > 0:
-                        supported := true
-                if not supported:
-                    self.skip(node.token)
-                    return ''
+        if signature.native_intrinsic != '' and not signature.class_callable:
+            for key in bindings.keys():
+                let kind = bindings.get(key, '')
+                if self.records.contains_class(kind):
+                    let supported = signature.hash_uses.contains(key)
+                    for bound in signature.generics.bounds.get(key.slice(1, key.len()), []):
+                        let interface_layout = self.records.protocol_layout(bound)
+                        if bound in ['Cloneable', 'Comparable', 'Equatable', 'Hashable'] or interface_layout is RecordLayout and interface_layout.methods.len() > 0:
+                            supported := true
+                    if not supported:
+                        self.skip(node.token)
+                        return ''
         for name in signature.generics.names:
             let argument = bindings.get(`${name}`, '')
             if self.records.stores_c_pointer(argument):

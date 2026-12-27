@@ -11,6 +11,41 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_generic_function_preserves_class_payloads(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "relay.sl").write_text(
+        """module relay
+export fn carry[T](result: Result[T, string]) -> Result[T, string]:
+    return match result:
+        Ok(value) => Ok(value)
+        Err(issue) => Err(issue)
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from relay import carry
+class Parcel:
+    pub text: string
+    fn new(text: string):
+        self.text = text
+fn pack(text: string) -> Result[Parcel, string]:
+    return Ok(Parcel(text))
+fn main():
+    let passed = carry(pack('hello'.upper()))
+    print(match passed:
+        Ok(parcel) => parcel.text
+        Err(issue) => issue
+    )
+    let absent: Result[Parcel, string] = Err('missing')
+    print(match carry(absent):
+        Ok(parcel) => parcel.text
+        Err(issue) => issue
+    )
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "HELLO\nmissing\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_lowers_generic_calls_with_defaults_and_recursion(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "values.sl").write_text(
         """module values
