@@ -521,8 +521,11 @@
                         self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task')
                         return ''
                 else:
-                    self.skip(anchor)
-                    return ''
+                    if self.finally_depth != 0:
+                        self.error(node.token, 'E0375', 'finally cannot suspend')
+                        return ''
+                    if not self.require_effect(requirement, node.token):
+                        return ''
             if reducing and (types.get(0) != seed or types.get(1) != element):
                 self.error(anchor, 'E0307', 'reduce callback parameters do not match seed and element types')
                 return ''

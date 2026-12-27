@@ -275,3 +275,41 @@ fn main() -> Result[None, PipelineError]:
         "[0, 1, 2, 3]\n6\nh\né\nsource mutated during iteration\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_pipeline_terminals_propagate_callback_effects(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Choose:
+    fn ask(word: string) -> string:
+        ...
+
+fn append(value: string, word: string) -> string & {Choose}:
+    try:
+        let chosen = perform Choose.ask(word)
+        return `{value}{chosen}`
+    finally:
+        print(`released {word}`)
+
+class Lines:
+    pub fn observe(self, word: string) -> None & {Choose}:
+        print(perform Choose.ask(word))
+
+fn main():
+    let completed = handle ['a', 'b'] |> reduce('', append):
+        effect Choose.ask(word) => resume `<{word}>`
+    print(completed)
+    let stopped = handle ['one', 'two'] |> reduce('start', append):
+        effect Choose.ask(word) => abort Ok(word)
+    print(stopped)
+    let result = handle ['three', 'four'] |> each(Lines().observe):
+        effect Choose.ask(word) => resume `<{word}>`
+    print(result)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "released a\nreleased b\nOk(<a><b>)\nreleased one\nOk(one)\n<three>\n<four>\nOk(None)\n",
+        "",
+    )

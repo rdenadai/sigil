@@ -4,7 +4,11 @@
         if arguments.len() != count:
             return Err(unsupported(node))
         let callback_node = arguments.get(count - 1)
-        let parts = callable_parts(self.node_kind(callback_node))
+        let callback_kind = self.node_kind(callback_node)
+        let effectful = has_callable_user_effects(callback_kind)
+        if effectful and self.effect_signal == 'null':
+            return Err(unsupported(callback_node))
+        let parts = callable_parts(callback_kind)
         if parts.len() != count:
             return Err(unsupported(callback_node))
         let element = parts.get(count - 2)
@@ -50,6 +54,8 @@
             self.release(Operand { kind: carried, value: value, owned: managed })
             self.lines.append(`    store {ty} {next}, ptr {accumulator}`)
         self.release(Operand { kind: element, value: extracted, owned: true })
+        if effectful:
+            try self.check_effect_abort()
         self.lines.append(`    br label %{pull}`)
         self.lines.append(`{empty}:`)
         let final_value = reducing ? self.output(`load {ty}, ptr {accumulator}`) : '0'
