@@ -1,3 +1,20 @@
+    fn lower_builtin_length(self, argument: Node) -> Result[Operand, CodegenError]:
+        let receiver = try self.expression(argument)
+        let family = self.layouts.reference_family(receiver.kind)
+        let length = ''
+        if receiver.kind == 'string':
+            length := self.output(`call i64 @sigil_string_scalar_length(ptr {receiver.value})`)
+        else if family == 'array':
+            length := array_parts(receiver.kind).get(1)
+        else if family in ['list', 'set', 'map']:
+            length := self.collection_length(receiver)
+        else if receiver.kind.starts_with('tuple['):
+            length := tuple_parts(receiver.kind).len().to_string()
+        else:
+            return Err(unsupported(argument))
+        self.release(receiver)
+        return Ok(Operand { kind: 'int64', value: length })
+
     fn lower_text_member(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let annotation = self.kinds.get(key(member.kind, member.token, member.value))
         if annotation is not Annotation:

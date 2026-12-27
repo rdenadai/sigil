@@ -313,13 +313,8 @@ class ScalarFunction:
             return self.tuple_literal(node, kind)
         if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() == 1:
             let call_info = self.kinds.get(key(node.kind, node.token, node.value))
-            let argument = node.children.get(0)
-            let argument_kind = self.node_kind(argument)
-            if call_info is Annotation and call_info.reference_module == '' and self.layouts.reference_family(argument_kind) in ['list', 'array', 'map', 'set']:
-                let receiver = try self.expression(argument)
-                let count = self.collection_length(receiver)
-                self.release(receiver)
-                return Ok(Operand { kind: 'int64', value: count })
+            if call_info is Annotation and call_info.reference_module == '':
+                return self.lower_builtin_length(node.children.get(0))
         if node.kind in ['CallExpression', 'IndexedCall'] and is_c_pointer(kind):
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@c-pointer-constructor':
