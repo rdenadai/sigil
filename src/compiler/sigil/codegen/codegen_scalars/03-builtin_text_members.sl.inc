@@ -6,7 +6,7 @@
             return self.member_access(receiver, selector, node.token)
         let family = self.layouts.reference_family(receiver.kind)
         let length = ''
-        if receiver.kind == 'string':
+        if family == 'string':
             length := self.output(`call i64 @sigil_string_scalar_length(ptr {receiver.value})`)
         else if family == 'array':
             length := array_parts(receiver.kind).get(1)

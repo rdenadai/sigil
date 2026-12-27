@@ -163,7 +163,8 @@
                 return Err(unsupported(node))
             let argument = node.children.get(0)
             let child = argument.kind == 'SpreadExpression' ? argument.children.get(0).children.get(0) : argument
-            let operand = try self.expression(child)
+            let original = try self.expression(child)
+            let operand = Operand { ...original, kind: refinement_storage(original.kind) }
             if operand.kind == 'string' or not scalar(operand.kind):
                 let text = try self.format_text(operand, child)
                 self.lines.append(`    call void @sigil_print_string(ptr {text.value})`)

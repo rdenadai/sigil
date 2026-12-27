@@ -23,12 +23,12 @@
         return self.output(`call i64 @.sigil.list.len(ptr {receiver})`)
 
     fn store_element(self, slot: string, kind: string, value: string) -> None:
-        let data = kind == 'bool' ? self.output(`zext i1 {value} to i8`) : value
+        let data = refinement_storage(kind) == 'bool' ? self.output(`zext i1 {value} to i8`) : value
         self.lines.append(`    store {self.layouts.element_storage_type(kind)} {data}, ptr {slot}`)
 
     fn load_element(self, slot: string, kind: string) -> string:
         let value = self.output(`load {self.layouts.element_storage_type(kind)}, ptr {slot}`)
-        return kind == 'bool' ? self.output(`trunc i8 {value} to i1`) : value
+        return refinement_storage(kind) == 'bool' ? self.output(`trunc i8 {value} to i1`) : value
 
     fn list_spread(self, item: Node, kind: string, element: string) -> Result[Operand, CodegenError]:
         let source = item.children.get(0)

@@ -242,7 +242,7 @@
                 if problem is OrderProblem:
                     return problem
             return None
-        if kind != 'complex' and (numeric_type(kind) or kind in ['string', 'char'] or self.covers(kind, 'Comparable', active)):
+        if kind != 'complex' and (numeric_type(refinement_storage(kind)) or refinement_storage(kind) in ['string', 'char'] or self.covers(kind, 'Comparable', active)):
             return None
         if kind.starts_with('$'):
             let name = self.shown(kind)

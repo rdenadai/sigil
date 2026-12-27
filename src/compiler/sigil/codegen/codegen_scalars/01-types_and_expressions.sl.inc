@@ -373,7 +373,11 @@ class ScalarFunction:
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
         if node.kind == 'BooleanLiteral':
-            return Ok(Operand { kind: 'bool', value: node.value.lower() })
+            let kind = self.node_kind(node)
+            let value = Operand { kind: 'bool', value: node.value.lower() }
+            if kind.starts_with('.refined.'):
+                return self.cast_refinement_literal(node, kind)
+            return Ok(value)
         if node.kind == 'NoneLiteral':
             return Ok(Operand { kind: 'none', value: '0' })
         if node.kind == 'VerifiedRefinement':
@@ -427,6 +431,8 @@ class ScalarFunction:
             return self.object_call(node, object_call)
         if object_call is Annotation and object_call.reference_module == '@primitive-method-value':
             return self.primitive_method_value(node, object_call.reference_name, kind)
+        if object_call is Annotation and object_call.reference_module in ['@primitive-refinement', '@check-refinement-literal']:
+            return self.cast_refinement_literal(node, kind)
         if object_call is Annotation and object_call.reference_module == '@refinement-literal':
             return Ok(Operand { kind: kind, value: object_call.reference_name })
         if object_call is Annotation and object_call.reference_module == '@refinement-cast':
@@ -656,7 +662,7 @@ class ScalarFunction:
             if index >= 0:
                 return self.aggregate_member(receiver, member, token, index, tuple_parts(receiver.kind).get(index))
         if scalar(receiver.kind):
-            return self.lower_text_member(receiver, member, token)
+            return self.lower_text_member(Operand { ...receiver, kind: refinement_storage(receiver.kind) }, member, token)
         let layout = self.layouts.record_layout(receiver.kind)
         if layout is not LoweredRecord or member.kind != 'ClassMemberAccess':
             return Err(unsupported(member))
@@ -997,7 +1003,7 @@ class ScalarFunction:
 
     fn condition(self, node: Node) -> Result[string, CodegenError]:
         let operand = try self.expression(node)
-        return operand.kind == 'bool' ? Ok(operand.value) : Err(unsupported(node))
+        return refinement_storage(operand.kind) == 'bool' ? Ok(operand.value) : Err(unsupported(node))
 
     fn emit_type_test(self, node: Node, selected: string) -> Result[Operand, CodegenError]:
         let subject = try self.expression(node.children.get(0))
@@ -1070,7 +1076,7 @@ class ScalarFunction:
                 let same = self.equal_values(wide.kind, wide.value, mapped.value)
                 self.release(mapped)
                 return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
-        if left.kind == 'string' and right.kind == 'string':
+        if refinement_storage(left.kind) == 'string' and refinement_storage(right.kind) == 'string':
             let order = self.output(`call i32 @sigil_string_compare(ptr {left.value}, ptr {right.value})`)
             let relation = predicate in ['eq', 'ne'] ? predicate : `s{predicate}`
             return Ok(self.output(`icmp {relation} i32 {order}, 0`))

@@ -255,7 +255,7 @@
         if receiver == '':
             return ''
         let family = self.records.base(receiver)
-        if receiver == 'string' or receiver == 'tuple[]' or family in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
+        if refinement_storage(receiver) == 'string' or receiver == 'tuple[]' or family in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
             return 'int64'
         if family in ['any', 'all'] or receiver.starts_with('$'):
             self.skip(node.token)

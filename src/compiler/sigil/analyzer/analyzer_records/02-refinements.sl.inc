@@ -4,9 +4,9 @@
     fn resolve_refinement(self, layout: RefinementLayout, declared: Result[string, AnalysisIssue]) -> Result[string, AnalysisIssue]:
         let base = try declared
         let storage = refinement_storage(base)
-        if storage in ['bool', 'char', 'string', 'complex'] or self.base(storage) in ['tuple', 'tuple...'] or self.contains(storage):
+        if self.base(storage) in ['tuple', 'tuple...'] or self.contains(storage):
             return Err(AnalysisIssue { token: layout.node.token, code: '', message: '' })
-        if not numeric_type(storage):
+        if storage == 'complex' or (not numeric_type(storage) and storage not in ['bool', 'char', 'string']):
             return Err(AnalysisIssue { token: layout.node.token, code: 'E0400',
                 message: `A refinement cannot have the base '{self.shown(base, source_types=true)}'` })
         let kind = `.refined.{storage}.{layout.canonical}`

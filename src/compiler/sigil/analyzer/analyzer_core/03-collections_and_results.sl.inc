@@ -150,10 +150,11 @@
                 return inferred
         if receiver.starts_with('ptr[') or receiver == 'cstring' and not self.records.contains(receiver):
             return self.pointer_member(node, receiver, member, binding)
-        if member.kind == 'CallExpression' and text_scalar(receiver):
-            let shape = text_method(receiver, member.value, member.children.len(), member.token)
+        let raw = refinement_storage(receiver)
+        if member.kind == 'CallExpression' and text_scalar(raw):
+            let shape = text_method(raw, member.value, member.children.len(), member.token)
             if shape is Signature:
-                return self.text_member(node, receiver, member, shape, binding)
+                return self.text_member(node, raw, member, shape, binding)
             if member.value == 'to_string':
                 return self.provided_text_member(node, receiver, member, binding)
 

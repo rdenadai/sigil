@@ -27,7 +27,7 @@ export fn floating(kind: string) -> bool:
     return kind in ['float32', 'float64'] or (kind.starts_with('.refined.') and floating(refinement_storage(kind)))
 
 export fn scalar(kind: string) -> bool:
-    return integer_width(kind) > 0 or floating(kind) or kind == 'string'
+    return integer_width(kind) > 0 or floating(kind) or kind == 'string' or kind.starts_with('.refined.string.')
 
 export fn width(kind: string) -> int64:
     return match kind:
@@ -380,7 +380,7 @@ export class LoweredTypes:
             return 'tuple'
         if kind in ['range[int32]', 'range[int64]', 'range[int8]', 'range[byte]']:
             return 'range'
-        if kind == 'string':
+        if kind == 'string' or kind.starts_with('.refined.string.'):
             return 'string'
         if list_element(kind) != '':
             return 'list'
@@ -508,7 +508,7 @@ export class LoweredTypes:
         return scalar_llvm_type(kind)
 
     pub fn element_storage_type(self, kind: string) -> string:
-        return kind == 'bool' ? 'i8' : self.llvm_type(kind)
+        return refinement_storage(kind) == 'bool' ? 'i8' : self.llvm_type(kind)
 
 fn scalar_llvm_type(kind: string) -> string:
     if is_c_pointer(kind) or is_c_callback(kind):

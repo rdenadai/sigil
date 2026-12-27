@@ -1,4 +1,4 @@
-"""Check nominal numeric refinements with the standalone compiler."""
+"""Check nominal refinements with the standalone compiler."""
 
 import os
 from pathlib import Path
@@ -174,3 +174,110 @@ def test_native_refinement_clause_cannot_change_the_value(native_codegen: Path, 
     assert result.returncode == 2, result.stderr
     assert "E0392: The `where` clause of 'Port' must be pure but changes the variable 'value'" in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.e2e
+def test_native_primitive_refinements_keep_typed_storage(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Label = string where 1 <= len(value) <= 4
+type Known = bool where value
+type Initial = char where value != c'?'
+
+fn text(label: string) -> string:
+    return label
+
+fn main():
+    let label: Label = 'ação'
+    print(text(label))
+    print(Label('x'))
+    print(Label.parse('longer'))
+    print(Known.parse('false'))
+    print(Initial.parse('é'))
+    print(Initial.parse('?'))
+    let flags: list[Known] = [Known(true), true]
+    print(flags)
+    let labels: list[Label] = [label, 'a']
+    print(labels)
+    print(len(label))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "ação\nx\nErr(Label requires 1 <= len(value) <= 4)\nErr(Known requires value)\n"
+        "Ok(U+00E9)\nErr(Initial requires value != c'?')\n[true, true]\n[ação, a]\n4\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_string_refinement_uses_the_helpers_in_its_defining_module(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "tags.sl").write_text(
+        """module tags
+
+pure fn accepted(value: string) -> bool:
+    return value.starts_with('tag:')
+
+export type Tag = string where accepted(value)
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from tags import Tag
+
+pure fn accepted(value: string) -> bool:
+    return false
+
+fn prefix(value: string) -> Tag:
+    return Tag(`tag:{value}`)
+
+fn main():
+    let inferred: Tag = 'tag:static'
+    print(inferred)
+    print(prefix('é').slice(4, 5))
+    print(Tag.from('tag:usual'))
+    print(Tag.from('wrong'))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "tag:static\né\nOk(tag:usual)\nErr(RefinementError { type_name: Tag, message: requires accepted(value) })\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_from_row_checks_refined_string_and_bool_columns(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.data.sqlite as sqlite
+from std.data.sqlite import FromRow
+
+type Name = string where len(value) > 0
+type Enabled = bool where value
+
+@derive(FromRow)
+record Profile:
+    name: Name
+    enabled: Enabled
+
+fn main() -> Result[None, Error]:
+    let db = try sqlite.open(':memory:')
+    let good = try db.query_as[Profile](`SELECT 'ação' AS name, 1 AS enabled`)
+    print(good.get(0))
+    match db.query_as[Profile](`SELECT '' AS name, 1 AS enabled`):
+        Ok(_) => print('unexpected name')
+        Err(problem) => print(problem.message)
+    match db.query_as[Profile](`SELECT 'ação' AS name, 0 AS enabled`):
+        Ok(_) => print('unexpected flag')
+        Err(problem) => print(problem.message)
+    try db.close()
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=SQLITE_RUNTIME)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "Profile { name: ação, enabled: true }\nthe column 'name' breaks a condition of Name: requires len(value) > 0\n"
+        "the column 'enabled' breaks a condition of Enabled: requires value\n",
+        "",
+    )

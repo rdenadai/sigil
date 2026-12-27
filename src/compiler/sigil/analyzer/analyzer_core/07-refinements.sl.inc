@@ -169,6 +169,10 @@
         if layout is not RefinementLayout or self.records.accepts(target, actual) or actual == 'none':
             return actual
         let raw = refinement_storage(target)
+        if actual == raw and ((raw == 'string' and node.kind == 'StringLiteral') or
+                             (raw == 'char' and node.kind == 'CharLiteral') or
+                             (raw == 'bool' and node.kind == 'BooleanLiteral')):
+            return self.refine_primitive_literal(node, layout, raw)
         let number = self.contract_integer(node, {})
         if (number is int64 and integer_type(raw) and integer_type(actual) and
             (raw == 'byte' ? number >= 0 and number <= 255 : fits_integer(raw, number))):
@@ -213,3 +217,22 @@
         let name = self.records.shown(kind, source_types=true)
         self.error(token, 'E0300', `Cannot assign {refinement_storage(kind)} to {name}`)
         return ''
+
+    fn refine_primitive_literal(self, node: Node, layout: RefinementLayout, raw: string) -> string:
+        let runtime = raw != 'bool'
+        if raw == 'bool':
+            let known = {'value': node.value == 'true'}
+            let current: Option[RefinementLayout] = layout
+            loop current is RefinementLayout:
+                let predicate = current.node.children.get(1).children.get(0)
+                let proof = self.contract_truth(predicate, {}, known)
+                if proof is None:
+                    runtime := true
+                    break
+                if not (proof ?? false):
+                    let clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
+                    self.error(node.token, 'E0401', `{node.value} is not a valid {layout.source_name}: requires {clause}`)
+                    return ''
+                current := self.records.refinements.get(current.parent)
+        self.annotate(node, layout.kind, runtime ? '@check-refinement-literal' : '@primitive-refinement')
+        return layout.kind
