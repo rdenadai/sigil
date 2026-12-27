@@ -1,7 +1,7 @@
 import std.files.fs as fs
 import std.files.path as path
 from compiler_diagnostics import Diagnostic, SourceFailure
-from package_git_fetch import PinnedGit
+from package_git_fetch import GitRequest
 from package_git_source import is_local_git
 from package_git_tree import git_tree_checksum
 from package_versions import release_version, version_matches
@@ -17,7 +17,7 @@ export class PackageResolution:
     pub available: map[string, ProjectManifest] = {}
     pub pending: map[string, string] = {}
     pub remote: map[string, LockEntry] = {}
-    pub missing_git: Option[PinnedGit] = None
+    pub missing_git: Option[GitRequest] = None
     pub default_index: Option[string] = None
 
 fn dependency_error(origin: ProjectManifest, item: ProjectDependency, message: string, code: string) -> SourceFailure:
@@ -202,7 +202,7 @@ export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution
 
 # Fetch uses a queue containing every workspace root, while check starts with the entry package.
 fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roots: list[ProjectManifest],
-                      lock: map[string, LockEntry], owners: map[string, string], fetch: bool = false) -> Result[None, SourceFailure]:
+                      lock: map[string, LockEntry], owners: map[string, string], fetch: bool = false, allow_unlocked: bool = false) -> Result[None, SourceFailure]:
     let queue: list[ProjectManifest] = []
     for member in roots:
         queue.append(member)
@@ -223,7 +223,10 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
                 if fetch and resolved.pending.contains(name):
                     let pinned = resolved.remote.get(name)
                     if pinned is LockEntry and cache_leaf(pinned.checksum) is not None:
-                        resolved.missing_git := PinnedGit { name: name, source: pinned.source, checksum: pinned.checksum }
+                        resolved.missing_git := GitRequest { name: name, source: pinned.source, checksum: pinned.checksum }
+                        return Ok(None)
+                    if allow_unlocked and item.version_range == '' and not lock.contains(name):
+                        resolved.missing_git := GitRequest { name: name, source: item.source, checksum: '' }
                         return Ok(None)
                     let reason = resolved.pending.get(name, 'package is not fetched')
                     let message = `{reason}; native fetch currently requires a pinned Git package`
@@ -243,16 +246,16 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
 
 export record FetchResolution:
     entries: map[string, LockEntry]
-    missing: Option[PinnedGit]
+    missing: Option[GitRequest]
 
 export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest],
-                              lock: map[string, LockEntry]) -> Result[FetchResolution, SourceFailure]:
+                              lock: map[string, LockEntry], locked: bool) -> Result[FetchResolution, SourceFailure]:
     let resolved = PackageResolution()
     let owners: map[string, string] = {}
     for member in roots:
         if member.name != '':
             owners.set(member.name, canonical_path(member.root) ?? member.root)
-    try visit_dependencies(resolved, project, roots, lock, owners, fetch=true)
+    try visit_dependencies(resolved, project, roots, lock, owners, fetch=true, allow_unlocked=not locked)
     for name in resolved.remote.keys():
         let entry = resolved.remote.get(name)
         if entry is LockEntry:

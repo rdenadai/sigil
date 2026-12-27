@@ -5,6 +5,7 @@ import std.formats.encoding as encoding
 from compiler_diagnostics import SourceFailure
 from package_git_source import git_url_problem
 from package_git_tree import git_tree_checksum
+from package_versions import release_version
 from project_lock import cache_leaf
 from project_manifest import manifest_failure
 from project_paths import xdg_directory
@@ -24,15 +25,21 @@ record BlobEntry:
 
 record Repository:
     url: string
-    commit: string
+    reference: string
     subtree: string
+    version: string
 
-export record PinnedGit:
+export record GitRequest:
     name: string
     source: string
     checksum: string
 
-fn git_error(source: PinnedGit, message: string) -> SourceFailure:
+export record FetchedGit:
+    source: string
+    checksum: string
+    version: string
+
+fn git_error(source: GitRequest, message: string) -> SourceFailure:
     return manifest_failure('sigil.lock', `cannot fetch package '{source.name}': {message}`, code='E0342')
 
 fn hex_oid(text: string) -> bool:
@@ -43,7 +50,7 @@ fn hex_oid(text: string) -> bool:
             return false
     return true
 
-fn decode_subtree(source: PinnedGit, value: string) -> Result[string, SourceFailure]:
+fn decode_subtree(source: GitRequest, value: string) -> Result[string, SourceFailure]:
     let bytes: list[byte] = []
     let raw = encoding.utf8(value)
     let at: int64 = 0
@@ -66,24 +73,43 @@ fn decode_subtree(source: PinnedGit, value: string) -> Result[string, SourceFail
         Ok(text) => valid_name(text) ? Ok(text) : Err(git_error(source, 'invalid package folder'))
         Err(_) => Err(git_error(source, 'invalid package folder'))
 
-fn repository(source: PinnedGit) -> Result[Repository, SourceFailure]:
-    let pinned = source.source
-    let marker = pinned.find_last('#')
-    if marker is not int64 or not pinned.starts_with('git+'):
-        return Err(git_error(source, 'invalid locked Git source'))
-    let commit = pinned.slice(marker + 1, pinned.len())
-    if not hex_oid(commit):
-        return Err(git_error(source, 'invalid locked Git commit'))
-    let parts = pinned.slice(4, marker).split('?')
-    let url = parts.get(0)
+fn repository(source: GitRequest) -> Result[Repository, SourceFailure]:
+    let full = source.source
+    let reference = ''
+    let unpinned = full
+    if not full.starts_with('git+'):
+        return Err(git_error(source, 'invalid Git source'))
+    if source.checksum != '':
+        let marker = full.find_last('#')
+        if marker is not int64:
+            return Err(git_error(source, 'invalid locked Git source'))
+        reference := full.slice(marker + 1, full.len())
+        if not hex_oid(reference):
+            return Err(git_error(source, 'invalid locked Git commit'))
+        unpinned := full.slice(0, marker)
+    let spec = unpinned.slice(4, unpinned.len())
+    let parameter = spec.find('?')
+    let url = parameter is int64 ? spec.slice(0, parameter) : spec
     if git_url_problem(url) is not None:
-        return Err(git_error(source, 'invalid locked Git URL'))
+        return Err(git_error(source, 'invalid Git URL'))
+    let selector = parameter is int64 ? spec.slice(parameter + 1, spec.len()) : ''
     let subtree = ''
-    if parts.len() > 1:
-        for field in parts.get(1).split('&'):
-            if field.starts_with('folder='):
-                subtree := try decode_subtree(source, field.slice(7, field.len()))
-    return Ok(Repository { url: url, commit: commit, subtree: subtree })
+    if selector.starts_with('folder='):
+        let end = selector.find('&') ?? selector.len()
+        subtree := try decode_subtree(source, selector.slice(7, end))
+        selector := end == selector.len() ? '' : selector.slice(end + 1, selector.len())
+    let version = ''
+    if reference == '':
+        if selector.starts_with('rev=') and selector.len() > 4:
+            reference := selector.slice(4, selector.len())
+        else if selector.starts_with('tag=') and selector.len() > 4:
+            let tag = selector.slice(4, selector.len())
+            reference := `refs/tags/{tag}`
+            if tag.starts_with('v') and release_version(tag.slice(1, tag.len())):
+                version := tag.slice(1, tag.len())
+        else:
+            return Err(git_error(source, 'version selection currently requires an explicit Git tag or revision'))
+    return Ok(Repository { url: url, reference: reference, subtree: subtree, version: version })
 
 fn valid_name(name: string) -> bool:
     if name == '' or path.is_absolute(name) or name.contains('\0'):
@@ -93,7 +119,7 @@ fn valid_name(name: string) -> bool:
             return false
     return true
 
-fn temporary_folder(parent: string, source: PinnedGit) -> Result[string, SourceFailure]:
+fn temporary_folder(parent: string, source: GitRequest) -> Result[string, SourceFailure]:
     let pattern = path.join(parent, '.fetch-XXXXXX')
     let size = encoding.utf8(pattern).len() + 1
     unsafe:
@@ -107,7 +133,7 @@ fn temporary_folder(parent: string, source: PinnedGit) -> Result[string, SourceF
                 return Ok(folder)
     return Err(git_error(source, `could not create a temporary directory in '{parent}'`))
 
-fn invoke_git(arguments: list[string], input: string, output: string, source: PinnedGit) -> Result[int32, SourceFailure]:
+fn invoke_git(arguments: list[string], input: string, output: string, source: GitRequest) -> Result[int32, SourceFailure]:
     let packed = encoding.utf8(`{'\0'.join(arguments)}\0`)
     unsafe:
         let memory = calloc(packed.len(), 1)
@@ -119,7 +145,7 @@ fn invoke_git(arguments: list[string], input: string, output: string, source: Pi
         free(memory)
         return Ok(status)
 
-fn git(source: PinnedGit, work: string, operation: string, args: list[string],
+fn git(source: GitRequest, work: string, operation: string, args: list[string],
        input: Option[list[byte]] = None) -> Result[list[byte], Error]:
     let command = ['-c', 'protocol.ext.allow=never', '-c', 'protocol.fd.allow=never',
                    '-c', 'core.autocrlf=false', '-c', 'http.followRedirects=false']
@@ -136,7 +162,7 @@ fn git(source: PinnedGit, work: string, operation: string, args: list[string],
         return Err(git_error(source, `git {operation} failed with exit status {status}`))
     return Ok(try fs.read_bytes(stdout))
 
-fn entries(source: PinnedGit, raw: list[byte]) -> Result[list[BlobEntry], Error]:
+fn entries(source: GitRequest, raw: list[byte]) -> Result[list[BlobEntry], Error]:
     let text = try encoding.from_utf8(raw)
     let result: list[BlobEntry] = []
     for line in text.split('\0'):
@@ -160,7 +186,7 @@ fn entries(source: PinnedGit, raw: list[byte]) -> Result[list[BlobEntry], Error]
         result.append(BlobEntry { mode: mode, name: name, oid: fields.get(2) })
     return Ok(result)
 
-fn write_blob(source: PinnedGit, stage: string, entry: BlobEntry, content: list[byte]) -> Result[None, Error]:
+fn write_blob(source: GitRequest, stage: string, entry: BlobEntry, content: list[byte]) -> Result[None, Error]:
     let filename = path.join(stage, entry.name)
     try fs.make_dir(path.parent(filename), parents=true)
     let file = try fs.create_new(filename)
@@ -184,7 +210,7 @@ fn blob_size(text: string, limit: int64) -> int64:
         size := size * 10 + digit
     return size
 
-fn next_header(source: PinnedGit, response: list[byte], offset: int64, oid: string) -> Result[tuple[int64, int64], Error]:
+fn next_header(source: GitRequest, response: list[byte], offset: int64, oid: string) -> Result[tuple[int64, int64], Error]:
     let end = offset
     loop end < response.len() and response.get(end) != b'\n':
         if end - offset > 96:
@@ -204,7 +230,7 @@ fn next_header(source: PinnedGit, response: list[byte], offset: int64, oid: stri
         return Err(git_error(source, 'incomplete or invalid Git blob'))
     return Ok((start, size))
 
-fn write_batch(source: PinnedGit, stage: string, blobs: list[BlobEntry], data: list[byte]) -> Result[None, Error]:
+fn write_batch(source: GitRequest, stage: string, blobs: list[BlobEntry], data: list[byte]) -> Result[None, Error]:
     let offset: int64 = 0
     for blob in blobs:
         let (start, size) = try next_header(source, data, offset, blob.oid)
@@ -217,13 +243,19 @@ fn write_batch(source: PinnedGit, stage: string, blobs: list[BlobEntry], data: l
         return Err(git_error(source, 'unexpected data after Git blobs'))
     return Ok(None)
 
-fn export_tree(source: PinnedGit, repo: Repository, work: string, stage: string) -> Result[None, Error]:
+fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string) -> Result[string, Error]:
     let mirror = path.join(work, 'repository.git')
     let _ = try git(source, work, 'init', ['init', '--bare', '--quiet', '--', mirror])
     let _ = try git(source, work, 'fetch',
                           ['--git-dir', mirror, 'fetch', '--quiet', '--force', '--prune', '--', repo.url,
                            '+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'])
-    let ref = repo.subtree == '' ? ''.join([repo.commit, '^{commit}']) : `{repo.commit}:{repo.subtree}`
+    let requested = ''.join([repo.reference, '^{commit}'])
+    let resolved = try git(source, work, 'rev-parse',
+                           ['--git-dir', mirror, 'rev-parse', '--verify', '--quiet', '--end-of-options', requested])
+    let commit = (try encoding.from_utf8(resolved)).trim()
+    if not hex_oid(commit) or (source.checksum != '' and commit != repo.reference):
+        return Err(git_error(source, 'Git did not resolve the requested commit'))
+    let ref = repo.subtree == '' ? commit : `{commit}:{repo.subtree}`
     if repo.subtree != '':
         let kind = try git(source, work, 'cat-file', ['--git-dir', mirror, 'cat-file', '-t', ref])
         if encoding.from_utf8_lossy(kind).trim() != 'tree':
@@ -236,37 +268,43 @@ fn export_tree(source: PinnedGit, repo: Repository, work: string, stage: string)
         ids.append(`{blob.oid}\n`)
     let bytes = try git(source, work, 'cat-file', ['--git-dir', mirror, 'cat-file', '--batch'],
                              input=encoding.utf8(''.join(ids)))
-    return write_batch(source, stage, blobs, bytes)
+    try write_batch(source, stage, blobs, bytes)
+    return Ok(commit)
 
-fn publish_tree(source: PinnedGit, stage: string, target: string) -> Result[None, Error]:
+fn publish_tree(source: GitRequest, stage: string, parent: string) -> Result[string, Error]:
     let actual = try git_tree_checksum(stage)
-    if actual != source.checksum:
+    if source.checksum != '' and actual != source.checksum:
         let message = `checksum changed: sigil.lock has {source.checksum}, the fetched files have {actual}`
         return Err(git_error(source, message))
+    let leaf = cache_leaf(actual)
+    if leaf is not string:
+        return Err(git_error(source, 'could not name the verified cache tree'))
+    let target = path.join(parent, leaf)
     unsafe:
         if rename(stage, target) == 0:
-            return Ok(None)
+            return Ok(actual)
     # A concurrent fetch may already have installed the same regular cache directory.
     let details = try fs.info(target, follow=false)
-    if details.kind != 'directory' or (try git_tree_checksum(target)) != source.checksum:
+    if details.kind != 'directory' or (try git_tree_checksum(target)) != actual:
         return Err(git_error(source, `could not publish the verified cache tree at '{target}'`))
-    return Ok(None)
+    return Ok(actual)
 
-fn fetch_tree(source: PinnedGit, repo: Repository, work: string, target: string) -> Result[None, Error]:
+fn fetch_tree(source: GitRequest, repo: Repository, work: string, parent: string) -> Result[FetchedGit, Error]:
     let stage = path.join(work, 'tree')
     try fs.make_dir(stage)
-    try export_tree(source, repo, work, stage)
-    return publish_tree(source, stage, target)
+    let commit = try export_tree(source, repo, work, stage)
+    let checksum = try publish_tree(source, stage, parent)
+    let pinned = source.checksum == '' ? `{source.source}#{commit}` : source.source
+    return Ok(FetchedGit { source: pinned, version: repo.version, checksum: checksum })
 
-export fn materialize(source: PinnedGit) -> Result[None, Error]:
+export fn materialize(source: GitRequest) -> Result[FetchedGit, Error]:
     let repo = try repository(source)
     let cache = xdg_directory('XDG_CACHE_HOME', '.cache')
-    let leaf = cache_leaf(source.checksum)
-    if cache is not string or leaf is not string:
+    if cache is not string:
         return Err(git_error(source, 'cannot name the package cache tree'))
     let parent = path.join(cache, 'sigil/src')
     try fs.make_dir(parent, parents=true)
     let work = try temporary_folder(parent, source)
-    let result = fetch_tree(source, repo, work, path.join(parent, leaf))
+    let result = fetch_tree(source, repo, work, parent)
     let _ = fs.remove_dir(work, recursive=true)
     return result

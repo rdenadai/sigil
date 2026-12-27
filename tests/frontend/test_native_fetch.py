@@ -266,3 +266,52 @@ def test_native_fetch_materializes_pinned_git_subtree(
         assert not (tree / "outside").exists()
         verified = fetch(compiler_path, root, "--locked")
         assert (verified.returncode, verified.stdout, verified.stderr) == (0, "", "")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the fetch uses Git as its transport")
+@pytest.mark.parametrize("selector", ["rev", "tag"])
+def test_native_fetch_locks_explicit_git_reference(
+    compiler_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selector: str
+) -> None:
+    repository = tmp_path / "dependency"
+    package(repository, "words")
+    (repository / "words.sl").write_text("module words.words\nexport const answer = 42\n")
+    for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "fixture"], ["tag", "-am", "release", "v2.9.1"]):
+        subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *command],
+            cwd=repository,
+            check=True,
+        )
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    root = tmp_path / "project"
+    reference_name = commit if selector == "rev" else "v2.9.1"
+    package(root, "project", {"words": f'{{ git = "{repository.as_uri()}", {selector} = "{reference_name}" }}'})
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(shutil.which("git"))
+    lock = root / "sigil.lock"
+    denied = fetch(compiler_path, root, "--locked")
+    assert denied.returncode == 1
+    assert "no sigil.lock" in denied.stderr
+    assert not cache.exists()
+    built = subprocess.run(
+        [str(compiler_path), "fetch", str(root)],
+        env={**os.environ, "PATH": str(tools)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert (built.returncode, built.stdout, built.stderr) == (0, "", "Updated sigil.lock\n")
+    native = lock.read_bytes()
+    chosen = parse_lock(native.decode(), str(lock))["words"]
+    assert chosen.source.endswith(f"#{commit}")
+    assert chosen.version == ("2.9.1" if selector == "tag" else "1.2.3")
+    checked = fetch(compiler_path, root, "--locked")
+    assert (checked.returncode, checked.stdout, checked.stderr) == (0, "", "")
+    lock.unlink()
+    shutil.rmtree(cache)
+    sent = reference(root)
+    assert sent.returncode == 0, sent.stderr
+    assert lock.read_bytes() == native
