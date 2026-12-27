@@ -12,6 +12,25 @@ from tests.frontend.native_linker import invoke
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("legacy", [False, True])
+def test_verbose_run_prints_each_native_compiler_stage(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path, legacy: bool
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("fn main() -> None:\n    print(42)\n", encoding="utf-8")
+    built = invoke(standalone_linker, source, "build", str(source))
+    assert (built.returncode, built.stdout, built.stderr) == (0, "", "")
+    args = ("legacy", str(source), "--run", "--verbose") if legacy else ("run", "--verbose", str(source))
+    result = invoke(standalone_linker, source, *args)
+    assert (result.returncode, result.stderr) == (0, "")
+    headings = ("Tokens:\n", "AST:\n", "Semantic Analysis:\n", "LLVM IR:\n")
+    positions = [result.stdout.index(heading) for heading in headings]
+    assert positions == sorted(positions)
+    assert "define" in result.stdout[positions[-1] :]
+    assert result.stdout.endswith("\n42\n")
+
+
+@pytest.mark.e2e
 def test_standalone_build_and_run_use_the_native_linker(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:

@@ -21,6 +21,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     let verifying = ''
     let testing = false
     let running = false
+    let verbose = false
     let format = 'text'
     let emits: list[string] = []
     let test_flags = false
@@ -45,6 +46,8 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
             running := true
         else if argument in ['--optimize', '--optm']:
             options.append('--optimize')
+        else if argument == '--verbose':
+            verbose := true
         else if argument in ['--no-capture', '--fail-fast']:
             test_flags := true
             options.append(argument)
@@ -94,6 +97,8 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     if not testing and path.extension(source).lower() != '.sl':
         return legacy_error('Error: Input file must have a .sl extension.')
     let command = [checking ? 'check' : testing ? 'test' : running ? 'run' : 'build']
+    if verbose and not checking and not testing:
+        options.append('--verbose')
     if testing:
         options.append(`--format={format}`)
     else if not running:

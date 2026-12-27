@@ -29,9 +29,10 @@ extern 'C' fn unlink(filename: string) -> int32
 extern 'C' fn rmdir(directory: string) -> int32
 extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
-const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [--verify[=remove]] [link options] file [program arguments]'
+const BUILD_USAGE = 'usage: sigil build [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--emit KIND] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file'
+const RUN_USAGE = 'usage: sigil run [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -52,6 +53,7 @@ class BuildOptions:
     pub output_format: string = 'text'
     pub properties: PropertySettings = PropertySettings {}
     pub keep_intermediates: bool = false
+    pub verbose: bool = false
 
 record BuildArtifact:
     kind: string
@@ -63,6 +65,7 @@ record DeferredArtifacts:
     library: bool
     header_file: string
     ir_files: IrFiles
+    verbose: bool
 
 export class BuildPlan:
     pub status: int32 = 0
@@ -185,6 +188,9 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             continue
         if not positional and argument == '--optimize':
             options.optimize := true
+            continue
+        if not positional and not testing and argument == '--verbose':
+            options.verbose := true
             continue
         if not positional and argument.starts_with('-'):
             let equals = argument.find('=')
@@ -351,10 +357,12 @@ fn make_artifacts(plan: BuildPlan, source: string, archive: string, options: Bui
         plan.verification_source := source
         plan.only_strict_proofs := not options.verify
     if options.remove_checks:
-        plan.deferred := DeferredArtifacts { optimized: options.optimize, library: library, header_file: header_file, ir_files: ir_files }
+        plan.deferred := DeferredArtifacts {
+            optimized: options.optimize, library: library, header_file: header_file, ir_files: ir_files, verbose: options.verbose,
+        }
     else:
         try compile_loaded_artifacts(units, source, plan.object_file, options.optimize, library, header_file,
-                                     plan.version_script, ir_files, cache_object)
+                                     plan.version_script, ir_files, cache_object, verbose=options.verbose)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
             try fs.copy(archive, artifact.staged)
@@ -367,15 +375,15 @@ fn stopped(status: int32) -> BuildPlan:
 
 fn help_or_build(options: BuildOptions) -> BuildPlan:
     if options.help:
-        print(USAGE)
+        print(options.run ? RUN_USAGE : BUILD_USAGE)
         return stopped(0)
     return match make_plan(options):
         Ok(value) => value
         Err(issue) => stopped(check_failure(options.source, 'text', issue))
 
-fn bad_options(message: string) -> BuildPlan:
+fn bad_options(message: string, running: bool) -> BuildPlan:
     let _ = io.stderr().write_line(message)
-    let _ = io.stderr().write_line(USAGE)
+    let _ = io.stderr().write_line(running ? RUN_USAGE : BUILD_USAGE)
     return stopped(2)
 
 export fn prepare_build(args: list[string], legacy: bool = false) -> BuildPlan:
@@ -383,7 +391,7 @@ export fn prepare_build(args: list[string], legacy: bool = false) -> BuildPlan:
         return stopped(0)
     let plan = match read_options(args):
         Ok(options) => help_or_build(options)
-        Err(issue) => bad_options(issue.message)
+        Err(issue) => bad_options(issue.message, args.get(0) == 'run')
     plan.legacy_run := legacy and plan.run
     return plan
 
@@ -440,7 +448,7 @@ export async fn finish_build(plan: BuildPlan) -> int32:
     if deferred is DeferredArtifacts:
         let compiled = await compile_verified_artifacts(plan.verification_units, plan.verification_source, plan.object_file,
                                                          deferred.optimized, deferred.library, deferred.header_file,
-                                                         plan.version_script, deferred.ir_files)
+                                                         plan.version_script, deferred.ir_files, verbose=deferred.verbose)
         match compiled:
             Ok(_) => None
             Err(issue) => status := report_wait_error(plan.verification_source, issue.message)

@@ -5,6 +5,7 @@ from codegen_c_header import c_header, c_version_script
 from codegen_errors import CodegenError
 from codegen_llvm import IrFiles, llvm_object
 export IrFiles
+from compiler_dump import dump_frontend, dump_llvm
 from source_project import load_project, load_project_text
 from source_unit import CompileUnit
 from codegen_scalars import c_exports, emit_scalar_ir
@@ -28,7 +29,9 @@ export fn compile_artifacts(filename: string, object_file: string, optimized: bo
 
 export fn compile_loaded_artifacts(units: list[CompileUnit], filename: string, object_file: string,
                                    optimized: bool, library: bool, header_file: string, version_script: string,
-                                   ir_files: IrFiles, cache_object: bool) -> Result[None, Error]:
+                                   ir_files: IrFiles, cache_object: bool, verbose: bool = false) -> Result[None, Error]:
+    if verbose:
+        dump_frontend(units.get(units.len() - 1))
     if header_file != '' or version_script != '':
         let exports = c_exports(units)
         if header_file != '':
@@ -37,12 +40,14 @@ export fn compile_loaded_artifacts(units: list[CompileUnit], filename: string, o
         if version_script != '':
             try fs.write_text(version_script, c_version_script(exports))
     if object_file != '':
-        let eligible = (cache_object and not library and header_file == '' and version_script == '' and
+        let eligible = (cache_object and not verbose and not library and header_file == '' and version_script == '' and
                         ir_files.initial == '' and ir_files.optimized == '')
         let cached = eligible ? object_cache_file(units, optimized) : None
         if cached is string and restore_object(cached, object_file):
             return Ok(None)
         let ir = try emit_scalar_ir(units, library=library)
+        if verbose:
+            dump_llvm(ir)
         try llvm_object(ir, object_file, optimized=optimized, ir_files=ir_files)
         if cached is string:
             remember_object(cached, object_file)
@@ -52,7 +57,9 @@ export fn compile_loaded_artifacts(units: list[CompileUnit], filename: string, o
 # an object from the regular cache, whose entries contain the ordinary checks.
 export async fn compile_verified_artifacts(units: list[CompileUnit], filename: string, object_file: string,
                                            optimized: bool, library: bool, header_file: string, version_script: string,
-                                           ir_files: IrFiles) -> Result[None, Error]:
+                                           ir_files: IrFiles, verbose: bool = false) -> Result[None, Error]:
+    if verbose:
+        dump_frontend(units.get(units.len() - 1))
     if header_file != '' or version_script != '':
         let exports = c_exports(units)
         if header_file != '':
@@ -62,6 +69,8 @@ export async fn compile_verified_artifacts(units: list[CompileUnit], filename: s
             try await io.write_text(version_script, c_version_script(exports))
     if object_file != '':
         let ir = try emit_scalar_ir(units, library=library)
+        if verbose:
+            dump_llvm(ir)
         try llvm_object(ir, object_file, optimized=optimized, ir_files=ir_files)
     return Ok(None)
 
