@@ -281,7 +281,9 @@ class ScalarFunction:
         if node.kind == 'StringTemplate':
             return self.template(node)
         if node.kind == 'FloatLiteral':
-            let value = try float_constant(node.value, kind == 'float32')
+            let decimal = float_constant(node.value)
+            # Match the reference compiler's double rounding through float64.
+            let value = kind == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
             return Ok(Operand { kind: kind, value: value })
         if node.kind == 'Parenthesized':
             return self.expression(node.children.get(0))
@@ -541,9 +543,8 @@ class ScalarFunction:
             'int32' => ('-2147483648', '2147483648')
             _ => ('-9223372036854775808', '9223372036854775808')
         let (minimum, maximum) = limits
-        let single_precision = operand.kind == 'float32'
-        let low = try float_constant(minimum, single_precision)
-        let high = try float_constant(maximum, single_precision)
+        let low = float_constant(minimum)
+        let high = float_constant(maximum)
         let ty = self.layouts.llvm_type(operand.kind)
         let below = self.output(`fcmp ult {ty} {operand.value}, {low}`)
         let above = self.output(`fcmp oge {ty} {operand.value}, {high}`)

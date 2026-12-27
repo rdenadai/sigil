@@ -61,3 +61,27 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "[0.1, 0.25]\n[0.25, -0.1]\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_rounds_literals_like_python(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let tiny_single: float32 = 1e-50
+    let tiny_double: float64 = 1e-500
+    let subnormal_single: float32 = 1e-45
+    let subnormal_double: float64 = 5e-324
+    let midpoint: float32 = 1.000000059604644775390625000000001
+    let exponent: float64 = 1_2E-1
+    let expected: float64 = 1.2
+    print(tiny_single == 0.0)
+    print(tiny_double == 0.0)
+    print(subnormal_single > 0.0)
+    print(subnormal_double > 0.0)
+    print(midpoint == 1.0)
+    print(exponent == expected)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\n" * 6, "")

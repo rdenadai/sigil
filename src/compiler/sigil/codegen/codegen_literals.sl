@@ -1,29 +1,13 @@
 import std.formats.encoding as encoding
 from codegen_errors import CodegenError
 
-extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
-extern 'C' fn free(memory: ptr[byte]) -> None
-
-const DIGITS = '0123456789ABCDEF'
-
-# LLVM writes both float constants and double constants using the double bit pattern.
-export fn float_constant(spelling: string, single_precision: bool) -> Result[string, CodegenError]:
-    let text = spelling.replace('_', '')
-    let value = single_precision ? float64(float32(text)) : float64(text)
-    unsafe:
-        let memory = calloc(1, 8)
-        if memory.is_null():
-            return Err(CodegenError { message: 'Native codegen ran out of memory while encoding a float literal' })
-        ptr[float64](memory).write(value)
-        let bits = ptr[int64](memory).read()
-        free(memory)
-    let digits = ['0x']
-    let shift: int64 = 60
-    loop shift >= 0:
-        let digit = (bits >> shift) & 15
-        digits.append(DIGITS.slice(digit, digit + 1))
-        shift -= 4
-    return Ok(''.join(digits))
+# LLVM decimal constants need a decimal point even when a source literal has an exponent.
+export fn float_constant(spelling: string) -> string:
+    let text = spelling.replace('_', '').lower()
+    if text.contains('.'):
+        return text
+    let exponent = text.find('e') ?? -1
+    return exponent < 0 ? `{text}.0` : `{text.slice(0, exponent)}.0{text.slice(exponent, text.len())}`
 
 fn escape_character(value: char) -> Option[char]:
     return match value:
