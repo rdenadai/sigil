@@ -53,6 +53,12 @@ export record SpecializedCall:
     types: list[string]
     bindings: list[string]
 
+export record LargeFloat:
+    token: Token
+    spelling: string
+    kind: string
+    explicit: bool
+
 export class GenericParameters:
     pub names: list[string] = []
     pub bounds: map[string, list[string]] = {}

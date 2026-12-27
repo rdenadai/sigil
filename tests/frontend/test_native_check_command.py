@@ -858,3 +858,50 @@ fn main():
     assert [(item["file"], item["line"], item["code"], item["message"]) for item in diagnostics] == [
         ("main.sl", 3, "E0401", "This call breaks the contract of 'checked': requires x >= 0")
     ]
+
+
+@pytest.mark.parametrize(
+    ("statement", "kind", "value"),
+    [
+        ("let y = 1e300", "float32", "1e300"),
+        ("let y: float32 = 3.4028236e38", "float32", "3.4028236e38"),
+        ("let y: float64 = 1.7976931348623159e308", "float64", "1.7976931348623159e308"),
+        ("print(x * 1e300)", "float32", "1e300"),
+    ],
+)
+def test_final_float_literal_width_controls_range_error(
+    native_check_binary: Path, tmp_path: Path, statement: str, kind: str, value: str
+) -> None:
+    (tmp_path / "main.sl").write_text(f"fn main():\n    let x: float32 = 1.0\n    {statement}\n")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(item["code"], item["message"]) for item in diagnostics] == [
+        ("E0380", f"Value {value} out of range for {kind}")
+    ]
+
+
+def test_float_literals_use_their_context_before_range_validation(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let small: float32 = 3.4028235e38
+    let wide: float64 = 1.7976931348623157e308
+    let maybe: Option[float64] = 1e300
+    let either: Union[float64, string] = 1e300
+    print(wide * (true ? 1.0 : 1e80))
+    print(1e300 * wide)
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_complex_literal_components_fit_float64(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text("fn main():\n    let finite = 1e300i\n    let infinite = 1e400i\n")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(item["line"], item["code"], item["message"]) for item in diagnostics] == [
+        (3, "E0300", "Complex literal component is out of range for float64")
+    ]

@@ -103,11 +103,7 @@ export fn castable(source: string, target: string) -> bool:
         return target in ['byte', 'int32', 'int64', 'string']
     return source == 'bool' and target == 'string'
 
-record DecimalMagnitude:
-    exponent: int64
-    significant: string
-
-fn decimal_magnitude(text: string) -> Option[DecimalMagnitude]:
+fn decimal_exponent(text: string) -> Option[int64]:
     let clean = text.replace('_', '').lower()
     let parts = clean.split('e')
     if parts.len() == 0 or parts.len() > 2:
@@ -117,10 +113,7 @@ fn decimal_magnitude(text: string) -> Option[DecimalMagnitude]:
         let exponent = parts.get(1)
         let signed = exponent.starts_with('+') or exponent.starts_with('-')
         let digits = signed ? exponent.slice(1, exponent.len()) : exponent
-        let number = integer_literal(digits)
-        if number is None:
-            return None
-        let size = number ?? 0
+        let size = integer_literal(digits) ?? 1000000
         power := size > 1000000 ? 1000000 : size
         if exponent.starts_with('-'):
             power := -power
@@ -135,18 +128,19 @@ fn decimal_magnitude(text: string) -> Option[DecimalMagnitude]:
             break
         leading += 1
     if leading == digits.len():
-        return DecimalMagnitude { exponent: 0, significant: '0' }
-    return DecimalMagnitude { exponent: power + integer.len() - leading - 1,
-                              significant: digits.slice(leading, digits.len()) }
+        return 0
+    return power + integer.len() - leading - 1
 
 export fn fitting_decimal(text: string, kind: string) -> bool:
-    let number = decimal_magnitude(text)
-    if number is not DecimalMagnitude:
+    let measured = decimal_exponent(text)
+    if measured is None:
         return false
+    let exponent = measured ?? 0
     let maximum: int64 = kind == 'float64' ? 308 : 38
-    if number.exponent != maximum:
-        return number.exponent < maximum
-    let digits = kind == 'float64' ? '17976931348623157' : '34028234'
-    let significant = number.significant
-    let prefix = significant.len() > digits.len() ? significant.slice(0, digits.len()) : significant
-    return prefix <= digits
+    if exponent != maximum:
+        return exponent < maximum
+    # At the upper edge, compare the rounded value instead of truncating decimal digits.
+    let parsed = float64.parse(text.replace('_', ''))
+    return match parsed:
+        Ok(value) => kind == 'float64' or float64(float32(value)) <= 3.4028234663852886e38
+        Err(_) => false

@@ -170,8 +170,8 @@
             return 'bool'
         let with_complex = (left == 'complex' or right == 'complex') and numeric_type(left) and numeric_type(right)
         if not distributed and numeric_type(left) and numeric_type(right) and left != right and not with_complex:
-            let left_float = lhs.kind == 'FloatLiteral' or (lhs.kind == 'UnaryExpression' and lhs.token.kind == '-' and lhs.children.get(0).kind == 'FloatLiteral')
-            let right_float = rhs.kind == 'FloatLiteral' or (rhs.kind == 'UnaryExpression' and rhs.token.kind == '-' and rhs.children.get(0).kind == 'FloatLiteral')
+            let left_float = floating_type(left) and argument_rank(lhs) == 1
+            let right_float = floating_type(right) and argument_rank(rhs) == 1
             let left_literal = lhs.kind == 'IntegerLiteral' or left_float
             let right_literal = rhs.kind == 'IntegerLiteral' or right_float
             if self.is_numeric_choice(rhs, left):
@@ -192,9 +192,9 @@
                     return ''
                 right := left
             else if left_float and right == 'float64':
-                left := right
+                left := self.adapt_junction_operand(lhs, left, right)
             else if right_float and left == 'float64':
-                right := left
+                right := self.adapt_junction_operand(rhs, right, left)
         if left == '' or right == '':
             return ''
         if operator == '==' or operator == '!=' or operator == '<' or operator == '>' or operator == '<=' or operator == '>=':

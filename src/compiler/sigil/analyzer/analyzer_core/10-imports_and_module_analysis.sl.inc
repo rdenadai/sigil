@@ -733,6 +733,7 @@
                 self.publish_purity()
                 self.check_purity_promises()
             self.validate_static_initialization()
+            self.report_large_floats()
             for layout in self.records.ordered:
                 let path: set[string] = {}
                 let recursive = self.records.cycle(layout.name, path)

@@ -101,3 +101,17 @@ fn main() -> None:
         "condition\n0.3333333333333333\ncondition\n5\ncondition\n9\ncondition\n-128\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_float_literal_operations_keep_full_float64_range(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let wide: float64 = 1e300
+    print((1e300) / wide)
+    print((-1e300) / wide)
+    print(wide * (1e-300))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n-1\n1\n", "")

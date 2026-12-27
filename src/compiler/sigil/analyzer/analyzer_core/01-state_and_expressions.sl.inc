@@ -18,7 +18,7 @@ from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, JSON_TYPE, CloneProb
 from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, type_name
 
 from analyzer_standard_math import math_intrinsics
-from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
@@ -91,6 +91,7 @@ export class ScalarAnalysis:
     parent_scopes: list[LexicalScope] = []
     loop_depth: int64 = 0
     known_integers: map[int64, int64] = {}
+    large_floats: map[string, LargeFloat] = {}
     annotated_classes: map[string, Token] = {}
 
     fn skip(self, token: Token) -> None:
@@ -114,6 +115,8 @@ export class ScalarAnalysis:
         return self.module_names.get(name, -1)
 
     fn annotate(self, node: Node, inferred: string, reference_module: string = '', reference_name: string = '', binding_index: int64 = -1, variant: string = '', selects_member: bool = false) -> None:
+        if node.kind == 'FloatLiteral' and self.large_floats.len() != 0 and floating_type(inferred):
+            self.retype_large_float(node, inferred)
         if (self.capture_types or self.capture_purity) and inferred != '':
             self.annotations.append(Annotation { kind: node.kind, token: node.token, value: node.value,
                                                 inferred: inferred, reference_module: reference_module, reference_name: reference_name,
@@ -140,11 +143,7 @@ export class ScalarAnalysis:
                 return ''
             return fits_int32(value ?? 0) ? 'int32' : 'int64'
         if node.kind == 'FloatLiteral':
-            let kind = expected in ['@wide-float', 'float64'] ? 'float64' : 'float32'
-            if finite_decimal(node.value) or fitting_decimal(node.value, kind):
-                return kind
-            self.skip(node.token)
-            return ''
+            return self.float_literal_type(node, expected)
         if node.kind == 'BooleanLiteral':
             return 'bool'
         if node.kind == 'ByteLiteral':
@@ -162,9 +161,13 @@ export class ScalarAnalysis:
                 return ''
             return 'char'
         if node.kind == 'ComplexLiteral':
-            if finite_decimal(node.value.slice(0, node.value.len() - 1)):
+            let component = node.value.slice(0, node.value.len() - 1)
+            if component.slice(0, min(component.len(), 2)).lower() in ['0x', '0o', '0b']:
+                self.skip(node.token)
+                return ''
+            if finite_decimal(component) or fitting_decimal(component, 'float64'):
                 return 'complex'
-            self.skip(node.token)
+            self.error(node.token, 'E0300', 'Complex literal component is out of range for float64')
             return ''
         if node.kind == 'StringLiteral':
             let problem = string_escape_problem(node.value)
