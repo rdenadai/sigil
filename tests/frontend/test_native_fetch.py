@@ -6,11 +6,14 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from src.packages.git import tree_checksum
 from src.packages.lock import parse_lock
+from src.packages.registry import IndexEntry, render_index
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -121,7 +124,10 @@ def test_native_fetch_compares_old_lock_before_updating(compiler_path: Path, tmp
 
 
 @pytest.mark.parametrize("kind", ["symlink", "remote", "registry", "invalid"])
-def test_native_fetch_leaves_lock_untouched_on_failure(compiler_path: Path, tmp_path: Path, kind: str) -> None:
+def test_native_fetch_leaves_lock_untouched_on_failure(
+    compiler_path: Path, tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     root = tmp_path / "app"
     dependencies = {"remote": {"a": '{ git = "file:///unavailable" }'}, "registry": {"a": '"1"'}}
     package(root, "app", dependencies.get(kind, {}))
@@ -136,7 +142,7 @@ def test_native_fetch_leaves_lock_untouched_on_failure(compiler_path: Path, tmp_
     assert {
         "symlink": "not a regular file",
         "remote": "cannot run git init",
-        "registry": "cannot verify or materialize remote dependency",
+        "registry": "no default package index is configured",
         "invalid": "invalid lock file",
     }[kind] in result.stderr
     assert target.read_bytes() == existing
@@ -377,3 +383,103 @@ def test_native_fetch_selects_highest_common_release(
     checked = reference(root)
     assert checked.returncode == 0, checked.stderr
     assert lock.read_bytes() == native
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the fetch uses Git as its transport")
+@pytest.mark.parametrize("named", [False, True])
+def test_native_fetch_registry_checks_index_before_materializing(
+    compiler_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    def git(folder: Path, *args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *args],
+            cwd=folder,
+            text=True,
+        ).strip()
+
+    repository = tmp_path / "repository"
+    package(repository, "library")
+    git(repository, "init", "--quiet")
+    versions = []
+    for version in ("1.1.0", "1.2.0", "1.3.0"):
+        (repository / "version").write_text(version)
+        git(repository, "add", ".")
+        git(repository, "commit", "-qm", version)
+        commit = git(repository, "rev-parse", "HEAD")
+        versions.append(IndexEntry(version, repository.as_uri(), f"v{version}", commit, tree_checksum(repository)))
+    versions[2] = replace(versions[2], yanked=True)
+
+    index = tmp_path / "index"
+    index.mkdir()
+    git(index, "init", "--quiet")
+
+    def index_commit() -> str:
+        (index / "library.toml").write_text(render_index("library", versions))
+        git(index, "add", ".")
+        git(index, "commit", "-qm", "catalog")
+        return git(index, "rev-parse", "HEAD")
+
+    listed = index_commit()
+    root = tmp_path / "app"
+    package(root, "app", {"library": '{ version = "1", registry = "fixture" }' if named else '"1"'})
+    manifest = root / "sigil.toml"
+    if named:
+        manifest.write_text(manifest.read_text() + f'\n[registries]\nfixture = "{index.as_uri()}"\n')
+    config = tmp_path / "config"
+    (config / "sigil").mkdir(parents=True)
+    if not named:
+        (config / "sigil" / "config.toml").write_text(f'[registry]\nindex = "{index.as_uri()}"\n')
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(shutil.which("git"))
+
+    def native(*flags: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(compiler_path), "fetch", *flags, str(root)],
+            env={**os.environ, "PATH": str(tools)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    lock = root / "sigil.lock"
+    result = native()
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "Updated sigil.lock\n")
+    previous = lock.read_bytes()
+    selected = parse_lock(previous.decode(), str(lock))["library"]
+    assert selected.version == "1.2.0"
+    assert selected.source == f"registry+{index.as_uri()}#{listed}"
+    assert selected.repository == f"{repository.as_uri()}#{versions[1].commit}"
+    assert selected.checksum == versions[1].checksum
+    [tree] = list((cache / "sigil" / "src").iterdir())
+    assert (tree / "version").read_text() == selected.version
+    lock.unlink()
+    shutil.rmtree(cache)
+    expected = reference(root)
+    assert expected.returncode == 0, expected.stderr
+    assert lock.read_bytes() == previous
+
+    versions[1] = replace(versions[1], yanked=True)
+    index_commit()
+    checked = native("--locked")
+    assert checked.returncode == 0, checked.stderr
+    assert "library' 1.2.0 was yanked" in checked.stderr
+    assert lock.read_bytes() == previous
+
+    edited = previous.replace(repository.as_uri().encode(), (tmp_path / "other").as_uri().encode())
+    lock.write_bytes(edited)
+    for flags in [(), ("--locked",)]:
+        refused = native(*flags)
+        assert refused.returncode == 1
+        assert "sigil.lock does not match the index" in refused.stderr
+        assert lock.read_bytes() == edited
+    shutil.rmtree(cache)
+    lock.write_bytes(previous)
+    clean = native("--locked")
+    assert clean.returncode == 0, clean.stderr
+    assert "library' 1.2.0 was yanked" in clean.stderr
+    assert lock.read_bytes() == previous
+    assert (tree / "version").read_text() == "1.2.0"

@@ -17,8 +17,8 @@ export class PackageResolution:
     pub available: map[string, ProjectManifest] = {}
     pub pending: map[string, string] = {}
     pub remote: map[string, LockEntry] = {}
-    pub missing_git: Option[GitRequest] = None
-    pub git_ranges: map[string, list[string]] = {}
+    pub missing_remote: Option[GitRequest] = None
+    pub ranges: map[string, list[string]] = {}
     pub default_index: Option[string] = None
 
 fn dependency_error(origin: ProjectManifest, item: ProjectDependency, message: string, code: string) -> SourceFailure:
@@ -67,7 +67,7 @@ fn choose_path(resolved: PackageResolution, project: ProjectManifest, origin: Pr
     resolved.available.set(item.name, manifest)
     return Ok(manifest)
 
-fn cache_folder(checksum: string) -> Option[string]:
+export fn cache_folder(checksum: string) -> Option[string]:
     let name = cache_leaf(checksum)
     if name is not string:
         return None
@@ -78,6 +78,13 @@ fn cache_folder(checksum: string) -> Option[string]:
     return match fs.info(folder, follow=false):
         Ok(details) => details.kind == 'directory' ? canonical_path(folder) : None
         Err(_) => None
+
+export fn request_identity(request: GitRequest) -> string:
+    return `{request.name}\0{request.source}\0{request.repository}\0{request.version}\0{request.checksum}\0{'\n'.join(request.ranges)}`
+
+export fn pinned_request(name: string, entry: LockEntry) -> GitRequest:
+    return GitRequest { name: name, source: entry.source, checksum: entry.checksum,
+                        repository: entry.repository, version: entry.version }
 
 fn locked_label(entry: LockEntry) -> string:
     return entry.version == '' ? entry.source : `{entry.version} from {entry.source}`
@@ -139,21 +146,23 @@ fn requirement_label(item: ProjectDependency) -> string:
     return item.version_range == '' ? item.source : `{item.source.slice(4, item.source.len())} {item.version_range}`
 
 fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: ProjectManifest,
-                 requirement: ProjectDependency, lock: map[string, LockEntry], verify_cached: bool = false, allow_unlocked: bool = false) -> Result[Option[ProjectManifest], SourceFailure]:
+                 requirement: ProjectDependency, lock: map[string, LockEntry], verified: set[string],
+                 verify_cached: bool = false, verify_registry: bool = false,
+                 allow_unlocked: bool = false) -> Result[Option[ProjectManifest], SourceFailure]:
     let item = try remote_request(resolved, origin, requirement)
     let wanted = requirement_label(item)
-    if allow_unlocked and item.source.starts_with('git+') and item.version_range != '':
-        let ranges = resolved.git_ranges.get(item.name, [])
+    if allow_unlocked and item.source != 'registry' and item.version_range != '':
+        let ranges = resolved.ranges.get(item.name, [])
         if not ranges.contains(item.version_range):
             ranges.append(item.version_range)
             ranges.sort()
-            resolved.git_ranges.set(item.name, ranges)
+            resolved.ranges.set(item.name, ranges)
     let existing = resolved.remote.get(item.name)
     if existing is LockEntry:
         if not accepts_selection(existing, item, resolved.pending.contains(item.name)):
             if allow_unlocked and item.version_range != '' and pinned_source(existing.source) == item.source:
-                let ranges = resolved.git_ranges.get(item.name, [])
-                resolved.missing_git := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges }
+                let ranges = resolved.ranges.get(item.name, [])
+                resolved.missing_remote := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges }
                 return Ok(None)
             return Err(source_conflict(origin, item, wanted, locked_label(existing)))
         return Ok(None)
@@ -171,6 +180,10 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
         return Ok(None)
     let entry = lock.get(item.name)
     if entry is not LockEntry or not locked_requirement(entry, item):
+        if allow_unlocked:
+            let ranges = resolved.ranges.get(item.name, [])
+            resolved.missing_remote := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges }
+            return Ok(None)
         resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
         resolved.pending.set(item.name, `package '{item.name}' has no matching lock entry; {FETCH_HINT}`)
         return Ok(None)
@@ -180,6 +193,11 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
         return Ok(None)
     resolved.remote.set(item.name, entry)
     let folder = cache_folder(entry.checksum)
+    if verify_cached and item.source.starts_with('registry+') and (verify_registry or folder is not string):
+        let request = pinned_request(item.name, entry)
+        if not verified.contains(request_identity(request)):
+            resolved.missing_remote := request
+            return Ok(None)
     if folder is not string:
         resolved.pending.set(item.name, `package '{item.name}' is not fetched; {FETCH_HINT}`)
         return Ok(None)
@@ -206,14 +224,15 @@ export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution
     let lock: map[string, LockEntry] = {}
     if project.dependencies.len() != 0:
         lock := try read_lock(project.lock_root == '' ? project.root : project.lock_root, project.lock_name)
-    try visit_dependencies(resolved, project, [project], lock, {})
+    try visit_dependencies(resolved, project, [project], lock, {}, {})
     if project.name != '':
         resolved.available.set(project.name, project)
     return Ok(resolved)
 
 # Fetch uses a queue containing every workspace root, while check starts with the entry package.
 fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roots: list[ProjectManifest],
-                      lock: map[string, LockEntry], owners: map[string, string], fetch: bool = false, allow_unlocked: bool = false) -> Result[None, SourceFailure]:
+                      lock: map[string, LockEntry], owners: map[string, string], verified: set[string],
+                      fetch: bool = false, verify_registry: bool = false, allow_unlocked: bool = false) -> Result[None, SourceFailure]:
     let queue: list[ProjectManifest] = []
     for member in roots:
         queue.append(member)
@@ -226,26 +245,18 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
         for name in names:
             let item = origin.dependencies.get(name)
             if item is ProjectDependency:
-                if fetch and item.local_path == '' and not item.source.starts_with('git+'):
-                    let message = `native fetch cannot verify or materialize remote dependency '{name}' yet`
-                    return Err(dependency_error(origin, item, message, 'E0343'))
                 let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item) :
-                     try choose_remote(resolved, project, origin, item, lock, verify_cached=fetch, allow_unlocked=allow_unlocked))
-                if resolved.missing_git is not None:
+                     try choose_remote(resolved, project, origin, item, lock, verified, verify_cached=fetch,
+                                       verify_registry=verify_registry, allow_unlocked=allow_unlocked))
+                if resolved.missing_remote is not None:
                     return Ok(None)
                 if fetch and resolved.pending.contains(name):
                     let pinned = resolved.remote.get(name)
                     if pinned is LockEntry and cache_leaf(pinned.checksum) is not None:
-                        resolved.missing_git := GitRequest { name: name, source: pinned.source, checksum: pinned.checksum }
-                        return Ok(None)
-                    let previous = lock.get(name)
-                    if allow_unlocked and (previous is not LockEntry or not locked_requirement(previous, item)):
-                        let ranges = resolved.git_ranges.get(name, [])
-                        resolved.missing_git := GitRequest { name: name, source: item.source, checksum: '', ranges: ranges }
+                        resolved.missing_remote := pinned_request(name, pinned)
                         return Ok(None)
                     let reason = resolved.pending.get(name, 'package is not fetched')
-                    let message = `{reason}; native fetch currently requires a pinned Git package`
-                    return Err(dependency_error(origin, item, message, 'E0342'))
+                    return Err(dependency_error(origin, item, reason, 'E0342'))
                 if added is ProjectManifest:
                     let owner = owners.get(name)
                     if owner is string and added.root != owner:
@@ -264,15 +275,15 @@ export record FetchResolution:
     missing: Option[GitRequest]
 
 export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest],
-                              lock: map[string, LockEntry], locked: bool) -> Result[FetchResolution, SourceFailure]:
+                              lock: map[string, LockEntry], verified: set[string], locked: bool, verify_registry: bool = true) -> Result[FetchResolution, SourceFailure]:
     let resolved = PackageResolution()
     let owners: map[string, string] = {}
     for member in roots:
         if member.name != '':
             owners.set(member.name, canonical_path(member.root) ?? member.root)
-    try visit_dependencies(resolved, project, roots, lock, owners, fetch=true, allow_unlocked=not locked)
+    try visit_dependencies(resolved, project, roots, lock, owners, verified, fetch=true, verify_registry=verify_registry, allow_unlocked=not locked)
     for name in resolved.remote.keys():
         let entry = resolved.remote.get(name)
         if entry is LockEntry:
             resolved.local.set(name, entry)
-    return Ok(FetchResolution { entries: resolved.local, missing: resolved.missing_git })
+    return Ok(FetchResolution { entries: resolved.local, missing: resolved.missing_remote })

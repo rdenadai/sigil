@@ -34,6 +34,8 @@ export record GitRequest:
     source: string
     checksum: string
     ranges: list[string] = []
+    repository: string = ''
+    version: string = ''
 
 record CommitChoice:
     commit: string
@@ -341,5 +343,45 @@ export fn materialize(source: GitRequest) -> Result[FetchedGit, Error]:
     try fs.make_dir(parent, parents=true)
     let work = try temporary_folder(parent, source)
     let result = fetch_tree(source, repo, work, parent)
+    let _ = fs.remove_dir(work, recursive=true)
+    return result
+
+export record GitIndex:
+    commit: string
+    content: string
+
+fn read_index(request: GitRequest, url: string, commit: string, work: string) -> Result[GitIndex, Error]:
+    let mirror = path.join(work, 'index.git')
+    let _ = try git(request, work, 'init index', ['init', '--bare', '--quiet', '--', mirror])
+    let _ = try git(request, work, 'fetch index',
+                    ['--git-dir', mirror, 'fetch', '--quiet', '--force', '--', url, '+HEAD:refs/sigil/index'])
+    let ref = commit == '' ? 'refs/sigil/index' : commit
+    let requested = ''.join([ref, '^{commit}'])
+    let resolved = try git(request, work, 'resolve index',
+                           ['--git-dir', mirror, 'rev-parse', '--verify', '--quiet', '--end-of-options', requested])
+    let chosen = (try encoding.from_utf8(resolved)).trim()
+    if not hex_oid(chosen) or (commit != '' and chosen != commit):
+        return Err(git_error(request, 'Git did not resolve the requested index commit'))
+    let filename = `{request.name}.toml`
+    let listing = try git(request, work, 'list index',
+                          ['--git-dir', mirror, 'ls-tree', '--end-of-options', chosen, '--', filename])
+    if listing.len() == 0:
+        return Err(git_error(request, `package '{request.name}' is not in the index {url}`))
+    let bytes = try git(request, work, 'read index',
+                        ['--git-dir', mirror, 'cat-file', 'blob', `{chosen}:{filename}`])
+    let content = try encoding.from_utf8(bytes)
+    return Ok(GitIndex { commit: chosen, content: content })
+
+export fn read_git_index(name: string, url: string, commit: string = '') -> Result[GitIndex, Error]:
+    let source = GitRequest { name: name, source: `registry+{url}`, checksum: '' }
+    if git_url_problem(url) is not None or not valid_name(name) or name.contains('/') or (commit != '' and not hex_oid(commit)):
+        return Err(git_error(source, 'invalid registry index request'))
+    let cache = xdg_directory('XDG_CACHE_HOME', '.cache')
+    if cache is not string:
+        return Err(git_error(source, 'cannot name the index cache'))
+    let parent = path.join(cache, 'sigil/src')
+    try fs.make_dir(parent, parents=true)
+    let work = try temporary_folder(parent, source)
+    let result = read_index(source, url, commit, work)
     let _ = fs.remove_dir(work, recursive=true)
     return result

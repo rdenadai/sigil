@@ -26,7 +26,7 @@ fn lower_hex(text: string, length: int64) -> bool:
             return false
     return true
 
-fn commit_id(text: string) -> bool:
+export fn commit_id(text: string) -> bool:
     return lower_hex(text, 40) or lower_hex(text, 64)
 
 export fn cache_leaf(checksum: string) -> Option[string]:
@@ -39,7 +39,7 @@ export fn pinned_source(source: string) -> string:
     let marker = source.find_last('#')
     return marker is int64 ? source.slice(0, marker) : source
 
-fn pinned_commit(source: string) -> string:
+export fn pinned_commit(source: string) -> string:
     let marker = source.find_last('#')
     return marker is int64 ? source.slice(marker + 1, source.len()) : ''
 

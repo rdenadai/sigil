@@ -5,10 +5,12 @@ import std.formats.encoding as encoding
 from std.files.io import IoError
 from compiler_diagnostics import SourceFailure
 from lexer_core import source_lines
-from package_git_fetch import GitRequest, materialize
-from project_lock import LockEntry, read_lock, render_lock
+from package_git_fetch import GitRequest, materialize, read_git_index
+from package_versions import release_after, version_matches
+from project_lock import LockEntry, pinned_commit, pinned_source, read_lock, render_lock
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata, read_package_manifest
-from project_packages import resolve_fetch_roots
+from project_packages import cache_folder, pinned_request, request_identity, resolve_fetch_roots
+from project_registry import RegistryVersion, parse_registry_index
 from project_paths import canonical_path
 from script_manifest import source_manifest
 
@@ -124,6 +126,77 @@ fn lock_changes(old: map[string, LockEntry], entries: map[string, LockEntry]) ->
             changes.append(`'{name}' is locked as {describe(before)}, but it is {describe(current)}`)
     return changes
 
+fn index_failure(request: GitRequest, index: string, message: string) -> SourceFailure:
+    return manifest_failure('sigil.lock', `package '{request.name}' from the index {index}: {message}`, code='E0342')
+
+fn matches_ranges(version: string, ranges: list[string]) -> bool:
+    for constraint in ranges:
+        if not version_matches(version, constraint):
+            return false
+    return true
+
+fn choose_registry_version(request: GitRequest, versions: list[RegistryVersion], index: string) -> Result[RegistryVersion, SourceFailure]:
+    let selected: Option[RegistryVersion] = None
+    let yanked: list[string] = []
+    for entry in versions:
+        if matches_ranges(entry.version, request.ranges):
+            if entry.yanked:
+                yanked.append(entry.version)
+            else:
+                let previous = selected is RegistryVersion ? selected.version : ''
+                if release_after(entry.version, previous):
+                    selected := entry
+    if selected is RegistryVersion:
+        return Ok(selected)
+    if yanked.len() != 0:
+        let listed = ', '.join(yanked)
+        return Err(index_failure(request, index, `every matching version is yanked: {listed}`))
+    let constraints = ', '.join(request.ranges)
+    return Err(index_failure(request, index, `no version matches '{constraints}'`))
+
+fn report_yanked(request: GitRequest, index: string) -> None:
+    let content = match read_git_index(request.name, index):
+        Ok(head) => head.content
+        Err(_) => ''
+    if content == '':
+        return
+    let versions: list[RegistryVersion] = match parse_registry_index(content, request.name, index):
+        Ok(entries) => entries
+        Err(_) => []
+    for entry in versions:
+        if entry.version == request.version and entry.yanked:
+            let update = ''.join(['`sigil update ', request.name, '`'])
+            let _ = io.stderr().write_line(`warning: '{request.name}' {entry.version} was yanked from the index {index}; run {update} to choose another version`)
+            return
+
+fn verify_registry_version(request: GitRequest, versions: list[RegistryVersion], index: string) -> Result[RegistryVersion, SourceFailure]:
+    for entry in versions:
+        if entry.version == request.version and entry.repository == request.repository and entry.checksum == request.checksum:
+            report_yanked(request, index)
+            return Ok(entry)
+    return Err(index_failure(request, index, `sigil.lock does not match the index for version {request.version}`))
+
+fn fetch_registry(request: GitRequest) -> Result[LockEntry, Error]:
+    let locked = request.checksum != ''
+    let source = locked ? pinned_source(request.source) : request.source
+    let index = source.slice(9, source.len())
+    let commit = locked ? pinned_commit(request.source) : ''
+    let file = try read_git_index(request.name, index, commit)
+    let entries = try parse_registry_index(file.content, request.name, index)
+    let chosen = locked ? try verify_registry_version(request, entries, index) : try choose_registry_version(request, entries, index)
+    if cache_folder(chosen.checksum) is None:
+        let git = GitRequest { name: request.name, source: `git+{chosen.repository}`, checksum: chosen.checksum }
+        let _ = try materialize(git)
+    return Ok(LockEntry { source: `{source}#{file.commit}`, version: chosen.version,
+                          repository: chosen.repository, checksum: chosen.checksum })
+
+fn fetch_remote(request: GitRequest) -> Result[LockEntry, Error]:
+    if request.source.starts_with('registry+'):
+        return fetch_registry(request)
+    let package = try materialize(request)
+    return Ok(LockEntry { source: package.source, version: package.version,
+                          checksum: package.checksum, repository: '' })
+
 fn sync_packages(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
     let folder = project.lock_root == '' ? project.root : project.lock_root
     let display = project.lock_name
@@ -140,21 +213,24 @@ fn sync_packages(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
         let entry = old.get(name)
         if entry is LockEntry:
             selected.set(name, entry)
-    let resolution = try resolve_fetch_roots(project, roots, selected, locked)
+    let verified: set[string] = {}
+    let resolution = try resolve_fetch_roots(project, roots, selected, verified, locked)
     let attempted: set[string] = {}
     loop resolution.missing is not None:
         let missing = resolution.missing
         if missing is GitRequest:
-            let key = `{missing.name}\0{missing.source}\0{'\n'.join(missing.ranges)}`
+            let key = request_identity(missing)
             if attempted.contains(key):
                 return Err(manifest_failure(display, `dependency resolution did not settle for '{missing.name}'`, code='E0340'))
             attempted.add(key)
-            let package = try materialize(missing)
+            let entry = try fetch_remote(missing)
             if missing.checksum == '':
-                let entry = LockEntry { source: package.source, version: package.version,
-                                        checksum: package.checksum, repository: '' }
                 selected.set(missing.name, entry)
-            resolution := try resolve_fetch_roots(project, roots, selected, locked)
+                if entry.source.starts_with('registry+'):
+                    verified.add(request_identity(pinned_request(missing.name, entry)))
+            else:
+                verified.add(key)
+            resolution := try resolve_fetch_roots(project, roots, selected, verified, locked)
     let entries = resolution.entries
     if locked:
         let changes = lock_changes(old, entries)
