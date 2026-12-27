@@ -16,7 +16,7 @@ from src.parser.decorators.statements import DERIVE
 from src.specialization.nodes import _walk_ast_nodes, method_slot
 from src.specialization.types import _contains_type_parameter
 
-_CALLABLE_NODES = {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+_CALLABLE_NODES = {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.PIPE_EXPRESSION}
 type Arguments = tuple[SemanticType, ...]
 type Bindings = dict[str, SemanticType]
 
