@@ -13,7 +13,7 @@ from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import block_falls_through, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure, purity_site
-from analyzer_local_purity import prove_local_purity
+from analyzer_local_purity import prove_contract_conditions, prove_local_purity
 from analyzer_ownership import analyze_owned_body
 from analyzer_pipes import replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
@@ -26,6 +26,14 @@ from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, 
 
 const PROPERTY_DRAW = 'std.language.testing.Draw'
 const PRIVATE_DRAW = '.test.Draw'
+
+class ContractProofRequest:
+    pub clause: Node
+    pub subject: string
+
+    fn new(clause: Node, subject: string):
+        self.clause = clause
+        self.subject = subject
 
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
@@ -81,6 +89,7 @@ export class ScalarAnalysis:
     statics: StaticInitialization = StaticInitialization()
     pub capture_types: bool = false
     capture_purity: bool = false
+    pending_contracts: list[ContractProofRequest] = []
     imported_values: map[string, Binding] = {}
     imported_functions: map[string, Signature] = {}
     module_paths: map[string, string] = {}

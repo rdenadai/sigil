@@ -302,9 +302,8 @@
         let tick = '`'
         if kind != '' and not self.records.accepts('bool', kind):
             self.error(condition.token, 'E0300', `{tick}{node.value}{tick} takes a bool, not {kind}`)
-        else if kind != '' and not self.scalar_contract(condition):
-            self.skip(node.token)
         else if kind != '':
+            self.defer_contract_proof(node)
             self.apply_condition_facts(condition, true)
 
     fn statement(self, node: Node) -> bool:

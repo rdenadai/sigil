@@ -430,6 +430,42 @@ fn main() -> None:
 
 
 @pytest.mark.e2e
+def test_native_precondition_calls_a_pure_predicate(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.system.env as env
+
+record Balance:
+    amount: int64
+
+fn has_funds(initial: Balance, amount: int64) -> bool:
+    return initial.amount >= amount
+
+fn withdraw(initial: Balance, amount: int64) -> int64:
+    requires has_funds(initial, amount), 'balance too low'
+    return initial.amount - amount
+
+fn main():
+    for argument in env.args():
+        print(withdraw(Balance { amount: 10 }, int64(argument)))
+"""
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "4")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "6\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "11")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert rejected.stderr == (
+        "contract violated: requires has_funds(initial, amount): balance too low\n"
+        "  --> main.sl:10:5\n"
+        "  caller: main.sl:15:15\n"
+        "  blame: caller\n"
+    )
+
+
+@pytest.mark.e2e
 def test_native_constructor_precondition_keeps_the_call_site(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:

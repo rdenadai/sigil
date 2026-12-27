@@ -409,10 +409,8 @@
             let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
             if declaration.kind == 'TestDeclaration' and declaration.children.len() > 1:
                 return true
-            if declaration.kind == 'RecordDeclaration':
-                for field in declaration.children:
-                    if field.kind == 'ContractClause':
-                        return true
+            if self.has_contract_clause(declaration):
+                return true
             if declaration.kind != 'FunctionDeclaration' or declaration.children.len() < 5 or declaration.children.get(0).kind != 'Parameters':
                 continue
             if declaration.children.get(0).value in ['+pure+', 'async+pure+']:
@@ -820,6 +818,7 @@
             if self.module_name != '':
                 self.publish_purity()
                 self.check_purity_promises()
+                self.check_contract_proofs()
                 self.check_property_generators()
             self.validate_static_initialization()
             self.report_large_floats()

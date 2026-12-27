@@ -27,6 +27,7 @@ class LocalPurity:
     assigned: set[string] = {}
     borrowed_inputs: bool = false
     allowed_effect: string = ''
+    contract_mode: bool = false
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
         self.units.set(home, entry)
@@ -216,6 +217,9 @@ class LocalPurity:
         return None
 
     fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
+        # A caller may supply any subclass, including one not allocated by this clause.
+        if self.contract_mode:
+            return PurityFailure { token: site.token }
         let declared = self.classes.get(info.reference_name)
         let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
         if declared is not ClassLayout:
@@ -351,6 +355,8 @@ class LocalPurity:
                 if self.collection(node, info.reference_name, module_name):
                     return None
             if info.reference_module == '@text-member':
+                return None
+            if self.contract_mode and info.reference_module == '@matrix-member' and node.value in ['rank', 'size', 'dtype', 'shape', 'get']:
                 return None
             return PurityFailure { token: node.token }
         if node.kind != 'ClassMemberAccess' or node.children.len() > 1 or info.reference_module != '':
@@ -514,3 +520,23 @@ export fn prove_local_purity(signature: Signature, module_name: string, unit: Mo
     let proof = LocalPurity(module_name, unit, imports)
     proof.allowed_effect := allowed_effect
     return proof.prove(signature, module_name)
+
+fn contract_write(node: Node) -> Option[PurityFailure]:
+    if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+        return impurity_at(node, 'assigns a value')
+    for child in node.children:
+        let found = contract_write(child)
+        if found is PurityFailure:
+            return found
+    return None
+
+export fn prove_contract_conditions(conditions: list[Node], module_name: string, unit: ModuleExports,
+                                    imports: map[string, ModuleExports]) -> list[Option[PurityFailure]]:
+    let proof = LocalPurity(module_name, unit, imports)
+    proof.borrowed_inputs := true
+    proof.contract_mode := true
+    let failures: list[Option[PurityFailure]] = []
+    for condition in conditions:
+        let written = contract_write(condition)
+        failures.append(written is PurityFailure ? written : proof.node(condition, module_name, ''))
+    return failures

@@ -1073,6 +1073,49 @@ fn main():
     assert json.loads(checked.stdout)["diagnostics"] == []
 
 
+def test_native_requires_checks_pure_reads_and_calls(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Account:
+    amounts: list[int32]
+    balance: int64
+
+fn has_funds(account: Account, amount: int64) -> bool:
+    return account.amounts.len() > 0 and amount <= account.balance
+
+fn withdraw(account: Account, amount: int64) -> int64:
+    requires has_funds(account, amount)
+    return account.balance - amount
+
+fn main():
+    print(withdraw(Account { amounts: [1, 2], balance: 10 }, 4))
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_native_requires_reports_an_impure_call(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn logs() -> bool:
+    print('work')
+    return true
+fn work():
+    requires logs()
+    return
+fn main():
+    work()
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0390", 5, 14)
+    assert diagnostic["message"] == "The `requires` clause of 'work' must be pure but calls 'logs', which prints"
+    assert diagnostic["note"] == "'logs' prints at line 2"
+    assert diagnostic["help"] == "A contract only reads values, so do this work outside of it"
+
+
 def test_static_precondition_uses_the_imported_contract_source(native_check_binary: Path, tmp_path: Path) -> None:
     (tmp_path / "bounds.sl").write_text(
         """module bounds

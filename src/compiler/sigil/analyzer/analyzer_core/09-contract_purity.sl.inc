@@ -1,0 +1,42 @@
+    fn has_contract_clause(self, node: Node) -> bool:
+        if node.kind == 'ContractClause':
+            return true
+        for part in node.children:
+            if self.has_contract_clause(part):
+                return true
+        return false
+
+    fn defer_contract_proof(self, clause: Node, subject: string = '') -> None:
+        if self.scalar_contract(clause.children.get(0)):
+            return
+        if self.module_name == '':
+            self.skip(clause.token)
+            return
+        let name = subject
+        if name == '':
+            let signature = self.current_signature
+            let layout = self.classes.get(self.current_class)
+            if signature is Signature:
+                name := layout is ClassLayout ? `{layout.node.value}.{signature.name}` : signature.name
+        self.pending_contracts.append(ContractProofRequest(clause, name))
+
+    fn check_contract_proofs(self) -> None:
+        if self.pending_contracts.len() == 0:
+            return
+        let conditions: list[Node] = []
+        for request in self.pending_contracts:
+            let clause = request.clause
+            conditions.append(clause.children.get(0))
+        let failures = prove_contract_conditions(conditions, self.module_name, self.exports, self.modules)
+        for index in 0..failures.len():
+            let failure = failures.get(index)
+            if failure is PurityFailure:
+                let request = self.pending_contracts.get(index)
+                let clause = request.clause
+                let name = request.subject
+                if failure.description == '' or name == '':
+                    self.skip(clause.token)
+                else:
+                    let form = ''.join(['The ', '`', clause.value, '`'])
+                    self.error(failure.token, 'E0390', `{form} clause of '{name}' must be pure but {failure.description}`,
+                               note=failure.note, help='A contract only reads values, so do this work outside of it')
