@@ -877,6 +877,7 @@
             self.validate_annotated_class_prints()
             self.check_owned_bodies()
             if self.module_name != '':
+                self.publish_readonly_lists(nodes)
                 self.publish_purity()
                 self.check_purity_promises()
                 self.check_contract_proofs()

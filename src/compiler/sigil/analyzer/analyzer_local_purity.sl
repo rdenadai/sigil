@@ -116,7 +116,10 @@ class LocalPurity:
         if writing or binding.mutable:
             let verb = writing ? 'changes' : 'reads'
             return impurity_at(node, `{verb} the module variable '{binding.name}'`)
-        return text_scalar(binding.type_name) ? None : PurityFailure { token: node.token }
+        let unit = self.units.get(binding.module_name)
+        if text_scalar(binding.type_name) or unit is ModuleExports and unit.private_readonly_lists.contains(binding.name):
+            return None
+        return PurityFailure { token: node.token }
 
     fn binding(self, binding_index: int64, module_name: string) -> Option[Binding]:
         let unit = self.units.get(module_name)

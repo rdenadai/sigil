@@ -56,6 +56,7 @@ export class ModuleExports:
     pub contract_lines: list[string] = []
     pub proof_functions: map[string, Signature] = {}
     pub proof_bindings: list[Binding] = []
+    pub private_readonly_lists: set[string] = {}
     pub proof_annotations: list[Annotation] = []
     pub layouts: RecordLayouts = RecordLayouts()
 

@@ -1535,3 +1535,26 @@ fn main():
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("other_use", "accepted"),
+    [
+        ("", True),
+        ("fn change():\n    let alias = WORDS\n    alias.append('late')\n", False),
+        ("export WORDS\n", False),
+    ],
+)
+def test_native_purity_proves_private_literal_lists_only_when_they_do_not_escape(
+    native_check_binary: Path, tmp_path: Path, other_use: str, accepted: bool
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        "const WORDS = ['one', 'two']\n"
+        "pure fn accepts(word: string) -> bool:\n"
+        "    return WORDS.contains(word) and WORDS.len() == 2\n" + other_use,
+        encoding="utf-8",
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, "")
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert (not diagnostics) is accepted, diagnostics
