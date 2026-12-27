@@ -1,12 +1,16 @@
+    fn floating_literal_target(self, expected: string) -> string:
+        let target = expected
+        loop target != JSON_TYPE and self.records.base(target) == 'Option':
+            target := self.records.arguments(target).get(0)
+        if target in ['@wide-float', JSON_TYPE]:
+            return 'float64'
+        if self.records.base(target) == 'Union':
+            let members = self.records.arguments(target)
+            return members.contains('float32') ? 'float32' : members.contains('float64') ? 'float64' : ''
+        return target
+
     fn float_literal_type(self, node: Node, expected: string) -> string:
-        let target = expected in ['@wide-float', JSON_TYPE] ? 'float64' : expected
-        let family = self.records.base(target)
-        if family in ['Option', 'Union']:
-            let floats: list[string] = []
-            for part in self.records.arguments(target):
-                if floating_type(part):
-                    floats.append(part)
-            target := floats.len() == 1 ? floats.get(0) : ''
+        let target = self.floating_literal_target(expected)
         let kind = target == 'float64' ? 'float64' : 'float32'
         if not finite_decimal(node.value) and not fitting_decimal(node.value, kind):
             self.large_floats.set(purity_site(node), LargeFloat {
