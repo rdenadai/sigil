@@ -256,3 +256,20 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "7\n0\ntrue\n[text-42]\n0\n", "")
+
+
+@pytest.mark.e2e
+def test_native_discards_result_of_explicit_generic_call(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn mark[T](value: T) -> list[T]:
+    print('called')
+    return [value]
+
+fn main() -> None:
+    mark[string]('hello')
+""",
+        encoding="utf-8",
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "called\n", "")
