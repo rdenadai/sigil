@@ -1,6 +1,19 @@
     fn matrix_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
         let name = member.value
         let element = self.records.arguments(receiver).get(0)
+        let requirement = matrix_method_requirement(name)
+        let accepted = match requirement:
+            'floats' => floating_type(element)
+            'a mask' => element == 'bool'
+            'numbers' => matrix_element(element) and element != 'bool'
+            _ => true
+        if not accepted:
+            let help = match requirement:
+                'floats' => 'Convert the matrix first, as in `try m.convert[float64]()`'
+                'a mask' => 'Compare the elements first, as in `matrix.greater(m, 0)`'
+                _ => 'Use a matrix with a written numeric element type'
+            self.error(member.token, 'E0300', `matrix.{name} needs {requirement}, not {self.records.shown(receiver)}`, help=help)
+            return ''
         let indices = self.records.apply_type('list', ['int64'])
         let names: list[string] = []
         let types: list[string] = []
@@ -32,6 +45,38 @@
         else if name == 'repeat':
             names := ['count', 'axis']
             types := ['int64', 'int64']
+        else if name in ['matmul', 'both', 'either']:
+            names := ['other']
+            types := [receiver]
+        else if name == 'searchsorted':
+            names := ['values']
+            types := [receiver]
+            returns := self.records.apply_type('Matrix', ['int64'])
+        else if name == 'clip':
+            names := ['lower', 'upper']
+            types := [element, element]
+        else if name == 'pow':
+            names := ['exponent']
+            types := [element]
+        else if name in ['cumsum', 'cumprod', 'sort', 'argsort']:
+            names := ['axis']
+            types := ['int64']
+            if name == 'argsort':
+                returns := self.records.apply_type('Matrix', ['int64'])
+        else if matrix_is_reduction(name):
+            let scalar = matrix_reduction_element(name, element)
+            returns := scalar
+            if member.children.len() != 0:
+                names := ['axis']
+                types := ['int64']
+                returns := self.records.apply_type('Matrix', [scalar])
+        else if name in ['std', 'var', 'median', 'quantile']:
+            let optional = name == 'quantile' ? ['part', 'axis'] : name == 'median' ? ['axis'] : ['axis', 'ddof']
+            names := self.matrix_optional_arguments(member, optional, name == 'quantile')
+            for part in names:
+                types.append(part == 'part' ? 'float64' : 'int64')
+            let scalar = matrix_reduction_element(name, element)
+            returns := names.contains('axis') ? self.records.apply_type('Matrix', [scalar]) : scalar
         else if name == 'nonzero':
             returns := self.records.apply_type('Matrix', ['int64'])
         else if name == 'convert':
@@ -64,7 +109,7 @@
             self.error(member.token, 'E0362', `Unknown matrix member 'len'`,
                        help='Use `m.size()` for the number of elements, or `m.shape()` for the dimensions')
             return ''
-        else if name not in ['copy', 'transpose', 'diagonal']:
+        else if name not in ['copy', 'transpose', 'diagonal', 'abs', 'negate', 'unique', 'negated'] and not matrix_is_elementwise(name):
             self.skip(member.token)
             return ''
         let label = `matrix.{name}`
@@ -78,9 +123,32 @@
             parameters.append(Node('Parameter', parameter, member.token, [Node('TypeAnnotation', '', member.token, [])]))
         let signature = Signature(label, member.token, parameters, types, returns, [], self.empty_generics)
         let result = self.call_signature(invocation, signature, '')
-        self.annotate(member, result, '@matrix-member', receiver)
+        if name == 'matmul' and node.kind == 'ReceiverMember' and member.children.len() == 1:
+            let first = literal_matrix_shape(node.children.get(0))
+            let second = literal_matrix_shape(collection_argument(member.children.get(0)))
+            if first is list[int64] and second is list[int64]:
+                if first.len() == 0 or second.len() == 0 or first.get(first.len() - 1) != second.get(max(0, second.len() - 2)):
+                    self.error(member.token, 'E0398', `The shapes {first} and {second} do not fit together`,
+                               help='A row of the first matrix must be as long as a column of the second')
+                    return ''
+        self.annotate(member, result, '@matrix-member', receiver, variant=','.join(names))
         self.annotate(node, result, binding_index=binding)
         return result
+
+    fn matrix_optional_arguments(self, member: Node, optional: list[string], require_part: bool) -> list[string]:
+        let named: set[string] = {}
+        let positional: int64 = 0
+        for argument in member.children:
+            if argument.kind == 'NamedArgument':
+                named.add(argument.value)
+            else if argument.kind != 'TypeArguments':
+                positional += 1
+        let choices: list[string] = []
+        for index in 0..optional.len():
+            let part = optional.get(index)
+            if index < positional or named.contains(part) or require_part and part == 'part':
+                choices.append(part)
+        return choices
 
     fn matrix_result(self, member: Node, payload: string) -> string:
         let matrix = self.modules.get('std.numbers.matrix')

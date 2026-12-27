@@ -55,9 +55,10 @@
                     return ''
             if not self.validate_print_uses(signature, signature.class_bindings, node.token):
                 return ''
-        if written_types is Node and written_types.children.len() != type_count:
+        let surface_types = self.matrix_public(signature) and (self.matrix_source_call(signature.name) or signature.name == 'divide') ? 1 : type_count
+        if written_types is Node and written_types.children.len() != surface_types:
             let noun = signature.class_constructor ? 'Class' : 'Function'
-            let message = signature.class_constructor and type_count == 0 ? `Class '{node.value}' is not generic` : `{noun} '{node.value}' expects {type_count} type argument(s), got {written_types.children.len()}`
+            let message = signature.class_constructor and type_count == 0 ? `Class '{node.value}' is not generic` : `{noun} '{node.value}' expects {surface_types} type argument(s), got {written_types.children.len()}`
             self.error(node.token, 'E0372', message)
             return ''
         let supplied = arguments.len()
@@ -172,7 +173,7 @@
             let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
             let actual = actual_types.get(selected)
             let wanted = signature.parameter_types.get(part)
-            if signature.name == 'matrix.set' and part == 1 and actual != '' and matrix_element(wanted) and signed_integer_literal(value) is None:
+            if signature.name in ['matrix.set', 'matrix.clip', 'matrix.pow'] and actual != '' and matrix_element(wanted) and signed_integer_literal(value) is None:
                 let help = matrix_conversion(actual, wanted)
                 if help != '':
                     self.error(value.token, 'E0300', `Cannot use {self.records.shown(actual)} as an element of Matrix[{wanted}]`, help=help)
@@ -423,7 +424,6 @@
                 return ''
         let bindings: map[string, string] = {}
         let fixed: map[string, string] = {}
-        let explicit = type_arguments.len() != 0
         for index in 0..type_arguments.len():
             let kind = self.annotation(type_arguments.get(index))
             if kind == '':
@@ -431,12 +431,16 @@
             let key = `${signature.generics.names.get(index)}`
             fixed.set(key, kind)
             bindings.set(key, kind)
+        let matrix = self.matrix_public(signature)
+        if matrix:
+            self.matrix_call_context(signature, arguments, positions, expected, bindings, fixed)
+        let infer_remaining = bindings.len() < signature.generics.names.len()
         let actual_types: list[string] = []
         let dependent: list[int64] = []
         let numeric_hints: map[string, string] = {}
         let numeric_ranks: map[string, int32] = {}
         let contextual: map[string, string] = {}
-        if not explicit and expected != '':
+        if infer_remaining and expected != '':
             let _ = self.records.infer(signature.return_type, expected, fixed, contextual)
         for index in 0..positions.len():
             let position = positions.get(index)
@@ -445,7 +449,7 @@
                 let written = signature.parameter_types.get(index)
                 let argument = arguments.get(position)
                 let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
-                if not explicit and (value.kind == 'LambdaExpression' or
+                if infer_remaining and (value.kind == 'LambdaExpression' or
                     written.contains('$') and self.needs_collection_context(value)):
                     dependent.append(index)
                     actual_types.append('')
@@ -453,10 +457,10 @@
                 actual := self.expression_type(value, self.records.substitute(written, bindings))
                 if actual == '':
                     return ''
-                if not explicit:
+                if infer_remaining:
                     self.collect_numeric_hints(written, actual, value, numeric_hints, numeric_ranks)
             actual_types.append(actual)
-        if not explicit:
+        if infer_remaining:
             for index in 0..positions.len():
                 let actual = actual_types.get(index)
                 if actual == '':
@@ -491,6 +495,8 @@
                     self.error(node.token, 'E0373', conflict)
                     return ''
             self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
+            if matrix and signature.name == 'divide' and bindings.get('$T', '') != '':
+                bindings.set('$Q', matrix_reduction_element('mean', bindings.get('$T', '')))
             let missing: set[string] = {}
             for name in signature.generics.names:
                 let key = `${name}`
@@ -516,6 +522,10 @@
         for name in signature.generics.names:
             if bindings.get(`${name}`, '') == '':
                 self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`)
+                return ''
+        if matrix and self.matrix_source_call(signature.name) and positions.get(0) >= 0:
+            let source = collection_argument(arguments.get(positions.get(0)))
+            if not self.matrix_source_valid(signature.name, bindings.get('$T', ''), bindings.get('$V', ''), source):
                 return ''
         if signature.native_intrinsic != '' and not signature.class_callable and signature.native_intrinsic not in [
             'sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once',

@@ -428,12 +428,35 @@ def test_native_matrix_access_and_shape_members(native_check_binary: Path, tmp_p
     assert json.loads(checked.stdout)["diagnostics"] == []
 
 
+def test_native_matrix_scalar_and_axis_reductions_have_distinct_types(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn summarize(items: Matrix[int32]) -> float64:
+    let total: Matrix[int32] = items.sum(axis=0)
+    let index: int64 = items.argmin()
+    let spread: float64 = items.var(ddof=1)
+    let deviation: Matrix[float64] = items.std(axis=0, ddof=1)
+    let quartile: Matrix[float64] = items.quantile(axis=0, part=0.75)
+    let accumulated: Matrix[int32] = items.cumsum(0)
+    return items.mean()
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
 @pytest.mark.parametrize(
     ("instructions", "code", "message"),
     [
         ("const items = m![1]\n    items.set([0], 2)", "E0366", "Cannot mutate constant Matrix"),
         ("let items = m![1]\n    items.set([0], true)", "E0300", "Cannot use bool as an element of Matrix[float64]"),
         ("let items = m![1]\n    print(items.len())", "E0362", "Unknown matrix member 'len'"),
+        ("let items = m![1]\n    print(items.all())", "E0300", "matrix.all needs a mask"),
+        ("let items: Matrix[int32] = m![1]\n    print(items.sqrt())", "E0300", "matrix.sqrt needs floats"),
+        ("print(m![[1, 2]].matmul(m![[1, 2]]))", "E0398", "The shapes [1, 2] and [1, 2] do not fit together"),
     ],
 )
 def test_native_reports_invalid_matrix_members(
@@ -454,15 +477,40 @@ from std.numbers.matrix import MatrixError
 
 fn main():
     let vector = matrix.ones[int32]([3])
+    let ordinary: Matrix[float64] = matrix.ones([3])
     let copied: Matrix[int32] = matrix.full_like(vector, 4)
-    let raw = matrix.from_rows[int8, list[list[int32]]]([[1, 2], [3, 4]])
+    let raw = matrix.from_rows[int8]([[1, 2], [3, 4]])
+    let implicit: Result[Matrix[float64], MatrixError] = matrix.from_rows([![1, 2], ![3, 4]])
+    let empty: Result[Matrix[float64], MatrixError] = matrix.from_flat([], [0, 3])
     let sum: Result[Matrix[int32], MatrixError] = matrix.add(vector, copied)
+    let quotient: Result[Matrix[float64], MatrixError] = matrix.divide(vector, copied)
 """,
         encoding="utf-8",
     )
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("expression", "code", "message"),
+    [
+        ("matrix.from_rows[int8, list[list[int32]]]([[1]])", "E0372", "expects 1 type argument(s), got 2"),
+        ("matrix.from_list[int32]([1.5])", "E0307", "cannot convert float32 values to int32"),
+        ("matrix.from_list([true])", "E0307", "cannot convert bool values to float64"),
+    ],
+)
+def test_native_matrix_constructors_reject_invalid_sources(
+    native_check_binary: Path, tmp_path: Path, expression: str, code: str, message: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"import std.numbers.matrix as matrix\nfn main():\n    let result = {expression}\n", encoding="utf-8"
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == code
+    assert message in diagnostic["message"]
 
 
 def test_native_matrix_conversions_find_the_error_type_without_an_import(
