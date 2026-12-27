@@ -102,6 +102,24 @@
         try self.constant_initialize_object(node, receiver, parent, caller, depth + 1)
         return Ok(ConstantValue('none'))
 
+    fn constant_super_member(self, node: Node, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        let scope = caller.owner('self')
+        if scope is not ConstantScope:
+            return Err(unsupported(node))
+        let receiver = scope.value('self')
+        let owner = self.constant_class(scope.method_class)
+        if receiver is not ConstantValue:
+            return Err(unsupported(node))
+        if owner is not ClassLayout:
+            return Err(unsupported(node))
+        let member = node.children.get(0)
+        if owner.bases.len() != 1 or member.kind != 'CallExpression':
+            return Err(unsupported(node))
+        let parent = self.constant_class(owner.bases.get(0))
+        if parent is not ClassLayout:
+            return Err(unsupported(node))
+        return self.constant_object_member(receiver, parent, member, caller, depth + 1, scope.writable)
+
     fn constant_object_member(self, receiver: ConstantValue, layout: ClassLayout, member: Node, caller: ConstantScope,
                               depth: int64, writable: bool) -> Result[ConstantValue, ConstantProblem]:
         if member.kind == 'CallExpression':

@@ -268,6 +268,8 @@
                 return self.static_constant_call(node, locals, depth, held)
             let receiver = try self.evaluate(node.children.get(0), locals, depth)
             return self.member_call(receiver, node.children.get(1), locals, depth, true)
+        if node.value == 'super' and node.children.len() == 1:
+            return self.constant_super_member(node, locals, depth + 1)
         if node.children.len() != 1:
             let held = self.bound_receiver(node, locals)
             return held == '' ? Err(unsupported(node)) : self.static_constant_call(node, locals, depth, held)
