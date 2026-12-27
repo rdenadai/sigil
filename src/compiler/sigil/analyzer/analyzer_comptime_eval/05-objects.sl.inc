@@ -45,7 +45,7 @@
                 let value = ConstantValue(self.records.base(kind) == 'Option' ? kind : '@uninitialized')
                 if field.initialized:
                     let initializer = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
-                    value := try self.constant_field_default(initializer, kind, owner.module_name, locals, depth + 1)
+                    value := try self.constant_default_value(initializer, kind, owner.module_name, locals, depth + 1)
                 let slot = self.constant_object_index(receiver, member.value)
                 if slot < 0:
                     receiver.fields.append(member.value)
@@ -55,7 +55,7 @@
                 break
         return Ok(None)
 
-    fn constant_field_default(self, initializer: Node, kind: string, module_name: string, locals: ConstantScope,
+    fn constant_default_value(self, initializer: Node, kind: string, module_name: string, locals: ConstantScope,
                               depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let previous = self.comptime_module
         self.enter_comptime_module(module_name)

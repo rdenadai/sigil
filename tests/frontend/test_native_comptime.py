@@ -434,6 +434,34 @@ fn main() -> None:
 
 
 @pytest.mark.e2e
+def test_comptime_applies_imported_argument_defaults_in_order(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "numbers.sl").write_text(
+        """module numbers
+
+const offset: int32 = 10
+
+export pure fn total(base: int32, next: int32 = base + offset, final: int32 = next + 1) -> int32:
+    return final
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.sl").write_text(
+        """import numbers
+
+fn main() -> None:
+    const offset: int32 = 200
+    print(offset)
+    print(comptime numbers.total(3))
+    print(comptime numbers.total(3, 22))
+    print(comptime numbers.total(3, 22, 5))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "200\n14\n23\n5\n", "")
+
+
+@pytest.mark.e2e
 def test_native_comptime_propagates_try_and_applies_record_defaults(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """record Fault:

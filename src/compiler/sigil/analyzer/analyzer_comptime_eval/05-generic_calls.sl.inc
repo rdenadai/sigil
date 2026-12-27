@@ -32,7 +32,7 @@
                 try self.constant_type_arguments(Node('TypeArguments', '', written.token, [annotation]),
                                                  signature, caller, types, target)
                 count -= 1
-        if count != signature.parameters.len():
+        if count > signature.parameters.len():
             return Err(unsupported(node))
         let locals = ConstantScope({}, self.comptime_globals(defining_module))
         let values: list[ConstantValue] = []
@@ -55,11 +55,14 @@
             if types.get(`${name}`) is None:
                 return Err(unsupported(node))
         locals.types := types
-        for index in 0..count:
-            let concrete = target.substitute(signature.parameter_types.get(index), types)
-            self.records.import_type(concrete, target)
-            locals.values.set(signature.parameters.get(index).value, try self.coerce_constant(concrete, values.get(index), depth + 1))
         let result_kind = target.substitute(signature.return_type, types)
+        match self.bind_constant_parameters(signature, values, locals, target, defining_module, depth):
+            Ok(_) => None
+            Err(problem):
+                self.records.import_type(result_kind, target)
+                let returned = try self.catch_constant_return(problem, result_kind, depth)
+                let value = returned.value
+                return value is ConstantValue ? Ok(value) : Err(problem)
         if signature.native_intrinsic == 'sigil_enum_variant_at':
             self.records.import_type(result_kind, target)
             return self.constant_enum_variant_at(node, result_kind, values.get(0).number)
@@ -72,6 +75,21 @@
         if result_kind == 'none' and execution.kind == '':
             return Ok(ConstantValue('none'))
         return Err(ConstantProblem { code: 'E0407', message: `cannot embed the result of '{signature.name}' in this comptime expression` })
+
+    fn bind_constant_parameters(self, signature: Signature, values: list[ConstantValue], locals: ConstantScope,
+                                target: RecordLayouts, defining_module: string, depth: int64) -> Result[None, ConstantProblem]:
+        for index in 0..signature.parameters.len():
+            let parameter = signature.parameters.get(index)
+            let kind = target.substitute(signature.parameter_types.get(index), locals.types)
+            self.records.import_type(kind, target)
+            if index < values.len():
+                locals.values.set(parameter.value, try self.coerce_constant(kind, values.get(index), depth + 1))
+            else:
+                if parameter.children.len() < 2:
+                    return Err(unsupported(parameter))
+                let value = try self.constant_default_value(parameter.children.get(1), kind, defining_module, locals, depth + 1)
+                locals.values.set(parameter.value, value)
+        return Ok(None)
 
     fn constant_enum_variant_at(self, node: Node, kind: string, place: int64) -> Result[ConstantValue, ConstantProblem]:
         let element = self.records.arguments(kind).get(0)
