@@ -7,7 +7,9 @@
 
     fn present_option(self, kind: string, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
         let inner = sum_parts(kind).get(0)
-        let payload = try self.convert(operand, inner, node)
+        # Json erases numeric refinements while keeping the integer or real discriminator.
+        let value_kind = kind == JSON_TYPE and scalar(operand.kind) ? refinement_storage(operand.kind) : operand.kind
+        let payload = try self.convert(Operand { ...operand, kind: value_kind }, inner, node)
         let ty = self.layouts.llvm_type(kind)
         let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 true, 0`)
         let value = self.output(`insertvalue {ty} {tagged}, {self.layouts.payload_type(inner)} {payload.value}, 1`)

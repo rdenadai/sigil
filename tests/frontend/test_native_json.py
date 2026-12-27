@@ -92,7 +92,9 @@ record Address:
 
 fn main() -> Result[None, Error]:
     let address = try json.parse_as[Address]('{"port": 443}')
-    print(try json.dump(address))
+    let encoded = try json.dump(address)
+    print(encoded)
+    print((try json.parse_as[Address](encoded)) == address)
     match json.parse_as[Address]('{"port": 65536}'):
         Ok(_) => print(false)
         Err(error) => print('port' in error.message)
@@ -105,7 +107,11 @@ fn main() -> Result[None, Error]:
     )
 
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, '{"port":443,"zone":"Europe"}\ntrue\ntrue\n', "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        '{"port":443,"zone":"Europe"}\ntrue\ntrue\ntrue\n',
+        "",
+    )
 
 
 @pytest.mark.e2e
