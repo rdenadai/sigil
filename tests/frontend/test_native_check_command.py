@@ -1580,3 +1580,21 @@ pure fn seconds(unit: Unit) -> int64:
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_native_signed_integer_operands_use_the_type_of_the_left_literal(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("const VALUE: int64 = -9223372036854775807 - 1\n", encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+    source.write_text("const VALUE: int64 = 1 + -9223372036854775807\n", encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    errors = json.loads(checked.stdout)["diagnostics"]
+    assert [(error["code"], error["message"]) for error in errors] == [
+        ("E0380", "Value -9223372036854775807 out of range for int32")
+    ]

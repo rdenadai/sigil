@@ -179,22 +179,28 @@
         if not distributed and numeric_type(left) and numeric_type(right) and left != right and not with_complex:
             let left_float = floating_type(left) and argument_rank(lhs) == 1
             let right_float = floating_type(right) and argument_rank(rhs) == 1
-            let left_literal = lhs.kind == 'IntegerLiteral' or left_float
-            let right_literal = rhs.kind == 'IntegerLiteral' or right_float
+            let left_integer = signed_integer_literal(lhs) is not None
+            let right_integer = signed_integer_literal(rhs) is not None
+            let left_literal = left_integer or left_float
+            let right_literal = right_integer or right_float
             if self.is_numeric_choice(rhs, left):
                 right := self.adapt_junction_operand(rhs, right, left)
             else if self.is_numeric_choice(lhs, right):
                 left := self.adapt_junction_operand(lhs, left, right)
+            else if left_integer and right_integer:
+                if not self.fits_narrow_literal(left, rhs):
+                    return ''
+                right := left
             else if left_literal and right_literal:
-                if (left == 'float32') or (left == 'int64' and right == 'int32'):
+                if left == 'float32':
                     right := left
                 else:
                     left := right
-            else if signed_integer_literal(lhs) is not None and right != 'byte':
+            else if left_integer and right != 'byte':
                 if not self.fits_narrow_literal(right, lhs):
                     return ''
                 left := right
-            else if signed_integer_literal(rhs) is not None and left != 'byte':
+            else if right_integer and left != 'byte':
                 if not self.fits_narrow_literal(left, rhs):
                     return ''
                 right := left
