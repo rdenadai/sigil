@@ -1,6 +1,6 @@
 # Benchmarks
 
-Eighteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
+Nineteen Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
 Sigil: two commits, or two sets of flags. They say nothing about other languages, and no CI job fails because of a time.
 
 | Program | What it exercises |
@@ -16,6 +16,7 @@ Sigil: two commits, or two sets of flags. They say nothing about other languages
 | `text_parse_repeated` | repeatedly split, trim, and convert the same input |
 | `text_parse_cached` | parse that input once, then run the same checksum loop |
 | `word_count` | text as the keys of a map, and lists as its values |
+| `integer_text` | integers written as text by templates |
 | `objects` | method calls that write to fields, and an object made in each step |
 | `objects_scalar` | the same work with a number instead of that object |
 | `trees` | objects that hold other objects, made and dropped by the thousand |
@@ -149,6 +150,18 @@ the GNU linker. A vector that is updated in place allocates nothing:
    32768 many     vector        115.2        3183.1      454.6     50.4
    32768 many     list            8.6           2.1      260.1      0.9
 ```
+
+## Integers as text
+
+`integer_format/` calls `sigil_format_i32` and `sigil_format_i64` of the runtime from C, without a Sigil program:
+
+```sh
+uv run python tests/benchmarks/integer_format/run.py --old-compiler ../main
+```
+
+It gives the CPU time and the allocations of a call and the peak memory of the process, and stops when the texts are
+not those that Python gives. The time and the allocations come from two builds, because counting slows each call down. The workload `integer_text` shows what is left of the difference in a whole program. Like
+`persistent_versions`, it needs Linux and the GNU linker.
 
 ## Example
 
