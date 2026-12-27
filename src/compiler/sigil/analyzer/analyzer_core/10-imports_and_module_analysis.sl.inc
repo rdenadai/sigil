@@ -273,6 +273,10 @@
         if self.module_name == 'std.formats.encoding':
             self.register_encoders(anchor)
             return
+        if self.module_name in ['std.data.collections', 'std.data.collections.queues']:
+            self.register_std_native(anchor, 'index_error', 'sigil_index_error', ['operation', 'index', 'length'],
+                                     ['string', 'int64', 'int64'], 'none', is_pure=true)
+            return
         if self.module_name == 'std.chrono.time':
             self.register_time(anchor)
             return

@@ -4,7 +4,29 @@ from pathlib import Path
 
 import pytest
 
+from src.frontend.process import NativeFrontend
+from src.module_graph import STD_MODULE_ROOT
 from tests.frontend.test_native_objects import build_and_run
+
+
+def test_native_analyzer_provides_index_error_to_standard_collections(native_frontend: None) -> None:
+    frontend = NativeFrontend.configured()
+    assert frontend is not None
+    prelude = (STD_MODULE_ROOT / "language/core.sl").read_bytes().hex()
+    modules = ("std.data.collections.queues", "std.data.collections")
+    packet = ["sigil-native-analysis/1", prelude]
+    for module in modules:
+        source = f"""module {module}
+export fn check(index: int64, length: int64):
+    if index >= length:
+        index_error('collection.get', index, length)
+"""
+        packet.append(f"{module}\t{source.encode().hex()}")
+    reply = frontend.run("semantic-wire", ["-"], "\n".join(packet).encode(), "<stdlib>")
+    assert (reply.returncode, reply.stderr) == (0, b"")
+    assert b"UNSUPPORTED\t" not in reply.stdout
+    assert b"SEMANTIC\t" not in reply.stdout
+    assert reply.stdout.count(f"INTRINSIC\t{'index_error'.encode().hex()}\t".encode()) == 2
 
 
 @pytest.mark.e2e
