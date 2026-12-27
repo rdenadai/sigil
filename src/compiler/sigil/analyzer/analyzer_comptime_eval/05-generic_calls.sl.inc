@@ -86,3 +86,36 @@
             target.import_type(kind, self.records)
             types.set(`${name}`, kind)
         return Ok(None)
+
+    fn bound_receiver(self, node: Node, locals: ConstantScope) -> string:
+        if node.kind != 'ClassMemberAccess' or node.children.len() == 0:
+            return ''
+        if locals.owner(node.value) is ConstantScope:
+            return ''
+        let member = node.children.get(0)
+        if member.kind != 'CallExpression':
+            return ''
+        let arguments = node.children.len() == 2 and node.children.get(1).kind == 'TypeArguments' ?
+            node.children.get(1).children : []
+        return self.bound_annotation(Node('TypeAnnotation', node.value, node.token, arguments), locals)
+
+    fn static_constant_call(self, node: Node, locals: ConstantScope, depth: int64,
+                            kind: string) -> Result[ConstantValue, ConstantProblem]:
+        let member = node.children.get(0)
+        let layout = self.records.get(kind)
+        if layout is RecordLayout:
+            let signature = layout.static_methods.get(member.value)
+            if signature is Signature:
+                return self.evaluate_signature(member, signature, locals, depth, signature.module_name,
+                                               self.records.bindings(layout, kind))
+        if member.value == 'from_json':
+            let reader = self.records.builtin_json_reader(kind)
+            let signature = self.constant_module_function(reader, JSON_MODULE)
+            if signature is Signature:
+                let fixed: map[string, string] = {}
+                if signature.generics.names.len() != 0:
+                    let args = self.records.arguments(kind)
+                    let element = reader == 'enum_from_json' ? kind : args.get(reader == 'map_from_json' ? 1 : 0)
+                    fixed.set('$T', element)
+                return self.evaluate_signature(member, signature, locals, depth, JSON_MODULE, fixed)
+        return Err(unsupported(member))
