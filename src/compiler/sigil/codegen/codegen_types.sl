@@ -1,7 +1,7 @@
 from analyzer_scalars import refinement_storage
 import std.formats.encoding as encoding
 from analyzer_classes import ClassLayout, ClassMethod
-from analyzer_ffi import is_c_pointer
+from analyzer_ffi import is_c_callback, is_c_pointer
 from analyzer_records import EnumLayout, RecordField, JSON_TYPE, JSON_PAYLOAD, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
 from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression
@@ -38,6 +38,9 @@ export fn width(kind: string) -> int64:
 
 export fn list_element(kind: string) -> string:
     return kind.starts_with('list[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
+
+export fn c_callback_parts(kind: string) -> list[string]:
+    return is_c_callback(kind) and kind.ends_with(']') ? type_arguments(kind, 4) : []
 
 export fn array_parts(kind: string) -> list[string]:
     return kind.starts_with('array[') and kind.ends_with(']') ? type_arguments(kind, 6) : []
@@ -427,7 +430,7 @@ export class LoweredTypes:
                 if part != 'none' and not self.available(part):
                     return false
             return true
-        if (scalar(kind) or kind == 'complex' or is_c_pointer(kind) or self.record_layout(kind) is LoweredRecord or
+        if (scalar(kind) or kind == 'complex' or is_c_pointer(kind) or is_c_callback(kind) or self.record_layout(kind) is LoweredRecord or
             self.protocols.get(kind) is LoweredProtocol or self.reference_family(kind) != ''):
             return true
         if fixed_tuple_kind(kind):
@@ -507,7 +510,7 @@ export class LoweredTypes:
         return kind == 'bool' ? 'i8' : self.llvm_type(kind)
 
 fn scalar_llvm_type(kind: string) -> string:
-    if is_c_pointer(kind):
+    if is_c_pointer(kind) or is_c_callback(kind):
         return 'ptr'
     return match kind:
         'none' => 'void'

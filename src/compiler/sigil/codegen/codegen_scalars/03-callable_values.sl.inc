@@ -145,17 +145,18 @@
         return Ok(self.packed_callable(kind, `@{name}`, environment))
 
     fn define_lambda(self, name: string, parameters: list[Node], body: Node, parts: list[string], shape: string,
-                     names: list[string], slots: list[StorageSlot]) -> Result[None, CodegenError]:
+                     names: list[string], slots: list[StorageSlot], c_abi: bool = false) -> Result[None, CodegenError]:
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.substitutions := self.substitutions
         emitter.returns := parts.get(parts.len() - 1)
         self.install_captures(emitter, names, slots, shape)
-        let arguments = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
+        let arguments = c_abi ? [] : ['ptr %environment', 'ptr %handlers', 'ptr %signal']
         for index in 0..parameters.len():
             let kind = parts.get(index)
             let value = `%arg{index}`
-            arguments.append(`{self.layouts.payload_type(kind)} {value}`)
+            let parameter_type = c_abi ? c_parameter_type(kind) : self.layouts.payload_type(kind)
+            arguments.append(`{parameter_type} {value}`)
             emitter.bind(parameters.get(index).value, Operand { kind: kind, value: value })
         if emitter.returns == 'none':
             if body.kind == 'CallExpression' and body.value == 'print':
@@ -166,7 +167,8 @@
         else:
             let value = try emitter.convert(try emitter.expression(body), emitter.returns, body)
             try emitter.emit_return_value(value)
-        let header = `internal {self.layouts.llvm_type(emitter.returns)} @{name}({', '.join(arguments)})`
+        let returns = c_abi ? c_return_type(emitter.returns) : self.layouts.llvm_type(emitter.returns)
+        let header = `internal {returns} @{name}({', '.join(arguments)})`
         self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(None)
 

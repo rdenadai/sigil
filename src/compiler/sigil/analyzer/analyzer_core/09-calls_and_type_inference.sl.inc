@@ -78,6 +78,10 @@
             if argument.kind == 'NamedArgument':
                 has_named := true
             else if argument.kind == 'SpreadExpression':
+                for kind in signature.parameter_types:
+                    if is_c_callback(kind):
+                        self.error(argument.token, 'E0350', 'A call that passes a C callback cannot spread its arguments')
+                        return ''
                 self.skip(argument.token)
                 return ''
         let exact_arity = not has_named and not has_defaults and not parent_pool
@@ -129,7 +133,7 @@
             if type_count == 0:
                 let wanted = signature.parameter_types.get(parameter)
                 let placed = value.kind == 'JunctionLiteral' and numeric_type(wanted) ? `@call:{wanted}` : wanted
-                let actual = self.expression_type(value, placed)
+                let actual = is_c_callback(wanted) ? self.c_callback_argument(value, wanted) : self.expression_type(value, placed)
                 if (actual == 'string' and wanted == 'char' and value.kind == 'StringLiteral' and
                     signature.name in ['string.pad_start', 'string.pad_end'] and single_string_scalar(value.value)):
                     self.annotate(value, 'char', '@char-literal')

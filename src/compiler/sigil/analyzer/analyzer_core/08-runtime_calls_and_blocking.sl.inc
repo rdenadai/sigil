@@ -27,6 +27,8 @@
         return 'string'
 
     fn track_blocking_call(self, node: Node, callee: Signature) -> None:
+        if self.callback_lambda:
+            self.c_callback_references.append(FunctionReference(callee, node.token))
         let current = self.current_signature
         if current is Signature:
             self.blocking_calls.append(BlockingEdge(current, callee, node.token,

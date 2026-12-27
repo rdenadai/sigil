@@ -34,8 +34,11 @@ export fn is_c_scalar(kind: string) -> bool:
 export fn is_c_pointer(kind: string) -> bool:
     return kind.starts_with('ptr[') or kind == 'cstring'
 
+export fn is_c_callback(kind: string) -> bool:
+    return kind.starts_with('cfn[')
+
 export fn c_llvm_type(kind: string) -> string:
-    if is_c_pointer(kind):
+    if is_c_pointer(kind) or is_c_callback(kind):
         return 'pointer'
     return match kind:
         'bool' => 'i1'

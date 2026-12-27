@@ -36,10 +36,12 @@
                 self.error(node.token, 'E0332', `extern '{original}' cannot have default arguments`)
                 return
             let annotation = param.children.get(0)
-            let kind = annotation.value == 'ptr' and annotation.children.len() == 0 and not self.records.named_type('ptr') ? 'ptr' : self.annotation(annotation)
+            let callback = annotation.value == 'cfn' and not self.records.named_type('cfn') and not self.records.contains('cfn')
+            let raw_pointer = annotation.value == 'ptr' and annotation.children.len() == 0 and not self.records.named_type('ptr')
+            let kind = callback ? self.c_callback_type(annotation, param) : raw_pointer ? 'ptr' : self.annotation(annotation)
             if kind == '':
                 return
-            if not is_c_scalar(kind) and not is_c_pointer(kind) and kind != 'string':
+            if not is_c_scalar(kind) and not is_c_pointer(kind) and not is_c_callback(kind) and kind != 'string':
                 self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind)} cannot cross the C boundary`,
                            help='Use a C scalar, ptr[T] or cstring, or string for a C string argument')
                 return
