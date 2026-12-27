@@ -1500,3 +1500,38 @@ fn main():
         "'increase' is declared pure but changes `self`",
         "The function assigns the field 'value'",
     )
+
+
+@pytest.mark.parametrize(
+    ("import_line", "expression"),
+    [
+        ("import std.formats.regex as regex", "regex.compile(pattern=r'a(b')"),
+        ("from std.formats.regex import compile as prepare", "prepare('a(b')"),
+    ],
+)
+def test_native_reports_invalid_literal_regex_at_compile_time(
+    native_check_binary: Path, tmp_path: Path, import_line: str, expression: str
+) -> None:
+    (tmp_path / "main.sl").write_text(f"{import_line}\nlet found = {expression}\n", encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["message"]) == (
+        "E0399",
+        2,
+        "Wrong pattern at position 1: expected a ')' for this '('",
+    )
+
+
+def test_native_regex_still_checks_dynamic_patterns_when_called(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.regex as regex
+fn main():
+    let dynamic = 'a(b'
+    let first = regex.compile(dynamic)
+    let second = regex.parse('a(b')
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []

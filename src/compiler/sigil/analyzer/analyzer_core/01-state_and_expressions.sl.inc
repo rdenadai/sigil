@@ -1,3 +1,6 @@
+import std.formats.regex as regex
+from std.formats.regex import RegexError
+from source_text import decode_source_text
 from analyzer_records import WEAK_TYPE, RefinementLayout, record_static_name
 from lexer_core import Token, scan
 from parser_ast import Node

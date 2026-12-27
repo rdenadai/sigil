@@ -176,6 +176,8 @@
             let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
             let actual = actual_types.get(selected)
             let wanted = signature.parameter_types.get(part)
+            if signature.module_name == 'std.formats.regex' and signature.name == 'compile' and actual == 'string':
+                self.check_regex_argument(value)
             if (actual != wanted and self.records.base(actual) in ['list', 'set'] and
                 self.records.arguments(actual).get(0) == 'int64' and self.float64_standard_module(signature.module_name)):
                 self.error(value.token, 'E0307', `{signature.name} computes in float64, which does not hold every int64`,
