@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.expressions.literal_operands import literal_chain
+from src.analyzer.expressions.literal_operands import is_literal_operand
 from src.analyzer.matrix.elements import matrix_element_context, matrix_quotient_element
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.types import (
@@ -96,7 +96,7 @@ class MatrixOperatorAnalyzerMixin:
                 kinds[index] = self._node_type(child)
         for index, child in enumerate(node.children):
             other = kinds[1 - index]
-            if isinstance(other, MatrixType) and other.element in _NUMBERS and literal_chain(child) is not None:
+            if isinstance(other, MatrixType) and other.element in _NUMBERS and is_literal_operand(child):
                 self._convert_matrix_element(child, other.element)
                 kinds[index] = other.element
         first, second = (kind.element if isinstance(kind, MatrixType) else kind for kind in kinds)

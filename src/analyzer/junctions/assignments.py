@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.expressions.literal_operands import literal_chain
+from src.analyzer.expressions.literal_operands import is_literal_operand
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.type_parts import holds_refinement
@@ -116,7 +116,7 @@ class JunctionAssignmentAnalyzerMixin:
         compound: bool,
     ) -> SemanticType:
         """Give a written value the type of the field when every member's field has that one type."""
-        if compound and literal_chain(right) is None:
+        if compound and not is_literal_operand(right):
             return right_type
         payloads = set()
         members = list(receiver_type.members)

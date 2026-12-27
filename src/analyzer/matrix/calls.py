@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.expressions.literal_operands import literal_chain
+from src.analyzer.expressions.literal_operands import is_literal_operand
 from src.analyzer.matrix.elements import matrix_quotient_element, matrix_source_problem
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import qualified_codegen_name
@@ -234,14 +234,14 @@ class MatrixCallAnalyzerMixin:
             return None
         expected = self._expected_expression_type if name in _KEEPS_ELEMENT else None
         known = self._known_matrix_element(expected.success if isinstance(expected, ResultType) else expected)
-        numbers = [kind for node, kind in pairs if not isinstance(kind, MatrixType) and literal_chain(node) is None]
+        numbers = [kind for node, kind in pairs if not isinstance(kind, MatrixType) and not is_literal_operand(node)]
         return known or next(iter((*matrices, *numbers)), FLOAT64)
 
     def _wrap_matrix_scalar(
         self: Any, call: ASTNode, operand: ASTNode, kind: SemanticType, element: SemanticType
     ) -> None:
         """Put a number into a matrix without an axis, which broadcasts to every shape."""
-        if kind != element and literal_chain(operand) is None:
+        if kind != element and not is_literal_operand(operand):
             self._raise_error(
                 f"Cannot use {kind} with {MatrixType(element)}",
                 operand,

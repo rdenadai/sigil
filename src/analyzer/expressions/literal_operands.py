@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from src.analyzer.base import COLLECTION_LITERALS, AnalyzerBase
-from src.analyzer.conversions import is_floating, literal_only
+from src.analyzer.conversions import arms_of, is_floating, literal_only
 from src.analyzer.expressions.comparisons import membership_targets
 from src.analyzer.open_types import common_types
 from src.analyzer.schema import SemanticError
@@ -52,15 +52,13 @@ def only_number(kind: SemanticType) -> SemanticType | None:
     return numbers[0] if len(numbers) == 1 else None
 
 
-def literal_chain(node: ASTNode) -> list[ASTNode] | None:
-    """Return the signs and the literal of a signed numeric literal, outermost first."""
-    chain = []
+def is_literal_operand(node: ASTNode, *, integers_only: bool = False) -> bool:
+    """A signed number, or a choice whose every possible result is such a number."""
+    if arms := arms_of(node):
+        return all(is_literal_operand(arm, integers_only=integers_only) for arm in arms)
     while node.type == ASTType.UNARY_EXPRESSION and node.value in {TokenOperator.MINUS, TokenOperator.PLUS}:
-        chain.append(node)
         node = node.children[0]
-    if node.type not in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
-        return None
-    return [*chain, node]
+    return node.type == ASTType.INTEGER_LITERAL or not integers_only and node.type == ASTType.FLOAT_LITERAL
 
 
 def searched_literal_type(
@@ -145,22 +143,27 @@ class LiteralOperandAnalyzerMixin(AnalyzerBase):
         An integer literal takes any integer or floating type, and a floating literal any
         floating type, so ``count + 1`` works for an ``int64`` count. The value must fit.
         """
-        chain = literal_chain(literal)
-        if chain is None or self._node_type(literal) == other:
+        if other not in _INTEGERS | _FLOATS or self._node_type(literal) == other:
             return False
-        integer = chain[-1].type == ASTType.INTEGER_LITERAL
-        if other not in (_INTEGERS | _FLOATS if integer else _FLOATS):
+        # Check every result before changing any of them. A typed arm fixes the type of the choice.
+        if not is_literal_operand(literal, integers_only=other in _INTEGERS):
             return False
-        number = signed_integer_literal(literal) if integer else None
-        if integer and number is None:
-            return False
-        self._validate_literal_range(other, literal, literal)  # type: ignore[attr-defined]
-        if other in _INTEGERS:
-            # Codegen emits the folded value, so a sign never applies to an out-of-range magnitude.
-            literal.metadata["folded_integer"] = number
-        for node in chain:
-            self._record_type(node, other)
+        self._type_operand_literals(literal, other)
         return True
+
+    def _type_operand_literals(self, node: ASTNode, kind: SemanticType) -> None:
+        """Type the results without revisiting the condition, subject, patterns or guards."""
+        if arms := arms_of(node):
+            for arm in arms:
+                self._type_operand_literals(arm, kind)
+        elif kind in _INTEGERS:
+            self._validate_literal_range(kind, node, node)  # type: ignore[attr-defined]
+            # Fold each signed value separately, so -128 fits int8 without ever storing 128.
+            node.metadata["folded_integer"] = signed_integer_literal(node)
+        while node.type == ASTType.UNARY_EXPRESSION:
+            self._record_type(node, kind)
+            node = node.children[0]
+        self._record_type(node, kind)
 
     def _literal_operand_types(
         self, node: ASTNode, left: SemanticType, right: SemanticType

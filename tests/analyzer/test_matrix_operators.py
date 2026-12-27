@@ -30,6 +30,8 @@ BEFORE = (
         "let a: Matrix[float64] = i / 2",
         "let a: Matrix[float64] = 2 / i",
         "let a: Matrix[float64] = f * 2 + 0.5",
+        "let a: Matrix[float64] = f * (n > 0 ? 1.0 : -1.0)",
+        "let a: Result[Matrix[float64], MatrixError] = matrix.add(f, n > 0 ? 1 : -1)",
         # A literal takes its element type from the other operand, or else from the expected type.
         "let a: Matrix[int32] = i + m![1, 2]",
         "let a: Matrix[int32] = m![1, 2] + i",
@@ -101,6 +103,7 @@ def test_valid_operations(tmp_path: Path, line: str) -> None:
         ("i + 0.5", "E0300", "Cannot use float32 as an element of Matrix[int32]"),
         ("i + 3000000000", "E0380", "out of range for int32"),
         ("f + 9007199254740993", "E0380", "cannot hold 9007199254740993 exactly"),
+        ("f + (true ? 1 : 9007199254740993)", "E0380", "cannot hold 9007199254740993 exactly"),
         ("i / 0", "E0380", "Division by zero"),
         ("mask + mask", "E0300", "Arithmetic needs numbers"),
         ("mask * true", "E0300", "Arithmetic needs numbers"),
