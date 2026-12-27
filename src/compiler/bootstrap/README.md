@@ -40,3 +40,25 @@ bash src/compiler/bootstrap/install-bundle.sh ./sigil-linux-x86_64.tar.gz \
 ```
 
 The installer verifies the archive digest, the source commit, and the checksums for the compiler, C runtime archive, license, and build information. It keeps `sigil.runtime.a` alongside `sigil`. Bundles built by a compiler with the legacy command also install `sigilc` beside it. Use `sigilc --check --format=json file.sl` for the editor protocol, or `sigilc file.sl --run -- arguments` for the traditional run form. The host supplies the native shared libraries and platform linker used by the compiler and generated programs.
+
+### Validate a distribution without Python
+
+Use the pinned seed archive and a Linux x86-64 toolchain on PATH. The toolchain
+supplies Bash, Git, the C compiler and linker, binutils, pkg-config, and the
+archive utilities. Keep Python, uv, and pytest outside this PATH.
+
+```sh
+bash src/compiler/bootstrap/validate.sh "$PWD" /path/to/seed.tar.gz \
+    "$trusted_sha256" "$trusted_revision" /path/to/libLLVM.so /path/to/new-validation
+```
+
+The command archives the current Git commit, verifies the seed, rebuilds the C
+runtime, and compares the objects emitted by the two native compiler stages.
+It then packs the same compiler twice, compares the bundles, and installs the
+validated archive. The installed compiler runs the frontend smoke tests, a
+seeded property-test suite, the locked package and workspace examples, and the
+benchmark workload checks in both build modes. The validation output directory retains the release and the installed
+compiler for inspection.
+
+The **Sigil native bootstrap** workflow runs the same validation with a trusted
+seed URL, SHA-256, and source commit supplied when the workflow is started.
