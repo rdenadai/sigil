@@ -4,7 +4,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, priority_queue_ranked, sort_arguments
-from analyzer_effects import EffectOperations, callable_effects
+from analyzer_effects import EffectOperations, callable_effects, single_shot_clause
 from analyzer_ffi import is_c_pointer
 from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
@@ -152,6 +152,12 @@ record EffectExit:
     try_depth: int64
     loop_depth: int64
 
+record EffectClauseOutput:
+    operation_kind: string
+    computation_kind: string
+    result_slot: string
+    key: string
+
 class ConstructorChain:
     pub order: list[string]
     pub visited: set[string] = {}
@@ -178,6 +184,7 @@ class ScalarFunction:
     measure_group: string = ''
     current_measure: string = ''
     effect_returns: bool = false
+    effect_clause_output: Option[EffectClauseOutput] = None
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
     global_slots: map[string, StorageSlot]
@@ -937,6 +944,9 @@ class ScalarFunction:
         loop invocation.kind == 'ClassMemberAccess' and invocation.children.len() == 1:
             invocation := invocation.children.get(0)
         let declared = self.signatures.get(qualified(scope, name))
+        if (node.kind == 'CallExpression' and name == 'print' and declared is None and
+            self.local_or_global(name) is None and info is Annotation and info.reference_module == ''):
+            return self.print_value(node)
         if (node.kind == 'CallExpression' and name in ['abs', 'min', 'max'] and declared is None and
             self.local_or_global(name) is None and info is Annotation and info.reference_module in ['', '@builtin-spread']):
             return self.numeric_builtin(node)

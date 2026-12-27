@@ -142,3 +142,82 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "cleanup\n6\ncleanup\n93\n54\n", "")
+
+
+@pytest.mark.e2e
+def test_native_runs_effect_handler_prefixes_in_the_outer_context(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Outer:
+    fn lookup(prompt: string) -> string:
+        ...
+
+effect Inner:
+    fn accept(prompt: string) -> string:
+        ...
+
+fn answer(prompt: string) -> string & {Inner}:
+    try:
+        let text = perform Inner.accept(prompt)
+        return `accepted {text}`
+    finally:
+        print('cleaned')
+
+fn combined(text: string, captures: list[string]) -> string & {Outer}:
+    return handle answer(text):
+        effect Inner.accept(prompt):
+            captures.append(prompt)
+            let reply = perform Outer.lookup(prompt)
+            print(`asked {prompt}`)
+            return resume reply
+
+fn main():
+    let captures: list[string] = []
+    let text = handle combined('a', captures):
+        effect Outer.lookup(prompt) => resume `<{prompt}>`
+    print(text)
+    print(captures)
+    let stopped = handle answer('b'):
+        effect Inner.accept(prompt):
+            print(`blocking {prompt}`)
+            abort `cancelled {prompt}`
+    print(stopped)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "asked a\ncleaned\naccepted <a>\n[a]\nblocking b\ncleaned\ncancelled b\n", "")
+
+
+@pytest.mark.e2e
+def test_native_resumes_or_aborts_from_tail_branches(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Pick:
+    fn choose(value: int32) -> int32:
+        ...
+fn query(value: int32) -> string & {Pick}:
+    try:
+        let chosen = perform Pick.choose(value)
+        return `continued {chosen}`
+    finally:
+        print('cleanup')
+fn respond(value: int32) -> string:
+    return handle query(value):
+        effect Pick.choose(number):
+            if number < 0:
+                print('stopping')
+                return `aborted {-number}`
+            if number == 0:
+                let fallback = 90
+                return resume fallback
+            else:
+                print(number)
+                return resume number + 1
+fn main():
+    print(respond(-3))
+    print(respond(0))
+    print(respond(3))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "stopping\ncleanup\naborted 3\ncleanup\ncontinued 90\n3\ncleanup\ncontinued 4\n", "")

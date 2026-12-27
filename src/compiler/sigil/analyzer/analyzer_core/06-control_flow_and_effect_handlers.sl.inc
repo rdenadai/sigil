@@ -387,6 +387,9 @@
         else if node.kind == 'BreakStatement' or node.kind == 'ContinueStatement':
             if self.loop_depth == 0:
                 self.error(node.token, 'E0370', `{node.token.value} outside loop`)
+        else if node.kind == 'ReturnStatement' and node.value in ['@handler.resume', '@handler.abort']:
+            self.check_handler_return(node)
+            return true
         else if node.kind == 'ReturnStatement' and self.scope != '':
             if self.finally_depth != 0:
                 self.error(node.token, 'E0370', 'return is not allowed inside finally')
@@ -604,6 +607,15 @@
         self.annotate(node, contract.return_type, '@effect-operation', identity)
         return contract.return_type
 
+    fn check_handler_return(self, node: Node) -> None:
+        let resumes = node.value == '@handler.resume'
+        let wanted = resumes ? self.handler_operation_result : self.handler_computation_result
+        let value = node.children.len() == 0 ? node : node.children.get(0)
+        let actual = node.children.len() == 0 ? 'none' : self.expression_type(value, wanted)
+        if actual != '' and not self.can_store(wanted, actual, value):
+            let reason = resumes ? 'resume value does not match operation return type' : 'abort value does not match handle result type'
+            self.error(node.token, 'E0375', reason)
+
     fn handle_effect(self, node: Node, expected: string) -> string:
         let coverage = HandlerCoverage()
         let clauses: list[Signature] = []
@@ -640,12 +652,9 @@
             let count = clause.children.len()
             let bindings = clause.children.get(count - 1)
             let contract = clauses.get(index - 1)
-            if count != 3 or bindings.value != 'short':
+            let body = single_shot_clause(clause)
+            if body is not list[Node] or block_falls_through(body):
                 self.skip(clause.token)
-                return ''
-            let action = clause.children.get(0)
-            if action.kind not in ['ResumeExpression', 'AbortExpression']:
-                self.skip(action.token)
                 return ''
             self.enter_scope()
             for part in 0..bindings.children.len():
@@ -655,18 +664,18 @@
                 self.local_names.set(parameter.value, location)
                 self.bindings.append(Binding { name: parameter.value, type_name: kind, scope: `{self.scope}.handler`,
                                               token: parameter.token, mutable: true })
-            let wanted = action.kind == 'ResumeExpression' ? contract.return_type : result
-            let value = action.children.get(0)
-            let actual = self.expression_type(value, wanted)
+            let enclosing_loop = self.loop_depth
+            let outer_operation = self.handler_operation_result
+            let outer_computation = self.handler_computation_result
+            self.loop_depth := 0
+            self.handler_operation_result := contract.return_type
+            self.handler_computation_result := result
+            let _ = self.statements(body)
+            self.handler_operation_result := outer_operation
+            self.handler_computation_result := outer_computation
+            self.loop_depth := enclosing_loop
             self.leave_scope()
-            if actual == '':
-                return ''
-            if not self.can_store(wanted, actual, value):
-                let reason = action.kind == 'ResumeExpression' ? 'resume value does not match operation return type' : 'abort value does not match handle result type'
-                self.error(action.token, 'E0375', reason)
-                return ''
             self.annotate(clause, result, '@effect-clause', clause.children.get(count - 2).value)
-            self.annotate(action, result)
         return result
 
     fn declared_effects(self, effects: Node, protocol_requirement: bool = false) -> Option[list[string]]:

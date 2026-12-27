@@ -125,19 +125,19 @@
 
     fn install_effect_handler(self, clause: Node, kind: string, outer: string, identity: string,
                               result_slot: string) -> Result[string, CodegenError]:
-        if clause.children.len() != 3 or clause.children.get(2).value != 'short':
+        let body = single_shot_clause(clause)
+        if body is not list[Node]:
             return Err(unsupported(clause))
-        let action = clause.children.get(0)
-        if action.kind not in ['AbortExpression', 'ResumeExpression']:
-            return Err(unsupported(action))
-        let reference = clause.children.get(1)
+        let count = clause.children.len()
+        let reference = clause.children.get(count - 2)
         let contract = try self.effect_operation(reference)
-        let bindings = clause.children.get(2).children
+        let bindings = clause.children.get(count - 1).children
         let excluded: set[string] = {}
         for binding in bindings:
             excluded.add(binding.value)
         let captures: set[string] = {}
-        self.collect_lambda_captures(action.children.get(0), excluded, captures)
+        for statement in body:
+            self.collect_lambda_captures(statement, excluded, captures)
         let names: list[string] = []
         for name in captures:
             names.append(name)
@@ -161,7 +161,7 @@
         let operation = encoding.hex(encoding.utf8(`{reference.value}.{contract.name}`))
         let label = `.sigil.effect.action{self.source_label}.{clause.token.line}.{clause.token.column}.{operation}.{encoding_types}`
         if self.native_declarations.get(label) is None:
-            try self.define_effect_handler(label, action, contract, bindings, kind, shape, names, slots)
+            try self.define_effect_handler(label, body, contract, bindings, kind, shape, names, slots, clause)
         let environment = self.entry_slot(shape)
         for index in 0..values.len():
             let address = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {index}`)
@@ -173,8 +173,8 @@
             self.lines.append(`    store ptr {entry.get(index)}, ptr {address}`)
         return Ok(frame)
 
-    fn define_effect_handler(self, label: string, action: Node, contract: Signature, bindings: list[Node], kind: string,
-                             shape: string, capture_names: list[string], captures: list[StorageSlot]) -> Result[None, CodegenError]:
+    fn define_effect_handler(self, label: string, body: list[Node], contract: Signature, bindings: list[Node], kind: string,
+                             shape: string, capture_names: list[string], captures: list[StorageSlot], clause: Node) -> Result[None, CodegenError]:
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.substitutions := self.substitutions
@@ -182,6 +182,8 @@
         emitter.effect_returns := true
         emitter.effect_handlers := emitter.effect_capture(shape, 0)
         emitter.effect_signal := emitter.effect_capture(shape, 1)
+        emitter.effect_clause_output := EffectClauseOutput { operation_kind: contract.return_type, computation_kind: kind,
+            result_slot: emitter.effect_capture(shape, 3), key: emitter.effect_capture(shape, 2) }
         for index in 0..capture_names.len():
             let slot = emitter.effect_capture(shape, index + 4)
             emitter.values.set(capture_names.get(index), StorageSlot { kind: captures.get(index).kind, address: slot })
@@ -191,19 +193,26 @@
             let slot = emitter.output(`getelementptr inbounds {argument_type}, ptr %arguments, i32 0, i32 {index}`)
             let value = emitter.output(`load {self.layouts.payload_type(parameter)}, ptr {slot}`)
             emitter.bind(bindings.get(index).value, Operand { kind: parameter, value: value })
-        let aborts = action.kind == 'AbortExpression'
-        let result_kind = aborts ? kind : contract.return_type
-        let child = action.children.get(0)
-        let value = try emitter.convert(try emitter.expression(child), result_kind, child)
-        let result_slot = aborts ? emitter.effect_capture(shape, 3) : '%resumed'
-        emitter.lines.append(`    store {self.layouts.payload_type(result_kind)} {emitter.retain(value)}, ptr {result_slot}`)
-        if aborts:
-            let key = emitter.effect_capture(shape, 2)
-            emitter.lines.append(`    store ptr {key}, ptr {emitter.effect_signal}`)
-        try emitter.emit_return_value(Operand { kind: 'none', value: '0' })
+        if not (try emitter.block(body, scoped=false)):
+            return Err(unsupported(clause))
         let header = `internal void @{label}(ptr %environment, ptr %arguments, ptr %resumed)`
         self.native_declarations.set(label, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(None)
+
+    fn emit_handler_return(self, node: Node) -> Result[None, CodegenError]:
+        let output = self.effect_clause_output
+        if output is not EffectClauseOutput:
+            return Err(unsupported(node))
+        let resumes = node.value == '@handler.resume'
+        let kind = resumes ? output.operation_kind : output.computation_kind
+        let source = node.children.len() == 0 ? node : node.children.get(0)
+        let value = node.children.len() == 0 ? Operand { kind: 'none', value: '0' } : try self.expression(source)
+        let result = try self.convert(value, kind, source)
+        let slot = resumes ? '%resumed' : output.result_slot
+        self.lines.append(`    store {self.layouts.payload_type(kind)} {self.retain(result)}, ptr {slot}`)
+        if not resumes:
+            self.lines.append(`    store ptr {output.key}, ptr {self.effect_signal}`)
+        return self.emit_return_value(Operand { kind: 'none', value: '0' })
 
     fn effect_capture(self, shape: string, index: int64) -> string:
         let address = self.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)

@@ -12,7 +12,7 @@ from analyzer_collections import SortArguments, collection_argument, collection_
 from analyzer_comptime_eval import ConstantEvaluator, constant_site
 from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_cast
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
-from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects
+from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import after_contracts, block_falls_through, leading_contracts, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
@@ -121,6 +121,8 @@ export class ScalarAnalysis:
     derived_names: map[string, list[Node]] = {}
     scope: string = ''
     expected_return: string = ''
+    handler_operation_result: string = ''
+    handler_computation_result: string = ''
     empty_generics: GenericParameters = GenericParameters()
     active_generics: GenericParameters = GenericParameters()
     parent_scopes: list[LexicalScope] = []

@@ -87,6 +87,9 @@
             try self.declare_local_callable(node)
             return Ok(false)
         if node.kind == 'ReturnStatement':
+            if node.value in ['@handler.resume', '@handler.abort']:
+                try self.emit_handler_return(node)
+                return Ok(true)
             if self.generator_kind != '':
                 try self.generator_finished()
                 return Ok(true)
@@ -158,34 +161,35 @@
             else:
                 self.release(try self.assign_object_field(node))
             return Ok(false)
-        if node.kind == 'CallExpression' and node.value == 'print' and self.signatures.get(qualified(self.scope, 'print')) is None and self.kinds.get(key(node.kind, node.token, node.value)) is Annotation:
-            if node.children.len() != 1:
-                return Err(unsupported(node))
-            let argument = node.children.get(0)
-            let child = argument.kind == 'SpreadExpression' ? argument.children.get(0).children.get(0) : argument
-            let original = try self.expression(child)
-            let operand = Operand { ...original, kind: refinement_storage(original.kind) }
-            if operand.kind == 'string' or not scalar(operand.kind):
-                let text = try self.format_text(operand, child)
-                self.lines.append(`    call void @sigil_print_string(ptr {text.value})`)
-                self.release(text)
-                return Ok(false)
-            let suffix = match operand.kind:
-                'bool' => 'bool'
-                'char' => 'char'
-                'int64' => 'i64'
-                'float32' => 'f32'
-                'float64' => 'f64'
-                _ => 'i32'
-            let kind = operand.kind == 'int64' or floating(operand.kind) ? operand.kind : 'int32'
-            let value = try self.coerce(operand, kind, child)
-            self.lines.append(`    call void @sigil_print_{suffix}({self.layouts.llvm_type(kind)} {value})`)
-            return Ok(false)
         if node.kind in ['CallExpression', 'AssertMatchesCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'TryExpression', 'PipeExpression',
                          'HandleExpression', 'PerformExpression']:
             self.release(try self.expression(node))
             return Ok(false)
         return Err(unsupported(node))
+
+    fn print_value(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.children.len() != 1:
+            return Err(unsupported(node))
+        let argument = node.children.get(0)
+        let child = argument.kind == 'SpreadExpression' ? argument.children.get(0).children.get(0) : argument
+        let original = try self.expression(child)
+        let operand = Operand { ...original, kind: refinement_storage(original.kind) }
+        if operand.kind == 'string' or not scalar(operand.kind):
+            let text = try self.format_text(operand, child)
+            self.lines.append(`    call void @sigil_print_string(ptr {text.value})`)
+            self.release(text)
+            return Ok(Operand { kind: 'none', value: '0' })
+        let suffix = match operand.kind:
+            'bool' => 'bool'
+            'char' => 'char'
+            'int64' => 'i64'
+            'float32' => 'f32'
+            'float64' => 'f64'
+            _ => 'i32'
+        let kind = operand.kind == 'int64' or floating(operand.kind) ? operand.kind : 'int32'
+        let value = try self.coerce(operand, kind, child)
+        self.lines.append(`    call void @sigil_print_{suffix}({self.layouts.llvm_type(kind)} {value})`)
+        return Ok(Operand { kind: 'none', value: '0' })
 
     fn update_slot(self, node: Node, slot: StorageSlot) -> Result[Operand, CodegenError]:
         let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
