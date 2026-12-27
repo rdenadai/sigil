@@ -324,6 +324,9 @@
         if self.module_name == 'std.system.process':
             self.register_process(anchor)
             return
+        if self.module_name == 'std.network.net':
+            self.register_network(anchor)
+            return
         if self.module_name == 'std.files.path':
             let result = self.records.apply_type('Result', ['string', 'sigil_module_3_std_5_files_2_io___IoError'])
             self.register_std_native(anchor, 'working_dir', 'sigil_fs_current_dir', [], [], result)

@@ -907,3 +907,30 @@ int main(void) {
     assert (linked.returncode, linked.stdout, linked.stderr) == (0, "", "")
     execution = subprocess.run([executable], env=environment, capture_output=True, text=True, check=False, timeout=10)
     assert (execution.returncode, execution.stdout, execution.stderr) == (0, "", "")
+
+
+@pytest.mark.e2e
+def test_standalone_network_preserves_defaults_and_roundtrips_over_loopback(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.network.net as net
+import std.formats.encoding as encoding
+
+async fn main() -> Result[None, Error]:
+    let listener = try await net.listen(host='127.0.0.1', port=0, shared=false)
+    let client = try await net.connect('127.0.0.1', net.port(listener))
+    let server = try await net.accept(listener)
+    try await net.write(client, encoding.utf8('native'))
+    let message = try await net.read_exact(server, 6)
+    print(encoding.from_utf8_lossy(message))
+    print(net.peer(server).host == '127.0.0.1')
+    try await net.close(client)
+    try await net.close(server)
+    net.stop(listener)
+    return Ok(None)
+"""
+    )
+    ran = invoke(standalone_linker, source, "run", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "native\ntrue\n", "")

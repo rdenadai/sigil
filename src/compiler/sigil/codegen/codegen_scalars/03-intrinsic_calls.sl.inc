@@ -3,6 +3,8 @@
         if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         let callee = target.native_intrinsic
+        if callee in ['sigil_tls_connect', 'sigil_tls_listen']:
+            callee := self.network_call_target(callee, node)
         if callee.starts_with('sigil_matrix_') and target.module_name == 'std.numbers.matrix':
             return self.matrix_native_call(callee, kind, values, node)
         if callee == 'sigil_weak_object':
@@ -31,7 +33,8 @@
             if not self.layouts.available(value.kind):
                 return Err(unsupported(node))
             let ty = self.layouts.llvm_type(value.kind)
-            if value.kind == 'bool' and callee in ['sigil_sqlite_connection_new', 'sigil_gzip_pack', 'sigil_gzip_problem']:
+            if (value.kind == 'bool' and callee in ['sigil_sqlite_connection_new', 'sigil_gzip_pack', 'sigil_gzip_problem',
+                'sigil_tls_connect', 'sigil_tls_listen', 'sigil_net_connect', 'sigil_net_listen']):
                 let flag = self.output(`zext i1 {value.value} to i8`)
                 parameters.append('i8')
                 arguments.append(`i8 {flag}`)

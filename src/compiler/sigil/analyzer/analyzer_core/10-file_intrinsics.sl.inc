@@ -1,12 +1,18 @@
     fn register_std_native(self, anchor: Token, name: string, implementation: string,
                                parameter_names: list[string], kinds: list[string], result: string,
                                exported: bool = false, blocking: bool = false, is_pure: bool = false,
-                               atomic_default: bool = false, generics: Option[GenericParameters] = None) -> None:
+                               atomic_default: bool = false, generics: Option[GenericParameters] = None,
+                               defaults: list[Node] = []) -> None:
         let parameters: list[Node] = []
         for index in 0..kinds.len():
             let annotation = Node('TypeAnnotation', kinds.get(index), anchor, [])
             let children = [annotation]
-            if atomic_default and index + 1 == kinds.len():
+            let offset = index - (kinds.len() - defaults.len())
+            if offset >= 0:
+                let initializer = defaults.get(offset)
+                self.annotate(initializer, kinds.get(index))
+                children.append(initializer)
+            else if atomic_default and index + 1 == kinds.len():
                 children.append(Node('BooleanLiteral', 'false', anchor, []))
             parameters.append(Node('Parameter', parameter_names.get(index), anchor, children))
         let signature = Signature(name, anchor, parameters, kinds, result, [], generics ?? self.empty_generics)

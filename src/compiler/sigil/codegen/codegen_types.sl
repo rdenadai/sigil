@@ -250,6 +250,10 @@ export class LoweredTypes:
                     self.native_handles.set(handle_kind, 'digest_state')
                 else if handle_kind == 'sigil_module_3_std_5_files_4_gzip___Stream':
                     self.native_handles.set(handle_kind, 'gzip_stream')
+                else if handle_kind == 'sigil_module_3_std_7_network_3_net___TcpStream':
+                    self.native_handles.set(handle_kind, 'stream')
+                else if handle_kind == 'sigil_module_3_std_7_network_3_net___TcpListener':
+                    self.native_handles.set(handle_kind, 'listener')
         if self.has_multiple_inheritance:
             let names: set[string] = {}
             for source in self.object_sources.values():
