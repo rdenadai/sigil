@@ -791,3 +791,70 @@ def test_numeric_choice_keeps_operand_range_and_explicit_cast(
     assert (checked.returncode, checked.stderr) == (0, "")
     diagnostics = json.loads(checked.stdout)["diagnostics"]
     assert any(item["code"] == code and message in item["message"] for item in diagnostics), diagnostics
+
+
+@pytest.mark.parametrize(
+    ("clause", "call"),
+    [
+        ("0 < x <= limit", "bounded(6)"),
+        ("x >= 1 and enabled", "bounded(enabled=false, x=2)"),
+        ("not enabled or x % 2 == 0", "bounded(3)"),
+        ("x > 0", "bounded(-1)"),
+    ],
+)
+def test_static_preconditions_on_scalar_calls(
+    native_check_binary: Path, tmp_path: Path, clause: str, call: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        "fn bounded(x: int32, limit: int32 = 5, enabled: bool = true) -> int32:\n"
+        f"    requires {clause}\n"
+        "    return x\n"
+        f"let result = {call}\n"
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(item["line"], item["code"], item["message"]) for item in diagnostics] == [
+        (4, "E0401", f"This call breaks the contract of 'bounded': requires {clause}")
+    ]
+
+
+def test_static_precondition_preserves_short_circuit_calls(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn guarded(x: int32, enabled: bool) -> int32:
+    requires not enabled or x > 0
+    return x
+
+fn use_unknown(enabled: bool):
+    print(guarded(-1, enabled))
+
+fn main():
+    print(guarded(-1, false))
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_static_precondition_uses_the_imported_contract_source(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "bounds.sl").write_text(
+        """module bounds
+
+export fn checked(x: int32) -> int32:
+    requires x >= 0
+    return x
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from bounds import checked
+fn main():
+    print(checked(-2))
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(item["file"], item["line"], item["code"], item["message"]) for item in diagnostics] == [
+        ("main.sl", 3, "E0401", "This call breaks the contract of 'checked': requires x >= 0")
+    ]

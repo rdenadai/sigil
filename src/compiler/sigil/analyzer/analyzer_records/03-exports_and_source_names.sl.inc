@@ -51,6 +51,7 @@ export class ModuleExports:
     pub class_catalog: map[string, ClassLayout] = {}
     pub other_names: set[string] = {}
     pub incomplete: bool = false
+    pub contract_lines: list[string] = []
     pub proof_functions: map[string, Signature] = {}
     pub proof_bindings: list[Binding] = []
     pub proof_annotations: list[Annotation] = []

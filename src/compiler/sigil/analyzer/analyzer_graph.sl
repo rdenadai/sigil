@@ -13,8 +13,8 @@ from std.files.io import IoError, IoReason
 fn hex_text(value: string) -> string:
     return encoding.hex(encoding.utf8(value))
 
-fn parse_tree(contents: string) -> Result[list[Node], Error]:
-    let scanner = scan(source_lines(contents))
+fn parse_tree(lines: list[string]) -> Result[list[Node], Error]:
+    let scanner = scan(lines)
     if scanner.errors.len() > 0:
         let issue = scanner.errors.get(0)
         return Err(IoError { reason: IoReason.InvalidData, message: issue.message })
@@ -222,11 +222,11 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
             print('\t'.join(['EXPORT', hex_text(name)]))
     print('END')
 
-async fn read_tree(value: string, in_memory: bool) -> Result[list[Node], Error]:
+async fn read_source(value: string, in_memory: bool) -> Result[string, Error]:
     if in_memory:
         let bytes = try encoding.from_hex(value)
-        return parse_tree(try encoding.from_utf8(bytes))
-    return parse_tree(try await io.read_text(value))
+        return Ok(try encoding.from_utf8(bytes))
+    return Ok(try await io.read_text(value))
 
 export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[int32, Error]:
     let contents = in_memory ? plan : try await io.read_text(plan)
@@ -234,7 +234,7 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
     if lines.len() < 2 or lines.get(0) != 'sigil-native-analysis/1':
         print('Invalid native module analysis plan')
         return Ok(2)
-    let prelude = prelude_catalog(try await read_tree(lines.get(1), in_memory))
+    let prelude = prelude_catalog(try parse_tree(source_lines(try await read_source(lines.get(1), in_memory))))
     let modules: map[string, ModuleExports] = {}
     let prelude_exports = ModuleExports()
     for name in prelude.keys():
@@ -254,14 +254,23 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         if name in ['std.core', 'std.language.core']:
             emit_module(name, ScalarAnalysis(), false)
             continue
-        let nodes = try await read_tree(fields.get(1), in_memory)
+        let module_lines = source_lines(try await read_source(fields.get(1), in_memory))
+        let nodes = try parse_tree(module_lines)
         let analysis = ScalarAnalysis()
         analysis.module_name := name
         analysis.modules := modules
         analysis.install_prelude(prelude)
         analysis.capture_types := true
+        analysis.exports.contract_lines := module_lines
         analysis.analyze(nodes)
         analysis.exports.incomplete := analysis.unsupported is not None or analysis.errors.len() != 0
         emit_module(name, analysis)
+        let exports_contracts = false
+        for signature in analysis.exports.functions.values():
+            if signature.body.len() != 0 and signature.body.get(0).kind == 'ContractClause':
+                exports_contracts := true
+                break
+        if not exports_contracts:
+            analysis.exports.contract_lines := []
         modules.set(name, analysis.exports)
     return Ok(0)

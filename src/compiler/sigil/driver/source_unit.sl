@@ -49,6 +49,7 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
     analyzed.modules := imports
     analyzed.install_prelude(prelude)
     analyzed.capture_types := capture_types
+    analyzed.exports.contract_lines := lines
     analyzed.analyze(nodes)
     if analyzed.errors.len() != 0:
         let entries: list[Diagnostic] = []

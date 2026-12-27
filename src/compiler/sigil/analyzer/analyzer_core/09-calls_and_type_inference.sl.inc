@@ -211,6 +211,8 @@
                 indices.append(string(index))
             self.annotate(node, result, '@junction-call', ','.join(indices))
             return result
+        if not parent_call and not parent_pool and self.errors.len() == 0:
+            self.check_known_preconditions(node, signature, arguments, bound)
         return signature.return_type
 
     fn junction_task_error(self, token: Token) -> string:
