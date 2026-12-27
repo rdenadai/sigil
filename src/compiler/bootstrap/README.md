@@ -17,6 +17,6 @@ bash src/compiler/bootstrap/rebuild.sh "$PWD" /path/to/seed/sigil /path/to/seed/
     /path/to/libLLVM.so /path/to/new-install
 ```
 
-The seed builds the Sigil source preparer. The preparer combines the compiler fragments and embeds the standard-library sources in a private directory. The seed builds a compiler from that snapshot. Both compilers then emit an object from the same snapshot with an empty PATH. After the objects match, the output directory receives the rebuilt compiler and its runtime archive.
+The seed builds the Sigil source preparer. The preparer combines the compiler fragments and embeds the standard-library sources in a private directory. The seed builds stage 1 from that snapshot, and stage 1 builds stage 2. Both rebuilt compilers then emit an object from the same snapshot with an empty PATH. After the objects match, the output directory receives the stage 2 compiler and its runtime archive.
 
-The check expects the seed to agree with the rebuilt compiler on object emission. Compatibility across versions and release artifact provenance still need coverage before distribution.
+The seed must be able to compile the current source and use the selected runtime archive. Compatibility across released versions and release artifact provenance still need coverage before distribution.

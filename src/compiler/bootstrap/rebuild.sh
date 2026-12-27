@@ -23,18 +23,25 @@ export SIGIL_RUNTIME_ARCHIVE="$runtime"
 
 source_file="$workspace/snapshot/frontend.sl"
 llvm_directory=$(dirname -- "$llvm")
-"$seed" build --optimize --build-dir "$workspace/compiled" \
-    "--link-arg=$llvm" --link-arg=-Xlinker --link-arg=-rpath \
-    --link-arg=-Xlinker "--link-arg=$llvm_directory" "$source_file"
+build_compiler() {
+    local compiler=$1
+    local directory=$2
+    "$compiler" build --optimize --build-dir "$directory" \
+        "--link-arg=$llvm" --link-arg=-Xlinker --link-arg=-rpath \
+        --link-arg=-Xlinker "--link-arg=$llvm_directory" "$source_file"
+}
 
-candidate="$workspace/compiled/frontend"
+build_compiler "$seed" "$workspace/stage1"
+stage_one="$workspace/stage1/frontend"
+build_compiler "$stage_one" "$workspace/stage2"
+stage_two="$workspace/stage2/frontend"
 # Both compilers see the same source paths, options and empty executable search path.
 (
     cd "$workspace/snapshot"
-    PATH='' "$seed" compile-object frontend.sl "$workspace/seed.o"
-    PATH='' "$candidate" compile-object frontend.sl "$workspace/rebuilt.o"
+    PATH='' "$stage_one" compile-object frontend.sl "$workspace/stage1.o"
+    PATH='' "$stage_two" compile-object frontend.sl "$workspace/stage2.o"
 )
-cmp -- "$workspace/seed.o" "$workspace/rebuilt.o"
+cmp -- "$workspace/stage1.o" "$workspace/stage2.o"
 cp -- "$runtime" "$output/sigil.runtime.a"
-mv -- "$candidate" "$output/sigil"
+mv -- "$stage_two" "$output/sigil"
 printf 'Reproduced compiler object and installed %s\n' "$output/sigil"
