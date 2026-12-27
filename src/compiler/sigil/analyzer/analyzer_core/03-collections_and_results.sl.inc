@@ -121,7 +121,8 @@
         if interface_layout is RecordLayout:
             return self.protocol_member(node, receiver, member, interface_layout, binding)
         if (member.kind == 'CallExpression' and member.value == 'to_json' and
-            self.records.protocol_layout(TO_JSON) is RecordLayout and self.records.accepts(JSON_TYPE, receiver)):
+            not receiver.starts_with('$') and self.records.protocol_layout(TO_JSON) is RecordLayout and
+            self.records.value_conformance(receiver, TO_JSON, self.active_generics) == ''):
             if member.children.len() != 0:
                 self.error(member.token, 'E0306', `'to_json' expects 0 arguments, got {member.children.len()}`)
                 return ''

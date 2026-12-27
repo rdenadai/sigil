@@ -21,16 +21,21 @@
             let layout = self.records.get(node.value)
             if layout is not RecordLayout:
                 continue
-            let collected = false
+            let collected: set[string] = {}
             for request in self.derived_names.get(node.value, []):
                 let derived_protocol = self.records.protocol_layout(request.value)
-                if derived_protocol is not RecordLayout or derived_protocol.name != 'sigil_module_3_std_4_data_6_sqlite___FromRow':
+                if derived_protocol is not RecordLayout or derived_protocol.name not in [
+                    'sigil_module_3_std_4_data_6_sqlite___FromRow', FROM_JSON, TO_JSON
+                ]:
                     self.skip(request.token)
                     return generated
-                if collected:
+                if not collected.add(derived_protocol.name):
                     self.error(request.token, 'E0410', `'{request.value}' is already in this @derive`, help='Remove one of the two')
                     return generated
-                collected := true
+                if derived_protocol.name == FROM_JSON or derived_protocol.name == TO_JSON:
+                    for routine in self.json_record_functions(node, layout, request, derived_protocol.name):
+                        generated.append(routine)
+                    continue
                 if layout.generics.names.len() != 0:
                     self.error(request.token, 'E0410', `A record with type parameters cannot derive {request.value}`,
                                note='The columns of a table have the types that SQLite knows')
@@ -43,9 +48,11 @@
         for node in nodes:
             if node.kind == 'RecordDeclaration' and self.derived_names.get(node.value) is not None:
                 let layout = self.records.get(node.value)
-                let index = self.functions.get(record_static_name(node.value, 'from_row'), -1)
-                if layout is RecordLayout and index >= 0:
-                    layout.static_methods.set('from_row', self.signatures.get(index))
+                if layout is RecordLayout:
+                    for name in ['from_row', 'from_json', 'to_json']:
+                        let index = self.functions.get(record_static_name(node.value, name), -1)
+                        if index >= 0:
+                            layout.static_methods.set(name, self.signatures.get(index))
 
     fn sqlite_row_functions(self, node: Node, layout: RecordLayout, request: Node) -> list[Node]:
         let library = self.modules.get('std.data.sqlite')
@@ -136,18 +143,18 @@
         self.generated_positions += lines.len() + 1
         let functions: list[Node] = []
         for routine in parsed.nodes:
-            functions.append(self.sqlite_generated_node(routine, names, defaults, offset))
+            functions.append(self.derived_source_node(routine, names, defaults, offset))
         return functions
 
-    fn sqlite_generated_node(self, node: Node, names: map[string, string], defaults: map[string, Node], offset: int64) -> Node:
+    fn derived_source_node(self, node: Node, names: map[string, string], defaults: map[string, Node], offset: int64) -> Node:
         if node.kind == 'Identifier':
             let fallback = defaults.get(node.value)
             if fallback is Node:
                 return fallback
         let children: list[Node] = []
         for child in node.children:
-            children.append(self.sqlite_generated_node(child, names, defaults, offset))
-        let name = node.kind in ['CallExpression', 'Identifier', 'FunctionDeclaration', 'TypeAnnotation', 'RecordLiteral'] ? names.get(node.value, node.value) : node.value
+            children.append(self.derived_source_node(child, names, defaults, offset))
+        let name = node.kind in ['CallExpression', 'IndexedCall', 'Identifier', 'FunctionDeclaration', 'TypeAnnotation', 'RecordLiteral'] ? names.get(node.value, node.value) : node.value
         let token = Token { ...node.token, line: node.token.line + offset }
         return Node(node.kind, name, token, children)
 

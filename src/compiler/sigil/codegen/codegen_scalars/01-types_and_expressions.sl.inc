@@ -611,10 +611,12 @@ class ScalarFunction:
                 if (info.reference_module == '@bound-equality' and self.layouts.object_layout(receiver.kind) is None and
                     self.layouts.protocols.get(receiver.kind) is None):
                     return member.value == 'hash' ? self.provided_hash(receiver, member) : self.provided_equals(receiver, member)
-        if method_value is Annotation and (method_value.reference_module == '@json-value' or
-            method_value.reference_module == '@bound-method' and method_value.reference_name == TO_JSON and
-            self.unit.analysis.records.accepts(JSON_TYPE, receiver.kind)):
-            return self.convert(receiver, JSON_TYPE, member)
+        if method_value is Annotation and method_value.reference_module == '@json-value':
+            return self.lower_json_encoder(receiver, member)
+        if (method_value is Annotation and method_value.reference_module == '@bound-method' and
+            method_value.reference_name == TO_JSON and self.layouts.object_layout(receiver.kind) is None and
+            self.layouts.protocols.get(receiver.kind) is None):
+            return self.lower_json_encoder(receiver, member)
         let receiver_class = self.layouts.object_layout(receiver.kind)
         if receiver_class is LoweredClass:
             return self.object_member(receiver, member, token, receiver_class)

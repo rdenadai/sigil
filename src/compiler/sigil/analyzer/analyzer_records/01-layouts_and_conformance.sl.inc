@@ -517,12 +517,16 @@ export class RecordLayouts:
         let object_layout = self.class_layouts.get(self.base(actual))
         if protocol_name == TO_JSON and self.accepts(JSON_TYPE, actual):
             return ''
-        if protocol_name == FROM_JSON and self.builtin_json_reader(actual) != '':
-            let shape = self.base(actual)
-            if actual != JSON_TYPE and shape in ['list', 'map', 'Option']:
-                let element = self.arguments(actual).get(shape == 'map' ? 1 : 0)
-                return self.conformance(element, required, active, {})
-            return ''
+        if protocol_name in [FROM_JSON, TO_JSON]:
+            let name = protocol_name == FROM_JSON ? 'from_json' : 'to_json'
+            if layout is RecordLayout and layout.static_methods.get(name) is Signature:
+                return ''
+            if self.builtin_json_reader(actual) != '':
+                let shape = self.base(actual)
+                if actual != JSON_TYPE and shape in ['list', 'map', 'Option']:
+                    let element = self.arguments(actual).get(shape == 'map' ? 1 : 0)
+                    return self.conformance(element, required, active, {})
+                return ''
         if protocol_name == 'Cloneable' or protocol_name == 'sigil_module_3_std_8_language_4_core___Cloneable':
             if self.clone_problem(actual, active) is None:
                 return ''
