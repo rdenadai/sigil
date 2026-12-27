@@ -25,6 +25,7 @@ class LocalPurity:
     checked: set[string] = {}
     allocated: set[string] = {}
     fresh_literals: set[string] = {}
+    owned_parameters: set[string] = {}
     assigned: set[string] = {}
     borrowed_inputs: bool = false
     allowed_effect: string = ''
@@ -147,7 +148,7 @@ class LocalPurity:
 
     fn local_collection(self, index: int64, module_name: string) -> bool:
         let name = `{module_name}:{index}`
-        return self.fresh_literals.contains(name) and not self.assigned.contains(name)
+        return (self.fresh_literals.contains(name) or self.owned_parameters.contains(name)) and not self.assigned.contains(name)
 
     pub fn prove(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
         if signature.class_callable and owner == '':
@@ -172,14 +173,21 @@ class LocalPurity:
                 return failure
 
     fn routine(self, signature: Signature, module_name: string, owner: string,
-               types: map[string, string] = {}) -> Option[PurityFailure]:
+               types: map[string, string] = {}, owned: list[int64] = []) -> Option[PurityFailure]:
         let previous = self.type_arguments
+        let caller_storage = self.owned_parameters
         self.type_arguments := types
-        let result = self.check_routine(signature, module_name, owner)
+        self.owned_parameters := {}
+        for index in owned:
+            let parameter = self.info(signature.parameters.get(index), module_name)
+            if parameter is Annotation and parameter.binding_index >= 0:
+                self.owned_parameters.add(`{module_name}:{parameter.binding_index}`)
+        let result = self.check_routine(signature, module_name, owner, owned)
+        self.owned_parameters := caller_storage
         self.type_arguments := previous
         return result
 
-    fn check_routine(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
+    fn check_routine(self, signature: Signature, module_name: string, owner: string, owned: list[int64]) -> Option[PurityFailure]:
         if signature.native_intrinsic != '':
             let unit = self.units.get(module_name)
             if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
@@ -193,6 +201,8 @@ class LocalPurity:
                     return PurityFailure { token: signature.token }
                 return impurity_at(Node('FunctionDeclaration', signature.name, signature.token, []), 'can perform another effect')
         let key = `{module_name}:{owner}:{signature.name}`
+        for index in owned:
+            key := `{key}:owned={index}`
         if self.type_arguments.len() != 0:
             let names = self.type_arguments.keys()
             names.sort()
@@ -229,8 +239,8 @@ class LocalPurity:
         return None
 
     fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node,
-                    types: map[string, string] = {}) -> Option[PurityFailure]:
-        let failure = self.routine(signature, module_name, owner, types)
+                    types: map[string, string] = {}, owned: list[int64] = []) -> Option[PurityFailure]:
+        let failure = self.routine(signature, module_name, owner, types, owned)
         if failure is not PurityFailure:
             return None
         if failure.description == '':
@@ -322,6 +332,32 @@ class LocalPurity:
         # With several possible implementations this proof cannot attribute an effect to one call.
         return rejected is not None and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
 
+    fn owned_arguments(self, invocation: Node, signature: Signature, module_name: string) -> list[int64]:
+        let owned: list[int64] = []
+        let unit = self.units.get(module_name)
+        if not self.borrowed_inputs or unit is not ModuleExports:
+            return owned
+        let count = invocation.children.len() - (invocation.kind == 'IndexedCall' ? 1 : 0)
+        for offset in 0..count:
+            let argument = invocation.children.get(offset)
+            let position = offset
+            if argument.kind == 'NamedArgument':
+                position := -1
+                for index in 0..signature.parameters.len():
+                    if signature.parameters.get(index).value == argument.value:
+                        position := index
+                        break
+                argument := argument.children.get(0)
+            let kind = self.kind(argument, module_name)
+            if position < 0 or position >= signature.parameters.len() or unit.layouts.base(kind) != 'list':
+                continue
+            let source = self.info(argument, module_name)
+            let from_local = argument.kind == 'Identifier' and source is Annotation and self.local_collection(source.binding_index, module_name)
+            if (from_local or argument.kind == 'ListLiteral') and text_scalar(unit.layouts.arguments(kind).get(0)):
+                owned.append(position)
+        owned.sort()
+        return owned
+
     fn call(self, site: Node, invocation: Node, module_name: string, owner: string) -> Option[PurityFailure]:
         # IndexedCall retains the bracketed type name as the last child.
         # It is used to look up the callee, and is not evaluated as a value.
@@ -357,7 +393,7 @@ class LocalPurity:
             if unit is ModuleExports:
                 let callee = unit.proof_functions.get(info.reference_name)
                 if callee is Signature:
-                    return self.through_call(callee, address, '', site)
+                    return self.through_call(callee, address, '', site, owned=self.owned_arguments(invocation, callee, module_name))
             return PurityFailure { token: site.token }
         if address == '@primitive-static':
             return None
@@ -372,7 +408,7 @@ class LocalPurity:
         if unit is ModuleExports:
             let callee = unit.proof_functions.get(invocation.value)
             if callee is Signature:
-                return self.through_call(callee, module_name, '', site)
+                return self.through_call(callee, module_name, '', site, owned=self.owned_arguments(invocation, callee, module_name))
         if invocation.value == 'print':
             return impurity_at(invocation, 'prints')
         if invocation.value in ['Ok', 'Err', 'len', 'range', 'abs', 'min', 'max']:

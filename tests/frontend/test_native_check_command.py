@@ -1598,3 +1598,29 @@ def test_native_signed_integer_operands_use_the_type_of_the_left_literal(
     assert [(error["code"], error["message"]) for error in errors] == [
         ("E0380", "Value -9223372036854775807 out of range for int32")
     ]
+
+
+@pytest.mark.parametrize(
+    ("storage", "allowed"),
+    [
+        ("let values: list[int32] = []", True),
+        ("let values = input", False),
+    ],
+)
+def test_native_purity_tracks_fresh_lists_across_helper_calls(
+    native_check_binary: Path, tmp_path: Path, storage: str, allowed: bool
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "fn add_one(output: list[int32]):\n"
+        "    output.append(1)\n"
+        "pure fn tally(input: list[int32]) -> int64:\n"
+        f"    {storage}\n"
+        "    add_one(output=values)\n"
+        "    return values.len() + input.len()\n",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert (not diagnostics) is allowed, diagnostics
