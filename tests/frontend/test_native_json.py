@@ -59,7 +59,8 @@ fn main() -> Result[None, Error]:
     let trace = try json.parse_as[Trace]('{"origin": {"x": 7}, "route": [{"x": 1, "y": 2}]}')
     print(trace.origin.y)
     let encoded = try json.dump(trace)
-    print(try json.parse_as[Trace](encoded) == trace)
+    let decoded = try json.parse_as[Trace](encoded)
+    print(decoded == trace)
     match json.parse_as[Trace]('{"origin": {}, "route": []}'):
         Ok(_) => print(false)
         Err(_) => print(true)
