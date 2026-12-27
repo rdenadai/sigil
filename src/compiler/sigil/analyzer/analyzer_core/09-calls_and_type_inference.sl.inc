@@ -454,7 +454,9 @@
                     dependent.append(index)
                     actual_types.append('')
                     continue
-                actual := self.expression_type(value, self.records.substitute(written, bindings))
+                let resolved = self.records.substitute(written, bindings)
+                let hint = value.kind == 'MatrixLiteral' and matrix_context(resolved, self.records).starts_with('$') ? '' : resolved
+                actual := self.expression_type(value, hint)
                 if actual == '':
                     return ''
                 if infer_remaining:
@@ -527,6 +529,8 @@
             let source = collection_argument(arguments.get(positions.get(0)))
             if not self.matrix_source_valid(signature.name, bindings.get('$T', ''), bindings.get('$V', ''), source):
                 return ''
+        if matrix and not self.matrix_elements_valid(signature.name, bindings.get('$T', ''), self.matrix_operation_requirement(signature.name), node.token):
+            return ''
         if signature.native_intrinsic != '' and not signature.class_callable and signature.native_intrinsic not in [
             'sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once',
             'sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal', 'sigil_value_clone'
@@ -599,6 +603,11 @@
             let argument = arguments.get(position)
             let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
             let actual = actual_types.get(index)
+            if (matrix and self.matrix_operation(signature.name) and signature.name != 'matmul' and
+                (signature.name != 'where' or index != 0) and self.records.base(wanted) == 'Matrix' and matrix_element(actual)):
+                if not self.matrix_argument_scalar(value, actual, wanted):
+                    return ''
+                continue
             if wanted == 'int8' and not self.fits_narrow_literal(wanted, value):
                 return ''
             let placed = self.record_numeric_literal(wanted, actual, value)

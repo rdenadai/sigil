@@ -215,7 +215,7 @@ export class ScalarAnalysis:
                 let layout = self.classes.get(self.records.base(kind))
                 let selected = node.children.get(0)
                 let result = (layout is ClassLayout ? self.class_member(node, layout, selected, receiver, receiver_kind=kind, expected=expected) :
-                              kind == '' ? '' : self.value_member(node, kind, selected, receiver))
+                              kind == '' ? '' : self.value_member(node, kind, selected, receiver, expected))
                 if kind != declared:
                     self.annotate(node, result, '@narrowed', binding_index=receiver, variant=kind)
                 return result
@@ -238,7 +238,7 @@ export class ScalarAnalysis:
             let layout = self.classes.get(self.records.base(receiver))
             if layout is ClassLayout:
                 return self.class_member(node, layout, node.children.get(1), -1, receiver_kind=receiver, expected=expected)
-            return receiver == '' ? '' : self.value_member(node, receiver, node.children.get(1), -1)
+            return receiver == '' ? '' : self.value_member(node, receiver, node.children.get(1), -1, expected)
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`)
@@ -326,7 +326,7 @@ export class ScalarAnalysis:
             self.error(node.token, 'E0375', `{verb} requires a handler clause`)
             return ''
         if node.kind == 'SafeMemberExpression':
-            return self.safe_member_expression(node)
+            return self.safe_member_expression(node, expected)
         if node.kind == 'TernaryExpression':
             return self.conditional_value(node, expected)
         if node.kind == 'MatchExpression' or node.kind == 'MatchStatement':

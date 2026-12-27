@@ -4,6 +4,70 @@
     fn matrix_source_call(self, name: string) -> bool:
         return name in ['from_nested', 'from_rows', 'from_list', 'from_array', 'from_flat']
 
+    fn matrix_operation(self, name: string) -> bool:
+        return name in ['add', 'subtract', 'multiply', 'divide', 'matmul', 'minimum', 'maximum', 'less', 'less_equal',
+                        'greater', 'greater_equal', 'atan2', 'isclose', 'is_nan', 'is_finite', 'equal', 'not_equal', 'where']
+
+    fn matrix_operation_requirement(self, name: string) -> string:
+        if name in ['atan2', 'isclose', 'is_nan', 'is_finite', 'linspace']:
+            return 'floats'
+        if name in ['add', 'subtract', 'multiply', 'divide', 'matmul', 'minimum', 'maximum', 'less', 'less_equal',
+                    'greater', 'greater_equal', 'arange']:
+            return 'numbers'
+        return ''
+
+    fn matrix_known_argument(self, argument: Node) -> string:
+        let value = collection_argument(argument)
+        let slot = value.kind == 'Identifier' ? self.lookup(value.value) : -1
+        return slot < 0 ? '' : self.bindings.get(slot).type_name
+
+    fn matrix_operation_context(self, signature: Signature, arguments: list[Node], positions: list[int64], expected: string) -> string:
+        let name = signature.name
+        let scalar = ''
+        for index in 0..signature.parameter_types.len():
+            let template = signature.parameter_types.get(index)
+            let position = positions.get(index)
+            if self.records.base(template) == 'Matrix' and self.records.arguments(template).get(0) == '$T' and position >= 0:
+                let known = self.matrix_known_argument(arguments.get(position))
+                let element = matrix_context(known, self.records)
+                if element != '':
+                    return element
+                if scalar == '' and matrix_element(known):
+                    scalar := known
+        if name in ['add', 'subtract', 'multiply', 'matmul', 'minimum', 'maximum', 'atan2', 'where']:
+            let target = self.records.base(expected) == 'Result' ? self.records.arguments(expected).get(0) : expected
+            let element = matrix_context(target, self.records)
+            if element != '':
+                return element
+        return name == 'where' ? (scalar == '' ? 'float64' : scalar) : ''
+
+    fn matrix_elements_valid(self, name: string, element: string, requirement: string, token: Token) -> bool:
+        let accepted = match requirement:
+            'floats' => floating_type(element)
+            'a mask' => element == 'bool'
+            'numbers' => matrix_element(element) and element != 'bool'
+            _ => true
+        if accepted:
+            return true
+        let help = match requirement:
+            'floats' => 'Convert the matrix first, as in `try m.convert[float64]()`'
+            'a mask' => 'Compare the elements first, as in `matrix.greater(m, 0)`'
+            _ => 'Use a matrix with a written numeric element type'
+        self.error(token, 'E0300', `matrix.{name} needs {requirement}, not Matrix[{element}]`, help=help)
+        return false
+
+    fn matrix_argument_scalar(self, value: Node, actual: string, matrix: string) -> bool:
+        let kind = self.records.arguments(matrix).get(0)
+        if actual != kind and argument_rank(value) == 0 and not self.is_numeric_choice(value, kind):
+            self.error(value.token, 'E0300', `Cannot use {self.records.shown(actual)} with {self.records.shown(matrix)}`,
+                       help=''.join(['Convert it explicitly, as in `', kind, '(value)`']))
+            return false
+        let placed = self.place_matrix_value(value, actual, kind)
+        if placed == '':
+            return false
+        self.annotate(value, placed, '@matrix-scalar', matrix)
+        return true
+
     fn matrix_literal_source_mode(self, node: Node) -> string:
         if node.kind in ['ListLiteral', 'ArrayLiteral']:
             let mode = 'empty'
@@ -32,6 +96,13 @@
                            bindings: map[string, string], fixed: map[string, string]) -> None:
         let name = signature.name
         let source = self.matrix_source_call(name)
+        if self.matrix_operation(name):
+            if bindings.get('$T', '') == '':
+                let context = self.matrix_operation_context(signature, arguments, positions, expected)
+                if context != '':
+                    bindings.set('$T', context)
+                    fixed.set('$T', context)
+            return
         if not source and name not in ['scalar', 'zeros', 'ones', 'full', 'full_like', 'arange', 'linspace', 'eye']:
             return
         let element = bindings.get('$T', '')
@@ -39,11 +110,7 @@
             if name == 'full_like':
                 if positions.get(0) < 0:
                     return
-                let reference = collection_argument(arguments.get(positions.get(0)))
-                let slot = reference.kind == 'Identifier' ? self.lookup(reference.value) : -1
-                if slot < 0:
-                    return
-                element := matrix_context(self.bindings.get(slot).type_name, self.records)
+                element := matrix_context(self.matrix_known_argument(arguments.get(positions.get(0))), self.records)
                 if element == '':
                     return
             else:

@@ -1,18 +1,7 @@
-    fn matrix_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
+    fn matrix_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string) -> string:
         let name = member.value
         let element = self.records.arguments(receiver).get(0)
-        let requirement = matrix_method_requirement(name)
-        let accepted = match requirement:
-            'floats' => floating_type(element)
-            'a mask' => element == 'bool'
-            'numbers' => matrix_element(element) and element != 'bool'
-            _ => true
-        if not accepted:
-            let help = match requirement:
-                'floats' => 'Convert the matrix first, as in `try m.convert[float64]()`'
-                'a mask' => 'Compare the elements first, as in `matrix.greater(m, 0)`'
-                _ => 'Use a matrix with a written numeric element type'
-            self.error(member.token, 'E0300', `matrix.{name} needs {requirement}, not {self.records.shown(receiver)}`, help=help)
+        if not self.matrix_elements_valid(name, element, matrix_method_requirement(name), member.token):
             return ''
         let indices = self.records.apply_type('list', ['int64'])
         let names: list[string] = []
@@ -105,6 +94,11 @@
             let flat = self.records.apply_type('list', [element])
             let payload = name == 'to_rows' ? self.records.apply_type('list', [flat]) : flat
             returns := self.matrix_result(member, payload)
+        else if name in ['to_array', 'to_nested']:
+            let payload = self.matrix_collection_target(member, element, expected)
+            if payload == '':
+                return ''
+            returns := self.matrix_result(member, payload)
         else if name == 'len':
             self.error(member.token, 'E0362', `Unknown matrix member 'len'`,
                        help='Use `m.size()` for the number of elements, or `m.shape()` for the dimensions')
@@ -149,6 +143,39 @@
             if index < positional or named.contains(part) or require_part and part == 'part':
                 choices.append(part)
         return choices
+
+    fn matrix_collection_target(self, member: Node, element: string, expected: string) -> string:
+        let array_only = member.value == 'to_array'
+        let shape = array_only ? `array[{element}, 3]` : `list[list[{element}]]`
+        let example = ''.join(['`let values: ', shape, ' = try m.', member.value, '()`'])
+        let candidate = expected
+        loop self.records.base(candidate) in ['Option', 'Result']:
+            candidate := self.records.arguments(candidate).get(0)
+        let choices = self.records.base(candidate) == 'Union' ? self.records.arguments(candidate) : [candidate]
+        let target = ''
+        for option in choices:
+            let family = self.records.base(option)
+            if family == 'array' or not array_only and family == 'list':
+                if target != '':
+                    target := ''
+                    break
+                target := option
+        if target == '':
+            self.error(member.token, 'E0373', `matrix.{member.value} needs an expected type`,
+                       help=`Declare the type of the result, as in {example}`)
+            return ''
+        let leaf = target
+        loop self.records.base(leaf) in ['array', 'list']:
+            if array_only and self.records.base(leaf) != 'array':
+                self.error(member.token, 'E0307', `matrix.to_array gives arrays, not {self.records.shown(target)}`,
+                           help='Use `to_nested` for a type that has lists in it')
+                return ''
+            leaf := self.records.arguments(leaf).get(0)
+        if leaf != element:
+            self.error(member.token, 'E0307', `matrix.{member.value} gives values of type {element}, not {self.records.shown(target)}`,
+                       help=`Declare the element type of the matrix, as in {example}`)
+            return ''
+        return target
 
     fn matrix_result(self, member: Node, payload: string) -> string:
         let matrix = self.modules.get('std.numbers.matrix')

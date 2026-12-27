@@ -440,6 +440,12 @@ def test_native_matrix_scalar_and_axis_reductions_have_distinct_types(
     let quartile: Matrix[float64] = items.quantile(axis=0, part=0.75)
     let accumulated: Matrix[int32] = items.cumsum(0)
     return items.mean()
+
+fn update(items: Matrix[int32]) -> Matrix[int32]:
+    let counts = items.copy()
+    counts += 1
+    counts *= counts
+    return counts
 """,
         encoding="utf-8",
     )
@@ -533,6 +539,68 @@ def test_native_matrix_conversions_find_the_error_type_without_an_import(
     assert (checked.returncode, checked.stderr) == (0, "")
     [hidden_name] = json.loads(checked.stdout)["diagnostics"]
     assert (hidden_name["line"], hidden_name["column"]) == (7, 23)
+
+
+def test_native_matrix_conversions_take_the_requested_collection_shape(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.numbers.matrix import MatrixError
+
+fn convert(items: Matrix[int32]) -> Result[None, MatrixError]:
+    let arrays: array[array[int32, 1], 2] = try items.to_array()
+    let nested: list[array[int32, 1]] = try items.to_nested()
+    let maybe: Option[list[int32]] = try items.to_nested()
+    let direct: Result[list[int32], MatrixError] = items.to_nested()
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_native_matrix_functions_broadcast_a_scalar(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
+
+fn compare(items: Matrix[int64]) -> Result[Matrix[int64], MatrixError]:
+    let mask: Matrix[bool] = matrix.less(items, 2)
+    let choices: Matrix[int64] = matrix.where(mask, 1, 2)
+    return matrix.add(choices, 3)
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("instruction", "code", "message"),
+    [
+        ("let converted = m![1].to_nested()", "E0373", "needs an expected type"),
+        ("let converted = matrix.isclose(m![1], m![1].convert[int32]())", "E0307", "expects"),
+        ("let converted = matrix.isclose(ints, ints)", "E0300", "matrix.isclose needs floats"),
+        ("let converted = matrix.add(ints, value)", "E0300", "Cannot use int32 with Matrix[int64]"),
+    ],
+)
+def test_native_reports_invalid_matrix_conversions(
+    native_check_binary: Path, tmp_path: Path, instruction: str, code: str, message: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        "import std.numbers.matrix as matrix\n"
+        "fn main():\n    let ints: Matrix[int64] = m![1]\n    let value: int32 = 2\n"
+        f"    {instruction}\n",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == code
+    assert message in diagnostic["message"]
 
 
 def test_native_project_root_and_package_modules(

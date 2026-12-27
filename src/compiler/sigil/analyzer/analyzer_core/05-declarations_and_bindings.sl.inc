@@ -583,9 +583,10 @@
                 return false
         return true
 
-    fn compound_scalar(self, node: Node, index: int64, target: string, actual: string) -> string:
+    fn compound_assignment(self, node: Node, index: int64, target: string, actual: string) -> string:
         let spelling = node.token.kind
-        if not numeric_type(target) or not numeric_type(actual):
+        let matrix = self.records.base(target) == 'Matrix'
+        if not matrix and (not numeric_type(target) or not numeric_type(actual)):
             self.skip(node.token)
             return ''
         let operation = spelling.slice(0, spelling.len() - 1)
@@ -622,7 +623,7 @@
         if actual == '':
             return ''
         if node.token.kind not in ['=', ':=']:
-            if self.compound_scalar(node, binding, target, actual) == '':
+            if self.compound_assignment(node, binding, target, actual) == '':
                 return ''
         else if not self.can_store(target, actual, value):
             self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
@@ -694,7 +695,7 @@
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
         if node.token.kind != ':=':
-            return self.compound_scalar(node, index, target.type_name, actual)
+            return self.compound_assignment(node, index, target.type_name, actual)
         if target.type_name == 'int8' and not self.fits_narrow_literal(target.type_name, value, node.token):
             return ''
         if self.records.base(target.type_name) == 'Option' and self.records.arguments(target.type_name).get(0) == 'Unknown':

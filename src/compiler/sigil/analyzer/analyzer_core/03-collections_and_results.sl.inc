@@ -108,7 +108,7 @@
         self.annotate(node, kind, binding_index=binding)
         return kind
 
-    fn value_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
+    fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
         let interface_layout = self.records.protocol_layout(receiver)
         if interface_layout is RecordLayout:
             return self.protocol_member(node, receiver, member, interface_layout, binding)
@@ -147,12 +147,12 @@
 
         let family = self.records.base(receiver)
         if family == 'Matrix' and member.kind == 'CallExpression':
-            return self.matrix_member(node, receiver, member, binding)
+            return self.matrix_member(node, receiver, member, binding, expected)
         if family == 'Option':
             self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
             return ''
         if family not in ['list', 'set', 'map', 'array']:
-            let result = self.record_member(receiver, member, node.token)
+            let result = self.record_member(receiver, member, node.token, expected)
             self.annotate(node, result, binding_index=binding)
             return result
         if member.kind != 'CallExpression' or member.value == 'to_string':
@@ -630,7 +630,7 @@
             return ''
         return given.get(0)
 
-    fn safe_member_expression(self, node: Node) -> string:
+    fn safe_member_expression(self, node: Node, expected: string) -> string:
         let receiver = self.option_storage_type(node.children.get(0))
         if receiver == '':
             return ''
@@ -641,8 +641,8 @@
         let inner = self.records.arguments(receiver).get(0)
         let layout = self.classes.get(self.records.base(inner))
         self.conditional_value_depth += 1
-        let value = layout is ClassLayout ? self.class_member(node, layout, selector, -1, receiver_kind=inner) :
-                    self.record_member(inner, selector, selector.token)
+        let value = layout is ClassLayout ? self.class_member(node, layout, selector, -1, receiver_kind=inner, expected=expected) :
+                    self.record_member(inner, selector, selector.token, expected)
         self.conditional_value_depth -= 1
         if value == '' or self.records.base(value) == 'Option':
             return value
