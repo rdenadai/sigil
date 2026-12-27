@@ -32,6 +32,9 @@
             return
         for signature in self.signatures:
             self.exports.proof_functions.set(signature.name, signature)
+        self.exports.comptime_imports := self.imported_functions
+        self.exports.comptime_values := self.imported_values
+        self.exports.comptime_paths := self.module_paths
         self.exports.proof_bindings := self.bindings
         self.exports.proof_annotations := self.annotations
 

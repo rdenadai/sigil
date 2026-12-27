@@ -241,9 +241,12 @@
                 let kind = self.records.base(hint) == enumeration.name ? hint : enumeration.name
                 if layout is RecordLayout and layout.fields.len() == 0 and enumeration.generics.names.len() == self.records.arguments(kind).len():
                     return Ok(ConstantValue(kind, variant=member.value))
-            if self.math_aliases.contains(node.value):
+            let imported = self.module_route(node)
+            if imported is Node:
+                return self.module_expression(imported, locals, depth)
+            if self.comptime_module == self.comptime_home and self.math_aliases.contains(node.value):
                 return self.module_math(member, locals, depth)
-            if self.encoding_aliases.contains(node.value):
+            if self.comptime_module == self.comptime_home and self.encoding_aliases.contains(node.value):
                 return self.module_encoding(member, locals, depth)
             return Err(unknown_value(node.value))
         let value = owner.value(node.value)

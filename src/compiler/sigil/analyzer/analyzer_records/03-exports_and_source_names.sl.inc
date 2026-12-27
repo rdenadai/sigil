@@ -55,6 +55,9 @@ export class ModuleExports:
     pub incomplete: bool = false
     pub contract_lines: list[string] = []
     pub proof_functions: map[string, Signature] = {}
+    pub comptime_imports: map[string, Signature] = {}
+    pub comptime_values: map[string, Binding] = {}
+    pub comptime_paths: map[string, string] = {}
     pub proof_bindings: list[Binding] = []
     pub private_readonly_lists: set[string] = {}
     pub proof_annotations: list[Annotation] = []

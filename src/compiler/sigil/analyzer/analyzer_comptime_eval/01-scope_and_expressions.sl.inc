@@ -3,8 +3,8 @@ import std.formats.encoding as encoding
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
 from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, type_name
-from analyzer_symbols import Signature
-from analyzer_records import EnumLayout, RecordField, RecordLayout, RecordLayouts
+from analyzer_symbols import Binding, Signature
+from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayout, RecordLayouts
 from analyzer_text_literals import byte_literal_value
 from source_text import decode_source_text
 from parser_ast import Node
@@ -70,6 +70,13 @@ export class ConstantEvaluator:
     records: RecordLayouts
     math_aliases: set[string]
     encoding_aliases: set[string]
+    home_layouts: RecordLayouts
+    comptime_home: string = ''
+    comptime_module: string = ''
+    modules: map[string, ModuleExports] = {}
+    home_imports: map[string, Signature] = {}
+    home_paths: map[string, string] = {}
+    module_globals: map[string, ConstantScope] = {}
     steps: int64 = 0
 
     fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts,
@@ -77,6 +84,7 @@ export class ConstantEvaluator:
         self.functions = functions
         self.globals = globals
         self.records = records
+        self.home_layouts = records
         self.math_aliases = math_aliases
         self.encoding_aliases = encoding_aliases
 
@@ -136,14 +144,16 @@ export class ConstantEvaluator:
             let kind = type_name(node.value)
             let source = try self.evaluate(node.children.get(0), locals, depth + 1, kind)
             return constant_cast(kind, source)
-        if node.kind == 'CallExpression':
-            if node.value == 'super':
+        if node.kind in ['CallExpression', 'IndexedCall']:
+            if node.kind == 'CallExpression' and node.value == 'super':
                 return self.constant_super(node, locals, depth + 1)
-            if locals.owner(node.value) is None and not self.functions.contains(node.value):
+            let global_function = self.constant_module_function(node.value, self.comptime_module)
+            if node.kind == 'CallExpression' and locals.owner(node.value) is None and global_function is None:
                 let layout = self.constant_class(node.value)
                 if layout is ClassLayout:
                     return self.constant_constructor(node, layout, locals, depth + 1)
-            if node.value in ['Ok', 'Err'] and node.children.len() == 1 and not self.functions.contains(node.value):
+            if (node.kind == 'CallExpression' and node.value in ['Ok', 'Err'] and node.children.len() == 1 and
+                global_function is None):
                 return self.result_literal(node, locals, depth + 1, hint)
             return self.function_call(node, locals, depth + 1)
         if node.kind in ['ClassMemberAccess', 'ReceiverMember']:

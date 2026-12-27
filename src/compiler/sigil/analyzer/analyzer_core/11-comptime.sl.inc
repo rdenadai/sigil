@@ -11,14 +11,11 @@
             let value = known.integer_value
             if not known.mutable and value is int64 and integer_type(known.type_name):
                 values.set(known.name, ConstantValue(known.type_name, value))
-        if not only_module:
-            for name in self.imported_values.keys():
-                if self.lookup(name) < 0:
-                    let imported = self.imported_values.get(name)
-                    if imported is Binding:
-                        let value = imported.integer_value
-                        if not imported.mutable and value is int64 and integer_type(imported.type_name):
-                            values.set(name, ConstantValue(imported.type_name, value))
+        for name, imported in self.imported_values:
+            let shadow = only_module ? self.module_names.get(name, -1) : self.lookup(name)
+            let value = imported.integer_value
+            if shadow < 0 and not imported.mutable and value is int64 and integer_type(imported.type_name):
+                values.set(name, ConstantValue(imported.type_name, value))
         return values
 
     fn comptime_expression(self, node: Node, expected: string) -> string:
@@ -45,6 +42,7 @@
             else if address == 'std.formats.encoding':
                 encoding_aliases.add(alias)
         let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases, encoding_aliases)
+        evaluator.install_comptime_imports(self.module_name, self.modules, self.imported_functions, self.module_paths)
         let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)

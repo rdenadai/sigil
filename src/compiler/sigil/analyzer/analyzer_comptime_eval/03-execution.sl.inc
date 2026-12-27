@@ -20,31 +20,17 @@
         return constant_binary(operator, left, right, wide)
 
     fn function_call(self, node: Node, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
-        if node.value == 'len' and node.children.len() == 1 and not self.functions.contains('len'):
+        if caller.owner(node.value) is not None:
+            return Err(unsupported(node))
+        let signature = self.constant_module_function(node.value, self.comptime_module)
+        if signature is Signature:
+            return self.evaluate_signature(node, signature, caller, depth, self.defining_module(signature, self.comptime_module))
+        if node.value == 'len' and node.kind == 'CallExpression' and node.children.len() == 1:
             let value = try self.evaluate(node.children.get(0), caller, depth)
             return Ok(ConstantValue('int64', self.length(value)))
-        let signature = self.functions.get(node.value)
-        if signature is not Signature:
-            if node.value in ['print', 'input', 'read_line']:
-                return Err(effectful())
-            return Err(ConstantProblem { message: `cannot evaluate '{node.value}' at compile time` })
-        if signature.c_import_name != '':
-            return Err(ConstantProblem { message: `comptime cannot call '{node.value}', because the compiler does not have the C function` })
-        if signature.asynchronous or signature.blocking or signature.effects.len() != 0:
+        if node.value in ['print', 'input', 'read_line']:
             return Err(effectful())
-        if signature.generics.names.len() > 0 or signature.parameters.len() != node.children.len():
-            return Err(unsupported(node))
-        let locals = ConstantScope({}, ConstantScope(self.globals, writable=false))
-        for index in 0..signature.parameters.len():
-            let parameter = signature.parameters.get(index)
-            let kind = signature.parameter_types.get(index)
-            let argument = try self.evaluate(node.children.get(index), caller, depth, kind)
-            locals.values.set(parameter.value, try constant_cast(kind, argument))
-        let control = try self.block(signature.body, locals, depth, signature.return_type)
-        let result = control.value
-        if control.kind == 'return' and result is ConstantValue:
-            return constant_cast(signature.return_type, result)
-        return Err(ConstantProblem { code: 'E0407', message: `cannot embed the result of '{node.value}' in this comptime expression` })
+        return Err(ConstantProblem { message: `cannot evaluate '{node.value}' at compile time` })
 
     fn branch_statement(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantControl, ConstantProblem]:
         for branch in node.children:
@@ -105,7 +91,7 @@
 
     fn range_bounds(self, node: Node, locals: ConstantScope, depth: int64) -> Result[ConstantRange, ConstantProblem]:
         let inline_range = node.kind == 'RangeExpression'
-        let called = node.kind == 'CallExpression' and node.value == 'range' and not self.functions.contains('range')
+        let called = node.kind == 'CallExpression' and node.value == 'range' and self.constant_module_function('range', self.comptime_module) is None
         let count = node.children.len()
         if (not inline_range and not called) or count < 1 or count > 3:
             return Err(unsupported(node))
@@ -129,7 +115,7 @@
         let iterable = node.children.get(1)
         let body = node.children.get(2).children
         let name = bindings.get(0).value
-        if iterable.kind != 'RangeExpression' and (iterable.kind != 'CallExpression' or iterable.value != 'range' or self.functions.contains('range')):
+        if iterable.kind != 'RangeExpression' and (iterable.kind != 'CallExpression' or iterable.value != 'range' or self.constant_module_function('range', self.comptime_module) is not None):
             let values = try self.evaluate(iterable, locals, depth)
             return self.for_values(values, body, name, locals, depth, hint, iterable)
         let bounds = try self.range_bounds(iterable, locals, depth)

@@ -1,0 +1,97 @@
+    pub fn install_comptime_imports(self, home: string, modules: map[string, ModuleExports],
+                                   imports: map[string, Signature], paths: map[string, string]) -> None:
+        self.comptime_home := home
+        self.comptime_module := home
+        self.modules := modules
+        self.home_imports := imports
+        self.home_paths := paths
+
+    fn call_layouts(self, address: string) -> RecordLayouts:
+        let owner = self.modules.get(address)
+        return address != self.comptime_home and owner is ModuleExports ? owner.layouts : self.home_layouts
+
+    fn enter_comptime_module(self, address: string) -> None:
+        self.comptime_module := address
+        self.records := self.call_layouts(address)
+
+    fn defining_module(self, signature: Signature, fallback: string) -> string:
+        return signature.module_name == '' ? fallback : signature.module_name
+
+    fn constant_module_function(self, name: string, address: string) -> Option[Signature]:
+        if address == self.comptime_home:
+            return self.functions.get(name) ?? self.home_imports.get(name)
+        let owner = self.modules.get(address)
+        if owner is ModuleExports:
+            return owner.proof_functions.get(name) ?? owner.comptime_imports.get(name)
+        return None
+
+    fn comptime_globals(self, address: string) -> ConstantScope:
+        let known = self.module_globals.get(address)
+        if known is ConstantScope:
+            return known
+        let values: map[string, ConstantValue] = {}
+        if address == self.comptime_home:
+            values := self.globals
+        else:
+            let owner = self.modules.get(address)
+            if owner is ModuleExports:
+                for binding in owner.proof_bindings:
+                    if binding.scope == 'module':
+                        let value = self.comptime_binding_value(binding)
+                        if value is ConstantValue:
+                            values.set(binding.name, value)
+                for name, binding in owner.comptime_values:
+                    let value = self.comptime_binding_value(binding)
+                    if value is ConstantValue:
+                        values.set(name, value)
+        let scope = ConstantScope(values, writable=false)
+        self.module_globals.set(address, scope)
+        return scope
+
+    fn comptime_binding_value(self, binding: Binding) -> Option[ConstantValue]:
+        let value = binding.integer_value
+        if not binding.mutable and value is int64 and integer_type(binding.type_name):
+            return ConstantValue(binding.type_name, value)
+        return None
+
+    fn constant_call_body(self, signature: Signature, locals: ConstantScope, depth: int64,
+                          result_kind: string, defining_module: string) -> Result[ConstantControl, ConstantProblem]:
+        let previous = self.comptime_module
+        self.enter_comptime_module(defining_module)
+        let outcome = self.run_constant_body(signature.body, locals, depth, result_kind)
+        self.enter_comptime_module(previous)
+        return outcome
+
+    fn module_route(self, node: Node) -> Option[Node]:
+        let owner = self.modules.get(self.comptime_module)
+        let paths = self.comptime_module == self.comptime_home ? self.home_paths :
+                    (owner is ModuleExports ? owner.comptime_paths : {})
+        let label = node.value
+        let member = node.children.get(0)
+        let address = paths.get(label, '')
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1 and address == '':
+            label := `{label}.{member.value}`
+            address := paths.get(label, '')
+            member := member.children.get(0)
+        return address == '' ? None : Node('ClassMemberAccess', address, node.token, [member])
+
+    fn module_expression(self, route: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        let address = route.value
+        let member = route.children.get(0)
+        if address == 'std.numbers.math':
+            return self.module_math(member, locals, depth)
+        if address == 'std.formats.encoding':
+            return self.module_encoding(member, locals, depth)
+        let owner = self.modules.get(address)
+        if owner is ModuleExports:
+            if member.kind in ['CallExpression', 'IndexedCall']:
+                let symbol = owner.functions.get(member.value)
+                if symbol is Signature:
+                    return self.evaluate_signature(member, symbol, locals, depth, self.defining_module(symbol, address))
+            else if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+                let binding = owner.values.get(member.value)
+                if binding is Binding:
+                    let value = self.comptime_binding_value(binding)
+                    if value is ConstantValue:
+                        return Ok(value)
+        return Err(ConstantProblem { message: `cannot evaluate '{address}.{member.value}' at compile time` })
