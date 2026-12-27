@@ -11,7 +11,11 @@
                 subject := subject.children.get(1)
         if names.len() == 0:
             return node
-        if subject.kind != 'ClassDeclaration':
+        if subject.kind == 'RecordDeclaration':
+            let sqlite = self.modules.get('std.data.sqlite')
+            if sqlite is not ModuleExports:
+                return node
+        else if subject.kind != 'ClassDeclaration':
             return node
         self.derived_names.set(subject.value, names)
         return publicly ? Node('ExportDeclaration', 'declaration', node.token, [subject]) : subject

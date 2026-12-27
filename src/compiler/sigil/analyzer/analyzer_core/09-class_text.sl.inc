@@ -16,7 +16,7 @@
 
     fn composite_text_kind(self, kind: string) -> bool:
         let family = self.records.base(kind)
-        return family in ['list', 'array', 'set', 'map', 'tuple', 'Option', 'Result'] or self.records.contains(kind)
+        return family in ['list', 'array', 'set', 'map', 'tuple', 'Option', 'Result'] or self.records.contains(kind) or self.records.enum_type(kind) is EnumLayout
 
     fn remember_text_evaluation(self, node: Node, kind: string) -> None:
         if self.module_name != '' and self.current_signature is Signature:
@@ -74,6 +74,14 @@
                 let name = `{field_path}Field '{layout.source_name}.{field.name}': `
                 let part = self.records.substitute(field.kind, bindings)
                 if not self.check_composite_text(part, token, code, message, seen, field_path=name, generic_body=generic_body):
+                    return false
+            return true
+        let enumeration = self.records.enum_type(kind)
+        if enumeration is EnumLayout:
+            for name in enumeration.variants:
+                let variant = enumeration.records.get(name, '')
+                let applied = self.records.apply_type(variant, self.records.arguments(kind))
+                if not self.check_composite_text(applied, token, code, message, seen, field_path=field_path, generic_body=generic_body):
                     return false
             return true
         let parts = self.records.arguments(kind)

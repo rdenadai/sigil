@@ -61,6 +61,10 @@
     fn object_call(self, node: Node, annotation: Annotation) -> Result[Operand, CodegenError]:
         let creating = annotation.reference_module == '@new'
         let kind = self.resolve_kind(creating ? annotation.inferred : annotation.variant)
+        if annotation.reference_module == '@bound-static':
+            let template = self.layouts.record_layout(kind)
+            if template is LoweredRecord:
+                return self.lower_record_static(node, template)
         let layout = self.layouts.object_layout(kind == '' ? annotation.reference_name : kind)
         if layout is not LoweredClass:
             return Err(unsupported(node))

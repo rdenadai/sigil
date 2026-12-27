@@ -10,6 +10,9 @@ export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
 export const WEAK_TYPE = 'sigil_module_3_std_8_language_4_weak___Weak'
 
+export fn record_static_name(record_name: string, method: string) -> string:
+    return `.record.{record_name}.{method}`
+
 # Json has a closed, recursive layout. Its name is the leaf spelling used in its list and map members.
 export const JSON_TYPE = 'sigil_module_3_std_7_formats_4_json___Json'
 export const JSON_PAYLOAD = `Union[bool, float64, int64, list[{JSON_TYPE}], map[string, {JSON_TYPE}], string]`
@@ -46,6 +49,7 @@ export class RecordLayout:
     pub fields: list[RecordField] = []
     pub invariants: list[Node] = []
     pub methods: map[string, ClassMethod] = {}
+    pub static_methods: map[string, Signature] = {}
     pub parents: list[string] = []
     positions: map[string, int64] = {}
 
@@ -519,7 +523,7 @@ export class RecordLayouts:
                 return fields != '' ? fields : self.check_class_methods(object_layout, actual, required_layout, required)
             let has_methods = self.provides_equality_requirements(actual, required_layout, active)
             if layout is RecordLayout:
-                if required_layout.methods.len() > 0 and not has_methods:
+                if required_layout.methods.len() > 0 and not has_methods and not self.record_static_methods(layout, actual, required_layout, required):
                     return `Record '{layout.source_name}' cannot conform to protocol '{required_layout.source_name}' with methods`
                 return self.check_fields(layout, actual, required_layout, required)
             if has_methods and required_layout.fields.len() == 0:

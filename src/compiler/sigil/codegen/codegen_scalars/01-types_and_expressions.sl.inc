@@ -10,7 +10,7 @@ from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_pipes import replace_pipe_placeholder
 from analyzer_scalars import compatible, integer_literal
-from analyzer_records import EnumLayout, RecordField, WEAK_TYPE, signed_integer_literal
+from analyzer_records import EnumLayout, RecordField, WEAK_TYPE, record_static_name, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
 from source_unit import CompileUnit

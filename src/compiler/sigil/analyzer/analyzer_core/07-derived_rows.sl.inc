@@ -1,0 +1,167 @@
+    fn record_static_call(self, node: Node, member: Node, layout: RecordLayout, expected: string) -> string:
+        let signature = layout.static_methods.get(member.value)
+        if member.kind != 'CallExpression' or signature is not Signature:
+            self.skip(member.token)
+            return ''
+        let owner = self.modules.get(signature.module_name)
+        if owner is ModuleExports:
+            for kind in signature.parameter_types:
+                self.records.import_type(kind, owner.layouts)
+            self.records.import_type(signature.return_type, owner.layouts)
+        self.track_blocking_call(member, signature)
+        let returned = self.call_signature(member, signature, expected)
+        self.annotate(node, returned, '@bound-static', layout.name, variant=layout.name)
+        return returned
+
+    fn add_record_derives(self, nodes: list[Node]) -> list[Node]:
+        let generated: list[Node] = []
+        for node in nodes:
+            if node.kind != 'RecordDeclaration':
+                continue
+            let layout = self.records.get(node.value)
+            if layout is not RecordLayout:
+                continue
+            let collected = false
+            for request in self.derived_names.get(node.value, []):
+                let derived_protocol = self.records.protocol_layout(request.value)
+                if derived_protocol is not RecordLayout or derived_protocol.name != 'sigil_module_3_std_4_data_6_sqlite___FromRow':
+                    self.skip(request.token)
+                    return generated
+                if collected:
+                    self.error(request.token, 'E0410', `'{request.value}' is already in this @derive`, help='Remove one of the two')
+                    return generated
+                collected := true
+                if layout.generics.names.len() != 0:
+                    self.error(request.token, 'E0410', `A record with type parameters cannot derive {request.value}`,
+                               note='The columns of a table have the types that SQLite knows')
+                    return generated
+                for routine in self.sqlite_row_functions(node, layout, request):
+                    generated.append(routine)
+        return generated
+
+    fn bind_record_derives(self, nodes: list[Node]) -> None:
+        for node in nodes:
+            if node.kind == 'RecordDeclaration' and self.derived_names.get(node.value) is not None:
+                let layout = self.records.get(node.value)
+                let index = self.functions.get(record_static_name(node.value, 'from_row'), -1)
+                if layout is RecordLayout and index >= 0:
+                    layout.static_methods.set('from_row', self.signatures.get(index))
+
+    fn sqlite_row_functions(self, node: Node, layout: RecordLayout, request: Node) -> list[Node]:
+        let library = self.modules.get('std.data.sqlite')
+        if library is not ModuleExports:
+            self.skip(request.token)
+            return []
+        let names: map[string, string] = {
+            'row_from_sqlite': record_static_name(layout.source_name, 'from_row'),
+            'GeneratedRecord': layout.source_name,
+        }
+        for internal, exposed in {'GeneratedRow': 'Row', 'GeneratedSqliteError': 'SqliteError'}:
+            let kind = exposed == 'Row' ? library.named_types.get(exposed, '') : library.record_types.get(exposed, '')
+            if kind == '':
+                self.skip(request.token)
+                return []
+            let alias = `.derive.sqlite.{exposed}`
+            names.set(internal, alias)
+            self.records.import_named_type(alias, kind, library.layouts)
+        let routines = ['column', 'field', 'bool_of', 'byte_of', 'int8_of', 'int32_of', 'int64_of',
+                        'float32_of', 'float64_of', 'string_of', 'enum_of', 'bytes_of']
+        for source in routines:
+            let signature = library.proof_functions.get(source)
+            if signature is not Signature:
+                self.skip(request.token)
+                return []
+            for kind in signature.parameter_types:
+                self.records.import_type(kind, library.layouts)
+            self.records.import_type(signature.return_type, library.layouts)
+            let alias = `.derive.sqlite.{source}`
+            names.set(`sqlite_{source}`, alias)
+            self.imported_functions.set(alias, signature)
+        let defaults: map[string, Node] = {}
+        let lines: list[string] = []
+        let fields: list[string] = []
+        for column in node.children:
+            if column.kind != 'RecordField':
+                continue
+            let declared = layout.field(column.value)
+            if declared is not RecordField:
+                self.skip(column.token)
+                return []
+            if column.children.get(0).kind != 'TypeAnnotation':
+                self.error(column.token, 'E0410',
+                           `Field '{layout.source_name}.{column.value}' needs a type, which decides what its column can have`)
+                return []
+            let read = self.sqlite_row_reader(declared.kind)
+            if read == '':
+                self.error(column.token, 'E0410', `'{layout.source_name}' cannot derive {request.value}: the field '{column.value}' does not have it`,
+                           note=`SQLite has no value for the type {self.records.shown(declared.kind, source_types=true)}`)
+                return []
+            let index = fields.len()
+            let name = `read_sqlite_field{index}`
+            names.set(name, record_static_name(layout.source_name, `row_field{index}`))
+            let type_name = `GeneratedColumn{index}`
+            let type_alias = record_static_name(layout.source_name, `row_type{index}`)
+            names.set(type_name, type_alias)
+            self.records.import_named_type(type_alias, declared.kind, self.records)
+            let optional = self.records.base(declared.kind) == 'Option'
+            let source = optional ? self.records.arguments(declared.kind).get(0) : declared.kind
+            let parameter = `GeneratedMember{index}`
+            if read == 'enum_of':
+                let alias = record_static_name(layout.source_name, `row_member{index}`)
+                names.set(parameter, alias)
+                self.records.import_named_type(alias, source, self.records)
+            let converter = read == 'enum_of' ? `sqlite_{read}[{parameter}]` : `sqlite_{read}`
+            let key = `'{column.value}'`
+            lines.append(`fn {name}(row: GeneratedRow) -> Result[{type_name}, GeneratedSqliteError]:`)
+            if declared.has_default:
+                let default_name = `stored_default{index}`
+                defaults.set(default_name, column.children.get(1))
+                lines.append(`    if not ({key} in row):`)
+                lines.append(`        return Ok({default_name})`)
+            lines.append(`    let cell = try sqlite_column(row, {key})`)
+            if optional:
+                lines.append('    if cell is None:')
+                lines.append('        return Ok(None)')
+            lines.append(`    return Ok(try sqlite_field({key}, {converter}(cell)))`)
+            lines.append('')
+            fields.append(`{column.value}: try {name}(row)`)
+        lines.append(`fn row_from_sqlite(row: GeneratedRow) -> Result[GeneratedRecord, GeneratedSqliteError]:`)
+        lines.append(`    return Ok(GeneratedRecord \{ {', '.join(fields)} \})`)
+        let scanned = scan(lines)
+        let parsed = Parser(scanned.tokens).parse()
+        if scanned.errors.len() != 0 or parsed.errors.len() != 0:
+            self.skip(request.token)
+            return []
+        let offset = self.exports.contract_lines.len() + self.generated_positions
+        self.generated_positions += lines.len() + 1
+        let functions: list[Node] = []
+        for routine in parsed.nodes:
+            functions.append(self.sqlite_generated_node(routine, names, defaults, offset))
+        return functions
+
+    fn sqlite_generated_node(self, node: Node, names: map[string, string], defaults: map[string, Node], offset: int64) -> Node:
+        if node.kind == 'Identifier':
+            let fallback = defaults.get(node.value)
+            if fallback is Node:
+                return fallback
+        let children: list[Node] = []
+        for child in node.children:
+            children.append(self.sqlite_generated_node(child, names, defaults, offset))
+        let name = node.kind in ['CallExpression', 'Identifier', 'FunctionDeclaration', 'TypeAnnotation', 'RecordLiteral'] ? names.get(node.value, node.value) : node.value
+        let token = Token { ...node.token, line: node.token.line + offset }
+        return Node(node.kind, name, token, children)
+
+    fn sqlite_row_reader(self, kind: string) -> string:
+        let value = self.records.base(kind) == 'Option' ? self.records.arguments(kind).get(0) : kind
+        if value in ['bool', 'byte', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
+            return `{value}_of`
+        if value == 'list[byte]':
+            return 'bytes_of'
+        let enumeration = self.records.enum_type(value)
+        if enumeration is EnumLayout and enumeration.generics.names.len() == 0:
+            for name in enumeration.variants:
+                let variant = self.records.get(enumeration.records.get(name, ''))
+                if variant is not RecordLayout or variant.fields.len() != 0:
+                    return ''
+            return 'enum_of'
+        return ''

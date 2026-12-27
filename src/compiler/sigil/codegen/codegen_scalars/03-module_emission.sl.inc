@@ -230,7 +230,10 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
             for line in try emitter.lower(invariant, false, []):
                 sections.append(line)
-    for parsed in unit.nodes:
+    let nodes = unit.nodes.clone()
+    for generated in unit.analysis.generated_functions:
+        nodes.append(generated)
+    for parsed in nodes:
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
         let declaration = source_declaration(parsed)

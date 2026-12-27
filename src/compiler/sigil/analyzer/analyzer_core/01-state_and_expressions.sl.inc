@@ -1,6 +1,7 @@
-from analyzer_records import WEAK_TYPE
-from lexer_core import Token
+from analyzer_records import WEAK_TYPE, record_static_name
+from lexer_core import Token, scan
 from parser_ast import Node
+from parser_core import Parser
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, mentions_array_type, merge_class_orders
 from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
@@ -38,6 +39,8 @@ class ContractProofRequest:
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
     pub errors: list[AnalysisIssue] = []
+    generated_positions: int64 = 0
+    pub generated_functions: list[Node] = []
     open_results: list[AnalysisIssue] = []
     open_variants: list[OpenVariant] = []
     pub unsupported: Option[Token] = None
@@ -241,6 +244,10 @@ export class ScalarAnalysis:
             let layout = self.classes.get(class_name)
             if layout is ClassLayout:
                 return self.class_namespace(node, node, layout, expected)
+            if receiver < 0 and node.children.len() == 1:
+                let record_layout = self.records.get(node.value)
+                if record_layout is RecordLayout and record_layout.static_methods.get(node.children.get(0).value) is Signature:
+                    return self.record_static_call(node, node.children.get(0), record_layout, expected)
             let enumeration = self.enum_access(node, expected)
             if enumeration is not None:
                 return enumeration ?? ''

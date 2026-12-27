@@ -161,6 +161,10 @@
             let layout = self.classes.get(self.records.class_types.get(next, ''))
             if layout is ClassLayout:
                 return self.class_namespace(node, member, layout, expected)
+            let record_layout = self.records.get(next)
+            let access = member.children.get(0)
+            if record_layout is RecordLayout and record_layout.static_methods.get(access.value) is Signature:
+                return self.record_static_call(node, access, record_layout, expected)
             if self.module_paths.get(next) is None and not self.namespace_paths.contains(next):
                 self.skip(member.token)
                 return ''
@@ -739,11 +743,15 @@
         if self.errors.len() == 0 and self.unsupported is None:
             for layout in self.class_order:
                 self.inherit_constructor(layout)
+        self.generated_functions := self.add_record_derives(nodes)
+        for generated in self.generated_functions:
+            nodes.append(generated)
         for node in nodes:
             if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':
                 self.register(node)
             else if node.kind == 'ExternWrapper':
                 self.register_extern(node)
+        self.bind_record_derives(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
         self.analyze_record_invariants()
