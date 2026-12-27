@@ -280,6 +280,9 @@
         if nodes.len() == 0:
             return
         let anchor = nodes.get(0).token
+        if self.module_name == 'std.formats.binary':
+            self.register_binary(anchor)
+            return
         if self.module_name == 'std.formats.json':
             self.records.install_json()
             self.exports.named_types.set('Json', JSON_TYPE)
