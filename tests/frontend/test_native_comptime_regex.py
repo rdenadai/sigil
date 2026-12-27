@@ -61,3 +61,68 @@ fn main():
     assert diagnostic["code"] == code
     assert message in diagnostic["message"]
     assert diagnostic["note"] == note
+
+
+@pytest.mark.e2e
+def test_native_comptime_regex_parse_preserves_the_result_and_error_fields(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        r"""import std.formats.regex as regex
+from std.formats.regex import RegexError, parse as parse_pattern
+
+fn lookup(pattern: string, text: string) -> Result[bool, RegexError]:
+    let compiled = try parse_pattern(pattern)
+    return Ok(compiled.match(text))
+
+fn verdict(pattern: string, text: string) -> string:
+    return match lookup(pattern, text):
+        Ok(found) => found ? 'yes' : 'no'
+        Err(issue) => `{issue.position}: {issue.message}`
+
+fn failure(pattern: string) -> RegexError:
+    return match regex.parse(pattern):
+        Ok(_) => RegexError { message: 'valid', position: -1 }
+        Err(issue) => issue
+
+const MISTAKE = comptime(failure('é('))
+
+fn main():
+    print(comptime(verdict(r'^\p{L}+$', 'olá')))
+    print(comptime(verdict(r'^\p{L}+$', 'olá123')))
+    print(comptime(verdict('(', 'abc')))
+    print(MISTAKE.position)
+    print(MISTAKE.message)
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "yes\nno\n0: expected a ')' for this '('\n1\nexpected a ')' for this '('\n",
+        "",
+    )
+
+
+def test_native_comptime_regex_parse_cannot_embed_an_opaque_program(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.regex as regex
+from std.formats.regex import Regex
+
+fn extract() -> list[Regex]:
+    return match regex.parse('x'):
+        Ok(program) => [program]
+        Err(_) => []
+
+fn main():
+    let programs = comptime(extract())
+    print(programs.len())
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0407", 10, 20)
+    assert diagnostic["message"] == "native comptime cannot embed a class inside this value yet"

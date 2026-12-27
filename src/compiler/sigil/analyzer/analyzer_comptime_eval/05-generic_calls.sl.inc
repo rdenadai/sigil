@@ -81,6 +81,9 @@
         if defining_module == 'std.formats.regex' and signature.pure:
             if signature.native_intrinsic == 'sigil_regex_compile':
                 return self.constant_regex_compile(values.get(0), result_kind)
+            if signature.native_intrinsic == 'sigil_regex_parse':
+                self.records.import_type(result_kind, target)
+                return self.constant_regex_parse(values.get(0), result_kind)
             if signature.native_intrinsic == 'sigil_regex_match':
                 return self.constant_regex_match(node, values.get(0), values.get(1))
         let execution = try self.constant_call_body(signature, locals, depth, result_kind, defining_module)
