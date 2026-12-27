@@ -1,6 +1,9 @@
 """Exercise imported calls in the standalone compile-time evaluator."""
 
 from pathlib import Path
+import json
+import os
+import subprocess
 
 import pytest
 
@@ -52,3 +55,48 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "339\n42\n", "")
+
+
+@pytest.mark.parametrize(
+    ("worker", "source", "code"),
+    [
+        (
+            """fn emit() -> int32:
+    print('effect')
+    return 1
+
+export fn run() -> int32:
+    return emit()
+""",
+            "from worker import run\n\nconst RESULT = comptime run()\n",
+            "E0406",
+        ),
+        (
+            """fn forever() -> int32:
+    return forever()
+
+export fn run() -> int32:
+    return forever()
+""",
+            "import worker as work\n\nconst RESULT = comptime work.run()\n",
+            "E0409",
+        ),
+    ],
+)
+def test_native_comptime_checks_effects_and_recursion_across_imports(
+    native_codegen: Path, tmp_path: Path, worker: str, source: str, code: str
+) -> None:
+    (tmp_path / "worker.sl").write_text(worker, encoding="utf-8")
+    main = tmp_path / "main.sl"
+    main.write_text(source, encoding="utf-8")
+    checked = subprocess.run(
+        [native_codegen, "check", "--format=json", main],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(entry["code"], entry["stage"]) for entry in diagnostics] == [(code, "analyzer")]
