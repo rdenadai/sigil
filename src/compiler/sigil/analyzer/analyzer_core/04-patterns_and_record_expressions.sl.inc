@@ -1,4 +1,7 @@
     fn covered_union_arm(self, subject: string, pattern: Node, earlier: list[Node]) -> bool:
+        if pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern']:
+            let matches = self.union_shape_members(pattern, self.union_members(subject))
+            return matches.len() == 1 and self.covered_member(matches.get(0), earlier)
         if pattern.kind != 'TypePattern':
             if self.records.base(subject) != 'Union':
                 return false
@@ -31,6 +34,8 @@
             return self.alternative_pattern(pattern, subject, names)
         if (self.records.base(subject) == 'Union' or
                 (self.records.base(subject) == 'Option' and self.records.base(self.records.arguments(subject).get(0)) == 'Union')):
+            return self.union_pattern(pattern, subject, names)
+        if option and pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern', 'ResultPattern']:
             return self.union_pattern(pattern, subject, names)
         if pattern.kind == 'RangePattern':
             return self.range_pattern(pattern, subject)
@@ -259,6 +264,8 @@
         let last = node.children.get(node.children.len() - 1)
         let final = last.children.get(0)
         let covered = union_subject ? self.covers_union(subject, patterns) : covers_match(subject, patterns, self.records)
+        if not covered and family == 'Option' and self.records.enum_type(self.records.arguments(subject).get(0)) is None:
+            covered := self.covers_union(subject, patterns)
         if family == 'tuple' and not covered:
             for pattern in patterns:
                 covered := covered or covers_fixed_tuple(pattern)

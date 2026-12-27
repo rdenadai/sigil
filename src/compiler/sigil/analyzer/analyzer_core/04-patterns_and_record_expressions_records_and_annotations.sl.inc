@@ -1,5 +1,9 @@
     fn record_literal(self, node: Node, expected: string) -> string:
-        let kind = node.value == 'PipelineError' and not self.records.contains(node.value) ? 'sigil_module_3_std_8_language_4_core___PipelineError' : node.value
+        let alias = match self.records.alias_type(node.value):
+            Ok(kind) => kind
+            Err(issue) => self.annotation_issue(issue)
+        let kind = (alias != '' ? alias : node.value == 'PipelineError' and not self.records.contains(node.value) ?
+                    'sigil_module_3_std_8_language_4_core___PipelineError' : node.value)
         let layout = self.records.get(kind)
         if self.lookup(node.value) >= 0:
             self.skip(node.token)
@@ -30,7 +34,7 @@
                     self.open_variants.append(OpenVariant { label: layout.source_name, token: node.token })
                 self.annotate(node, result, variant=variant)
                 return result
-            return self.construct_record(node, layout, expected)
+            return self.construct_record(node, layout, alias == '' ? expected : alias)
         let enumeration = self.records.enum_type(node.value)
         if enumeration is EnumLayout:
             self.error(node.token, 'E0300', `'{node.value}' is an enum: a value needs one of its variants`)

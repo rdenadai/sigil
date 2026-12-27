@@ -485,6 +485,8 @@ class ScalarFunction:
             return self.check_refined_operand(node, kind, Operand { kind: storage, value: real })
         if object_call is Annotation and object_call.reference_module == '@refinement-cast':
             return self.cast_refinement(node, kind)
+        if object_call is Annotation and object_call.reference_module == '@alias-cast':
+            return self.cast(node, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module == '@class-arithmetic':

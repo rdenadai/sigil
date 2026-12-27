@@ -63,7 +63,7 @@
 
     fn record_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
         let layout = self.records.get(subject)
-        let written = self.records.get(pattern.value)
+        let written = self.records.get(self.pattern_nominal_kind(pattern))
         if layout is RecordLayout and written is RecordLayout and layout.name == written.name:
             return self.record_pattern_fields(pattern, subject, layout, names)
         self.skip(pattern.token)
@@ -296,6 +296,44 @@
         self.annotate(node, 'bool', '@type-test', requested)
         return 'bool'
 
+    fn pattern_nominal_kind(self, pattern: Node) -> string:
+        let alias = self.records.alias_type(pattern.value)
+        let kind = match alias:
+            Ok(value) => value
+            Err(_) => ''
+        if kind != '':
+            return kind
+        let layout = self.records.get(pattern.value)
+        if layout is RecordLayout:
+            return layout.name
+        return self.records.class_types.get(pattern.value, '')
+
+    fn union_shape_members(self, pattern: Node, variants: list[string]) -> list[string]:
+        let matches: list[string] = []
+        if pattern.kind == 'StructPattern':
+            let nominal = self.records.base(self.pattern_nominal_kind(pattern))
+            for kind in variants:
+                if self.records.base(kind) == nominal:
+                    matches.append(kind)
+        else if pattern.kind == 'ListPattern':
+            for kind in variants:
+                if self.records.base(kind) == 'list':
+                    matches.append(kind)
+        else if pattern.kind == 'ResultPattern':
+            for kind in variants:
+                if self.records.base(kind) == 'Result':
+                    matches.append(kind)
+        else if pattern.kind == 'TuplePattern':
+            let count = pattern.children.len()
+            let rest = count > 0 and pattern.children.get(count - 1).kind == 'RestPattern'
+            let prefix = rest ? count - 1 : count
+            for kind in variants:
+                let arguments = self.records.arguments(kind)
+                let family = self.records.base(kind)
+                if family in ['tuple', 'Entry'] and (rest and arguments.len() >= prefix or not rest and arguments.len() == prefix):
+                    matches.append(kind)
+        return matches
+
     fn union_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
         let variants = self.union_members(subject)
         if pattern.kind == 'TypePattern':
@@ -310,6 +348,28 @@
                     return false
             self.annotate(pattern, selected, selects_member=true)
             return self.check_pattern(pattern.children.get(0), selected, names)
+        if pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern', 'ResultPattern']:
+            if pattern.kind == 'StructPattern' and self.pattern_nominal_kind(pattern) == '':
+                self.error(pattern.token, 'E0361', `Unknown record or class '{pattern.value}'`)
+                return false
+            let choices = self.union_shape_members(pattern, variants)
+            let shape = match pattern.kind:
+                'StructPattern' => pattern.value
+                'ListPattern' => 'a list pattern'
+                'TuplePattern' => 'a tuple pattern'
+                _ => 'a Result pattern'
+            let shown = self.records.shown(subject)
+            if choices.len() == 0:
+                self.error(pattern.token, 'E0322', `{shape} matches no member of {shown}`)
+                return false
+            if choices.len() > 1:
+                self.error(pattern.token, 'E0324', `{shape} could match more than one member of {shown}`)
+                return false
+            let selected = choices.get(0)
+            if not self.check_pattern(pattern, selected, names):
+                return false
+            self.annotate(pattern, selected, selects_member=true)
+            return true
         if pattern.kind == 'NoneLiteral':
             if self.records.base(subject) == 'Option':
                 self.annotate(pattern, subject)
@@ -381,6 +441,8 @@
                 let kind = self.annotation(pattern.children.get(1))
                 if kind == candidate or (self.records.base(kind) == 'Union' and self.records.arguments(kind).contains(candidate)):
                     return true
+            if self.whole_member_pattern(pattern) and self.union_shape_members(pattern, [candidate]).contains(candidate):
+                return true
             if candidate == 'bool' and pattern.kind == 'BooleanLiteral':
                 positive := positive or pattern.value == 'true'
                 negative := negative or pattern.value == 'false'
