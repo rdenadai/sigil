@@ -572,6 +572,20 @@ static int sigilc_wait_git(pid_t child) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -ECHILD;
 }
 
+/* A Git hook can export the checkout's paths even when its child names another repository. */
+static int sigilc_git_repository_variable(const char *value) {
+    static const char *const names[] = {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES=", "GIT_COMMON_DIR=", "GIT_DIR=", "GIT_GRAFT_FILE=",
+        "GIT_IMPLICIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_INTERNAL_SUPER_PREFIX=", "GIT_NAMESPACE=",
+        "GIT_NO_REPLACE_OBJECTS=", "GIT_OBJECT_DIRECTORY=", "GIT_PREFIX=", "GIT_QUARANTINE_PATH=",
+        "GIT_REPLACE_REF_BASE=", "GIT_SHALLOW_FILE=", "GIT_WORK_TREE="
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        if (strncmp(value, names[i], strlen(names[i])) == 0) return 1;
+    }
+    return 0;
+}
+
 int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *input, const char *output) {
     if (count <= 0 || count > 64 || size < count || (uint64_t)size > SIZE_MAX) return -EINVAL;
     char *arguments[66] = {"git"};
@@ -587,17 +601,18 @@ int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *in
 
     size_t length = 0;
     while (environ[length] != NULL) ++length;
-    char **environment = calloc(length + 3, sizeof(*environment));
+    char **environment = calloc(length + 4, sizeof(*environment));
     if (environment == NULL) return -ENOMEM;
     size_t copied = 0;
     int ssh_configured = 0;
     for (size_t i = 0; i < length; ++i) {
         const char *item = environ[i];
-        if (strncmp(item, "GIT_TERMINAL_PROMPT=", 20) == 0) continue;
+        if (strncmp(item, "GIT_TERMINAL_PROMPT=", 20) == 0 || sigilc_git_repository_variable(item)) continue;
         if (strncmp(item, "GIT_SSH=", 8) == 0 || strncmp(item, "GIT_SSH_COMMAND=", 16) == 0) ssh_configured = 1;
         environment[copied++] = environ[i];
     }
     environment[copied++] = "GIT_TERMINAL_PROMPT=0";
+    environment[copied++] = "GIT_NO_REPLACE_OBJECTS=1";
     if (!ssh_configured) environment[copied++] = "GIT_SSH_COMMAND=ssh -o BatchMode=yes";
 
     posix_spawn_file_actions_t actions;

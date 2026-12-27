@@ -601,3 +601,60 @@ def test_native_fetch_migrates_legacy_checksum_without_moving_the_commit(
     assert lock.read_bytes() == modern
     [tree] = list((cache / "sigil" / "src").iterdir())
     assert not (tree / "change").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the fetch uses Git as its transport")
+def test_native_fetch_shares_a_mirror_and_ignores_git_hook_repository_paths(
+    compiler_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repository"
+    calling_checkout = tmp_path / "calling-checkout"
+    package(repository, "words")
+    package(calling_checkout, "unrelated")
+    for checkout in (repository, calling_checkout):
+        for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "fixture"]):
+            subprocess.run(
+                ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *command],
+                cwd=checkout,
+                check=True,
+            )
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    caller_state = (calling_checkout / ".git" / "index").read_bytes()
+    caller_objects = sorted(path.relative_to(calling_checkout) for path in (calling_checkout / ".git").rglob("*"))
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(shutil.which("git"))
+    environment = {
+        **os.environ,
+        "PATH": str(tools),
+        "GIT_DIR": str(calling_checkout / ".git"),
+        "GIT_COMMON_DIR": str(calling_checkout / ".git"),
+        "GIT_OBJECT_DIRECTORY": str(calling_checkout / ".git" / "objects"),
+        "GIT_INDEX_FILE": str(calling_checkout / ".git" / "index"),
+        "GIT_WORK_TREE": str(calling_checkout),
+    }
+    roots = [tmp_path / "first", tmp_path / "second"]
+    for root in roots:
+        package(root, root.name, {"words": f'{{ git = "{repository.as_uri()}", rev = "{commit}" }}'})
+    commands = [
+        subprocess.Popen(
+            [str(compiler_path), "fetch", str(root)], env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        for root in roots
+    ]
+    try:
+        for process in commands:
+            output, error = process.communicate(timeout=30)
+            assert (process.returncode, output, error) == (0, b"", b"Updated sigil.lock\n")
+    finally:
+        for process in commands:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+    assert (roots[0] / "sigil.lock").read_bytes() == (roots[1] / "sigil.lock").read_bytes()
+    assert list((cache / "sigil" / "git").glob("*/HEAD"))
+    assert len(list((cache / "sigil" / "src").iterdir())) == 1
+    assert (calling_checkout / ".git" / "index").read_bytes() == caller_state
+    assert sorted(path.relative_to(calling_checkout) for path in (calling_checkout / ".git").rglob("*")) == caller_objects
