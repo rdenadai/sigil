@@ -14,6 +14,28 @@ record Example:
     exit_code: int32
     stdout: Option[string]
 
+@derive(FromJson)
+record Diagnostic:
+    stage: string
+    severity: string
+    code: Option[string]
+    message: string
+    file: string
+    line: Option[int64]
+    column: Option[int64]
+    endLine: Option[int64]
+    endColumn: Option[int64]
+
+@derive(FromJson)
+record RejectedExample:
+    path: string
+    diagnostics: list[Diagnostic]
+
+@derive(FromJson)
+record DiagnosticOutput:
+    schema: string
+    diagnostics: list[Diagnostic]
+
 record AuditError:
     message: string
 
@@ -53,12 +75,24 @@ async fn check_example(compiler: string, example: Example, output: string) -> Re
         return Err(AuditError { message: 'optimized run differs in exit code, stdout or stderr' })
     return Ok(None)
 
+async fn check_rejection(compiler: string, example: RejectedExample) -> Result[None, Error]:
+    let run = try await invoke(compiler, ['check', '--format=json', path.join('docs/examples', example.path)], 30)
+    if not process.success(run.status):
+        return Err(AuditError { message: `check failed\n{encoding.from_utf8_lossy(run.stderr)}` })
+    let raw = encoding.from_utf8_lossy(run.stdout)
+    let report = try json.parse_as[DiagnosticOutput](raw)
+    if report.schema != 'sigilc.diagnostics/1' or report.diagnostics != example.diagnostics:
+        return Err(AuditError { message: `unexpected diagnostics\n{raw}` })
+    return Ok(None)
+
 async fn main() -> Result[None, Error]:
     let args = env.args()
     if args.len() not in [2, 3]:
         return Err(AuditError { message: 'usage: run_examples COMPILER BUILD_DIR [PATH_SUBSTRING]' })
     let raw = try await io.read_text('tests/e2e/example_expectations.json')
     let examples = try json.parse_as[list[Example]](raw)
+    let rejected_raw = try await io.read_text('tests/e2e/example_diagnostics.json')
+    let rejections = try json.parse_as[list[RejectedExample]](rejected_raw)
     let compiler = args.get(0)
     let output = try path.absolute(args.get(1))
     let filter = args.get(2, '')
@@ -75,8 +109,21 @@ async fn main() -> Result[None, Error]:
         else:
             failed += 1
     print(`{passed} passed, {failed} failed`)
-    if passed + failed == 0:
+    let rejected: int64 = 0
+    let wrong: int64 = 0
+    for example in rejections:
+        if not example.path.contains(filter):
+            continue
+        let successful = match await check_rejection(compiler, example):
+            Ok(_) => true
+            Err(error) => report_failure(example.path, error.message)
+        if successful:
+            rejected += 1
+        else:
+            wrong += 1
+    print(`{rejected} diagnostic cases passed, {wrong} failed`)
+    if passed + failed + rejected + wrong == 0:
         return Err(AuditError { message: `No examples match '{filter}'` })
-    if failed != 0:
+    if failed + wrong != 0:
         return Err(AuditError { message: 'Example audit failed' })
     return Ok(None)

@@ -131,7 +131,9 @@ Coverage of package, test runner and program behavior is tracked in #466.
 
 Run from the repository root with a standalone compiler and its runtime
 archive. The runner checks the shared Python fixture for expected exit codes
-and output, then compares each normal build with an optimized build.
+and output, then compares each normal build with an optimized build. For
+reserved syntax examples, it compares diagnostic stages, codes, messages
+and spans with the reference compiler's results.
 
 ```sh
 compiler=/absolute/path/to/sigil
