@@ -331,6 +331,14 @@ class Loud(Counter):
         (LINEAR_LIST + "    names.append('caio')\n", None, ["analyzer"]),
         (LINEAR_MATCH + "transaction.commit()\n", None, []),
         (LINEAR_MATCH + "'unfinished'\n", None, ["analyzer"]),
+        (
+            "import std.files.fs as fs\n"
+            "fn main() -> None:\n"
+            "    let info = fs.FileInfo { kind: 'file', size: 10, modified_ms: 0, mode: 0 }\n"
+            "    print(info.kind)\n",
+            None,
+            ["analyzer"],
+        ),
     ],
 )
 def test_standalone_check_matches_reference_json(

@@ -4,6 +4,7 @@ from dataclasses import fields
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -11,6 +12,19 @@ from src.frontend.build import prepare_sources
 from src import runtime_sources
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_the_stage_zero_reference_accepts_the_native_sources(tmp_path: Path) -> None:
+    """The pinned Python compiler must accept the source of the native compiler."""
+    prepare_sources(tmp_path, llvm=True)
+    checked = subprocess.run(
+        [sys.executable, "-m", "src.cli", "check", str(tmp_path / "frontend.sl")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr
 
 
 def test_c_names_bootstrap_snapshot_matches_reference(tmp_path: Path) -> None:
