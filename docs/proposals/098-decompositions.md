@@ -20,6 +20,9 @@ points differ most? Which columns say the same thing twice? How do two values mo
 answer comes from one of four well-known ways to split a matrix. SEP-089 left them out, because their
 signs needed a rule.
 
+This proposal also ports all six existing linear algebra functions from the C runtime to Sigil.
+The complete module uses the same library and kernel structure for the existing operations and the new decompositions.
+
 ## Proposal
 
 ```sigil
@@ -88,7 +91,7 @@ keeps `float32`. The fields of the three records are always `Matrix[float64]`: t
 
 ## Written in Sigil
 
-All four functions are written in Sigil. The prototypes were compared with LAPACK through OpenBLAS 0.3.29 on
+The four new decompositions were prototyped in Sigil. The prototypes were compared with LAPACK through OpenBLAS 0.3.29 on
 one thread, using square matrices on an Intel i7-8750H with other work running. The SVD column measures the
 one-sided Jacobi prototype and serves as a baseline for the faster method specified below.
 
@@ -145,12 +148,30 @@ kernel for it. The names and the rules stay the same: `transpose` becomes the tr
 means equal to that. Until then a complex matrix is a compile-time error. This proposal does the real numbers
 first.
 
-### The functions that exist
+### Port the existing functions to Sigil
 
-`solve`, `inverse`, `determinant`, `rank`, `least_squares`, and `norm` are 413 lines of C. **They should move to Sigil
-later, one at a time, and not in this proposal.** They work and are well tested, and a program would notice nothing. The
-reasons to move them are one language for the whole module, and complex numbers: a new version is better written in
-Sigil. The rule for each: the same tests pass, and it is not slower.
+Port `solve`, `inverse`, `determinant`, `rank`, `least_squares`, and `norm` from `src/runtime/matrix/linalg.c` as
+part of SEP-098. Keep the public API and numerical contract of [SEP-089](089-linear-algebra.md). Put the API and
+its checks in `std.numbers.linalg` and the numerical loops in the Sigil kernels described above. Port the helpers
+specific to these routines, including conversion of a computed result back to `float32`.
+
+| Functions | Algorithm and numerical behavior to carry over |
+|---|---|
+| `solve`, `inverse` | Share pivoted LU, power-of-two row and column scaling, and the reciprocal condition estimate. Preserve the singularity threshold and `LinalgError` messages for each operation. Support all existing right-hand-side shapes for `solve`. |
+| `determinant` | Reuse the LU factors, the sign from the row permutations, and the exponent bookkeeping that keeps the product of pivots in range. Preserve zero for an exactly singular factorization and NaN for nonfinite input. |
+| `least_squares`, `rank` | Share column-pivoted Householder QR. Preserve each operation's scaling and rank threshold. Least squares can scale columns individually and restore the units of the result. Rank uses a common scale so the relative magnitudes of columns still count. |
+| `norm` | Compute the Frobenius norm with a scaled sum of squares for inputs near the floating-point limits. Preserve the results for empty input, NaN, and infinity. |
+
+Carry over the shape checks, vector and matrix result shapes, `float32` and `float64` result selection, and
+nonfinite and empty cases. Validate each port against the existing C implementation before switching its calls.
+The existing CLI and native tests must pass. Include scale extremes, cases on both sides of the numerical rank
+and singularity thresholds, and systems with several right-hand sides. Compare numerical results within the
+tolerances of SEP-089 and require agreement on rank and on success or error. Benchmark each full public call on
+representative shapes and types with matched settings to verify performance parity.
+
+The ports may land separately under this SEP. The milestone is complete when all six functions and the four new
+decompositions run through the Sigil implementation. Remove the superseded C entry points and runtime wiring
+after their callers have switched and the tests and benchmarks pass.
 
 ## Complete example
 
@@ -226,17 +247,17 @@ fn main() -> Result[None, Error]:
 | Signs | the rule above, so that the same matrix gives the same parts |
 | A matrix that is not symmetric | ends the program. NumPy reads one half and says nothing |
 | `float32` in the records | no: always `float64` |
-| `rank` and `least_squares` by `svd` from now on? | no: they stay as SEP-089 describes them |
+| How do `rank` and `least_squares` compute their results? | column-pivoted Householder QR in Sigil, with the thresholds of SEP-089 |
 | Which SVD method ships first? | Householder bidiagonalization and divide and conquer in Sigil. The initial release requires a measured speedup over Jacobi on large matrices. |
+| Which existing functions move from C to Sigil? | all six functions from SEP-089, as part of SEP-098 |
 | An enum or an option | none is needed |
 
 ## Decisions for review
 
 | Question | Recommendation |
 |---|---|
-| Move `solve` and the others from C to Sigil? | yes, but later and one at a time |
 | The name `eigh`? It is short and known from NumPy, but the `h` says little | `eigh`: who needs it will search for that name |
-| All four at once? | yes. If one has to wait, `svd` is the most work and the most useful, and `qr` the least asked for |
+| Land all four new decompositions together? | yes. If they are split into separate changes, prioritize `svd`. |
 
 ## Not included
 
