@@ -25,12 +25,20 @@
         signature.generator_element := declared.generator_element
         signature.native_intrinsic := declared.native_intrinsic
         let specialized = `{label}.types.{encoding.hex(encoding.utf8(', '.join(arguments)))}`
-        return Ok(FunctionSpecialization(specialized, signature, bindings))
+        let instance = FunctionSpecialization(specialized, signature, bindings)
+        instance.arguments := arguments
+        return Ok(instance)
 
     fn lower_specialization(self, specialization: FunctionSpecialization) -> Result[list[string], CodegenError]:
         let signature = specialization.signature
         if not supported_body_signature(signature, self.layouts):
             return Err(CodegenError { message: `Native codegen has no lowering for specialization of {signature.name}` })
+        let method = specialization.method
+        if method is ClassMethod:
+            let layout = self.layouts.object_layout(specialization.receiver)
+            if layout is not LoweredClass or signature.asynchronous:
+                return Err(unsupported(method.node))
+            return self.lower_method(layout, method, specialization)
         self.specialized_label := specialization.label
         self.substitutions := specialization.bindings
         return signature.asynchronous ? self.lower_async(signature, false, []) : self.lower(signature, false, [])

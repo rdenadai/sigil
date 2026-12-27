@@ -145,11 +145,37 @@ export class FunctionSpecialization:
     pub label: string
     pub signature: Signature
     pub bindings: map[string, string]
+    pub arguments: list[string] = []
+    pub receiver: string = ''
+    pub method: Option[ClassMethod] = None
 
     fn new(label: string, signature: Signature, bindings: map[string, string]):
         self.label = label
         self.signature = signature
         self.bindings = bindings
+
+export class MethodDispatch:
+    pub label: string
+    pub receiver: string
+    pub signature: Signature
+    pub arguments: list[string]
+    pub from_super: bool
+    pub targets: map[string, string] = {}
+
+    fn new(label: string, receiver: string, signature: Signature, arguments: list[string], from_super: bool):
+        self.label = label
+        self.receiver = receiver
+        self.signature = signature
+        self.arguments = arguments
+        self.from_super = from_super
+
+export class MethodDispatchTarget:
+    pub dispatch: MethodDispatch
+    pub layout: LoweredClass
+
+    fn new(dispatch: MethodDispatch, layout: LoweredClass):
+        self.dispatch = dispatch
+        self.layout = layout
 
 export class LoweredTypes:
     records: map[string, LoweredRecord] = {}
@@ -172,6 +198,9 @@ export class LoweredTypes:
     pub specialization_indices: map[string, map[string, SpecializedCall]] = {}
     pub specializations: list[FunctionSpecialization] = []
     specialization_labels: set[string] = {}
+    pub method_dispatches: list[MethodDispatch] = []
+    pub pending_method_targets: list[MethodDispatchTarget] = []
+    method_dispatch_labels: set[string] = {}
     pub defaults: list[DefaultExpression] = []
     default_labels: set[string] = {}
     pub text_types: list[string] = []
@@ -297,11 +326,23 @@ export class LoweredTypes:
                                   equality_root, records.has_core_method(kind, 'hash'))
         self.objects.set(kind, layout)
         self.pending_objects.append(layout)
+        for dispatch in self.method_dispatches:
+            self.register_method_target(dispatch, layout)
         return layout
 
     pub fn register_specialization(self, specialization: FunctionSpecialization) -> None:
         if self.specialization_labels.add(specialization.label):
             self.specializations.append(specialization)
+
+    pub fn register_method_dispatch(self, dispatch: MethodDispatch) -> None:
+        if self.method_dispatch_labels.add(dispatch.label):
+            self.method_dispatches.append(dispatch)
+            for layout in self.pending_objects:
+                self.register_method_target(dispatch, layout)
+
+    fn register_method_target(self, dispatch: MethodDispatch, layout: LoweredClass) -> None:
+        if not layout.source.is_abstract and layout.source.order.contains(dispatch.receiver):
+            self.pending_method_targets.append(MethodDispatchTarget(dispatch, layout))
 
     pub fn register_default(self, definition: DefaultExpression) -> None:
         if self.default_labels.add(definition.label):

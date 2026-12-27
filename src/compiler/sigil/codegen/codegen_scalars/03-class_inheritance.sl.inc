@@ -30,11 +30,19 @@
         let receiver = self.hold_argument(self.load_slot(stored, ancestor.source.name))
         let instance = Operand { ...receiver, kind: ancestor.source.name }
         let callee = class_symbol(ancestor.source.name, `method.{member.value}`)
-        let arguments = try self.call_arguments(member, method.signature, ancestor.source.module_name, callee, instance,
-                                                bindings=method.signature.class_bindings)
-        let target = self.layouts.has_multiple_inheritance ?
-            self.super_dispatch(instance.value, current.source.name, member.value, callee) : callee
-        let result = self.object_invoke(target, method.signature.return_type, arguments, instance.value)
+        let target = callee
+        let signature = method.signature
+        let bindings = signature.class_bindings
+        if signature.generics.names.len() != 0:
+            let specialization = try self.method_request(ancestor.source, method, member)
+            target := self.method_dispatch_label(current.source.name, specialization, from_super=true)
+            callee := specialization.label
+            signature := specialization.signature
+            bindings := specialization.bindings
+        let arguments = try self.call_arguments(member, signature, ancestor.source.module_name, callee, instance, bindings=bindings)
+        if target == callee and self.layouts.has_multiple_inheritance:
+            target := self.super_dispatch(instance.value, current.source.name, member.value, callee)
+        let result = self.object_invoke(target, signature.return_type, arguments, instance.value)
         self.release_temporaries(start)
         return Ok(result)
 

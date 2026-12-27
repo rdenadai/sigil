@@ -57,7 +57,7 @@ export class LoweredClass:
                         self.field_owners.set(prior, owner.name)
                 for name, method in owner.methods:
                     if name != 'new' and not method.is_static:
-                        if self.methods.get(name) is None:
+                        if method.signature.generics.names.len() == 0 and self.methods.get(name) is None:
                             self.method_order.append(name)
                             self.slots.set(name, CLASS_HASH_SLOT + self.method_order.len())
                         self.methods.set(name, owner)

@@ -186,7 +186,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
             for line in try emitter.lower_field_default(layout, field):
                 sections.append(line)
     for method in layout.source.methods.values():
-        if method.is_abstract:
+        if method.is_abstract or method.signature.generics.names.len() != 0:
             continue
         if method.signature.asynchronous or not direct_signature(method.signature, layouts):
             return Err(unsupported(method.node))
@@ -412,8 +412,10 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     let next_class: int64 = 0
     let next_specialized: int64 = 0
     let next_default: int64 = 0
+    let next_method_target: int64 = 0
     loop (next_record < layouts.pending_records.len() or next_class < layouts.pending_objects.len() or
-          next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len()):
+          next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len() or
+          next_method_target < layouts.pending_method_targets.len()):
         if next_record < layouts.pending_records.len():
             let layout = layouts.pending_records.get(next_record)
             next_record += 1
@@ -441,6 +443,12 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             for line in try emitter.lower_specialization(specialized):
                 sections.append(line)
             continue
+        if next_method_target < layouts.pending_method_targets.len():
+            let target = layouts.pending_method_targets.get(next_method_target)
+            next_method_target += 1
+            let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
+            try emitter.resolve_method_target(target)
+            continue
         let default = layouts.defaults.get(next_default)
         next_default += 1
         let unit = layouts.modules.get(default.scope)
@@ -448,6 +456,10 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             return Err(CodegenError { message: `No source module for argument default in {default.scope}` })
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
         for line in try emitter.lower_default(default):
+            sections.append(line)
+    for dispatch in layouts.method_dispatches:
+        let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
+        for line in emitter.emit_method_dispatch(dispatch):
             sections.append(line)
     if layouts.witnesses.len() != 0:
         let witnesses = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)

@@ -35,6 +35,7 @@
                     continue
                 for method_name, method in owner.source.methods:
                     if (method_name != 'new' and not method.is_static and not method.is_abstract and
+                        method.signature.generics.names.len() == 0 and
                         method.available and seen.add(method_name)):
                         table.append(`ptr {self.super_dispatch_key(order.get(index), method_name)}`)
                         let entry = `method.{method_name}`

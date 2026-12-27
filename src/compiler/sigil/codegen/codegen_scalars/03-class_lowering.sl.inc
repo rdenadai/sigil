@@ -20,12 +20,21 @@
             let owner = layout.methods.get(invocation.value)
             if owner is not ClassLayout:
                 return Err(unsupported(member))
+            let signature = method.signature
             let callee_name = class_symbol(owner.name, `method.{invocation.value}`)
+            let bindings = signature.class_bindings
+            let target = ''
+            if signature.generics.names.len() != 0:
+                let specialization = try self.method_request(owner, method, invocation)
+                signature := specialization.signature
+                callee_name := specialization.label
+                bindings := specialization.bindings
+                target := self.method_dispatch_label(layout.source.name, specialization, from_super=false)
             let instance = Operand { ...held, kind: owner.name }
-            let values = try self.call_arguments(invocation, method.signature, owner.module_name, callee_name, instance,
-                                                 bindings=method.signature.class_bindings)
-            let callee = self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value)
-            let result = self.object_invoke(callee, method.signature.return_type, values, held.value)
+            let values = try self.call_arguments(invocation, signature, owner.module_name, callee_name, instance, bindings=bindings)
+            if target == '':
+                target := self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value)
+            let result = self.object_invoke(target, signature.return_type, values, held.value)
             self.release_temporaries(start)
             return Ok(result)
         let index = layout.field_index(member.value)
@@ -80,11 +89,18 @@
         if not method.available or not creating and not method.is_static:
             return Err(unsupported(invocation))
         let start = self.managed_slots.len()
-        let values = try self.call_arguments(invocation, method.signature, owner.source.module_name, callee,
-                                             bindings=method.signature.class_bindings)
-        if creating and self.has_precondition(method.signature):
+        let signature = method.signature
+        let bindings = signature.class_bindings
+        if not creating and signature.generics.names.len() != 0:
+            let specialization = try self.method_request(owner.source, method, invocation)
+            self.layouts.register_specialization(specialization)
+            signature := specialization.signature
+            bindings := specialization.bindings
+            callee := specialization.label
+        let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings)
+        if creating and self.has_precondition(signature):
             self.mark_contract_call(node)
-        let result = self.object_invoke(callee, creating ? layout.source.name : method.signature.return_type, values)
+        let result = self.object_invoke(callee, creating ? layout.source.name : signature.return_type, values)
         self.release_temporaries(start)
         return Ok(result)
 
@@ -156,12 +172,13 @@
             self.release_slot(slot)
         self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
 
-    fn lower_method(self, layout: LoweredClass, method: ClassMethod) -> Result[list[string], CodegenError]:
+    fn lower_method(self, layout: LoweredClass, method: ClassMethod,
+                    specialization: Option[FunctionSpecialization] = None) -> Result[list[string], CodegenError]:
         if method.derived != '':
             return self.lower_derived_method(layout, method)
-        let signature = method.signature
-        self.substitutions := layout.bindings
-        let name = class_symbol(layout.source.name, `method.{signature.name}`)
+        let signature = specialization is FunctionSpecialization ? specialization.signature : method.signature
+        self.substitutions := specialization is FunctionSpecialization ? specialization.bindings : layout.bindings
+        let name = specialization is FunctionSpecialization ? specialization.label : class_symbol(layout.source.name, `method.{signature.name}`)
         if signature.generator_element != '':
             return self.lower_generator(signature, name, method.is_static ? '' : layout.source.name)
         self.constructing := signature.name == 'new'

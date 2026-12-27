@@ -1,0 +1,112 @@
+    fn method_request(self, owner: ClassLayout, method: ClassMethod, node: Node) -> Result[FunctionSpecialization, CodegenError]:
+        let label = class_symbol(owner.name, `method.{method.signature.name}`)
+        let specialization = try self.specialize_function(method.signature, node, self.node_kind(node), label)
+        specialization.signature.module_name := owner.module_name
+        specialization.receiver := owner.name
+        specialization.method := method
+        return Ok(specialization)
+
+    fn method_dispatch_label(self, receiver: string, specialization: FunctionSpecialization, from_super: bool) -> string:
+        let signature = specialization.signature
+        let mode = from_super ? 'super' : 'virtual'
+        let suffix = encoding.hex(encoding.utf8(', '.join(specialization.arguments)))
+        let label = class_symbol(receiver, `{mode}.{signature.name}.{suffix}`)
+        self.layouts.register_method_dispatch(MethodDispatch(label, receiver, signature, specialization.arguments, from_super))
+        return label
+
+    fn method_target_owner(self, target: MethodDispatchTarget) -> Option[LoweredClass]:
+        let dispatch = target.dispatch
+        let name = dispatch.signature.name
+        if not dispatch.from_super:
+            let owner = target.layout.methods.get(name)
+            return owner is ClassLayout ? self.layouts.object_layout(owner.name) : None
+        let after_owner = false
+        for kind in target.layout.source.order:
+            if not after_owner:
+                after_owner := kind == dispatch.receiver
+                continue
+            let owner = self.layouts.object_layout(kind)
+            if owner is LoweredClass:
+                let method = owner.source.methods.get(name)
+                if method is ClassMethod and not method.is_abstract:
+                    return owner
+        return None
+
+    fn resolve_method_target(self, target: MethodDispatchTarget) -> Result[None, CodegenError]:
+        let dispatch = target.dispatch
+        let owner = self.method_target_owner(target)
+        if owner is not LoweredClass:
+            return Err(unsupported(target.layout.source.node))
+        let name = dispatch.signature.name
+        let method = owner.source.methods.get(name)
+        let module_node = self.layouts.modules.get(owner.source.module_name)
+        if method is not ClassMethod or method.is_abstract or module_node is not CompileUnit:
+            return Err(unsupported(owner.source.node))
+        let declared = method.signature
+        let bindings: map[string, string] = {}
+        for parameter, argument in owner.bindings:
+            bindings.set(parameter, argument)
+        let generics = declared.generics.names
+        if generics.len() != dispatch.arguments.len():
+            return Err(unsupported(method.node))
+        for index in 0..generics.len():
+            bindings.set(`${generics.get(index)}`, dispatch.arguments.get(index))
+        let records = module_node.analysis.records
+        let parameters: list[string] = []
+        for kind in declared.parameter_types:
+            parameters.append(records.substitute(kind, bindings))
+        let result = records.substitute(declared.return_type, bindings)
+        if (parameters.len() != dispatch.signature.parameter_types.len() or
+            self.layouts.llvm_type(result) != self.layouts.llvm_type(dispatch.signature.return_type)):
+            return Err(unsupported(method.node))
+        for index in 0..parameters.len():
+            if self.layouts.payload_type(parameters.get(index)) != self.layouts.payload_type(dispatch.signature.parameter_types.get(index)):
+                return Err(unsupported(method.node))
+        let signature = Signature(name, declared.token, declared.parameters, parameters, result, declared.body, declared.generics)
+        signature.module_name := owner.source.module_name
+        signature.asynchronous := declared.asynchronous
+        signature.effects := declared.effects
+        signature.generator_element := records.substitute(declared.generator_element, bindings)
+        signature.class_bindings := bindings
+        let label = class_symbol(owner.source.name, `method.{name}`)
+        let suffix = encoding.hex(encoding.utf8(', '.join(dispatch.arguments)))
+        let specialization = FunctionSpecialization(`{label}.types.{suffix}`, signature, bindings)
+        specialization.receiver := owner.source.name
+        specialization.method := method
+        self.layouts.register_specialization(specialization)
+        dispatch.targets.set(target.layout.source.name, specialization.label)
+        return Ok(None)
+
+    fn emit_method_dispatch(self, dispatch: MethodDispatch) -> list[string]:
+        let signature = dispatch.signature
+        let result_type = self.layouts.llvm_type(signature.return_type)
+        let parameters = ['ptr %self']
+        let arguments: list[Operand] = []
+        for index in 0..signature.parameter_types.len():
+            let kind = signature.parameter_types.get(index)
+            let value = `%p{index}`
+            parameters.append(`{self.layouts.payload_type(kind)} {value}`)
+            arguments.append(Operand { kind: kind, value: value })
+        let names = dispatch.targets.keys()
+        names.sort()
+        let implementations: set[string] = {}
+        for value in dispatch.targets.values():
+            implementations.add(value)
+        if implementations.len() == 1:
+            self.dispatch_return(dispatch.targets.get(names.get(0), ''), signature.return_type, arguments)
+        else:
+            let table = self.object_vtable('%self')
+            for index in 0..names.len():
+                let name = names.get(index)
+                let expected = class_symbol(name, 'vtable')
+                let found = self.output(`icmp eq ptr {table}, {expected}`)
+                self.lines.append(`    br i1 {found}, label %method_call{index}, label %method_next{index}`)
+                self.lines.append(`method_call{index}:`)
+                self.dispatch_return(dispatch.targets.get(name, ''), signature.return_type, arguments)
+                self.lines.append(`method_next{index}:`)
+            self.lines.append('    unreachable')
+        return self.defined_function(`internal {result_type} {dispatch.label}({', '.join(parameters)})`, self.lines)
+
+    fn dispatch_return(self, target: string, kind: string, arguments: list[Operand]) -> None:
+        let value = self.object_invoke(target, kind, arguments, '%self')
+        self.lines.append(kind == 'none' ? '    ret void' : `    ret {self.layouts.llvm_type(kind)} {value.value}`)
