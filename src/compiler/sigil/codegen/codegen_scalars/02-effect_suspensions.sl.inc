@@ -102,7 +102,7 @@
         if not self.suspension_type(operation.return_type):
             return Err(unsupported(clause))
         for parameter in operation.parameter_types:
-            if not self.suspension_value(parameter):
+            if not self.suspension_type(parameter):
                 return Err(unsupported(clause))
         let subject = node.children.get(0)
         let id = self.next_label()
@@ -128,14 +128,19 @@
 
         let start = self.managed_slots.len()
         let frame = 'null'
-        let arguments = ''
+        let shape = self.effect_argument_type(operation)
+        let arguments = self.entry_slot(shape)
+        for index in 0..operation.parameter_types.len():
+            let parameter = operation.parameter_types.get(index)
+            if self.needs_storage(parameter):
+                let address = self.output(`getelementptr inbounds {shape}, ptr {arguments}, i32 0, i32 {index}`)
+                self.lines.append(`    store {self.layouts.payload_type(parameter)} zeroinitializer, ptr {address}`)
+                self.managed_slots.append(StorageSlot { kind: parameter, address: address })
         if subject.kind == 'PerformExpression':
-            let shape = self.effect_argument_type(operation)
-            arguments := self.entry_slot(shape)
             try self.save_operation_arguments(subject, operation, shape, arguments)
         else:
             frame := try self.suspension_frame(suspension, subject)
-            arguments := try self.operation_payload(label, frame, suspension)
+            try self.operation_payload(label, frame, suspension, shape, arguments)
             self.keep_suspension_prefix(frame, suspension)
         let original_used = self.entry_slot('i1')
         self.lines.append(`    store i1 false, ptr {original_used}`)
@@ -283,12 +288,11 @@
             let value = self.output(`load {self.layouts.payload_type(kind)}, ptr {address}`)
             self.bind(bindings.get(index).value, Operand { kind: kind, value: value })
 
-    fn operation_payload(self, label: string, frame: string, suspension: EffectSuspension) -> Result[string, CodegenError]:
+    fn operation_payload(self, label: string, frame: string, suspension: EffectSuspension,
+                         shape: string, payload: string) -> Result[None, CodegenError]:
         let operation = suspension.operation
-        let shape = self.effect_argument_type(operation)
-        let payload = self.entry_slot(shape)
         if operation.parameter_types.len() == 0 and suspension.prefix.len() == 0 and suspension.forwarding is None:
-            return Ok(payload)
+            return Ok(None)
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.returns := 'none'
@@ -326,7 +330,7 @@
         let header = `internal void {callback}(ptr %frame, ptr %arguments)`
         self.native_declarations.set(callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
         self.lines.append(`    call void {callback}(ptr {frame}, ptr {payload})`)
-        return Ok(payload)
+        return Ok(None)
 
     fn save_operation_arguments(self, request: Node, operation: Signature, shape: string, payload: string) -> Result[None, CodegenError]:
         for index in 0..operation.parameter_types.len():
@@ -334,7 +338,7 @@
             let kind = operation.parameter_types.get(index)
             let value = try self.convert(try self.expression(node), kind, node)
             let address = self.output(`getelementptr inbounds {shape}, ptr {payload}, i32 0, i32 {index}`)
-            self.lines.append(`    store {self.layouts.payload_type(kind)} {value.value}, ptr {address}`)
+            self.lines.append(`    store {self.layouts.payload_type(kind)} {self.retain(value)}, ptr {address}`)
         return Ok(None)
 
     fn first_effect_suspension(self, node: Node, saved: set[string]) -> Option[Node]:
@@ -424,7 +428,6 @@
 
     fn emit_split_clause(self, label: string, clause: Node, resumption: EffectResumption, outer: string,
                          operation: Signature, payload: string) -> Result[Operand, CodegenError]:
-        let body: list[Node] = []
         let written: list[Node] = []
         let captures: set[string] = {}
         let excluded: set[string] = {}
@@ -434,9 +437,7 @@
         for index in 0..(clause.children.len() - 2):
             let node = clause.children.get(index)
             written.append(node)
-            let statement = node.kind == 'AbortExpression' ? Node('ReturnStatement', '', node.token, node.children) : node
-            body.append(statement)
-            self.collect_lambda_captures(statement, excluded, captures)
+            self.collect_lambda_captures(node, excluded, captures)
         let names: list[string] = []
         for name in captures:
             names.append(name)
@@ -464,7 +465,7 @@
             parameters.append(`ptr {address}`)
             arguments.append(`ptr {slot.address}`)
             emitter.values.set(name, StorageSlot { ...slot, address: address })
-        if not (try emitter.block(body, scoped=false)):
+        if not (try emitter.block(written, scoped=false)):
             return Err(unsupported(clause))
         let returned = self.layouts.llvm_type(resumption.returned)
         let callback = `@{label}.clause`

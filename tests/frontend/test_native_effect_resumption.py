@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.native_harness import run_with_asan
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -82,3 +83,30 @@ fn main() -> None:
     )
     run = build_and_run(native_codegen, tmp_path)
     assert (run.returncode, run.stdout, run.stderr) == (0, "27\n3\n", "")
+
+
+@pytest.mark.e2e
+def test_nested_abort_releases_a_managed_operation_payload(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Pick:
+    fn items(source: list[int32]) -> list[int32]:
+        ...
+
+fn choose(values: list[int32]) -> list[int32] & {Pick}:
+    return perform Pick.items(values)
+
+fn main():
+    let result: list[int32] = handle choose([1, 2]):
+        effect Pick.items(values):
+            let first: list[int32] = resume values
+            if len(first) == 2:
+                abort [3]
+            return resume values
+    print(result)
+""",
+        "[3]\n",
+    )

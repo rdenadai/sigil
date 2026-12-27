@@ -90,7 +90,7 @@
         if node.kind == 'FunctionDeclaration':
             try self.declare_local_callable(node)
             return Ok(false)
-        if node.kind == 'ReturnStatement':
+        if node.kind == 'ReturnStatement' or node.kind == 'AbortExpression' and self.effect_resumption is EffectResumption:
             if node.value in ['@handler.resume', '@handler.abort']:
                 try self.emit_handler_return(node)
                 return Ok(true)
