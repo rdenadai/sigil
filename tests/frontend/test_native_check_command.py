@@ -771,3 +771,23 @@ def test_native_script_manifest_and_own_lock(
     assert [item["code"] for item in payload["diagnostics"]] == ([] if code is None else [code])
     assert payload == json.loads(capsys.readouterr().out)
     assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    ("expression", "code", "message"),
+    [
+        ("tiny += (true ? 1 : 128)", "E0380", "Value 128 out of range for int8"),
+        ("let value = tiny + match true:\n        _ => -129", "E0380", "Value -129 out of range for int8"),
+        ("let value = wide + (true ? 1.0 : float32(2))", "E0300", "between float64 and float32"),
+    ],
+)
+def test_numeric_choice_keeps_operand_range_and_explicit_cast(
+    native_check_binary: Path, tmp_path: Path, expression: str, code: str, message: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"fn main() -> None:\n    let tiny: int8 = 7\n    let wide: float64 = 3.0\n    {expression}\n"
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert any(item["code"] == code and message in item["message"] for item in diagnostics), diagnostics

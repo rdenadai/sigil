@@ -72,3 +72,32 @@ fn main():
         "middle\ntrue\nfalse\na\nb\nb\ntrue\nz\na\nfalse\na\nErr(stop)\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_codegen_numeric_choices_take_the_other_operand_type(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn condition(value: bool) -> bool:
+    print('condition')
+    return value
+
+fn main() -> None:
+    let wide: float64 = 3.0
+    let count: int64 = 7
+    let tiny: int8 = 0
+    print((condition(true) ? 1.0 : 1e80) / wide)
+    print(count + ((condition(false) ? 1 : -2)))
+    let selected = count + match 2:
+        1 if condition(false) => 8
+        _ => condition(true) ? 2 : -1
+    print(selected)
+    tiny += (condition(true) ? -128 : 127)
+    print(tiny)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "condition\n0.3333333333333333\ncondition\n5\ncondition\n9\ncondition\n-128\n",
+        "",
+    )

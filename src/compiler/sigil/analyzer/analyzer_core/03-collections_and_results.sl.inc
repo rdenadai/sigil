@@ -592,7 +592,9 @@
         if not self.records.accepts('bool', condition):
             self.error(node.token, 'E0300', 'Ternary condition requires bool')
             return ''
-        let hint = self.records.junction(expected) or self.records.base(expected) == 'Result' ? expected : ''
+        let wide_choice = expected in ['@wide-float', 'float64'] and self.is_numeric_choice(node, 'float64')
+        let hint = (wide_choice ? '@wide-float' :
+                    self.records.junction(expected) or self.records.base(expected) == 'Result' ? expected : '')
         let collection_hint = self.collection_context(expected)
         let left_arm = node.children.get(1)
         let right_arm = node.children.get(2)

@@ -31,9 +31,11 @@
         let right_index = compare and rhs.kind == 'Identifier' ? self.lookup(rhs.value) : -1
         let widen = expected in ['@wide-float', 'float64'] and self.literal_arithmetic(node)
         let matrix_receiver = rhs.kind == 'Identifier' ? self.lookup(rhs.value) : -1
+        let wide_choice = (not compare and matrix_receiver >= 0 and self.bindings.get(matrix_receiver).type_name == 'float64' and
+                           self.is_numeric_choice(lhs, 'float64'))
         let matrix_hint = lhs.kind == 'MatrixLiteral' ? (matrix_receiver >= 0 and self.records.base(self.bindings.get(matrix_receiver).type_name) == 'Matrix' ?
                           self.bindings.get(matrix_receiver).type_name : expected) : ''
-        let hint = matrix_hint != '' ? matrix_hint : widen ? '@wide-float' : right_index >= 0 ? self.optional_comparison_hint(self.bindings.get(right_index).type_name, lhs) : ''
+        let hint = matrix_hint != '' ? matrix_hint : widen or wide_choice ? '@wide-float' : right_index >= 0 ? self.optional_comparison_hint(self.bindings.get(right_index).type_name, lhs) : ''
         let presence_test = operator in ['==', '!=', 'IS'] and (lhs.kind == 'NoneLiteral' or rhs.kind == 'NoneLiteral')
         let left = presence_test ? self.option_storage_type(lhs) : self.expression_type(lhs, hint)
         let left_open = self.open_result_issue(lhs, left)
@@ -46,7 +48,7 @@
             self.apply_condition_facts(lhs, operator == 'AND')
         let right_matrix = rhs.kind == 'MatrixLiteral' and self.records.base(left) == 'Matrix'
         let right_hint = (right_matrix ? left : widen ? '@wide-float' : compare ? self.optional_comparison_hint(left, rhs) :
-                          left == 'float64' and self.literal_arithmetic(rhs) ? '@wide-float' : '')
+                          left == 'float64' and (self.literal_arithmetic(rhs) or self.is_numeric_choice(rhs, left)) ? '@wide-float' : '')
         let right = presence_test ? self.option_storage_type(rhs) : self.expression_type(rhs, right_hint)
         if short_circuit:
             self.narrowed := self.common_narrowing([previous, self.narrowed])
@@ -172,7 +174,11 @@
             let right_float = rhs.kind == 'FloatLiteral' or (rhs.kind == 'UnaryExpression' and rhs.token.kind == '-' and rhs.children.get(0).kind == 'FloatLiteral')
             let left_literal = lhs.kind == 'IntegerLiteral' or left_float
             let right_literal = rhs.kind == 'IntegerLiteral' or right_float
-            if left_literal and right_literal:
+            if self.is_numeric_choice(rhs, left):
+                right := self.adapt_junction_operand(rhs, right, left)
+            else if self.is_numeric_choice(lhs, right):
+                left := self.adapt_junction_operand(lhs, left, right)
+            else if left_literal and right_literal:
                 if (left == 'float32') or (left == 'int64' and right == 'int32'):
                     right := left
                 else:
@@ -189,6 +195,8 @@
                 left := right
             else if right_float and left == 'float64':
                 right := left
+        if left == '' or right == '':
+            return ''
         if operator == '==' or operator == '!=' or operator == '<' or operator == '>' or operator == '<=' or operator == '>=':
             let equality = operator == '==' or operator == '!='
             if not equality and left == right and self.classes.get(self.records.base(left)) is None:
@@ -406,6 +414,8 @@
             let kind = self.records.apply_type(self.records.base(actual), placed)
             self.annotate(node, kind, '@junction-retag', self.records.apply_type('tuple', placed))
             return kind
+        if self.is_numeric_choice(node, target):
+            return self.place_number_operand(node, actual, target)
         let chain: list[Node] = []
         let literal_node = node
         loop literal_node.kind == 'Parenthesized' or literal_node.kind == 'UnaryExpression' and literal_node.token.kind in ['-', '+']:
