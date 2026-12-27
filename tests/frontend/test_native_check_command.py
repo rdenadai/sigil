@@ -1028,3 +1028,24 @@ def test_spreading_a_map_requires_explicit_entries_or_keys(native_check_binary: 
         "List spread requires a list source",
         "Spread `iter(values)` for its entries, or `values.keys()`",
     )
+
+
+def test_complex_constructor_contextualizes_components(native_check_binary: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn main():
+    let real = complex(real=3)
+    let imag = complex(imag=4)
+    let positional = complex(3)
+    let both = complex(imag=1e300 * 10.0, real=1e300)
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+    source.write_text("fn main():\n    let invalid = complex(2i)\n")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["message"]) == ("E0300", "Cannot use complex as a complex component")

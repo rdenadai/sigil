@@ -144,6 +144,8 @@ export class ScalarAnalysis:
             return fits_int32(value ?? 0) ? 'int32' : 'int64'
         if node.kind == 'FloatLiteral':
             return self.float_literal_type(node, expected)
+        if node.kind == 'ImplicitFloat':
+            return 'float64'
         if node.kind == 'BooleanLiteral':
             return 'bool'
         if node.kind == 'ByteLiteral':
@@ -495,7 +497,7 @@ export class ScalarAnalysis:
             self.skip(node.token)
             return ''
         for operand in node.children:
-            let source = self.expression_type(operand, target == 'float64' ? '@wide-float' : '')
+            let source = self.expression_type(operand, target in ['float64', 'complex'] ? '@wide-float' : '')
             if source == '':
                 return ''
             if target == 'string':
