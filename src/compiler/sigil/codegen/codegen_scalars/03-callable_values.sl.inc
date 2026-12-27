@@ -47,16 +47,16 @@
             self.native_declarations.set(name, '\n'.join(lines))
         return Ok(self.packed_callable(kind, name, 'null'))
 
-    fn call_value(self, node: Node, slot: StorageSlot) -> Result[Operand, CodegenError]:
-        let parts = callable_parts(slot.kind)
+    fn call_value(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Operand, CodegenError]:
+        let parts = callable_parts(closure_kind)
         let declared = self.local_callables.get(slot.address)
         if declared is None and parts.len() != node.children.len() + 1:
             return Err(unsupported(node))
         let start = self.managed_slots.len()
-        let closure = self.hold_argument(self.load_slot(slot, slot.kind))
+        let closure = self.hold_argument(self.load_slot(slot, closure_kind))
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
-        let effectful = has_callable_user_effects(slot.kind)
+        let effectful = has_callable_user_effects(closure_kind)
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(node))
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]

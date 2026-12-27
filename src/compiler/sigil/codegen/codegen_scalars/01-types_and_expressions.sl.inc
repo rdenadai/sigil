@@ -948,8 +948,10 @@ class ScalarFunction:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         if node.kind == 'CallExpression' or (node.kind == 'IndexedCall' and info is Annotation and info.reference_module == '@local-function'):
             let slot = self.local_callable_slot(node, info)
-            if slot is StorageSlot and callable_kind(slot.kind):
-                return self.call_value(node, slot)
+            if slot is StorageSlot:
+                let kind = info is Annotation and info.reference_module == '@narrowed-callable' ? self.resolve_kind(info.reference_name) : slot.kind
+                if callable_kind(kind):
+                    return self.call_value(node, slot, kind)
             if info is Annotation and info.reference_module == '@local-function':
                 return Err(unsupported(node))
         if info is Annotation and info.reference_module == '@provided-clone':

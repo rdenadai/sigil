@@ -700,3 +700,26 @@ async fn main() -> Result[None, Error]:
     )
     ran = invoke(standalone_linker, source, "run", str(source))
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "native\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_standalone_calls_optional_callable_after_narrowing(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "callable.sl"
+    source.write_text(
+        """fn twice(value: int32) -> int32:
+    return value * 2
+
+fn run(maybe: Option[Callable[int32, int32]]):
+    if maybe is Callable[int32, int32]:
+        print(maybe(21))
+
+fn main():
+    run(twice)
+    run(None)
+""",
+        encoding="utf-8",
+    )
+    ran = invoke(standalone_linker, source, "run", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "42\n", "")

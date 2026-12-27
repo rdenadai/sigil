@@ -549,15 +549,14 @@ export class ScalarAnalysis:
         self.annotate(node, kind, candidate.module_name, candidate.name)
         return kind
 
-    fn callable_value(self, node: Node, index: int64) -> string:
-        let symbol = self.bindings.get(index)
-        for requested in callable_effects(symbol.type_name):
+    fn callable_value(self, node: Node, index: int64, kind: string, narrowed: bool) -> string:
+        for requested in callable_effects(kind):
             if self.finally_depth != 0:
                 self.error(node.token, 'E0375', 'finally cannot suspend')
                 return ''
             if not self.require_effect(requested, node.token):
                 return ''
-        let types = self.records.arguments(symbol.type_name)
+        let types = self.records.arguments(kind)
         let count = types.len() - 1
         let result = types.get(count)
         if node.children.len() < count:
@@ -577,7 +576,8 @@ export class ScalarAnalysis:
                 return self.junction_task_error(node.token)
             if actual != '' and not self.can_store(wanted, actual, argument):
                 self.error(argument.token, 'E0307', `Argument {position + 1} expects {wanted}, got {actual}`)
-        self.annotate(node, result, binding_index=index)
+        let route = narrowed ? '@narrowed-callable' : ''
+        self.annotate(node, result, route, narrowed ? kind : '', binding_index=index)
         return result
 
     fn cast_expression(self, node: Node) -> string:

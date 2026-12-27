@@ -169,8 +169,11 @@
             let result = self.call_signature(node, routine, expected_result)
             self.annotate(node, result, '@local-function', binding_index=binding, variant=self.local_generic_owner)
             return result
-        if binding >= 0 and self.records.is_callable_kind(self.bindings.get(binding).type_name):
-            return self.callable_value(node, binding)
+        if binding >= 0:
+            let declared = self.bindings.get(binding).type_name
+            let kind = self.narrowed.get(binding, declared)
+            if self.records.is_callable_kind(kind):
+                return self.callable_value(node, binding, kind, narrowed=kind != declared)
         let index = self.functions.get(node.value, -1)
         if node.value == 'super' and self.current_class != '':
             return self.super_constructor(node)
