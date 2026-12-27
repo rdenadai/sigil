@@ -750,6 +750,40 @@ def test_standalone_property_reports_the_seed_and_failing_arguments(
 
 
 @pytest.mark.e2e
+def test_standalone_replays_saved_property_failures_and_forgets_fixed_cases(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text("test 'property'(value: int32):\n    assert value != value\n", encoding="utf-8")
+    directory = tmp_path / "artifacts"
+    flags = ("test", "--format=json", "--cases=2", "--max-shrinks=0", f"--build-dir={directory}")
+    storage = directory / ".property-failures"
+
+    seeded = invoke(standalone_linker, source, *flags, "--seed=42", str(source))
+    assert seeded.returncode == 1
+    original = json.loads(seeded.stdout)["results"][0]["property"]
+    assert original["saved"] is False
+    (entry,) = storage.iterdir()
+
+    replayed = invoke(standalone_linker, source, *flags, str(source))
+    assert replayed.returncode == 1
+    persisted = json.loads(replayed.stdout)["results"][0]["property"]
+    assert persisted == {**original, "saved": True}
+
+    chosen = invoke(standalone_linker, source, *flags, "--seed=43", str(source))
+    assert chosen.returncode == 1
+    selected = json.loads(chosen.stdout)["results"][0]["property"]
+    assert selected["seed"] == 43
+    assert selected["saved"] is False
+
+    source.write_text("test 'property'(value: int32):\n    assert value == value\n", encoding="utf-8")
+    fixed = invoke(standalone_linker, source, *flags, str(source))
+    assert fixed.returncode == 0
+    assert json.loads(fixed.stdout)["results"][0]["property"]["cases"] == 2
+    assert not entry.exists()
+
+
+@pytest.mark.e2e
 def test_standalone_generates_compound_property_arguments(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:

@@ -14,7 +14,7 @@ from project_manifest import read_metadata
 from source_project import load_project
 from source_targets import directory_sources
 from source_unit import CompileUnit
-from test_properties import PropertySettings, property_seed
+from test_properties import PropertySettings, property_failure_file, property_seed
 from test_report import TestOutcome, case_passed, report_case, report_tests, run_case, run_property_case
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
@@ -77,11 +77,13 @@ record NativeTestCase:
 
 class NativeTestFile:
     pub filename: string
+    pub source: string
     pub cases: list[NativeTestCase]
     pub build: BuildPlan
 
-    fn new(filename: string, cases: list[NativeTestCase], build: BuildPlan):
+    fn new(filename: string, source: string, cases: list[NativeTestCase], build: BuildPlan):
         self.filename = filename
+        self.source = source
         self.cases = cases
         self.build = build
 
@@ -447,7 +449,7 @@ fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
             cases.append(NativeTestCase { name: declaration.value, parameterized: parameters.len() != 0 })
     if names.len() > 0:
         let plan = try make_plan(options, tests=TestCompilation(units, names))
-        suite.tests.append(NativeTestFile(test_display(source), cases, plan))
+        suite.tests.append(NativeTestFile(test_display(source), source, cases, plan))
     return Ok(None)
 
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
@@ -486,7 +488,8 @@ fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
         return test_option_error(suite, 'Native tests build executables')
     suite.fail_fast := options.fail_fast
     suite.capture := options.capture
-    suite.properties := PropertySettings { ...options.properties, seed: property_seed(options.properties.seed) }
+    suite.properties := PropertySettings { ...options.properties, seed: property_seed(options.properties.seed),
+                                            replay_saved: options.properties.seed == '' }
     suite.json := options.output_format == 'json'
     if suite.json and not suite.capture:
         return test_option_error(suite, '--no-capture cannot be combined with --format=json')
@@ -535,8 +538,10 @@ export async fn finish_tests(suite: TestPlan) -> int32:
                 break
             let item = file.cases.get(index)
             let program = file.build.artifacts.get(0).staged
-            let result = (item.parameterized ? await run_property_case(program, file.filename, item.name, index, suite.capture, suite.properties) :
-                          await run_case(program, file.filename, item.name, index, suite.capture))
+            let result = (item.parameterized ?
+                await run_property_case(program, file.filename, item.name, index, suite.capture, suite.properties,
+                                        property_failure_file(path.parent(file.build.work), file.source, item.name)) :
+                await run_case(program, file.filename, item.name, index, suite.capture))
             if case_passed(result):
                 passed += 1
             else:

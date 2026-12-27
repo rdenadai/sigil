@@ -1,8 +1,10 @@
 import std.chrono.time as time
+import std.files.fs as fs
 import std.files.path as path
 import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.process as process
+from package_git_tree import package_sha256
 
 extern 'C' fn getpid() -> int32
 extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
@@ -16,11 +18,13 @@ const OUTPUT_LIMIT: int64 = 65536
 const MAX_CHOICES: int64 = 65536
 const PASSED: int64 = -1
 const NO_VALUE: int64 = -2
+const SAVED_HEADER = 'sigil-property-v1'
 
 export record PropertySettings:
     seed: string = ''
     count: int64 = 100
     max_shrinks: int64 = 1000
+    replay_saved: bool = true
 
 export record PropertyArgument:
     name: string
@@ -32,6 +36,7 @@ export record PropertyReport:
     complete: bool = false
     value_failed: bool = false
     flaky: bool = false
+    saved: bool = false
     shrinks: int64 = 0
     counterexample: list[PropertyArgument] = []
 
@@ -75,6 +80,17 @@ record PropertyReplay:
     used: list[int64] = []
     shown: list[PropertyArgument] = []
     failed: bool = false
+
+record SavedProperty:
+    seed: string
+    cases: int64
+    choices: list[int64]
+
+export fn property_failure_file(build_directory: string, source: string, name: string) -> string:
+    let key = `{source.len()}:{source}{name}`
+    return match package_sha256(key):
+        Ok(digest) => path.join(path.join(build_directory, '.property-failures'), digest)
+        Err(_) => ''
 
 fn pid_text() -> string:
     unsafe:
@@ -179,9 +195,8 @@ fn property_complete(run: PropertyRun, status: Option[int64]) -> bool:
     let actual = run.status
     return actual is process.ProcessResult and process.success(actual.status) and (status ?? 0) == PASSED
 
-fn used_choices(bytes: list[byte]) -> list[int64]:
+fn used_choices(bytes: list[byte], offset: int64 = 8) -> list[int64]:
     let choices: list[int64] = []
-    let offset: int64 = 8
     loop offset + 8 <= bytes.len():
         choices.append(status_word(bytes, offset) ?? 0)
         offset += 8
@@ -193,6 +208,59 @@ fn encode_choices(choices: list[int64]) -> list[byte]:
         for position in 0..8:
             bytes.append(byte((number >> (int64(position) * 8)) & 255))
     return bytes
+
+fn is_decimal(text: string, maximum: string) -> bool:
+    if text == '' or text.len() > maximum.len() or text.len() == maximum.len() and text > maximum:
+        return false
+    for digit in text:
+        if digit < c'0' or digit > c'9':
+            return false
+    return true
+
+fn read_failure(filename: string) -> Option[SavedProperty]:
+    if filename == '':
+        return None
+    let directory = match fs.info(path.parent(filename), follow=false):
+        Ok(details) => details.kind == 'directory'
+        Err(_) => false
+    if not directory:
+        return None
+    let bytes = read_bytes(filename, MAX_CHOICES * 8 + 64)
+    let head: list[byte] = []
+    let breaks: int64 = 0
+    for index in 0..min(bytes.len(), 64):
+        let byte_value = bytes.get(index)
+        head.append(byte_value)
+        if byte_value == b'\n':
+            breaks += 1
+            if breaks == 3:
+                break
+    if breaks != 3 or (bytes.len() - head.len()) % 8 != 0 or bytes.len() - head.len() >= MAX_CHOICES * 8:
+        return None
+    let lines = encoding.from_utf8_lossy(head).split('\n')
+    if lines.get(0) != SAVED_HEADER:
+        return None
+    let seed = lines.get(1)
+    let cases = lines.get(2)
+    if not is_decimal(seed, '18446744073709551615') or not is_decimal(cases, '9223372036854775807') or int64(cases) == 0:
+        return None
+    return SavedProperty { seed: seed, cases: int64(cases), choices: used_choices(bytes, head.len()) }
+
+async fn write_failure(filename: string, report: PropertyReport, choices: list[int64]) -> None:
+    if filename == '' or choices.len() >= MAX_CHOICES:
+        return
+    let directory = path.parent(filename)
+    let ready = match fs.make_dir(directory, parents=true):
+        Ok(_) => match fs.info(directory, follow=false):
+            Ok(details) => details.kind == 'directory'
+            Err(_) => false
+        Err(_) => false
+    if not ready:
+        return
+    let bytes = encoding.utf8(`{SAVED_HEADER}\n{report.seed}\n{report.cases}\n`)
+    for part in encode_choices(choices):
+        bytes.append(part)
+    let _ = await io.write_bytes(filename, bytes, atomic=true)
 
 fn failure_key(run: PropertyRun) -> string:
     let finished = run.status
@@ -241,12 +309,13 @@ async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool)
     let words = read_bytes(search.status_file, (MAX_CHOICES + 1) * 8)
     let position = status_word(words, 0) ?? NO_VALUE
     let values = show ? shown_arguments(search.shown_file) : []
+    let result_key = failure_key(execution)
     remove_temporary(search.status_file)
     remove_temporary(search.shown_file)
     remove_temporary(search.input_file)
     return PropertyReplay {
         execution: execution, used: used_choices(words), shown: values,
-        failed: position >= 0 and failure_key(execution) == search.failure,
+        failed: position >= 0 and result_key != '' and (search.failure == '' or result_key == search.failure),
     }
 
 async fn try_smaller(search: ShrinkSearch, choices: list[int64]) -> bool:
@@ -319,12 +388,38 @@ async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
                 await lower_choice(search, count)
     return await replay_property(search, search.best, true)
 
-export async fn run_property(program: string, index: int64, settings: PropertySettings, capture: bool) -> PropertyResult:
+async fn saved_property(program: string, index: string, owner: string, settings: PropertySettings,
+                        filename: string) -> Option[PropertyResult]:
+    let previous = read_failure(filename)
+    if previous is not SavedProperty:
+        return None
+    let search = ShrinkSearch(program, index, owner, previous.choices, settings.max_shrinks, '')
+    let initial = await replay_property(search, previous.choices, true)
+    if initial.failed:
+        search.failure := failure_key(initial.execution)
+        let reduced = await shrink_property(search)
+        if reduced.failed:
+            let report = PropertyReport { seed: previous.seed, cases: previous.cases, counterexample: reduced.shown,
+                                          shrinks: search.shrinks, saved: true }
+            await write_failure(filename, report, search.best)
+            return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
+    # Keep a different counterexample written by another test runner.
+    let latest = read_failure(filename)
+    if latest is SavedProperty and latest.seed == previous.seed and latest.cases == previous.cases and latest.choices == previous.choices:
+        remove_temporary(filename)
+    return None
+
+export async fn run_property(program: string, index: int64, settings: PropertySettings, capture: bool,
+                             failures: string = '') -> PropertyResult:
     let folder = path.parent(program)
     let status_file = path.join(folder, 'property-status')
     let shown_file = path.join(folder, 'property-values')
     let index_text = index.to_string()
     let owner = pid_text()
+    if settings.replay_saved and failures != '':
+        let saved = await saved_property(program, index_text, owner, settings, failures)
+        if saved is PropertyResult:
+            return saved
     let args = [index_text, 'run', owner, '', status_file, settings.seed, '0', settings.count.to_string()]
     let initial = await execute(program, args, 60, capture)
     let words = read_bytes(status_file, 16)
@@ -356,6 +451,9 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
         let simplified = await shrink_property(search)
         if simplified.failed:
             let found = PropertyReport { ...report, counterexample: simplified.shown, shrinks: search.shrinks }
+            await write_failure(failures, found, search.best)
             return PropertyResult { process: simplified.execution.status, error: simplified.execution.error, report: found }
     let final_report = PropertyReport { ...report, counterexample: values }
+    if replay is int64 and replay >= 0 and failure != '':
+        await write_failure(failures, final_report, choices)
     return PropertyResult { process: rerun.status, error: rerun.error, report: final_report }

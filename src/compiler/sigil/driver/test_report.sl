@@ -67,8 +67,8 @@ export async fn run_case(program: string, filename: string, name: string, index:
         Err(_) => TestOutcome { filename: filename, name: name, message: `timed out after {TIMEOUT}s` }
 
 export async fn run_property_case(program: string, filename: string, name: string, index: int64, capture: bool,
-                                  settings: PropertySettings) -> TestOutcome:
-    let property = await run_property(program, index, settings, capture)
+                                  settings: PropertySettings, failures: string) -> TestOutcome:
+    let property = await run_property(program, index, settings, capture, failures)
     let finished = property.process
     if finished is process.ProcessResult:
         let outcome = finished_outcome(filename, name, finished)
@@ -107,7 +107,10 @@ export fn report_case(result: TestOutcome) -> None:
         write_report(1, result.stdout)
         write_report(2, result.stderr)
         if property is PropertyReport:
-            write_report(1, `property failed after {property.cases} cases with seed {property.seed}\n`)
+            if property.saved:
+                write_report(1, 'property failed on the counterexample saved by an earlier run\n')
+            else:
+                write_report(1, `property failed after {property.cases} cases with seed {property.seed}\n`)
             for argument in property.counterexample:
                 write_report(1, `counterexample: {argument.name} = {argument.text}\n`)
 
@@ -119,7 +122,7 @@ fn property_json(report: PropertyReport) -> string:
     return ''.join([
         '{"seed":', report.seed, ',"cases":', report.cases.to_string(),
         ',"shrinks":', report.shrinks.to_string(), ',"counterexample":', example, ',"flaky":', report.flaky ? 'true' : 'false',
-        ',"saved":false,"solved":false}',
+        ',"saved":', report.saved ? 'true' : 'false', ',"solved":false}',
     ])
 
 fn case_json(result: TestOutcome) -> string:
