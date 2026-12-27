@@ -383,16 +383,18 @@ fn score(packet: Packet) -> int64:
         Packet.Data { ..._ } => -1
         Packet.Empty => 0
 
-fn present(value: bool) -> int32:
-    let packet: Option[Packet] = value ? Packet.Empty : None
-    return match packet:
-        Packet.Empty => 10
-        None => 20
-        _ => 30
+fn candidate(value: bool) -> Option[Packet]:
+    return value ? Packet.Empty : None
 
 const VALUE = comptime score(Packet.Data { values: [2, 4, 8, 9] })
-const PACKET = comptime present(true)
-const MISSING_PACKET = comptime present(false)
+const PACKET = comptime (match candidate(true):
+    Packet.Empty => 10
+    None => 20
+    _ => 30)
+const MISSING_PACKET = comptime (match candidate(false):
+    Packet.Empty => 10
+    None => 20
+    _ => 30)
 
 fn main() -> None:
     print(VALUE)
