@@ -467,6 +467,9 @@
                 if index < 0:
                     self.error(target.token, 'E0361', `Cannot assign to unresolved variable '{target.value}'`)
                     return
+                if self.captured_local(index):
+                    self.error(target.token, 'E0366', `Cannot assign to captured variable '{target.value}'`)
+                    return
                 let binding = self.bindings.get(index)
                 if not binding.mutable:
                     self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
@@ -592,7 +595,7 @@
         let operation = spelling.slice(0, spelling.len() - 1)
         let token = Token { ...node.token, kind: operation, value: operation }
         let expression = Node('BinaryExpression', operation, token, node.children)
-        let result = self.scalar_binary(expression, target, actual)
+        let result = matrix ? self.matrix_binary(expression, target, actual) : self.scalar_binary(expression, target, actual)
         if result == '':
             return ''
         let truncates = operation == '/' and integer_type(target) and floating_type(result)
@@ -670,6 +673,9 @@
         let index = self.lookup(left.value)
         if index < 0:
             self.skip(left.token)
+            return ''
+        if self.captured_local(index):
+            self.error(left.token, 'E0366', `Cannot assign to captured variable '{left.value}'`)
             return ''
         let target = self.bindings.get(index)
         self.annotate(left, target.type_name, binding_index=index)

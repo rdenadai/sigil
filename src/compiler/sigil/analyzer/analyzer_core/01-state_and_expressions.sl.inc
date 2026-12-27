@@ -84,6 +84,8 @@ export class ScalarAnalysis:
     namespace_paths: set[string] = {}
     imported_types: set[string] = {}
     functions: map[string, int64] = {}
+    local_functions: map[int64, Signature] = {}
+    local_function_floor: int64 = -1
     finish_parameters: map[string, string] = {}
     protocol_nodes: map[string, Node] = {}
     protocol_stack: list[string] = []
@@ -247,6 +249,9 @@ export class ScalarAnalysis:
                 self.skip(node.token)
             let binding = self.lookup(node.value)
             if binding >= 0:
+                let routine = self.local_functions.get(binding)
+                if routine is Signature:
+                    self.function_references.append(FunctionReference(routine, node.token))
                 let original = self.bindings.get(binding).type_name
                 let inferred = self.narrowed.get(binding, original)
                 self.annotate(node, inferred, inferred == original ? '' : '@narrowed', binding_index=binding)
@@ -664,6 +669,9 @@ export class ScalarAnalysis:
         let index = self.lookup(operand.value)
         if index < 0:
             self.skip(operand.token)
+            return ''
+        if self.captured_local(index):
+            self.error(operand.token, 'E0366', `Cannot assign to captured variable '{operand.value}'`)
             return ''
         let binding = self.bindings.get(index)
         let kind = binding.type_name

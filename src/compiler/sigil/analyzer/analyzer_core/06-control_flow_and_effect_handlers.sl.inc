@@ -307,6 +307,8 @@
             return false
         if node.kind == 'ContractClause':
             self.check_precondition(node)
+        else if node.kind == 'FunctionDeclaration':
+            self.local_function(node)
         else if node.kind == 'TypeAliasDeclaration':
             if self.scope != '' or self.parent_scopes.len() != 0:
                 self.error(node.token, 'E0400', `The type '{node.value}' has to be declared outside of functions`)
@@ -315,7 +317,7 @@
             if self.scope == '':
                 self.error(declaration.token, 'E0371', `'{node.value}' needs a function, and '{declaration.value}' is a variable of the module`,
                            note='The paths of a module variable go through the whole program, so they cannot be followed')
-            else if self.constructor or self.lambda_depth > 0:
+            else if self.constructor or self.lambda_depth > 0 or self.local_function_floor >= 0:
                 self.skip(node.token)
             else:
                 self.declaration(declaration)
