@@ -961,7 +961,10 @@ class ScalarFunction:
         self.release_temporaries(start)
         if effectful:
             try self.check_effect_abort()
-        return Ok(Operand { kind: target.return_type, value: result, owned: self.needs_storage(target.return_type) })
+        let returned = Operand { kind: target.return_type, value: result, owned: self.needs_storage(target.return_type) }
+        if scope in ['std.numbers.linalg', 'std.numbers.series']:
+            return self.numeric_call_member(returned, self.node_kind(node), node)
+        return Ok(returned)
 
     fn condition(self, node: Node) -> Result[string, CodegenError]:
         let operand = try self.expression(node)

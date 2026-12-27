@@ -39,3 +39,16 @@
                                  [matrix, matrix, 'float64', 'float64'], mask, is_pure=true, generics=one)
         self.register_std_native(anchor, 'test', 'sigil_matrix_test', ['operation', 'finite', 'm'],
                                  ['string', 'bool', matrix], mask, is_pure=true, generics=one)
+
+    fn register_linalg_natives(self, anchor: Token) -> None:
+        let matrix = self.records.apply_type('Matrix', ['float64'])
+        let narrow = self.records.apply_type('Matrix', ['float32'])
+        let optional = self.records.apply_type('Option', [matrix])
+        let names = ['a', 'b', 'epsilon']
+        let arguments = [matrix, matrix, 'float64']
+        self.register_std_native(anchor, 'solved', 'sigil_linalg_solve', names, arguments, optional, is_pure=true)
+        self.register_std_native(anchor, 'closest', 'sigil_linalg_least_squares', names, arguments, optional, is_pure=true)
+        self.register_std_native(anchor, 'product_of', 'sigil_linalg_determinant', ['a'], [matrix], 'float64', is_pure=true)
+        self.register_std_native(anchor, 'rows_of', 'sigil_linalg_rank', ['a', 'epsilon'], [matrix, 'float64'], 'int64', is_pure=true)
+        self.register_std_native(anchor, 'length_of', 'sigil_linalg_norm', ['a'], [matrix], 'float64', is_pure=true)
+        self.register_std_native(anchor, 'narrowed', 'sigil_linalg_narrow', ['a'], [matrix], narrow, is_pure=true)

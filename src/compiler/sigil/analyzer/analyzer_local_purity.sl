@@ -1,7 +1,7 @@
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
-from analyzer_records import ModuleExports, RecordField, RecordLayout
+from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayout
 from analyzer_symbols import Annotation, Binding, Signature
 from analyzer_text import text_scalar
 from lexer_core import Token
@@ -59,12 +59,24 @@ class LocalPurity:
         let info = self.info(node, module_name)
         return info is Annotation ? info.inferred : ''
 
+    fn unit_enum(self, kind: string, unit: ModuleExports) -> bool:
+        let enumeration = unit.layouts.enum_type(kind)
+        if enumeration is not EnumLayout:
+            return false
+        for record_name in enumeration.records.values():
+            let layout = unit.layouts.get(record_name)
+            if layout is not RecordLayout or layout.fields.len() != 0:
+                return false
+        return true
+
     fn structural(self, kind: string, unit: ModuleExports, seen: set[string]) -> bool:
         if kind == 'none' or text_scalar(kind):
             return true
         if not seen.add(kind):
             return true
         let family = unit.layouts.base(kind)
+        if self.contract_mode and (family == 'Matrix' or self.unit_enum(kind, unit)):
+            return true
         if unit.layouts.protocol_layout(kind) is RecordLayout:
             return false
         let layout = unit.layouts.get(kind)
@@ -258,9 +270,13 @@ class LocalPurity:
         return rejected is not None and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
 
     fn call(self, site: Node, invocation: Node, module_name: string, owner: string) -> Option[PurityFailure]:
-        let failure = self.sequence(invocation.children, module_name, owner)
-        if failure is PurityFailure:
-            return failure
+        # IndexedCall retains the bracketed type name as the last child.
+        # It is used to look up the callee, and is not evaluated as a value.
+        let count = invocation.children.len() - (invocation.kind == 'IndexedCall' ? 1 : 0)
+        for index in 0..count:
+            let failure = self.node(invocation.children.get(index), module_name, owner)
+            if failure is PurityFailure:
+                return failure
         let info = self.info(site, module_name)
         if info is not Annotation:
             return PurityFailure { token: site.token }
@@ -356,7 +372,8 @@ class LocalPurity:
                     return None
             if info.reference_module == '@text-member':
                 return None
-            if self.contract_mode and info.reference_module == '@matrix-member' and node.value in ['rank', 'size', 'dtype', 'shape', 'get']:
+            if (self.contract_mode and info.reference_module == '@matrix-member' and
+                node.value in ['rank', 'size', 'dtype', 'shape', 'get', 'to_flat_list', 'convert', 'all', 'any']):
                 return None
             return PurityFailure { token: node.token }
         if node.kind != 'ClassMemberAccess' or node.children.len() > 1 or info.reference_module != '':
@@ -367,6 +384,10 @@ class LocalPurity:
         let info = self.info(node, module_name)
         if info is not Annotation:
             return PurityFailure { token: node.token }
+        if self.contract_mode and not writing and info.variant != '':
+            let unit = self.units.get(module_name)
+            if unit is ModuleExports and self.unit_enum(info.inferred, unit):
+                return None
         if node.kind == 'ReceiverMember':
             let receiver = node.children.get(0)
             let failure = self.node(receiver, module_name, owner)
@@ -479,6 +500,13 @@ class LocalPurity:
             return self.call(node, node, module_name, owner)
         if node.kind in ['TypeAnnotation', 'TypeArguments', 'SourceEnd', 'ForBindings']:
             return None
+        if self.contract_mode and node.kind == 'MatrixLiteral':
+            for child in node.children:
+                if child.kind != 'MatrixShape':
+                    let failure = self.node(child, module_name, owner)
+                    if failure is PurityFailure:
+                        return failure
+            return None
         if node.kind == 'ContractClause' and node.value in ['requires', 'ensures', 'invariant', 'decreases']:
             return self.node(node.children.get(0), module_name, owner)
         if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
@@ -488,7 +516,16 @@ class LocalPurity:
             if failure is PurityFailure or node.children.len() == 1:
                 return failure
             return self.node(node.children.get(1), module_name, owner)
-        if node.kind in ['BinaryExpression', 'LogicalExpression', 'ChainedComparisonExpression']:
+        if node.kind == 'ChainedComparisonExpression':
+            let unit = self.units.get(module_name)
+            if unit is not ModuleExports:
+                return PurityFailure { token: node.token }
+            let operands = node.children.get(1).children
+            for operand in operands:
+                if not self.structural(self.kind(operand, module_name), unit, {}):
+                    return PurityFailure { token: operand.token }
+            return self.sequence(operands, module_name, owner)
+        if node.kind in ['BinaryExpression', 'LogicalExpression']:
             let annotation = self.info(node, module_name)
             if annotation is Annotation and annotation.reference_module == '@type-test':
                 return self.node(node.children.get(0), module_name, owner)

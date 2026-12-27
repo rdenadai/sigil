@@ -63,7 +63,7 @@
         let ty = self.layouts.llvm_type(kind)
         let result_type = callee in ['sigil_draw_bool', 'sigil_sqlite_finished'] ? 'i8' : ty
         if aggregate:
-            slot := self.entry_slot(ty)
+            slot := callee.starts_with('sigil_linalg_') ? self.matrix_result_slot(ty) : self.entry_slot(ty)
             parameters.append('ptr')
             arguments.append(`ptr {slot}`)
             result_type := 'void'

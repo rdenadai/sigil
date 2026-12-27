@@ -176,6 +176,11 @@
             let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
             let actual = actual_types.get(selected)
             let wanted = signature.parameter_types.get(part)
+            if (actual != wanted and self.records.base(actual) in ['list', 'set'] and
+                self.records.arguments(actual).get(0) == 'int64' and self.float64_standard_module(signature.module_name)):
+                self.error(value.token, 'E0307', `{signature.name} computes in float64, which does not hold every int64`,
+                           help='Convert the list where the numbers are small enough: `let numbers: list[float64] = values`')
+                break
             if signature.name in ['matrix.set', 'matrix.clip', 'matrix.pow'] and actual != '' and matrix_element(wanted) and signed_integer_literal(value) is None:
                 let help = matrix_conversion(actual, wanted)
                 if help != '':
@@ -222,6 +227,8 @@
             return result
         if not parent_pool and self.errors.len() == 0:
             self.check_known_preconditions(node, signature, arguments, bound, inherited=inherited_precondition)
+        if signature.module_name in ['std.numbers.linalg', 'std.numbers.series']:
+            return self.numeric_standard_call_result(signature, bound, actual_types)
         return signature.return_type
 
     fn junction_task_error(self, token: Token) -> string:

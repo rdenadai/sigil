@@ -283,6 +283,9 @@
         if self.module_name == 'std.numbers.matrix':
             self.register_matrix_natives(anchor)
             return
+        if self.module_name == 'std.numbers.linalg':
+            self.register_linalg_natives(anchor)
+            return
         if self.module_name == 'std.files.io':
             self.register_file_io(anchor)
             return
