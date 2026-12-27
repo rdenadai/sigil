@@ -520,6 +520,13 @@ export class RecordLayouts:
         if shape in ['list', 'Option'] or shape == 'map' and self.arguments(kind).get(0) == 'string':
             let family = shape == 'Option' ? 'option' : shape
             return `{family}_from_json`
+        let enumeration = self.enum_type(kind)
+        if enumeration is EnumLayout and enumeration.generics.names.len() == 0:
+            for name in enumeration.variants:
+                let member = self.get(enumeration.records.get(name, ''))
+                if member is not RecordLayout or member.fields.len() != 0:
+                    return ''
+            return 'enum_from_json'
         return ''
 
     fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {}) -> string:

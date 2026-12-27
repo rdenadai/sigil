@@ -1,6 +1,10 @@
     fn json_reader_name(self, kind: string) -> string:
         let family = self.json_collection_family(kind)
-        return family == '' ? self.unit.analysis.records.builtin_json_reader(kind) : `{family}_from_json`
+        if family != '':
+            return `{family}_from_json`
+        if self.layouts.enums.get(kind) is EnumLayout:
+            return 'enum_from_json'
+        return self.unit.analysis.records.builtin_json_reader(kind)
 
     fn json_collection_family(self, kind: string) -> string:
         if list_element(kind) != '':
@@ -38,6 +42,8 @@
         if layout is LoweredRecord:
             target := record_static_name(layout.source_name, 'to_json')
             scope := layout.scope
+        else if self.layouts.enums.get(receiver.kind) is EnumLayout:
+            target := 'enum_to_json'
         else:
             let family = self.json_collection_family(receiver.kind)
             if family == '':
@@ -62,7 +68,8 @@
         if owner is CompileUnit:
             records := owner.analysis.records
         let bindings = declared.name.starts_with('.record.') ?
-            self.layouts.record_specialization_types(kind, declared.generics.names) : {'$T': self.json_collection_element(kind)}
+            self.layouts.record_specialization_types(kind, declared.generics.names) :
+            {'$T': declared.name.starts_with('enum_') ? kind : self.json_collection_element(kind)}
         let concrete: list[string] = []
         for name in declared.generics.names:
             concrete.append(bindings.get(`${name}`, ''))
