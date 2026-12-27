@@ -56,14 +56,14 @@
         for index in 0..count:
             let concrete = target.substitute(signature.parameter_types.get(index), types)
             self.records.import_type(concrete, target)
-            locals.values.set(signature.parameters.get(index).value, try constant_cast(concrete, values.get(index)))
+            locals.values.set(signature.parameters.get(index).value, try self.coerce_constant(concrete, values.get(index), depth + 1))
         let result_kind = target.substitute(signature.return_type, types)
         let execution = try self.constant_call_body(signature, locals, depth, result_kind, defining_module)
         let result = execution.value
         if execution.kind == 'return' and result is ConstantValue:
             self.records.import_type(result_kind, target)
             self.records.import_type(result.kind, target)
-            return constant_cast(result_kind, result)
+            return self.coerce_constant(result_kind, result, depth + 1)
         if result_kind == 'none' and execution.kind == '':
             return Ok(ConstantValue('none'))
         return Err(ConstantProblem { code: 'E0407', message: `cannot embed the result of '{signature.name}' in this comptime expression` })

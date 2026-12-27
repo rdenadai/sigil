@@ -249,7 +249,8 @@
             let receiver = try self.evaluate(node.children.get(0), locals, depth)
             return self.member_call(receiver, node.children.get(1), locals, depth, true)
         if node.children.len() != 1:
-            return Err(unsupported(node))
+            let held = self.bound_receiver(node, locals)
+            return held == '' ? Err(unsupported(node)) : self.static_constant_call(node, locals, depth, held)
         let member = node.children.get(0)
         let owner = locals.owner(node.value)
         if owner is not ConstantScope:

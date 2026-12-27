@@ -69,9 +69,7 @@
             if part.children.len() != 0:
                 return ''
             annotation := Node('TypeAnnotation', name, target.token, [])
-        return match self.records.annotation(annotation):
-            Ok(kind) => kind
-            Err(_) => ''
+        return self.bound_annotation(annotation, scope)
 
     fn constant_type_test(self, node: Node, scope: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let value = try self.evaluate(node.children.get(0), scope, depth + 1)

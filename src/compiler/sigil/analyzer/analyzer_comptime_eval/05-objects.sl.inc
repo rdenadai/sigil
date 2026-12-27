@@ -16,7 +16,9 @@
         loop order > 0:
             order -= 1
             let owner = self.constant_class(layout.order.get(order))
-            if owner is not ClassLayout or owner.bases.len() > 1:
+            if owner is not ClassLayout:
+                return Err(unsupported(node))
+            if owner.bases.len() > 1:
                 return Err(unsupported(node))
             try self.constant_initialize_fields(receiver, owner, depth + 1)
         try self.constant_initialize_object(node, receiver, layout, caller, depth + 1)
@@ -30,18 +32,19 @@
         let locals = ConstantScope({'self': receiver}, self.comptime_globals(owner.module_name))
         for member in owner.node.children:
             let field = owner.fields.get(member.value)
-            if member.kind != 'ClassAttribute' or field is not ClassField or field.node.token != member.token:
+            if member.kind != 'ClassAttribute':
                 continue
-            let value = ConstantValue(self.records.base(field.kind) == 'Option' ? field.kind : '@uninitialized')
-            if field.initialized:
-                let initializer = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
-                value := try self.constant_field_default(initializer, field.kind, owner.module_name, locals, depth + 1)
-            let slot = self.constant_object_index(receiver, member.value)
-            if slot < 0:
-                receiver.fields.append(member.value)
-                receiver.items.append(value)
-            else:
-                receiver.items.set(slot, value)
+            if field is ClassField and field.node.token == member.token:
+                let value = ConstantValue(self.records.base(field.kind) == 'Option' ? field.kind : '@uninitialized')
+                if field.initialized:
+                    let initializer = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
+                    value := try self.constant_field_default(initializer, field.kind, owner.module_name, locals, depth + 1)
+                let slot = self.constant_object_index(receiver, member.value)
+                if slot < 0:
+                    receiver.fields.append(member.value)
+                    receiver.items.append(value)
+                else:
+                    receiver.items.set(slot, value)
         return Ok(None)
 
     fn constant_field_default(self, initializer: Node, kind: string, module_name: string, locals: ConstantScope,
@@ -73,11 +76,15 @@
 
     fn constant_super(self, node: Node, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let scope = caller.owner('self')
-        if scope is not ConstantScope or not scope.constructing:
+        if scope is not ConstantScope:
+            return Err(unsupported(node))
+        if not scope.constructing:
             return Err(unsupported(node))
         let receiver = scope.value('self')
         let owner = self.constant_class(scope.method_class)
-        if receiver is not ConstantValue or owner is not ClassLayout:
+        if receiver is not ConstantValue:
+            return Err(unsupported(node))
+        if owner is not ClassLayout:
             return Err(unsupported(node))
         let parent = owner.bases.len() == 1 ? self.constant_class(owner.bases.get(0)) : None
         if parent is not ClassLayout:
@@ -161,7 +168,8 @@
 
         if constructor and owner.bases.len() == 1:
             let first = signature.body.len() == 0 ? None : signature.body.get(0)
-            if first is not Node or first.kind != 'CallExpression' or first.value != 'super':
+            let explicit = first is Node and first.kind == 'CallExpression' and first.value == 'super'
+            if not explicit:
                 let call = Node('CallExpression', 'super', node.token, [])
                 let _ = try self.constant_super(call, locals, depth + 1)
         let returns = constructor ? 'none' : signature.return_type
@@ -179,16 +187,22 @@
             return Err(unsupported(target))
         let scope = locals.owner(target.value)
         let receiver = locals.value(target.value)
-        if scope is not ConstantScope or not scope.writable:
+        if scope is not ConstantScope:
             return Err(effectful())
-        if receiver is not ConstantValue or receiver.frozen or target.children.len() != 1:
+        if not scope.writable:
+            return Err(effectful())
+        if receiver is not ConstantValue:
+            return Err(unsupported(target))
+        if receiver.frozen or target.children.len() != 1:
             return Err(unsupported(target))
         let field = target.children.get(0)
         if field.kind != 'ClassMemberAccess' or field.children.len() != 0:
             return Err(unsupported(field))
         let slot = self.constant_object_index(receiver, field.value)
         let layout = self.constant_class(receiver.kind)
-        if slot < 0 or layout is not ClassLayout:
+        if slot < 0:
+            return Err(unsupported(field))
+        if layout is not ClassLayout:
             return Err(unsupported(field))
         for name in layout.order:
             let owner = self.constant_class(name)

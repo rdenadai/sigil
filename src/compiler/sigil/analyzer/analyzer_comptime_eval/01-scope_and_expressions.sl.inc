@@ -58,9 +58,9 @@ class ConstantScope:
         return outer is ConstantScope ? outer.owner(name) : None
 
     pub fn value(self, name: string) -> Option[ConstantValue]:
-        let local = self.values.get(name)
-        if local is ConstantValue:
-            return local
+        let current = self.values.get(name)
+        if current is ConstantValue:
+            return current
         let outer = self.parent
         if outer is not ConstantScope:
             return None
@@ -106,7 +106,7 @@ export class ConstantEvaluator:
         self.functions = functions
         self.globals = globals
         self.records = records
-        self.home_layouts = records
+        self.home_layouts := records
         self.math_aliases = math_aliases
         self.encoding_aliases = encoding_aliases
 
