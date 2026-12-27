@@ -15,6 +15,19 @@
                 break
         return parameters
 
+    fn constructor_argument_owner(chain: ConstructorChain, parameter: ConstructorParameter) -> string:
+        # The lexical parent validates the call. At runtime the first
+        # constructor in the concrete C3 order takes the value by name.
+        for index in (chain.position + 1)..chain.order.len():
+            let owner = self.layouts.object_layout(chain.order.get(index))
+            if owner is LoweredClass:
+                let constructor = owner.source.methods.get('new')
+                if constructor is ClassMethod and not constructor.synthetic:
+                    for candidate in constructor.signature.parameters:
+                        if candidate.value == parameter.name:
+                            return owner.source.name
+        return parameter.owner
+
     fn cooperative_super(self, node: Node, source: LoweredClass, self_slot: StorageSlot, chain: ConstructorChain,
                          implicit: bool, forward_parameters: bool) -> Result[Operand, CodegenError]:
         let start = self.managed_slots.len()
@@ -25,7 +38,8 @@
         let parameters = self.constructor_parameters(source)
         if not implicit:
             for parameter in parameters:
-                let _ = chain.arguments.remove(qualified(parameter.owner, parameter.name))
+                let owner = self.constructor_argument_owner(chain, parameter)
+                let _ = chain.arguments.remove(qualified(owner, parameter.name))
         if forward_parameters:
             for parameter in parameters:
                 let slot = self.values.get(parameter.name)
@@ -46,7 +60,8 @@
             let parameter = parameters.get(position)
             let child = collection_argument(argument)
             let value = try self.convert(try self.expression(child), parameter.kind, child)
-            chain.arguments.set(qualified(parameter.owner, parameter.name), self.hold_argument(value))
+            let owner = self.constructor_argument_owner(chain, parameter)
+            chain.arguments.set(qualified(owner, parameter.name), self.hold_argument(value))
         let caller_position = chain.position
         for index in (caller_position + 1)..chain.order.len():
             let name = chain.order.get(index)
