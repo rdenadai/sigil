@@ -145,6 +145,30 @@ fn main() -> None:
             "effect",
         ),
         (
+            """fn value() -> Result[int32, string]:
+    return Ok(7)
+
+const WRAPPED = comptime [value()]
+""",
+            "E0407",
+            "cannot embed a Result",
+        ),
+        (
+            """fn noisy() -> int32:
+    print('effect')
+    return 0
+
+fn choose(value: bool) -> int32:
+    return match value:
+        true => noisy()
+        false => 1
+
+const SELECTED = comptime choose(true)
+""",
+            "E0406",
+            "effect",
+        ),
+        (
             "fn loop_forever() -> int64:\n    return loop_forever()\nconst RESULT = comptime loop_forever()\n",
             "E0409",
             "limit",
