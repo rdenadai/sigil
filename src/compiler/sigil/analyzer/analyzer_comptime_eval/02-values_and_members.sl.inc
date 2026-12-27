@@ -244,6 +244,9 @@
             let imported = self.module_route(node)
             if imported is Node:
                 return self.module_expression(imported, locals, depth)
+            let held = self.bound_receiver(node, locals)
+            if held != '':
+                return self.static_constant_call(node, locals, depth, held)
             if self.comptime_module == self.comptime_home and self.math_aliases.contains(node.value):
                 return self.module_math(member, locals, depth)
             if self.comptime_module == self.comptime_home and self.encoding_aliases.contains(node.value):
