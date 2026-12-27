@@ -138,3 +138,12 @@ export fn llvm_object(ir: string, destination: string, optimized: bool = true, i
         free(text)
         LLVMContextDispose(context)
     return result
+
+export fn llvm_cache_target() -> string:
+    unsafe:
+        let triple = LLVMGetDefaultTargetTriple()
+        if triple.is_null():
+            return ''
+        let target = string(triple)
+        LLVMDisposeMessage(triple)
+        return target

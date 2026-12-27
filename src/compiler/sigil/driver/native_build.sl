@@ -309,15 +309,17 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     for flag in ['-Wl,--gc-sections', '-lm']:
         arguments.append(flag)
     plan.linker_args := arguments
+    let cache_object = not options.keep_intermediates and options.emits == ['exe']
     let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize) :
-                    make_artifacts(plan, source, archive, options.optimize, library, header_file, ir_files))
+                    make_artifacts(plan, source, archive, options.optimize, library, header_file, ir_files, cache_object))
     return match compiled:
         Ok(_) => Ok(plan)
         Err(issue) => failed_compilation(plan, issue)
 
 fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string,
-                  ir_files: IrFiles) -> Result[None, Error]:
-    try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script, ir_files)
+                  ir_files: IrFiles, cache_object: bool) -> Result[None, Error]:
+    try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script, ir_files,
+                          cache_object=cache_object)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
             try fs.copy(archive, artifact.staged)

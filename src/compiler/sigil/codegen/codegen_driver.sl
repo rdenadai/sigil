@@ -8,6 +8,7 @@ from source_project import load_project, load_project_text
 from source_unit import CompileUnit
 from codegen_scalars import c_exports, emit_scalar_ir
 from codegen_test_entry import find_test_cases
+from object_cache import object_cache_file, remember_object, restore_object
 
 export fn emit_object(source: string, filename: string, destination: string) -> Result[None, Error]:
     let ir = try emit_scalar_ir(try load_project_text(filename, source))
@@ -17,7 +18,8 @@ export fn compile_object(filename: string, destination: string, optimized: bool 
     return compile_artifacts(filename, destination, optimized)
 
 export fn compile_artifacts(filename: string, object_file: string, optimized: bool, library: bool = false,
-                            header_file: string = '', version_script: string = '', ir_files: IrFiles = IrFiles {}) -> Result[None, Error]:
+                            header_file: string = '', version_script: string = '', ir_files: IrFiles = IrFiles {},
+                            cache_object: bool = false) -> Result[None, Error]:
     if not filename.ends_with('.sl'):
         return Err(CodegenError { message: 'Native codegen requires a .sl source file' })
     let units = try load_project(filename)
@@ -28,8 +30,15 @@ export fn compile_artifacts(filename: string, object_file: string, optimized: bo
         if version_script != '':
             try fs.write_text(version_script, c_version_script(exports))
     if object_file != '':
+        let eligible = (cache_object and not library and header_file == '' and version_script == '' and
+                        ir_files.initial == '' and ir_files.optimized == '')
+        let cached = eligible ? object_cache_file(units, optimized) : None
+        if cached is string and restore_object(cached, object_file):
+            return Ok(None)
         let ir = try emit_scalar_ir(units, library=library)
         try llvm_object(ir, object_file, optimized=optimized, ir_files=ir_files)
+        if cached is string:
+            remember_object(cached, object_file)
     return Ok(None)
 
 export fn compile_tests(units: list[CompileUnit], destination: string, names: list[string], optimized: bool) -> Result[None, Error]:

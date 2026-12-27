@@ -16,6 +16,7 @@ extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
 extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
 extern 'C' fn read(descriptor: int32, memory: ptr[byte], length: int64) -> int64
+extern 'C' fn open(filename: string, flags: int32, ...) -> int32
 extern 'C' fn close(descriptor: int32) -> int32
 
 const CHUNK: int64 = 65536
@@ -49,29 +50,33 @@ fn digest_finish(ctx: ptr[byte], memory: ptr[byte]) -> Result[list[byte], Source
             result.append(memory.offset(index).read())
         return Ok(result)
 
-fn digest_file(ctx: ptr[byte], memory: ptr[byte], filename: string) -> Result[list[byte], SourceFailure]:
+fn digest_descriptor(ctx: ptr[byte], memory: ptr[byte], descriptor: int32, filename: string) -> Result[list[byte], SourceFailure]:
     unsafe:
         if EVP_DigestInit_ex(ctx, EVP_sha256(), ptr[byte]()) != 1:
             return Err(crypto_error())
-        let descriptor = sigilc_open_regular(filename, 0)
-        if descriptor < 0:
-            return Err(tree_error(filename, `could not open cached package file '{filename}'`))
         let length = read(descriptor, memory, CHUNK)
         loop length > 0:
             if EVP_DigestUpdate(ctx, memory, length) != 1:
-                let _ = close(descriptor)
                 return Err(crypto_error())
             length := read(descriptor, memory, CHUNK)
-        let _ = close(descriptor)
         if length < 0:
-            return Err(tree_error(filename, `could not read cached package file '{filename}'`))
+            return Err(tree_error(filename, `could not read '{filename}' for SHA-256`))
         return digest_finish(ctx, memory)
 
-fn digest_link(ctx: ptr[byte], memory: ptr[byte], value: string) -> Result[list[byte], SourceFailure]:
+fn digest_file(ctx: ptr[byte], memory: ptr[byte], filename: string) -> Result[list[byte], SourceFailure]:
+    unsafe:
+        let descriptor = sigilc_open_regular(filename, 0)
+        if descriptor < 0:
+            return Err(tree_error(filename, `could not open cached package file '{filename}'`))
+        let result = digest_descriptor(ctx, memory, descriptor, filename)
+        let _ = close(descriptor)
+        return result
+
+fn digest_content(ctx: ptr[byte], memory: ptr[byte], value: list[byte]) -> Result[list[byte], SourceFailure]:
     unsafe:
         if EVP_DigestInit_ex(ctx, EVP_sha256(), ptr[byte]()) != 1:
             return Err(crypto_error())
-    try digest_update(ctx, memory, encoding.utf8(value))
+    try digest_update(ctx, memory, value)
     return digest_finish(ctx, memory)
 
 fn ignore_git_directory(relative: string) -> bool:
@@ -116,7 +121,7 @@ fn checksum(folder: string, state: ptr[byte], entry: ptr[byte], memory: ptr[byte
             let target = try fs.read_link(filename)
             if path.name(relative) == '.git' and fs.is_dir(filename):
                 continue
-            let payload = try digest_link(entry, memory, target)
+            let payload = try digest_content(entry, memory, encoding.utf8(target))
             try append_entry(state, memory, relative, 'L000', payload)
         else:
             return Err(tree_error(filename, `cannot hash package entry of kind '{details.kind}'`))
@@ -134,7 +139,7 @@ export fn git_tree_checksum(folder: string) -> Result[string, Error]:
         free(memory)
         return result
 
-export fn package_sha256(text: string) -> Result[string, Error]:
+export fn sha256_bytes(bytes: list[byte]) -> Result[string, Error]:
     unsafe:
         let ctx = EVP_MD_CTX_new()
         let memory = calloc(CHUNK, 1)
@@ -142,7 +147,25 @@ export fn package_sha256(text: string) -> Result[string, Error]:
             EVP_MD_CTX_free(ctx)
             free(memory)
             return Err(crypto_error())
-        let digest = digest_link(ctx, memory, text)
+        let digest = digest_content(ctx, memory, bytes)
+        EVP_MD_CTX_free(ctx)
+        free(memory)
+        return Ok(encoding.hex(try digest))
+
+export fn package_sha256(text: string) -> Result[string, Error]:
+    return sha256_bytes(encoding.utf8(text))
+
+# Open the executable inode through procfs even when its installed path has been replaced.
+export fn compiler_sha256() -> Result[string, Error]:
+    let filename = '/proc/self/exe'
+    unsafe:
+        let descriptor = open(filename, 0)
+        if descriptor < 0:
+            return Err(tree_error(filename, 'could not open the running compiler'))
+        let ctx = EVP_MD_CTX_new()
+        let memory = calloc(CHUNK, 1)
+        let digest = ctx.is_null() or memory.is_null() ? Err(crypto_error()) : digest_descriptor(ctx, memory, descriptor, filename)
+        let _ = close(descriptor)
         EVP_MD_CTX_free(ctx)
         free(memory)
         return Ok(encoding.hex(try digest))
