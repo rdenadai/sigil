@@ -248,6 +248,10 @@
         if iterator != '':
             return self.iterator_for(node, source, iterator)
         let details = self.kinds.get(key(node.kind, node.token, node.value))
+        if details is Annotation and details.reference_module in ['@object-iterator', '@object-entry-iterator']:
+            let cursor = try self.class_iterator_value(source, details.variant, source.token)
+            return self.iterator_for(node, source, self.resolve_kind(details.reference_name), supplied=cursor,
+                                     split_entry=details.reference_module == '@object-entry-iterator')
         if self.generator_kind != '' and details is Annotation and details.reference_module == '@generator-cursor':
             let element = self.resolve_kind(details.reference_name)
             if element == '':

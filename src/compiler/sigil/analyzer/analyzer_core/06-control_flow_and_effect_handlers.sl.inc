@@ -117,18 +117,23 @@
         let kind = self.expression_type(source)
         if kind == '':
             return
+        let object_method = ''
+        let layout = self.classes.get(self.records.base(kind))
+        if layout is ClassLayout:
+            let keys = targets.len() == 1 ? self.find_class_owner(layout, 'iter_keys', true) : None
+            object_method := keys is ClassLayout and keys.module_name == 'std.data.collections' ? 'iter_keys' : 'iter'
+            kind := self.class_iterator(source, kind, layout, object_method)
+            if kind == '':
+                return
         let range_value = self.records.base(kind) == 'range'
         let mapping = self.records.base(kind) == 'map'
+        let object_entry = object_method == 'iter' and self.records.base(self.iterator_element(kind)) == 'Entry'
         let variadic = self.records.base(kind) == 'tuple...'
         let collection = variadic or self.records.base(kind) in ['list', 'set', 'array', 'map']
         if variadic:
             let storage = self.records.apply_type('list', [self.records.arguments(kind).get(0)])
             self.annotate(source, storage, '@storage-conversion', kind)
-        let object_iterator = self.core_class_method(kind, 'iter')
-        let custom_iteration = (object_iterator is ClassMethod and not object_iterator.is_static and
-                                object_iterator.signature.parameters.len() == 0 and
-                                self.records.base(object_iterator.signature.return_type) == 'Iterator')
-        let iterator = self.records.base(kind) == 'Iterator' or custom_iteration
+        let iterator = self.records.base(kind) == 'Iterator'
         let consumer_runs = self.generator_type() != '' and first_yield(node.children.get(2).children) is not None
         if iterator:
             if self.finally_depth != 0:
@@ -137,9 +142,9 @@
             if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:
                 self.error(node.token, 'E0369', 'Iterator loops require a return type Result[..., PipelineError] or Result[..., Error]')
                 return
-            if custom_iteration:
-                self.skip(source.token)
-                return
+            if object_method != '':
+                self.annotate(node, 'none', object_entry ? '@object-entry-iterator' : '@object-iterator',
+                              self.iterator_element(kind), variant=object_method)
         if consumer_runs and collection:
             let element = self.iterator_element(kind)
             if mapping and not self.check_iteration_element(element, node.token):
@@ -172,9 +177,10 @@
         self.loop_depth += 1
         let bound = true
         let names: set[string] = {}
+        let entry_types = self.records.arguments(object_entry ? element : kind)
         for index in 0..targets.len():
             let target = targets.get(index)
-            let binding_type = mapping ? self.records.arguments(kind).get(index) : targets.len() == 2 and index == 0 ? 'int64' : element
+            let binding_type = mapping or object_entry ? entry_types.get(index) : targets.len() == 2 and index == 0 ? 'int64' : element
             if target.kind == 'WildcardPattern':
                 self.annotate(target, binding_type)
                 continue

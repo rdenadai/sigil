@@ -507,6 +507,10 @@
         let source = self.expression_type(argument)
         if source == '':
             return ''
+        if builtin == 'iter':
+            let layout = self.classes.get(self.records.base(source))
+            if layout is ClassLayout:
+                return self.class_iterator(node, source, layout, 'iter', 'iter expects an iterable source', 'E0307')
         let element = self.iterator_element(source)
         if builtin == 'next':
             if self.records.base(source) != 'Iterator':
@@ -553,7 +557,10 @@
         if kind == 'string' or family in ['list', 'array', 'range', 'tuple...']:
             let element = self.iterator_element(kind)
             return self.check_iteration_element(element, node.token) ? self.records.apply_type('Iterator', [element]) : ''
-        if kind.starts_with('$') or self.classes.get(family) is ClassLayout or self.records.protocol_layout(kind) is RecordLayout:
+        let layout = self.classes.get(family)
+        if layout is ClassLayout:
+            return self.class_iterator(node, kind, layout, 'reversed', `reversed does not support {self.records.shown(kind)}`, 'E0307')
+        if kind.starts_with('$') or self.records.protocol_layout(kind) is RecordLayout:
             self.skip(node.token)
             return ''
         let help = family == 'Matrix' ? 'Use `to_flat_list()` for its elements, or `to_rows()` for its rows' :

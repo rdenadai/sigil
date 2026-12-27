@@ -84,6 +84,60 @@ fn main() -> Result[None, PipelineError]:
 
 
 @pytest.mark.e2e
+def test_native_for_calls_virtual_iter_and_splits_entries(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Values:
+    pub fn iter(self) -> Iterator[int32]:
+        return iter([0])
+
+class MoreValues(Values):
+    pub override fn iter(self) -> Iterator[int32]:
+        return iter([3, 4])
+
+class Entries:
+    pub fn iter(self) -> Iterator[Entry[string, int32]]:
+        return iter({'ANON'.lower(): 7})
+
+fn main() -> Result[None, PipelineError]:
+    let values: Values = MoreValues()
+    for index, number in values:
+        print(`{index}: {number}`)
+    let entries = Entries()
+    for key, associated in entries:
+        print(`{key}: {associated}`)
+    for only_key in entries:
+        print(only_key)
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0: 3\n1: 4\nanon: 7\nanon\n", "")
+
+
+@pytest.mark.e2e
+def test_native_iter_and_reversed_accept_class_receivers(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Values:
+    pub fn iter(self) -> Iterator[int32]:
+        return iter([1, 2])
+
+    pub fn reversed(self) -> Iterator[int32]:
+        return reversed([1, 2])
+
+fn main() -> Result[None, PipelineError]:
+    let values = Values()
+    for number in iter(values):
+        print(number)
+    for number in reversed(values):
+        print(number)
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n2\n1\n", "")
+
+
+@pytest.mark.e2e
 @pytest.mark.parametrize(
     "consumer",
     [

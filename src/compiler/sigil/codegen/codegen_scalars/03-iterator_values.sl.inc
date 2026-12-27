@@ -109,8 +109,15 @@
         self.release(iterator)
         return Operand { kind: kind, value: result, owned: true }
 
+    fn class_iterator_value(self, source: Node, name: string, token: Token) -> Result[Operand, CodegenError]:
+        let receiver = try self.expression(source)
+        let selector = Node('CallExpression', name, token, [])
+        return self.member_access(receiver, selector, token)
+
     fn iterator_builtin(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let source = node.children.get(0)
+        if node.value in ['iter', 'reversed'] and self.layouts.object_layout(self.node_kind(source)) is LoweredClass:
+            return self.class_iterator_value(source, node.value, node.token)
         let element = iterator_element(kind)
         if node.value == 'next':
             element := option_part(sum_parts(kind).get(0))
@@ -140,13 +147,14 @@
         self.release_temporaries(start)
         return Ok(Operand { kind: kind, value: result, owned: true })
 
-    fn iterator_for(self, node: Node, source: Node, element: string, delegate: bool = false) -> Result[bool, CodegenError]:
+    fn iterator_for(self, node: Node, source: Node, element: string, delegate: bool = false,
+                    supplied: Option[Operand] = None, split_entry: bool = false) -> Result[bool, CodegenError]:
         if not self.returns.starts_with('Result['):
             return Err(unsupported(node))
-        let iterator = try self.source_iterator(source, element)
+        let iterator = supplied is Operand ? supplied : try self.source_iterator(source, element)
         self.hold_temporary(iterator)
         let storage = self.entry_slot(self.layouts.element_storage_type(element))
-        let mapping = map_parts(self.node_kind(source))
+        let mapping = split_entry ? tuple_parts(element) : map_parts(self.node_kind(source))
         let map_loop = not delegate and mapping.len() == 2
         let two_bindings = not delegate and node.children.get(0).children.len() == 2
         let indexed = two_bindings and not map_loop
