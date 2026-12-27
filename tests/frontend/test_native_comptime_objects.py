@@ -88,6 +88,11 @@ fn json_error_line(text: string) -> int64:
         Ok(_) => -1
         Err(error) => error.line
 
+fn toml_error(text: string) -> string:
+    return match toml.parse(text):
+        Ok(_) => ''
+        Err(error) => error.message
+
 fn toml_note(text: string) -> string:
     return match toml.parse_as[Config](text):
         Ok(config) => config.server.note
@@ -103,9 +108,14 @@ fn main():
     print(TOML_PORT)
     print(ERROR_LINE)
     print(TOML_NOTE)
+    print(comptime toml_error('port => 42'))
 """,
         encoding="utf-8",
     )
 
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "8080\n8080\n1\nλ\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "8080\n8080\n1\nλ\nline 1, column 7: expected a value but got '>'\n",
+        "",
+    )
