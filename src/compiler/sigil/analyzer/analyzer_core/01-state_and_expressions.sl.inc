@@ -188,7 +188,7 @@ export class ScalarAnalysis:
     fn expression_type(self, node: Node, expected: string = '') -> string:
         let input = self.pipe_input
         if input is Node and node.token == input.token and node.kind == input.kind and node.value == input.value:
-            return self.pipe_input_kind
+            return self.place_pipe_input(node, expected)
         let conditional = self.constructor and node.kind in ['CoalesceExpression', 'LogicalExpression', 'TernaryExpression', 'MatchExpression']
         if conditional:
             self.conditional_value_depth += 1

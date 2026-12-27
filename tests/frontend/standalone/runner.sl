@@ -20,6 +20,7 @@ fn smoke_cases() -> list[SmokeTest]:
         SmokeTest { name: 'suspended_cleanup', command: 'run', status: 0, stdout: 'saved\nsaved\nsaved\n9\n' },
         SmokeTest { name: 'direct_resume', command: 'run', status: 0, stdout: '-4294967294\n' },
         SmokeTest { name: 'forwarded_resume', command: 'run', status: 0, stdout: 'saved\n25\n' },
+        SmokeTest { name: 'pipe_worker_result', command: 'run', status: 0, stdout: '1\n' },
         SmokeTest { name: 'runtime_overflow', command: 'run', status: 132, stdout: '', diagnostic: 'overflow' },
         SmokeTest { name: 'invalid_return_type', command: 'check', status: 1, stdout: '', diagnostic: 'Cannot return bool from function returning int32' },
     ]

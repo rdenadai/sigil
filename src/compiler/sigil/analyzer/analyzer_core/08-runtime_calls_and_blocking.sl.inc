@@ -162,6 +162,23 @@
         self.annotate(node, inferred, route, stage.value)
         return inferred
 
+    fn place_pipe_input(self, node: Node, expected: string) -> string:
+        let actual = self.pipe_input_kind
+        if self.records.base(actual) != 'Result' or self.records.base(expected) != 'Result':
+            return actual
+        let parts = self.records.arguments(actual)
+        let missing = parts.get(0) == 'Unknown' ? 0 : parts.get(1) == 'Unknown' ? 1 : -1
+        if missing < 0:
+            return actual
+        let requested = self.records.arguments(expected).get(missing)
+        if requested == 'Unknown' or requested.contains('$'):
+            return actual
+        let placed = self.records.apply_type('Result', missing == 0 ? [requested, parts.get(1)] : [parts.get(0), requested])
+        if not self.close_result_choice(node, actual, placed):
+            return ''
+        self.pipe_input_kind := placed
+        return placed
+
     fn call_type(self, node: Node, expected_result: string = '') -> string:
         let binding = self.lookup(node.value)
         let routine = self.local_functions.get(binding)
