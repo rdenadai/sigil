@@ -463,3 +463,28 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "42\n17\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_narrows_json_numbers_by_their_discriminator(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.formats.json import Json
+
+fn classify(value: Json) -> int64:
+    if value is int64 and value < 100:
+        return value + 1
+    return value is float64 ? int64(value * 2.0) : -1
+
+const INTEGER = comptime classify(42)
+const REAL = comptime classify(12.5)
+const ABSENT = comptime classify(None)
+
+fn main() -> None:
+    print(INTEGER)
+    print(REAL)
+    print(ABSENT)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "43\n25\n-1\n", "")
