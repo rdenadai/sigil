@@ -22,8 +22,11 @@
         let target = symbol(callee.module_name, callee.name)
         let name = `{target}.callable`
         if self.native_declarations.get(name) is None:
-            let parameters = ['ptr %environment']
+            let parameters = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
             let arguments: list[string] = []
+            if user_effects(callee):
+                arguments.append('ptr %handlers')
+                arguments.append('ptr %signal')
             for index in 0..callee.parameter_types.len():
                 let ty = self.layouts.payload_type(callee.parameter_types.get(index))
                 let argument = `{ty} %arg{index}`
@@ -51,7 +54,10 @@
         let closure = self.hold_argument(self.load_slot(slot, slot.kind))
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
-        let arguments = [`ptr {environment}`]
+        let effectful = callable_effects(slot.kind).len() != 0
+        if effectful and self.effect_signal == 'null':
+            return Err(unsupported(node))
+        let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
         if declared is LocalCallable:
             let supplied = try self.call_arguments(node, declared.signature, self.scope, declared.label,
                                                     closure_environment=environment)
@@ -70,6 +76,8 @@
         else:
             value := self.output(call)
         self.release_temporaries(start)
+        if effectful:
+            try self.check_effect_abort()
         return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
 
     fn collect_lambda_captures(self, node: Node, excluded: set[string], captures: set[string], before_binding: int64 = -1) -> None:
@@ -134,7 +142,7 @@
         emitter.substitutions := self.substitutions
         emitter.returns := parts.get(parts.len() - 1)
         self.install_captures(emitter, names, slots, shape)
-        let arguments = ['ptr %environment']
+        let arguments = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
         for index in 0..parameters.len():
             let kind = parts.get(index)
             let value = `%arg{index}`

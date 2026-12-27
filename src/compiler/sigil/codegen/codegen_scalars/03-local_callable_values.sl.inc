@@ -85,8 +85,11 @@
         emitter.local_callables.set(slot, declared)
         return emitter
 
-    fn local_parameters(self, signature: Signature, count: int64) -> list[string]:
+    fn local_parameters(self, signature: Signature, count: int64, with_context: bool = false) -> list[string]:
         let arguments = ['ptr %environment']
+        if with_context:
+            arguments.append('ptr %handlers')
+            arguments.append('ptr %signal')
         for index in 0..count:
             let kind = signature.parameter_types.get(index)
             let value = `%arg{index}`
@@ -99,7 +102,7 @@
         let signature = declared.signature
         let emitter = self.local_callable_emitter(declared, kind, shape, names, slots)
         emitter.returns := signature.return_type
-        let arguments = emitter.local_parameters(signature, signature.parameters.len())
+        let arguments = emitter.local_parameters(signature, signature.parameters.len(), with_context=true)
         if not (try emitter.block(signature.body, scoped=false)):
             if emitter.returns == 'none':
                 try emitter.emit_return_value(Operand { kind: 'none', value: '0' })

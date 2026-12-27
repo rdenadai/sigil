@@ -480,6 +480,9 @@
         if not self.records.is_callable_kind(kind) or types.len() != 2:
             self.error(anchor, 'E0307', `{name} expects a unary callback`)
             return ''
+        if callable_effects(kind).len() != 0:
+            self.error(anchor, 'E0375', `{name} callback must be effect-set pure`)
+            return ''
         if types.get(0) != element:
             self.error(anchor, 'E0307', `{name} callback parameter does not match element type`)
             return ''

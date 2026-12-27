@@ -4,7 +4,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, sort_arguments
-from analyzer_effects import EffectOperations
+from analyzer_effects import EffectOperations, callable_effects
 from analyzer_ffi import is_c_pointer
 from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
@@ -353,6 +353,10 @@ class ScalarFunction:
             if node.kind == 'ClassMemberAccess':
                 return self.super_method_call(node)
         let object_call = self.kinds.get(key(node.kind, node.token, node.value))
+        if object_call is Annotation and object_call.reference_module == '@assert-comparison':
+            return self.assert_value_comparison(node, object_call.reference_name)
+        if node.kind == 'AssertMatchesCall':
+            return self.assert_matches(node)
         if object_call is Annotation and object_call.reference_module in ['@new', '@static-receiver', '@bound-static']:
             return self.object_call(node, object_call)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
@@ -938,6 +942,8 @@ class ScalarFunction:
             _ => ''
         if predicate == '':
             return Err(unsupported(operator))
+        if left.kind == 'none' and right.kind == 'none' and predicate in ['eq', 'ne']:
+            return Ok(predicate == 'eq' ? 'true' : 'false')
         if (left.kind == 'complex' and width(right.kind) != 0 or right.kind == 'complex' and width(left.kind) != 0 or
             left.kind == 'complex' and right.kind == 'complex'):
             if predicate not in ['eq', 'ne']:

@@ -353,7 +353,8 @@
 
     pub fn is_callable_kind(self, kind: string) -> bool:
         let family = self.base(kind)
-        return family in ['Callable', 'PureCallable', 'Lambda'] or family.starts_with('fn:')
+        return (family in ['Callable', 'PureCallable', 'Lambda'] or family.starts_with('fn:') or
+                family.starts_with('Callable!'))
 
     fn same_callable_type(self, left: string, right: string) -> bool:
         if left == right:
@@ -362,6 +363,10 @@
             return false
         if self.base(left) == 'PureCallable' and self.base(right) != 'PureCallable':
             return false
+        let accepted = callable_effects(left)
+        for required in callable_effects(right):
+            if not accepted.contains(required):
+                return false
         let a = self.arguments(left)
         let b = self.arguments(right)
         if a.len() != b.len():
@@ -403,12 +408,12 @@
                 if enumeration is EnumLayout:
                     return enumeration.source_name
             return describe_record_type(kind)
-        if shape.base in ['Callable', 'PureCallable']:
+        if shape.base in ['Callable', 'PureCallable'] or shape.base.starts_with('Callable!'):
             return 'callable'
         if shape.base == 'Lambda':
             return '<lambda>'
         if shape.base.starts_with('fn:'):
-            return shape.base.slice(3, shape.base.len())
+            return shape.base.slice(3, shape.base.find('!') ?? shape.base.len())
         if shape.base == 'tuple...':
             return `tuple[{self.shown(shape.arguments.get(0), source_types)}, ...]`
         let parts: list[string] = []
@@ -556,17 +561,22 @@
             if name == 'CALLABLE' and node.children.len() != 0:
                 let end = node.children.len()
                 let effects = node.children.get(end - 1)
-                let pure_callback = effects.kind == 'EffectList' and effects.value == 'explicit'
+                let pure_callback = effects.kind == 'EffectList' and effects.value == 'explicit' and effects.children.len() == 0
+                let required: list[string] = []
                 if effects.kind == 'EffectList':
-                    if effects.children.len() != 0:
-                        return Err(AnalysisIssue { token: effects.token, code: '', message: '' })
+                    for entry in effects.children:
+                        let name = self.effect_names.get(entry.value)
+                        if name is not string:
+                            return Err(AnalysisIssue { token: entry.token, code: 'E0361', message: `Unknown effect '{entry.value}'` })
+                        if not required.contains(name):
+                            required.append(name)
                     end -= 1
                 if end == 0:
                     return Err(AnalysisIssue { token: node.token, code: '', message: '' })
                 let kinds: list[string] = []
                 for index in 0..end:
                     kinds.append(try self.annotation(node.children.get(index), parameters, aliases, self_type))
-                return Ok(self.apply_type(pure_callback ? 'PureCallable' : 'Callable', kinds))
+                return Ok(self.apply_type(callable_effect_family(pure_callback ? 'PureCallable' : 'Callable', required), kinds))
             if name in ['ANY', 'ALL'] and node.children.len() > 0:
                 let members: list[string] = []
                 for child in node.children:

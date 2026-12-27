@@ -276,6 +276,10 @@ class LocalPurity:
                         return self.through_call(method.signature, layout.module_name, layout.name, site)
             return PurityFailure { token: site.token }
         if address != '' and not address.starts_with('@'):
+            if (self.allowed_effect == 'std.language.testing.Draw' and address == 'std.language.testing' and
+                info.reference_name in ['list_of', 'one_of', 'frequency']):
+                # The predefined combinators only draw and call the generator arguments proved above.
+                return None
             let unit = self.units.get(address)
             if unit is ModuleExports:
                 let callee = unit.proof_functions.get(info.reference_name)
@@ -390,6 +394,12 @@ class LocalPurity:
             if binding is Binding:
                 return self.storage(binding, node, writing)
             if info.reference_module != '' and not info.reference_module.starts_with('@'):
+                if self.allowed_effect != '' and not writing and info.inferred.starts_with('fn:'):
+                    let unit = self.units.get(info.reference_module)
+                    if unit is ModuleExports:
+                        let routine = unit.proof_functions.get(info.reference_name)
+                        if routine is Signature:
+                            return self.through_call(routine, info.reference_module, '', node)
                 return self.imported_value(info, node, writing)
         return PurityFailure { token: node.token }
 

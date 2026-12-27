@@ -14,7 +14,8 @@
         if base in ['array', 'ptr'] and self.records.arguments(kind).len() > 0:
             return self.portable_type(self.records.arguments(kind).get(0))
         if (base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'tuple...', 'Entry', 'Iterator', 'Matrix', 'range', 'Task', 'any', 'all', 'Union'] or
-            self.records.contains(kind) or self.records.enum_type(kind) is not None or self.records.protocol_layout(kind) is RecordLayout):
+            self.records.contains(kind) or self.records.enum_type(kind) is not None or self.records.protocol_layout(kind) is RecordLayout or
+            self.records.is_callable_kind(kind)):
             for argument in self.records.arguments(kind):
                 if not self.portable_type(argument):
                     return false
@@ -52,6 +53,7 @@
             self.imported_values.set(alias, binding)
         else if definition is EffectOperations:
             self.effect_catalog.set(alias, definition)
+            self.records.effect_names.set(alias, definition.canonical)
             self.imported_types.add(alias)
             self.import_effect_types(definition, exported.layouts)
         else:
@@ -70,6 +72,7 @@
             self.records.import_alias(`{alias}.{name}`, exported.record_types.get(name, ''), exported.layouts)
         for name, definition in exported.effects:
             self.effect_catalog.set(`{alias}.{name}`, definition)
+            self.records.effect_names.set(`{alias}.{name}`, definition.canonical)
             self.import_effect_types(definition, exported.layouts)
 
     fn import_effect_types(self, definition: EffectOperations, source: RecordLayouts) -> None:
@@ -194,6 +197,11 @@
                     self.error(member.token, 'E0337', `C function '{declared.c_import_name}' can only be called directly`,
                                help='Write a function that calls it in an unsafe: block, and use that function as the value')
                     return ''
+                if declared is Signature and declared.generics.names.len() == 0 and declared.name != 'main':
+                    for kind in declared.parameter_types:
+                        self.records.import_type(kind, exported.layouts)
+                    self.records.import_type(declared.return_type, exported.layouts)
+                    return self.named_function_value(node, declared)
             if not exported.incomplete and not exported.other_names.contains(member.value) and exported.functions.get(member.value) is None and exported.values.get(member.value) is None and exported.record_types.get(member.value) is None and exported.class_names.get(member.value) is None:
                 self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`)
                 return ''
@@ -573,6 +581,19 @@
             return ''
         self.annotate(node, 'none', '@assert-comparison', operator)
         return 'none'
+
+    fn assertion_pattern(self, node: Node) -> string:
+        if self.lookup(node.value) >= 0 or self.functions.contains(node.value) or self.imported_functions.contains(node.value):
+            self.error(node.token, 'E0360', "assert_matches is a builtin that takes a pattern; rename the program's function")
+            return ''
+        let kind = self.expression_type(node.children.get(0))
+        if kind == '':
+            return ''
+        let old = self.asserting_pattern
+        self.asserting_pattern := true
+        let valid = self.check_pattern(node.children.get(1), kind, PatternBindings())
+        self.asserting_pattern := old
+        return valid ? 'none' : ''
 
     fn missing_test_generator(self, kind: string) -> string:
         if kind == JSON_TYPE:

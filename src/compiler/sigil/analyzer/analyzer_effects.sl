@@ -1,5 +1,18 @@
 from analyzer_symbols import Signature
 
+export fn callable_effects(kind: string) -> list[string]:
+    let bracket = kind.find('[') ?? kind.len()
+    let family = kind.slice(0, bracket)
+    let suffix = family.find('!')
+    return suffix is int64 ? family.slice(suffix + 1, bracket).split('|') : []
+
+export fn callable_effect_family(family: string, required: list[string]) -> string:
+    if required.len() == 0:
+        return family
+    let ordered = required.clone()
+    ordered.sort()
+    return `{family}!{'|'.join(ordered)}`
+
 export class EffectOperations:
     pub name: string
     pub canonical: string

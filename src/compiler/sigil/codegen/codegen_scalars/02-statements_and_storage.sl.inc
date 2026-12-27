@@ -170,7 +170,7 @@
             let value = try self.coerce(operand, kind, child)
             self.lines.append(`    call void @sigil_print_{suffix}({self.layouts.llvm_type(kind)} {value})`)
             return Ok(false)
-        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'TryExpression', 'PipeExpression',
+        if node.kind in ['CallExpression', 'AssertMatchesCall', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'TryExpression', 'PipeExpression',
                          'HandleExpression', 'PerformExpression']:
             self.release(try self.expression(node))
             return Ok(false)

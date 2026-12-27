@@ -237,7 +237,7 @@
             let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                          self.element_types, self.native_declarations, self.global_slots)
             let value = emitter.load_element('%input', input)
-            let converted = emitter.output(`call {self.layouts.llvm_type(result)} %function(ptr %environment, {self.layouts.payload_type(input)} {value})`)
+            let converted = emitter.output(`call {self.layouts.llvm_type(result)} %function(ptr %environment, ptr null, ptr null, {self.layouts.payload_type(input)} {value})`)
             if filter_values:
                 let status = emitter.output(`zext i1 {converted} to i8`)
                 emitter.lines.append(`    ret i8 {status}`)

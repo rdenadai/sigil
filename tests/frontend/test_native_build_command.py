@@ -257,6 +257,42 @@ fn main() -> None:
 
 
 @pytest.mark.e2e
+def test_native_callable_values_carry_effect_handlers(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """effect Inquiry:
+    fn query() -> int32:
+        ...
+
+fn ask() -> int32 & {Inquiry}:
+    return perform Inquiry.query()
+
+fn fixed() -> int32:
+    return 7
+
+fn invoke(callback: Callable[int32] & {Inquiry}) -> int32 & {Inquiry}:
+    return callback() + 1
+
+fn main() -> None:
+    let found = handle invoke(ask):
+        effect Inquiry.query() => resume 41
+    let plain = handle invoke(fixed):
+        effect Inquiry.query() => resume 99
+    let aborted = handle invoke(ask):
+        effect Inquiry.query() => abort 5
+    print(found)
+    print(plain)
+    print(aborted)
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "42\n8\n5\n", "")
+
+
+@pytest.mark.e2e
 def test_native_union_values_cross_modules(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
     (tmp_path / "messages.sl").write_text(
         """module messages
@@ -845,6 +881,31 @@ test 'reports'(value: Point from point(7)):
 
 
 @pytest.mark.e2e
+def test_standalone_property_uses_standard_draw_combinators(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """from std.language.testing import Draw, list_of
+
+fn small() -> int32 & {Draw}:
+    return perform Draw.int32(1, 9)
+
+test 'draws list'(numbers: list[int32] from list_of(small)):
+    for value in numbers:
+        assert 1 <= value and value <= 9
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "test", "--cases=25", "--seed=42", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "PASS draws list (25 cases)\n1 passed, 0 failed\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
 def test_standalone_rejects_effects_other_than_draw_in_generators(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:
@@ -864,6 +925,39 @@ test 'effectful'(value: int32 from impure()):
     (diagnostic,) = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == "E0375"
     assert diagnostic["message"] == "A generator can perform only Draw"
+
+
+@pytest.mark.e2e
+def test_standalone_reports_comparison_operands_and_match_pattern(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "assertions.sl"
+    source.write_text(
+        """fn observe(value: string) -> string:
+    print(value)
+    return value
+
+test 'passes':
+    assert_eq([1, 2], [1, 2])
+    assert_eq(None, None)
+    assert_matches((7, 'same'), (7, same))
+
+test 'comparison':
+    assert_eq(observe('actual'), observe('expected'))
+
+test 'pattern':
+    assert_matches((7, 'actual'), (8, _))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "test", "--format=json", str(source))
+    assert (result.returncode, result.stderr) == (1, "")
+    passed, comparison, pattern = json.loads(result.stdout)["results"]
+    assert passed["status"] == "pass"
+    assert comparison["stdout"] == "actual\nexpected\n"
+    assert "assertion failed: assert_eq(observe('actual'), observe('expected'))\n" in comparison["stderr"]
+    assert comparison["stderr"].endswith("  left:  actual\n  right: expected\n")
+    assert pattern["stderr"].endswith("  value:   (7, actual)\n  pattern: (8, _)\n")
 
 
 @pytest.mark.e2e

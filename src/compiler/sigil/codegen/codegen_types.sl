@@ -139,7 +139,7 @@ export const CALLABLE_VALUE = '{ ptr, ptr }'
 export const COMPLEX_VALUE = '{ double, double }'
 
 export fn callable_kind(kind: string) -> bool:
-    return (kind.starts_with('Callable[') or kind.starts_with('PureCallable[') or
+    return (kind.starts_with('Callable[') or kind.starts_with('PureCallable[') or kind.starts_with('Callable!') or
             kind.starts_with('Lambda[') or kind.starts_with('fn:'))
 
 export fn callable_parts(kind: string) -> list[string]:

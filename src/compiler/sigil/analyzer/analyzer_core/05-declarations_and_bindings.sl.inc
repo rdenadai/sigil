@@ -327,10 +327,16 @@
             let position = self.functions.get(initializer.value, -1)
             if position >= 0:
                 let candidate = self.signatures.get(position)
-                if candidate.effects.len() > 0:
+                let allowed = callable_effects(written)
+                let missing = false
+                for requested in candidate.effects:
+                    if not allowed.contains(requested):
+                        missing := true
+                if missing:
                     let names: list[string] = []
                     for name in candidate.effects:
-                        names.append(name)
+                        let definition = self.exports.effect_catalog.get(name)
+                        names.append(definition is EffectOperations ? definition.name : name)
                     names.sort()
                     let described = ''.join([candidate.name, ' & {', ', '.join(names), '}'])
                     self.error(node.token, 'E0300', `Cannot assign {described} to callable`)

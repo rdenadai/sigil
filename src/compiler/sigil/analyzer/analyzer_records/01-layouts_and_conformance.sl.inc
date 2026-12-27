@@ -1,6 +1,6 @@
 from analyzer_ffi import is_c_pointer
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
-from analyzer_effects import EffectOperations
+from analyzer_effects import EffectOperations, callable_effect_family, callable_effects
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, numeric_type, type_name
@@ -108,6 +108,7 @@ export class RecordLayouts:
     finite: set[string] = {}
     empty_bindings: map[string, string] = {}
     pub prelude: map[string, Node] = {}
+    pub effect_names: map[string, string] = {}
     aliases: map[string, string] = {}
     named_types: map[string, Node] = {}
     resolved_names: map[string, string] = {}

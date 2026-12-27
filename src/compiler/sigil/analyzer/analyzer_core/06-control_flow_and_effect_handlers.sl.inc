@@ -333,7 +333,7 @@
             self.destructure(node)
         else if node.kind == 'AssignmentExpression':
             let _ = self.expression_type(node)
-        else if (node.kind in ['CallExpression', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression'] or
+        else if (node.kind in ['CallExpression', 'AssertMatchesCall', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
             let result = self.expression_type(node)
             if node.kind != 'MatchStatement':
@@ -471,6 +471,7 @@
                     let identity = self.module_name == '' ? node.value : `{self.module_name}.{node.value}`
                     let definition = EffectOperations(node.value, identity)
                     self.effect_catalog.set(node.value, definition)
+                    self.records.effect_names.set(node.value, identity)
                     self.exports.effect_catalog.set(definition.canonical, definition)
 
     fn declare_effect(self, node: Node) -> None:
@@ -511,6 +512,9 @@
         return false
 
     fn require_effect(self, effect_name: string, token: Token, operation: string = '') -> bool:
+        if self.asserting_pattern:
+            self.error(token, 'E0375', 'An assert_matches pattern cannot perform an effect; bind the value with let first')
+            return false
         let current = self.current_signature
         if self.checking_default or self.lambda_depth > 0 or current is None and self.current_class != '':
             self.skip(token)

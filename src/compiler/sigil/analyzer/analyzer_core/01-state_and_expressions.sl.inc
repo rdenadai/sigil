@@ -8,7 +8,7 @@ from analyzer_collections import SortArguments, collection_argument, collection_
 from analyzer_comptime_eval import ConstantEvaluator, constant_site
 from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_cast
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
-from analyzer_effects import EffectOperations, HandlerCoverage
+from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import block_falls_through, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
@@ -42,6 +42,7 @@ export class ScalarAnalysis:
     pub classes: map[string, ClassLayout] = {}
     pub effect_catalog: map[string, EffectOperations] = {}
     effect_coverage: list[HandlerCoverage] = []
+    asserting_pattern: bool = false
     blocking_calls: list[BlockingEdge] = []
     bound_checks: list[BoundUse] = []
     collection_checks: list[CollectionCheck] = []
@@ -197,6 +198,8 @@ export class ScalarAnalysis:
             return self.pipe_type(node, expected)
         if node.kind == 'CallExpression':
             return self.call_type(node, expected)
+        if node.kind == 'AssertMatchesCall':
+            return self.assertion_pattern(node)
         if node.kind == 'CastExpression':
             return self.cast_expression(node)
         if node.kind == 'IndexedCall':
@@ -266,22 +269,12 @@ export class ScalarAnalysis:
                 self.error(node.token, 'E0300', `'{node.value}' names a type, not a value`)
                 return ''
             let candidate = index < 0 ? self.imported_functions.get(node.value) : self.signatures.get(index)
-            if candidate is Signature and candidate.effects.len() > 0:
-                self.skip(node.token)
-                return ''
             if candidate is Signature and candidate.c_import_name != '':
                 self.error(node.token, 'E0337', `C function '{candidate.c_import_name}' can only be called directly`,
                            help='Write a function that calls it in an unsafe: block, and use that function as the value')
                 return ''
             if candidate is Signature and candidate.generics.names.len() == 0 and node.value != 'main':
-                self.function_references.append(FunctionReference(candidate, node.token))
-                let types: list[string] = []
-                for kind in candidate.parameter_types:
-                    types.append(kind)
-                types.append(candidate.return_type)
-                let kind = self.records.apply_type(`fn:{candidate.name}`, types)
-                self.annotate(node, kind, candidate.module_name, candidate.name)
-                return kind
+                return self.named_function_value(node, candidate)
         if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
             return self.binary_type(node, expected)
         if node.kind == 'ChainedComparisonExpression':
@@ -481,8 +474,23 @@ export class ScalarAnalysis:
         types.append(result == '' ? inferred : result)
         return self.records.apply_type('Lambda', types)
 
+    fn named_function_value(self, node: Node, candidate: Signature) -> string:
+        self.function_references.append(FunctionReference(candidate, node.token))
+        let types = candidate.parameter_types.clone()
+        types.append(candidate.return_type)
+        let family = callable_effect_family(`fn:{candidate.name}`, candidate.effects)
+        let kind = self.records.apply_type(family, types)
+        self.annotate(node, kind, candidate.module_name, candidate.name)
+        return kind
+
     fn callable_value(self, node: Node, index: int64) -> string:
         let symbol = self.bindings.get(index)
+        for requested in callable_effects(symbol.type_name):
+            if self.finally_depth != 0:
+                self.error(node.token, 'E0375', 'finally cannot suspend')
+                return ''
+            if not self.require_effect(requested, node.token):
+                return ''
         let types = self.records.arguments(symbol.type_name)
         let count = types.len() - 1
         let result = types.get(count)

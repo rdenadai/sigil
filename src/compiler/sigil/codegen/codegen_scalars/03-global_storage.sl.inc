@@ -47,18 +47,23 @@
                 if self.needs_storage(slot.kind):
                     self.release_slot(slot)
 
-    fn assertion(self, node: Node) -> Result[bool, CodegenError]:
-        let token = node.token
-        let end = node.children.get(1).token
+    fn source_text(self, token: Token, end: Token) -> string:
         let lines: list[string] = []
         for line in token.line..=end.line:
             let content = self.unit.source.get(line - 1)
             let start = line == token.line ? token.column - 1 : 0
             let stop = line == end.line ? end.end_column - 1 : content.len()
             lines.append(content.slice(start, stop).trim())
-        let text = `{' '.join(lines)}\n  --> {self.unit.filename}:{token.line}:{token.column}`
+        return ' '.join(lines)
+
+    fn assertion_message(self, token: Token, end: Token) -> string:
+        let text = `{self.source_text(token, end)}\n  --> {self.unit.filename}:{token.line}:{token.column}`
         let message = `.assert.{encoding.hex(encoding.utf8(text))}`
         self.constants.set(message, text)
+        return message
+
+    fn assertion(self, node: Node) -> Result[bool, CodegenError]:
+        let message = self.assertion_message(node.token, node.children.get(1).token)
         let condition = try self.condition(node.children.get(0))
         let label = self.next_label()
         self.lines.append(`    br i1 {condition}, label %assert_ready{label}, label %assert_failed{label}`)

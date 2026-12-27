@@ -19,6 +19,9 @@
         if not self.records.is_callable_kind(callback) or parts.len() != 2:
             self.error(argument.token, 'E0307', `list.sort expects a function with one parameter as 'by'`)
             return ''
+        if callable_effects(callback).len() != 0:
+            self.error(argument.token, 'E0375', `list.sort needs a 'by' without effects`)
+            return ''
         if parts.get(0) != element:
             let wanted = self.records.apply_type('Callable', [element, parts.get(1)])
             self.error(argument.token, 'E0307', `Argument 1 expects {self.records.shown(wanted)}, got {self.records.shown(callback)}`)
