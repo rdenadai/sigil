@@ -263,6 +263,9 @@
 
     fn member_expression(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
         if node.kind == 'ReceiverMember' and node.children.len() == 2:
+            let held = self.bound_receiver(node, locals)
+            if held != '':
+                return self.static_constant_call(node, locals, depth, held)
             let receiver = try self.evaluate(node.children.get(0), locals, depth)
             return self.member_call(receiver, node.children.get(1), locals, depth, true)
         if node.children.len() != 1:

@@ -39,17 +39,28 @@
         return constant_binary(operator, left, right, wide)
 
     fn function_call(self, node: Node, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
-        if caller.owner(node.value) is not None:
+        let name = node.value
+        if node.kind == 'IndexedCall':
+            if node.children.len() == 0:
+                return Err(unsupported(node))
+            let indexed = node.children.get(node.children.len() - 1)
+            if indexed.kind != 'IndexExpression' or indexed.children.len() != 2:
+                return Err(unsupported(node))
+            let callee = indexed.children.get(0)
+            if callee.kind != 'Identifier' or callee.children.len() != 0:
+                return Err(unsupported(node))
+            name := callee.value
+        if caller.owner(name) is not None:
             return Err(unsupported(node))
-        let signature = self.constant_module_function(node.value, self.comptime_module)
+        let signature = self.constant_module_function(name, self.comptime_module)
         if signature is Signature:
             return self.evaluate_signature(node, signature, caller, depth, self.defining_module(signature, self.comptime_module))
-        if node.value == 'len' and node.kind == 'CallExpression' and node.children.len() == 1:
+        if name == 'len' and node.kind == 'CallExpression' and node.children.len() == 1:
             let value = try self.evaluate(node.children.get(0), caller, depth)
             return Ok(ConstantValue('int64', self.length(value)))
-        if node.value in ['print', 'input', 'read_line']:
+        if name in ['print', 'input', 'read_line']:
             return Err(effectful())
-        return Err(ConstantProblem { message: `cannot evaluate '{node.value}' at compile time` })
+        return Err(ConstantProblem { message: `cannot evaluate '{name}' at compile time` })
 
     fn branch_statement(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantControl, ConstantProblem]:
         for branch in node.children:
@@ -216,7 +227,7 @@
                 let condition = try self.evaluate(statement.children.get(0), locals, depth + 1)
                 if condition.number == 0:
                     return Err(constant_failure('assertion failed'))
-            else if statement.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'MatchStatement', 'TryExpression']:
+            else if statement.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'MatchStatement', 'TryExpression']:
                 let _ = try self.evaluate(statement, locals, depth + 1)
             else:
                 return Err(unsupported(statement))

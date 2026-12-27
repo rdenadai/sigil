@@ -42,7 +42,7 @@
             self.records.import_type(template, target)
             let concrete = self.records.substitute(template, types)
             let value = try self.evaluate(argument, caller, depth + 1, concrete.contains('$') ? '' : concrete)
-            target.import_type(value.kind, self.records)
+            self.import_constant_type(value.kind, target)
             let inferred: map[string, string] = {}
             if target.infer(template, value.kind, types, inferred) != '':
                 return Err(unsupported(argument))
@@ -81,11 +81,29 @@
             let kind = self.bound_annotation(argument, caller)
             if kind == '' or kind.contains('$'):
                 return Err(unsupported(argument))
-            target.import_type(kind, self.records)
+            self.import_constant_type(kind, target)
             types.set(`${name}`, kind)
         return Ok(None)
 
+    fn import_constant_type(self, kind: string, target: RecordLayouts) -> None:
+        target.import_type(kind, self.records)
+        let layout = self.constant_class(self.records.base(kind))
+        if layout is ClassLayout:
+            target.class_layouts.set(layout.name, layout)
+            target.class_generics.set(layout.name, layout.generics)
+
     fn bound_receiver(self, node: Node, locals: ConstantScope) -> string:
+        if node.kind == 'ReceiverMember' and node.children.len() == 2:
+            let receiver = node.children.get(0)
+            let member = node.children.get(1)
+            if receiver.kind != 'IndexExpression' or receiver.children.len() != 2 or member.kind != 'CallExpression':
+                return ''
+            let name = receiver.children.get(0)
+            let index = receiver.children.get(1)
+            if name.kind != 'Identifier' or locals.owner(name.value) is ConstantScope or index.kind != 'Identifier':
+                return ''
+            let argument = Node('TypeAnnotation', index.value, index.token, [])
+            return self.bound_annotation(Node('TypeAnnotation', name.value, name.token, [argument]), locals)
         if node.kind != 'ClassMemberAccess' or node.children.len() == 0:
             return ''
         if locals.owner(node.value) is ConstantScope:
@@ -99,7 +117,14 @@
 
     fn static_constant_call(self, node: Node, locals: ConstantScope, depth: int64,
                             kind: string) -> Result[ConstantValue, ConstantProblem]:
-        let member = node.children.get(0)
+        let member = node.children.get(node.kind == 'ReceiverMember' ? 1 : 0)
+        let object_layout = self.constant_class(self.records.base(kind))
+        if object_layout is ClassLayout:
+            let method = object_layout.methods.get(member.value)
+            if method is ClassMethod:
+                if method.is_static and not method.is_abstract and method.derived == '':
+                    return self.evaluate_signature(member, method.signature, locals, depth, object_layout.module_name,
+                                                   self.records.class_bindings(kind))
         let layout = self.records.get(kind)
         if layout is RecordLayout:
             let signature = layout.static_methods.get(member.value)
