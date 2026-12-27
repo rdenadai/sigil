@@ -11,13 +11,10 @@
         let base = self.records.base(kind)
         if kind == JSON_TYPE or self.classes.get(base) is not None or self.records.native_handles.contains(base) or kind == 'cstring':
             return true
-        # The compiler installs these canonical protocol layouts in every module.
-        if base in ['sigil_module_3_std_8_language_4_core___Error', 'sigil_module_3_std_8_language_4_core___Stringable']:
-            return true
         if base in ['array', 'ptr'] and self.records.arguments(kind).len() > 0:
             return self.portable_type(self.records.arguments(kind).get(0))
         if (base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'tuple...', 'Entry', 'Iterator', 'range', 'Task', 'any', 'all', 'Union'] or
-            self.records.contains(kind) or self.records.enum_type(kind) is not None):
+            self.records.contains(kind) or self.records.enum_type(kind) is not None or self.records.protocol_layout(kind) is RecordLayout):
             for argument in self.records.arguments(kind):
                 if not self.portable_type(argument):
                     return false

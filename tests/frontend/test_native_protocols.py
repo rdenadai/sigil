@@ -35,6 +35,30 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_imports_signature_with_user_protocol(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "messages.sl").write_text(
+        """module messages
+export protocol Renderable:
+    fn render(self) -> string
+
+export fn show(value: Renderable) -> string:
+    return value.render()
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from messages import show
+class Message:
+    pub fn render(self) -> string:
+        return 'through a protocol'.upper()
+fn main():
+    print(show(Message()))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "THROUGH A PROTOCOL\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_propagates_protocol_errors_across_modules(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "checks.sl").write_text(
         """module checks
