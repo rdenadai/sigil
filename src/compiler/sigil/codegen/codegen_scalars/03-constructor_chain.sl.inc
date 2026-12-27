@@ -15,7 +15,7 @@
                 break
         return parameters
 
-    fn constructor_argument_owner(chain: ConstructorChain, parameter: ConstructorParameter) -> string:
+    fn constructor_argument_owner(self, chain: ConstructorChain, parameter: ConstructorParameter) -> string:
         # The lexical parent validates the call. At runtime the first
         # constructor in the concrete C3 order takes the value by name.
         for index in (chain.position + 1)..chain.order.len():
