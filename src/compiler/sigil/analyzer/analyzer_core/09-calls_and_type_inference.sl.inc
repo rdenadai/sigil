@@ -680,7 +680,7 @@
                 let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
                 self.error(value.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`, note=note, help=help)
                 return ''
-        if self.capture_types or self.capture_purity or origin.kind == 'WorkerEntryCall':
+        if self.capture_types or self.capture_purity or origin.kind in ['WorkerEntryCall', 'DecoratorValue']:
             let resolved: list[string] = []
             let types: list[string] = []
             for name in signature.generics.names:

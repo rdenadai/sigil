@@ -18,8 +18,11 @@
         return `@{label}`
 
     fn effect_argument_type(self, contract: Signature) -> string:
+        return self.effect_storage_type(contract.parameter_types)
+
+    fn effect_storage_type(self, kinds: list[string]) -> string:
         let types: list[string] = []
-        for kind in contract.parameter_types:
+        for kind in kinds:
             types.append(self.layouts.payload_type(kind))
         return types.len() == 0 ? 'i8' : `\{ {', '.join(types)} \}`
 

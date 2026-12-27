@@ -28,6 +28,13 @@
         return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
 
     fn viable_enum_arm(self, pattern: Node, kind: string) -> bool:
+        if pattern.kind == 'BindingPattern':
+            return self.viable_enum_arm(pattern.children.get(0), kind)
+        if pattern.kind == 'TuplePattern':
+            let parts = tuple_parts(kind)
+            for index in 0..pattern.children.len():
+                if index < parts.len() and not self.viable_enum_arm(pattern.children.get(index), parts.get(index)):
+                    return false
         let enumeration = self.layouts.enum_layout(kind)
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
         if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
@@ -35,12 +42,28 @@
         return true
 
     fn variant_arm_substitutions(self, pattern: Node, kind: string) -> map[string, string]:
-        let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
-        if annotation is not Annotation or annotation.variant == '' or not annotation.inferred.contains('$__variant_'):
+        let inferred: map[string, string] = {}
+        self.bind_variant_pattern(pattern, kind, inferred)
+        if inferred.len() == 0:
             return self.substitutions
         let bound = self.substitutions.clone()
-        let _ = self.unit.analysis.records.infer(annotation.inferred, kind, self.substitutions, bound)
+        for name, replacement in inferred:
+            bound.set(name, replacement)
         return bound
+
+    fn bind_variant_pattern(self, pattern: Node, kind: string, bound: map[string, string]) -> None:
+        if pattern.kind == 'BindingPattern':
+            self.bind_variant_pattern(pattern.children.get(0), kind, bound)
+            return
+        if pattern.kind == 'TuplePattern':
+            let parts = tuple_parts(kind)
+            for index in 0..pattern.children.len():
+                if index < parts.len():
+                    self.bind_variant_pattern(pattern.children.get(index), parts.get(index), bound)
+            return
+        let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
+        if annotation is Annotation and annotation.variant != '' and annotation.inferred.contains('$__variant_'):
+            let _ = self.unit.analysis.records.infer(annotation.inferred, kind, self.substitutions, bound)
 
     fn emit_match_arm(self, arm: Node, subject: Operand, kind: string, slot: string,
                       next_arm: string, join_label: string) -> Result[None, CodegenError]:
@@ -235,6 +258,6 @@
                 return Err(unsupported(field))
             let kind = layout.fields.get(field_index).kind
             let field_slot = self.output(`getelementptr {record_ty}, ptr {fields}, i32 0, i32 {field_index}`)
-            let loaded = self.output(`load {self.layouts.llvm_type(kind)}, ptr {field_slot}`)
+            let loaded = self.output(`load {self.layouts.payload_type(kind)}, ptr {field_slot}`)
             try self.test_pattern(field.children.get(0), Operand { kind: kind, value: loaded }, rejected, names, rests)
         return Ok(None)

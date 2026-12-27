@@ -15,7 +15,7 @@ from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTex
 from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
-from analyzer_flow import after_contracts, block_falls_through, leading_contracts, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
+from analyzer_flow import after_contracts, assignment_names, block_falls_through, leading_contracts, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure, purity_site
 from analyzer_local_purity import prove_contract_conditions, prove_local_purity
 from analyzer_ownership import analyze_owned_body
@@ -212,8 +212,34 @@ export class ScalarAnalysis:
         if node.kind == 'DecoratorValue':
             let target = self.annotation(node.children.get(0))
             let expression = node.children.get(1)
-            let actual = self.expression_type(expression, target)
-            if actual == '' or target == '':
+            if target == '':
+                return ''
+            let routine = self.top_level_routine(expression)
+            let actual = ''
+            if routine is Signature and routine.generics.names.len() != 0:
+                if routine.parameters.len() != 1 or routine.asynchronous or routine.c_import_name != '' or routine.native_intrinsic != '':
+                    self.error(expression.token, 'E0384', 'A generic decorator must take one argument and return its type')
+                    return ''
+                let types = self.records.arguments(target)
+                let input = Node('TupleCallPart', types.get(0), expression.token, [])
+                let first = self.specialized_calls.len()
+                let invocation = Node('DecoratorApplication', routine.name, expression.token, [input])
+                let returned = self.call_signature(invocation, routine, types.get(1),
+                                                    explicit_types=self.routine_reference_types(expression), origin=node)
+                if returned == '':
+                    return ''
+                let parameter = types.get(0)
+                for index in first..self.specialized_calls.len():
+                    let call = self.specialized_calls.get(index)
+                    if call.kind == node.kind and call.token == node.token:
+                        parameter := call.types.get(0)
+                        break
+                let family = callable_effect_family(`fn:{routine.name}`, routine.effects)
+                actual := self.records.apply_type(family, [parameter, returned])
+                self.annotate(node, actual, routine.module_name, routine.name)
+            else:
+                actual := self.expression_type(expression, target)
+            if actual == '':
                 return ''
             if not self.records.accepts(target, actual):
                 let kind = self.records.base(self.records.arguments(target).get(0)) == 'ClassValue' ? 'Class' : 'Function'

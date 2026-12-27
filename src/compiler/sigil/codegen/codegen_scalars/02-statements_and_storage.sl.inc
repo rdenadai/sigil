@@ -269,6 +269,8 @@
             return self.format_text(Operand { ...operand, kind: refinement_storage(operand.kind) }, node)
         if operand.kind == 'string':
             return Ok(operand)
+        if operand.kind == 'none':
+            return Ok(self.literal_text('None'))
         if operand.kind == 'complex':
             return Ok(self.complex_text(operand.value))
         let instance = self.layouts.object_layout(operand.kind)

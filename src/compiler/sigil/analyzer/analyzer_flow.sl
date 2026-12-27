@@ -89,8 +89,9 @@ export fn block_falls_through(body: list[Node]) -> bool:
 export fn loop_has_break(body: list[Node]) -> bool:
     return block_exits(body).break_reachable
 
-fn assignment_names(node: Node, names: set[string]) -> None:
-    if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
+export fn assignment_names(node: Node, names: set[string]) -> None:
+    if ((node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']) and
+        node.children.get(0).kind == 'Identifier'):
         names.add(node.children.get(0).value)
     if node.kind == 'DestructuringAssignment':
         let targets = [node.children.get(1)]

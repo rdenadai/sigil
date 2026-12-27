@@ -11,7 +11,7 @@
         let parameters: list[string] = []
         for kind in call.types:
             let concrete = self.resolve_kind(kind)
-            if not self.layouts.available(concrete):
+            if concrete != 'none' and not self.layouts.available(concrete):
                 return Err(unsupported(node))
             parameters.append(concrete)
         let bindings: map[string, string] = {}

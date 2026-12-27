@@ -16,10 +16,17 @@
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         if info is not Annotation or info.reference_name == '' or info.reference_module.starts_with('@'):
             return Err(unsupported(node))
-        let callee = self.signatures.get(qualified(info.reference_module, info.reference_name))
-        if callee is not Signature or callee.c_import_name != '' or callee.native_intrinsic != '' or callee.generics.names.len() != 0:
+        let declared = self.signatures.get(qualified(info.reference_module, info.reference_name))
+        if declared is not Signature or declared.c_import_name != '' or declared.native_intrinsic != '':
             return Err(unsupported(node))
-        let target = symbol(callee.module_name, callee.name)
+        let callee = declared
+        let target = symbol(declared.module_name, declared.name)
+        if declared.generics.names.len() != 0:
+            let parts = callable_parts(kind)
+            let instance = try self.specialize_function(declared, node, parts.get(parts.len() - 1), target)
+            self.layouts.register_specialization(instance)
+            callee := instance.signature
+            target := instance.label
         let name = `{target}.callable`
         if self.native_declarations.get(name) is None:
             let parameters = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
@@ -57,7 +64,9 @@
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
         if node.value.starts_with('.decorator.') and node.value.ends_with('.slot'):
             let missing = self.output(`icmp eq ptr {target}, null`)
-            self.check_decorator_value(missing, node, 'decorator_before_initialization', 'decorated function called before initialization')
+            let name = node.value.split('.').get(4)
+            let diagnostic = `.decorator.before_initialization.{encoding.hex(encoding.utf8(name))}`
+            self.check_decorator_value(missing, node, diagnostic, `decorated function '{name}' called before initialization`)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
         let effectful = has_callable_user_effects(closure_kind)
         if effectful and self.effect_signal == 'null':

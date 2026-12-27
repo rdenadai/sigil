@@ -48,3 +48,37 @@ fn main() -> None:
     )
     run = build_and_run(native_codegen, tmp_path)
     assert (run.returncode, run.stdout, run.stderr) == (0, "23\n3\n14\n4\n14\n7\n", "")
+
+
+@pytest.mark.e2e
+def test_resumption_copies_scalar_arguments_and_locals(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Choice:
+    fn pick(seed: int32) -> int32:
+        ...
+
+let cleaned = 0
+
+fn choose(base: int32) -> int32 & {Choice}:
+    try:
+        let doubled = base * 2
+        let request = doubled + 1
+        let answer = perform Choice.pick(request)
+        doubled += answer
+        return doubled
+    finally:
+        cleaned += 1
+
+fn main() -> None:
+    let total = handle choose(3):
+        effect Choice.pick(seed):
+            let first = resume seed
+            let second = resume seed + 1
+            return first + second
+    print(total)
+    print(cleaned)
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "27\n3\n", "")

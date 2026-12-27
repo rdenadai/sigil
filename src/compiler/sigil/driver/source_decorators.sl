@@ -80,16 +80,32 @@ fn lower_decorated(node: Node) -> list[Node]:
     setup.append(Node('ReturnStatement', '', at, [value]))
     let initialize = private_name(at, 'initialize')
     functions.append(generated_routine(initialize, at, result, setup))
-    let slot = private_name(at, 'slot')
+    let slot = private_name(at, `{subject.value}.slot`)
     functions.append(Node('ConstantDeclaration', slot, at, [result, Node('CallExpression', initialize, at, [])]))
     if not class_decorator:
         let dispatch = wrapper(subject, slot, at)
         functions.append(exported ? Node('ExportDeclaration', 'declaration', node.token, [dispatch]) : dispatch)
     return functions
 
+fn lower_nested_decorators(node: Node) -> Node:
+    if node.kind in ['Block', 'ElseStatement', 'FinallyClause']:
+        return Node(node.kind, node.value, node.token, lower_source_decorators(node.children))
+    if node.kind in ['FunctionDeclaration', 'MainDeclaration', 'ConditionalStatement', 'IfStatement', 'ElseIfStatement',
+                     'LoopStatement', 'ForStatement', 'TryStatement', 'CatchClause', 'ClassDeclaration',
+                     'ClassMethod', 'ExportDeclaration', 'Decorator', 'VerifyAttribute', 'FinishesAttribute']:
+        let children: list[Node] = []
+        let changed = false
+        for child in node.children:
+            let lowered = lower_nested_decorators(child)
+            children.append(lowered)
+            changed := changed or lowered is not child
+        if changed:
+            return Node(node.kind, node.value, node.token, children)
+    return node
+
 export fn lower_source_decorators(nodes: list[Node]) -> list[Node]:
     let lowered: list[Node] = []
     for node in nodes:
         for prepared in lower_decorated(node):
-            lowered.append(prepared)
+            lowered.append(lower_nested_decorators(prepared))
     return lowered

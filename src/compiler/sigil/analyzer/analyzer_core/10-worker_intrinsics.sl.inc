@@ -23,36 +23,6 @@
                                  'none', exported=true, generics=types)
         self.register_std_native(anchor, 'cpu_count', 'sigil_worker_cpu_count', [], [], 'int32', exported=true)
 
-    fn worker_written_types(self, entry: Node) -> Option[Node]:
-        let name = entry
-        loop name.kind == 'ClassMemberAccess' and name.children.len() == 1 and name.children.get(0).kind == 'ClassMemberAccess':
-            name := name.children.get(0)
-        if name.children.len() == 1 and name.children.get(0).kind == 'TypeArguments':
-            return name.children.get(0)
-        return None
-
-    fn worker_routine(self, entry: Node) -> Option[Signature]:
-        let written = self.worker_written_types(entry)
-        if entry.kind == 'Identifier' and (entry.children.len() == 0 or written is Node) and self.lookup(entry.value) < 0:
-            let slot = self.functions.get(entry.value, -1)
-            return slot < 0 ? self.imported_functions.get(entry.value) : self.signatures.get(slot)
-        if entry.kind != 'ClassMemberAccess' or entry.children.len() != 1 or self.lookup(entry.value) >= 0:
-            return None
-        let namespace = entry.value
-        let member = entry.children.get(0)
-        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1 and member.children.get(0).kind == 'ClassMemberAccess':
-            namespace := `{namespace}.{member.value}`
-            member := member.children.get(0)
-        if member.kind != 'ClassMemberAccess' or (member.children.len() != 0 and written is None):
-            return None
-        let owner = self.modules.get(self.module_paths.get(namespace, ''))
-        if owner is ModuleExports:
-            let routine = owner.functions.get(member.value)
-            if routine is Signature:
-                self.import_signature_types(routine, owner.layouts)
-                return routine
-        return None
-
     fn worker_spawn_type(self, node: Node) -> string:
         let guidance = 'Declare a function at the top level of a module and pass its name'
         if node.children.len() == 0:
@@ -68,7 +38,7 @@
             self.error(entry.token, 'E0330', 'The function of a worker is the first argument, without a name',
                        help='Write `worker.spawn(work, ...)`: a name belongs to a parameter of the function')
             return ''
-        let routine = self.worker_routine(entry)
+        let routine = self.top_level_routine(entry)
         if routine is not Signature or routine.name == 'main' or routine.c_import_name != '' or routine.proof_only or routine.native_intrinsic != '':
             self.error(entry.token, 'E0330', 'A worker starts with the name of a top-level function', help=guidance)
             return ''
@@ -85,7 +55,7 @@
                        note='The handlers of the code that starts a worker do not exist in the worker',
                        help='Handle the effect inside the function')
             return ''
-        let explicit = self.worker_written_types(entry)
+        let explicit = self.routine_reference_types(entry)
         if explicit is None and routine.generics.names.len() != 0:
             self.error(entry.token, 'E0372', `Generic function '{routine.name}' requires explicit specialization`)
             return ''
@@ -113,8 +83,11 @@
                     break
         let error_type = 'sigil_module_3_std_10_concurrent_6_worker___WorkerError'
         let output = routine.asynchronous ? self.records.arguments(returned).get(0) : returned
-        let result = self.records.arguments(output)
-        let given = (self.records.base(output) == 'Result' and result.get(1) in ['sigil_module_3_std_8_language_4_core___Error', error_type] ? result.get(0) : output)
+        let declared = routine.asynchronous ? self.records.arguments(routine.return_type).get(0) : routine.return_type
+        let declared_error = self.records.arguments(declared).get(1, '')
+        let reports_error = (self.records.base(declared) == 'Result' and
+                             declared_error in ['sigil_module_3_std_8_language_4_core___Error', error_type])
+        let given = reports_error ? self.records.arguments(output).get(0) : output
         for kind in [...parameters, given]:
             if not self.worker_sendable(kind, node.token):
                 return ''

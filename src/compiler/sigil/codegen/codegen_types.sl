@@ -538,7 +538,7 @@ export class LoweredTypes:
             return true
         let element = list_element(kind)
         if element != '':
-            return self.available(element)
+            return element == 'none' or self.available(element)
         let tuple_element = variadic_tuple_element(kind)
         if tuple_element != '':
             return self.available(tuple_element)

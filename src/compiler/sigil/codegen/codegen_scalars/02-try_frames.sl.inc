@@ -87,18 +87,18 @@
 
     fn emit_try_statement(self, node: Node) -> Result[bool, CodegenError]:
         let cleanup: list[Node] = []
-        let catcher: Option[Node] = None
+        let catchers: list[Node] = []
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if clause.kind == 'FinallyClause':
                 cleanup := clause.children
-            else if catcher is None:
-                catcher := clause
+            else:
+                catchers.append(clause)
         let start = self.managed_slots.len()
         let label = self.next_label()
         let done = `try_cleanup{label}`
         let frame = TryFrame(self.values, cleanup, start, self.loops.len())
-        if catcher is Node:
+        if catchers.len() != 0:
             let parts = sum_parts(self.returns)
             let kind = parts.len() == 2 ? parts.get(1) : self.effect_catch_kind
             if kind == '':
@@ -112,38 +112,59 @@
         if not finished:
             self.lines.append(`    br label %{done}`)
         let caught = true
-        if catcher is Node:
+        if catchers.len() != 0:
             self.lines.append(`{frame.dispatch}:`)
-            caught := try self.emit_catch(catcher, frame)
-            if not caught:
-                self.lines.append(`    br label %{done}`)
+            caught := try self.emit_catches(catchers, frame, done)
         if finished and caught:
             return Ok(true)
         self.lines.append(`{done}:`)
         return self.block(cleanup)
 
-    fn emit_catch(self, clause: Node, frame: TryFrame) -> Result[bool, CodegenError]:
-        let values = self.values
-        self.values := {}
-        for name, slot in values:
-            self.values.set(name, slot)
-        let reason = self.output(`load {self.layouts.payload_type(frame.kind)}, ptr {frame.address}`)
-        let error = Operand { kind: frame.kind, value: reason, owned: true }
-        let binding: Option[Node] = None
-        if clause.children.len() > 1:
-            let pattern = clause.children.get(0)
-            binding := pattern.kind == 'ResultPattern' ? pattern.children.get(0) : pattern
-        if binding is Node and binding.kind in ['IdentifierPattern', 'Identifier'] and binding.value != '_':
-            self.bind(binding.value, error)
-        else:
-            self.release(error)
-        let handler = TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth)
-        self.try_frames.append(handler)
-        let done = try self.block(clause.children.get(clause.children.len() - 1).children, scoped=false)
+    fn emit_catches(self, clauses: list[Node], frame: TryFrame, done: string) -> Result[bool, CodegenError]:
+        let outer = self.values
+        let kind = frame.kind
+        let reason = self.output(`load {self.layouts.payload_type(kind)}, ptr {frame.address}`)
+        let borrowed = Operand { kind: kind, value: reason }
+        let all_return = true
+        for index in 0..clauses.len():
+            let clause = clauses.get(index)
+            let rejected = `{frame.dispatch}.next{index}`
+            let names: map[string, Operand] = {}
+            let rests: list[ListRestBinding] = []
+            let catch_all = true
+            if clause.children.len() > 1:
+                let written = clause.children.get(0)
+                let pattern = written.kind == 'ResultPattern' and written.value == 'Err' ? written.children.get(0) : written
+                let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
+                if pattern.kind == 'Identifier':
+                    if pattern.value != '_':
+                        names.set(pattern.value, borrowed)
+                else:
+                    catch_all := (pattern.kind == 'WildcardPattern' or pattern.kind == 'IdentifierPattern' and
+                                  (annotation is not Annotation or annotation.variant == ''))
+                    try self.test_pattern(pattern, borrowed, rejected, names, rests)
+            self.values := outer.clone()
+            if self.needs_storage(kind):
+                self.managed_slots.append(StorageSlot { kind: kind, address: frame.address })
+            for name, value in names:
+                self.bind(name, value)
+            for binding in rests:
+                self.bind(binding.pattern.value, self.copy_pattern_tail(binding))
+            self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth))
+            let returned = try self.block(clause.children.get(clause.children.len() - 1).children, scoped=false)
+            let _ = self.try_frames.pop()
+            if not returned:
+                self.unwind(frame.scope_start)
+                self.lines.append(`    br label %{done}`)
+                all_return := false
+            loop self.managed_slots.len() > frame.scope_start:
+                let _ = self.managed_slots.pop()
+            self.values := outer
+            if catch_all:
+                return Ok(all_return)
+            self.lines.append(`{rejected}:`)
+        # Run this try's finally before forwarding an unmatched error.
+        self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth))
+        try self.emit_error(Operand { ...borrowed, owned: true }, clauses.get(clauses.len() - 1))
         let _ = self.try_frames.pop()
-        if not done:
-            self.unwind(frame.scope_start)
-        loop self.managed_slots.len() > frame.scope_start:
-            let _ = self.managed_slots.pop()
-        self.values := values
-        return Ok(done)
+        return Ok(all_return)

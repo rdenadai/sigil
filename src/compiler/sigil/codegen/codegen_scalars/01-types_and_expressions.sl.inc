@@ -194,12 +194,19 @@ class EffectSuspension:
     pub operation: Signature
     pub request: Node
     pub cleanup: list[Node]
+    pub prefix: list[Node]
+    pub remainder: list[Node]
+    pub frame_kinds: list[string]
 
-    fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node]):
+    fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
+           prefix: list[Node], remainder: list[Node], frame_kinds: list[string]):
         self.computation = computation
         self.operation = operation
         self.request = request
         self.cleanup = cleanup
+        self.prefix = prefix
+        self.remainder = remainder
+        self.frame_kinds = frame_kinds
 
 class ScalarFunction:
     lines: list[string] = []
@@ -427,6 +434,11 @@ class ScalarFunction:
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
         if node.kind == 'DecoratorValue':
+            let kind = self.node_kind(node)
+            if kind.starts_with('fn:'):
+                let reference = self.kinds.get(key(node.kind, node.token, node.value))
+                if reference is Annotation and reference.reference_name != '':
+                    return self.named_callable(node, kind)
             return self.expression(node.children.get(1))
         if node.kind == 'ClassValueExpression':
             return Ok(self.class_value(self.node_kind(node)))

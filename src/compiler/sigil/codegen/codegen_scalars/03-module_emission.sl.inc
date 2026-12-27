@@ -185,9 +185,9 @@ fn supported_method_signature(signature: Signature, layouts: LoweredTypes) -> bo
 fn emit_record_type(layout: LoweredRecord, layouts: LoweredTypes) -> Result[string, CodegenError]:
     let types: list[string] = []
     for field in layout.fields:
-        if not layouts.available(field.kind):
+        if field.kind != 'none' and not layouts.available(field.kind):
             return Err(CodegenError { message: `Native codegen cannot lower record field type {field.kind}` })
-        types.append(layouts.llvm_type(field.kind))
+        types.append(layouts.payload_type(field.kind))
     return Ok(`{record_type(layout.name)} = type \{ {', '.join(types)} \}`)
 
 fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Signature], constants: map[string, string],

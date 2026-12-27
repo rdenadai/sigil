@@ -137,7 +137,8 @@
                 if not self.fixed_tuple_matchable(part):
                     return false
             else if (self.classes.get(family) is None and not self.testable_protocol(part) and
-                     part not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
+                     self.records.enum_type(part) is None and not part.starts_with('$') and
+                     family != 'list' and part not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
                 return false
         return true
 
@@ -226,6 +227,7 @@
                     return ''
         let before = self.copy_narrowing(self.narrowed)
         let outcomes: list[map[int64, string]] = []
+        let invalid_arm = false
         for index in 1..node.children.len():
             let arm = node.children.get(index)
             let pattern = arm.children.get(0)
@@ -236,12 +238,16 @@
             let value = arm.children.get(arm.children.len() - 1)
             let empty = node.kind == 'MatchExpression' and self.needs_collection_context(value, direct=true)
             self.narrowed := self.copy_narrowing(before)
+            let prior_errors = self.errors.len()
             let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, empty and place == '')
             outcomes.append(self.narrowed)
             self.narrowed := before
             if arm.children.len() == 3:
                 self.end_repeated_narrowing([], [arm.children.get(1)])
             if kind == '':
+                if subject.contains('$') and self.errors.len() > prior_errors:
+                    invalid_arm := true
+                    continue
                 return ''
             if union_subject and self.covered_union_arm(subject, pattern, patterns):
                 self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects')
@@ -262,6 +268,8 @@
             else:
                 values.append(value)
                 results.append(kind)
+        if invalid_arm:
+            return ''
         let last = node.children.get(node.children.len() - 1)
         let final = last.children.get(0)
         let covered = union_subject ? self.covers_union(subject, patterns) : covers_match(subject, patterns, self.records)

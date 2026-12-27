@@ -98,6 +98,46 @@
         let family = pure_callback ? 'PureCallable' : required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)
         return self.records.apply_type(family, types)
 
+    fn routine_reference_types(self, entry: Node) -> Option[Node]:
+        if entry.kind == 'IndexExpression' and entry.children.len() == 2:
+            let index = entry.children.get(1)
+            if index.kind == 'Identifier' and (index.children.len() == 0 or
+                                               index.children.len() == 1 and index.children.get(0).kind == 'TypeArguments'):
+                let children: list[Node] = index.children.len() == 0 ? [] : index.children.get(0).children
+                let annotation = Node('TypeAnnotation', index.value, index.token, children)
+                return Node('TypeArguments', '', index.token, [annotation])
+            return None
+        let name = entry
+        loop name.kind == 'ClassMemberAccess' and name.children.len() == 1 and name.children.get(0).kind == 'ClassMemberAccess':
+            name := name.children.get(0)
+        if name.children.len() == 1 and name.children.get(0).kind == 'TypeArguments':
+            return name.children.get(0)
+        return None
+
+    fn top_level_routine(self, entry: Node) -> Option[Signature]:
+        let written = self.routine_reference_types(entry)
+        if entry.kind == 'IndexExpression' and written is Node:
+            return self.top_level_routine(entry.children.get(0))
+        if entry.kind == 'Identifier' and (entry.children.len() == 0 or written is Node) and self.lookup(entry.value) < 0:
+            let slot = self.functions.get(entry.value, -1)
+            return slot < 0 ? self.imported_functions.get(entry.value) : self.signatures.get(slot)
+        if entry.kind != 'ClassMemberAccess' or entry.children.len() != 1 or self.lookup(entry.value) >= 0:
+            return None
+        let namespace = entry.value
+        let member = entry.children.get(0)
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1 and member.children.get(0).kind == 'ClassMemberAccess':
+            namespace := `{namespace}.{member.value}`
+            member := member.children.get(0)
+        if member.kind != 'ClassMemberAccess' or (member.children.len() != 0 and written is None):
+            return None
+        let owner = self.modules.get(self.module_paths.get(namespace, ''))
+        if owner is ModuleExports:
+            let routine = owner.functions.get(member.value)
+            if routine is Signature:
+                self.import_signature_types(routine, owner.layouts)
+                return routine
+        return None
+
     fn named_function_value(self, node: Node, candidate: Signature, expected: string = '') -> string:
         if candidate.proof_only:
             self.error(node.token, 'E0436', `The lemma '{candidate.name}' can only be called: it is not a value`,

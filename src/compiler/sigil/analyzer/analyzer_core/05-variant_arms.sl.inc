@@ -23,22 +23,37 @@
                 return false
         return true
 
+    fn pattern_variant_equations(self, pattern: Node, subject: string, equations: list[tuple[string, string]]) -> None:
+        if pattern.kind == 'BindingPattern':
+            self.pattern_variant_equations(pattern.children.get(0), subject, equations)
+            return
+        if pattern.kind == 'TuplePattern' and self.records.base(subject) == 'tuple':
+            let parts = self.records.arguments(subject)
+            for index in 0..pattern.children.len():
+                if index < parts.len():
+                    self.pattern_variant_equations(pattern.children.get(index), parts.get(index), equations)
+            return
+        let owner = self.records.enum_type(subject)
+        if owner is EnumLayout and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
+            let written = owner.variant_results.get(variant_name(pattern), '')
+            if written != '':
+                let site = `{pattern.token.line}_{pattern.token.column}`
+                equations.append((subject, self.records.rename_variant_parameters(owner, written, site)))
+
     fn match_variant_arm(self, arm: Node, subject: string, subject_node: Node, expected: string, defer_value: bool) -> string:
         if not subject.contains('$'):
             return self.match_arm(arm, subject, subject_node, expected, defer_value)
         let pattern = arm.children.get(0)
-        let owner = self.records.enum_type(subject)
-        let name = variant_name(pattern)
-        if owner is not EnumLayout or pattern.kind not in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
+        let equations: list[tuple[string, string]] = []
+        self.pattern_variant_equations(pattern, subject, equations)
+        if equations.len() == 0:
             return self.match_arm(arm, subject, subject_node, expected, defer_value)
-        let written = owner.variant_results.get(name, '')
-        if written == '':
-            return self.match_arm(arm, subject, subject_node, expected, defer_value)
-        let template = self.records.rename_variant_parameters(owner, written, `{pattern.token.line}_{pattern.token.column}`)
         let previous = self.gadt_equalities
         let inferred = previous.clone()
-        if not self.records.solve_variant_equations(subject, template, inferred):
-            return self.match_arm(arm, subject, subject_node, expected, defer_value)
+        for (selected, template) in equations:
+            if not self.records.solve_variant_equations(selected, template, inferred):
+                self.error(pattern.token, 'E0321', 'The variants selected by this pattern cannot match together')
+                return ''
         let equalities = previous.clone()
         for variable, kind in inferred:
             if not variable.starts_with('$__variant_'):

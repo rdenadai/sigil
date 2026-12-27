@@ -74,8 +74,8 @@
         return Ok(Operand { kind: kind, value: pointer, owned: true })
 
     fn insert_record_field(self, ty: string, aggregate: string, index: int64, operand: Operand, replacing: bool) -> string:
-        let field_type = self.layouts.llvm_type(operand.kind)
-        let value = self.snapshot(operand)
+        let field_type = self.layouts.payload_type(operand.kind)
+        let value = operand.kind == 'none' ? '0' : self.snapshot(operand)
         if replacing and self.needs_storage(operand.kind):
             let previous = self.output(`extractvalue {ty} {aggregate}, {index}`)
             self.release(Operand { kind: operand.kind, value: previous, owned: true })

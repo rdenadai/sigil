@@ -135,7 +135,7 @@
             contextual_element := element
             if node.children.len() == 0 or not element.contains('$'):
                 hint := element
-        let element = hint
+        let element = node.children.len() == 0 ? hint : ''
         let deferred: list[Node] = []
         let spreads = false
         for item in node.children:
@@ -169,7 +169,7 @@
                 self.skip(item.token)
                 return ''
             element := placed
-        if element == '' or element == 'none':
+        if element == '' or (element == 'none' and hint != 'none'):
             self.skip(node.token)
             return ''
         for item in deferred:
@@ -303,7 +303,7 @@
             if kind.contains('$'):
                 self.defer_text_cast(kind)
                 continue
-            if text_scalar(refinement_storage(kind)) or self.class_text_operand(part, kind):
+            if kind == 'none' or self.records.base(kind) == 'Matrix' or text_scalar(refinement_storage(kind)) or self.class_text_operand(part, kind):
                 continue
             if self.records.junction(kind):
                 if self.records.junction_printable(kind):
@@ -317,7 +317,7 @@
                 continue
             if self.text_container(kind, 0):
                 continue
-            if kind == 'none' or self.records.is_callable_kind(kind):
+            if self.records.is_callable_kind(kind):
                 self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)
             else:
                 self.skip(part.token)

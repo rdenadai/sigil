@@ -231,27 +231,33 @@
         self.narrowed := exits ? before : self.common_narrowing([before, self.narrowed])
         self.end_repeated_narrowing(body, [], on_break=true)
 
-    fn catch_binding(self, clause: Node) -> Option[Node]:
+    fn catch_pattern(self, clause: Node, kind: string, names: PatternBindings) -> bool:
         if clause.children.len() == 1:
-            return None
-        let pattern = clause.children.get(0)
-        let selected = pattern
-        if pattern.kind == 'ResultPattern' and pattern.value == 'Err' and pattern.children.len() == 1:
-            selected := pattern.children.get(0)
-        if selected.kind in ['WildcardPattern', 'IdentifierPattern', 'Identifier']:
-            return selected
-        self.skip(pattern.token)
-        return None
+            return true
+        let written = clause.children.get(0)
+        let pattern = written.kind == 'ResultPattern' and written.value == 'Err' ? written.children.get(0) : written
+        if pattern.kind == 'Identifier':
+            return pattern.value == '_' or self.bind_pattern(pattern, kind, names)
+        let enumeration = self.records.enum_type(kind)
+        if enumeration is EnumLayout and kind.contains('$'):
+            let variant = variant_name(pattern)
+            if (enumeration.variant_results.contains(variant) and self.records.variant_viable(enumeration, variant, kind) and
+                self.records.variant_arguments(enumeration, variant, kind) is None):
+                self.error(pattern.token, 'E0435', 'Only the arm of a match can refine the type arguments of this enum',
+                           help='Bind the whole value here, and match on it')
+                return false
+        return self.check_pattern(pattern, kind, names)
 
     fn try_statement(self, node: Node) -> bool:
-        if self.constructor or self.finally_depth != 0 or self.narrowed.len() != 0:
+        if self.constructor or self.finally_depth != 0:
             self.skip(node.token)
             return false
         let catches = false
         let protected = node.children.get(0).children
+        let outside = self.copy_narrowing(self.narrowed)
         self.try_scope_depth += 1
         let returned = self.scoped_statements(protected)
-        self.narrowed := {}
+        let after_protected = self.try_narrowing(outside, [node.children.get(0)])
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if clause.kind == 'CatchClause':
@@ -263,30 +269,43 @@
             self.try_scope_depth -= 1
             return false
         let all_return = returned
+        let prior = [node.children.get(0)]
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if clause.kind == 'FinallyClause':
+                self.narrowed := self.try_narrowing(outside, prior)
                 self.finally_depth += 1
                 let _ = self.scoped_statements(clause.children)
                 self.finally_depth -= 1
-                self.narrowed := {}
             else:
-                let pattern = self.catch_binding(clause)
+                self.narrowed := self.copy_narrowing(after_protected)
+                let kind = self.records.arguments(self.expected_return).get(1)
+                let names = PatternBindings()
+                let valid = self.catch_pattern(clause, kind, names)
                 self.enter_scope()
-                if pattern is Node and pattern.value != '_':
-                    let kind = self.records.arguments(self.expected_return).get(1)
+                for name in names.ordered:
                     let location = self.bindings.len()
-                    self.local_names.set(pattern.value, location)
-                    self.bindings.append(Binding { name: pattern.value, type_name: kind, scope: `{self.scope}.catch`,
-                                                  token: pattern.token, mutable: false, pattern_name: true })
-                    self.annotate(pattern, kind, binding_index=location)
-                let catch_returns = self.statements(clause.children.get(clause.children.len() - 1).children)
+                    self.local_names.set(name.name, location)
+                    self.bindings.append(Binding { name: name.name, type_name: name.kind, scope: `{self.scope}.catch`,
+                                                  token: name.token, mutable: false, pattern_name: true })
+                let catch_returns = valid and self.statements(clause.children.get(clause.children.len() - 1).children)
                 self.leave_scope()
-                self.narrowed := {}
                 all_return := all_return and catch_returns
+            prior.append(clause)
         self.try_scope_depth -= 1
+        self.narrowed := self.try_narrowing(outside, prior)
         self.annotate(node, 'none')
         return all_return
+
+    fn try_narrowing(self, before: map[int64, string], bodies: list[Node]) -> map[int64, string]:
+        let facts = self.copy_narrowing(before)
+        if facts.len() != 0:
+            let changed: set[string] = {}
+            for body in bodies:
+                assignment_names(body, changed)
+            for name in changed:
+                let _ = facts.remove(self.lookup(name))
+        return facts
 
     # This proof accepts only expressions whose values and operators have no user-defined effects.
     fn scalar_contract(self, node: Node) -> bool:

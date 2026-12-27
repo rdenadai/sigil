@@ -92,3 +92,67 @@ fn stored[T](entry: Value[T]) -> int32:
     (diagnostic,) = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == "E0373"
     assert "known only inside one of its arms" in diagnostic["message"]
+
+
+@pytest.mark.e2e
+def test_tuple_patterns_refine_shared_type_arguments(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Carrier[T]:
+    Many { items: list[T] } -> Carrier[list[T]]
+    Flag -> Carrier[bool]
+    Other { value: T }
+
+fn empty_or_true[T](value: T, carrier: Carrier[T]) -> bool:
+    return match (value, carrier):
+        ([], Many) => true
+        (true, Flag) => true
+        _ => false
+
+fn main() -> None:
+    let empty: list[int32] = []
+    let numbers: Carrier[list[int32]] = Carrier.Many { items: [1, 2] }
+    let flag: Carrier[bool] = Carrier.Flag
+    print(empty_or_true(empty, numbers))
+    print(empty_or_true([7], numbers))
+    print(empty_or_true(true, flag))
+    print(empty_or_true(false, flag))
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "true\nfalse\ntrue\nfalse\n", "")
+
+
+@pytest.mark.e2e
+def test_catch_patterns_forward_unmatched_errors_after_cleanup(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Failure[T]:
+    Missing { name: string } -> Failure[int32]
+    Other { cause: T }
+
+fn original(missing: bool) -> Result[int32, Failure[int32]]:
+    if missing:
+        return Err(Failure.Missing { name: 'one' })
+    return Err(Failure.Other { cause: 42 })
+
+fn recover(missing: bool) -> Result[int32, Failure[int32]]:
+    try:
+        return Ok(try original(missing))
+    catch Missing { name }:
+        print(name)
+        return Ok(1)
+    finally:
+        print('cleanup')
+
+fn main() -> None:
+    print(recover(true))
+    print(recover(false))
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (
+        0,
+        "one\ncleanup\nOk(1)\ncleanup\nErr(Other { cause: 42 })\n",
+        "",
+    )

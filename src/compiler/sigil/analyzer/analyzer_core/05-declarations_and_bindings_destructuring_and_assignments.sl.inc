@@ -318,6 +318,10 @@
         if self.records.base(target.type_name) == 'Option' and self.records.arguments(target.type_name).get(0) == 'Unknown':
             if actual == 'none':
                 return target.type_name
+            if actual.contains('$__variant_'):
+                self.error(value.token, 'E0373', 'The value contains a type known only inside this match arm',
+                           help='Declare the variable with a type that is available outside the match')
+                return ''
             if self.parent_scopes.len() > 0:
                 self.skip(node.token)
                 return ''
