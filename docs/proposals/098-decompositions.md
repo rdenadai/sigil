@@ -241,23 +241,20 @@ fn main() -> Result[None, Error]:
 
 ## Decisions
 
-| Question | Recommendation |
-|---|---|
-| `values` of `eigh` from the largest or from the smallest? | the largest first, as in `svd` |
-| Signs | the rule above, so that the same matrix gives the same parts |
-| A matrix that is not symmetric | ends the program. NumPy reads one half and says nothing |
-| `float32` in the records | no: always `float64` |
-| How do `rank` and `least_squares` compute their results? | column-pivoted Householder QR in Sigil, with the thresholds of SEP-089 |
-| Which SVD method ships first? | Householder bidiagonalization and divide and conquer in Sigil. The initial release requires a measured speedup over Jacobi on large matrices. |
-| Which existing functions move from C to Sigil? | all six functions from SEP-089, as part of SEP-098 |
-| An enum or an option | none is needed |
+The maintainer approved these design decisions on 2026-12-26.
 
-## Decisions for review
-
-| Question | Recommendation |
+| Decision | Accepted contract |
 |---|---|
-| The name `eigh`? It is short and known from NumPy, but the `h` says little | `eigh`: who needs it will search for that name |
-| Land all four new decompositions together? | yes. If they are split into separate changes, prioritize `svd`. |
+| Name and scope of `eigh` | `linalg.eigh(a)` computes the eigenvalues and eigenvectors of a real symmetric matrix. |
+| Order and layout | `svd` and `eigh` return values in descending order. Every direction is a column, including the right singular vectors. |
+| Signs | The first entry of greatest magnitude in each right singular vector or eigenvector is nonnegative. Apply the same sign adjustment to the paired left singular vector. The diagonal of `r` in QR is nonnegative, and the Cholesky diagonal is positive. For repeated values, test the subspace and reconstruction. |
+| Symmetry | `cholesky` and `eigh` check both halves. If they match within the `matrix.isclose` tolerance, use their average. A difference outside that tolerance is a program error. |
+| Output precision | The fields of `QR`, `SVD`, and `Eigen` use `Matrix[float64]`. `cholesky` preserves `float32` for a `float32` input. |
+| Public API | One matrix argument per decomposition and named fields for the factors. Algorithm selection and workspace belong to the implementation. |
+| SVD in the first release | Use Householder bidiagonalization and divide and conquer in Sigil with the optimized kernels of SEP-097. The `11 s` Jacobi result for `1000 × 1000` is the baseline. Require a reproducible speedup on that workload and report peak memory, reconstruction error, orthogonality, and accuracy for small singular values. See [the SVD plan](#faster-svd-for-the-initial-implementation). |
+| Existing linear algebra functions | Port `solve`, `inverse`, `determinant`, `rank`, `least_squares`, and `norm` from C to Sigil within SEP-098. Preserve SEP-089's signatures, shape and type rules, numerical thresholds, and diagnostics. Verify numerical and performance parity against the C implementations before removing their entry points. See [the migration plan](#port-the-existing-functions-to-sigil). |
+| Algorithms for `rank` and `least_squares` | Use column-pivoted Householder QR in Sigil with each operation's scaling and thresholds from SEP-089. |
+| Delivery | Deliver `cholesky`, `qr`, `svd`, and `eigh` together under SEP-098. If implementation uses separate changes, prioritize `svd`. The SEP is complete when the four decompositions and all six ports meet their validation criteria. |
 
 ## Not included
 
