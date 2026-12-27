@@ -10,6 +10,8 @@ export record Diagnostic:
     note: string = ''
     help: string = ''
     filename: string = ''
+    severity: string = 'error'
+    rule: string = ''
 
 export record SourceFailure:
     message: string
@@ -48,7 +50,7 @@ export fn diagnostic_rows(diagnostic_file: string, entries: list[Diagnostic]) ->
     for issue in entries:
         let fields = [
             ''.join(['"stage":', json_string(issue.stage)]),
-            '"severity":"error"',
+            ''.join(['"severity":', json_string(issue.severity)]),
             ''.join(['"code":', json_optional(issue.code)]),
             ''.join(['"message":', json_string(issue.message)]),
             ''.join(['"file":', json_string(issue.filename == '' ? diagnostic_file : issue.filename)]),
@@ -59,18 +61,21 @@ export fn diagnostic_rows(diagnostic_file: string, entries: list[Diagnostic]) ->
             ''.join(['"note":', json_optional(issue.note)]),
             ''.join(['"help":', json_optional(issue.help)]),
         ]
+        if issue.rule != '':
+            fields.append(''.join(['"rule":', json_string(issue.rule)]))
         rows.append(''.join(['{', ','.join(fields), '}']))
     return ','.join(rows)
 
 export fn diagnostic_json(filename: string, diagnostic_file: string, entries: list[Diagnostic]) -> string:
-    return ''.join(['{"schema":"sigilc.diagnostics/1","file":', json_string(filename),
+    let file = filename == '' ? 'null' : json_string(filename)
+    return ''.join(['{"schema":"sigilc.diagnostics/1","file":', file,
                     ',"diagnostics":[', diagnostic_rows(diagnostic_file, entries), ']}'])
 
 export fn diagnostic_text(filename: string, failure: SourceFailure) -> string:
     let rows: list[string] = []
     for issue in failure.entries:
         let coded = issue.code != ''
-        rows.append(coded ? `error[{issue.code}]: {issue.message}` : `Error: {issue.message}`)
+        rows.append(coded ? `{issue.severity}[{issue.code}]: {issue.message}` : `Error: {issue.message}`)
         let diagnostic_file = issue.filename == '' ? failure.filename : issue.filename
         let location = diagnostic_file
         if issue.line > 0:

@@ -1,0 +1,79 @@
+"""Run native lint and compare the CLI diagnostic contract with the reference."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+PROGRAM = """fn f(value: int32) -> int32:
+    return match value:
+        0 => 0
+        0 => 1
+        _ => 2
+
+fn main() -> None:
+    print(f(1))
+    return
+    print('unreachable')
+"""
+
+
+def run_lint(compiler: Path, folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [compiler, "lint", *args],
+        cwd=folder,
+        env={**os.environ, "PATH": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+
+
+def test_native_lint_reports_structural_findings(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(PROGRAM)
+    result = run_lint(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, "")
+    diagnostic = json.loads(result.stdout)
+    assert diagnostic["schema"] == "sigilc.diagnostics/1"
+    assert diagnostic["file"] == "main.sl"
+    assert [(item["code"], item["rule"], item["line"], item["severity"]) for item in diagnostic["diagnostics"]] == [
+        ("L0005", "duplicate-match-arm", 4, "warning"),
+        ("L0003", "unreachable-code", 10, "warning"),
+    ]
+
+
+@pytest.mark.parametrize("inline", [False, True])
+def test_native_lint_respects_manifest_levels_and_suppression(
+    native_codegen: Path, tmp_path: Path, inline: bool
+) -> None:
+    manifest = '[package]\nname = "example"\nversion = "0.1.0"\n[lint]\ndeny = ["duplicate-match-arm"]\n'
+    (tmp_path / "sigil.toml").write_text(manifest)
+    program = PROGRAM.replace(
+        "    print('unreachable')",
+        "    print('unreachable')  # sigil-lint: allow(unreachable-code)"
+        if inline
+        else "    # sigil-lint: allow(unreachable-code)\n    print('unreachable')",
+    )
+    (tmp_path / "main.sl").write_text(program)
+    result = run_lint(native_codegen, tmp_path, "--format=json")
+    assert (result.returncode, result.stderr) == (1, "")
+    entries = json.loads(result.stdout)["diagnostics"]
+    assert [(item["rule"], item["severity"]) for item in entries] == [("duplicate-match-arm", "error")]
+
+
+def test_native_lint_discovers_sources_and_keeps_reporting_after_compile_error(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "a.sl").write_text("fn main(:\n")
+    (tmp_path / "b.sl").write_text(PROGRAM)
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / ".hidden" / "c.sl").write_text("fn main(:\n")
+    result = run_lint(native_codegen, tmp_path, "--format=json")
+    assert result.returncode == 1
+    entries = json.loads(result.stdout)["diagnostics"]
+    assert entries[0]["stage"] == "parser"
+    assert all(item["file"] == "b.sl" for item in entries[1:])
+    assert len(entries) == 3
