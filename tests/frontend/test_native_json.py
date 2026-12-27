@@ -8,6 +8,21 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_toml_infers_json_for_document_literals(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.toml as toml
+
+fn main() -> Result[None, Error]:
+    print(try toml.dump({'limits': [1, 0.5], 'note': None, 'log': {'level': 'info'}}))
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, 'limits = [1, 0.5]\n\n[log]\nlevel = "info"\n\n', "")
+
+
+@pytest.mark.e2e
 def test_native_json_codecs_preserve_numbers_and_nested_options(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """import std.formats.json as json
