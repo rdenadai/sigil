@@ -81,9 +81,12 @@ class PurityProof:
                 let failure = self.module_mutation(node, member)
                 if failure is PurityFailure:
                     return failure
-            if node.value == 'self' and member.children.len() == 0 and member.kind in ['Identifier', 'ClassMemberAccess']:
-                if scalar(fields.get(member.value, '')):
+            if node.value == 'self' and member.kind in ['Identifier', 'ClassMemberAccess']:
+                let field_kind = fields.get(member.value, '')
+                if member.children.len() == 0 and scalar(field_kind):
                     return None
+                if member.children.len() == 1 and field_kind != '':
+                    return self.read_member(member.children.get(0), field_kind, locals, globals, fields, visiting)
             let kind = locals.get(node.value, globals.get(node.value, ''))
             return self.read_member(member, kind, locals, globals, fields, visiting)
         if node.kind == 'ReceiverMember':
@@ -140,7 +143,8 @@ class PurityProof:
             let receiver = self.text_evaluations.get(purity_site(member))
             if receiver is string:
                 return self.render_text(receiver, member, visiting, {})
-        let reading = (kind == 'list[byte]' and member.value in ['get', 'len'] or
+        let reading = (kind == 'list[byte]' and member.value == 'get' or
+                       self.records.base(kind) == 'list' and member.value == 'len' or
                        kind == 'string' and member.value in ['len', 'contains', 'slice', 'starts_with', 'ends_with',
                            'trim', 'lower', 'upper', 'replace', 'split', 'join', 'find', 'pad_start', 'pad_end'])
         if not reading or member.kind != 'CallExpression':

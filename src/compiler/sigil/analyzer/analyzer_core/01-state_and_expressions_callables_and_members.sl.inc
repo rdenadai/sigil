@@ -161,6 +161,11 @@
                 continue
             if target == 'string' and self.class_text_operand(operand, source):
                 continue
+            if target == 'string' and self.records.junction(source):
+                if not self.records.junction_printable(source):
+                    self.error(operand.token, 'E0300', `Cannot cast {self.records.shown(source)} to string`)
+                    return ''
+                continue
             if target == 'string' and self.composite_text_kind(source):
                 let shown = self.records.shown(source, source_types=true)
                 if not self.check_composite_text(source, node.token, 'E0300', `Cannot cast {shown} to string`, {}):

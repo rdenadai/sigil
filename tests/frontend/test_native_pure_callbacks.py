@@ -166,3 +166,22 @@ fn main():
     )
     issues = json.loads(run.stdout)["diagnostics"]
     assert issues and issues[0]["stage"] == "analyzer"
+
+
+@pytest.mark.e2e
+def test_native_pure_function_sorts_a_fresh_list(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """pure fn ordered(values: list[int64]) -> list[int64]:
+    let copy = [...values]
+    copy.sort()
+    return copy
+
+fn main():
+    let data: list[int64] = [3, 1, 2]
+    print(ordered(data))
+    print(data)
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "[1, 2, 3]\n[3, 1, 2]\n", "")

@@ -22,7 +22,7 @@
         if self.module_name != '' and self.current_signature is Signature:
             self.text_evaluations.set(purity_site(node), kind)
 
-    fn provided_text_member(self, node: Node, receiver: string, member: Node, binding: int64) -> string:
+    fn provided_text_member(self, node: Option[Node], receiver: string, member: Node, binding: int64) -> string:
         if receiver.contains('$'):
             self.defer_text_cast(receiver, member=true)
         else:
@@ -34,7 +34,8 @@
             return ''
         self.remember_text_evaluation(member, receiver)
         self.annotate(member, 'string', '@provided-text', receiver)
-        self.annotate(node, 'string', binding_index=binding)
+        if node is Node:
+            self.annotate(node, 'string', binding_index=binding)
         return 'string'
 
     fn check_composite_text(self, kind: string, token: Token, code: string, message: string, seen: set[string],

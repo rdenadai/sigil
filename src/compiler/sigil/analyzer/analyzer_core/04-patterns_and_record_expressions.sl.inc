@@ -412,6 +412,9 @@
 
     fn generic_member(self, receiver: string, member: Node, anchor: Token) -> string:
         if member.kind == 'CallExpression':
+            if member.value == 'to_string' and (self.records.covers(receiver, 'Stringable', self.active_generics) or
+                self.records.covers(receiver, CORE_STRINGABLE, self.active_generics)):
+                return self.provided_text_member(None, receiver, member, -1)
             let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
             for bound in bounds:
                 let layout = self.records.protocol_layout(bound)
@@ -431,11 +434,6 @@
                 return checked
             if member.value == 'compare' and bounds.contains('Comparable'):
                 return self.provided_compare(member, receiver)
-            if member.value == 'to_string' and self.records.covers(receiver, 'Stringable', self.active_generics):
-                if member.children.len() == 0:
-                    return 'string'
-                self.skip(member.token)
-                return ''
             if member.value == 'equals' and self.records.covers(receiver, CORE_EQUATABLE, self.active_generics):
                 return self.equality_member(member, receiver)
             if member.value == 'hash' and self.records.covers(receiver, CORE_HASHABLE, self.active_generics):

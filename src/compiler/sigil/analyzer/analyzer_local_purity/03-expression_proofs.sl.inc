@@ -9,6 +9,8 @@
             return true
         if family in ['list', 'array'] and member.value in ['get', 'set', 'append', 'insert', 'pop', 'remove']:
             return true
+        if family == 'list' and member.value == 'sort' and member.children.len() == 0:
+            return text_scalar(refinement_storage(unit.layouts.arguments(receiver).get(0)))
         if member.value in ['set', 'get', 'add', 'remove', 'contains']:
             # Key hashing and equality must not call user-defined methods.
             return self.structural(unit.layouts.arguments(receiver).get(0), unit, {})
