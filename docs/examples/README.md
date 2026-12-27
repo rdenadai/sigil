@@ -156,6 +156,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.data.sqlite` with `await`, and a query that is cancelled | passing |
 | [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.network.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
 | [`04-expert/21n-task-groups.sl`](04-expert/21n-task-groups.sl) | `tasks.group`: a page whose Tasks end with it, after a result, an error, and a time limit | passing |
+| [`04-expert/21o-http-async-adapter.sl`](04-expert/21o-http-async-adapter.sl) | An async HTTP adapter with routing, repeated values, JSON and request errors | passing |
+| [`04-expert/21p-http-sync-adapter.sl`](04-expert/21p-http-sync-adapter.sl) | The same adapter using the synchronous HTTP interface | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |
 | [`04-expert/23-linear-types.sl`](04-expert/23-linear-types.sl) | `linear`, `affine`, and `@finishes`: a transaction and a file that must end correctly | passing |
 | [`04-expert/24-hot-reload.sl`](04-expert/24-hot-reload.sl) | `live`, `reloadable` | xfail reserved |
