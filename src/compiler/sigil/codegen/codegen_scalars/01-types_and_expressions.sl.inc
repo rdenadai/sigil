@@ -442,8 +442,8 @@ class ScalarFunction:
                 return self.tuple_literal(node, kind)
         if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() == 1:
             let call_info = self.kinds.get(key(node.kind, node.token, node.value))
-            if call_info is Annotation and call_info.reference_module == '':
-                return self.lower_builtin_length(node.children.get(0))
+            if call_info is Annotation and call_info.reference_module in ['', '@length-method']:
+                return self.lower_builtin_length(node, method=call_info.reference_module == '@length-method')
         if node.kind == 'CallExpression' and node.value in ['iter', 'reversed', 'next', 'take', 'skip', 'to_list']:
             if (object_call is Annotation and object_call.reference_module == '' and
                 self.signatures.get(qualified(self.scope, node.value)) is None and self.local_or_global(node.value) is None):

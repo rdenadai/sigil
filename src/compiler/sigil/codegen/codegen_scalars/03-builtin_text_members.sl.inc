@@ -1,5 +1,9 @@
-    fn lower_builtin_length(self, argument: Node) -> Result[Operand, CodegenError]:
+    fn lower_builtin_length(self, node: Node, method: bool) -> Result[Operand, CodegenError]:
+        let argument = node.children.get(0)
         let receiver = try self.expression(argument)
+        if method:
+            let selector = Node('CallExpression', 'len', node.token, [])
+            return self.member_access(receiver, selector, node.token)
         let family = self.layouts.reference_family(receiver.kind)
         let length = ''
         if receiver.kind == 'string':

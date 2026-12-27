@@ -228,12 +228,7 @@
         if index < 0 and binding < 0 and node.value in ['assert_eq', 'assert_ne']:
             return self.assert_comparison(node)
         if index < 0 and node.value == 'len' and self.lookup(node.value) < 0:
-            if node.children.len() == 1:
-                let argument = self.expression_type(node.children.get(0))
-                if argument == 'string' or argument == 'tuple[]' or self.records.base(argument) in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
-                    return 'int64'
-            self.skip(node.token)
-            return ''
+            return self.length_type(node)
         if index < 0 or self.lookup(node.value) >= 0 or node.value == 'main':
             self.skip(node.token)
             return ''
@@ -244,6 +239,59 @@
         if self.module_name != '':
             self.annotate(node, inferred, self.module_name, signature.name)
         return inferred
+
+    fn length_type(self, node: Node) -> string:
+        if node.children.len() != 1:
+            self.error(node.token, 'E0306', `len expects 1 argument(s), got {node.children.len()}`,
+                       help='Provide 1 argument')
+            return ''
+        let argument = node.children.get(0)
+        let receiver = self.expression_type(argument)
+        if receiver == '':
+            return ''
+        let family = self.records.base(receiver)
+        if receiver == 'string' or receiver == 'tuple[]' or family in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
+            return 'int64'
+        if family in ['any', 'all'] or receiver.starts_with('$'):
+            self.skip(node.token)
+            return ''
+        let member = Node('CallExpression', 'len', node.token, [])
+        let layout = self.classes.get(family)
+        if layout is ClassLayout:
+            let owner = self.find_class_owner(layout, 'len', true)
+            if owner is ClassLayout:
+                let method = owner.methods.get('len')
+                if method is ClassMethod:
+                    let signature = self.member_signature(receiver, owner, method)
+                    if not self.check_length_method(node, layout.node.value, method, signature):
+                        return ''
+                    let identifier = argument.kind == 'Identifier'
+                    let binding = identifier ? self.lookup(argument.value) : -1
+                    let access = Node('ValueMemberExpression', identifier ? argument.value : '', node.token, [argument, member])
+                    let result = self.class_member(access, layout, member, binding, receiver_kind=receiver)
+                    self.annotate(node, result, '@length-method', receiver)
+                    return result
+        let interface_layout = self.records.protocol_layout(receiver)
+        if interface_layout is RecordLayout:
+            let method = interface_layout.methods.get('len')
+            if method is ClassMethod:
+                let signature = self.bound_method_signature(interface_layout, receiver, method, receiver)
+                if not self.check_length_method(node, interface_layout.source_name, method, signature):
+                    return ''
+                let result = self.protocol_member(node, receiver, member, interface_layout, -1)
+                self.annotate(node, result, '@length-method', receiver)
+                return result
+        let message = `len does not support argument type {self.records.shown(receiver)}`
+        let help = family == 'Matrix' ? 'Use `m.size()` for the number of elements, or `m.shape()` for the dimensions' :
+            'Define a method len(self) -> int64 on the type to give it a length'
+        self.error(node.token, 'E0307', message, help=help)
+        return ''
+
+    fn check_length_method(self, node: Node, name: string, method: ClassMethod, signature: Signature) -> bool:
+        if method.is_static or signature.parameters.len() != 0 or signature.return_type != 'int64':
+            self.error(node.token, 'E0307', `len needs '{name}.len' to be a method len(self) -> int64`)
+            return false
+        return true
 
     fn numeric_builtin(self, node: Node) -> string:
         let name = node.value
