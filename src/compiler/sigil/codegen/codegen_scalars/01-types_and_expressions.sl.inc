@@ -269,6 +269,9 @@ class ScalarFunction:
             return self.convert_option(operand, target, node)
         if variadic_tuple_element(target) != '' and operand.kind.starts_with('tuple['):
             return self.widen_fixed_tuple(operand, target, node)
+        let family = self.layouts.reference_family(target)
+        if family in ['map', 'list', 'array', 'set', 'iterator'] and self.layouts.reference_family(operand.kind) == family:
+            return self.retype_container(operand, target, family, node)
         let value = try self.coerce(operand, target, node)
         return Ok(Operand { kind: target, value: value, owned: operand.owned })
 

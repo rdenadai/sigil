@@ -157,3 +157,32 @@ fn main() -> Result[None, PipelineError]:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "row-2\nrow-3\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_retypes_collection_elements_and_lazy_iterators(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.formats.json import Json
+fn rows(stream: Iterator[map[string, Json]]) -> Result[None, PipelineError]:
+    for row in stream:
+        print(row)
+    return Ok(None)
+fn adult(row: map[string, string]) -> bool:
+    return 'Ana' in row
+fn main() -> Result[None, PipelineError]:
+    let plain = [1, 2]
+    let wide: list[int64] = plain
+    wide.set(0, 5000000000)
+    print(plain)
+    print(wide)
+    let records = [{'Ana': 'adult'}, {'Caio': 'child'}]
+    try rows(iter(records) |> filter(adult))
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == """[1, 2]
+[5000000000, 2]
+{Ana: adult}
+"""
