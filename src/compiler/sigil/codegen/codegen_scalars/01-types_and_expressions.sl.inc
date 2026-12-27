@@ -212,10 +212,11 @@ class EffectSuspension:
     pub remainder: list[Node]
     pub frame_kinds: list[string]
     pub forwarding: Option[EffectForward]
+    pub prefix_performs: bool
 
     fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
            prefix: list[Node], bindings: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],
-           forwarding: Option[EffectForward]):
+           forwarding: Option[EffectForward], prefix_performs: bool = false):
         self.computation = computation
         self.operation = operation
         self.request = request
@@ -226,6 +227,7 @@ class EffectSuspension:
         self.remainder = remainder
         self.frame_kinds = frame_kinds
         self.forwarding = forwarding
+        self.prefix_performs = prefix_performs
 
 class ScalarFunction:
     lines: list[string] = []

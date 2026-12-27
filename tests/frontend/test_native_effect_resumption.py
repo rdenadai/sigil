@@ -110,3 +110,45 @@ fn main():
 """,
         "[3]\n",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("first_action", "expected"),
+    [
+        ("return resume `{prompt}!`", "first\nsaved 3!\n19\n"),
+        ("abort 123", "first\n123\n"),
+    ],
+)
+def test_single_shot_prefix_runs_once_before_later_resumptions(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first_action: str, expected: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn first(prompt: string) -> string:
+        ...
+    fn second(text: string) -> int32:
+        ...
+
+fn choose(seed: int32) -> int32 & {{Choice}}:
+    let initial = `saved {{seed}}`
+    let response = perform Choice.first(initial)
+    let value = perform Choice.second(response)
+    return value + int32(response.len())
+
+fn main():
+    let result = handle choose(3):
+        effect Choice.first(prompt):
+            print('first')
+            {first_action}
+        effect Choice.second(text):
+            print(text)
+            let left = resume 1
+            let right = resume 2
+            return left + right
+    print(result)
+""",
+        expected,
+    )

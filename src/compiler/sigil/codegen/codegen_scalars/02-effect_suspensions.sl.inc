@@ -32,6 +32,21 @@
             wrapped := last
             cleanup := last.children.get(1).children
             statements := combined
+        let count = clause.children.len()
+        let bindings = clause.children.get(count - 1)
+        if bindings.value == 'short':
+            return Err(unsupported(clause))
+        let reference = clause.children.get(count - 2)
+        let operation_key = self.effect_key(reference)
+        let prefix_operations: set[string] = {}
+        # An early abort through a prefix under a try must run that try's
+        # cleanup. Use the existing entry path for wrapped computations.
+        if wrapped is None and forwarding is None:
+            for index in 1..node.children.len():
+                let other = node.children.get(index)
+                if other is not clause and single_shot_clause(other) is not None:
+                    let handled = other.children.get(other.children.len() - 2)
+                    prefix_operations.add(self.effect_key(handled))
         let prefix: list[Node] = []
         let saved: list[Node] = []
         let outer_bindings: int64 = 0
@@ -40,6 +55,7 @@
         for parameter in computation.parameters:
             used.add(parameter.value)
         let request_node: Option[Node] = None
+        let prefix_performs = false
         for statement in statements:
             if statement.kind == 'CallExpression' and statement.value == 'print' and self.suspension_input_call(statement):
                 prefix.append(statement)
@@ -47,18 +63,21 @@
             if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
                 return Err(unsupported(clause))
             let value = statement.children.get(statement.children.len() - 1)
-            request_node := self.first_effect_suspension(value, used)
-            if request_node is Node:
+            let request = self.first_effect_suspension(value, used)
+            let prefix_perform = self.suspension_prefix_perform(value, prefix_operations)
+            if request is Node and not prefix_perform:
+                request_node := request
                 break
             let stored = self.node_kind(statement)
             if (statement.kind == 'ReturnStatement' or statement.value == '_' or not self.suspension_type(stored) or
-                not self.suspension_prefix_expression(value) or used.contains(statement.value) or
+                (not prefix_perform and not self.suspension_prefix_expression(value)) or used.contains(statement.value) or
                 self.global_slots.get(qualified(self.scope, statement.value)) is not None or
                 self.signatures.get(qualified(self.scope, statement.value)) is not None):
                 return Err(unsupported(statement))
             used.add(statement.value)
             if prefix.len() < outer_prefix_count:
                 outer_bindings += 1
+            prefix_performs := prefix_performs or prefix_perform
             prefix.append(statement)
             saved.append(statement)
             frame_kinds.append(stored)
@@ -66,12 +85,6 @@
         if request is not Node or prefix.len() < outer_prefix_count:
             return Err(unsupported(clause))
         let remainder = self.suspension_remainder(wrapped, statements, prefix.len())
-        let count = clause.children.len()
-        let bindings = clause.children.get(count - 1)
-        if bindings.value == 'short':
-            return Err(unsupported(clause))
-        let reference = clause.children.get(count - 2)
-        let operation_key = self.effect_key(reference)
         if self.effect_key(request.children.get(request.children.len() - 1)) != operation_key or self.count_effect_requests(commands, operation_key) != 1:
             return Err(unsupported(clause))
         let operation = try self.effect_operation(reference)
@@ -79,8 +92,24 @@
         if source is Annotation and source.reference_module != '' and source.reference_module != self.scope:
             return Err(unsupported(clause))
 
-        let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings, remainder, frame_kinds, forwarding)
+        if prefix_performs:
+            for index in 0..(request.children.len() - 1):
+                if not self.suspension_input_call(request.children.get(index)):
+                    return Err(unsupported(request))
+        let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings,
+                                          remainder, frame_kinds, forwarding, prefix_performs=prefix_performs)
         return self.emit_suspension(node, clause, kind, suspension)
+
+    fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
+        if node.kind != 'PerformExpression' or operations.len() == 0:
+            return false
+        let count = node.children.len() - 1
+        if not operations.contains(self.effect_key(node.children.get(count))):
+            return false
+        for index in 0..count:
+            if not self.suspension_input_call(node.children.get(index)):
+                return false
+        return true
 
     fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
         let request = node.children.get(0)
@@ -142,6 +171,8 @@
             frame := try self.suspension_frame(suspension, subject)
             try self.operation_payload(label, frame, suspension, shape, arguments)
             self.keep_suspension_prefix(frame, suspension)
+            if suspension.prefix_performs:
+                try self.check_effect_abort()
         let original_used = self.entry_slot('i1')
         self.lines.append(`    store i1 false, ptr {original_used}`)
         let resumption = EffectResumption { callback: `@{label}.resumption`, argument: operation.return_type,
@@ -271,6 +302,9 @@
         let signature = forwarding is EffectForward ? forwarding.routine : suspension.computation
         let frame_type = self.effect_storage_type(suspension.frame_kinds)
         let frame = self.entry_slot(frame_type)
+        if suspension.prefix_performs:
+            # The payload callback may abort before it saves any prefix bindings.
+            self.lines.append(`    store {frame_type} zeroinitializer, ptr {frame}`)
         let label = symbol(signature.module_name, signature.name)
         let arguments = try self.call_arguments(subject, signature, signature.module_name, label)
         for index in 0..arguments.len():
@@ -296,6 +330,11 @@
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.returns := 'none'
+        let prefix_performs = suspension.prefix_performs
+        if prefix_performs:
+            emitter.effect_handlers := '%handlers'
+            emitter.effect_signal := '%signal'
+            emitter.effect_returns := true
         let frame_shape = self.effect_storage_type(suspension.frame_kinds)
         let forwarding = suspension.forwarding
         let offset = self.suspension_offset(suspension)
@@ -327,9 +366,11 @@
         try emitter.save_operation_arguments(suspension.request, operation, shape, '%arguments')
         try emitter.emit_return_value(Operand { kind: 'none', value: '0' })
         let callback = `@{label}.arguments`
-        let header = `internal void {callback}(ptr %frame, ptr %arguments)`
+        let context = prefix_performs ? ', ptr %handlers, ptr %signal' : ''
+        let header = `internal void {callback}(ptr %frame, ptr %arguments{context})`
         self.native_declarations.set(callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
-        self.lines.append(`    call void {callback}(ptr {frame}, ptr {payload})`)
+        let arguments = prefix_performs ? `, ptr {self.effect_handlers}, ptr {self.effect_signal}` : ''
+        self.lines.append(`    call void {callback}(ptr {frame}, ptr {payload}{arguments})`)
         return Ok(None)
 
     fn save_operation_arguments(self, request: Node, operation: Signature, shape: string, payload: string) -> Result[None, CodegenError]:
