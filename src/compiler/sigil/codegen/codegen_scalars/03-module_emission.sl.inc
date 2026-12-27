@@ -190,7 +190,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
     for method in layout.source.methods.values():
         if method.is_abstract or method.signature.generics.names.len() != 0:
             continue
-        if method.signature.asynchronous or user_effects(method.signature) or not direct_signature(method.signature, layouts):
+        if user_effects(method.signature) or not direct_signature(method.signature, layouts):
             return Err(unsupported(method.node))
         for parameter in method.signature.parameter_types:
             if parameter != 'none' and not layouts.available(parameter):

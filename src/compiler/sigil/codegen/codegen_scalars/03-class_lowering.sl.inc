@@ -179,8 +179,12 @@
         let signature = specialization is FunctionSpecialization ? specialization.signature : method.signature
         self.substitutions := specialization is FunctionSpecialization ? specialization.bindings : layout.bindings
         let name = specialization is FunctionSpecialization ? specialization.label : class_symbol(layout.source.name, `method.{signature.name}`)
+        let receiver = method.is_static ? '' : layout.source.name
+        if signature.asynchronous:
+            self.specialized_label := name
+            return self.lower_async(signature, false, [], receiver=receiver)
         if signature.generator_element != '':
-            return self.lower_generator(signature, name, method.is_static ? '' : layout.source.name)
+            return self.lower_generator(signature, name, receiver)
         self.constructing := signature.name == 'new'
         if self.constructing and layout.named_dispatch:
             self.constructor_chain := ConstructorChain(layout.source.order)

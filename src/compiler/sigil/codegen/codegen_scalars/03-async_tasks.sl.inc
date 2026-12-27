@@ -35,13 +35,26 @@
         self.release(task)
         return Ok(Operand { kind: 'none', value: '0' })
 
-    fn lower_async(self, signature: Signature, initialize_environment: bool, initializers: list[string]) -> Result[list[string], CodegenError]:
-        let root = signature.name == 'main'
+    fn lower_async(self, signature: Signature, initialize_environment: bool, initializers: list[string],
+                   receiver: string = '') -> Result[list[string], CodegenError]:
+        let root = signature.name == 'main' and self.specialized_label == ''
         let label = self.specialized_label == '' ? symbol(self.scope, signature.name) : self.specialized_label
         let factory = root ? '@.sigil.async_main' : label
         let kind = root ? signature.return_type : task_result(signature.return_type)
         self.returns := kind
-        let parameters = self.bind_parameters(signature)
+        let parameters: list[string] = []
+        let kinds: list[string] = []
+        let names: list[string] = []
+        if receiver != '':
+            parameters.append('ptr %self')
+            kinds.append(receiver)
+            names.append('%self')
+            self.bind('self', Operand { kind: receiver, value: '%self' })
+        for parameter in self.bind_parameters(signature):
+            parameters.append(parameter)
+        for index in 0..signature.parameter_types.len():
+            kinds.append(signature.parameter_types.get(index))
+            names.append(`%p{index}`)
         try self.lower_body(signature)
         let joined = ', '.join(parameters)
         let body = `{factory}.body`
@@ -50,15 +63,15 @@
         self.allocations := []
         self.managed_slots := []
         let fields: list[string] = []
-        for part in signature.parameter_types:
+        for part in kinds:
             fields.append(self.layouts.payload_type(part))
         let field_types = fields.len() == 0 ? 'i8' : ', '.join(fields)
         let frame_type = `\{ {field_types} \}`
         let entry = `{factory}.enter`
         let drop_frame = `{factory}.drop_frame`
         let drop_value = kind == 'none' ? 'null' : `{factory}.drop_result`
-        self.emit_task_factory(sections, factory, joined, fields, signature.parameter_types, frame_type, entry, drop_frame, drop_value)
-        self.emit_task_callbacks(sections, body, entry, drop_frame, drop_value, kind, frame_type, signature.parameter_types)
+        self.emit_task_factory(sections, factory, joined, fields, kinds, names, frame_type, entry, drop_frame, drop_value)
+        self.emit_task_callbacks(sections, body, entry, drop_frame, drop_value, kind, frame_type, kinds)
         if root:
             try self.emit_async_entry(sections, factory, kind, initialize_environment, initializers)
         return Ok(sections)
@@ -77,13 +90,13 @@
         return pointer
 
     fn emit_task_factory(self, sections: list[string], factory: string, parameters: string, fields: list[string],
-                         kinds: list[string], frame_type: string, entry: string, drop_frame: string, drop_value: string) -> None:
+                         kinds: list[string], names: list[string], frame_type: string,
+                         entry: string, drop_frame: string, drop_value: string) -> None:
         self.lines := []
         let frame = fields.len() == 0 ? 'null' : self.task_storage(frame_type)
         for index in 0..fields.len():
             let field = self.output(`getelementptr {frame_type}, ptr {frame}, i32 0, i32 {index}`)
-            let name = `%p{index}`
-            let value = self.retain(Operand { kind: kinds.get(index), value: name })
+            let value = self.retain(Operand { kind: kinds.get(index), value: names.get(index) })
             self.lines.append(`    store {fields.get(index)} {value}, ptr {field}`)
         self.native_declarations.set('sigil_task_new', 'declare ptr @sigil_task_new(ptr, ptr, ptr, ptr)')
         let release_frame = fields.len() == 0 ? 'null' : drop_frame
