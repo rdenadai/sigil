@@ -63,7 +63,7 @@ For a matrix with `m` rows and `n` columns, and `k` the smaller of the two:
 | Case | What happens |
 |---|---|
 | `cholesky` of a matrix that is not positive definite, or so close that no digit would be right | `Err(LinalgError)`: it depends on the numbers, like `solve` |
-| `qr`, `svd`, `eigh` | always have an answer, so no `Result` |
+| failure to converge in `svd` or `eigh` | ends the program with a diagnostic naming the operation |
 | not square, for `cholesky` and `eigh` | ends the program, as in `solve` |
 | not symmetric, for `cholesky` and `eigh` | ends the program. Differences that `matrix.isclose` accepts are rounding, and the average of both numbers is used |
 | not two dimensions | ends the program |
@@ -88,9 +88,9 @@ keeps `float32`. The fields of the three records are always `Matrix[float64]`: t
 
 ## Written in Sigil
 
-All four functions are Sigil code, and no library is needed. We wrote them as an experiment, about 240 lines, and
-compared them with LAPACK, the library behind NumPy (in OpenBLAS 0.3.29). One thread, square matrices, on an Intel
-i7-8750H with other work running:
+All four functions are written in Sigil. The prototypes were compared with LAPACK through OpenBLAS 0.3.29 on
+one thread, using square matrices on an Intel i7-8750H with other work running. The SVD column measures the
+one-sided Jacobi prototype and serves as a baseline for the faster method specified below.
 
 | Rows | `cholesky` | `qr` | `eigh` | `svd` |
 |---|---|---|---|---|
@@ -101,12 +101,32 @@ i7-8750H with other work running:
 
 Each cell is Sigil / LAPACK.
 
-- **As exact as LAPACK.** Directions were at right angles, and the parts gave `a` back, up to the last digits of
-  a `float64`. All values of `svd` agreed with LAPACK in 12 digits or more.
-- **Fast enough for what the module is for.** Most matrices here have few columns: points, measurements, features.
-  Up to 100 rows nobody notices a difference. For 1000 rows `svd` takes seconds, and the guide says so.
-- **They have to be optimized.** In a normal build they were 2 to 7 times slower. So their loops are kernels, as in
-  SEP-097: built once, always optimized, and linked like the C runtime.
+The prototypes reconstructed the inputs with orthogonal directions. The SVD values in these tests agreed with
+LAPACK to 12 or more digits. A normal build was 2 to 7 times slower than the optimized build, so the loops use
+the optimized kernels from SEP-097. The initial SVD release requires a reproducible speedup over the Jacobi
+prototype on the `1000 × 1000` workload.
+
+### Faster SVD for the initial implementation
+
+1. Scale finite nonzero input into a safe working range. Reduce the matrix to bidiagonal form with Householder
+   reflections, using the optimized kernels from SEP-097 for updates. For tall matrices a thin QR reduction
+   can first give a smaller problem. For wide matrices solve the transposed problem and exchange the left and
+   right factors.
+2. Solve the bidiagonal SVD by divide and conquer. Split at negligible off-diagonal entries, solve the subproblems,
+   and combine their singular values and vectors. Apply the stored transformations to recover the reduced factors
+   of the original matrix. Restore the scale of the singular values and apply the existing ordering and sign rules.
+   Report a convergence failure before returning factors. [LAPACK algorithm reference](https://www.netlib.org/lapack/lug/node97.html)
+3. Compare the full `svd(a)` call with the Jacobi prototype using the same matrices, precision, compiler options,
+   and thread count. Record median elapsed time and peak memory, including reduction, workspace, and recovery of
+   both sets of vectors. Include `100 × 100`, `300 × 300`, `1000 × 1000`, and tall and wide cases. Use LAPACK as an
+   independent comparison for the final result and keep the Jacobi measurement as the speed baseline.
+
+Validate the scale-normalized reconstruction error and orthogonality of both factors. Compare values on
+rank-deficient matrices, clustered singular values, and matrices with known tiny singular values. Report both
+absolute error at the scale of the matrix and relative error for nonzero singular values. Bidiagonal reduction
+can limit the relative accuracy of tiny values even when reconstruction is accurate. For repeated singular values,
+compare the reconstructed matrix and the corresponding subspace. Report the additional workspace alongside the
+speedup. [SVD error bounds](https://www.netlib.org/lapack/lug/node97.html)
 
 ### How it is built
 
@@ -174,12 +194,9 @@ fn main() -> Result[None, Error]:
 ## Implementation notes
 
 - `cholesky` works row by row. `qr` uses reflections, as `least_squares` does, without exchanging columns.
-  `eigh` makes three diagonals and turns them into one (QL with shifts). `svd` starts with `qr`, and then turns
-  pairs of columns until all are at right angles (Jacobi), which also keeps the digits of small values.
-- `svd` of a matrix with more columns than rows takes the transposed matrix, and exchanges `left` and
-  `right`.
-- Both `eigh` and `svd` repeat a step until nothing changes. A limit ends the program with a message
-  and not with a wrong answer. The experiment needed at most 13 rounds of `svd`.
+  `eigh` makes three diagonals and turns them into one (QL with shifts).
+- `svd` uses the bidiagonal reduction and divide-and-conquer algorithm above. Both iterative solvers report a
+  diagnostic if their convergence limits are reached.
 - The sums of a product use eight places at a time, which the processor can add side by side. Without that, `cholesky`
   took more than twice as long for 1000 rows.
 - [#679](https://git.rdenadai.dev/rdenadai/sigil/issues/679) comes first, so that the kernels can use `for`.
@@ -210,6 +227,7 @@ fn main() -> Result[None, Error]:
 | A matrix that is not symmetric | ends the program. NumPy reads one half and says nothing |
 | `float32` in the records | no: always `float64` |
 | `rank` and `least_squares` by `svd` from now on? | no: they stay as SEP-089 describes them |
+| Which SVD method ships first? | Householder bidiagonalization and divide and conquer in Sigil. The initial release requires a measured speedup over Jacobi on large matrices. |
 | An enum or an option | none is needed |
 
 ## Decisions for review
@@ -217,7 +235,6 @@ fn main() -> Result[None, Error]:
 | Question | Recommendation |
 |---|---|
 | Move `solve` and the others from C to Sigil? | yes, but later and one at a time |
-| Is `svd` with 11 seconds for 1000 rows good enough for the start? | yes. A faster way exists, probably a few times the work of `eigh`, with more code and less exact small values |
 | The name `eigh`? It is short and known from NumPy, but the `h` says little | `eigh`: who needs it will search for that name |
 | All four at once? | yes. If one has to wait, `svd` is the most work and the most useful, and `qr` the least asked for |
 
