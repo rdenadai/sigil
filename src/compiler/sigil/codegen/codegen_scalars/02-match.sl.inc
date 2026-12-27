@@ -101,7 +101,9 @@
             if layout is not LoweredRecord:
                 return Err(unsupported(pattern))
             for field in pattern.children:
-                if field.kind == 'RestPattern' and field.value == '_':
+                if field.kind == 'RestPattern':
+                    if field.value != '_':
+                        names.set(field.value, try self.project_record_rest(field, value, layout))
                     continue
                 let index = layout.field_index(field.value)
                 if field.kind != 'MapEntry' or index < 0:
@@ -127,6 +129,23 @@
             self.require_pattern(same, rejected)
             return Ok(None)
         return Err(unsupported(pattern))
+
+    fn project_record_rest(self, field: Node, value: Operand, source: LoweredRecord) -> Result[Operand, CodegenError]:
+        let kind = self.node_kind(field)
+        let target = self.layouts.record_layout(kind)
+        if target is not LoweredRecord:
+            return Err(unsupported(field))
+        let source_type = self.layouts.llvm_type(value.kind)
+        let target_type = self.layouts.llvm_type(kind)
+        let aggregate = 'zeroinitializer'
+        for index in 0..target.fields.len():
+            let entry = target.fields.get(index)
+            let position = source.field_index(entry.name)
+            if position < 0:
+                return Err(unsupported(field))
+            let selected = self.output(`extractvalue {source_type} {value.value}, {position}`)
+            aggregate := self.output(`insertvalue {target_type} {aggregate}, {self.layouts.llvm_type(entry.kind)} {selected}, {index}`)
+        return Ok(Operand { kind: kind, value: aggregate })
 
     fn test_pattern_alternatives(self, pattern: Node, value: Operand, rejected: string) -> Result[None, CodegenError]:
         let group = self.next_label()

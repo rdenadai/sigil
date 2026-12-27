@@ -594,8 +594,12 @@
         let arguments = self.records.bindings(symbol, kind)
         for field in pattern.children:
             if field.kind == 'RestPattern':
-                self.skip(field.token)
-                return false
+                if field.value == '_':
+                    continue
+                let target = self.record_rest_type(field, symbol, arguments, seen)
+                if target == '' or not self.destructured_leaves(field, target, leaves, names):
+                    return false
+                continue
             let name = field.value
             if seen.contains(name):
                 self.error(field.token, 'E0360', `Record field '{name}' appears more than once`)

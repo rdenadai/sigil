@@ -77,9 +77,10 @@
                 if field.value != '_':
                     if self.records.owner_of_variant(layout.name) is not None:
                         self.error(field.token, 'E0376', 'A variant pattern cannot name the rest of the fields')
-                    else:
-                        self.skip(field.token)
-                    return false
+                        return false
+                    let target = self.record_rest_type(field, layout, arguments, fields)
+                    if target == '' or not self.bind_pattern(field, target, names):
+                        return false
                 continue
             if fields.contains(field.value):
                 self.error(field.token, 'E0360', `Record field '{field.value}' appears more than once`)
@@ -95,6 +96,33 @@
                 self.error(field.token, 'E0308', message)
                 return false
         return true
+
+    fn record_rest_type(self, tail: Node, source: RecordLayout, arguments: map[string, string], used: set[string]) -> string:
+        let kind = self.annotation(tail.children.get(0))
+        if kind == '':
+            return ''
+        let target = self.records.get(kind)
+        if target is not RecordLayout or self.records.refinements.get(kind) is not None or self.records.owner_of_variant(kind) is not None:
+            self.error(tail.token, 'E0376', 'Record rest requires a nominal record destination')
+            return ''
+        if target.invariants.len() != 0:
+            self.skip(tail.token)
+            return ''
+        let bindings = self.records.bindings(target, kind)
+        let matches = target.fields.len() == source.fields.len() - used.len()
+        for field in target.fields:
+            let original = source.field(field.name)
+            if used.contains(field.name) or original is not RecordField:
+                matches := false
+                break
+            if self.records.substitute(original.kind, arguments) != self.records.substitute(field.kind, bindings):
+                matches := false
+                break
+        if not matches:
+            self.error(tail.token, 'E0376', 'Record rest destination must have exactly the remaining fields and types')
+            return ''
+        self.annotate(tail, kind, '@record-rest')
+        return kind
 
     fn enum_pattern(self, pattern: Node, subject: string, enumeration: EnumLayout, names: PatternBindings, selects_member: bool) -> Option[bool]:
         if not (pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'BareStructPattern', 'StructPattern']):
