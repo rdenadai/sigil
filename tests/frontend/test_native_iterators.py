@@ -246,7 +246,9 @@ fn main() -> Result[None, PipelineError]:
 
 
 @pytest.mark.e2e
-def test_native_pipeline_terminals_keep_accumulators_and_report_iterator_failures(native_codegen: Path, tmp_path: Path) -> None:
+def test_native_pipeline_terminals_keep_accumulators_and_report_iterator_failures(
+    native_codegen: Path, tmp_path: Path
+) -> None:
     (tmp_path / "main.sl").write_text(
         """fn keep(total: list[int32], value: int32) -> list[int32]:
     total.append(value)

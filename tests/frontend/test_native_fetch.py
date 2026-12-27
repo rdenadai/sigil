@@ -657,4 +657,6 @@ def test_native_fetch_shares_a_mirror_and_ignores_git_hook_repository_paths(
     assert list((cache / "sigil" / "git").glob("*/HEAD"))
     assert len(list((cache / "sigil" / "src").iterdir())) == 1
     assert (calling_checkout / ".git" / "index").read_bytes() == caller_state
-    assert sorted(path.relative_to(calling_checkout) for path in (calling_checkout / ".git").rglob("*")) == caller_objects
+    assert (
+        sorted(path.relative_to(calling_checkout) for path in (calling_checkout / ".git").rglob("*")) == caller_objects
+    )

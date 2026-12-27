@@ -8,9 +8,7 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
-def test_native_safe_call_distinguishes_none_result_from_absent_receiver(
-    native_codegen: Path, tmp_path: Path
-) -> None:
+def test_native_safe_call_distinguishes_none_result_from_absent_receiver(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """class Counter:
     pub value: int32 = 0

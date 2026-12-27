@@ -39,4 +39,3 @@
             return self.adapt_junction_operand(node, source, target)
         self.annotate(node, target, '@junction-number')
         return target
-

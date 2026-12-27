@@ -133,7 +133,16 @@ def test_native_publish_runs_package_tests_before_changing_index(
     index = catalog(tmp_path / "index")
     original = git(index, "rev-parse", "HEAD")
     result = subprocess.run(
-        [native_codegen, "publish", str(repository), "--index", str(index), "--git", "https://example.test/pkg.git", "--test"],
+        [
+            native_codegen,
+            "publish",
+            str(repository),
+            "--index",
+            str(index),
+            "--git",
+            "https://example.test/pkg.git",
+            "--test",
+        ],
         env=tools_for(native_codegen, tmp_path, tests=True),
         capture_output=True,
         text=True,

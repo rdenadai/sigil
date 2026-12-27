@@ -153,9 +153,7 @@ export fn show[T: Aged & Shown](value: T) -> int32:
 
 
 @pytest.mark.parametrize(("program", "rules"), CASES)
-def test_native_name_findings_match_python(
-    native_codegen: Path, tmp_path: Path, program: str, rules: set[str]
-) -> None:
+def test_native_name_findings_match_python(native_codegen: Path, tmp_path: Path, program: str, rules: set[str]) -> None:
     (tmp_path / "util.sl").write_text(UTIL)
     (tmp_path / "main.sl").write_text(program)
     environment = {**os.environ, "PYTHONPATH": str(ROOT)}

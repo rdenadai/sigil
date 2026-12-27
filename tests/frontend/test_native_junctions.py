@@ -9,9 +9,7 @@ from src.frontend.process import NativeFrontend
 from tests.frontend.test_native_objects import build_and_run
 
 
-def test_native_junction_rejects_mutating_frozen_collection_members(
-    native_frontend: None, tmp_path: Path
-) -> None:
+def test_native_junction_rejects_mutating_frozen_collection_members(native_frontend: None, tmp_path: Path) -> None:
     source = tmp_path / "main.sl"
     source.write_text(
         """fn main():

@@ -14,7 +14,6 @@ from src.packages.lock import parse_lock
 from tests.frontend.test_native_fetch import ROOT, package
 
 
-
 def native(binary: Path, *args: str, search_path: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(binary), *args], env={**os.environ, "PATH": search_path}, capture_output=True, text=True, timeout=30
@@ -154,7 +153,7 @@ def test_native_add_remove_preserves_manifest_and_rolls_back_failed_resolution(
     package(root, "app")
     package(dependency, "library")
     manifest = root / "sigil.toml"
-    manifest.write_text(manifest.read_text() + '\n[dependencies]\n# This comment stays.\n\n[lint]\nunused = false\n')
+    manifest.write_text(manifest.read_text() + "\n[dependencies]\n# This comment stays.\n\n[lint]\nunused = false\n")
     manifest.chmod(0o640)
     original = manifest.read_bytes()
     lock = root / "sigil.lock"
@@ -167,7 +166,9 @@ def test_native_add_remove_preserves_manifest_and_rolls_back_failed_resolution(
     added = command("add", "library", "--path", "../library")
     assert (added.returncode, added.stderr) == (0, "Updated sigil.lock\n")
     after = manifest.read_bytes()
-    assert after == original.replace(b"# This comment stays.\n", b'# This comment stays.\nlibrary = { path = "../library" }\n')
+    assert after == original.replace(
+        b"# This comment stays.\n", b'# This comment stays.\nlibrary = { path = "../library" }\n'
+    )
     prior = lock.read_bytes()
     assert manifest.stat().st_mode & 0o777 == 0o640
 
