@@ -161,6 +161,36 @@
                     missing.append(name)
         return missing
 
+    fn constructor_dispatch_ready(self, layout: ClassLayout) -> bool:
+        if self.lambda_depth != 0:
+            return false
+        for name in layout.order:
+            let owner = self.classes.get(name)
+            if owner is not ClassLayout:
+                return false
+            for field in owner.fields.keys():
+                if not self.initialized_fields.contains(field):
+                    return false
+        return true
+
+    fn validate_constructor_dispatches(self) -> None:
+        for layout in self.class_order:
+            for index in 1..layout.order.len():
+                let base = self.classes.get(layout.order.get(index))
+                if base is not ClassLayout or not base.constructor_dispatches:
+                    continue
+                # A virtual call from a base can reach methods of the concrete class.
+                # Its extra fields need defaults until we can prove what those methods read.
+                for name in layout.order:
+                    if base.order.contains(name):
+                        continue
+                    let extra = self.classes.get(name)
+                    if extra is ClassLayout:
+                        for field in extra.fields.values():
+                            if not field.initialized and self.records.base(field.kind) != 'Option':
+                                self.skip(field.node.token)
+                                return
+
     fn check_constructor_initialization(self, token: Token) -> None:
         let missing: list[string] = []
         let layout = self.classes.get(self.current_class)
@@ -388,9 +418,12 @@
                         self.error(member.token, 'E0368', message)
                         return ''
                     self.depend_on_class(layout)
-                    if self.constructor and node.value == 'self':
-                        self.skip(member.token)
-                        return ''
+                    if self.constructor and (node.value == 'self' or self.receiver_aliases.contains(binding)):
+                        let active = self.classes.get(self.current_class)
+                        if active is not ClassLayout or not self.constructor_dispatch_ready(active):
+                            self.skip(member.token)
+                            return ''
+                        active.constructor_dispatches := true
                     let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
                     if not self.check_derived_use(receiver, owner, method, member.token):
                         return ''

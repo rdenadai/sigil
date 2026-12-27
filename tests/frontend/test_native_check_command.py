@@ -960,3 +960,35 @@ def test_entry_fields_are_read_only(native_check_binary: Path, tmp_path: Path) -
         (2, "E0365", "Invalid assignment target"),
         (3, "E0362", "Unknown Entry member 'missing'"),
     ]
+
+
+def test_constructor_dispatch_does_not_expose_uninitialized_subclass_fields(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "bases.sl").write_text(
+        """module bases
+export class Base:
+    fn new():
+        let _ = self.read()
+    pub fn read(self) -> int32:
+        return 0
+"""
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from bases import Base
+class Child(Base):
+    value: int32
+    fn new(value: int32):
+        super()
+        self.value = value
+    pub override fn read(self) -> int32:
+        return self.value
+fn main():
+    let child = Child(42)
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["stage"], diagnostic["file"], diagnostic["line"]) == ("analyzer", "main.sl", 3)

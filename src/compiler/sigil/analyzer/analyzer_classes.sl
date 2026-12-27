@@ -53,6 +53,7 @@ export class ClassLayout:
     pub ready: bool = false
     pub resolving: bool = false
     pub constructors_ready: bool = false
+    pub constructor_dispatches: bool = false
 
     fn new(node: Node, name: string):
         self.node = node

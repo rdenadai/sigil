@@ -713,6 +713,8 @@
                 else:
                     self.publish(declaration.value, declaration.token)
         if self.errors.len() == 0 and self.unsupported is None:
+            self.validate_constructor_dispatches()
+        if self.errors.len() == 0 and self.unsupported is None:
             for check in self.collection_checks:
                 for index in check.checked..check.signature.type_uses.len():
                     let kind = self.records.substitute(check.signature.type_uses.get(index), check.bindings)

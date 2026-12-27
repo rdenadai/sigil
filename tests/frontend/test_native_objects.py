@@ -37,6 +37,48 @@ def build_and_run(
 
 
 @pytest.mark.e2e
+def test_constructor_calls_instance_method_after_initializing_fields(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Queue[T]:
+    entries: list[T] = []
+    limit: int64
+    fn new(items: list[T], limit: int64):
+        self.limit = limit
+        for item in items:
+            self.append(item)
+    fn append(self, item: T):
+        if self.entries.len() < self.limit:
+            self.entries.append(item)
+    pub fn first(self) -> T:
+        return self.entries.get(0)
+
+class Base:
+    pub observed: int32 = 0
+    fn new():
+        self.observed := self.read()
+    pub fn read(self) -> int32:
+        return 1
+
+class Child(Base):
+    actual: int32 = 42
+    fn new():
+        super()
+    pub override fn read(self) -> int32:
+        return self.actual
+
+fn main():
+    let word = 'three'.upper()
+    let queue = Queue([word], 1)
+    print(queue.first())
+    let child = Child()
+    print(child.observed)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "THREE\n42\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_reads_object_and_protocol_fields_before_the_compound_rhs(
     native_codegen: Path, tmp_path: Path
 ) -> None:
