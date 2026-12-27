@@ -4,6 +4,7 @@ export record GitRequest:
     name: string
     source: string
     checksum: string
+    ranges: list[string] = []
 
 export record FetchedGit:
     source: string

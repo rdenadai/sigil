@@ -40,6 +40,13 @@ fn compare(version: list[string], bound: list[string], count: int64) -> int32:
             return actual < expected ? -1 : 1
     return 0
 
+export fn release_after(text: string, earlier: string) -> bool:
+    let left = components(text, true)
+    if left is not list[string]:
+        return false
+    let right = components(earlier, true)
+    return right is not list[string] or compare(left, right, 3) > 0
+
 fn bound_matches(version: list[string], bound: list[string], operator: string) -> bool:
     let order = compare(version, bound, 3)
     if operator == '>=':

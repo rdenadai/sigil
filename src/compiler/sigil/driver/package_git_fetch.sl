@@ -5,7 +5,7 @@ import std.formats.encoding as encoding
 from compiler_diagnostics import SourceFailure
 from package_git_source import git_url_problem
 from package_git_tree import git_tree_checksum
-from package_versions import release_version
+from package_versions import release_after, release_version, version_matches
 from project_lock import cache_leaf
 from project_manifest import manifest_failure
 from project_paths import xdg_directory
@@ -33,6 +33,11 @@ export record GitRequest:
     name: string
     source: string
     checksum: string
+    ranges: list[string] = []
+
+record CommitChoice:
+    commit: string
+    version: string
 
 export record FetchedGit:
     source: string
@@ -107,8 +112,8 @@ fn repository(source: GitRequest) -> Result[Repository, SourceFailure]:
             reference := `refs/tags/{tag}`
             if tag.starts_with('v') and release_version(tag.slice(1, tag.len())):
                 version := tag.slice(1, tag.len())
-        else:
-            return Err(git_error(source, 'version selection currently requires an explicit Git tag or revision'))
+        else if selector != '' or source.ranges.len() == 0:
+            return Err(git_error(source, 'invalid Git selector'))
     return Ok(Repository { url: url, reference: reference, subtree: subtree, version: version })
 
 fn valid_name(name: string) -> bool:
@@ -243,18 +248,48 @@ fn write_batch(source: GitRequest, stage: string, blobs: list[BlobEntry], data: 
         return Err(git_error(source, 'unexpected data after Git blobs'))
     return Ok(None)
 
-fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string) -> Result[string, Error]:
+fn matches_ranges(version: string, ranges: list[string]) -> bool:
+    for constraint in ranges:
+        if not version_matches(version, constraint):
+            return false
+    return true
+
+fn highest_release(source: GitRequest, work: string, mirror: string) -> Result[string, Error]:
+    let listing = try git(source, work, 'for-each-ref',
+                          ['--git-dir', mirror, 'for-each-ref', '--format=%(refname:strip=2)', 'refs/tags'])
+    let selected = ''
+    for tag in (try encoding.from_utf8(listing)).split('\n'):
+        if tag.starts_with('v'):
+            let version = tag.slice(1, tag.len())
+            if release_after(version, selected) and matches_ranges(version, source.ranges):
+                selected := version
+    if selected == '':
+        let constraints = ', '.join(source.ranges)
+        return Err(git_error(source, `no vX.Y.Z tag matches '{constraints}'`))
+    return Ok(selected)
+
+fn choose_commit(source: GitRequest, repo: Repository, work: string, mirror: string) -> Result[CommitChoice, Error]:
+    let version = repo.version
+    let reference = repo.reference
+    if reference == '':
+        version := try highest_release(source, work, mirror)
+        reference := `refs/tags/v{version}`
+    let requested = ''.join([reference, '^{commit}'])
+    let resolved = try git(source, work, 'rev-parse',
+                           ['--git-dir', mirror, 'rev-parse', '--verify', '--quiet', '--end-of-options', requested])
+    let commit = (try encoding.from_utf8(resolved)).trim()
+    if not hex_oid(commit) or (source.checksum != '' and commit != reference):
+        return Err(git_error(source, 'Git did not resolve the requested commit'))
+    return Ok(CommitChoice { commit: commit, version: version })
+
+fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string) -> Result[CommitChoice, Error]:
     let mirror = path.join(work, 'repository.git')
     let _ = try git(source, work, 'init', ['init', '--bare', '--quiet', '--', mirror])
     let _ = try git(source, work, 'fetch',
                           ['--git-dir', mirror, 'fetch', '--quiet', '--force', '--prune', '--', repo.url,
                            '+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'])
-    let requested = ''.join([repo.reference, '^{commit}'])
-    let resolved = try git(source, work, 'rev-parse',
-                           ['--git-dir', mirror, 'rev-parse', '--verify', '--quiet', '--end-of-options', requested])
-    let commit = (try encoding.from_utf8(resolved)).trim()
-    if not hex_oid(commit) or (source.checksum != '' and commit != repo.reference):
-        return Err(git_error(source, 'Git did not resolve the requested commit'))
+    let chosen = try choose_commit(source, repo, work, mirror)
+    let commit = chosen.commit
     let ref = repo.subtree == '' ? commit : `{commit}:{repo.subtree}`
     if repo.subtree != '':
         let kind = try git(source, work, 'cat-file', ['--git-dir', mirror, 'cat-file', '-t', ref])
@@ -269,7 +304,7 @@ fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string
     let bytes = try git(source, work, 'cat-file', ['--git-dir', mirror, 'cat-file', '--batch'],
                              input=encoding.utf8(''.join(ids)))
     try write_batch(source, stage, blobs, bytes)
-    return Ok(commit)
+    return Ok(chosen)
 
 fn publish_tree(source: GitRequest, stage: string, parent: string) -> Result[string, Error]:
     let actual = try git_tree_checksum(stage)
@@ -292,10 +327,10 @@ fn publish_tree(source: GitRequest, stage: string, parent: string) -> Result[str
 fn fetch_tree(source: GitRequest, repo: Repository, work: string, parent: string) -> Result[FetchedGit, Error]:
     let stage = path.join(work, 'tree')
     try fs.make_dir(stage)
-    let commit = try export_tree(source, repo, work, stage)
+    let chosen = try export_tree(source, repo, work, stage)
     let checksum = try publish_tree(source, stage, parent)
-    let pinned = source.checksum == '' ? `{source.source}#{commit}` : source.source
-    return Ok(FetchedGit { source: pinned, version: repo.version, checksum: checksum })
+    let pinned = source.checksum == '' ? `{source.source}#{chosen.commit}` : source.source
+    return Ok(FetchedGit { source: pinned, version: chosen.version, checksum: checksum })
 
 export fn materialize(source: GitRequest) -> Result[FetchedGit, Error]:
     let repo = try repository(source)

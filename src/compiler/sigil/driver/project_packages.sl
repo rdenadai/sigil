@@ -18,6 +18,7 @@ export class PackageResolution:
     pub pending: map[string, string] = {}
     pub remote: map[string, LockEntry] = {}
     pub missing_git: Option[GitRequest] = None
+    pub git_ranges: map[string, list[string]] = {}
     pub default_index: Option[string] = None
 
 fn dependency_error(origin: ProjectManifest, item: ProjectDependency, message: string, code: string) -> SourceFailure:
@@ -138,12 +139,22 @@ fn requirement_label(item: ProjectDependency) -> string:
     return item.version_range == '' ? item.source : `{item.source.slice(4, item.source.len())} {item.version_range}`
 
 fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: ProjectManifest,
-                 requirement: ProjectDependency, lock: map[string, LockEntry], verify_cached: bool = false) -> Result[Option[ProjectManifest], SourceFailure]:
+                 requirement: ProjectDependency, lock: map[string, LockEntry], verify_cached: bool = false, allow_unlocked: bool = false) -> Result[Option[ProjectManifest], SourceFailure]:
     let item = try remote_request(resolved, origin, requirement)
     let wanted = requirement_label(item)
+    if allow_unlocked and item.source.starts_with('git+') and item.version_range != '':
+        let ranges = resolved.git_ranges.get(item.name, [])
+        if not ranges.contains(item.version_range):
+            ranges.append(item.version_range)
+            ranges.sort()
+            resolved.git_ranges.set(item.name, ranges)
     let existing = resolved.remote.get(item.name)
     if existing is LockEntry:
         if not accepts_selection(existing, item, resolved.pending.contains(item.name)):
+            if allow_unlocked and item.version_range != '' and pinned_source(existing.source) == item.source:
+                let ranges = resolved.git_ranges.get(item.name, [])
+                resolved.missing_git := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges }
+                return Ok(None)
             return Err(source_conflict(origin, item, wanted, locked_label(existing)))
         return Ok(None)
     let local_package = resolved.available.get(item.name)
@@ -219,14 +230,18 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
                     let message = `native fetch cannot verify or materialize remote dependency '{name}' yet`
                     return Err(dependency_error(origin, item, message, 'E0343'))
                 let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item) :
-                     try choose_remote(resolved, project, origin, item, lock, verify_cached=fetch))
+                     try choose_remote(resolved, project, origin, item, lock, verify_cached=fetch, allow_unlocked=allow_unlocked))
+                if resolved.missing_git is not None:
+                    return Ok(None)
                 if fetch and resolved.pending.contains(name):
                     let pinned = resolved.remote.get(name)
                     if pinned is LockEntry and cache_leaf(pinned.checksum) is not None:
                         resolved.missing_git := GitRequest { name: name, source: pinned.source, checksum: pinned.checksum }
                         return Ok(None)
-                    if allow_unlocked and item.version_range == '' and not lock.contains(name):
-                        resolved.missing_git := GitRequest { name: name, source: item.source, checksum: '' }
+                    let previous = lock.get(name)
+                    if allow_unlocked and (previous is not LockEntry or not locked_requirement(previous, item)):
+                        let ranges = resolved.git_ranges.get(name, [])
+                        resolved.missing_git := GitRequest { name: name, source: item.source, checksum: '', ranges: ranges }
                         return Ok(None)
                     let reason = resolved.pending.get(name, 'package is not fetched')
                     let message = `{reason}; native fetch currently requires a pinned Git package`

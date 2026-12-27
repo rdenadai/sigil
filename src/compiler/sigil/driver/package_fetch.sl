@@ -141,13 +141,14 @@ fn sync_packages(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
         if entry is LockEntry:
             selected.set(name, entry)
     let resolution = try resolve_fetch_roots(project, roots, selected, locked)
-    let fetched: set[string] = {}
+    let attempted: set[string] = {}
     loop resolution.missing is not None:
         let missing = resolution.missing
         if missing is GitRequest:
-            if fetched.contains(missing.name):
-                return Err(manifest_failure(display, `package '{missing.name}' is still missing after fetching it`, code='E0342'))
-            fetched.add(missing.name)
+            let key = `{missing.name}\0{missing.source}\0{'\n'.join(missing.ranges)}`
+            if attempted.contains(key):
+                return Err(manifest_failure(display, `dependency resolution did not settle for '{missing.name}'`, code='E0340'))
+            attempted.add(key)
             let package = try materialize(missing)
             if missing.checksum == '':
                 let entry = LockEntry { source: package.source, version: package.version,

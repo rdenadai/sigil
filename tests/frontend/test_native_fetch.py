@@ -120,10 +120,11 @@ def test_native_fetch_compares_old_lock_before_updating(compiler_path: Path, tmp
     assert list(root.glob(".sigil-lock-*")) == []
 
 
-@pytest.mark.parametrize("kind", ["symlink", "remote", "invalid"])
+@pytest.mark.parametrize("kind", ["symlink", "remote", "registry", "invalid"])
 def test_native_fetch_leaves_lock_untouched_on_failure(compiler_path: Path, tmp_path: Path, kind: str) -> None:
     root = tmp_path / "app"
-    package(root, "app", {"a": '{ git = "https://example.test/a.git" }'} if kind == "remote" else {})
+    dependencies = {"remote": {"a": '{ git = "file:///unavailable" }'}, "registry": {"a": '"1"'}}
+    package(root, "app", dependencies.get(kind, {}))
     lock = root / "sigil.lock"
     existing = b"version = 1\n" if kind != "invalid" else b"version = invalid\n"
     target = root / "target" if kind == "symlink" else lock
@@ -134,7 +135,8 @@ def test_native_fetch_leaves_lock_untouched_on_failure(compiler_path: Path, tmp_
     assert result.returncode == 1
     assert {
         "symlink": "not a regular file",
-        "remote": "native fetch currently requires a pinned Git package",
+        "remote": "cannot run git init",
+        "registry": "cannot verify or materialize remote dependency",
         "invalid": "invalid lock file",
     }[kind] in result.stderr
     assert target.read_bytes() == existing
@@ -314,4 +316,64 @@ def test_native_fetch_locks_explicit_git_reference(
     shutil.rmtree(cache)
     sent = reference(root)
     assert sent.returncode == 0, sent.stderr
+    assert lock.read_bytes() == native
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the fetch uses Git as its transport")
+@pytest.mark.parametrize("workspace", [False, True])
+def test_native_fetch_selects_highest_common_release(
+    compiler_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workspace: bool
+) -> None:
+    repository = tmp_path / "repository"
+    package(repository, "library")
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *args],
+            cwd=repository,
+            check=True,
+        )
+
+    git("init", "-q")
+    for version in ["1.2.0", "1.10.0", "2.0.0"]:
+        (repository / "marker").write_text(version)
+        git("add", ".")
+        git("commit", "-qm", version)
+        git("tag", f"v{version}")
+    git("tag", "v1.11.0-beta")
+    root = tmp_path / "project"
+    broad = f'{{ git = "{repository.as_uri()}", version = ">=1,<2" }}'
+    if workspace:
+        package(root, "workspace", workspace='["first", "second"]')
+        package(root / "first", "first", {"library": broad})
+        package(
+            root / "second",
+            "second",
+            {"library": f'{{ git = "{repository.as_uri()}", version = "<1.4" }}'},
+        )
+    else:
+        package(root, "project", {"library": broad})
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(shutil.which("git"))
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    result = subprocess.run(
+        [str(compiler_path), "fetch", str(root)],
+        env={**os.environ, "PATH": str(tools)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "Updated sigil.lock\n")
+    lock = root / "sigil.lock"
+    native = lock.read_bytes()
+    chosen = parse_lock(native.decode(), str(lock))["library"]
+    assert chosen.version == ("1.2.0" if workspace else "1.10.0")
+    ran = fetch(compiler_path, root, "--locked")
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
+    lock.unlink()
+    shutil.rmtree(cache)
+    checked = reference(root)
+    assert checked.returncode == 0, checked.stderr
     assert lock.read_bytes() == native
