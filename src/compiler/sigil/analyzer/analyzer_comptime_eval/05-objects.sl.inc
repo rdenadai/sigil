@@ -1,5 +1,7 @@
     fn constant_class(self, name: string) -> Option[ClassLayout]:
-        return self.records.class_layouts.get(self.records.class_types.get(name, name))
+        let canonical = self.records.class_types.get(name, name)
+        let layout = self.records.class_layouts.get(canonical)
+        return layout is ClassLayout ? layout : self.object_classes.get(canonical)
 
     fn constant_object_index(self, receiver: ConstantValue, name: string) -> int64:
         for index in 0..receiver.fields.len():
@@ -11,6 +13,8 @@
                             depth: int64) -> Result[ConstantValue, ConstantProblem]:
         if layout.is_abstract or layout.generics.names.len() != 0:
             return Err(unsupported(node))
+        # Base methods run in their own module and can still dispatch on the derived receiver.
+        self.object_classes.set(layout.name, layout)
         let receiver = ConstantValue(layout.name)
         let order = layout.order.len()
         loop order > 0:
@@ -20,6 +24,7 @@
                 return Err(unsupported(node))
             if owner.bases.len() > 1:
                 return Err(unsupported(node))
+            self.object_classes.set(owner.name, owner)
             try self.constant_initialize_fields(receiver, owner, depth + 1)
         try self.constant_initialize_object(node, receiver, layout, caller, depth + 1)
         for field in receiver.items:

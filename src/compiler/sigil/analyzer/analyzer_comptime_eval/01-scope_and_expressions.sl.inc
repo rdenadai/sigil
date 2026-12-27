@@ -100,6 +100,7 @@ export class ConstantEvaluator:
     module_globals: map[string, ConstantScope] = {}
     steps: int64 = 0
     propagated_result: Option[ConstantValue] = None
+    object_classes: map[string, ClassLayout] = {}
 
     fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts,
            math_aliases: set[string], encoding_aliases: set[string] = {}):
