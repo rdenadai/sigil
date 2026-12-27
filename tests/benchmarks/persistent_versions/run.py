@@ -1,6 +1,6 @@
 """Compare `PersistentVector` with a list, when only the last version matters and when every version is kept.
 
-    python benchmarks/persistent_versions/run.py --updates 1 1024 --output versions.json
+    python tests/benchmarks/persistent_versions/run.py --updates 1 1024 --output versions.json
 
 Needs Linux and the GNU linker, which count the allocations. See ../README.md.
 """
@@ -18,10 +18,9 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 
-from run import measured, metadata, positive  # noqa: E402
+from run import ROOT, measured, metadata, positive  # noqa: E402
 
 WRAPPED = ",".join(f"--wrap={name}" for name in ("malloc", "calloc", "realloc", "free"))
 FLAGS = ["--optimize", f"--link-arg={HERE / 'allocations.c'}", f"--link-arg=-Wl,{WRAPPED}"]

@@ -49,7 +49,7 @@ fn main() -> None:
     print(count)
 """)
     wrapped = ",".join(f"--wrap={name}" for name in ("malloc", "calloc", "realloc", "free"))
-    counter = ROOT / "benchmarks/persistent_versions/allocations.c"
+    counter = ROOT / "tests/benchmarks/persistent_versions/allocations.c"
     built = compile_program(source, tmp_path, f"--link-arg={counter}", f"--link-arg=-Wl,{wrapped}", *options)
     assert built.returncode == 0, built.stderr
     result = subprocess.run([str(tmp_path / "program")], capture_output=True, text=True, check=False, timeout=60)

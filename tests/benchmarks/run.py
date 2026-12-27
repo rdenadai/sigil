@@ -1,9 +1,9 @@
-"""Measure the Sigil programs of `benchmarks/programs`, or compare two earlier measurements.
+"""Measure the Sigil programs of `tests/benchmarks/programs`, or compare two earlier measurements.
 
-    python benchmarks/run.py --output new.json --flag=--optimize
-    python benchmarks/run.py --flag=--optimize --old-compiler ../main
-    python benchmarks/run.py --compare old.json new.json
-    python benchmarks/run.py --phases calls docs/examples/02-intermediate/33-archives.sl
+    python tests/benchmarks/run.py --output new.json --flag=--optimize
+    python tests/benchmarks/run.py --flag=--optimize --old-compiler ../main
+    python tests/benchmarks/run.py --compare old.json new.json
+    python tests/benchmarks/run.py --phases calls docs/examples/02-intermediate/33-archives.sl
 
 Each program is checked against its Python model before anything is measured. See README.md.
 """
@@ -31,6 +31,7 @@ from models import WORKLOADS
 from phases import PHASES
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 SCHEMA = "sigil.benchmarks/1"
 PHASES_SCHEMA = "sigil.benchmark-phases/1"
 # Two runs of the same build differ by about this much, even when the samples inside each run agree.
@@ -395,7 +396,7 @@ def main() -> None:
     parser.add_argument("--repeats", type=positive, default=10, help="samples of each measure (default: 10)")
     parser.add_argument("--flag", action="append", default=[], help="a compiler flag, as --flag=--optimize; repeatable")
     parser.add_argument(
-        "--compiler", type=Path, default=HERE.parent, help="the checkout whose compiler to measure (default: this one)"
+        "--compiler", type=Path, default=ROOT, help="the checkout whose compiler to measure (default: this one)"
     )
     parser.add_argument("--old-compiler", type=Path, help="also measure this checkout, in turns, and compare")
     parser.add_argument(

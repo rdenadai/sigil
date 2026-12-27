@@ -3,7 +3,7 @@
 Nothing here is shared with the compiler, so a wrong optimization cannot change both. A model may take a shorter way
 to the same value.
 
-    python benchmarks/models.py collatz 1000
+    python tests/benchmarks/models.py collatz 1000
 """
 
 from __future__ import annotations

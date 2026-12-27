@@ -1,6 +1,6 @@
 """One build with a clock around the functions of each phase. `run.py --phases` starts this file for every build.
 
-    python benchmarks/phases.py REPORT START COMPILER_ARGUMENT...
+    python tests/benchmarks/phases.py REPORT START COMPILER_ARGUMENT...
 
 It runs the compiler of the current folder, which has no instrumentation itself. The clock of a phase stops while
 another phase inside it runs. All that analysis starts to compute a `comptime` value, tools and link too, is analysis.
