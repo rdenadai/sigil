@@ -1,7 +1,7 @@
 from analyzer_core import ScalarAnalysis
 from analyzer_records import ModuleExports
 from compiler_diagnostics import Diagnostic, SourceFailure, location_message
-from lexer_core import scan
+from lexer_core import Token, scan
 from parser_ast import Node
 from source_decorators import lower_source_decorators
 from parser_core import Parser
@@ -16,12 +16,16 @@ export class CompileUnit:
     pub verification_solver: string = ''
     pub verification_strict: bool = false
     pub strict_functions: set[string] = {}
+    pub verified_arithmetic: set[string] = {}
 
     fn new(filename: string, nodes: list[Node], analysis: ScalarAnalysis, source: list[string]):
         self.filename = filename
         self.nodes = nodes
         self.analysis = analysis
         self.source = source
+
+export fn arithmetic_proof_site(token: Token, kind: string, operator: string) -> string:
+    return `{token.line}:{token.column}:{kind}:{operator}`
 
 export fn parse_source(lines: list[string], filename: string) -> Result[list[Node], SourceFailure]:
     let lexed = scan(lines)

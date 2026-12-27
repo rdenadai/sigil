@@ -28,6 +28,13 @@
             self.records.get(inferred) is None and self.records.enum_type(inferred) is None):
             self.error(node.token, 'E0407', 'native comptime cannot embed this result type yet')
             return ''
+        let evaluator = self.comptime_evaluator()
+        let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
+        return match result:
+            Ok(value) => self.record_comptime(node, inferred, value)
+            Err(problem) => self.comptime_failure(node, problem)
+
+    pub fn comptime_evaluator(self) -> ConstantEvaluator:
         let functions: map[string, Signature] = {}
         for name in self.functions.keys():
             let index = self.functions.get(name, -1)
@@ -44,10 +51,7 @@
         let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases, encoding_aliases)
         evaluator.install_comptime_imports(self.module_name, self.modules, self.imported_functions, self.module_paths)
         evaluator.home_numeric_expansions := self.numeric_expansions
-        let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
-        return match result:
-            Ok(value) => self.record_comptime(node, inferred, value)
-            Err(problem) => self.comptime_failure(node, problem)
+        return evaluator
 
     fn record_comptime(self, node: Node, kind: string, value: ConstantValue) -> string:
         let converted = constant_cast(kind, value)

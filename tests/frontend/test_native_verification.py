@@ -87,3 +87,61 @@ fi
     assert json.loads(checked.stdout)["diagnostics"] == []
     query = (tmp_path / "query.smt2").read_text(encoding="utf-8")
     assert "(=> (not (= v1 2147483647))" in query
+
+
+@pytest.mark.e2e
+def test_native_removal_keeps_an_unproven_overflow_guard(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "checks.sl"
+    source.write_text(
+        """pure fn bounded(value: int32) -> int32:
+    if value < 2147483647:
+        return value + 1
+    return value
+
+pure fn unbounded(value: int32) -> int32:
+    return value + 1
+
+fn main() -> None:
+    print(bounded(2147483647))
+    print(bounded(-5))
+    print(unbounded(9))
+""",
+        encoding="utf-8",
+    )
+    compiler, environment = standalone_linker
+    solver = Path(environment["PATH"]) / "z3"
+    solver.write_text(
+        """#!/bin/sh
+if [ "$1" = '--version' ]; then
+    printf 'Z3 version 4.13.3\n'
+elif /bin/grep -Fq '(=> (< v1 2147483647)'; then
+    printf 'unsat\n'
+else
+    printf 'sat\n((v1 2147483647))\n'
+fi
+""",
+        encoding="utf-8",
+    )
+    solver.chmod(0o755)
+    builds = []
+    for mode in ("normal", "verified"):
+        directory = tmp_path / mode
+        flags = ["--verify=remove"] if mode == "verified" else []
+        built = subprocess.run(
+            [compiler, "build", "--keep-intermediates", f"--build-dir={directory}", *flags, source.name],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert built.returncode == 0, built.stderr
+        builds.append((directory / "checks.ll").read_text(encoding="utf-8"))
+        program = subprocess.run([directory / "checks"], capture_output=True, text=True, timeout=10, check=False)
+        assert (program.returncode, program.stdout, program.stderr) == (0, "2147483647\n-4\n10\n", "")
+    guard = "call { i32, i1 } @llvm.sadd.with.overflow.i32"
+    assert builds[0].count(guard) == 2
+    assert builds[1].count(guard) == 1

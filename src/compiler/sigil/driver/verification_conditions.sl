@@ -2,7 +2,7 @@ from analyzer_scalars import integer_literal, integer_type
 from analyzer_symbols import Signature
 from lexer_core import Token
 from parser_ast import Node
-from source_unit import CompileUnit
+from source_unit import CompileUnit, arithmetic_proof_site
 
 record ProofTerm:
     kind: string
@@ -18,6 +18,7 @@ export record ProofObligation:
     facts: int64
     goal: string = ''
     consistency: bool = false
+    removal: string = ''
 
 export record FunctionProof:
     facts: list[string] = []
@@ -87,10 +88,10 @@ class VerificationConditions:
             self.reason := reason
         return ProofTerm { kind: '', value: '' }
 
-    fn check(self, token: Token, message: string, condition: string) -> None:
+    fn check(self, token: Token, message: string, condition: string, removal: string = '') -> None:
         let claim = self.path_condition == 'true' ? condition : `(=> {self.path_condition} {condition})`
         self.obligations.append(ProofObligation {
-            token: token, message: message, facts: self.facts.len(), goal: claim,
+            token: token, message: message, facts: self.facts.len(), goal: claim, removal: removal,
         })
         self.facts.append(`(assert {claim})`)
 
@@ -165,7 +166,8 @@ class VerificationConditions:
         if integer_type(kind) and integer_type(left.kind) and integer_type(right.kind):
             if operator in ['+', '-', '*']:
                 let action = operator == '+' ? 'sum' : operator == '-' ? 'difference' : 'product'
-                return self.checked_number(node, kind, `({operator} {left.value} {right.value})`, action)
+                let removal = kind in ['int8', 'int32', 'int64'] ? arithmetic_proof_site(node.token, kind, operator) : ''
+                return self.checked_number(node, kind, `({operator} {left.value} {right.value})`, action, removal)
             if operator in ['//', '%']:
                 return self.integer_division(node, kind, left.value, right.value)
         return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
@@ -200,8 +202,9 @@ class VerificationConditions:
             return self.named_term(ProofTerm { kind: kind, value: `(ite {condition.value} {yes.value} {no.value})` })
         return self.unsupported_at(node, 'it has alternatives outside the modeled types')
 
-    fn checked_number(self, node: Node, kind: string, expression: string, action: string) -> ProofTerm:
-        self.check(Token { ...node.token, end_column: 0 }, `cannot prove that this {action} fits {kind}`, bounds(kind, expression))
+    fn checked_number(self, node: Node, kind: string, expression: string, action: string, removal: string = '') -> ProofTerm:
+        self.check(Token { ...node.token, end_column: 0 }, `cannot prove that this {action} fits {kind}`,
+                   bounds(kind, expression), removal)
         return self.named_term(ProofTerm { kind: kind, value: expression })
 
     fn named_term(self, term: ProofTerm) -> ProofTerm:

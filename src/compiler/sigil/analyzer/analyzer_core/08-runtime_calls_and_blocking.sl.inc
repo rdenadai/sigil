@@ -24,6 +24,7 @@
         let current = self.current_signature
         if current is Signature:
             current.blocking := true
+        self.annotate(node, 'string', '@blocking-input')
         return 'string'
 
     fn track_blocking_call(self, node: Node, callee: Signature) -> None:

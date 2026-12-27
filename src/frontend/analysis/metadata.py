@@ -677,7 +677,7 @@ def native_codegen_analyses(graph, tables, wire_nodes):
                 while member.type == ASTType.CLASS_MEMBER_ACCESS:
                     member = member.children[0]
                 node.children = [member]
-            elif owner in {"@pipe-call", "@pipe-member"}:
+            elif owner in {"@blocking-input", "@pipe-call", "@pipe-member"}:
                 pass
             elif owner.startswith("@"):
                 native_class_callable(node, semantic, owner, reference, variant, classes, types)

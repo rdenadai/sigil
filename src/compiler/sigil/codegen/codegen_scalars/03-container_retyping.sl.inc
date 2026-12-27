@@ -62,7 +62,8 @@
     fn retype_callback(self, source: string, target: string, node: Node) -> Result[string, CodegenError]:
         if source == target:
             return Ok('null')
-        if not self.layouts.available(source) or not self.layouts.available(target):
+        if ((source != 'none' and not self.layouts.available(source)) or
+            (target != 'none' and not self.layouts.available(target))):
             return Err(unsupported(node))
         let name = `.sigil.retype.{encoding.hex(encoding.utf8(qualified(source, target)))}`
         if self.native_declarations.get(name) is None:

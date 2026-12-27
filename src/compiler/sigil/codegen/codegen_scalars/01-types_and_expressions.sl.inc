@@ -13,7 +13,7 @@ from analyzer_scalars import arithmetic_method, compatible, integer_literal, min
 from analyzer_records import CORE_BOUNDED, CORE_DEFAULT, CORE_PARSABLE, CORE_STRINGABLE, EnumLayout, FROM_JSON, JSON_MODULE, JSON_TYPE, RecordField, RefinementLayout, TO_JSON, WEAK_TYPE, record_static_name, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
-from source_unit import CompileUnit
+from source_unit import CompileUnit, arithmetic_proof_site
 from codegen_test_entry import test_case_name, test_dispatch
 from codegen_property_cases import property_wrapper
 from codegen_types import function_symbol
@@ -189,24 +189,41 @@ record EffectResumption:
     original_used: string
     frame: string
 
+class EffectForward:
+    pub routine: Signature
+    pub invocation: Node
+    pub returned: Node
+    pub prefix: list[Node]
+
+    fn new(routine: Signature, invocation: Node, returned: Node, prefix: list[Node]):
+        self.routine = routine
+        self.invocation = invocation
+        self.returned = returned
+        self.prefix = prefix
+
 class EffectSuspension:
     pub computation: Signature
     pub operation: Signature
     pub request: Node
     pub cleanup: list[Node]
     pub prefix: list[Node]
+    pub outer_prefix_count: int64
     pub remainder: list[Node]
     pub frame_kinds: list[string]
+    pub forwarding: Option[EffectForward]
 
     fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
-           prefix: list[Node], remainder: list[Node], frame_kinds: list[string]):
+           prefix: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],
+           forwarding: Option[EffectForward]):
         self.computation = computation
         self.operation = operation
         self.request = request
         self.cleanup = cleanup
         self.prefix = prefix
+        self.outer_prefix_count = outer_prefix_count
         self.remainder = remainder
         self.frame_kinds = frame_kinds
+        self.forwarding = forwarding
 
 class ScalarFunction:
     lines: list[string] = []
@@ -229,6 +246,8 @@ class ScalarFunction:
     effect_clause_output: Option[EffectClauseOutput] = None
     effect_resumption: Option[EffectResumption] = None
     consuming_resumes: set[string] = {}
+    replaced_call: Option[Token] = None
+    forwarded_value: Option[Operand] = None
     replaced_perform: Option[Token] = None
     performed_value: string = ''
     effect_catch_kind: string = ''
@@ -433,6 +452,10 @@ class ScalarFunction:
         return Ok(self.output(`trunc {from_type} {operand.value} to {to_type}`))
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'CallExpression' and self.replaced_call == node.token:
+            let value = self.forwarded_value
+            if value is Operand:
+                return Ok(value)
         if node.kind == 'DecoratorValue':
             let kind = self.node_kind(node)
             if kind.starts_with('fn:'):

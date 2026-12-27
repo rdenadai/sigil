@@ -3,10 +3,11 @@ import std.files.io as io
 import std.files.path as path
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text
+from lint_comptime import comptime_findings
 from lint_config import LintConfig, apply_config, read_config
 from formatter_command import replace_source
 from lexer_core import source_lines
-from lint_fix import finding_position, fix_imports
+from lint_fix import finding_position, fix_calls, fix_imports
 from lint_names import name_findings
 from lint_purity import pure_findings
 from lint_safety import safety_findings
@@ -100,11 +101,12 @@ record FixedSource:
 
 fn fix_source(filename: string, text: string, mode: int32, nodes: list[Node],
               findings: list[Diagnostic]) -> Result[FixedSource, Error]:
-    let plan = fix_imports(filename, text, nodes, findings)
+    let imports = fix_imports(filename, text, nodes, findings)
+    let calls = fix_calls(imports.text, findings)
     let unchanged = FixedSource { lines: source_lines(text), findings: findings }
-    if plan.positions.len() == 0:
+    if imports.positions.len() == 0 and calls.positions.len() == 0:
         return Ok(unchanged)
-    let compiles = match load_project(filename, capture_types=false, replacement=plan.text):
+    let compiles = match load_project(filename, capture_types=false, replacement=calls.text):
         Ok(_) => true
         Err(_) => false
     if not compiles:
@@ -112,12 +114,15 @@ fn fix_source(filename: string, text: string, mode: int32, nodes: list[Node],
     let actual = try read_metadata(filename, filename, false, document='source')
     if actual != text:
         return Err(CodegenError { message: `'{filename}' changed during lint --fix` })
-    try replace_source(filename, plan.text, mode)
+    try replace_source(filename, calls.text, mode)
     let remaining: list[Diagnostic] = []
     for item in findings:
-        if item.rule != 'unused-import' or not plan.positions.contains(finding_position(item)):
+        let position = finding_position(item)
+        let fixed = (item.rule == 'unused-import' and imports.positions.contains(position) or
+                     item.rule == 'comptime-candidate' and calls.positions.contains(position))
+        if not fixed:
             remaining.append(item)
-    return Ok(FixedSource { lines: source_lines(plan.text), findings: remaining })
+    return Ok(FixedSource { lines: source_lines(calls.text), findings: remaining })
 
 fn failed_fix(run: LintRun, filename: string, lines: list[string], findings: list[Diagnostic], issue: Error) -> None:
     lint_failure(run, issue)
@@ -139,6 +144,9 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
         findings.append(item)
     if config.levels.get('pure-candidate', 'allow') != 'allow':
         for item in pure_findings(nodes, entry.analysis):
+            findings.append(item)
+    if config.levels.get('comptime-candidate', 'warn') != 'allow':
+        for item in comptime_findings(nodes, entry.analysis):
             findings.append(item)
     let filtered = apply_config(filename, entry.source, findings, config)
     if original is string:

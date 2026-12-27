@@ -60,7 +60,7 @@ fn verification_subject(routine: Signature, strict: bool) -> bool:
     return false
 
 async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: list[Diagnostic],
-                     strict: bool, only_strict: bool, resources: int64) -> VerificationReport:
+                     strict: bool, only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
     let report = VerificationReport {}
     for routine in unit.analysis.signatures:
         let attribute = unit.strict_functions.contains(routine.name)
@@ -74,6 +74,7 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
             report := VerificationReport { ...report, skipped: report.skipped + 1 }
             continue
         let proved = true
+        let removable: list[string] = []
         for obligation in proof.obligations:
             let result = await ask_verification_solver(solver, query_for(proof, obligation), resources)
             let problem: Option[SolverProblem] = match result:
@@ -87,6 +88,15 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
             if issue is Diagnostic:
                 proved := false
                 entries.append(apply_verification_severity(issue, requires_proof))
+            else if removes and obligation.removal != '':
+                let accepted = match result:
+                    Ok(answer) => answer.state == 'unsat'
+                    Err(_) => false
+                if accepted:
+                    removable.append(obligation.removal)
+        if proved and not routine.proof_only and routine.generics.names.len() == 0:
+            for site in removable:
+                unit.verified_arithmetic.add(site)
         report := (proved ? VerificationReport { ...report, proven: report.proven + 1 } :
                    VerificationReport { ...report, unproven: report.unproven + 1 })
     return report
@@ -103,13 +113,13 @@ fn emit_verification_text(unit: CompileUnit, filename: string, entries: list[Dia
         write_report(2, diagnostic_text(filename, failure))
 
 async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, strict: bool,
-                        findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64) -> VerificationReport:
+                        findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
     let total = VerificationReport {}
     for unit in units:
         if unit.is_dependency:
             continue
         let entries: list[Diagnostic] = []
-        let report = await verify_unit(unit, solver, entries, strict, only_strict, resources)
+        let report = await verify_unit(unit, solver, entries, strict, only_strict, resources, removes)
         findings.set(unit.filename, entries)
         total := VerificationReport {
             proven: total.proven + report.proven, unproven: total.unproven + report.unproven,
@@ -142,12 +152,12 @@ export fn needs_strict_verification(units: list[CompileUnit]) -> bool:
     return false
 
 export async fn verify_source_units(input: string, format: string, units: list[CompileUnit],
-                                   building: bool = false, only_strict: bool = false) -> int32:
+                                   building: bool = false, only_strict: bool = false, removes: bool = false) -> int32:
     let entry = units.get(units.len() - 1)
     let findings: map[string, list[Diagnostic]] = {}
     let result = await configured_solver(entry, needs_strict_verification(units))
     let report = match result:
-        Ok(solver) => await verify_program(units, solver, entry.verification_strict, findings, only_strict, building ? BUILD_RESOURCES : CHECK_RESOURCES)
+        Ok(solver) => await verify_program(units, solver, entry.verification_strict, findings, only_strict, building ? BUILD_RESOURCES : CHECK_RESOURCES, removes)
         Err(problem) => VerificationReport { error: problem }
     let failure = report.error
     let text = format != 'json'
@@ -162,7 +172,12 @@ export async fn verify_source_units(input: string, format: string, units: list[C
         else:
             diagnostics.append(problem)
     else if text:
-        write_report(2, `verified {report.proven} function(s), {report.unproven} not proven, {report.skipped} not verified\n`)
+        let removed: int64 = 0
+        if removes:
+            for unit in units:
+                removed += unit.verified_arithmetic.len()
+        let summary = removes ? `; removed {removed} check(s)` : ''
+        write_report(2, `verified {report.proven} function(s), {report.unproven} not proven, {report.skipped} not verified{summary}\n`)
     for unit in units:
         let entries = findings.get(unit.filename, [])
         let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename

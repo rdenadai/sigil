@@ -8,12 +8,16 @@ record SmokeTest:
     status: int32
     stdout: string
     diagnostic: string = ''
+    stdin: string = ''
 
 fn smoke_cases() -> list[SmokeTest]:
     return [
         SmokeTest { name: 'scalar_arithmetic', command: 'run', status: 0, stdout: '42\n' },
         SmokeTest { name: 'module_resolution', command: 'run', status: 0, stdout: 'native module\n' },
         SmokeTest { name: 'result_conversion', command: 'run', status: 0, stdout: 'native result\nnative error\n' },
+        SmokeTest { name: 'line_input', command: 'run', status: 0, stdout: 'Olá\nlinha\nend:\n', stdin: 'Olá\r\nlinha\n' },
+        SmokeTest { name: 'variant_catch', command: 'run', status: 0, stdout: 'one\ncleanup\nOk(1)\ncleanup\nErr(Other { cause: 42 })\n' },
+        SmokeTest { name: 'suspended_cleanup', command: 'run', status: 0, stdout: 'saved\nsaved\nsaved\n9\n' },
         SmokeTest { name: 'runtime_overflow', command: 'run', status: 132, stdout: '', diagnostic: 'overflow' },
         SmokeTest { name: 'invalid_return_type', command: 'check', status: 1, stdout: '', diagnostic: 'Cannot return bool from function returning int32' },
     ]
@@ -42,7 +46,7 @@ async fn run_case(compiler: string, fixture_dir: string, build_dir: string, test
     if test_item.command == 'run':
         args.append(`--build-dir={build_dir}`)
     args.append(source)
-    let result = await process.run(compiler, args)
+    let result = await process.run(compiler, args, input=encoding.utf8(test_item.stdin))
     return match result:
         Ok(completed) => report(completed, test_item)
         Err(problem) => report_spawn_error(test_item.name, problem)

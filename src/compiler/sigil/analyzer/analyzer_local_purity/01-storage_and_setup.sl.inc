@@ -253,10 +253,11 @@ class LocalPurity:
                 let interface_layout = unit.layouts.protocol_layout(kind)
                 let method_only = interface_layout is RecordLayout and interface_layout.fields.len() == 0
                 let reference = self.classes.get(unit.layouts.base(kind)) is ClassLayout
-                if not reference and not pure_callable and not method_only and not self.structural(kind, unit, {}):
+                let opaque = kind.starts_with('$')
+                if not reference and not opaque and not pure_callable and not method_only and not self.structural(kind, unit, {}):
                     return PurityFailure { token: signature.token }
                 self.borrowed_inputs := true
-                self.borrowed_classes := self.borrowed_classes or reference
+                self.borrowed_classes := self.borrowed_classes or reference or opaque
         # Discoveries in one branch can supply a new dynamic receiver to an earlier branch.
         # Repeat with the larger set until the call graph has no new allocation sites.
         loop true:

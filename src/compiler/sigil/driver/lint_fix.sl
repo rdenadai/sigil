@@ -1,5 +1,5 @@
 from compiler_diagnostics import Diagnostic
-from lexer_core import source_lines
+from lexer_core import Token, scan, source_lines
 from parser_ast import Node
 from source_unit import parse_source
 
@@ -7,7 +7,7 @@ record Span:
     start: int64
     end: int64
 
-export record ImportFix:
+export record LintFix:
     text: string
     positions: set[string]
 
@@ -99,13 +99,13 @@ fn same_imports(program: list[Node], expected: map[int64, list[string]]) -> bool
             return false
     return true
 
-export fn fix_imports(filename: string, text: string, nodes: list[Node], findings: list[Diagnostic]) -> ImportFix:
+export fn fix_imports(filename: string, text: string, nodes: list[Node], findings: list[Diagnostic]) -> LintFix:
     let unused: set[string] = {}
     for item in findings:
         if item.rule == 'unused-import':
             unused.add(finding_position(item))
     if unused.len() == 0:
-        return ImportFix { text: text, positions: {} }
+        return LintFix { text: text, positions: {} }
     let expected = imports(nodes)
     let rows = text.split('\n')
     let positions: set[string] = {}
@@ -122,11 +122,85 @@ export fn fix_imports(filename: string, text: string, nodes: list[Node], finding
                 for position in change.positions:
                     positions.add(position)
     if positions.len() == 0:
-        return ImportFix { text: text, positions: {} }
+        return LintFix { text: text, positions: {} }
     let rewritten = '\n'.join(rows)
     let validated = match parse_source(source_lines(rewritten), filename):
         Ok(program) => same_imports(program, expected)
         Err(_) => false
     if not validated:
-        return ImportFix { text: text, positions: {} }
-    return ImportFix { text: rewritten, positions: positions }
+        return LintFix { text: text, positions: {} }
+    return LintFix { text: rewritten, positions: positions }
+
+fn call_end(tokens: list[Token], start: int64) -> Option[int64]:
+    let depth: int64 = 0
+    for index in start..tokens.len():
+        let kind = tokens.get(index).kind
+        if kind in ['(', '[']:
+            depth += 1
+        else if kind in [')', ']']:
+            depth -= 1
+            if depth == 0 and kind == ')':
+                return index
+            if depth < 0:
+                return None
+        else if depth == 0 and kind in ['NEWLINE', 'EOF']:
+            return None
+    return None
+
+fn call_offsets(text: string, lines: list[string]) -> list[int64]:
+    let raw = text.split('\n')
+    let positions: list[int64] = []
+    let offset: int64 = 0
+    for index in 0..lines.len():
+        let line = raw.get(index, '')
+        let content = lines.get(index)
+        if line != content and line != `{content}\r`:
+            return []
+        positions.append(offset)
+        offset += line.len() + 1
+    return positions
+
+export fn fix_calls(text: string, findings: list[Diagnostic]) -> LintFix:
+    let candidates: set[string] = {}
+    for item in findings:
+        if item.rule == 'comptime-candidate':
+            candidates.add(finding_position(item))
+    let original = LintFix { text: text, positions: {} }
+    if candidates.len() == 0:
+        return original
+    let lines = source_lines(text)
+    let starts = call_offsets(text, lines)
+    if starts.len() == 0:
+        return original
+    let tokens = scan(lines).tokens
+    let inserts: map[int64, string] = {}
+    let fixed: set[string] = {}
+    for index in 0..tokens.len():
+        let first = tokens.get(index)
+        let place = `{first.line}:{first.column}`
+        if first.kind != 'IDENTIFIER' or not candidates.contains(place):
+            continue
+        let end = call_end(tokens, index)
+        if end is not int64:
+            continue
+        let last = tokens.get(end)
+        let start = starts.get(first.line - 1) + first.column - 1
+        let stop = starts.get(last.line - 1) + last.end_column - 1
+        if text.slice(start, start + first.value.len()) != first.value or text.slice(stop - 1, stop) != ')':
+            continue
+        let following = tokens.get(end + 1, last)
+        let wrap = following.kind in ['.', '?.', '[', '(', '**']
+        inserts.set(start, wrap ? '(comptime ' : 'comptime ')
+        if wrap:
+            inserts.set(stop, ')')
+        fixed.add(place)
+    let pieces: list[string] = []
+    let ordered = inserts.keys()
+    ordered.sort()
+    let cursor: int64 = 0
+    for position in ordered:
+        pieces.append(text.slice(cursor, position))
+        pieces.append(inserts.get(position, ''))
+        cursor := position
+    pieces.append(text.slice(cursor, text.len()))
+    return LintFix { text: ''.join(pieces), positions: fixed }

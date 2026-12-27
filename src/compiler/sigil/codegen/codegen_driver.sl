@@ -1,4 +1,5 @@
 import std.files.fs as fs
+import std.files.io as io
 import std.files.path as path
 from codegen_c_header import c_header, c_version_script
 from codegen_errors import CodegenError
@@ -45,6 +46,23 @@ export fn compile_loaded_artifacts(units: list[CompileUnit], filename: string, o
         try llvm_object(ir, object_file, optimized=optimized, ir_files=ir_files)
         if cached is string:
             remember_object(cached, object_file)
+    return Ok(None)
+
+# Proofs and emission share the same CompileUnits. This path does not reuse
+# an object from the regular cache, whose entries contain the ordinary checks.
+export async fn compile_verified_artifacts(units: list[CompileUnit], filename: string, object_file: string,
+                                           optimized: bool, library: bool, header_file: string, version_script: string,
+                                           ir_files: IrFiles) -> Result[None, Error]:
+    if header_file != '' or version_script != '':
+        let exports = c_exports(units)
+        if header_file != '':
+            let header = try c_header(path.stem(filename), exports, units)
+            try await io.write_text(header_file, header)
+        if version_script != '':
+            try await io.write_text(version_script, c_version_script(exports))
+    if object_file != '':
+        let ir = try emit_scalar_ir(units, library=library)
+        try llvm_object(ir, object_file, optimized=optimized, ir_files=ir_files)
     return Ok(None)
 
 export fn compile_tests(units: list[CompileUnit], destination: string, names: list[string], optimized: bool) -> Result[None, Error]:

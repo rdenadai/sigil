@@ -6,7 +6,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from check_command import check_failure
-from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests
+from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_text, write_report
 from lexer_core import source_lines
@@ -29,7 +29,7 @@ extern 'C' fn unlink(filename: string) -> int32
 extern 'C' fn rmdir(directory: string) -> int32
 extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
-const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [--verify] [link options] file [program arguments]'
+const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [--verify[=remove]] [link options] file [program arguments]'
 
 const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] path'
 
@@ -38,6 +38,7 @@ class BuildOptions:
     pub directory: string = 'build'
     pub optimize: bool = false
     pub verify: bool = false
+    pub remove_checks: bool = false
     pub run: bool = false
     pub help: bool = false
     pub search: list[string] = []
@@ -57,6 +58,12 @@ record BuildArtifact:
     staged: string
     destination: string
 
+record DeferredArtifacts:
+    optimized: bool
+    library: bool
+    header_file: string
+    ir_files: IrFiles
+
 export class BuildPlan:
     pub status: int32 = 0
     pub work: string = ''
@@ -70,6 +77,7 @@ export class BuildPlan:
     pub verification_units: list[CompileUnit] = []
     pub verification_source: string = ''
     pub only_strict_proofs: bool = false
+    pub deferred: Option[DeferredArtifacts] = None
 
 class TestCompilation:
     pub units: list[CompileUnit]
@@ -170,6 +178,10 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             continue
         if not positional and argument == '--verify':
             options.verify := true
+            continue
+        if not positional and not testing and argument == '--verify=remove':
+            options.verify := true
+            options.remove_checks := true
             continue
         if not positional and argument == '--optimize':
             options.optimize := true
@@ -326,20 +338,23 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     plan.linker_args := arguments
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
     let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize) :
-                    make_artifacts(plan, source, archive, options.optimize, library, header_file, ir_files, cache_object, options.verify))
+                    make_artifacts(plan, source, archive, options, library, header_file, ir_files, cache_object))
     return match compiled:
         Ok(_) => Ok(plan)
         Err(issue) => failed_compilation(plan, issue)
 
-fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string,
-                  ir_files: IrFiles, cache_object: bool, verify: bool) -> Result[None, Error]:
+fn make_artifacts(plan: BuildPlan, source: string, archive: string, options: BuildOptions, library: bool,
+                  header_file: string, ir_files: IrFiles, cache_object: bool) -> Result[None, Error]:
     let units = try load_project(source)
-    if verify or needs_strict_verification(units):
+    if options.verify or needs_strict_verification(units):
         plan.verification_units := units
         plan.verification_source := source
-        plan.only_strict_proofs := not verify
-    try compile_loaded_artifacts(units, source, plan.object_file, optimized, library, header_file,
-                                 plan.version_script, ir_files, cache_object)
+        plan.only_strict_proofs := not options.verify
+    if options.remove_checks:
+        plan.deferred := DeferredArtifacts { optimized: options.optimize, library: library, header_file: header_file, ir_files: ir_files }
+    else:
+        try compile_loaded_artifacts(units, source, plan.object_file, options.optimize, library, header_file,
+                                     plan.version_script, ir_files, cache_object)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
             try fs.copy(archive, artifact.staged)
@@ -414,9 +429,21 @@ export async fn finish_build(plan: BuildPlan) -> int32:
     if plan.work == '':
         return plan.status
     let status: int32 = 0
+    let deferred = plan.deferred
     if plan.verification_units.len() != 0:
         status := await verify_source_units(plan.verification_source, 'text', plan.verification_units,
-                                            building=true, only_strict=plan.only_strict_proofs)
+                                            building=true, only_strict=plan.only_strict_proofs,
+                                            removes=deferred is DeferredArtifacts and plan.object_file != '')
+        if status != 0:
+            cleanup(plan)
+            return status
+    if deferred is DeferredArtifacts:
+        let compiled = await compile_verified_artifacts(plan.verification_units, plan.verification_source, plan.object_file,
+                                                         deferred.optimized, deferred.library, deferred.header_file,
+                                                         plan.version_script, deferred.ir_files)
+        match compiled:
+            Ok(_) => None
+            Err(issue) => status := report_wait_error(plan.verification_source, issue.message)
         if status != 0:
             cleanup(plan)
             return status

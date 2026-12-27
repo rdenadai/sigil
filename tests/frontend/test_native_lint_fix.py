@@ -106,3 +106,29 @@ def test_native_lint_fix_checks_module_imports_with_the_project_manifest(native_
     assert json.loads(result.stdout)["diagnostics"] == []
     assert source.read_text() == original.replace(", triple", "")
     assert not (project / "sigil.lock").exists()
+
+
+def test_native_lint_fix_marks_comptime_calls_and_preserves_line_endings(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    raw = (
+        b"pure fn square(value: int64) -> int64:\r\n"
+        b"    return value * value\r\n"
+        b"\r\n"
+        b"const VALUE = square(2) ** 2\r\n"
+        b"fn main() -> None:\r\n"
+        b"    print(VALUE)\r\n"
+        b"    print(square(3))\r\n"
+        b"    for index in 0..1:\r\n"
+        b"        print(`{square(4)} {index}`)\r\n"
+    )
+    source.write_bytes(raw)
+    linted = run_lint(native_codegen, tmp_path, "--format=json", source.name)
+    assert (linted.returncode, linted.stderr) == (0, "")
+    findings = json.loads(linted.stdout)["diagnostics"]
+    assert [(item["code"], item["line"]) for item in findings] == [("L0401", 4), ("L0401", 9)]
+
+    fixed = run_lint(native_codegen, tmp_path, "--fix", "--format=json", source.name)
+    assert (fixed.returncode, fixed.stderr) == (0, "")
+    assert json.loads(fixed.stdout)["diagnostics"] == []
+    expected = raw.replace(b"square(2) **", b"(comptime square(2)) **").replace(b"{square(4)}", b"{comptime square(4)}")
+    assert source.read_bytes() == expected

@@ -203,6 +203,10 @@
             return Err(unsupported(node))
         let ty = self.layouts.llvm_type(kind)
         if operator in ['+', '-', '*'] and signed(kind):
+            if (node.kind == 'BinaryExpression' and self.substitutions.len() == 0 and
+                self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, operator))):
+                let opcode = operator == '+' ? 'add' : operator == '-' ? 'sub' : 'mul'
+                return Ok(Operand { kind: kind, value: self.output(`{opcode} {ty} {left}, {right}`) })
             let operation = operator == '+' ? 'sadd' : operator == '-' ? 'ssub' : 'smul'
             let checked = self.checked(operation, kind, left, right, node.token)
             return Ok(Operand { kind: kind, value: checked })
@@ -331,6 +335,9 @@
             return self.provided_hash(try self.expression(node.children.get(0)), node)
         if info is Annotation and info.reference_module == '@task-builtin':
             return self.task_builtin(node, info.reference_name)
+        if info is Annotation and info.reference_module == '@blocking-input':
+            self.native_declarations.set('sigil_input_line', 'declare ptr @sigil_input_line()')
+            return Ok(Operand { kind: 'string', value: self.output('call ptr @sigil_input_line()'), owned: true })
         let scope = self.scope
         let name = node.value
         let invocation = node
