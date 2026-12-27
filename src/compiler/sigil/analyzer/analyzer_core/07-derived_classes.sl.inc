@@ -13,7 +13,7 @@
             return node
         if subject.kind == 'RecordDeclaration':
             let sqlite = self.modules.get('std.data.sqlite')
-            if sqlite is not ModuleExports:
+            if sqlite is not ModuleExports and self.modules.get(JSON_MODULE) is not ModuleExports:
                 return node
         else if subject.kind != 'ClassDeclaration':
             return node
