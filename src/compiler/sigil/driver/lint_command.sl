@@ -4,6 +4,7 @@ import std.files.path as path
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text
 from lint_config import LintConfig, apply_config, read_config
+from lint_names import name_findings
 from lint_structure import structure_findings
 from source_project import load_project
 from source_targets import directory_sources
@@ -88,7 +89,9 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
     let units = try load_project(filename)
     let entry = units.get(units.len() - 1)
     let nodes = try parse_source(entry.source, filename)
-    let findings = structure_findings(nodes, entry.source)
+    let findings = name_findings(nodes, entry.source, entry.analysis.annotations)
+    for item in structure_findings(nodes, entry.source):
+        findings.append(item)
     lint_diagnostics(run, filename, entry.source, apply_config(filename, entry.source, findings, config))
     return Ok(None)
 
