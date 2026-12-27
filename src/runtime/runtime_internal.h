@@ -110,6 +110,7 @@ int sigil_float_digits(char digits[SIGIL_FLOAT_DIGITS], double value, int is_flo
 int sigil_float_text(char *out, double value, int is_float32);
 int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
+sigil_string *sigil_string_measured(const uint8_t *bytes, uint64_t byte_length);
 sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_literal(const sigil_string *constant);
