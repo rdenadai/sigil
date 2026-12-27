@@ -23,6 +23,31 @@ fn main() -> Result[None, Error]:
 
 
 @pytest.mark.e2e
+def test_native_purity_follows_imported_record_decoders(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.toml as toml
+from std.formats.json import FromJson
+
+@derive(FromJson)
+record Server:
+    port: int32
+    hosts: list[string] = []
+
+pure fn port_of(text: string) -> int32:
+    return match toml.parse_as[Server](text):
+        Ok(server) => server.port
+        Err(_) => 0
+
+fn main() -> None:
+    print(port_of('port = 80'))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "80\n", "")
+
+
+@pytest.mark.e2e
 def test_native_json_codecs_preserve_numbers_and_nested_options(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """import std.formats.json as json
