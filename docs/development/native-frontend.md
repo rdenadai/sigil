@@ -17,9 +17,28 @@ diagnostics and semantic metadata. The stage-0 bootstrap starts from a
 checkout using the Python compiler. The standalone commands below use the
 native frontend and LLVM code generator.
 
+### The three modes of the native path
+
+| Mode | What runs | What it shows |
+|---|---|---|
+| The Python compiler alone | everything in Python | the reference |
+| The adapter (`SIGIL_NATIVE_FRONTEND`) | the native lexer and parser, the Python analyzer and code generator | the native frontend against the reference corpus |
+| The standalone compiler | everything in Sigil | the product |
+
+The adapter is a bridge, not a parity signal. The Python analyzer and code
+generator still do the work, so a program that only the native path rejects
+does not fail there. A parity claim needs the standalone compiler, and the
+promotion needs the standalone compiler to be the default.
+
 The Sigil compiler sources live under `src/compiler/sigil`, with separate directories
 for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
 numbered `.sl.inc` fragments in order in a temporary build workspace.
+
+A long source is split into numbered fragments, and the join keeps the assembled
+code the same as the one file. `prepare_sources` in `src/frontend/build.py` does
+the join, and `test_the_stage_zero_reference_accepts_the_native_sources` checks
+that the pinned Python compiler accepts the assembled source. A change that the
+reference compiler rejects never reaches the native build.
 
 The test suite for the native CLI disables the Python lexer, parser, semantic
 analyzer, and graph analyzer. It covers module imports, JSON diagnostics, and
