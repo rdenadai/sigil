@@ -905,3 +905,15 @@ def test_complex_literal_components_fit_float64(native_check_binary: Path, tmp_p
     assert [(item["line"], item["code"], item["message"]) for item in diagnostics] == [
         (3, "E0300", "Complex literal component is out of range for float64")
     ]
+
+
+def test_pipeline_error_is_not_a_user_constructible_record(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text("fn main():\n    let error = PipelineError { code: 'io', message: 'missing' }\n")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["message"], diagnostic["help"]) == (
+        "E0300",
+        "A program cannot build a PipelineError",
+        "Declare a record with a `message`, and return it as an Error",
+    )

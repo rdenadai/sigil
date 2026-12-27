@@ -439,8 +439,9 @@
             self.skip(node.token)
             return ''
         if layout is RecordLayout:
-            if kind == 'sigil_module_3_std_8_language_4_core___PipelineError':
-                self.error(node.token, 'E0300', 'A program cannot build a PipelineError')
+            if kind == PIPELINE_ERROR_KIND and not self.module_name.starts_with('std.'):
+                self.error(node.token, 'E0300', 'A program cannot build a PipelineError',
+                           help='Declare a record with a `message`, and return it as an Error')
                 return ''
             let enumeration = self.records.owner_of_variant(layout.name)
             if enumeration is EnumLayout:
