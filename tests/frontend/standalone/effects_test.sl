@@ -1,3 +1,5 @@
+from std.chrono.time import milliseconds, sleep
+
 effect Choice:
     fn pick(value: int32) -> int32:
         ...
@@ -47,3 +49,22 @@ test 'only the first matching constructor in C3 order takes a super argument':
     assert_eq(result.other, 4)
     assert_eq(result.value, 7)
     assert_eq(result.root, 1)
+
+async fn append_after_sleep(items: list[int32]) -> None:
+    await sleep(milliseconds(1))
+    items.append(1)
+
+async fn count_when_handle_finishes(abort_effect: bool) -> int64:
+    let items: list[int32] = []
+    let result = handle perform Choice.pick(7):
+        effect Choice.pick(value):
+            let _ = spawn(append_after_sleep(items))
+            if abort_effect:
+                return abort value
+            return resume value
+    assert_eq(result, 7)
+    return items.len()
+
+test 'tasks spawned by a handler join after resume and abort':
+    assert_eq(await count_when_handle_finishes(false), int64(1))
+    assert_eq(await count_when_handle_finishes(true), int64(1))
