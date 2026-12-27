@@ -268,14 +268,15 @@
             let header = body.get(3)
             if header.children.len() > 0:
                 generics := self.generic_names(header, node.token)
+                self.function_row_bounds(header, params, returns, generics)
                 self.set_generic_bounds(header, node.token, generics)
             if returns.children.len() > 0:
-                let written = returns.children.get(0)
+                let written = self.rewrite_signature_row(returns.children.get(0), generics)
                 result := self.annotation(written, generics)
                 if result == '':
                     return
             for param in params.children:
-                let written = param.children.get(0)
+                let written = self.rewrite_signature_row(param.children.get(0), generics)
                 let kind = self.annotation(written, generics)
                 if kind == '':
                     return

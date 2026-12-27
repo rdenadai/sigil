@@ -7,6 +7,8 @@
             callee := self.network_call_target(callee, node)
         if callee.starts_with('sigil_matrix_') and target.module_name == 'std.numbers.matrix':
             return self.matrix_native_call(callee, kind, values, node)
+        if callee in ['sigil_worker_channel', 'sigil_worker_send', 'sigil_worker_recv', 'sigil_worker_join']:
+            return self.worker_channel_call(callee, kind, values, node)
         if callee == 'sigil_weak_object':
             let member = sum_parts(kind).get(0)
             if self.layouts.reference_family(member) != 'class':

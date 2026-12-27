@@ -1,0 +1,177 @@
+import std.files.path as path
+from analyzer_symbols import Signature
+from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
+from lexer_core import Token
+from source_unit import CompileUnit
+from verification_conditions import FunctionProof, ProofObligation, verification_conditions
+from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverAnswer, SolverProblem, VerificationSolver
+from verification_solver import ask_verification_solver, find_verification_solver, verification_question
+
+record VerificationReport:
+    proven: int64 = 0
+    unproven: int64 = 0
+    skipped: int64 = 0
+    error: Option[SolverProblem] = None
+
+fn verification_finding(token: Token, code: string, message: string, note: string = '', help: string = '') -> Diagnostic:
+    return Diagnostic {
+        stage: 'verify', code: code, message: message, note: note, help: help, severity: 'warning',
+        line: token.line, column: token.column, end_column: token.end_column,
+    }
+
+fn query_for(proof: FunctionProof, obligation: ProofObligation) -> string:
+    let lines: list[string] = []
+    for index in 0..obligation.facts:
+        lines.append(proof.facts.get(index))
+    if obligation.goal != '':
+        lines.append(`(assert (not {obligation.goal}))`)
+    return verification_question(lines, obligation.consistency ? [] : proof.names, whole=true)
+
+fn counterexample(proof: FunctionProof, answer: SolverAnswer) -> string:
+    let values: list[string] = []
+    for index in 0..proof.names.len():
+        let value = answer.values.get(proof.names.get(index))
+        if value is int64:
+            let written = proof.kinds.get(index) == 'bool' ? (value == 0 ? 'false' : 'true') : string(value)
+            values.append(`{proof.parameters.get(index)} = {written}`)
+    return values.len() == 0 ? '' : `counterexample: {', '.join(values)}`
+
+fn proof_finding(proof: FunctionProof, obligation: ProofObligation, answer: SolverAnswer) -> Option[Diagnostic]:
+    if answer.state == 'unknown':
+        let limit = answer.timed_out ? 'time' : 'resource'
+        return verification_finding(obligation.token, 'E0426', 'the solver could not decide the obligation',
+                                    note=`it reached its {limit} limit`)
+    if obligation.consistency and answer.state == 'unsat':
+        return verification_finding(obligation.token, 'E0428',
+                                    'the assumptions can never hold together, so everything would follow from them',
+                                    help='Change the clauses that contradict each other')
+    if not obligation.consistency and answer.state == 'sat':
+        return verification_finding(obligation.token, 'E0425', obligation.message, note=counterexample(proof, answer))
+    return None
+
+fn verification_subject(routine: Signature, strict: bool) -> bool:
+    if routine.native_intrinsic != '' or routine.c_import_name != '' or routine.name.starts_with('$'):
+        return false
+    if routine.pure or routine.proof_only or strict:
+        return true
+    for node in routine.body:
+        if node.kind == 'ContractClause':
+            return true
+    return false
+
+async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: list[Diagnostic],
+                     strict: bool, only_strict: bool, resources: int64) -> VerificationReport:
+    let report = VerificationReport {}
+    for routine in unit.analysis.signatures:
+        let attribute = unit.strict_functions.contains(routine.name)
+        let requires_proof = strict or attribute
+        if (only_strict and not requires_proof) or not verification_subject(routine, attribute):
+            continue
+        let proof = verification_conditions(unit, routine)
+        let unsupported = proof.unsupported
+        if unsupported is Token:
+            entries.append(apply_verification_severity(verification_finding(unsupported, 'E0427', `'{routine.name}' is not verified: {proof.reason}`), requires_proof))
+            report := VerificationReport { ...report, skipped: report.skipped + 1 }
+            continue
+        let proved = true
+        for obligation in proof.obligations:
+            let result = await ask_verification_solver(solver, query_for(proof, obligation), resources)
+            let problem: Option[SolverProblem] = match result:
+                Err(value) => value
+                Ok(_) => None
+            if problem is SolverProblem:
+                return VerificationReport { ...report, error: problem }
+            let issue: Option[Diagnostic] = match result:
+                Ok(answer) => proof_finding(proof, obligation, answer)
+                Err(_) => None
+            if issue is Diagnostic:
+                proved := false
+                entries.append(apply_verification_severity(issue, requires_proof))
+        report := (proved ? VerificationReport { ...report, proven: report.proven + 1 } :
+                   VerificationReport { ...report, unproven: report.unproven + 1 })
+    return report
+
+fn apply_verification_severity(issue: Diagnostic, strict: bool) -> Diagnostic:
+    if not strict:
+        return issue
+    let help = issue.help == '' ? 'The code is strict, so it needs a proof of each check' : issue.help
+    return Diagnostic { ...issue, severity: 'error', help: help }
+
+fn emit_verification_text(unit: CompileUnit, filename: string, entries: list[Diagnostic]) -> None:
+    if entries.len() != 0:
+        let failure = SourceFailure { message: '', filename: filename, lines: unit.source, entries: entries }
+        write_report(2, diagnostic_text(filename, failure))
+
+async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, strict: bool,
+                        findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64) -> VerificationReport:
+    let total = VerificationReport {}
+    for unit in units:
+        if unit.is_dependency:
+            continue
+        let entries: list[Diagnostic] = []
+        let report = await verify_unit(unit, solver, entries, strict, only_strict, resources)
+        findings.set(unit.filename, entries)
+        total := VerificationReport {
+            proven: total.proven + report.proven, unproven: total.unproven + report.unproven,
+            skipped: total.skipped + report.skipped, error: report.error,
+        }
+        if total.error is SolverProblem:
+            return total
+    return total
+
+async fn configured_solver(unit: CompileUnit, strict: bool) -> Result[VerificationSolver, SolverProblem]:
+    let selection = unit.verification_solver
+    let name = selection == '' ? 'z3' : selection.split(' ').get(0)
+    let solver = try await find_verification_solver(name)
+    let version = selection == '' ? '' : selection.slice(name.len(), selection.len()).trim()
+    if strict and version != '' and not `{solver.version}.`.starts_with(`{version}.`):
+        return Err(SolverProblem {
+            message: `sigil.toml asks for the solver {selection}, and this is {solver.name} {solver.version}`,
+            help: 'Install that version, or change `solver` under [verify]',
+        })
+    return Ok(solver)
+
+export fn needs_strict_verification(units: list[CompileUnit]) -> bool:
+    if units.len() == 0:
+        return false
+    if units.get(units.len() - 1).verification_strict:
+        return true
+    for unit in units:
+        if not unit.is_dependency and unit.strict_functions.len() != 0:
+            return true
+    return false
+
+export async fn verify_source_units(input: string, format: string, units: list[CompileUnit],
+                                   building: bool = false, only_strict: bool = false) -> int32:
+    let entry = units.get(units.len() - 1)
+    let findings: map[string, list[Diagnostic]] = {}
+    let result = await configured_solver(entry, needs_strict_verification(units))
+    let report = match result:
+        Ok(solver) => await verify_program(units, solver, entry.verification_strict, findings, only_strict, building ? BUILD_RESOURCES : CHECK_RESOURCES)
+        Err(problem) => VerificationReport { error: problem }
+    let failure = report.error
+    let text = format != 'json'
+    let failed = failure is SolverProblem
+    let filename = path.name(input)
+    let root = entry.verification_root == '' ? path.parent(entry.filename) : entry.verification_root
+    let diagnostics: list[Diagnostic] = []
+    if failure is SolverProblem:
+        let problem = Diagnostic { stage: 'verify', code: 'E0429', message: failure.message, help: failure.help }
+        if text:
+            emit_verification_text(entry, filename, [problem])
+        else:
+            diagnostics.append(problem)
+    else if text:
+        write_report(2, `verified {report.proven} function(s), {report.unproven} not proven, {report.skipped} not verified\n`)
+    for unit in units:
+        let entries = findings.get(unit.filename, [])
+        let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
+        if text:
+            emit_verification_text(unit, display, entries)
+        for issue in entries:
+            failed := failed or issue.severity == 'error'
+            if not text:
+                diagnostics.append(Diagnostic { ...issue, filename: display })
+    if not text:
+        print(diagnostic_json(filename, filename, diagnostics))
+    return failed and text ? 1 : 0

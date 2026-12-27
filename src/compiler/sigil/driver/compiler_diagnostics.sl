@@ -1,5 +1,17 @@
 import std.formats.encoding as encoding
 
+extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
+
+export fn write_report(descriptor: int32, text: string) -> None:
+    if text != '':
+        let parts = text.split('\0')
+        unsafe:
+            for index in 0..parts.len():
+                if index != 0:
+                    let _ = dprintf(descriptor, '%c', 0)
+                let _ = dprintf(descriptor, '%s', parts.get(index))
+
+
 export record Diagnostic:
     stage: string
     message: string

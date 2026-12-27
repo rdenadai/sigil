@@ -500,6 +500,9 @@
             if parameter.children.len() == 0:
                 continue
             let written = parameter.children.get(0)
+            let name = generics.aliases.get(parameter.value, parameter.value)
+            if written.value == 'row' and generics.bounds.contains(name):
+                continue
             let entries = written.kind == 'BoundTypes' ? written.children : [written]
             let bounds: list[string] = []
             for entry in entries:

@@ -1,6 +1,8 @@
-    fn native_handle(self, name: string, exported: bool) -> string:
+    fn native_handle(self, name: string, exported: bool, arity: int64 = 0) -> string:
         let qualified = self.record_identity(name)
         self.records.native_handles.add(qualified)
+        if arity != 0:
+            self.records.native_handle_arities.set(qualified, arity)
         self.records.import_named_type(name, qualified, self.records)
         if exported:
             self.exports.named_types.set(name, qualified)

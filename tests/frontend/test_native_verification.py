@@ -1,0 +1,50 @@
+"""Exercise the native CLI's solver protocol without installing a test solver."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_native_verification_reports_counterexample(native_check_binary: Path, tmp_path: Path, legacy: bool) -> None:
+    source = tmp_path / "limits.sl"
+    source.write_text("pure fn increment(value: int32) -> int32:\n    return value + 1\n", encoding="utf-8")
+    solver = tmp_path / "z3"
+    solver.write_text(
+        """#!/bin/sh
+if [ "$1" = '--version' ]; then
+    printf 'Z3 version 4.13.3\n'
+else
+    [ "$1" = '-in' ] || exit 2
+    /bin/cat > query.smt2
+    printf 'sat\n((v1 2147483647))\n'
+fi
+""",
+        encoding="utf-8",
+    )
+    solver.chmod(0o755)
+    entry = ["legacy", "--check"] if legacy else ["check"]
+    result = subprocess.run(
+        [native_check_binary, *entry, "--verify", "--format=json", source.name],
+        cwd=tmp_path,
+        env=os.environ | {"PATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    (diagnostic,) = json.loads(result.stdout)["diagnostics"]
+    assert (diagnostic["stage"], diagnostic["code"], diagnostic["line"], diagnostic["column"]) == (
+        "verify",
+        "E0425",
+        2,
+        18,
+    )
+    assert diagnostic["note"] == "counterexample: value = 2147483647"
+    query = (tmp_path / "query.smt2").read_text(encoding="utf-8")
+    assert "(set-option :rlimit 1000000)" in query
+    assert "(get-value (v1))" in query

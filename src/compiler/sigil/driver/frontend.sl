@@ -3,7 +3,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from analyzer_graph import analyze_graph
-from check_command import check_command
+from check_command import check_command, finish_verification, prepare_verification, wants_verification
 from codegen_driver import compile_object, emit_object
 from codegen_errors import CodegenError
 from formatter_command import format_command, format_input_packet
@@ -136,7 +136,7 @@ fn compile_before_executor() -> int32:
     if args.len() > 0 and args.get(0) == 'lint':
         return lint_command(args)
     if args.len() > 0 and args.get(0) == 'check':
-        return check_command(args)
+        return wants_verification(args) ? 0 : check_command(args)
     if args.len() > 0 and is_package_command(args.get(0)):
         return package_command(args)
     if args.len() == 2 and args.get(0) == 'emit-object':
@@ -152,11 +152,14 @@ fn compile_before_executor() -> int32:
 const project_status = compile_before_executor()
 const build_plan = prepare_build(command_args, legacy=legacy)
 const test_plan = prepare_tests(command_args)
+const verification_plan = prepare_verification(command_args)
 
 async fn main() -> Result[None, Error]:
     let args = command_args
     if args.len() == 0 or (args.len() == 1 and args.get(0) in ['-h', '--help']):
         process.exit(project_status)
+    if args.get(0) == 'check' and wants_verification(args):
+        process.exit(await finish_verification(verification_plan))
     if args.get(0) in ['check', 'fmt', 'lint'] or is_package_command(args.get(0)):
         process.exit(project_status)
     if args.len() > 0 and args.get(0) == 'test':

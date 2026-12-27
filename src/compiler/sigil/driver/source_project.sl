@@ -235,6 +235,12 @@ class SourceProject:
         let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types)
         self.analyzed.set(name, compiled.analysis.exports)
         if self.capture_types:
+            compiled.is_dependency := name.starts_with('std.') or self.package_modules.get(name, '') != ''
+            let manifest = self.manifest
+            if name == ENTRY and manifest is ProjectManifest:
+                compiled.verification_root := manifest.root
+                compiled.verification_solver := manifest.verification_solver
+                compiled.verification_strict := manifest.verification_strict
             self.units.append(compiled)
         let _ = self.active.remove(name)
         return Ok(None)

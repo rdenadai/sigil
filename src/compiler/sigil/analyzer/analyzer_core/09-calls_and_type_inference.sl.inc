@@ -29,6 +29,8 @@
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
                       obligation_anchor: Option[Token] = None, origin: Option[Node] = None,
                       inherited_precondition: Option[Signature] = None) -> string:
+        if signature.native_intrinsic == 'sigil_worker_spawn':
+            return self.worker_spawn_type(node)
         if signature.proof_only and not self.check_lemma_call(node, signature, origin):
             return ''
         if self.check_recursion:

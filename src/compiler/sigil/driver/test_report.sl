@@ -1,10 +1,8 @@
 import std.chrono.time as time
 import std.formats.encoding as encoding
 import std.system.process as process
-from compiler_diagnostics import Diagnostic, diagnostic_rows, json_string
+from compiler_diagnostics import Diagnostic, diagnostic_rows, json_string, write_report
 from test_properties import PropertyReport, PropertySettings, run_property
-
-extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const TIMEOUT: int32 = 60
 
@@ -80,15 +78,6 @@ export async fn run_property_case(program: string, filename: string, name: strin
 export fn case_passed(result: TestOutcome) -> bool:
     let property = result.property
     return (result.status ?? -1) == 0 and (property is not PropertyReport or property.complete)
-
-fn write_report(descriptor: int32, text: string) -> None:
-    if text != '':
-        let parts = text.split('\0')
-        unsafe:
-            for index in 0..parts.len():
-                if index != 0:
-                    let _ = dprintf(descriptor, '%c', 0)
-                let _ = dprintf(descriptor, '%s', parts.get(index))
 
 export fn report_case(result: TestOutcome) -> None:
     let property = result.property

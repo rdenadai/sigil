@@ -218,6 +218,7 @@ export class LoweredTypes:
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
     pub native_handles: map[string, string] = {}
+    pub worker_program: bool = false
     protocols: map[string, LoweredProtocol] = {}
     protocol_modules: map[string, string] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
@@ -237,6 +238,7 @@ export class LoweredTypes:
         self.record_sources := record_templates(units)
         for unit in units:
             self.modules.set(unit.analysis.module_name, unit)
+            self.worker_program := self.worker_program or unit.analysis.module_name == 'std.concurrent.worker'
             for layout in unit.analysis.class_order:
                 self.object_sources.set(layout.name, layout)
                 if layout.bases.len() > 1:
@@ -258,6 +260,9 @@ export class LoweredTypes:
                     self.native_handles.set(handle_kind, 'process_child')
                 else if handle_kind == 'sigil_module_3_std_6_system_7_process___Pipe':
                     self.native_handles.set(handle_kind, 'stream')
+                else if handle_kind.starts_with('sigil_module_3_std_10_concurrent_6_worker___'):
+                    let prefix = 'sigil_module_3_std_10_concurrent_6_worker___'
+                    self.native_handles.set(handle_kind, handle_kind.slice(prefix.len(), handle_kind.len()).lower())
                 else if handle_kind == 'sigil_module_3_std_6_system_6_shared___SharedBuffer':
                     self.native_handles.set(handle_kind, 'shared_buffer')
                 else if handle_kind == 'sigil_module_3_std_4_data_6_sqlite___Connection':
@@ -504,6 +509,12 @@ export class LoweredTypes:
             return 'enum'
         if self.file_handles.contains(kind):
             return 'file'
+        return self.native_handle_family(kind)
+
+    pub fn native_handle_family(self, kind: string) -> string:
+        if kind.starts_with('sigil_module_3_std_10_concurrent_6_worker___'):
+            let bracket = kind.find('[') ?? kind.len()
+            return self.native_handles.get(kind.slice(0, bracket), '')
         return self.native_handles.get(kind, '')
 
     pub fn available(self, kind: string) -> bool:

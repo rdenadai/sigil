@@ -18,6 +18,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     let check_options: list[string] = []
     let program: list[string] = []
     let checking = false
+    let verifying = false
     let testing = false
     let running = false
     let format = 'text'
@@ -36,6 +37,8 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
             return LegacyRequest {}
         if argument == '--check':
             checking := true
+        else if argument == '--verify':
+            verifying := true
         else if argument == '--test':
             testing := true
         else if argument == '--run':
@@ -75,6 +78,13 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
         return legacy_error('Error: --test cannot be combined with --check, --run, --emit')
     if test_flags and not testing:
         return legacy_error('Error: test options require --test')
+    if verifying:
+        if testing:
+            return legacy_error('Error: native sigilc test verification is not implemented', 2)
+        if checking:
+            check_options.append('--verify')
+        else:
+            options.append('--verify')
     if checking and emits.len() > 0:
         return legacy_error('Error: --emit cannot be combined with --check')
     if running and emits.len() > 0 and emits != ['exe']:

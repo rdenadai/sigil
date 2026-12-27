@@ -56,46 +56,97 @@ export fn single_shot_clause(clause: Node) -> Option[list[Node]]:
         body.append(clause.children.get(index))
     return single_shot_body(body)
 
-fn single_shot_body(body: list[Node]) -> Option[list[Node]]:
+fn single_shot_body(body: list[Node], allow_try: bool = false) -> Option[list[Node]]:
     let statements: list[Node] = []
     for node in body:
-        let statement = single_shot_statement(node)
+        let statement = single_shot_statement(node, allow_try)
         if statement is not Node:
             return None
         statements.append(statement)
     return statements
 
-fn single_shot_statement(node: Node) -> Option[Node]:
+fn single_shot_statement(node: Node, allow_try: bool) -> Option[Node]:
     if node.kind == 'AbortExpression':
-        return clause_prefix(node.children.get(0)) ? Node('ReturnStatement', '@handler.abort', node.token, node.children) : None
+        return clause_prefix(node.children.get(0), allow_try) ? Node('ReturnStatement', '@handler.abort', node.token, node.children) : None
     if node.kind == 'ReturnStatement':
         if node.children.len() == 0:
             return Node(node.kind, '@handler.abort', node.token, [])
         let child = node.children.get(0)
         if child.kind in ['ResumeExpression', 'AbortExpression']:
             let tag = child.kind == 'ResumeExpression' ? '@handler.resume' : '@handler.abort'
-            return clause_prefix(child.children.get(0)) ? Node(node.kind, tag, child.token, child.children) : None
-        return clause_prefix(child) ? Node(node.kind, '@handler.abort', node.token, node.children) : None
+            return clause_prefix(child.children.get(0), allow_try) ? Node(node.kind, tag, child.token, child.children) : None
+        return clause_prefix(child, allow_try) ? Node(node.kind, '@handler.abort', node.token, node.children) : None
+    if node.kind in ['LoopStatement', 'ForStatement']:
+        return single_shot_loop(node, allow_try)
+    if node.kind == 'TryStatement':
+        return single_shot_try(node, allow_try)
     if node.kind != 'ConditionalStatement':
-        return clause_prefix(node) ? node : None
+        return clause_prefix(node, allow_try) ? node : None
     let branches: list[Node] = []
     for branch in node.children:
         if branch.kind == 'ElseStatement':
-            let statements = single_shot_body(branch.children)
+            let statements = single_shot_body(branch.children, allow_try)
             if statements is not list[Node]:
                 return None
             branches.append(Node(branch.kind, branch.value, branch.token, statements))
         else:
             let condition = branch.children.get(0)
             let body = branch.children.get(1)
-            if not clause_prefix(condition):
+            if not clause_prefix(condition, allow_try):
                 return None
-            let statements = single_shot_body(body.children)
+            let statements = single_shot_body(body.children, allow_try)
             if statements is not list[Node]:
                 return None
             branches.append(Node(branch.kind, branch.value, branch.token,
                 [condition, Node(body.kind, body.value, body.token, statements)]))
     return Node(node.kind, node.value, node.token, branches)
+
+fn single_shot_loop(node: Node, allow_try: bool) -> Option[Node]:
+    let limit = node.children.len() - 1
+    let children: list[Node] = []
+    for index in 0..limit:
+        let child = node.children.get(index)
+        if not clause_prefix(child, allow_try):
+            return None
+        children.append(child)
+    let body = node.children.get(limit)
+    let statements = single_shot_body(body.children, allow_try)
+    if statements is not list[Node]:
+        return None
+    children.append(Node(body.kind, body.value, body.token, statements))
+    return Node(node.kind, node.value, node.token, children)
+
+fn single_shot_try(node: Node, allow_try: bool) -> Option[Node]:
+    let protected = node.children.get(0)
+    let catches = false
+    let children: list[Node] = []
+    for index in 1..node.children.len():
+        let branch = node.children.get(index)
+        if branch.kind == 'FinallyClause':
+            if not clause_prefix(branch):
+                return None
+            children.append(branch)
+        else:
+            if catches or branch.children.len() > 2:
+                return None
+            let prefix: list[Node] = []
+            if branch.children.len() == 2:
+                let pattern = branch.children.get(0)
+                if pattern.kind not in ['IdentifierPattern', 'Identifier', 'WildcardPattern']:
+                    return None
+                prefix.append(pattern)
+            let body = branch.children.get(branch.children.len() - 1)
+            let statements = single_shot_body(body.children, allow_try)
+            if statements is not list[Node]:
+                return None
+            prefix.append(Node(body.kind, body.value, body.token, statements))
+            children.append(Node(branch.kind, branch.value, branch.token, prefix))
+            catches := true
+    let statements = single_shot_body(protected.children, catches or allow_try)
+    if statements is not list[Node]:
+        return None
+    let body = Node(protected.kind, protected.value, protected.token, statements)
+    return Node(node.kind, node.value, node.token, [body, ...children])
 
 fn clause_prefix(node: Node, allow_try: bool = false) -> bool:
     if node.kind in ['FunctionDeclaration', 'LambdaExpression']:

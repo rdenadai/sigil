@@ -6,7 +6,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from check_command import check_failure
-from codegen_driver import IrFiles, compile_artifacts, compile_tests
+from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
@@ -16,6 +16,7 @@ from source_project import load_project
 from source_targets import directory_sources
 from source_unit import CompileUnit
 from test_properties import PropertySettings, property_failure_file, property_seed
+from verification_command import needs_strict_verification, verify_source_units
 from test_report import TestOutcome, case_passed, report_case, report_tests, run_case, run_property_case
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
@@ -28,7 +29,7 @@ extern 'C' fn unlink(filename: string) -> int32
 extern 'C' fn rmdir(directory: string) -> int32
 extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
-const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [link options] file [program arguments]'
+const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [--verify] [link options] file [program arguments]'
 
 const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] path'
 
@@ -36,6 +37,7 @@ class BuildOptions:
     pub source: string = ''
     pub directory: string = 'build'
     pub optimize: bool = false
+    pub verify: bool = false
     pub run: bool = false
     pub help: bool = false
     pub search: list[string] = []
@@ -65,6 +67,9 @@ export class BuildPlan:
     pub program_args: list[string] = []
     pub run: bool = false
     pub legacy_run: bool = false
+    pub verification_units: list[CompileUnit] = []
+    pub verification_source: string = ''
+    pub only_strict_proofs: bool = false
 
 class TestCompilation:
     pub units: list[CompileUnit]
@@ -160,6 +165,9 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             continue
         if not positional and testing and argument == '--fail-fast':
             options.fail_fast := true
+            continue
+        if not positional and not testing and argument == '--verify':
+            options.verify := true
             continue
         if not positional and argument == '--optimize':
             options.optimize := true
@@ -316,15 +324,20 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     plan.linker_args := arguments
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
     let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize) :
-                    make_artifacts(plan, source, archive, options.optimize, library, header_file, ir_files, cache_object))
+                    make_artifacts(plan, source, archive, options.optimize, library, header_file, ir_files, cache_object, options.verify))
     return match compiled:
         Ok(_) => Ok(plan)
         Err(issue) => failed_compilation(plan, issue)
 
 fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string,
-                  ir_files: IrFiles, cache_object: bool) -> Result[None, Error]:
-    try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script, ir_files,
-                          cache_object=cache_object)
+                  ir_files: IrFiles, cache_object: bool, verify: bool) -> Result[None, Error]:
+    let units = try load_project(source)
+    if verify or needs_strict_verification(units):
+        plan.verification_units := units
+        plan.verification_source := source
+        plan.only_strict_proofs := not verify
+    try compile_loaded_artifacts(units, source, plan.object_file, optimized, library, header_file,
+                                 plan.version_script, ir_files, cache_object)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
             try fs.copy(archive, artifact.staged)
@@ -399,6 +412,12 @@ export async fn finish_build(plan: BuildPlan) -> int32:
     if plan.work == '':
         return plan.status
     let status: int32 = 0
+    if plan.verification_units.len() != 0:
+        status := await verify_source_units(plan.verification_source, 'text', plan.verification_units,
+                                            building=true, only_strict=plan.only_strict_proofs)
+        if status != 0:
+            cleanup(plan)
+            return status
     for artifact in plan.artifacts:
         status := await link_artifact(plan, artifact)
         if status != 0:

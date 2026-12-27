@@ -350,6 +350,8 @@
             return self.numeric_builtin(node)
         if declared is not Signature or declared.name == 'main':
             return Err(unsupported(node))
+        if declared.native_intrinsic == 'sigil_worker_spawn':
+            return self.spawn_worker(invocation, self.node_kind(node))
         let target = declared
         let bindings: map[string, string] = {}
         let callee = declared.c_import_name == '' ? symbol(scope, name) : `@{declared.c_import_name}`

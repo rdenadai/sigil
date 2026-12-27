@@ -118,6 +118,11 @@
             self.annotate(node, kind, binding_index=binding)
             return kind
         if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+            let row_field = self.bound_row_field(receiver, member.value)
+            if row_field is RecordField:
+                self.annotate(member, row_field.kind)
+                self.annotate(node, row_field.kind, binding_index=binding)
+                return row_field.kind
             if receiver == 'string' and member.value == 'join':
                 return self.builtin_method_value(node, receiver, member, binding, ['list[string]', 'string'])
             if self.records.base(receiver) == 'list' and member.value == 'append':

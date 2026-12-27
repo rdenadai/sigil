@@ -10,6 +10,11 @@ export class CompileUnit:
     pub nodes: list[Node]
     pub analysis: ScalarAnalysis
     pub source: list[string]
+    pub is_dependency: bool = false
+    pub verification_root: string = ''
+    pub verification_solver: string = ''
+    pub verification_strict: bool = false
+    pub strict_functions: set[string] = {}
 
     fn new(filename: string, nodes: list[Node], analysis: ScalarAnalysis, source: list[string]):
         self.filename = filename
@@ -41,6 +46,20 @@ export fn parse_source(lines: list[string], filename: string) -> Result[list[Nod
         return Err(SourceFailure { message: message, filename: filename, lines: lines, entries: entries })
     return Ok(parsed.nodes)
 
+fn verification_declaration(node: Node, strict: set[string]) -> Node:
+    if (node.kind == 'ExportDeclaration' and node.value == 'declaration' and node.children.len() == 1 and
+        node.children.get(0).kind == 'VerifyAttribute'):
+        let subject = verification_declaration(node.children.get(0), strict)
+        return Node(node.kind, node.value, node.token, [subject])
+    if node.kind != 'VerifyAttribute':
+        return node
+    let declaration = verification_declaration(node.children.get(1), strict)
+    let subject = declaration
+    loop subject.kind in ['FinishesAttribute', 'ExportDeclaration']:
+        subject := subject.children.get(subject.children.len() - 1)
+    strict.add(subject.kind == 'MainDeclaration' ? 'main' : subject.value)
+    return declaration
+
 export fn analyze_source(nodes: list[Node], filename: string, name: string, lines: list[string],
                          imports: map[string, ModuleExports], prelude: map[string, Node],
                          capture_types: bool) -> Result[CompileUnit, SourceFailure]:
@@ -50,7 +69,11 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
     analyzed.install_prelude(prelude)
     analyzed.capture_types := capture_types
     analyzed.exports.contract_lines := lines
-    analyzed.analyze(nodes)
+    let lowered: list[Node] = []
+    let strict: set[string] = {}
+    for node in nodes:
+        lowered.append(verification_declaration(node, strict))
+    analyzed.analyze(lowered)
     if analyzed.errors.len() != 0:
         let entries: list[Diagnostic] = []
         for issue in analyzed.errors:
@@ -68,4 +91,6 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
             line: anchor.line, column: anchor.column, end_column: anchor.end_column,
         }
         return Err(SourceFailure { message: location_message(issue, filename), filename: filename, lines: lines, entries: [issue] })
-    return Ok(CompileUnit(filename, nodes, analyzed, lines))
+    let unit = CompileUnit(filename, lowered, analyzed, lines)
+    unit.strict_functions := strict
+    return Ok(unit)

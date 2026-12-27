@@ -36,6 +36,10 @@
     pub fn shown(self, kind: string, source_types: bool = false) -> string:
         if kind == JSON_TYPE:
             return 'Json'
+        if kind.starts_with('.row.'):
+            let row = self.protocol_layout(kind)
+            if row is RecordLayout:
+                return row.source_name
         if kind.starts_with('.refined.'):
             let named = self.refinements.get(kind)
             if named is RefinementLayout:
@@ -186,6 +190,8 @@
                       self_type: string = '') -> Result[string, AnalysisIssue]:
         if node.kind == 'TypeAnnotation':
             let name = node.value
+            if name == '<row>':
+                return self.row_type(node, parameters, aliases, self_type)
             if node.children.len() == 0:
                 if name == 'SELF_TYPE' and self_type != '':
                     return Ok(self_type)
@@ -199,6 +205,16 @@
                 if primitive != '':
                     return Ok(primitive)
             if self.named_type(name):
+                let resolved = self.resolved_names.get(name, '')
+                let arity = self.native_handle_arities.get(resolved, 0)
+                if arity != 0:
+                    if node.children.len() != arity:
+                        return Err(AnalysisIssue { token: node.token, code: 'E0372',
+                                                   message: `Generic type '{name}' expects {arity} argument(s), got {node.children.len()}` })
+                    let arguments: list[string] = []
+                    for argument in node.children:
+                        arguments.append(try self.annotation(argument, parameters, aliases, self_type))
+                    return Ok(self.apply_type(resolved, arguments))
                 if node.children.len() != 0:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `'{name}' is not a generic type` })
                 return self.alias_type(name)

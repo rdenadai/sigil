@@ -199,6 +199,7 @@ class ScalarFunction:
     current_measure: string = ''
     effect_returns: bool = false
     effect_clause_output: Option[EffectClauseOutput] = None
+    effect_catch_kind: string = ''
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
     global_slots: map[string, StorageSlot]

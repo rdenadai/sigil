@@ -22,7 +22,12 @@ export fn compile_artifacts(filename: string, object_file: string, optimized: bo
                             cache_object: bool = false) -> Result[None, Error]:
     if not filename.ends_with('.sl'):
         return Err(CodegenError { message: 'Native codegen requires a .sl source file' })
-    let units = try load_project(filename)
+    return compile_loaded_artifacts(try load_project(filename), filename, object_file, optimized, library,
+                                    header_file, version_script, ir_files, cache_object)
+
+export fn compile_loaded_artifacts(units: list[CompileUnit], filename: string, object_file: string,
+                                   optimized: bool, library: bool, header_file: string, version_script: string,
+                                   ir_files: IrFiles, cache_object: bool) -> Result[None, Error]:
     if header_file != '' or version_script != '':
         let exports = c_exports(units)
         if header_file != '':

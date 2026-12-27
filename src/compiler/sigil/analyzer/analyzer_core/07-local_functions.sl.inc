@@ -38,8 +38,7 @@
                 self.set_generic_bounds(header, node.token, available)
                 for parameter in generics.names:
                     generics.bounds.set(parameter, available.bounds.get(parameter, []))
-        if (self.scope == '' or self.constructor or first_yield(block.children) is not None or
-            self.lambda_capture_problem(node, parameters) != ''):
+        if self.scope == '' or self.constructor or first_yield(block.children) is not None:
             self.skip(node.token)
             return
         if block.children.len() > 0 and block.children.get(0).kind == 'ContractClause':
@@ -67,6 +66,8 @@
         let closure_kind = self.records.apply_type(callable_effect_family('Callable', required), parts)
         let binding = self.bindings.len()
         self.bind_declaration(node, closure_kind, None, immutable_pattern=true)
+        if self.lambda_capture_problem(node, parameters) != '':
+            self.receiver_values.add(binding)
         self.local_functions.set(binding, signature)
         let address = generics.names.len() == 0 ? '@local-function' : '@local-generic-function'
         let parent = generics.names.len() == 0 ? '' : self.local_generic_owner

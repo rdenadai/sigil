@@ -1,6 +1,7 @@
 import std.files.path as path
 import std.formats.encoding as encoding
 import std.formats.toml as toml
+import std.formats.regex as regex
 from std.formats.json import Json
 from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
@@ -39,6 +40,8 @@ export record ProjectManifest:
     lock_name: string = 'sigil.lock'
     cached: bool = false
     inherited_index: string = ''
+    verification_solver: string = ''
+    verification_strict: bool = false
 
 export fn manifest_failure(filename: string, message: string, text: string = '', line: int64 = 0,
                            column: int64 = 0, code: string = '') -> SourceFailure:
@@ -298,6 +301,34 @@ fn read_dependencies(filename: string, text: string, section: map[string, Json],
         dependencies.set(name, try dependency_at(filename, text, item, section.get(name, absent), registries))
     return Ok(dependencies)
 
+fn verification_settings(filename: string, text: string, tables: map[string, Json]) -> Result[tuple[string, bool], SourceFailure]:
+    if not tables.contains('verify'):
+        return Ok(('', false))
+    let absent: Json = None
+    let settings = tables.get('verify', absent)
+    if settings is not map[string, Json]:
+        return Err(manifest_failure(filename, '[verify] must be a table', text))
+    let locations = section_lines(text, 'verify')
+    let solver = ''
+    let strict = false
+    for key, value in settings:
+        let problem = ''
+        if key == 'mode':
+            if value is string and value == 'strict':
+                strict := true
+            else:
+                problem := '[verify] mode can only be "strict"'
+        else if key == 'solver':
+            if value is string and regex.compile(r'^(z3|cvc5)( +[0-9]+(\.[0-9]+)*)?$').match(value):
+                solver := value
+            else:
+                problem := '[verify] solver must be "z3" or "cvc5", with a version if you like, as in "z3 4.13"'
+        else:
+            problem := `unknown [verify] key '{key}'; use mode or solver`
+        if problem != '':
+            return Err(manifest_failure(filename, problem, text, line=field_line(locations, key, 0)))
+    return Ok((solver, strict))
+
 fn parse_manifest(folder: string, filename: string, text: string, tables: map[string, Json],
                   script: bool = false, offset: int64 = 0) -> Result[ProjectManifest, SourceFailure]:
     let absent: Json = None
@@ -314,8 +345,10 @@ fn parse_manifest(folder: string, filename: string, text: string, tables: map[st
         if not script and name == '' and section.len() > 0:
             return Err(manifest_failure(filename, '[dependencies] needs a [package]; declare them in a member', text, code='E0343'))
         dependencies := try read_dependencies(filename, text, section, registries, offset)
+    let (solver, strict) = script ? ('', false) : try verification_settings(filename, text, tables)
     return Ok(ProjectManifest { root: folder, filename: filename, lines: source_lines(text),
-                                name: name, version: version, dependencies: dependencies, members: members, registries: registries })
+                                name: name, version: version, dependencies: dependencies, members: members, registries: registries,
+                                verification_solver: solver, verification_strict: strict })
 
 export fn parse_script_manifest(folder: string, filename: string, text: string, offset: int64) -> Result[ProjectManifest, SourceFailure]:
     return match toml.parse(text):

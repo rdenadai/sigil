@@ -88,7 +88,8 @@ fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: LoweredTypes,
         let name = qualified(unit.analysis.module_name, node.value)
         let address = `@.sigil_global_{encoding.hex(encoding.utf8(name))}`
         globals.set(name, StorageSlot { kind: kind, address: address })
-        sections.append(`{address} = internal global {layouts.llvm_type(kind)} zeroinitializer`)
+        let storage = layouts.worker_program ? 'thread_local global' : 'global'
+        sections.append(`{address} = internal {storage} {layouts.llvm_type(kind)} zeroinitializer`)
     return Ok(None)
 
 fn list_runtime() -> list[string]:
@@ -421,6 +422,10 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         if nodes.len() != 0:
             try register_globals(unit, nodes, layouts, globals, sections)
             initializers.append(module_initializer(unit.analysis.module_name))
+    if layouts.worker_program:
+        let hooks = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
+        for line in hooks.worker_module_hooks(initializers):
+            sections.append(line)
     let exports = c_exports(units)
     let entry_steps = exports.len() == 0 ? initializers : [EXPORT_INIT]
     for unit in units:

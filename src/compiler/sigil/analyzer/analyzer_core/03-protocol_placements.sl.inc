@@ -1,4 +1,8 @@
     fn protocol_value_issue(self, concrete: string, target: string, generics: GenericParameters, token: Token) -> Option[AnalysisIssue]:
+        if target.starts_with('.row.'):
+            let row = self.records.protocol_layout(target)
+            if row is RecordLayout:
+                return self.records.row_problem(concrete, row, token)
         if self.records.base(concrete) == 'Union':
             for member in self.records.arguments(concrete):
                 let issue = self.protocol_value_issue(member, target, generics, token)

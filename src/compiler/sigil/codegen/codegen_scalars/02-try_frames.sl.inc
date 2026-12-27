@@ -100,9 +100,10 @@
         let frame = TryFrame(self.values, cleanup, start, self.loops.len())
         if catcher is Node:
             let parts = sum_parts(self.returns)
-            if parts.len() != 2:
+            let kind = parts.len() == 2 ? parts.get(1) : self.effect_catch_kind
+            if kind == '':
                 return Err(unsupported(node))
-            frame.kind := parts.get(1)
+            frame.kind := kind
             frame.dispatch := `try_catch{label}`
             frame.address := self.entry_slot(self.layouts.payload_type(frame.kind))
         self.try_frames.append(frame)

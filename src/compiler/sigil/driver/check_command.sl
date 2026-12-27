@@ -2,8 +2,16 @@ import std.files.io as io
 import std.files.path as path
 from source_project import load_project
 from compiler_diagnostics import SourceFailure, diagnostic_json, diagnostic_text
+from verification_command import verify_source_units
+from source_unit import CompileUnit
 
-const USAGE = 'usage: sigil check [--format {text,json}] file'
+const USAGE = 'usage: sigil check [--verify] [--format {text,json}] file'
+
+record CheckRequest:
+    filename: string = ''
+    format: string = 'text'
+    status: int32 = 0
+
 
 fn command_error(message: string, status: int32) -> int32:
     let _ = io.stderr().write_line(message)
@@ -54,7 +62,7 @@ fn failure_filename(input: string, root: string, format: string, issue: SourceFa
         return relative
     return file
 
-export fn check_command(args: list[string]) -> int32:
+fn check_request(args: list[string], verifying: bool = false) -> CheckRequest:
     let filename = ''
     let format = 'text'
     let positional = false
@@ -64,18 +72,62 @@ export fn check_command(args: list[string]) -> int32:
         index += 1
         if not positional and (arg == '--help' or arg == '-h'):
             print(USAGE)
-            return 0
+            return CheckRequest {}
         if not positional and arg == '--':
             positional := true
+        else if not positional and arg == '--verify' and verifying:
+            continue
         else if not positional and arg == '--format' and index < args.len():
             format := args.get(index)
             index += 1
         else if not positional and arg.starts_with('--format='):
             format := arg.slice('--format='.len(), arg.len())
         else if (not positional and arg.starts_with('-')) or filename != '':
-            return command_error(USAGE, 2)
+            return CheckRequest { status: command_error(USAGE, 2) }
         else:
             filename := arg
     if filename == '' or (format != 'text' and format != 'json'):
-        return command_error(USAGE, 2)
-    return check_source(filename, format)
+        return CheckRequest { status: command_error(USAGE, 2) }
+    return CheckRequest { filename: filename, format: format }
+
+export fn check_command(args: list[string]) -> int32:
+    let request = check_request(args)
+    return request.filename == '' ? request.status : check_source(request.filename, request.format)
+
+export fn wants_verification(args: list[string]) -> bool:
+    for arg in args:
+        if arg == '--':
+            return false
+        if arg == '--verify':
+            return true
+    return false
+
+export class VerificationPlan:
+    pub filename: string = ''
+    pub format: string = 'text'
+    pub status: int32 = 0
+    pub units: list[CompileUnit] = []
+
+export fn prepare_verification(args: list[string]) -> VerificationPlan:
+    let plan = VerificationPlan()
+    if args.len() == 0 or args.get(0) != 'check' or not wants_verification(args):
+        return plan
+    let request = check_request(args, verifying=true)
+    if request.filename == '':
+        plan.status := request.status
+        return plan
+    if path.extension(request.filename).lower() != '.sl':
+        plan.status := command_error('Error: Input file must have a .sl extension.', 1)
+        return plan
+    let loaded = load_project(request.filename)
+    match loaded:
+        Ok(units) => plan.units := units
+        Err(issue) => plan.status := check_failure(request.filename, request.format, issue)
+    plan.filename := request.filename
+    plan.format := request.format
+    return plan
+
+export async fn finish_verification(plan: VerificationPlan) -> int32:
+    if plan.units.len() == 0:
+        return plan.status
+    return await verify_source_units(plan.filename, plan.format, plan.units)

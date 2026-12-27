@@ -34,6 +34,11 @@
         let protocol_name = self.base(required)
         if actual.slice(0, 1) == '$':
             return self.covers(actual, required, active) ? '' : bound_failure(actual, protocol_name)
+        if protocol_name.starts_with('.row.'):
+            let row = self.protocol_layout(required)
+            if row is RecordLayout:
+                let problem = self.row_problem(actual, row, row.token)
+                return problem is AnalysisIssue ? problem.message : ''
         if self.protocol_layout(actual) is not None:
             let expected = self.protocol_layout(self.value_protocol_name(required))
             if expected is RecordLayout:

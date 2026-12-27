@@ -1,3 +1,4 @@
+import std.formats.encoding as encoding
 from analyzer_ffi import is_c_pointer, is_c_scalar
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_effects import EffectOperations, callable_effect_family, callable_effects
@@ -77,6 +78,7 @@ export class RecordLayout:
     pub associated_types: list[string] = []
     pub fields: list[RecordField] = []
     pub defaults: map[string, Node] = {}
+    pub row_open: bool = false
     pub c_layout: bool = false
     pub ordered_by_fields: bool = false
     pub invariants: list[Node] = []
@@ -141,6 +143,7 @@ export class RecordLayouts:
     pub class_generics: map[string, GenericParameters] = {}
     pub class_bases: map[string, list[string]] = {}
     pub native_handles: set[string] = {}
+    pub native_handle_arities: map[string, int64] = {}
     pub refinements: map[string, RefinementLayout] = {}
     refinement_declarations: map[string, RefinementLayout] = {}
     pub allow_open_weak: bool = false
@@ -258,6 +261,9 @@ export class RecordLayouts:
                     self.import_type(parameter, source)
         if source.native_handles.contains(base):
             self.native_handles.add(base)
+            let arity = source.native_handle_arities.get(base)
+            if arity is int64:
+                self.native_handle_arities.set(base, arity)
         if self.enums.get(base) is None:
             let enumeration = source.enum_type(base)
             if enumeration is EnumLayout:

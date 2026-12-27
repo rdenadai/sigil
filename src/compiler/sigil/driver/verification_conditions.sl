@@ -1,0 +1,245 @@
+from analyzer_scalars import integer_literal, integer_type
+from analyzer_symbols import Signature
+from lexer_core import Token
+from parser_ast import Node
+from source_unit import CompileUnit
+
+record ProofTerm:
+    kind: string
+    value: string
+
+export record ProofObligation:
+    token: Token
+    message: string
+    facts: int64
+    goal: string = ''
+    consistency: bool = false
+
+export record FunctionProof:
+    facts: list[string] = []
+    obligations: list[ProofObligation] = []
+    names: list[string] = []
+    parameters: list[string] = []
+    kinds: list[string] = []
+    unsupported: Option[Token] = None
+    reason: string = ''
+
+fn proof_site(kind: string, token: Token, value: string) -> string:
+    return `{token.line}:{token.column}:{kind}:{value}`
+
+fn proof_limit(kind: string, lower: bool) -> string:
+    return match kind:
+        'int8' => lower ? '(- 128)' : '127'
+        'int32' => lower ? '(- 2147483648)' : '2147483647'
+        'int64' => lower ? '(- 9223372036854775808)' : '9223372036854775807'
+        'byte' => lower ? '0' : '255'
+        _ => ''
+
+fn bounds(kind: string, value: string) -> string:
+    return `(and (<= {proof_limit(kind, true)} {value}) (<= {value} {proof_limit(kind, false)}))`
+
+class VerificationConditions:
+    kinds: map[string, string] = {}
+    values: map[string, ProofTerm] = {}
+    original: map[string, ProofTerm] = {}
+    facts: list[string] = []
+    obligations: list[ProofObligation] = []
+    names: list[string] = []
+    parameter_names: list[string] = []
+    parameter_kinds: list[string] = []
+    path_condition: string = 'true'
+    unsupported: Option[Token] = None
+    reason: string = ''
+    steps: int64 = 0
+
+    fn new(unit: CompileUnit):
+        for annotation in unit.analysis.annotations:
+            self.kinds.set(proof_site(annotation.kind, annotation.token, annotation.value), annotation.inferred)
+
+    fn unsupported_at(self, node: Node, reason: string) -> ProofTerm:
+        if self.unsupported is None:
+            self.unsupported := node.token
+            self.reason := reason
+        return ProofTerm { kind: '', value: '' }
+
+    fn check(self, token: Token, message: string, condition: string) -> None:
+        let claim = self.path_condition == 'true' ? condition : `(=> {self.path_condition} {condition})`
+        self.obligations.append(ProofObligation {
+            token: token, message: message, facts: self.facts.len(), goal: claim,
+        })
+        self.facts.append(`(assert {claim})`)
+
+    fn kind_of(self, node: Node) -> string:
+        return self.kinds.get(proof_site(node.kind, node.token, node.value), '')
+
+    fn term(self, node: Node, depth: int64 = 0) -> ProofTerm:
+        self.steps += 1
+        if depth >= 128 or self.steps >= 20000:
+            return self.unsupported_at(node, 'it exceeds the verification expression limit')
+        if node.kind == 'Parenthesized':
+            return self.term(node.children.get(0), depth + 1)
+        if node.kind == 'Identifier':
+            let value = self.values.get(node.value)
+            if value is ProofTerm:
+                return value
+        else if node.kind == 'BooleanLiteral':
+            return ProofTerm { kind: 'bool', value: node.value }
+        else if node.kind == 'IntegerLiteral' or node.kind == 'ByteLiteral':
+            let number = integer_literal(node.value)
+            let kind = self.kind_of(node)
+            if number is int64 and integer_type(kind):
+                return ProofTerm { kind: kind, value: string(number) }
+        else if node.kind == 'UnaryExpression':
+            return self.unary(node, depth + 1)
+        else if node.kind in ['BinaryExpression', 'ComparisonExpression', 'LogicalExpression']:
+            return self.binary(node, depth + 1)
+        return self.unsupported_at(node, `it uses {node.kind}`)
+
+    fn unary(self, node: Node, depth: int64) -> ProofTerm:
+        let part = self.term(node.children.get(0), depth)
+        if part.kind == '':
+            return part
+        if node.token.kind == 'NOT' and part.kind == 'bool':
+            return ProofTerm { kind: 'bool', value: `(not {part.value})` }
+        let kind = self.kind_of(node)
+        if node.token.kind == '-' and integer_type(kind):
+            return self.checked_number(node, kind, `(- {part.value})`, 'negation')
+        return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
+
+    fn binary(self, node: Node, depth: int64) -> ProofTerm:
+        let operator = node.token.kind
+        let left = self.term(node.children.get(0), depth)
+        if left.kind == '':
+            return left
+        let previous = self.path_condition
+        if operator in ['AND', 'OR']:
+            let predicate = operator == 'AND' ? left.value : `(not {left.value})`
+            self.path_condition := `(and {previous} {predicate})`
+        let right = self.term(node.children.get(1), depth)
+        self.path_condition := previous
+        if right.kind == '':
+            return right
+        if operator in ['AND', 'OR', '==', '!=', '<', '>', '<=', '>=']:
+            let op = match operator:
+                'AND' => 'and'
+                'OR' => 'or'
+                '==' => '='
+                '!=' => 'distinct'
+                _ => operator
+            return ProofTerm { kind: 'bool', value: `({op} {left.value} {right.value})` }
+        let kind = self.kind_of(node)
+        if operator in ['+', '-', '*'] and integer_type(kind) and integer_type(left.kind) and integer_type(right.kind):
+            let action = operator == '+' ? 'sum' : operator == '-' ? 'difference' : 'product'
+            return self.checked_number(node, kind, `({operator} {left.value} {right.value})`, action)
+        return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
+
+    fn checked_number(self, node: Node, kind: string, expression: string, action: string) -> ProofTerm:
+        self.check(Token { ...node.token, end_column: 0 }, `cannot prove that this {action} fits {kind}`, bounds(kind, expression))
+        return self.named_term(ProofTerm { kind: kind, value: expression })
+
+    fn named_term(self, term: ProofTerm) -> ProofTerm:
+        let name = `t{self.steps}_{self.facts.len()}`
+        let sort = term.kind == 'bool' ? 'Bool' : 'Int'
+        self.facts.append(`(define-fun {name} () {sort} {term.value})`)
+        return ProofTerm { ...term, value: name }
+
+    fn parameter(self, parameter: Node, kind: string) -> bool:
+        if kind != 'bool' and not integer_type(kind):
+            let _ = self.unsupported_at(parameter, `it takes a parameter of type {kind}`)
+            return false
+        let variable = `v{self.names.len() + 1}`
+        let sort = kind == 'bool' ? 'Bool' : 'Int'
+        self.facts.append(`(declare-const {variable} {sort})`)
+        if integer_type(kind):
+            self.facts.append(`(assert {bounds(kind, variable)})`)
+        let value = ProofTerm { kind: kind, value: variable }
+        self.values.set(parameter.value, value)
+        self.original.set(parameter.value, value)
+        self.parameter_names.append(parameter.value)
+        self.parameter_kinds.append(kind)
+        self.names.append(variable)
+        return true
+
+    fn statement(self, node: Node, postconditions: list[Node]) -> bool:
+        if node.kind == 'PassStatement':
+            return true
+        if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'AssignmentExpression']:
+            let assigning = node.kind == 'AssignmentExpression'
+            let variable = assigning ? node.children.get(0).value : node.value
+            if assigning and (node.token.kind != ':=' or node.children.get(0).kind != 'Identifier' or self.values.get(variable) is None):
+                let _ = self.unsupported_at(node, 'it uses an assignment outside the modeled local bindings')
+                return false
+            let value = self.term(node.children.get(node.children.len() - 1))
+            if value.kind != '':
+                self.values.set(variable, value)
+            return value.kind != ''
+        if node.kind == 'AssertStatement':
+            let value = self.term(node.children.get(0))
+            if value.kind == 'bool':
+                self.check(node.token, 'cannot prove the assertion', value.value)
+            return value.kind == 'bool'
+        if node.kind == 'ReturnStatement':
+            let value = node.children.len() == 0 ? ProofTerm { kind: 'none', value: '' } : self.term(node.children.get(0))
+            if value.kind == '':
+                return false
+            self.values := self.original.clone()
+            self.values.set('result', value)
+            for clause in postconditions:
+                let value = self.term(clause.children.get(0))
+                if value.kind != 'bool':
+                    return false
+                self.check(clause.token, 'cannot prove the postcondition', value.value)
+            return true
+        let _ = self.unsupported_at(node, `it uses {node.kind}`)
+        return false
+
+    fn result(self) -> FunctionProof:
+        return FunctionProof {
+            facts: self.facts, obligations: self.obligations, names: self.names, parameters: self.parameter_names,
+            kinds: self.parameter_kinds, unsupported: self.unsupported, reason: self.reason,
+        }
+
+    fn function(self, signature: Signature) -> FunctionProof:
+        if signature.generics.names.len() != 0 or signature.asynchronous:
+            self.unsupported := signature.token
+            self.reason := signature.asynchronous ? 'it is async' : 'it is generic'
+            return self.result()
+        for index in 0..signature.parameters.len():
+            if not self.parameter(signature.parameters.get(index), signature.parameter_types.get(index)):
+                return self.result()
+        let postconditions: list[Node] = []
+        let precondition: Option[Token] = None
+        for node in signature.body:
+            if node.kind == 'ContractClause':
+                if node.value == 'ensures':
+                    postconditions.append(node)
+                else if node.value == 'requires':
+                    let value = self.term(node.children.get(0))
+                    if value.kind != 'bool':
+                        return self.result()
+                    self.facts.append(`(assert {value.value})`)
+                    precondition := node.token
+                else:
+                    let _ = self.unsupported_at(node, `it uses a {node.value} clause`)
+                    return self.result()
+        if precondition is Token:
+            self.obligations.append(ProofObligation {
+                token: precondition, message: 'the preconditions contradict one another', facts: self.facts.len(), consistency: true,
+            })
+        let returned = false
+        for node in signature.body:
+            if node.kind == 'ContractClause':
+                continue
+            if not self.statement(node, postconditions):
+                if self.unsupported is None:
+                    let _ = self.unsupported_at(node, 'it has a value outside the modeled types')
+                break
+            if node.kind == 'ReturnStatement':
+                returned := true
+                break
+        if not returned and postconditions.len() != 0 and self.unsupported is None:
+            let _ = self.unsupported_at(postconditions.get(0), 'it has a postcondition on an implicit return')
+        return self.result()
+
+export fn verification_conditions(unit: CompileUnit, routine: Signature) -> FunctionProof:
+    return VerificationConditions(unit).function(routine)
