@@ -94,7 +94,7 @@
             self.require_pattern(present, rejected)
             let payload = self.output(`extractvalue {ty} {value.value}, 1`)
             return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(0), value: payload }, rejected, names)
-        if pattern.kind == 'TuplePattern' and value.kind.starts_with('tuple['):
+        if pattern.kind == 'TuplePattern' and fixed_tuple_kind(value.kind):
             return self.test_tuple_pattern(pattern, value, rejected, names)
         if pattern.kind == 'StructPattern':
             let layout = self.layouts.record_layout(value.kind)

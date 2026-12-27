@@ -1,6 +1,6 @@
     fn needs_storage(self, kind: string) -> bool:
         return (callable_kind(kind) or self.layouts.reference_family(kind) != '' or self.layouts.record_layout(kind) is LoweredRecord or
-                self.layouts.protocols.get(kind) is LoweredProtocol or tagged_parts(kind).len() > 0 or kind.starts_with('tuple['))
+                self.layouts.protocols.get(kind) is LoweredProtocol or tagged_parts(kind).len() > 0 or fixed_tuple_kind(kind))
 
     fn track_value(self, operand: Operand, retaining: bool) -> None:
         if callable_kind(operand.kind):
@@ -32,7 +32,7 @@
                     let value = self.output(`extractvalue {self.layouts.llvm_type(operand.kind)} {operand.value}, {index + 1}`)
                     self.track_value(Operand { kind: kind, value: value }, retaining)
             return
-        if operand.kind.starts_with('tuple['):
+        if fixed_tuple_kind(operand.kind):
             let fields = tuple_parts(operand.kind)
             for index in 0..fields.len():
                 let kind = fields.get(index)

@@ -8,7 +8,7 @@
             length := array_parts(receiver.kind).get(1)
         else if family in ['list', 'set', 'map', 'tuple']:
             length := self.collection_length(receiver)
-        else if receiver.kind.starts_with('tuple['):
+        else if fixed_tuple_kind(receiver.kind):
             length := tuple_parts(receiver.kind).len().to_string()
         else:
             return Err(unsupported(argument))

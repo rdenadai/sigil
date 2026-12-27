@@ -32,7 +32,7 @@
         if parts.len() != 0:
             return self.clone_tagged(operand, parts, node)
         # Tuples, records, and enums already own frozen copies of their fields.
-        if scalar(kind) or kind == 'none' or kind.starts_with('tuple[') or self.layouts.record_layout(kind) is LoweredRecord or family == 'enum':
+        if scalar(kind) or kind == 'none' or fixed_tuple_kind(kind) or self.layouts.record_layout(kind) is LoweredRecord or family == 'enum':
             return Ok(Operand { kind: kind, value: self.retain(operand), owned: self.needs_storage(kind) })
         return Err(unsupported(node))
 
@@ -66,7 +66,7 @@
         return Ok(Operand { kind: operand.kind, value: copied, owned: self.needs_storage(operand.kind) })
 
     fn clone_callback(self, kind: string, node: Node) -> Result[string, CodegenError]:
-        if scalar(kind) or kind.starts_with('tuple[') or self.layouts.record_layout(kind) is LoweredRecord or self.layouts.reference_family(kind) == 'enum':
+        if scalar(kind) or fixed_tuple_kind(kind) or self.layouts.record_layout(kind) is LoweredRecord or self.layouts.reference_family(kind) == 'enum':
             return Ok('null')
         let name = `.sigil.clone.{encoding.hex(encoding.utf8(kind))}`
         if self.native_declarations.get(name) is None:

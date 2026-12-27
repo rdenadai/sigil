@@ -91,7 +91,7 @@
         if self.layouts.object_layout(kind) is LoweredClass:
             self.write_object_text(address)
             return Ok(None)
-        if kind.starts_with('tuple['):
+        if fixed_tuple_kind(kind):
             let parts = tuple_parts(kind)
             self.put_text('(')
             for index in 0..parts.len():

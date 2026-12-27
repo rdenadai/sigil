@@ -20,6 +20,14 @@
         let family = self.layouts.reference_family(value.kind)
         if family == 'iterator':
             return Ok(Operand { ...value, value: self.retain(value), owned: true })
+        if family == 'map' and element.starts_with('Entry['):
+            self.element_types.add(element)
+            self.native_declarations.set('sigil_map_iterator_new', 'declare ptr @sigil_map_iterator_new(ptr, ptr, i64, i64)')
+            let ty = self.layouts.llvm_type(element)
+            let offset = `ptrtoint (ptr getelementptr ({ty}, ptr null, i32 0, i32 1) to i64)`
+            let created = self.output(`call ptr @sigil_map_iterator_new(ptr {value.value}, ptr @{element_operations(element)}, i64 0, i64 {offset})`)
+            self.release(value)
+            return Ok(Operand { kind: kind, value: created, owned: true })
         if family not in ['list', 'array', 'set', 'tuple', 'string']:
             return Err(unsupported(source))
         self.element_types.add(element)

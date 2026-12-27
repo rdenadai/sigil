@@ -18,7 +18,7 @@ from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_H
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, option_part, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
-from codegen_types import CALLABLE_VALUE, callable_kind, callable_parts, variadic_tuple_element
+from codegen_types import CALLABLE_VALUE, callable_kind, callable_parts, fixed_tuple_kind, variadic_tuple_element
 from lexer_core import Token
 from parser_ast import Node
 
@@ -193,6 +193,8 @@ class ScalarFunction:
             return Ok(target == 'none' ? Operand { kind: target, value: '0' } : operand)
         if callable_kind(operand.kind) and callable_kind(target):
             return Ok(Operand { ...operand, kind: target })
+        if fixed_tuple_kind(operand.kind) and fixed_tuple_kind(target) and tuple_parts(operand.kind) == tuple_parts(target):
+            return Ok(Operand { ...operand, kind: target })
         if operand.kind.starts_with('Union['):
             return self.convert_union(operand, target, node)
         if target.starts_with('Union['):
@@ -327,7 +329,7 @@ class ScalarFunction:
         if node.kind == 'TupleLiteral':
             if variadic_tuple_element(kind) != '':
                 return self.variadic_tuple_literal(node, kind)
-            if kind.starts_with('tuple['):
+            if fixed_tuple_kind(kind):
                 return self.tuple_literal(node, kind)
         if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() == 1:
             let call_info = self.kinds.get(key(node.kind, node.token, node.value))
@@ -438,6 +440,10 @@ class ScalarFunction:
             return self.sequence_member(receiver, member, token, family)
         if self.layouts.reference_family(receiver.kind) in ['map', 'set']:
             return self.hashed_member(receiver, member, token)
+        if receiver.kind.starts_with('Entry[') and member.kind == 'ClassMemberAccess':
+            let index = member.value == 'key' ? 0 : (member.value == 'value' ? 1 : -1)
+            if index >= 0:
+                return self.aggregate_member(receiver, member, token, index, tuple_parts(receiver.kind).get(index))
         if scalar(receiver.kind):
             return self.lower_text_member(receiver, member, token)
         let layout = self.layouts.record_layout(receiver.kind)
@@ -446,9 +452,11 @@ class ScalarFunction:
         let index = layout.field_index(member.value)
         if index < 0:
             return Err(unsupported(member))
-        let field = layout.fields.get(index)
+        return self.aggregate_member(receiver, member, token, index, layout.fields.get(index).kind)
+
+    fn aggregate_member(self, receiver: Operand, member: Node, token: Token, index: int64, kind: string) -> Result[Operand, CodegenError]:
         let value = self.output(`extractvalue {self.layouts.llvm_type(receiver.kind)} {receiver.value}, {index}`)
-        let extracted = Operand { kind: field.kind, value: value }
+        let extracted = Operand { kind: kind, value: value }
         if receiver.owned:
             let _ = self.retain(extracted)
             self.release(receiver)
@@ -796,12 +804,12 @@ class ScalarFunction:
         if predicate == '':
             return Err(unsupported(operator))
         let family = self.layouts.reference_family(left.kind)
-        let aggregate = (left.kind.starts_with('tuple[') or tagged_parts(left.kind).len() != 0 or
+        let aggregate = (fixed_tuple_kind(left.kind) or tagged_parts(left.kind).len() != 0 or
             self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'tuple', 'array', 'map', 'set'] or
             aggregate or left.kind.starts_with('range[')):
             if predicate not in ['eq', 'ne']:
-                if family in ['class', 'tuple'] or left.kind.starts_with('tuple['):
+                if family in ['class', 'tuple'] or fixed_tuple_kind(left.kind):
                     let order = try self.derived_order(left, right, operator)
                     return Ok(self.output(`icmp s{predicate} i32 {order}, 0`))
                 return Err(unsupported(operator))

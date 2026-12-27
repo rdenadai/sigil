@@ -69,7 +69,10 @@ export fn tagged_parts(kind: string) -> list[string]:
     return kind.starts_with('Union[') ? union_parts(kind) : sum_parts(kind)
 
 export fn tuple_parts(kind: string) -> list[string]:
-    return kind.starts_with('tuple[') and kind.ends_with(']') ? type_arguments(kind, 6) : []
+    return fixed_tuple_kind(kind) and kind.ends_with(']') ? type_arguments(kind, 6) : []
+
+export fn fixed_tuple_kind(kind: string) -> bool:
+    return kind.starts_with('tuple[') or kind.starts_with('Entry[')
 
 export fn variadic_tuple_element(kind: string) -> string:
     return kind.starts_with('tuple...[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
@@ -351,7 +354,7 @@ export class LoweredTypes:
         if (scalar(kind) or is_c_pointer(kind) or self.record_layout(kind) is LoweredRecord or
             self.protocols.get(kind) is LoweredProtocol or self.reference_family(kind) != ''):
             return true
-        if kind.starts_with('tuple['):
+        if fixed_tuple_kind(kind):
             for part in tuple_parts(kind):
                 if part != 'none' and not self.available(part):
                     return false
@@ -385,7 +388,7 @@ export class LoweredTypes:
         let object_layout = self.object_layout(kind)
         if object_layout is LoweredClass:
             return payload or object_layout.equality_root == '' or (object_layout.has_core_hash and object_layout.method('hash') is ClassMethod)
-        let fixed_tuple = kind.starts_with('tuple[')
+        let fixed_tuple = fixed_tuple_kind(kind)
         let children = fixed_tuple ? tuple_parts(kind) : tagged_parts(kind)
         if children.len() == 0:
             return fixed_tuple
@@ -404,7 +407,7 @@ export class LoweredTypes:
             return CALLABLE_VALUE
         if self.reference_family(kind) != '':
             return 'ptr'
-        if kind.starts_with('tuple['):
+        if fixed_tuple_kind(kind):
             let fields: list[string] = []
             for part in tuple_parts(kind):
                 fields.append(self.payload_type(part))

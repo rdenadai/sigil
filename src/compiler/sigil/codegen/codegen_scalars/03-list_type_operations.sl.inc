@@ -58,7 +58,7 @@
         let ty = self.layouts.llvm_type(kind)
         if floating(kind):
             return self.output(`fcmp oeq {ty} {left}, {right}`)
-        if kind.starts_with('tuple['):
+        if fixed_tuple_kind(kind):
             return self.equal_fields(ty, left, right, tuple_parts(kind), 0, 'true')
         if kind.starts_with('Union['):
             return self.equal_unions(kind, left, right)

@@ -77,7 +77,7 @@
         if element != '':
             let compare = try self.order_callback(element, node)
             return Ok(self.output(`call i32 @sigil_tuple_order(ptr {left.value}, ptr {right.value}, ptr {compare})`))
-        if kind.starts_with('tuple['):
+        if fixed_tuple_kind(kind):
             return self.order_tuple(left, right, node)
         if not scalar(kind):
             return Err(unsupported(node))
