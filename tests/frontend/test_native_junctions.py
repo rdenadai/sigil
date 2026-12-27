@@ -1,10 +1,32 @@
 """Exercise lifted operations, owned members, and junction control flow."""
 
+import json
 from pathlib import Path
 
 import pytest
 
+from src.frontend.process import NativeFrontend
 from tests.frontend.test_native_objects import build_and_run
+
+
+def test_native_junction_rejects_mutating_frozen_collection_members(
+    native_frontend: None, tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn main():
+    let groups = any([1, 2], [3, 4])
+    groups.append(5)
+""",
+        encoding="utf-8",
+    )
+    frontend = NativeFrontend.configured()
+    assert frontend is not None
+    checked = frontend.run("check", ["--format=json", str(source)], b"", str(source))
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(item["code"], item["message"]) for item in diagnostics] == [
+        ("E0366", "Cannot mutate frozen collection members of a junction"),
+    ]
 
 
 @pytest.mark.e2e
