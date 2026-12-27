@@ -124,3 +124,25 @@ fn main():
     )
     result = invoke(standalone_linker, source, "run", "--optimize", str(source))
     assert (result.returncode, result.stdout, result.stderr) == (0, "λλ\nabsent\ninvalid\n", "")
+
+
+@pytest.mark.e2e
+def test_native_safe_member_statement_runs_only_for_a_present_receiver(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn clean(value: Option[list[int32]]) -> int64:
+    value?.clear()
+    return value?.len() ?? -1
+
+fn main():
+    print(comptime(clean([1, 2])))
+    print(comptime(clean(None)))
+    print(clean([1, 2]))
+    print(clean(None))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0\n-1\n0\n-1\n", "")
