@@ -486,8 +486,8 @@
                 let resolved = self.records.substitute(written, bindings)
                 # Contextualize a collection of JSON literals before generic inference visits its mixed elements.
                 let json = (written == resolved and written.starts_with('$') and
-                            value.kind in ['ListLiteral', 'MapLiteral'] and
-                            signature.generics.bounds.get(written.slice(1, written.len()), []).contains(TO_JSON) and
+                            (value.kind in ['ListLiteral', 'MapLiteral', 'TernaryExpression'] or self.is_number_operand(value, 'float64')) and
+                            self.records.covers(written, TO_JSON, signature.generics) and
                             self.json_literal_tree(value))
                 if infer_remaining and (value.kind == 'LambdaExpression' or
                     not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value))):

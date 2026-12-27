@@ -34,7 +34,7 @@
 
     fn lower_json_encoder(self, receiver: Operand, node: Node) -> Result[Operand, CodegenError]:
         let records = self.unit.analysis.records
-        if records.accepts(JSON_TYPE, receiver.kind):
+        if receiver.kind.starts_with('Union[') or records.accepts(JSON_TYPE, receiver.kind):
             return self.convert(receiver, JSON_TYPE, node)
         let layout = self.layouts.record_layout(receiver.kind)
         let target = ''

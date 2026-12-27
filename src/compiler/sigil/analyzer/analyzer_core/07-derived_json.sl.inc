@@ -188,12 +188,14 @@
         return Node(node.kind, value, node.token, children)
 
     fn json_literal_tree(self, node: Node) -> bool:
-        if node.kind in ['BooleanLiteral', 'FloatLiteral', 'IntegerLiteral', 'NoneLiteral', 'StringLiteral']:
+        if node.kind in ['BooleanLiteral', 'FloatLiteral', 'IntegerLiteral', 'NoneLiteral', 'StringLiteral', 'StringTemplate']:
             return true
         if node.kind == 'SetLiteral':
             return node.children.len() == 0
         if node.kind == 'Parenthesized':
             return self.json_literal_tree(node.children.get(0))
+        if node.kind == 'TernaryExpression':
+            return self.json_literal_tree(node.children.get(1)) and self.json_literal_tree(node.children.get(2))
         if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-']:
             return self.json_literal_tree(node.children.get(0))
         if node.kind == 'CastExpression':

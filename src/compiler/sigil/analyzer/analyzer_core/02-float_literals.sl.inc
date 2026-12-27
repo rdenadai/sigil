@@ -1,5 +1,5 @@
     fn float_literal_type(self, node: Node, expected: string) -> string:
-        let target = expected == '@wide-float' ? 'float64' : expected
+        let target = expected in ['@wide-float', JSON_TYPE] ? 'float64' : expected
         let family = self.records.base(target)
         if family in ['Option', 'Union']:
             let floats: list[string] = []

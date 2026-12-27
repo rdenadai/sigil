@@ -713,7 +713,7 @@ class ScalarFunction:
             if stored is StorageSlot:
                 let info = self.kinds.get(key(node.kind, node.token, node.value))
                 let receiver = info is Annotation and info.reference_module == '@narrowed' ? self.resolve_kind(info.variant) : stored.kind
-                if self.layouts.available(receiver):
+                if receiver == 'none' or self.layouts.available(receiver):
                     return self.member_access(self.load_slot(stored, receiver), node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
             let receiver = try self.expression(node.children.get(0))

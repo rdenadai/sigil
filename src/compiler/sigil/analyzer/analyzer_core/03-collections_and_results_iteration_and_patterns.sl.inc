@@ -374,7 +374,8 @@
         let wide_choice = expected in ['@wide-float', 'float64'] and self.is_numeric_choice(node, 'float64')
         let refined_choice = self.records.refinements.get(self.refinement_target(expected)) is RefinementLayout
         let hint = (wide_choice ? '@wide-float' :
-                    refined_choice or self.records.junction(expected) or self.records.base(expected) == 'Result' ? expected : '')
+                    refined_choice or expected == JSON_TYPE or self.records.junction(expected) or
+                    self.records.base(expected) == 'Result' ? expected : '')
         let collection_hint = self.collection_context(expected)
         let left_arm = node.children.get(1)
         let right_arm = node.children.get(2)

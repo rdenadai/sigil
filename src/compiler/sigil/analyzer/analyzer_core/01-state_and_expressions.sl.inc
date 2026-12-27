@@ -415,7 +415,7 @@ export class ScalarAnalysis:
             if node.token.kind == '-' and operand.kind == 'CustomNumericLiteral':
                 return self.custom_numeric_type(node, operand, true)
             let hint = self.refinement_storage_hint(expected)
-            return self.unary_type(node, hint in ['@wide-float', 'float64'] and self.literal_arithmetic(node) ? '@wide-float' : '')
+            return self.unary_type(node, hint in ['@wide-float', 'float64', JSON_TYPE] and self.literal_arithmetic(node) ? '@wide-float' : '')
         if node.kind == 'RangeExpression':
             return self.range_type(node)
         if node.kind == 'StringTemplate':
