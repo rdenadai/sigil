@@ -262,6 +262,11 @@ export class ScalarAnalysis:
             if layout is ClassLayout:
                 return self.class_member(node, layout, node.children.get(1), -1, receiver_kind=receiver, expected=expected)
             return receiver == '' ? '' : self.value_member(node, receiver, node.children.get(1), -1, expected)
+        if node.kind == 'Identifier' and node.children.len() == 1 and node.children.get(0).kind == 'TypeArguments':
+            let binding = self.lookup(node.value)
+            let routine = self.local_functions.get(binding)
+            if routine is Signature:
+                return self.local_function_reference(node, binding, routine, expected)
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`)
@@ -272,7 +277,7 @@ export class ScalarAnalysis:
             if binding >= 0:
                 let routine = self.local_functions.get(binding)
                 if routine is Signature:
-                    self.function_references.append(FunctionReference(routine, node.token))
+                    return self.local_function_reference(node, binding, routine, expected)
                 let original = self.bindings.get(binding).type_name
                 let inferred = self.narrowed.get(binding, original)
                 self.annotate(node, inferred, inferred == original ? '' : '@narrowed', binding_index=binding)

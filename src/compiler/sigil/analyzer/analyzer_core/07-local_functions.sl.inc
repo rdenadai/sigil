@@ -10,49 +10,71 @@
         let parameters: list[Node] = headed ? node.children.get(0).children : []
         let returned: list[Node] = headed ? node.children.get(1).children : []
         let block = headed ? node.children.get(2) : Node('Block', '', node.token, node.children)
+        let generics = self.empty_generics
+        let available = self.active_generics
         if headed:
             let effects = node.children.get(4)
-            if (node.children.get(0).value != '++' or node.children.get(3).children.len() != 0 or
-                effects.value != '' or effects.children.len() != 0):
+            if node.children.get(0).value != '++' or effects.value != '' or effects.children.len() != 0:
                 self.skip(node.token)
                 return
+            let header = node.children.get(3)
+            if header.children.len() > 0:
+                generics := self.generic_names(header, node.token)
+                for parameter in generics.names:
+                    if available.names.contains(parameter):
+                        self.skip(header.token)
+                        return
+                available := self.combined_generics(available, generics)
+                self.set_generic_bounds(header, node.token, available)
+                for parameter in generics.names:
+                    generics.bounds.set(parameter, available.bounds.get(parameter, []))
         if (self.scope == '' or self.constructor or first_yield(block.children) is not None or
             self.lambda_capture_problem(node, parameters) != ''):
             self.skip(node.token)
             return
-        let types: list[string] = []
-        let names: set[string] = {}
-        for parameter in parameters:
-            if parameter.children.len() == 0 or parameter.children.len() > 2 or parameter.value == '_':
-                self.skip(parameter.token)
-                return
-            if not names.add(parameter.value):
-                self.error(node.token, 'E0360', `Parameter '{parameter.value}' already declared`)
-                return
-            let kind = self.annotation(parameter.children.get(0))
-            if kind == '':
-                return
-            types.append(kind)
-        let result = returned.len() == 0 ? 'none' : self.annotation(returned.get(0))
-        if result == '':
-            return
         if block.children.len() > 0 and block.children.get(0).kind == 'ContractClause':
             self.skip(block.children.get(0).token)
             return
-        let signature = Signature(name, node.token, parameters, types, result, block.children, self.empty_generics)
+        let signature = Signature(name, node.token, parameters, [], 'none', block.children, generics)
         signature.module_name := self.module_name
+        let before_signature = self.current_signature
+        let before_generics = self.active_generics
+        self.current_signature := signature
+        self.active_generics := available
+        let complete = self.local_function_types(signature, returned)
+        self.current_signature := before_signature
+        self.active_generics := before_generics
+        if not complete:
+            return
         let parts: list[string] = []
-        for kind in types:
+        for kind in signature.parameter_types:
             parts.append(kind)
-        parts.append(result)
+        parts.append(signature.return_type)
         let closure_kind = self.records.apply_type('Callable', parts)
         let binding = self.bindings.len()
         self.bind_declaration(node, closure_kind, None, immutable_pattern=true)
         self.local_functions.set(binding, signature)
-        self.annotate(node, closure_kind, '@local-function', binding_index=binding)
-        self.local_function_body(signature)
+        let address = generics.names.len() == 0 ? '@local-function' : '@local-generic-function'
+        self.annotate(node, closure_kind, address, binding_index=binding, variant=','.join(generics.names))
+        self.local_function_body(signature, available)
 
-    fn local_function_body(self, signature: Signature) -> None:
+    fn local_function_types(self, signature: Signature, returned: list[Node]) -> bool:
+        let names: set[string] = {}
+        for parameter in signature.parameters:
+            if parameter.children.len() == 0 or parameter.children.len() > 2 or parameter.value == '_':
+                self.skip(parameter.token)
+                return false
+            if not names.add(parameter.value):
+                self.error(signature.token, 'E0360', `Parameter '{parameter.value}' already declared`)
+                return false
+            let kind = self.annotation(parameter.children.get(0))
+            if kind == '':
+                return false
+            signature.parameter_types.append(kind)
+        signature.return_type := returned.len() == 0 ? 'none' : self.annotation(returned.get(0))
+        return signature.return_type != ''
+
+    fn local_function_body(self, signature: Signature, available: GenericParameters) -> None:
         let scope = self.scope
         let current = self.current_signature
         let returns = self.expected_return
@@ -60,6 +82,7 @@
         let finally_depth = self.finally_depth
         let try_scope_depth = self.try_scope_depth
         let effects = self.effect_coverage
+        let generics = self.active_generics
         let known = self.known_integers
         let narrowed = self.narrowed
         let floor = self.local_function_floor
@@ -71,6 +94,7 @@
         self.finally_depth := 0
         self.try_scope_depth := 0
         self.effect_coverage := []
+        self.active_generics := available
         self.narrowed := {}
         self.local_function_floor := self.bindings.len()
         let before = self.errors.len()
@@ -104,6 +128,70 @@
         self.finally_depth := finally_depth
         self.try_scope_depth := try_scope_depth
         self.effect_coverage := effects
+        self.active_generics := generics
         self.known_integers := known
         self.narrowed := narrowed
         self.local_function_floor := floor
+
+    fn local_function_reference(self, node: Node, binding: int64, signature: Signature, expected: string) -> string:
+        self.function_references.append(FunctionReference(signature, node.token))
+        let template = self.bindings.get(binding).type_name
+        let parameters = signature.generics.names
+        if parameters.len() == 0 and node.children.len() == 0:
+            self.annotate(node, template, binding_index=binding)
+            return template
+        let substitutions: map[string, string] = {}
+        if node.children.len() == 0:
+            if self.records.is_callable_kind(expected):
+                let conflict = self.records.infer(template, expected, {}, substitutions)
+                if conflict != '':
+                    self.error(node.token, 'E0373', conflict)
+                    return ''
+        else:
+            let written = node.children.get(0).children
+            if written.len() != parameters.len():
+                self.error(node.token, 'E0372', `Function '{node.value}' expects {parameters.len()} type argument(s), got {written.len()}`)
+                return ''
+            for index in 0..written.len():
+                let kind = self.annotation(written.get(index))
+                if kind == '':
+                    return ''
+                substitutions.set(`${parameters.get(index)}`, kind)
+        let arguments: list[string] = []
+        for name in parameters:
+            let kind = substitutions.get(`${name}`, '')
+            if kind == '':
+                self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`)
+                return ''
+            if self.records.stores_c_pointer(kind):
+                self.error(node.token, 'E0338', `Type argument {name} of '{signature.name}' is {kind}; a C pointer cannot be a type argument`,
+                           help='Pass the C pointer to a function that is not generic')
+                return ''
+            arguments.append(kind)
+        let failure = self.records.validate_bounds(signature.generics, substitutions, self.active_generics, node.token)
+        if failure is AnalysisIssue:
+            return self.annotation_issue(failure)
+        if signature.generics.bounds.len() > 0:
+            self.bound_checks.append(BoundUse(signature.generics, substitutions, self.active_generics, node.token))
+        for kind in signature.type_uses:
+            if self.checked_collection(self.records.substitute(kind, substitutions), node.token) == '':
+                return ''
+        for kind in signature.hash_uses:
+            if not self.check_hashed_value(self.records.substitute(kind, substitutions), node.token):
+                return ''
+        self.collection_checks.append(CollectionCheck(signature, substitutions, signature.type_uses.len(),
+                                                       signature.hash_uses.len(), node.token))
+        for kind in signature.iteration_uses:
+            if not self.check_iteration_element(self.records.substitute(kind, substitutions), node.token):
+                return ''
+        if not self.validate_print_uses(signature, substitutions, node.token):
+            return ''
+        let types: list[string] = []
+        for kind in signature.parameter_types:
+            types.append(self.records.substitute(kind, substitutions))
+        let returns = self.records.substitute(signature.return_type, substitutions)
+        let closure_kind = self.records.apply_type('Callable', [...types, returns])
+        if self.capture_types:
+            self.capture_specialized_call(node, [], arguments, types, substitutions)
+        self.annotate(node, closure_kind, '@local-function-reference', binding_index=binding)
+        return closure_kind
