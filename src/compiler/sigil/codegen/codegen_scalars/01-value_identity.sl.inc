@@ -26,6 +26,6 @@
             return Ok(self.output(`icmp ne i8 {result}, 0`))
         if floating(left.kind):
             return Ok(self.output(`fcmp oeq {self.layouts.llvm_type(left.kind)} {left.value}, {right.value}`))
-        if width(left.kind) != 0 or self.layouts.reference_family(left.kind) in ['list', 'map', 'set']:
+        if width(left.kind) != 0 or self.layouts.reference_family(left.kind) in ['list', 'map', 'set', 'range']:
             return Ok(self.output(`icmp eq {self.layouts.llvm_type(left.kind)} {left.value}, {right.value}`))
         return Err(unsupported(node))

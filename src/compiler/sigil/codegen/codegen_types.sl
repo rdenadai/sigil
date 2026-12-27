@@ -278,6 +278,8 @@ export class LoweredTypes:
             self.text_types.append(kind)
 
     pub fn reference_family(self, kind: string) -> string:
+        if kind in ['range[int32]', 'range[int64]', 'range[int8]', 'range[byte]']:
+            return 'range'
         if kind == 'string':
             return 'string'
         if list_element(kind) != '':
@@ -338,6 +340,8 @@ export class LoweredTypes:
         return true
 
     pub fn hashable(self, kind: string, payload: bool = false) -> bool:
+        if self.reference_family(kind) == 'range':
+            return true
         if scalar(kind) or kind == 'none' or self.enums.get(kind) is EnumLayout or self.protocols.get(kind) is LoweredProtocol:
             return true
         if kind.starts_with('array['):

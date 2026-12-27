@@ -57,6 +57,9 @@
             return self.output(`call i64 @.sigil.class.hash(ptr {value})`)
         if family == 'enum':
             return self.hash_enum(value)
+        if family == 'range':
+            let suffix = kind == 'range[int64]' ? '_i64' : ''
+            return self.output(`call i64 @sigil_range_hash{suffix}(ptr {value})`)
         if family in ['list', 'array', 'map', 'set']:
             return self.output(`call i64 @sigil_{family}_hash(ptr {value})`)
         let ty = self.layouts.llvm_type(kind)

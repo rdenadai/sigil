@@ -48,6 +48,8 @@
         if object_layout is LoweredClass:
             return self.output(`call i1 @.sigil.class.equal(ptr {left}, ptr {right})`)
         let family = self.layouts.reference_family(kind)
+        if family == 'range':
+            return self.equal_ranges(kind, left, right)
         if family in ['string', 'list', 'array', 'map', 'set']:
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)

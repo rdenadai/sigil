@@ -6,9 +6,9 @@
         let found = ''
         if annotation is Annotation and annotation.reference_module == '@tuple-membership':
             found := try self.tuple_contains(lhs, rhs, annotation.reference_name.split(','))
-        else if kind.starts_with('range[') and self.inline_range(rhs):
+        else if kind.starts_with('range['):
             let item = try self.range_number(lhs)
-            found := self.range_contains(try self.range_bounds(rhs), item)
+            found := self.range_contains(try self.range_source(rhs), item)
         else:
             let family = self.layouts.reference_family(kind)
             let element = match family:
@@ -70,6 +70,9 @@
         let distance = self.output(`select i1 {bounds.forward}, i64 {distance_up}, i64 {distance_down}`)
         let negative = self.output(`sub i64 0, {bounds.stride}`)
         let stride = self.output(`select i1 {bounds.forward}, i64 {bounds.stride}, i64 {negative}`)
-        let offset = self.output(`urem i64 {distance}, {stride}`)
+        let nonzero = self.output(`icmp ne i64 {stride}, 0`)
+        let safe_stride = self.output(`select i1 {nonzero}, i64 {stride}, i64 1`)
+        let offset = self.output(`urem i64 {distance}, {safe_stride}`)
         let aligned = self.output(`icmp eq i64 {offset}, 0`)
-        return self.output(`and i1 {within}, {aligned}`)
+        let valid = self.output(`and i1 {within}, {nonzero}`)
+        return self.output(`and i1 {valid}, {aligned}`)

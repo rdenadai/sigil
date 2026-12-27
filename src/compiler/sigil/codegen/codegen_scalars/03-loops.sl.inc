@@ -112,11 +112,36 @@
         return Ok(false)
 
     fn inline_range(self, source: Node) -> bool:
-        return source.kind == 'RangeExpression' or (source.kind == 'CallExpression' and source.value == 'range' and
+        if source.kind == 'RangeExpression':
+            return true
+        if source.kind != 'CallExpression' or source.value != 'range':
+            return false
+        let annotation = self.kinds.get(key(source.kind, source.token, source.value))
+        return (annotation is Annotation and annotation.reference_module == '' and
             self.signatures.get(qualified(self.scope, 'range')) is None)
+
+    fn equal_ranges(self, kind: string, left: string, right: string) -> string:
+        # Inactive aggregate payloads are null and may participate in equality.
+        let same = self.output(`icmp eq ptr {left}, {right}`)
+        let left_present = self.output(`icmp ne ptr {left}, null`)
+        let right_present = self.output(`icmp ne ptr {right}, null`)
+        let compare = self.output(`and i1 {left_present}, {right_present}`)
+        let label = self.next_label()
+        self.lines.append(`    br i1 {compare}, label %compare_ranges{label}, label %absent_range{label}`)
+        self.lines.append(`absent_range{label}:`)
+        self.lines.append(`    br label %ranges_compared{label}`)
+        self.lines.append(`compare_ranges{label}:`)
+        let suffix = kind == 'range[int64]' ? '_i64' : ''
+        let status = self.output(`call i8 @sigil_range_equals{suffix}(ptr {left}, ptr {right})`)
+        let equal = self.output(`icmp ne i8 {status}, 0`)
+        self.lines.append(`    br label %ranges_compared{label}`)
+        self.lines.append(`ranges_compared{label}:`)
+        return self.output(`phi i1 [ {same}, %absent_range{label} ], [ {equal}, %compare_ranges{label} ]`)
 
     fn range_bounds(self, source: Node) -> Result[RangeBounds, CodegenError]:
         let count = source.children.len()
+        if count < 1 or count > 3:
+            return Err(unsupported(source))
         let start = count == 1 ? '0' : try self.range_number(source.children.get(0))
         let stop = try self.range_number(source.children.get(count == 1 ? 0 : 1))
         let stride = '1'
@@ -130,17 +155,56 @@
             stride := self.output(`select i1 {descending}, i64 -1, i64 1`)
         let forward = self.output(`icmp sgt i64 {stride}, 0`)
         return Ok(RangeBounds { start: start, stop: stop, stride: stride, forward: forward,
-            inclusive: source.kind == 'RangeExpression' and source.value == '..=' })
+            inclusive: source.kind == 'RangeExpression' and source.value == '..=' ? 'true' : 'false' })
+
+    fn range_value(self, source: Node, kind: string) -> Result[Operand, CodegenError]:
+        let bounds = try self.range_bounds(source)
+        let inclusive = self.output(`zext i1 {bounds.inclusive} to i8`)
+        if kind == 'range[int64]':
+            let result = self.output(`call ptr @sigil_range_new_i64(i64 {bounds.start}, i64 {bounds.stop}, i64 {bounds.stride}, i8 {inclusive})`)
+            return Ok(Operand { kind: kind, value: result, owned: true })
+        let start = self.output(`trunc i64 {bounds.start} to i32`)
+        let stop = self.output(`trunc i64 {bounds.stop} to i32`)
+        let stride = self.output(`trunc i64 {bounds.stride} to i32`)
+        let result = self.output(`call ptr @sigil_range_new(i32 {start}, i32 {stop}, i32 {stride}, i8 {inclusive})`)
+        return Ok(Operand { kind: kind, value: result, owned: true })
+
+    fn read_range_bound(self, range: Operand, index: int64) -> string:
+        let wide = range.kind == 'range[int64]'
+        let ty = wide ? 'i64' : 'i32'
+        # These are the payload views of SigilRange and SigilRange64 in iterator.c.
+        let shape = `\{ {ty}, {ty}, {ty}, i8 \}`
+        let slot = self.output(`getelementptr inbounds {shape}, ptr {range.value}, i32 0, i32 {index}`)
+        if index == 3:
+            let value = self.output(`load i8, ptr {slot}`)
+            return self.output(`icmp ne i8 {value}, 0`)
+        let value = self.output(`load {ty}, ptr {slot}`)
+        return wide ? value : self.output(`sext i32 {value} to i64`)
+
+    fn range_source(self, source: Node) -> Result[RangeBounds, CodegenError]:
+        if self.inline_range(source):
+            return self.range_bounds(source)
+        let value = try self.expression(source)
+        if not value.kind.starts_with('range['):
+            return Err(unsupported(source))
+        let start = self.read_range_bound(value, 0)
+        let stop = self.read_range_bound(value, 1)
+        let stride = self.read_range_bound(value, 2)
+        let inclusive = self.read_range_bound(value, 3)
+        self.release(value)
+        let forward = self.output(`icmp sgt i64 {stride}, 0`)
+        return Ok(RangeBounds { start: start, stop: stop, stride: stride, forward: forward, inclusive: inclusive })
 
     fn range_before_stop(self, bounds: RangeBounds, item: string) -> string:
-        let less = bounds.inclusive ? 'sle' : 'slt'
-        let greater = bounds.inclusive ? 'sge' : 'sgt'
-        let increasing = self.output(`icmp {less} i64 {item}, {bounds.stop}`)
-        let decreasing = self.output(`icmp {greater} i64 {item}, {bounds.stop}`)
-        return self.output(`select i1 {bounds.forward}, i1 {increasing}, i1 {decreasing}`)
+        let increasing = self.output(`icmp slt i64 {item}, {bounds.stop}`)
+        let decreasing = self.output(`icmp sgt i64 {item}, {bounds.stop}`)
+        let before = self.output(`select i1 {bounds.forward}, i1 {increasing}, i1 {decreasing}`)
+        let at_stop = self.output(`icmp eq i64 {item}, {bounds.stop}`)
+        let at_end = self.output(`and i1 {bounds.inclusive}, {at_stop}`)
+        return self.output(`or i1 {before}, {at_end}`)
 
     fn range_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
-        let bounds = try self.range_bounds(source)
+        let bounds = try self.range_source(source)
         let position = self.entry_slot('i64')
         let label = self.next_label()
         let condition = `range_test{label}`
@@ -149,7 +213,8 @@
         let next_block = `range_next{label}`
         let done = `range_done{label}`
         self.lines.append(`    store i64 {bounds.start}, ptr {position}`)
-        self.lines.append(`    br label %{condition}`)
+        let empty = self.output(`icmp eq i64 {bounds.stride}, 0`)
+        self.lines.append(`    br i1 {empty}, label %{done}, label %{condition}`)
         self.lines.append(`{condition}:`)
         let current = self.output(`load i64, ptr {position}`)
         let enters = self.range_before_stop(bounds, current)
@@ -187,6 +252,6 @@
             return self.collection_for(node, source, 'map', mapping.get(0), mapping.get(1))
         if kind == 'string':
             return self.string_for(node, source)
-        if kind.starts_with('range[') and self.inline_range(source):
+        if kind.starts_with('range['):
             return self.range_for(node, source, kind.slice(6, kind.len() - 1))
         return Err(unsupported(node))

@@ -62,7 +62,7 @@ record RangeBounds:
     stop: string
     stride: string
     forward: string
-    inclusive: bool
+    inclusive: string
 
 class ScalarFunction:
     lines: list[string] = []
@@ -303,6 +303,8 @@ class ScalarFunction:
             return Ok(self.load_slot(stored, kind))
         if node.kind == 'RecordLiteral':
             return self.record_expression(node, kind)
+        if kind.starts_with('range[') and self.inline_range(node):
+            return self.range_value(node, kind)
         if node.kind == 'ListLiteral':
             return self.list_literal(node, kind)
         if node.kind == 'ArrayLiteral':
@@ -769,7 +771,8 @@ class ScalarFunction:
         let family = self.layouts.reference_family(left.kind)
         let aggregate = (left.kind.starts_with('tuple[') or tagged_parts(left.kind).len() != 0 or
             self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
-        if left.kind == right.kind and (family in ['class', 'enum', 'list', 'array', 'map', 'set'] or aggregate):
+        if left.kind == right.kind and (family in ['class', 'enum', 'list', 'array', 'map', 'set'] or
+            aggregate or left.kind.starts_with('range[')):
             if predicate not in ['eq', 'ne']:
                 if family == 'class' or left.kind.starts_with('tuple['):
                     let order = try self.derived_order(left, right, operator)
