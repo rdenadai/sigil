@@ -290,7 +290,7 @@
             self.error(member.token, 'E0374', `Constructor 'new' cannot be async`)
             return
         let pure = params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit' and effects.children.len() == 0
-        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or (pure or constructor) and effects.children.len() != 0:
+        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or pure and effects.children.len() != 0:
             self.skip(member.token)
             return
         let required = self.declared_effects(effects)
@@ -352,7 +352,7 @@
                     self.error(part.token, 'E0400', 'A constructor takes only `requires`: a class has no invariant',
                                help='Use a record with an `invariant`, or a function that builds the object and has the `ensures`')
                     return
-                if (part.value not in ['requires', 'ensures'] or effects.children.len() != 0 or
+                if (part.value not in ['requires', 'ensures'] or not constructor and effects.children.len() != 0 or
                     asynchronous and part.value == 'requires' or part.value == 'ensures' and method_types.names.len() != 0):
                     self.skip(part.token)
                     return
@@ -419,6 +419,7 @@
                 return
         let params: list[Node] = []
         let kinds: list[string] = []
+        let effects: list[string] = []
         let names: map[string, string] = {}
         let repeated: list[string] = []
         let public = true
@@ -433,6 +434,9 @@
             inherited := true
             public := public and method.public
             let signature = self.member_signature(layout.self_kind, owner, method)
+            for required in signature.effects:
+                if not effects.contains(required):
+                    effects.append(required)
             for part in 0..signature.parameters.len():
                 let param = signature.parameters.get(part)
                 let previous = names.get(param.value)
@@ -449,6 +453,7 @@
             return
         if inherited:
             let signature = Signature('new', layout.node.token, params, kinds, layout.self_kind, [], self.empty_generics)
+            signature.effects := effects
             let method = ClassMethod(layout.node, signature, false, public, false)
             method.synthetic := true
             layout.methods.set('new', method)

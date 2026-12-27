@@ -315,6 +315,15 @@
     fn lower_factory(self, layout: LoweredClass) -> Result[list[string], CodegenError]:
         let name = layout.source.name
         let constructor = layout.source.methods.get('new')
+        let parameters: list[string] = []
+        let effectful = constructor is ClassMethod and user_effects(constructor.signature)
+        if effectful:
+            self.returns := name
+            self.effect_handlers := '%handlers'
+            self.effect_signal := '%signal'
+            self.effect_returns := true
+            parameters.append('ptr %handlers')
+            parameters.append('ptr %signal')
         # Field initializers can call other functions with contracts during allocation.
         let caller = constructor is ClassMethod and self.has_precondition(constructor.signature) ? self.take_contract_caller() : ''
         let holder = self.allocate_instance(layout)
@@ -326,7 +335,6 @@
                 let callee = class_symbol(layout.field_owners.get(index), `default.{field.node.value}`)
                 let value = self.object_invoke(callee, field.kind, [], instance)
                 self.store_object_field(self.object_field(holder, layout, index), value)
-        let parameters: list[string] = []
         let result = instance
         if constructor is ClassMethod:
             let arguments: list[Operand] = []
@@ -337,7 +345,10 @@
                 arguments.append(Operand { kind: kind, value: `%p{index}` })
             if caller != '':
                 self.pass_contract_caller(caller)
-            self.object_invoke(class_symbol(name, 'method.new'), 'none', arguments, owned)
+            self.object_invoke(class_symbol(name, 'method.new'), 'none', arguments, owned, effectful)
+            if effectful:
+                # The owned slot can hold a replacement written by the constructor.
+                try self.check_effect_abort()
             result := self.output(`load ptr, ptr {owned}`)
         let _ = self.managed_slots.pop()
         self.lines.append(`    ret ptr {result}`)

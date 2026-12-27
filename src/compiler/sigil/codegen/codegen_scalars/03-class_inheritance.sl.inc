@@ -72,9 +72,7 @@
                                              instance, implicit_parent, forward_parameters, bindings=constructor.signature.class_bindings)
         if self.has_precondition(constructor.signature):
             self.mark_contract_call(node)
-        let result = self.object_invoke(callee, 'none', values, stored.address)
-        self.release_temporaries(start)
-        return Ok(result)
+        return self.invoke_method(callee, constructor.signature, values, start, node, stored.address, result_kind='none')
 
     fn implicit_parent_argument(self, layout: LoweredClass, parameter: Node, receiver: Operand, kind: string) -> Result[Operand, CodegenError]:
         let index = layout.field_index(parameter.value)

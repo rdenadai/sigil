@@ -149,6 +149,12 @@
             if owner.name != layout.name and self.super_anchor is None:
                 let parent = owner.methods.get('new')
                 if parent is ClassMethod:
+                    let before = self.current_signature
+                    self.current_signature := method.signature
+                    let effects_available = self.require_call_effects(parent.signature.effects, method.node.token)
+                    self.current_signature := before
+                    if not effects_available:
+                        return
                     for param in parent.signature.parameters:
                         if param.children.len() == 1 and owner.fields.get(param.value) is None:
                             self.error(method.node.token, 'E0378', 'Constructor must call super(...) for parent constructor arguments')
@@ -312,6 +318,7 @@
             return ''
         let params: list[Node] = []
         let kinds: list[string] = []
+        let effects: list[string] = []
         let names: set[string] = {}
         let providers: list[string] = []
         let found = false
@@ -326,6 +333,9 @@
                 continue
             found := true
             let signature = self.member_signature(layout.self_kind, owner, method)
+            for required in signature.effects:
+                if not effects.contains(required):
+                    effects.append(required)
             for part in 0..signature.parameters.len():
                 let param = signature.parameters.get(part)
                 if names.contains(param.value):
@@ -348,6 +358,7 @@
                     self.error(node.token, 'E0363', 'Multiple-inheritance super requires named arguments')
                     return ''
         let signature = Signature('super', node.token, params, kinds, 'none', [], self.empty_generics)
+        signature.effects := effects
         if parent_signature is Signature:
             signature.body := parent_signature.body
             signature.module_name := parent_module

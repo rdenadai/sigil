@@ -306,3 +306,52 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "local cleanup\n50\n-7\nlocal cleanup\n20\n", "")
+
+
+@pytest.mark.e2e
+def test_native_effectful_constructors_forward_and_clean_up_on_abort(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Content:
+    fn read(prompt: string) -> string:
+        ...
+
+class Base:
+    pub label: string = ''
+    fn new(prompt: string) -> None & {Content}:
+        let retained = [prompt]
+        print(`initializing {prompt}`)
+        self.label := perform Content.read(retained.get(0))
+
+class Leaf(Base):
+    pub flag: bool = false
+    fn new(prompt: string) -> None & {Content}:
+        super(prompt)
+        self.flag := true
+
+class Inherited(Base):
+    pass
+
+fn make(prompt: string) -> string & {Content}:
+    let value = Leaf(prompt)
+    print(value.flag)
+    return value.label
+
+fn main():
+    let text = handle make('first'):
+        effect Content.read(prompt) => resume `<{prompt}>`
+    print(text)
+    let stopped = handle make('stop'):
+        effect Content.read(prompt) => abort `cancelled {prompt}`
+    print(stopped)
+    let inherited = handle Inherited('inherit'):
+        effect Content.read(prompt) => resume `<{prompt}>`
+    print(inherited.label)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "initializing first\ntrue\n<first>\ninitializing stop\ncancelled stop\ninitializing inherit\n<inherit>\n",
+        "",
+    )
