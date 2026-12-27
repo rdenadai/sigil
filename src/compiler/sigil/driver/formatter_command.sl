@@ -5,6 +5,7 @@ import std.formats.encoding as encoding
 from check_command import check_failure
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json
+from formatter_diff import unified_diff
 from formatter_layout import format_source
 from project_manifest import read_metadata
 from source_targets import directory_sources
@@ -16,7 +17,7 @@ extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> i
 extern 'C' fn mkdtemp(pattern: ptr[byte]) -> cstring
 extern 'C' fn rename(source: string, destination: string) -> int32
 
-const USAGE = 'usage: sigil fmt {--stdin [--format=text|json] | [--check] [path ...]}'
+const USAGE = 'usage: sigil fmt {--stdin [--format=text|json] | [--check | --diff] [path ...]}'
 const INPUT_LIMIT: int64 = 10485760
 const WRITE_ACCESS: int32 = 2
 
@@ -25,6 +26,7 @@ class FormatOptions:
     pub output: string = 'text'
     pub stdin: bool = false
     pub check: bool = false
+    pub diff: bool = false
     pub help: bool = false
 
 fn options_from_args(args: list[string]) -> Result[FormatOptions, CodegenError]:
@@ -43,6 +45,8 @@ fn options_from_args(args: list[string]) -> Result[FormatOptions, CodegenError]:
             options.stdin := true
         else if not positional and value == '--check':
             options.check := true
+        else if not positional and value == '--diff':
+            options.diff := true
         else if not positional and value == '--format' and index < args.len():
             options.output := args.get(index)
             index += 1
@@ -52,6 +56,8 @@ fn options_from_args(args: list[string]) -> Result[FormatOptions, CodegenError]:
             return Err(CodegenError { message: `Unknown option '{value}'` })
         else:
             options.sources.append(value)
+    if (options.stdin and (options.diff or options.check)) or (options.diff and options.check):
+        return Err(CodegenError { message: '--stdin, --check and --diff are mutually exclusive' })
     if options.output not in ['text', 'json']:
         return Err(CodegenError { message: 'Expected --format=text or --format=json' })
     if options.stdin and options.sources.len() != 0:
@@ -115,7 +121,7 @@ fn replace_source(filename: string, formatted: string, mode: int32) -> Result[No
     let _ = fs.remove_dir(folder, recursive=true)
     return result
 
-fn format_file(filename: string, check_only: bool) -> Result[int32, Error]:
+fn format_file(filename: string, options: FormatOptions) -> Result[int32, Error]:
     if path.extension(filename).lower() != '.sl':
         return Err(CodegenError { message: `'{filename}' is not a .sl file` })
     let details = try fs.info(filename, follow=false)
@@ -127,32 +133,35 @@ fn format_file(filename: string, check_only: bool) -> Result[int32, Error]:
     let formatted = try format_source(source, filename)
     if formatted == source:
         return Ok(0)
-    if check_only:
+    if options.check:
         print(`would reformat {filename}`)
+        return Ok(1)
+    if options.diff:
+        let _ = try io.stdout().write(unified_diff(filename, source, formatted))
         return Ok(1)
     try replace_source(filename, formatted, details.mode)
     return Ok(0)
 
-fn format_target(filename: string, check_only: bool) -> int32:
-    return match format_file(filename, check_only):
+fn format_target(filename: string, options: FormatOptions) -> int32:
+    return match format_file(filename, options):
         Ok(status) => status
         Err(problem) => check_failure(filename, 'text', problem)
 
-fn format_path(filename: string, check_only: bool) -> int32:
+fn format_path(filename: string, options: FormatOptions) -> int32:
     let directory = match fs.info(filename, follow=false):
         Ok(details) => details.kind == 'directory'
         Err(_) => false
     if not directory:
-        return format_target(filename, check_only)
+        return format_target(filename, options)
     let targets = directory_sources(filename)
     return match targets:
-        Ok(files) => format_paths(files, check_only)
+        Ok(files) => format_paths(files, options)
         Err(problem) => check_failure(filename, 'text', problem)
 
-fn format_paths(filenames: list[string], check_only: bool) -> int32:
+fn format_paths(filenames: list[string], options: FormatOptions) -> int32:
     let status: int32 = 0
     for filename in filenames:
-        let current = format_path(filename, check_only)
+        let current = format_path(filename, options)
         if current > status:
             status := current
     return status
@@ -179,7 +188,7 @@ fn apply_options(options: FormatOptions, input: Result[string, Error]) -> int32:
         return match format_input(input):
             Ok(_) => 0
             Err(problem) => input_failure(problem, options.output)
-    return format_paths(options.sources.len() == 0 ? ['.'] : options.sources, options.check)
+    return format_paths(options.sources.len() == 0 ? ['.'] : options.sources, options)
 
 fn format_usage(problem: CodegenError) -> int32:
     let _ = io.stderr().write_line(problem.message)

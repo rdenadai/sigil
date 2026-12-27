@@ -89,3 +89,42 @@ def test_standalone_format_checks_source_tree_and_ignores_symlinks(native_codege
     assert refused.returncode == 1
     assert b"symlink" in refused.stderr
     assert excluded.read_text() == MESSY
+
+
+def test_standalone_format_diff_reports_changes_without_writing(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "sample.sl"
+    before = "let x=1\rlet y=2"
+    source.write_bytes(before.encode())
+    result = invoke(native_codegen, tmp_path, "--diff", "sample.sl")
+    assert (result.returncode, result.stderr) == (1, b"")
+    assert result.stdout == (
+        b"--- sample.sl\n+++ sample.sl\n@@ -1,2 +1,2 @@\n"
+        b"-let x=1\n-let y=2\n\\ No newline at end of file\n+let x = 1\n+let y = 2\n"
+    )
+    assert source.read_bytes() == before.encode()
+    invalid = invoke(native_codegen, tmp_path, "--diff", "--check", "sample.sl")
+    assert invalid.returncode == 2
+
+
+def test_standalone_format_diff_keeps_source_locations_after_context_gaps(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "sample.sl"
+    unchanged = "".join(f"let item{index} = {index}\n" for index in range(9))
+    source.write_text(f"let first=0\n{unchanged}let last=10\n")
+    result = invoke(native_codegen, tmp_path, "--diff", "sample.sl")
+    assert (result.returncode, result.stderr) == (1, b"")
+    assert result.stdout.decode().splitlines() == [
+        "--- sample.sl",
+        "+++ sample.sl",
+        "@@ -1,4 +1,4 @@",
+        "-let first=0",
+        "+let first = 0",
+        " let item0 = 0",
+        " let item1 = 1",
+        " let item2 = 2",
+        "@@ -8,4 +8,4 @@",
+        " let item6 = 6",
+        " let item7 = 7",
+        " let item8 = 8",
+        "-let last=10",
+        "+let last = 10",
+    ]
