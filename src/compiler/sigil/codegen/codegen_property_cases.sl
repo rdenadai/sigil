@@ -4,15 +4,15 @@ from codegen_types import LoweredTypes, array_parts, element_operations, list_el
 
 # These numbers and the shape layout are shared with src/runtime/testing/property.h.
 const SCALARS = ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']
-const SHAPE_LIST = 11
-const SHAPE_SET = 12
-const SHAPE_MAP = 13
-const SHAPE_ARRAY = 14
-const SHAPE_VARIADIC_TUPLE = 15
-const SHAPE_TUPLE = 16
-const SHAPE_OPTION = 17
-const SHAPE_RESULT = 18
-const SHAPE_NATIVE_UNION = 22
+const SHAPE_LIST: int64 = 11
+const SHAPE_SET: int64 = 12
+const SHAPE_MAP: int64 = 13
+const SHAPE_ARRAY: int64 = 14
+const SHAPE_VARIADIC_TUPLE: int64 = 15
+const SHAPE_TUPLE: int64 = 16
+const SHAPE_OPTION: int64 = 17
+const SHAPE_RESULT: int64 = 18
+const SHAPE_NATIVE_UNION: int64 = 22
 
 record PropertyShape:
     number: int64
