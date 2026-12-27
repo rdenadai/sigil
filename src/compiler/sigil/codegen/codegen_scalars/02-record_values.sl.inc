@@ -51,7 +51,7 @@
         return Ok(Operand { kind: kind, value: aggregate, owned: true })
 
     fn enum_record_expression(self, node: Node, kind: string, variant: string) -> Result[Operand, CodegenError]:
-        let enumeration = self.layouts.enums.get(kind)
+        let enumeration = self.layouts.enum_layout(kind)
         if enumeration is not EnumLayout:
             return Err(unsupported(node))
         let payload_kind = enumeration.records.get(variant, '')

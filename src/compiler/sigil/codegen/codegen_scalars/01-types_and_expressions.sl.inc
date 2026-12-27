@@ -547,7 +547,7 @@ class ScalarFunction:
                 return Err(unsupported(node))
             return Ok(self.load_slot(stored, kind))
         if node.kind == 'RecordLiteral':
-            if object_call is Annotation and object_call.variant != '' and self.layouts.enums.get(kind) is EnumLayout:
+            if object_call is Annotation and object_call.variant != '' and self.layouts.enum_layout(kind) is EnumLayout:
                 return self.enum_record_expression(node, kind, object_call.variant)
             return self.record_expression(node, kind)
         if kind.starts_with('range[') and self.inline_range(node):
@@ -592,7 +592,7 @@ class ScalarFunction:
                 let converted = try self.expression(node.children.get(0))
                 return Ok(Operand { kind: kind, value: converted.value })
         if node.kind == 'ClassMemberAccess':
-            if object_call is Annotation and object_call.reference_module == '' and object_call.variant != '' and self.layouts.enums.get(kind) is EnumLayout:
+            if object_call is Annotation and object_call.reference_module == '' and object_call.variant != '' and self.layouts.enum_layout(kind) is EnumLayout:
                 return Ok(Operand { kind: kind, value: enum_constant(kind, object_call.variant) })
             let imported = self.referenced_global(node)
             if imported is StorageSlot:

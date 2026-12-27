@@ -98,7 +98,7 @@
         if layout is LoweredRecord:
             self.write_record_text(layout, layout.source_name, address)
             return Ok(None)
-        let enumeration = self.layouts.enums.get(kind)
+        let enumeration = self.layouts.enum_layout(kind)
         if enumeration is EnumLayout:
             self.write_enum_text(enumeration, address)
             return Ok(None)

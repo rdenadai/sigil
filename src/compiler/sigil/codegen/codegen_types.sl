@@ -214,6 +214,7 @@ export class LoweredTypes:
     pub field_names: list[string] = []
     pub field_entries: map[string, int64] = {}
     pub modules: map[string, CompileUnit] = {}
+    enum_sources: map[string, EnumLayout] = {}
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
     pub native_handles: map[string, string] = {}
@@ -240,6 +241,7 @@ export class LoweredTypes:
                 if layout.bases.len() > 1:
                     self.has_multiple_inheritance := true
             for layout in unit.analysis.records.local_enums:
+                self.enum_sources.set(layout.name, layout)
                 if layout.generics.names.len() == 0:
                     self.enums.set(layout.name, layout)
             for name, layout in unit.analysis.records.protocols:
@@ -296,6 +298,26 @@ export class LoweredTypes:
                     layout.parents.append(ancestor.name)
                     for above in ancestor.source.parents:
                         pending.append(above)
+
+    pub fn enum_layout(self, kind: string) -> Option[EnumLayout]:
+        let known = self.enums.get(kind)
+        if known is EnumLayout:
+            return known
+        let bracket = kind.find('[') ?? -1
+        if bracket < 0:
+            return None
+        let source = self.enum_sources.get(kind.slice(0, bracket))
+        if source is not EnumLayout:
+            return None
+        if layout_bindings(kind, bracket, source.generics.names) is None:
+            return None
+        let layout = EnumLayout(kind, source.source_name, source.generics)
+        let suffix = kind.slice(bracket, kind.len())
+        for variant in source.variants:
+            let record_name = source.records.get(variant, '')
+            layout.add(variant, `{record_name}{suffix}`)
+        self.enums.set(kind, layout)
+        return layout
 
     pub fn record_layout(self, kind: string) -> Option[LoweredRecord]:
         if kind.starts_with('.refined.'):
@@ -424,7 +446,7 @@ export class LoweredTypes:
             return 'iterator'
         if self.object_layout(kind) is LoweredClass:
             return 'class'
-        if self.enums.get(kind) is EnumLayout:
+        if self.enum_layout(kind) is EnumLayout:
             return 'enum'
         if self.file_handles.contains(kind):
             return 'file'
@@ -485,7 +507,7 @@ export class LoweredTypes:
     pub fn hashable(self, kind: string, payload: bool = false) -> bool:
         if self.reference_family(kind) in ['range', 'matrix']:
             return true
-        if scalar(kind) or kind == 'none' or self.enums.get(kind) is EnumLayout or self.protocols.get(kind) is LoweredProtocol:
+        if scalar(kind) or kind == 'none' or self.enum_layout(kind) is EnumLayout or self.protocols.get(kind) is LoweredProtocol:
             return true
         if kind.starts_with('array['):
             return self.hashable(array_parts(kind).get(0), payload)

@@ -53,7 +53,7 @@
             return self.equal_callables(left, right)
         if kind == 'complex':
             return self.equal_complexes(left, right)
-        if self.layouts.enums.get(kind) is EnumLayout:
+        if self.layouts.enum_layout(kind) is EnumLayout:
             return self.equal_enums(left, right)
         if self.layouts.protocols.get(kind) is LoweredProtocol:
             return self.output(`call i1 @.sigil.protocol.equals({PROTOCOL_VALUE} {left}, {PROTOCOL_VALUE} {right})`)

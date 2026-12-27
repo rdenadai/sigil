@@ -68,7 +68,7 @@
                 if not self.reportable_assertion_value(field.kind, seen):
                     return false
             return true
-        let enumeration = self.layouts.enums.get(kind)
+        let enumeration = self.layouts.enum_layout(kind)
         if enumeration is EnumLayout:
             for variant in enumeration.variants:
                 if not self.reportable_assertion_value(enumeration.records.get(variant, ''), seen):

@@ -36,7 +36,7 @@
         let index = layout.field_index('reason')
         if prefix == '' or index < 0:
             return Err(CodegenError { message: `Native codegen cannot report {error.kind}` })
-        let reason = self.layouts.enums.get(layout.fields.get(index).kind)
+        let reason = self.layouts.enum_layout(layout.fields.get(index).kind)
         if reason is not EnumLayout:
             return Err(CodegenError { message: `Native codegen cannot report the reason of {error.kind}` })
         let names: list[string] = []

@@ -74,7 +74,7 @@
             self.require_pattern(self.union_matches(value, selected), rejected)
             let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
             return self.test_pattern(inner, self.union_payload(value, selected), rejected, names, rests)
-        let enumeration = self.layouts.enums.get(value.kind)
+        let enumeration = self.layouts.enum_layout(value.kind)
         if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
             return self.test_enum_pattern(pattern, value, rejected, names, enumeration, annotation.variant, rests)
         if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern']:

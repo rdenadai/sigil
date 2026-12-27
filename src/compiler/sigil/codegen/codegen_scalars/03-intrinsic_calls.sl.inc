@@ -88,7 +88,7 @@
         return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
 
     fn enum_variant_at(self, kind: string, place: string, node: Node) -> Result[Operand, CodegenError]:
-        let enumeration = self.layouts.enums.get(sum_parts(kind).get(0))
+        let enumeration = self.layouts.enum_layout(sum_parts(kind).get(0))
         if enumeration is not EnumLayout:
             return Err(unsupported(node))
         let pointer = 'null'

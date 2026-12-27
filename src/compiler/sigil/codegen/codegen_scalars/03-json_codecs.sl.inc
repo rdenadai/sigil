@@ -2,7 +2,7 @@
         let family = self.json_collection_family(kind)
         if family != '':
             return `{family}_from_json`
-        if self.layouts.enums.get(kind) is EnumLayout:
+        if self.layouts.enum_layout(kind) is EnumLayout:
             return 'enum_from_json'
         return self.unit.analysis.records.builtin_json_reader(kind)
 
@@ -42,7 +42,7 @@
         if layout is LoweredRecord:
             target := record_static_name(layout.source_name, 'to_json')
             scope := layout.scope
-        else if self.layouts.enums.get(receiver.kind) is EnumLayout:
+        else if self.layouts.enum_layout(receiver.kind) is EnumLayout:
             target := 'enum_to_json'
         else:
             let family = self.json_collection_family(receiver.kind)
