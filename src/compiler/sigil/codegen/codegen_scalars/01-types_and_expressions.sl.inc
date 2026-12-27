@@ -225,6 +225,14 @@ class RecursiveAccumulator:
         self.addition = addition
         self.request = request
 
+class EffectAppendStage:
+    pub statement: Node
+    pub request: Node
+
+    fn new(statement: Node, request: Node):
+        self.statement = statement
+        self.request = request
+
 class EffectSuspension:
     pub computation: Signature
     pub operation: Signature
@@ -240,6 +248,7 @@ class EffectSuspension:
     pub closure: Option[StorageSlot]
     pub capture_tail_call: bool
     pub accumulator: Option[RecursiveAccumulator]
+    pub stages: list[EffectAppendStage] = []
 
     fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
            prefix: list[Node], bindings: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],

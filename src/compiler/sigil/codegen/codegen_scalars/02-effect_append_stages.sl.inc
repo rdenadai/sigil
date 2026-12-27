@@ -1,0 +1,111 @@
+    fn effect_append_stages(self, statements: list[Node], start: int64, saved: set[string],
+                            operation: string) -> list[EffectAppendStage]:
+        if start + 3 > statements.len():
+            return []
+        let finish = statements.get(statements.len() - 1)
+        if finish.kind != 'ReturnStatement' or finish.children.len() != 1:
+            return []
+        let result = finish.children.get(0)
+        let value = result.kind == 'CastExpression' ? result.children.get(0) : result
+        if not self.tail_capture_quiet(value) and self.effect_list_member(value, saved, 'len', 0) is None:
+            return []
+        let stages: list[EffectAppendStage] = []
+        for index in start..(statements.len() - 1):
+            let statement = statements.get(index)
+            let member = self.effect_list_member(statement, saved, 'append', 1)
+            if member is not Node:
+                return []
+            let text = member.children.get(0)
+            if text.kind != 'StringTemplate' or text.children.len() != 1:
+                return []
+            let request = text.children.get(0)
+            if (request.kind != 'PerformExpression' or
+                self.effect_key(request.children.get(request.children.len() - 1)) != operation):
+                return []
+            for argument in 0..(request.children.len() - 1):
+                let value = request.children.get(argument)
+                if (value.kind not in ['Identifier', 'IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'CharLiteral', 'ByteLiteral'] or
+                    not self.suspension_value(self.node_kind(value))):
+                    return []
+            stages.append(EffectAppendStage(statement, request))
+        return stages
+
+    fn effect_list_member(self, node: Node, saved: set[string], name: string, arity: int64) -> Option[Node]:
+        if node.kind != 'ClassMemberAccess' or not saved.contains(node.value) or node.children.len() != 1:
+            return None
+        let member = node.children.get(0)
+        if member.kind != 'CallExpression' or member.value != name or member.children.len() != arity:
+            return None
+        let info = self.kinds.get(key(member.kind, member.token, member.value))
+        if info is not Annotation or info.reference_module != '@collection' or info.reference_name != 'list[string]':
+            return None
+        return member
+
+    fn effect_append_cleanup(self, cleanup: list[Node], saved: set[string]) -> bool:
+        for statement in cleanup:
+            let info = self.kinds.get(key(statement.kind, statement.token, statement.value))
+            if (statement.kind != 'CallExpression' or statement.value != 'print' or statement.children.len() != 1 or
+                info is Annotation and info.reference_module != '' or self.signatures.get(qualified(self.scope, 'print')) is Signature):
+                return false
+            let argument = statement.children.get(0)
+            let parts = argument.kind == 'StringTemplate' ? argument.children : [argument]
+            for part in parts:
+                if part.kind == 'Identifier' and saved.contains(part.value) and self.node_kind(part) == 'list[string]':
+                    continue
+                if not self.tail_capture_quiet(part):
+                    return false
+        return true
+
+    fn emit_append_suspensions(self, label: string, first: EffectResumption, discard: string,
+                               suspension: EffectSuspension) -> Result[None, CodegenError]:
+        let last = suspension.stages.len() - 1
+        let final_stage = suspension.stages.get(last)
+        let final = EffectResumption { ...first, callback: `{first.callback}.{last}` }
+        let tail = EffectSuspension(suspension.computation, suspension.operation, final_stage.request, suspension.cleanup,
+                                    suspension.prefix, suspension.bindings, suspension.outer_prefix_count, suspension.remainder,
+                                    suspension.frame_kinds, None)
+        try self.emit_suspended_effect(final, discard, tail)
+        for index in 0..last:
+            let current = suspension.stages.get(index)
+            let next = suspension.stages.get(index + 1)
+            let entry = index == 0 ? first.callback : `{first.callback}.{index}`
+            let callback = `{first.callback}.{index + 1}`
+            try self.emit_append_stage(label, entry, callback, discard, first, suspension, current, next)
+        return Ok(None)
+
+    # The frame keeps the initial bindings alive; appends share the same list.
+    # Each pending request owns its choice to consume or discard this stage.
+    fn emit_append_stage(self, label: string, entry: string, callback: string, discard: string, first: EffectResumption,
+                         suspension: EffectSuspension, current: EffectAppendStage, next: EffectAppendStage) -> Result[None, CodegenError]:
+        let continuation = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                          self.element_types, self.native_declarations, self.global_slots)
+        continuation.returns := first.returned
+        continuation.effect_returns := true
+        continuation.effect_handlers := '%handlers'
+        continuation.effect_signal := '%signal'
+        continuation.replaced_perform := current.request.token
+        continuation.performed_value := first.argument
+        let frame_shape = self.effect_storage_type(suspension.frame_kinds)
+        let parameters = suspension.computation.parameters
+        continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, parameters)
+        continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, suspension.bindings, offset=parameters.len())
+        if try continuation.statement(current.statement):
+            return Err(unsupported(current.statement))
+
+        let shape = self.effect_argument_type(suspension.operation)
+        let payload = continuation.entry_slot(shape)
+        try continuation.save_operation_arguments(next.request, suspension.operation, shape, payload)
+        let consumed = continuation.entry_slot('i1')
+        continuation.lines.append(`    store i1 false, ptr {consumed}`)
+        let resumption = EffectResumption { ...first, callback: callback, handlers: '%handlers', signal: '%signal',
+                                            frame: '%frame', original_used: consumed }
+        let arguments = continuation.split_clause_arguments(resumption, '%handlers', payload, true)
+        let returned = self.layouts.llvm_type(first.returned)
+        let result = continuation.output(`call {returned} @{label}.clause({', '.join(arguments)})`)
+        continuation.emit_split_discard(continuation.next_label(), consumed, discard, '%frame')
+        try continuation.check_effect_abort()
+        try continuation.emit_return_value(Operand { kind: first.returned, value: result })
+        let argument = self.layouts.payload_type(first.argument)
+        let header = `internal {returned} {entry}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`
+        self.native_declarations.set(entry, '\n'.join(continuation.defined_function(header, continuation.lines)))
+        return Ok(None)

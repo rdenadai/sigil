@@ -545,3 +545,54 @@ fn main():
         expected,
         input_data=f"{answer}\n",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("extra", "clause", "expected"),
+    [
+        (
+            "",
+            """            if x != 1:
+                return resume x
+            let first = resume 1
+            let second = resume 9
+            return first + second""",
+            "opened\nclosed [n, 1, 2]\nclosed [n, 1, 2, 9, 2]\nclosed [n, 1, 2, 9, 2]\n8\n",
+        ),
+        (
+            "        held.append(`{perform Ask.ask(3)}`)\n",
+            """            let result = resume x
+            return result""",
+            "opened\n" + "closed [n, 1, 2, 3]\n" * 4 + "4\n",
+        ),
+    ],
+)
+def test_multishot_keeps_list_mutations_across_consecutive_suspensions(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str, clause: str, expected: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        f"""effect Ask:
+    fn ask(x: int32) -> int32:
+        ...
+
+fn asks(name: string) -> int32 & {{Ask}}:
+    let held = [name]
+    print('opened')
+    try:
+        held.append(`{{perform Ask.ask(1)}}`)
+        held.append(`{{perform Ask.ask(2)}}`)
+{extra}        return int32(held.len())
+    finally:
+        print(`closed {{held}}`)
+
+fn main():
+    let end: int32 = handle asks('n'):
+        effect Ask.ask(x):
+{clause}
+    print(end)
+""",
+        expected,
+    )

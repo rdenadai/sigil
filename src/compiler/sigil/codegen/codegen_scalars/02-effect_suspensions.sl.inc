@@ -71,6 +71,29 @@
         let request_node: Option[Node] = None
         let prefix_performs = false
         for statement in statements:
+            if wrapped is Node and forwarding is None and prefix.len() == outer_prefix_count and node.children.len() == 2:
+                let stages = self.effect_append_stages(statements, outer_prefix_count, used, operation_key)
+                if stages.len() != 0:
+                    if (subject.children.len() != computation.parameters.len() or
+                        not self.effect_append_cleanup(cleanup, used)):
+                        return Err(unsupported(clause))
+                    for argument in subject.children:
+                        if not self.tail_capture_quiet(argument):
+                            return Err(unsupported(argument))
+                    for earlier in prefix:
+                        if earlier.kind == 'CallExpression' and not self.effect_append_cleanup([earlier], used):
+                            return Err(unsupported(earlier))
+                    let operation = try self.effect_operation(reference)
+                    if not self.suspension_value(kind) or not self.suspension_value(operation.return_type):
+                        return Err(unsupported(clause))
+                    for parameter in operation.parameter_types:
+                        if not self.suspension_value(parameter):
+                            return Err(unsupported(clause))
+                    let remainder = self.suspension_remainder(wrapped, statements, statements.len() - 2)
+                    let suspension = EffectSuspension(computation, operation, stages.get(0).request, cleanup, prefix,
+                                                      saved, outer_bindings, remainder, frame_kinds, None)
+                    suspension.stages := stages
+                    return self.emit_suspension(node, clause, kind, suspension)
             if statement.kind == 'CallExpression' and statement.value == 'print' and self.suspension_input_call(statement):
                 prefix.append(statement)
                 continue
@@ -263,14 +286,13 @@
         let resumption = EffectResumption { callback: `@{label}.resumption`, argument: operation.return_type,
             returned: kind, handlers: self.effect_handlers, signal: self.effect_signal, original_used: original_used, frame: frame }
         let discard = `@{label}.discard`
-        try self.emit_suspended_effect(resumption, discard, suspension)
-        let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments)
-        let consumed = self.output(`load i1, ptr {original_used}`)
-        self.lines.append(`    br i1 {consumed}, label %effect_split_join{id}, label %effect_split_discard{id}`)
-        self.lines.append(`effect_split_discard{id}:`)
-        self.lines.append(`    call void {discard}(ptr {frame})`)
-        self.lines.append(`    br label %effect_split_join{id}`)
-        self.lines.append(`effect_split_join{id}:`)
+        let staged = suspension.stages.len() != 0
+        if staged:
+            try self.emit_append_suspensions(label, resumption, discard, suspension)
+        else:
+            try self.emit_suspended_effect(resumption, discard, suspension)
+        let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments, staged=staged)
+        self.emit_split_discard(id, original_used, discard, frame)
         try self.check_effect_abort()
         self.release_temporaries(start)
         self.lines.append(`    store {ty} {result.value}, ptr {result_slot}`)
@@ -581,8 +603,23 @@
         self.native_declarations.set(resumption.callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(None)
 
+    fn emit_split_discard(self, id: string, original_used: string, discard: string, frame: string) -> None:
+        let consumed = self.output(`load i1, ptr {original_used}`)
+        self.lines.append(`    br i1 {consumed}, label %effect_split_join{id}, label %effect_split_discard{id}`)
+        self.lines.append(`effect_split_discard{id}:`)
+        self.lines.append(`    call void {discard}(ptr {frame})`)
+        self.lines.append(`    br label %effect_split_join{id}`)
+        self.lines.append(`effect_split_join{id}:`)
+
+    fn split_clause_arguments(self, resumption: EffectResumption, outer: string, payload: string, staged: bool) -> list[string]:
+        let arguments = [`ptr {outer}`, `ptr {resumption.handlers}`, `ptr {resumption.signal}`, `ptr {resumption.original_used}`,
+                         `ptr {resumption.frame}`, `ptr {payload}`]
+        if staged:
+            arguments.append(`ptr {resumption.callback}`)
+        return arguments
+
     fn emit_split_clause(self, label: string, clause: Node, resumption: EffectResumption, outer: string,
-                         operation: Signature, payload: string) -> Result[Operand, CodegenError]:
+                         operation: Signature, payload: string, staged: bool = false) -> Result[Operand, CodegenError]:
         let written: list[Node] = []
         let captures: set[string] = {}
         let excluded: set[string] = {}
@@ -593,6 +630,8 @@
             let node = clause.children.get(index)
             written.append(node)
             self.collect_lambda_captures(node, excluded, captures)
+        if staged and captures.len() != 0:
+            return Err(unsupported(clause))
         let names: list[string] = []
         for name in captures:
             names.append(name)
@@ -605,12 +644,14 @@
         emitter.effect_returns := true
         emitter.effect_handlers := '%outside'
         emitter.effect_signal := '%signal'
-        emitter.effect_resumption := EffectResumption { ...resumption, handlers: '%handlers', signal: '%signal',
-            original_used: '%original_used', frame: '%frame' }
+        let callback_argument = staged ? '%resume_at' : resumption.callback
+        emitter.effect_resumption := EffectResumption { ...resumption, callback: callback_argument, handlers: '%handlers',
+            signal: '%signal', original_used: '%original_used', frame: '%frame' }
         emitter.bind_suspension_values('%arguments', self.effect_argument_type(operation), operation.parameter_types, bindings)
         let parameters = ['ptr %outside', 'ptr %handlers', 'ptr %signal', 'ptr %original_used', 'ptr %frame', 'ptr %arguments']
-        let arguments = [`ptr {outer}`, `ptr {resumption.handlers}`, `ptr {resumption.signal}`, `ptr {resumption.original_used}`,
-                         `ptr {resumption.frame}`, `ptr {payload}`]
+        if staged:
+            parameters.append('ptr %resume_at')
+        let arguments = self.split_clause_arguments(resumption, outer, payload, staged)
         for index in 0..names.len():
             let name = names.get(index)
             let slot = self.values.get(name)
