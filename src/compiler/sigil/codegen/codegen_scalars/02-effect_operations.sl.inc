@@ -101,6 +101,8 @@
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if single_shot_clause(clause) is None:
+                if node.children.get(0).kind == 'PerformExpression':
+                    return self.handle_direct_suspension(node, clause, kind)
                 return self.handle_single_suspension(node, clause, kind)
         let outer = self.effect_handlers
         let previous_signal = self.effect_signal

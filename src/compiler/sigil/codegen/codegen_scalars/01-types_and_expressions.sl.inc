@@ -207,19 +207,21 @@ class EffectSuspension:
     pub request: Node
     pub cleanup: list[Node]
     pub prefix: list[Node]
+    pub bindings: list[Node]
     pub outer_prefix_count: int64
     pub remainder: list[Node]
     pub frame_kinds: list[string]
     pub forwarding: Option[EffectForward]
 
     fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
-           prefix: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],
+           prefix: list[Node], bindings: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],
            forwarding: Option[EffectForward]):
         self.computation = computation
         self.operation = operation
         self.request = request
         self.cleanup = cleanup
         self.prefix = prefix
+        self.bindings = bindings
         self.outer_prefix_count = outer_prefix_count
         self.remainder = remainder
         self.frame_kinds = frame_kinds
