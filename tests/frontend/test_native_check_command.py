@@ -625,3 +625,21 @@ def test_native_reports_invalid_matrix_conversions(
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == code
     assert message in diagnostic["message"]
+
+
+def test_legacy_check_matches_sigilc_editor_diagnostics(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from src.main import main as legacy_main
+
+    entry = tmp_path / "main.sl"
+    entry.write_text("fn main() -> int32:\n    return false\n", encoding="utf-8")
+    arguments = ["--check", str(entry), "--format", "json"]
+    assert legacy_main(arguments) == 0
+    reference = capsys.readouterr()
+    native = subprocess.run(
+        [native_check_binary, "legacy", *arguments], cwd=tmp_path, capture_output=True, text=True, timeout=20
+    )
+    assert (native.returncode, native.stderr) == (0, reference.err)
+    assert json.loads(native.stdout) == json.loads(reference.out)
+    assert list(tmp_path.iterdir()) == [entry]

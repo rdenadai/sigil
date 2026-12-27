@@ -1,3 +1,4 @@
+import std.chrono.time as time
 import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
@@ -62,6 +63,7 @@ export class BuildPlan:
     pub linker_args: list[string] = []
     pub program_args: list[string] = []
     pub run: bool = false
+    pub legacy_run: bool = false
 
 class TestCompilation:
     pub units: list[CompileUnit]
@@ -345,12 +347,14 @@ fn bad_options(message: string) -> BuildPlan:
     let _ = io.stderr().write_line(USAGE)
     return stopped(2)
 
-export fn prepare_build(args: list[string]) -> BuildPlan:
+export fn prepare_build(args: list[string], legacy: bool = false) -> BuildPlan:
     if args.len() == 0 or args.get(0) not in ['build', 'run']:
         return stopped(0)
-    return match read_options(args):
+    let plan = match read_options(args):
         Ok(options) => help_or_build(options)
         Err(issue) => bad_options(issue.message)
+    plan.legacy_run := legacy and plan.run
+    return plan
 
 async fn invoke(program: string, args: list[string]) -> int32:
     let launched = await process.start(program, args, kill_on_drop=true)
@@ -400,7 +404,14 @@ export async fn finish_build(plan: BuildPlan) -> int32:
             break
     if status == 0:
         if plan.run:
-            status := await invoke(plan.artifacts.get(0).staged, plan.program_args)
+            let program = plan.artifacts.get(0).staged
+            if plan.legacy_run:
+                let result = await time.timeout(invoke(program, plan.program_args), time.seconds(10.0))
+                status := match result:
+                    Ok(code) => code
+                    Err(_) => legacy_timeout(program, plan.program_args)
+            else:
+                status := await invoke(program, plan.program_args)
         else:
             for artifact in plan.artifacts:
                 status := publish(artifact)
@@ -408,6 +419,12 @@ export async fn finish_build(plan: BuildPlan) -> int32:
                     break
     cleanup(plan)
     return status
+
+fn legacy_timeout(program: string, args: list[string]) -> int32:
+    let command = ' '.join([program, ...args])
+    unsafe:
+        let _ = dprintf(2, 'Error: command %s timed out after 10s\n', command)
+    return 124
 
 fn test_source(filename: string) -> Result[bool, Error]:
     if filename.ends_with('_test.sl'):

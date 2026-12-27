@@ -7,6 +7,7 @@ from check_command import check_command
 from codegen_driver import compile_object, emit_object
 from codegen_errors import CodegenError
 from formatter_command import format_command, format_input_packet
+from legacy_command import LegacyRequest, legacy_request
 from lexer_core import Token, scan, source_lines
 from lint_command import lint_command
 from native_build import finish_build, finish_tests, prepare_build, prepare_tests
@@ -83,6 +84,10 @@ fn input_packet() -> Result[string, Error]:
     return Ok(try io.stdin().read_text())
 
 const packet = input_packet()
+const written_args = env.args()
+const legacy = written_args.len() > 0 and written_args.get(0) == 'legacy'
+const legacy_call = legacy ? legacy_request(written_args) : LegacyRequest {}
+const command_args = legacy ? legacy_call.args : written_args
 
 fn codegen_failure(issue: Error) -> int32:
     print(issue.message)
@@ -117,7 +122,9 @@ fn command_help() -> string:
 
 
 fn compile_before_executor() -> int32:
-    let args = env.args()
+    let args = command_args
+    if args.len() == 0 and legacy:
+        return legacy_call.status
     if args.len() == 0:
         let _ = io.stderr().write_line('usage: sigil <command> [options]')
         return 2
@@ -143,11 +150,11 @@ fn compile_before_executor() -> int32:
         Err(issue) => codegen_failure(issue)
 
 const project_status = compile_before_executor()
-const build_plan = prepare_build(env.args())
-const test_plan = prepare_tests(env.args())
+const build_plan = prepare_build(command_args, legacy=legacy)
+const test_plan = prepare_tests(command_args)
 
 async fn main() -> Result[None, Error]:
-    let args = env.args()
+    let args = command_args
     if args.len() == 0 or (args.len() == 1 and args.get(0) in ['-h', '--help']):
         process.exit(project_status)
     if args.get(0) in ['check', 'fmt', 'lint'] or is_package_command(args.get(0)):
