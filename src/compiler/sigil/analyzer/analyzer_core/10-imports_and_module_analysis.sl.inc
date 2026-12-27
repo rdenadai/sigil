@@ -848,7 +848,7 @@
                         break
             self.validate_blocking_calls()
             for callback in self.c_callback_references:
-                if callback.signature.blocking:
+                if callback.target.blocking:
                     self.error(callback.token, 'E0351', 'A C callback must be effect-pure, but it has Blocking')
             for signature in self.exports.c_exports.values():
                 if signature.blocking:
