@@ -1,6 +1,6 @@
     fn range_type(self, node: Node) -> string:
-        let lower = self.expression_type(node.children.get(0))
-        let upper = self.expression_type(node.children.get(1))
+        let lower = refinement_storage(self.expression_type(node.children.get(0)))
+        let upper = refinement_storage(self.expression_type(node.children.get(1)))
         if lower == '' or upper == '':
             return ''
         if not integer_type(lower) or not integer_type(upper):
@@ -46,7 +46,7 @@
                         return ''
                 self.error(child.token, 'E0382', `{self.records.shown(actual)} is not supported as a junction member`)
                 return ''
-            let chosen = actual
+            let chosen = contextual ? actual : refinement_storage(actual)
             if numeric_type(scalar_place) and signed_integer_literal(child) is not None:
                 if not self.fits_narrow_literal(scalar_place, child):
                     return ''
@@ -84,6 +84,8 @@
         return result
 
     fn collection_placement(self, target: string, actual: string, value: Node) -> string:
+        if target == '':
+            return refinement_storage(actual)
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
         if target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union['):
@@ -136,7 +138,7 @@
             let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, hint)
             if actual == '':
                 return ''
-            let placed = actual
+            let placed = hint == '' ? refinement_storage(actual) : actual
             if not spread and hint != '':
                 placed := self.collection_placement(hint, actual, item)
                 let target_family = self.records.base(hint)
@@ -200,7 +202,8 @@
             let actual = self.expression_type(value, hint)
             if actual == '':
                 return ''
-            let kind = hint != '' ? self.fit_generic_argument(hint, actual, value) : actual
+            let kind = hint.contains('.refined.') or actual.contains('.refined.') ? self.collection_placement(hint, actual, value) :
+                       self.fit_generic_argument(hint, actual, value)
             if kind == '':
                 return ''
             types.append(kind)

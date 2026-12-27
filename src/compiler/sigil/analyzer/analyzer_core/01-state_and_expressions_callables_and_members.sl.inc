@@ -128,7 +128,7 @@
             self.skip(node.token)
             return ''
         for operand in node.children:
-            let source = self.expression_type(operand, target in ['float64', 'complex'] ? '@wide-float' : '')
+            let source = refinement_storage(self.expression_type(operand, target in ['float64', 'complex'] ? '@wide-float' : ''))
             if source == '':
                 return ''
             if target == 'string':
@@ -394,7 +394,8 @@
         let family = self.records.base(held)
         if family == 'tuple':
             return self.tuple_membership_type(node, needle, container, held)
-        let element = held == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array', 'tuple...'] ? self.records.arguments(held).get(0) : ''
+        let stored = refinement_storage(held) == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array', 'tuple...'] ? self.records.arguments(held).get(0) : ''
+        let element = refinement_storage(stored)
         if element == '':
             return self.class_membership_type(node, needle, held)
         if actual == '':
@@ -408,7 +409,7 @@
             return ''
         if not self.require_equality(actual, node.token) or not self.require_equality(element, node.token):
             return ''
-        let integer_range = family == 'range' and integer_type(actual)
+        let integer_range = family == 'range' and integer_type(refinement_storage(actual))
         if not integer_range and not self.can_store(element, actual, needle):
             if numeric_type(actual) and family in ['list', 'set', 'array'] and actual not in ['byte', 'complex']:
                 let shape = family == 'array' ? [actual, self.records.arguments(held).get(1)] : [actual]
@@ -438,7 +439,7 @@
             if contextual and not self.place_numeric_literals(target, held, container):
                 return ''
             for index in 0..fields.len():
-                if contextual or self.records.accepts(fields.get(index), actual):
+                if contextual or self.records.accepts(refinement_storage(fields.get(index)), actual):
                     positions.append(index.to_string())
         if positions.len() == 0:
             self.error(node.token, 'E0300', `Cannot check membership of {actual} in {held}`)

@@ -93,7 +93,8 @@
         if kind == 'complex':
             return self.complex_cast(node)
         let child = node.children.get(0)
-        let operand = try self.expression(child)
+        let original = try self.expression(child)
+        let operand = Operand { ...original, kind: refinement_storage(original.kind) }
         let source_ty = self.layouts.llvm_type(operand.kind)
         let target_ty = self.layouts.llvm_type(kind)
         if operand.kind == kind:

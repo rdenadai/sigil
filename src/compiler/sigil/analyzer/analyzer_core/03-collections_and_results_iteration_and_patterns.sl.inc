@@ -195,7 +195,7 @@
         if kind == '':
             return ''
         let family = self.records.base(kind)
-        if kind == 'string' or family in ['list', 'array', 'range', 'tuple...']:
+        if refinement_storage(kind) == 'string' or family in ['list', 'array', 'range', 'tuple...']:
             let element = self.iterator_element(kind)
             return self.check_iteration_element(element, node.token) ? self.records.apply_type('Iterator', [element]) : ''
         let layout = self.classes.get(family)

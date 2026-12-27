@@ -10,7 +10,7 @@
         let result = 'int32'
         for index in 0..count:
             let argument = node.children.get(index)
-            let kind = self.expression_type(argument)
+            let kind = refinement_storage(self.expression_type(argument))
             if kind == '':
                 return ''
             if kind not in ['int32', 'int64']:

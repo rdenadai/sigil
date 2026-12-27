@@ -497,3 +497,81 @@ fn main():
     assert result.returncode == 2, result.stderr
     assert f"E0401: 5 is not a valid Upper: requires {condition}" in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.e2e
+def test_native_refined_elements_widen_only_in_fresh_untyped_collections(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where value > 0
+
+fn main():
+    let port: Port = 22
+    let ports = [port]
+    ports.append(0)
+    print(ports)
+
+    let registered = {port: port}
+    registered.set(0, 0)
+    print(registered.get(0))
+
+    let indices = {port}
+    indices.add(0)
+    print(indices.contains(0))
+
+    let (pair_port, text) = (port, 'port')
+    pair_port := 0
+    print(`{text} {pair_port}`)
+
+    let checked: list[Port] = [port]
+    let copied: list[int32] = [...checked]
+    copied.append(0)
+    print(checked)
+    print(copied)
+    let checked_copy: list[Port] = [...checked]
+    print(checked_copy)
+
+    let optional: Option[Port] = None
+    let unheld = optional ?? 0
+    let held: Port = optional ?? 23
+    print(unheld)
+    print(held)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "[22, 0]\n0\ntrue\nport 0\n[22]\n[22, 0]\n[22]\n0\n23\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_refinement_membership_and_iteration_use_the_base_value(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where value > 0
+type Label = string where len(value) > 0
+
+fn main():
+    let ports: list[Port] = [3]
+    print(0 in ports)
+    print(3 in ports)
+
+    let label: Label = 'ação'
+    print('ç' in label)
+    let count: int32 = 0
+    for item in label:
+        count += 1
+    print(count)
+    let exact: Label = '42'
+    print(int32(exact))
+    print(int64(Port(5)))
+    let total = 0
+    for item in Port(2)..=Port(4):
+        total += item
+    for item in range(Port(2), Port(5)):
+        total += item
+    print(total)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "false\ntrue\ntrue\n4\n42\n5\n18\n", "")

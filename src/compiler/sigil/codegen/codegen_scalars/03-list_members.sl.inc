@@ -33,7 +33,9 @@
     fn list_spread(self, item: Node, kind: string, element: string) -> Result[Operand, CodegenError]:
         let source = item.children.get(0)
         let source_kind = self.node_kind(source)
-        if list_element(source_kind) == element:
+        let source_element = list_element(source_kind)
+        # The enclosing literal copies these bytes into a fresh list. Refinements use the same storage and ARC.
+        if source_element == element or source_element != '' and refinement_storage(source_element) == refinement_storage(element):
             return self.expression(source)
         if list_element(self.node_kind(item)) != element:
             return Err(unsupported(item))

@@ -156,7 +156,8 @@
         if self.records.base(kind) in ['tuple', 'Entry']:
             self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {kind}`)
             return
-        if not range_value and not collection and not iterator and kind != 'string':
+        let text = refinement_storage(kind) == 'string'
+        if not range_value and not collection and not iterator and not text:
             self.error(source.token, 'E0300', 'Value is not iterable')
             return
         if range_value and targets.len() != 1:
@@ -167,7 +168,7 @@
             let duplicate = targets.get(1)
             self.error(duplicate.token, 'E0360', `Loop name '{duplicate.value}' is bound more than once`)
             return
-        let element = kind == 'string' ? 'char' : self.records.arguments(kind).get(0)
+        let element = text ? 'char' : self.records.arguments(kind).get(0)
         if not self.check_iteration_element(element, node.token):
             return
         let statements = node.children.get(2).children

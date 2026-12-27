@@ -23,7 +23,7 @@
             if element == '':
                 return Err(unsupported(node))
             let start = self.managed_slots.len()
-            let item = self.hold_argument(try self.convert(try self.expression(lhs), element, lhs))
+            let item = self.hold_argument(try self.convert(try self.expression(lhs), refinement_storage(element), lhs))
             let container = try self.expression(rhs)
             let needle = item.value
             if family != 'string':
@@ -63,7 +63,7 @@
         let label = self.next_label()
         for position in positions:
             let field = fields.get(int64(position))
-            let item = try self.convert(needle, field, lhs)
+            let item = try self.convert(needle, refinement_storage(field), lhs)
             let stored = self.output(`extractvalue {ty} {container.value}, {position}`)
             let present = self.equal_values(field, item.value, stored)
             self.release(item)

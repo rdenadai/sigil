@@ -373,7 +373,7 @@ export class ScalarAnalysis:
             self.skip(node.token)
             return ''
         if node.kind == 'CoalesceExpression':
-            return self.coalesce_expression(node)
+            return self.coalesce_expression(node, expected)
         if node.kind == 'TryExpression':
             return self.try_expression(node, expected)
         if node.kind == 'AwaitExpression':

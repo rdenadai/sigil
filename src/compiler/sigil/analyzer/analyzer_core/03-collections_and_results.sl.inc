@@ -298,7 +298,7 @@
             signature.type_uses.append(kind)
         return kind
 
-    fn coalesce_expression(self, node: Node) -> string:
+    fn coalesce_expression(self, node: Node, expected: string) -> string:
         let left = self.option_storage_type(node.children.get(0))
         if left == '':
             return ''
@@ -306,27 +306,31 @@
             self.error(node.token, 'E0300', 'Left operand of ?? must be Option')
             return ''
         let payload = self.records.arguments(left).get(0)
+        let place = expected
+        loop self.records.base(place) == 'Option':
+            place := self.records.arguments(place).get(0)
+        let kind = (place.starts_with('.refined.') and self.records.accepts(place, payload) ? place : refinement_storage(payload))
         let fallback = node.children.get(1)
-        let actual = self.expression_type(fallback, payload)
+        let actual = self.expression_type(fallback, kind)
         if actual == '':
             return ''
         # The right side may run conditionally. Drop its compile-time facts.
         self.known_integers := {}
         if payload == 'Unknown':
             return payload
-        if not self.fits_narrow_literal(payload, fallback):
+        if not self.fits_narrow_literal(kind, fallback):
             return ''
-        if not self.can_store(payload, actual, fallback):
+        if not self.can_store(kind, actual, fallback):
             self.error(fallback.token, 'E0300', 'Fallback type of ?? must match Option payload')
             return ''
-        return payload
+        return kind
 
     fn generator_type(self) -> string:
         let signature = self.current_signature
         return signature is Signature and self.lambda_depth == 0 ? signature.generator_element : ''
 
     fn iterator_element(self, source: string) -> string:
-        if source == 'string':
+        if refinement_storage(source) == 'string':
             return 'char'
         let base = self.records.base(source)
         if base == 'map':
@@ -339,8 +343,15 @@
         if source == '':
             return ''
         let family = self.records.base(source)
-        if source == 'string' or family in ['list', 'set', 'array', 'range', 'tuple...', 'Iterator']:
+        if refinement_storage(source) == 'string' or family in ['list', 'set', 'array', 'range', 'tuple...', 'Iterator']:
             let element = self.iterator_element(source)
+            let storage = refinement_storage(element)
+            let selected = element
+            if storage != element:
+                if expected_element == '':
+                    selected := storage
+                else if self.records.accepts(expected_element, element) and storage == refinement_storage(expected_element):
+                    selected := expected_element
             if not self.check_iteration_element(element, item.token):
                 return ''
             if family == 'Iterator':
@@ -350,8 +361,8 @@
                 if self.finally_depth != 0:
                     self.error(item.token, 'E0300', 'try in finally requires an exhaustive catch')
                     return ''
-            self.annotate(item, self.records.apply_type('list', [element]))
-            return element
+            self.annotate(item, self.records.apply_type('list', [selected]))
+            return selected
         if family == 'map':
             self.error(item.token, 'E0300', 'List spread requires a list source',
                        help='Spread `iter(values)` for its entries, or `values.keys()`')

@@ -301,7 +301,7 @@
         let mapping = map_parts(kind)
         if mapping.len() == 2:
             return self.collection_for(node, source, 'map', mapping.get(0), mapping.get(1))
-        if kind == 'string':
+        if refinement_storage(kind) == 'string':
             return self.string_for(node, source)
         if kind.starts_with('range['):
             return self.range_for(node, source, kind.slice(6, kind.len() - 1))
