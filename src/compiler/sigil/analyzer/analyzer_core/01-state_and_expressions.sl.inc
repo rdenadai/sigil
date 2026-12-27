@@ -26,6 +26,9 @@ from analyzer_records import CORE_DEFAULT, CORE_EQUATABLE, CORE_HASHABLE, FROM_J
 from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, minimum_integer_magnitude, numeric_type, refinement_storage, type_name
 
 from analyzer_standard_math import math_intrinsics
+
+const SETTINGS_TYPE = 'sigil_module_3_std_6_system_8_settings___Settings'
+const SETTINGS_MODULE = 'std.system.settings'
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 const REFINEMENT_ISSUE = '.refinement.Error'

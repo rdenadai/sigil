@@ -25,7 +25,7 @@
             for request in self.derived_names.get(node.value, []):
                 let derived_protocol = self.records.protocol_layout(request.value)
                 if derived_protocol is not RecordLayout or derived_protocol.name not in [
-                    'sigil_module_3_std_4_data_6_sqlite___FromRow', FROM_JSON, TO_JSON, CORE_DEFAULT
+                    'sigil_module_3_std_4_data_6_sqlite___FromRow', FROM_JSON, TO_JSON, CORE_DEFAULT, SETTINGS_TYPE
                 ]:
                     self.skip(request.token)
                     return generated
@@ -38,6 +38,10 @@
                     continue
                 if derived_protocol.name == FROM_JSON or derived_protocol.name == TO_JSON:
                     for routine in self.json_record_functions(node, layout, request, derived_protocol.name):
+                        generated.append(routine)
+                    continue
+                if derived_protocol.name == SETTINGS_TYPE:
+                    for routine in self.settings_record_functions(node, layout, request):
                         generated.append(routine)
                     continue
                 if layout.generics.names.len() != 0:
@@ -53,7 +57,7 @@
             if node.kind == 'RecordDeclaration' and self.derived_names.get(node.value) is not None:
                 let layout = self.records.get(node.value)
                 if layout is RecordLayout:
-                    for name in ['from_row', 'from_json', 'to_json', 'default']:
+                    for name in ['from_row', 'from_json', 'to_json', 'from_settings', 'default']:
                         let index = self.functions.get(record_static_name(node.value, name), -1)
                         if index >= 0:
                             let routine = self.signatures.get(index)
