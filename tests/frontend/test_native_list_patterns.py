@@ -28,9 +28,10 @@ fn main() -> None:
     print(tail_of(['a']))
     print(tail_of(['a', 'b']))
     print(tail_of(['c']))
-    print(match (['a', 'b'], false):
-        (['a', ...tail], true) => tail.get(0)
-        _ => 'fallback')
+    let rejected: string = match [['a', 'b'], ['bad']]:
+        [['a', ...tail], ['yes']] => tail.get(0)
+        _ => 'fallback'
+    print(rejected)
 """,
         encoding="utf-8",
     )
