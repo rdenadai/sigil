@@ -65,7 +65,7 @@
         let slot = ''
         let ty = self.layouts.llvm_type(kind)
         let result_type = callee in ['sigil_draw_bool', 'sigil_sqlite_finished', 'sigil_regex_match', 'sigil_digest_same',
-            'sigil_archive_can_lock'] ? 'i8' : ty
+            'sigil_archive_can_lock', 'sigil_stream_is_silent', 'sigil_stream_is_secure', 'sigil_listener_is_open'] ? 'i8' : ty
         if aggregate:
             slot := callee.starts_with('sigil_linalg_') ? self.matrix_result_slot(ty) : self.entry_slot(ty)
             parameters.append('ptr')

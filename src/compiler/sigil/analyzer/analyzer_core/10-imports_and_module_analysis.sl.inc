@@ -330,6 +330,17 @@
         if self.module_name == 'std.network.net':
             self.register_network(anchor)
             return
+        if self.module_name in ['std.network.http.wire', 'std.network.http.messages', 'std.network.http.server', 'std.network.http.blocking']:
+            self.register_http(anchor)
+            return
+        if self.module_name == 'std.system.log':
+            self.register_std_native(anchor, 'start', 'sigil_log_setup', ['level', 'format', 'file'],
+                                     ['int32', 'int32', 'string'], 'none')
+            self.register_std_native(anchor, 'lowest_level', 'sigil_log_lowest', [], [], 'int32')
+            self.register_std_native(anchor, 'format_number', 'sigil_log_form', [], [], 'int32')
+            self.register_std_native(anchor, 'now', 'sigil_log_now', [], [], 'string')
+            self.register_std_native(anchor, 'write', 'sigil_log_write', ['line'], ['string'], 'none')
+            return
         if self.module_name == 'std.files.path':
             let result = self.records.apply_type('Result', ['string', 'sigil_module_3_std_5_files_2_io___IoError'])
             self.register_std_native(anchor, 'working_dir', 'sigil_fs_current_dir', [], [], result)
