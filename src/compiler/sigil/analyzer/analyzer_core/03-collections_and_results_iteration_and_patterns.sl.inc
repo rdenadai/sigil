@@ -346,6 +346,12 @@
             return kind
         return self.check_result_payload(node.value, value, actual, required) ? expected : ''
 
+    fn contextual_match(self, node: Node) -> bool:
+        let expression = node
+        loop expression.kind == 'Parenthesized':
+            expression := expression.children.get(0)
+        return expression.kind == 'MatchExpression'
+
     fn needs_collection_context(self, node: Node, direct: bool = false) -> bool:
         let value = node
         loop value.kind == 'Parenthesized':
@@ -378,11 +384,13 @@
         let defer_left = left_empty and arm_hint == '' and not right_empty
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
-        let left = defer_left ? '' : self.expression_type(left_arm, arm_hint)
+        let left_context = arm_hint == '' and self.contextual_match(left_arm) ? expected : arm_hint
+        let left = defer_left ? '' : self.expression_type(left_arm, left_context)
         let positive = self.copy_narrowing(self.narrowed)
         self.narrowed := previous
         self.apply_condition_facts(node.children.get(0), false)
-        let right_context = right_empty and arm_hint == '' ? left : arm_hint
+        let right_context = (right_empty and arm_hint == '' ? left :
+                             arm_hint == '' and self.contextual_match(right_arm) ? expected : arm_hint)
         let right = self.expression_type(right_arm, right_context)
         let negative = self.narrowed
         if defer_left and right != '':

@@ -506,7 +506,7 @@
                             signature.generics.bounds.get(written.slice(1, written.len()), []).contains(TO_JSON) and
                             self.json_literal_tree(value))
                 if infer_remaining and (value.kind == 'LambdaExpression' or
-                    not json and written.contains('$') and self.needs_collection_context(value)):
+                    not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value))):
                     dependent.append(index)
                     actual_types.append('')
                     continue
@@ -680,7 +680,7 @@
                 let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
                 self.error(value.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`, note=note, help=help)
                 return ''
-        if self.capture_types or self.capture_purity:
+        if self.capture_types or self.capture_purity or origin.kind == 'WorkerEntryCall':
             let resolved: list[string] = []
             let types: list[string] = []
             for name in signature.generics.names:

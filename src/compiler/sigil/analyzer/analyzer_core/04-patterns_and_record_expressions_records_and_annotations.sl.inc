@@ -25,9 +25,26 @@
                 let parts = layout.source_name.split('.')
                 let variant = parts.get(parts.len() - 1)
                 let placed = self.expected_enum(expected, enumeration)
+                let construction = node
+                let count = node.children.len()
+                if count > 0 and node.children.get(count - 1).kind == 'TypeArguments':
+                    let written = node.children.get(count - 1)
+                    let explicit = self.explicit_arguments(node, layout, written)
+                    if explicit == '':
+                        return ''
+                    placed := self.records.apply_type(enumeration.name, self.records.arguments(explicit))
+                    let fields: list[Node] = []
+                    for index in 0..(count - 1):
+                        fields.append(node.children.get(index))
+                    construction := Node(node.kind, node.value, node.token, fields)
                 let arguments = placed == '' ? None : self.records.variant_arguments(enumeration, variant, placed)
+                if (placed != '' and not placed.contains('$') and arguments is None and
+                    enumeration.variant_results.contains(variant)):
+                    let result = enumeration.variant_results.get(variant, '')
+                    let _ = self.check_variant_destination(enumeration, variant, result, placed, node.token)
+                    return ''
                 let hint = arguments is list[string] ? self.records.apply_type(layout.name, arguments) : ''
-                let built = self.construct_record(node, layout, hint)
+                let built = self.construct_record(construction, layout, hint)
                 if built == '':
                     return ''
                 let result = self.records.variant_result(enumeration, variant, self.records.arguments(built))

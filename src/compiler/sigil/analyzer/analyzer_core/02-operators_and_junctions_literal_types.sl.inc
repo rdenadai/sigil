@@ -88,6 +88,8 @@
             return refinement_storage(actual)
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
+        if self.records.base(target) == 'Option' and self.records.accepts(target, actual):
+            return target
         if self.classes.get(self.records.base(target)) is ClassLayout and self.records.accepts(target, actual):
             return target
         if (target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union[') or
@@ -127,8 +129,10 @@
         let family = node.kind == 'ArrayLiteral' ? 'array' : 'list'
         let hint = ''
         let expected_family = self.records.base(expected)
+        let contextual_element = ''
         if expected_family == family or (family == 'list' and expected_family == 'array'):
             let element = self.records.arguments(expected).get(0)
+            contextual_element := element
             if node.children.len() == 0 or not element.contains('$'):
                 hint := element
         let element = hint
@@ -140,7 +144,8 @@
                 continue
             let spread = item.kind == 'SpreadExpression' and family == 'list'
             spreads := spreads or spread
-            let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, hint)
+            let item_hint = hint == '' and self.contextual_match(item) ? contextual_element : hint
+            let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, item_hint)
             if actual == '':
                 return ''
             let placed = hint == '' ? refinement_storage(actual) : actual
@@ -278,8 +283,7 @@
                 let actual = self.expression_type(second, value_hint)
                 if actual == '':
                     return ''
-                let optional = self.records.base(value_hint) == 'Option' and self.records.accepts(value_hint, actual)
-                let stored = optional ? value_hint : self.collection_placement(value_hint, actual, second)
+                let stored = self.collection_placement(value_hint, actual, second)
                 if stored == '' or value != '' and stored != value:
                     self.skip(entry.token)
                     return ''

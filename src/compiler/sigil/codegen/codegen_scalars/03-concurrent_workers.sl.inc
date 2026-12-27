@@ -56,7 +56,8 @@
                 return Err(unsupported(node))
             number := 11
             for variant in enumeration.variants:
-                fields.append(enumeration.records.get(variant, 'none'))
+                let payload = enumeration.records.get(variant, '')
+                fields.append(payload == '' ? 'none' : payload)
                 offsets.append('0')
         else if fixed_tuple_kind(kind) or self.layouts.record_layout(kind) is LoweredRecord:
             number := 6
@@ -143,16 +144,25 @@
         let reference = self.kinds.get(key(entry.kind, entry.token, entry.value))
         if reference is not Annotation:
             return Err(unsupported(entry))
-        let signature = self.signatures.get(qualified(reference.reference_module, reference.reference_name))
-        if signature is not Signature or signature.generics.names.len() != 0 or not self.layouts.available(kind):
+        let declared = self.signatures.get(qualified(reference.reference_module, reference.reference_name))
+        if declared is not Signature or not self.layouts.available(kind):
             return Err(unsupported(entry))
         let supplied: list[Node] = []
         for index in 1..node.children.len():
             supplied.append(node.children.get(index))
-        let call = Node('CallExpression', signature.name, node.token, supplied)
-        let callee = symbol(signature.module_name, signature.name)
+        let call = Node('WorkerEntryCall', declared.name, node.token, supplied)
+        let callee = symbol(declared.module_name, declared.name)
+        let signature = declared
+        let bindings: map[string, string] = {}
+        if declared.generics.names.len() != 0:
+            let parts = callable_parts(self.resolve_kind(reference.inferred))
+            let instance = try self.specialize_function(declared, call, parts.get(parts.len() - 1), callee)
+            self.layouts.register_specialization(instance)
+            signature := instance.signature
+            callee := instance.label
+            bindings := instance.bindings
         let start = self.managed_slots.len()
-        let arguments = try self.call_arguments(call, signature, signature.module_name, callee)
+        let arguments = try self.call_arguments(call, signature, signature.module_name, callee, bindings=bindings)
         let parameters = signature.parameter_types
         let input_kind = (parameters.len() == 0 ? 'none' : parameters.len() == 1 ? parameters.get(0) :
                           `tuple[{', '.join(parameters)}]`)

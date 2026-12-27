@@ -43,13 +43,11 @@
         for variable, kind in inferred:
             if not variable.starts_with('$__variant_'):
                 equalities.set(variable, self.records.effective_arm_kind(kind, inferred))
-        if equalities.len() == previous.len():
-            return self.match_arm(arm, subject, subject_node, expected, defer_value)
         self.gadt_equalities := equalities
         let target = self.gadt_kind(expected)
         let result = self.match_arm(arm, self.gadt_kind(subject), subject_node, target, defer_value)
         let value = arm.children.get(arm.children.len() - 1)
-        let place = target != '' and target != expected and result not in ['', '@empty-arm']
+        let place = target != '' and result not in ['', '@empty-arm']
         let compatible = not place or self.can_store(target, result, value)
         if not compatible:
             let actual = self.records.shown(result, source_types=true)

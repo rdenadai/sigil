@@ -13,6 +13,7 @@ fn smoke_cases() -> list[SmokeTest]:
     return [
         SmokeTest { name: 'scalar_arithmetic', command: 'run', status: 0, stdout: '42\n' },
         SmokeTest { name: 'module_resolution', command: 'run', status: 0, stdout: 'native module\n' },
+        SmokeTest { name: 'result_conversion', command: 'run', status: 0, stdout: 'native result\nnative error\n' },
         SmokeTest { name: 'runtime_overflow', command: 'run', status: 132, stdout: '', diagnostic: 'overflow' },
         SmokeTest { name: 'invalid_return_type', command: 'check', status: 1, stdout: '', diagnostic: 'Cannot return bool from function returning int32' },
     ]

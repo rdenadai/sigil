@@ -13,4 +13,12 @@ timeout 60 "$scratch/runner/runner" "$sigil_native" "$PWD/tests/frontend/standal
 
 The runner also accepts the Python reference CLI during the transition. The complete parity suite remains in the Python tests during the port.
 
-The experimental native `sigil test file.sl` command runs the named test declarations without parameters in a source file. It builds separate programs so an assertion failure in one test still allows the remaining tests to run. Property generators, directory discovery, test timeouts and the full Python runner's reporting are still pending.
+The native test command runs plain, async and property tests declared in Sigil.
+To run the maintained property fixtures with a reproducible seed:
+
+```sh
+"$sigil_native" test --seed 466 --cases 100 tests/properties
+```
+
+The runner supports directory discovery, filtering, per-test process isolation,
+timeouts and JSON reporting. See `sigil test --help` for its options.

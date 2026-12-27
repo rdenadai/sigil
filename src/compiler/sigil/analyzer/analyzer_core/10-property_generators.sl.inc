@@ -72,9 +72,9 @@
     fn check_property_generators(self) -> None:
         for test_case in self.signatures:
             for generator in test_case.test_generators.values():
-                let source = generator.body.get(0).children.get(0).children.get(0)
-                let body = [Node('ReturnStatement', '', source.token, [source])]
-                let proof = Signature(generator.name, generator.token, [], [], generator.return_type, body, self.empty_generics)
-                let failure = prove_local_purity(proof, self.module_name, self.exports, self.modules, allowed_effect=PROPERTY_DRAW)
-                if failure is PurityFailure:
-                    self.error(source.token, 'E0375', 'A generator can perform only Draw', note=failure.description)
+                # Successful analysis has already checked all user effects against
+                # the generated Draw handler. Blocking is inferred over the call
+                # graph separately, including calls inside generator functions.
+                if generator.blocking:
+                    self.error(generator.token, 'E0375',
+                               'A generator can perform only Draw, so that a case depends on its choices alone')

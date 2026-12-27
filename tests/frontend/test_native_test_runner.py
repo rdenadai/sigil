@@ -214,12 +214,11 @@ def test_standalone_rejects_effects_other_than_draw_in_generators(
 ) -> None:
     source = tmp_path / "effectful.sl"
     source.write_text(
-        """fn impure() -> int32:
-    print('outside the property')
-    return 7
+        """fn impure() -> string:
+    return input()
 
-test 'effectful'(value: int32 from impure()):
-    assert value == 7
+test 'effectful'(value: string from impure()):
+    assert value != ''
 """,
         encoding="utf-8",
     )
@@ -227,7 +226,7 @@ test 'effectful'(value: int32 from impure()):
     assert (checked.returncode, checked.stderr) == (0, "")
     (diagnostic,) = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == "E0375"
-    assert diagnostic["message"] == "A generator can perform only Draw"
+    assert diagnostic["message"] == "A generator can perform only Draw, so that a case depends on its choices alone"
 
 
 @pytest.mark.e2e

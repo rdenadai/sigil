@@ -187,6 +187,19 @@ record EffectResumption:
     handlers: string
     signal: string
     original_used: string
+    frame: string
+
+class EffectSuspension:
+    pub computation: Signature
+    pub operation: Signature
+    pub request: Node
+    pub cleanup: list[Node]
+
+    fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node]):
+        self.computation = computation
+        self.operation = operation
+        self.request = request
+        self.cleanup = cleanup
 
 class ScalarFunction:
     lines: list[string] = []
@@ -364,6 +377,8 @@ class ScalarFunction:
             return self.convert_protocol(operand, target, protocol_layout, node)
         if option_part(target) != '':
             return self.convert_option(operand, target, node)
+        if target.starts_with('Result[') and operand.kind.starts_with('Result['):
+            return self.convert_result(operand, target, node)
         if variadic_tuple_element(target) != '' and operand.kind.starts_with('tuple['):
             return self.widen_fixed_tuple(operand, target, node)
         let family = self.layouts.reference_family(target)

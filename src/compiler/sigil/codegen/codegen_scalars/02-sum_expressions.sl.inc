@@ -39,6 +39,30 @@
         self.lines.append(`convert_done{label}:`)
         return Ok(Operand { kind: kind, value: self.output(`load {target}, ptr {slot}`), owned: true })
 
+    fn convert_result(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
+        let source_kinds = sum_parts(operand.kind)
+        let target_kinds = sum_parts(target)
+        let source_type = self.layouts.llvm_type(operand.kind)
+        let target_type = self.layouts.llvm_type(target)
+        let storage = self.entry_slot(target_type)
+        let id = self.next_label()
+        let tag = self.output(`extractvalue {source_type} {operand.value}, 0`)
+        let ok = self.output(`icmp ne i8 {tag}, 0`)
+        let branches = [`convert_result_ok{id}`, `convert_result_error{id}`]
+        let done = `convert_result_done{id}`
+        self.lines.append(`    br i1 {ok}, label %{branches.get(0)}, label %{branches.get(1)}`)
+        for index in 0..2:
+            self.lines.append(`{branches.get(index)}:`)
+            let kind = source_kinds.get(index)
+            let value = self.output(`extractvalue {source_type} {operand.value}, {index + 1}`)
+            let payload = Operand { kind: kind, value: value, owned: operand.owned }
+            let mapped = self.retain(try self.convert(payload, target_kinds.get(index), node))
+            let result = self.pack_result(target, mapped, index == 0)
+            self.lines.append(`    store {target_type} {result}, ptr {storage}`)
+            self.lines.append(`    br label %{done}`)
+        self.lines.append(`{done}:`)
+        return Ok(Operand { kind: target, value: self.output(`load {target_type}, ptr {storage}`), owned: true })
+
     fn result_expression(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         if node.children.len() != 1:
             return Err(unsupported(node))

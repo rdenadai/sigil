@@ -7,6 +7,8 @@
         let storage = self.hold_temporary(Operand { kind: kind, value: aggregate, owned: true })
         let supplied: set[int64] = {}
         for part in node.children:
+            if part.kind == 'TypeArguments':
+                continue
             if part.kind == 'SpreadExpression':
                 let spread = try self.expression(part.children.get(0))
                 if spread.kind != kind:
