@@ -108,6 +108,15 @@
         if pattern.kind == 'ListPattern':
             return self.test_list_pattern(pattern, value, rejected, names, rests)
         if pattern.kind == 'StructPattern':
+            let class_layout = self.layouts.object_layout(value.kind)
+            if class_layout is LoweredClass:
+                for field in pattern.children:
+                    let index = class_layout.field_index(field.value)
+                    if field.kind != 'MapEntry' or index < 0:
+                        return Err(unsupported(field))
+                    let slot = self.object_field(value, class_layout, index)
+                    try self.test_pattern(field.children.get(0), self.load_slot(slot, slot.kind), rejected, names, rests)
+                return Ok(None)
             let layout = self.layouts.record_layout(value.kind)
             if layout is not LoweredRecord:
                 return Err(unsupported(pattern))

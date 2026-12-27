@@ -135,9 +135,10 @@
     fn destructured_record(self, pattern: Node, kind: string, leaves: list[DestructuredLeaf], names: set[string]) -> bool:
         let symbol = self.records.get(kind)
         let written = self.records.get(pattern.value)
-        if self.records.contains_class(kind) or self.records.enum_type(kind) is not None:
-            self.skip(pattern.token)
-            return false
+        let class_name = self.records.class_types.get(pattern.value, '')
+        let class_layout = self.classes.get(class_name)
+        if class_layout is ClassLayout and self.classes.get(self.records.base(kind)) is ClassLayout:
+            return self.destructured_class(pattern, kind, class_layout, leaves, names)
         if symbol is not RecordLayout or written is not RecordLayout or symbol.name != written.name:
             self.error(pattern.token, 'E0376', 'Record pattern does not match subject')
             return false
@@ -161,6 +162,30 @@
                 self.error(field.token, 'E0308', `Unknown record field '{name}'`)
                 return false
             if not self.destructured_leaves(field.children.get(0), self.records.substitute(member.kind, arguments), leaves, names):
+                return false
+        return true
+
+    fn destructured_class(self, pattern: Node, kind: string, layout: ClassLayout,
+                         leaves: list[DestructuredLeaf], names: set[string]) -> bool:
+        if self.records.class_as(kind, layout.name) == '':
+            self.error(pattern.token, 'E0376', 'Class pattern does not match subject')
+            return false
+        let seen: set[string] = {}
+        for field in pattern.children:
+            if field.kind == 'RestPattern':
+                self.error(field.token, 'E0376', 'Record rest requires a record subject')
+                return false
+            if not seen.add(field.value):
+                self.error(field.token, 'E0360', `Class field '{field.value}' appears more than once`)
+                return false
+            let owner = self.find_class_owner(layout, field.value, false)
+            if owner is not ClassLayout:
+                self.error(field.token, 'E0362', `Unknown class field '{field.value}'`)
+                return false
+            let member = owner.fields.get(field.value)
+            if member is not ClassField or not self.can_access_class_member(owner, member.public, field, 'attribute'):
+                return false
+            if not self.destructured_leaves(field.children.get(0), self.projected_field(kind, owner, member), leaves, names):
                 return false
         return true
 

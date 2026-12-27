@@ -466,3 +466,27 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(patterns=True))
     assert (result.returncode, result.stdout, result.stderr) == (0, "true\nÁgua\ncafé\num! dois!\n1\n", "")
+
+
+@pytest.mark.e2e
+def test_native_destructures_inherited_class_fields(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Base:
+    pub words: list[string] = ['start']
+
+class Child(Base):
+    pub marker: int32 = 9
+
+fn main() -> None:
+    const Base { words: first } = Child()
+    let other: list[string] = []
+    let code = 0
+    Child { words: other, marker: code } := Child()
+    print(first.get(0))
+    print(other.get(0))
+    print(code)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "start\nstart\n9\n", "")

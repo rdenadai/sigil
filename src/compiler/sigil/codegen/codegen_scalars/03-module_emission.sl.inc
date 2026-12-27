@@ -365,6 +365,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     sections.append('declare void @sigil_tuple_release(ptr)')
     sections.append('declare i64 @sigil_tuple_len(ptr)')
     sections.append('declare i8 @sigil_tuple_get(ptr, i64, ptr)')
+    sections.append('declare ptr @sigil_tuple_tail(ptr)')
     sections.append('declare i8 @sigil_tuple_equals(ptr, ptr)')
     sections.append('declare i64 @sigil_tuple_hash(ptr)')
     sections.append('declare i32 @sigil_tuple_order(ptr, ptr, ptr)')
