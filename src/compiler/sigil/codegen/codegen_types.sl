@@ -1,3 +1,4 @@
+import std.formats.encoding as encoding
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_ffi import is_c_pointer
 from analyzer_records import EnumLayout, RecordField, JSON_TYPE, JSON_PAYLOAD, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
@@ -17,6 +18,9 @@ export fn integer_width(kind: string) -> int64:
         'char' => 32
         'int64' => 64
         _ => 0
+
+export fn element_operations(kind: string) -> string:
+    return `.sigil.element.{encoding.hex(encoding.utf8(kind))}`
 
 export fn floating(kind: string) -> bool:
     return kind in ['float32', 'float64']

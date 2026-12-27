@@ -549,7 +549,7 @@
         if kind in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
             return ''
         let family = self.records.base(kind)
-        if family not in ['array', 'list', 'map', 'set', 'tuple', 'Option', 'Result', 'Union']:
+        if family not in ['array', 'list', 'map', 'set', 'tuple', 'tuple...', 'Option', 'Result', 'Union']:
             return kind
         let parts = self.records.arguments(kind)
         for index in 0..(family == 'array' ? 1 : parts.len()):

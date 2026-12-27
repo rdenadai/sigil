@@ -714,6 +714,30 @@ def test_standalone_property_reports_the_seed_and_failing_arguments(
 
 
 @pytest.mark.e2e
+def test_standalone_generates_compound_property_arguments(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """test 'compound'(nested: list[map[string, set[int32]]],
+                fixed: array[tuple[int32, string], 3], variadic: tuple[bool, ...],
+                optional: Option[Result[None, string]], choice: Union[int8, int32, float32, string]):
+    assert nested == nested
+    assert len(fixed) == 3
+    assert len(variadic) >= 1
+    assert optional == optional
+    if choice is float32:
+        assert choice == choice or choice != choice
+    else:
+        assert choice == choice
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "test", "--cases=20", "--seed=42", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS compound (20 cases)\n1 passed, 0 failed\n", "")
+
+
+@pytest.mark.e2e
 def test_standalone_keeps_ir_and_object_when_requested(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:

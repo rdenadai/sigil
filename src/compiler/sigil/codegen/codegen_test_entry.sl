@@ -1,6 +1,6 @@
 from analyzer_symbols import Signature
 from codegen_errors import CodegenError
-from codegen_property_cases import scalar_shape
+from codegen_property_cases import property_type_supported
 from source_unit import CompileUnit
 
 export fn find_test_cases(unit: CompileUnit, names: list[string]) -> Result[list[Signature], CodegenError]:
@@ -16,7 +16,7 @@ export fn find_test_cases(unit: CompileUnit, names: list[string]) -> Result[list
         if signature.parameters.len() != 0 and signature.asynchronous:
             return Err(CodegenError { message: `Native property test '{name}' cannot use await yet` })
         for kind in signature.parameter_types:
-            if scalar_shape(kind) == 0:
+            if not property_type_supported(kind):
                 return Err(CodegenError { message: `Native property test '{name}' has no generator for '{kind}' yet` })
         cases.append(signature)
     return Ok(cases)

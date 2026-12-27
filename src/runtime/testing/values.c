@@ -309,6 +309,12 @@ static void generate_any(const shape *shape, void *value, unsigned depth, const 
             generate_union_member(shape->parts[member], bytes + shape->offsets[member], depth);
             break;
         }
+        case SHAPE_NATIVE_UNION: {
+            uint32_t member = (uint32_t)sigil_choice(shape->count - 1, sigil_random_up_to(shape->count - 1));
+            memcpy(bytes, &member, sizeof(member));
+            sigil_generate(shape->parts[member], bytes + shape->offsets[member], depth);
+            break;
+        }
         case SHAPE_NONE:
         case SHAPE_RECORD:
         case SHAPE_CELL:
@@ -590,6 +596,12 @@ static void show_any(const shape *shape, const void *value, text_buffer *text) {
             /* On a little-endian machine a small member starts at its widened copy. */
             show_union_member(shape->parts[*bytes], bytes + shape->offsets[*bytes], text);
             break;
+        case SHAPE_NATIVE_UNION: {
+            uint32_t member;
+            memcpy(&member, bytes, sizeof(member));
+            show_union_member(shape->parts[member], bytes + shape->offsets[member], text);
+            break;
+        }
     }
 }
 

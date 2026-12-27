@@ -15,9 +15,6 @@ fn global_text(name: string, value: string) -> string:
     let spelling = ''.join(bytes)
     return `@{name} = private unnamed_addr constant [{length} x i8] c"{spelling}"`
 
-fn element_operations(kind: string) -> string:
-    return `.sigil.element.{encoding.hex(encoding.utf8(kind))}`
-
 fn module_initializer(name: string) -> string:
     return `@.sigil_init_{encoding.hex(encoding.utf8(name))}`
 
@@ -402,7 +399,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             for line in lowered:
                 sections.append(line)
             if signature.parameters.len() != 0:
-                for line in property_wrapper(emitter.specialized_label, index, signature, layouts, constants, external):
+                for line in property_wrapper(emitter.specialized_label, index, signature, layouts, constants, external, element_types):
                     sections.append(line)
         for line in test_dispatch(test_cases, environment, entry_steps, external):
             sections.append(line)
