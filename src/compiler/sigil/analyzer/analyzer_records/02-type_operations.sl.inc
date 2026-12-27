@@ -40,9 +40,23 @@
         if parts.contains('none'):
             return AnalysisIssue { token: token, code: 'E0300', message: `Union cannot include None: {kind}`,
                                    help: 'Use Option[...] for a value that may be absent' }
+        let classes: list[string] = []
         for part in parts:
-            if (self.contains_class(part) or self.protocol_layout(part) is not None or self.is_callable_kind(part)
-                or self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']):
+            if self.class_ancestors.get(self.base(part)) is not None:
+                for earlier in classes:
+                    let descends = self.class_as(part, self.base(earlier)) == earlier
+                    let ascends = self.class_as(earlier, self.base(part)) == part
+                    if descends or ascends:
+                        let base = self.shown(descends ? earlier : part, source_types=true)
+                        let derived = self.shown(descends ? part : earlier, source_types=true)
+                        let display = self.shown(kind, source_types=true)
+                        return AnalysisIssue { token: token, code: 'E0325',
+                            message: `{display} has class members related by inheritance`,
+                            note: `{derived} extends {base}; a {derived} held as {base} would be stored as {base}`,
+                            help: `Use {base} alone, or members that are not related by inheritance` }
+                classes.append(part)
+            else if (self.contains_class(part) or self.protocol_layout(part) is not None or self.is_callable_kind(part)
+                     or self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']):
                 return AnalysisIssue { token: token, code: '', message: '' }
         return None
 
