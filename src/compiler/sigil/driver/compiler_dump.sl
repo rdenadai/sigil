@@ -2,15 +2,19 @@ from lexer_core import scan
 from parser_ast import Node
 from source_unit import CompileUnit
 
-record AstEntry:
-    node: Node
-    indent: string
+class AstEntry:
+    pub node: Node
+    pub indent: string
+
+    fn new(node: Node, indent: string):
+        self.node = node
+        self.indent = indent
 
 fn push_entries(pending: list[AstEntry], nodes: list[Node], indent: string) -> None:
     let index = nodes.len()
     loop index > 0:
         index -= 1
-        pending.append(AstEntry { node: nodes.get(index), indent: indent })
+        pending.append(AstEntry(nodes.get(index), indent))
 
 export fn dump_frontend(unit: CompileUnit) -> None:
     print('Tokens:')
