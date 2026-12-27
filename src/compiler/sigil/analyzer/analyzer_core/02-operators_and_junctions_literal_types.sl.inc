@@ -88,7 +88,8 @@
             return refinement_storage(actual)
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
-        if target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union['):
+        if (target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union[') or
+            self.records.protocol_layout(target) is RecordLayout):
             if self.can_store(target, actual, value):
                 return target
             self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
@@ -154,7 +155,7 @@
                 return ''
             if element != '' and element != placed:
                 if family == 'list' and hint == '' and not spreads:
-                    let joined = self.widen_scalar_union(element, placed)
+                    let joined = self.common_sequence_member(element, placed)
                     if joined != '':
                         element := joined
                         continue
@@ -173,6 +174,15 @@
                 return ''
         let shape = family == 'array' ? [element, string(node.children.len())] : [element]
         return self.checked_collection(self.records.apply_type(family, shape), node.token)
+
+    fn common_sequence_member(self, left: string, right: string) -> string:
+        if (self.records.is_callable_kind(left) and self.records.is_callable_kind(right) and
+            self.records.base(left) != 'PureCallable' and self.records.base(right) != 'PureCallable' and
+            self.records.arguments(left) == self.records.arguments(right)):
+            let effects = callable_effects(left)
+            if effects == callable_effects(right):
+                return self.records.apply_type(callable_effect_family('Callable', effects), self.records.arguments(left))
+        return self.widen_scalar_union(left, right)
 
     fn widen_scalar_union(self, left: string, right: string) -> string:
         if self.records.base(left) != 'Union' and self.records.base(right) != 'Union':
