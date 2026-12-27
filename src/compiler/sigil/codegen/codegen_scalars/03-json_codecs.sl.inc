@@ -54,19 +54,27 @@
         return Ok(result)
 
     fn specialize_json_codec(self, declared: Signature, kind: string) -> FunctionSpecialization:
-        let signature = declared
         let callee = symbol(declared.module_name, declared.name)
-        if declared.generics.names.len() != 0:
-            let records = self.unit.analysis.records
-            let parameter = self.json_collection_element(kind)
-            let bindings = {'$T': parameter}
-            let returns = records.substitute(declared.return_type, bindings)
-            signature := Signature(declared.name, declared.token, declared.parameters, declared.parameter_types,
-                                   returns, declared.body, declared.generics)
-            signature.module_name := declared.module_name
-            callee := `{callee}.types.{encoding.hex(encoding.utf8(parameter))}`
-            let request = FunctionSpecialization(callee, signature, bindings)
-            request.arguments := [parameter]
-            self.layouts.register_specialization(request)
-            return request
-        return FunctionSpecialization(callee, signature, {})
+        if declared.generics.names.len() == 0:
+            return FunctionSpecialization(callee, declared, {})
+        let records = self.unit.analysis.records
+        let owner = self.layouts.modules.get(declared.module_name)
+        if owner is CompileUnit:
+            records := owner.analysis.records
+        let bindings = declared.name.starts_with('.record.') ?
+            self.layouts.record_specialization_types(kind, declared.generics.names) : {'$T': self.json_collection_element(kind)}
+        let concrete: list[string] = []
+        for name in declared.generics.names:
+            concrete.append(bindings.get(`${name}`, ''))
+        let parameters: list[string] = []
+        for parameter in declared.parameter_types:
+            parameters.append(records.substitute(parameter, bindings))
+        let returns = records.substitute(declared.return_type, bindings)
+        let signature = Signature(declared.name, declared.token, declared.parameters, parameters,
+                                  returns, declared.body, declared.generics)
+        signature.module_name := declared.module_name
+        callee := `{callee}.types.{encoding.hex(encoding.utf8(', '.join(concrete)))}`
+        let request = FunctionSpecialization(callee, signature, bindings)
+        request.arguments := concrete
+        self.layouts.register_specialization(request)
+        return request

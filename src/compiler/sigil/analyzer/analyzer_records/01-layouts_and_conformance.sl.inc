@@ -546,8 +546,11 @@ export class RecordLayouts:
             return ''
         if protocol_name in [FROM_JSON, TO_JSON]:
             let name = protocol_name == FROM_JSON ? 'from_json' : 'to_json'
-            if layout is RecordLayout and layout.static_methods.get(name) is Signature:
-                return ''
+            if layout is RecordLayout:
+                let routine = layout.static_methods.get(name)
+                if routine is Signature:
+                    let failure = self.validate_bounds(routine.generics, self.bindings(layout, actual), active, routine.token)
+                    return failure is AnalysisIssue ? failure.message : ''
             if self.builtin_json_reader(actual) != '':
                 let shape = self.base(actual)
                 if actual != JSON_TYPE and shape in ['list', 'map', 'Option']:

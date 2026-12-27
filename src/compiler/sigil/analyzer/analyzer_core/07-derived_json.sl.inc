@@ -1,6 +1,6 @@
     fn json_record_functions(self, node: Node, layout: RecordLayout, request: Node, requirement: string) -> list[Node]:
         let library = self.modules.get(JSON_MODULE)
-        if library is not ModuleExports or layout.generics.names.len() != 0:
+        if library is not ModuleExports:
             self.skip(request.token)
             return []
         let decoding = requirement == FROM_JSON
@@ -31,11 +31,14 @@
                 self.imported_functions.set(alias, helper)
                 names.set(`read_{name}`, alias)
         let lines: list[string] = []
+        let parameters = layout.generics.names
+        let generics = parameters.len() == 0 ? '' : `[{', '.join(parameters)}]`
+        let record_type = `GeneratedRecord{generics}`
         if decoding:
-            lines.append('fn write_codec(value: GeneratedJson) -> Result[GeneratedRecord, GeneratedError]:')
+            lines.append(`fn write_codec{generics}(value: GeneratedJson) -> Result[{record_type}, GeneratedError]:`)
             lines.append('    let fields = try read_fields_of(value)')
         else:
-            lines.append('fn write_codec(value: GeneratedRecord) -> GeneratedJson:')
+            lines.append(`fn write_codec{generics}(value: {record_type}) -> GeneratedJson:`)
             lines.append('    let encoded: map[string, GeneratedJson] = {}')
         let written: list[string] = []
         let defaults: map[string, Node] = {}
@@ -64,7 +67,8 @@
                 lines.append(`    let {found}: {element} = {read}`)
             written.append(`{column.value}: {found}`)
         if decoding:
-            lines.append(`    return Ok(GeneratedRecord \{ {', '.join(written)} \})`)
+            lines.append(`    let decoded: {record_type} = GeneratedRecord \{ {', '.join(written)} \}`)
+            lines.append('    return Ok(decoded)')
         else:
             lines.append('    return encoded')
         let scanned = scan(lines)

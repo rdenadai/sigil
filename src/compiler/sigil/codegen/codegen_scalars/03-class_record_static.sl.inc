@@ -7,8 +7,13 @@
         if member.kind != 'CallExpression' or signature is not Signature:
             return Err(unsupported(member))
         let start = self.managed_slots.len()
+        let selected = signature
         let callee = symbol(template.scope, name)
-        let arguments = try self.call_arguments(member, signature, template.scope, callee)
-        let result = self.object_invoke(callee, signature.return_type, arguments)
+        if member.value == 'from_json' and signature.generics.names.len() != 0:
+            let codec = self.specialize_json_codec(signature, template.name)
+            selected := codec.signature
+            callee := codec.label
+        let arguments = try self.call_arguments(member, selected, template.scope, callee)
+        let result = self.object_invoke(callee, selected.return_type, arguments)
         self.release_temporaries(start)
         return Ok(result)

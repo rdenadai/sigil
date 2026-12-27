@@ -304,6 +304,10 @@ export class LoweredTypes:
         self.pending_records.append(layout)
         return layout
 
+    pub fn record_specialization_types(self, kind: string, names: list[string]) -> map[string, string]:
+        let bracket = kind.find('[') ?? -1
+        return layout_bindings(kind, bracket, names) ?? {}
+
     pub fn has_classes(self) -> bool:
         return self.object_sources.len() != 0
 

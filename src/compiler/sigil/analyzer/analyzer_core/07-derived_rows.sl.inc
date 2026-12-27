@@ -52,7 +52,15 @@
                     for name in ['from_row', 'from_json', 'to_json']:
                         let index = self.functions.get(record_static_name(node.value, name), -1)
                         if index >= 0:
-                            layout.static_methods.set(name, self.signatures.get(index))
+                            let routine = self.signatures.get(index)
+                            if name in ['from_json', 'to_json']:
+                                let requirement = name == 'from_json' ? FROM_JSON : TO_JSON
+                                for parameter in layout.generics.names:
+                                    let bounds = layout.generics.bounds.get(parameter, []).clone()
+                                    if not bounds.contains(requirement):
+                                        bounds.append(requirement)
+                                    routine.generics.bounds.set(parameter, bounds)
+                            layout.static_methods.set(name, routine)
 
     fn sqlite_row_functions(self, node: Node, layout: RecordLayout, request: Node) -> list[Node]:
         let library = self.modules.get('std.data.sqlite')
