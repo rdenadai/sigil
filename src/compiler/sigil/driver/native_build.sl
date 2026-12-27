@@ -7,10 +7,12 @@ import std.system.process as process
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_artifacts, compile_test
 from codegen_errors import CodegenError
+from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
 from project_manifest import read_metadata
 from source_project import load_project
 from source_targets import directory_sources
+from test_report import TestOutcome, case_passed, report_case, report_tests, run_case
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -23,7 +25,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [link options] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -39,6 +41,8 @@ class BuildOptions:
     pub test_name: Option[string] = None
     pub test_filter: string = ''
     pub fail_fast: bool = false
+    pub capture: bool = true
+    pub output_format: string = 'text'
     pub keep_intermediates: bool = false
 
 record BuildArtifact:
@@ -57,10 +61,12 @@ export class BuildPlan:
     pub run: bool = false
 
 class NativeTest:
+    pub filename: string
     pub name: string
     pub build: BuildPlan
 
-    fn new(name: string, build: BuildPlan):
+    fn new(filename: string, name: string, build: BuildPlan):
+        self.filename = filename
         self.name = name
         self.build = build
 
@@ -68,6 +74,11 @@ export class TestPlan:
     pub status: int32 = 0
     pub tests: list[NativeTest] = []
     pub fail_fast: bool = false
+    pub capture: bool = true
+    pub json: bool = false
+    pub report: bool = true
+    pub diagnostics: list[Diagnostic] = []
+    pub diagnostic_file: string = ''
 
 fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
     let options = BuildOptions()
@@ -93,6 +104,9 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
         if not positional and argument == '--keep-intermediates':
             options.keep_intermediates := true
             continue
+        if not positional and testing and argument == '--no-capture':
+            options.capture := false
+            continue
         if not positional and testing and argument == '--fail-fast':
             options.fail_fast := true
             continue
@@ -103,7 +117,8 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             let equals = argument.find('=')
             let flag = equals is int64 ? argument.slice(0, equals) : argument
             let test_filter = testing and flag == '--filter'
-            if not test_filter and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
+            let test_format = testing and flag == '--format'
+            if not test_filter and not test_format and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
                 return Err(CodegenError { message: `Unknown option '{flag}'` })
             let value = ''
             if equals is int64:
@@ -113,7 +128,11 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
                 index += 1
             if value == '' and (not test_filter or equals is None):
                 return Err(CodegenError { message: `Option '{flag}' needs a value` })
-            if test_filter:
+            if test_format:
+                if value not in ['text', 'json']:
+                    return Err(CodegenError { message: 'Expected --format=text or --format=json' })
+                options.output_format := value
+            else if test_filter:
                 options.test_filter := value
             else if flag == '--build-dir':
                 options.directory := value
@@ -176,9 +195,11 @@ fn cleanup(plan: BuildPlan) -> None:
             let _ = unlink(artifact.staged)
         let _ = rmdir(plan.work)
 
-fn failed_compilation(plan: BuildPlan, source: string, issue: Error) -> BuildPlan:
+fn failed_compilation(plan: BuildPlan, issue: Error) -> Result[BuildPlan, Error]:
     cleanup(plan)
-    return stopped(check_failure(source, 'text', issue))
+    if issue is SourceFailure:
+        return Err(issue)
+    return Err(CodegenError { message: issue.message })
 
 fn intermediates(plan: BuildPlan, directory: string, name: string, optimized: bool) -> IrFiles:
     let initial = path.join(plan.work, 'out.ll')
@@ -239,10 +260,9 @@ fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
     for flag in ['-Wl,--gc-sections', '-lm']:
         arguments.append(flag)
     plan.linker_args := arguments
-    let compiled = match make_artifacts(plan, source, archive, options.optimize, library, header_file, options.test_name, ir_files):
-        Ok(_) => plan
-        Err(issue) => failed_compilation(plan, options.source, issue)
-    return Ok(compiled)
+    return match make_artifacts(plan, source, archive, options.optimize, library, header_file, options.test_name, ir_files):
+        Ok(_) => Ok(plan)
+        Err(issue) => failed_compilation(plan, issue)
 
 fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string,
                   test_name: Option[string], ir_files: IrFiles) -> Result[None, Error]:
@@ -371,18 +391,13 @@ fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
             options.run := true
             options.test_name := declaration.value
             let plan = try make_plan(options)
-            if plan.status != 0:
-                suite.status := plan.status
-                return Ok(None)
-            suite.tests.append(NativeTest(declaration.value, plan))
+            suite.tests.append(NativeTest(test_display(source), declaration.value, plan))
     return Ok(None)
 
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     for source in try discover_tests(options.source):
         options.source := source
         try collect_file(options, suite)
-        if suite.status != 0:
-            break
     return Ok(None)
 
 fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
@@ -391,16 +406,36 @@ fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
     suite.status := 2
     return suite
 
+fn test_display(filename: string) -> string:
+    let cwd_result = path.absolute('.')
+    let cwd = match cwd_result:
+        Ok(value) => value
+        Err(_) => ''
+    let relative = path.relative(filename, cwd)
+    return relative is string and relative != '..' and not relative.starts_with('../') ? relative : filename
+
+fn bad_test_source(suite: TestPlan, filename: string, problem: Error) -> int32:
+    if suite.json and problem is SourceFailure:
+        suite.diagnostics := problem.entries
+        suite.diagnostic_file := test_display(problem.filename)
+        return 1
+    return check_failure(filename, 'text', problem)
+
 fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
     if options.help:
+        suite.report := false
         print(TEST_USAGE)
         return suite
     if options.emits != ['exe']:
         return test_option_error(suite, 'Native tests build executables')
     suite.fail_fast := options.fail_fast
+    suite.capture := options.capture
+    suite.json := options.output_format == 'json'
+    if suite.json and not suite.capture:
+        return test_option_error(suite, '--no-capture cannot be combined with --format=json')
     suite.status := match collect_tests(options, suite):
         Ok(_) => suite.status
-        Err(problem) => check_failure(options.source, 'text', problem)
+        Err(problem) => bad_test_source(suite, options.source, problem)
     if suite.status != 0:
         for item in suite.tests:
             cleanup(item.build)
@@ -415,8 +450,21 @@ export fn prepare_tests(args: list[string]) -> TestPlan:
         Ok(options) => setup_tests(options, suite)
         Err(problem) => test_option_error(suite, problem.message)
 
+async fn finish_case(test: NativeTest, capture: bool) -> TestOutcome:
+    let plan = test.build
+    let artifact = plan.artifacts.get(0)
+    let status = await link_artifact(plan, artifact)
+    let outcome = (status == 0
+        ? await run_case(artifact.staged, test.filename, test.name, capture)
+        : TestOutcome { filename: test.filename, name: test.name, status: status, message: 'linking the test failed' })
+    cleanup(plan)
+    return outcome
+
 export async fn finish_tests(suite: TestPlan) -> int32:
-    if suite.status != 0:
+    let results: list[TestOutcome] = []
+    if suite.status != 0 or not suite.report:
+        if suite.json and suite.status != 2:
+            report_tests(results, suite.diagnostics, suite.diagnostic_file)
         return suite.status
     let failures: int64 = 0
     let passed: int64 = 0
@@ -424,12 +472,17 @@ export async fn finish_tests(suite: TestPlan) -> int32:
         if suite.fail_fast and failures != 0:
             cleanup(item.build)
             continue
-        let status = await finish_build(item.build)
-        if status == 0:
-            print(`PASS {item.name}`)
+        let result = await finish_case(item, suite.capture)
+        if case_passed(result):
             passed += 1
         else:
-            print(`FAIL {item.name} (exit {status})`)
             failures += 1
-    print(`{passed} passed, {failures} failed`)
+        if suite.json:
+            results.append(result)
+        else:
+            report_case(result)
+    if suite.json:
+        report_tests(results, suite.diagnostics, suite.diagnostic_file)
+    else:
+        print(`{passed} passed, {failures} failed`)
     return failures == 0 ? 0 : 1

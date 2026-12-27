@@ -739,3 +739,65 @@ def test_standalone_test_fail_fast_removes_unrun_artifacts(
     assert result.stdout.splitlines() == ["FAIL fail (exit 134)", "0 passed, 1 failed"]
     assert "assertion failed" in result.stderr
     assert not list(build.iterdir())
+
+
+@pytest.mark.e2e
+def test_standalone_reports_captured_tests_as_json(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "report.sl"
+    source.write_text(
+        "test 'pass':\n    print('the answer: π')\ntest 'trap':\n    print('about to fail')\n    assert false\n"
+    )
+    result = invoke(standalone_linker, source, "test", "--format=json", str(source))
+    assert (result.returncode, result.stderr) == (1, "")
+    document = json.loads(result.stdout)
+    assert document["schema"] == "sigilc.tests/1"
+    assert document["diagnostics"] == []
+    passed, failed = document["results"]
+    assert passed == {
+        "file": f"{tmp_path.name}/report.sl",
+        "name": "pass",
+        "status": "pass",
+        "exit": 0,
+        "stdout": "the answer: π\n",
+        "stderr": "",
+        "message": None,
+    }
+    assert failed["status"] == "fail" and failed["exit"] == -6
+    assert failed["stdout"] == "about to fail\n"
+    assert "assertion failed" in failed["stderr"]
+    assert failed["message"] == "killed by signal SIGABRT"
+    rejected = invoke(standalone_linker, source, "test", "--format=json", "--no-capture", str(source))
+    assert rejected.returncode == 2
+    assert rejected.stdout == ""
+
+
+@pytest.mark.e2e
+def test_standalone_reports_test_compile_errors_as_json(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "report.sl"
+    source.write_text("test 'broken':\n    let value: string = 5\n")
+    result = invoke(standalone_linker, source, "test", "--format=json", str(source))
+    assert (result.returncode, result.stderr) == (1, "")
+    document = json.loads(result.stdout)
+    assert document["schema"] == "sigilc.tests/1"
+    assert document["results"] == []
+    assert document["diagnostics"][0]["stage"] == "analyzer"
+
+
+@pytest.mark.e2e
+def test_standalone_shows_passing_output_only_when_requested(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "report.sl"
+    source.write_text("test 'pass':\n    print('child output')\n")
+    captured = invoke(standalone_linker, source, "test", str(source))
+    streamed = invoke(standalone_linker, source, "test", "--no-capture", str(source))
+    assert (captured.returncode, captured.stdout, captured.stderr) == (0, "PASS pass\n1 passed, 0 failed\n", "")
+    assert (streamed.returncode, streamed.stdout, streamed.stderr) == (
+        0,
+        "child output\nPASS pass\n1 passed, 0 failed\n",
+        "",
+    )

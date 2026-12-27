@@ -1,0 +1,110 @@
+import std.chrono.time as time
+import std.formats.encoding as encoding
+import std.system.process as process
+from compiler_diagnostics import Diagnostic, diagnostic_rows, json_string
+
+extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
+
+const TIMEOUT: int32 = 60
+
+export record TestOutcome:
+    filename: string
+    name: string
+    status: Option[int32] = None
+    stdout: string = ''
+    stderr: string = ''
+    message: string = ''
+
+fn exit_message(signal: int32) -> string:
+    let label = match signal:
+        1 => 'SIGHUP'
+        2 => 'SIGINT'
+        3 => 'SIGQUIT'
+        4 => 'SIGILL'
+        6 => 'SIGABRT'
+        7 => 'SIGBUS'
+        8 => 'SIGFPE'
+        9 => 'SIGKILL'
+        11 => 'SIGSEGV'
+        13 => 'SIGPIPE'
+        15 => 'SIGTERM'
+        _ => signal.to_string()
+    return `killed by signal {label}`
+
+fn test_exit(status: process.ExitStatus) -> int32:
+    return status.code ?? -(status.signal ?? 1)
+
+fn describe_exit(status: int32) -> string:
+    if status < 0:
+        return exit_message(-status)
+    return status == 0 ? '' : `exit status {status}`
+
+async fn inherit_streams(program: string) -> Result[process.ProcessResult, process.ProcessError]:
+    let child = try await process.start(program, stdin=process.Stdio.Null, kill_on_drop=true)
+    let status = try await process.wait(child)
+    return Ok(process.ProcessResult { status: status, stdout: [], stderr: [] })
+
+fn process_outcome(filename: string, name: string, result: Result[process.ProcessResult, process.ProcessError]) -> TestOutcome:
+    return match result:
+        Ok(finished) => finished_outcome(filename, name, finished)
+        Err(problem) => TestOutcome { filename: filename, name: name, message: problem.message }
+
+fn finished_outcome(filename: string, name: string, result: process.ProcessResult) -> TestOutcome:
+    let status = test_exit(result.status)
+    return TestOutcome {
+        filename: filename, name: name, status: status, message: describe_exit(status),
+        stdout: encoding.from_utf8_lossy(result.stdout), stderr: encoding.from_utf8_lossy(result.stderr),
+    }
+
+export async fn run_case(program: string, filename: string, name: string, capture: bool) -> TestOutcome:
+    let task = capture ? process.run(program) : inherit_streams(program)
+    let result = await time.timeout(task, time.seconds(float64(TIMEOUT)))
+    return match result:
+        Ok(finished) => process_outcome(filename, name, finished)
+        Err(_) => TestOutcome { filename: filename, name: name, message: `timed out after {TIMEOUT}s` }
+
+export fn case_passed(result: TestOutcome) -> bool:
+    return (result.status ?? -1) == 0
+
+fn write_report(descriptor: int32, text: string) -> None:
+    if text != '':
+        let parts = text.split('\0')
+        unsafe:
+            for index in 0..parts.len():
+                if index != 0:
+                    let _ = dprintf(descriptor, '%c', 0)
+                let _ = dprintf(descriptor, '%s', parts.get(index))
+
+export fn report_case(result: TestOutcome) -> None:
+    if case_passed(result):
+        write_report(1, `PASS {result.name}\n`)
+    else:
+        let status = result.status
+        let description = result.message
+        if status is int32:
+            let code = status < 0 ? 128 - status : status
+            description := `exit {code}`
+        write_report(1, `FAIL {result.name} ({description})\n`)
+        write_report(1, result.stdout)
+        write_report(2, result.stderr)
+
+fn case_json(result: TestOutcome) -> string:
+    let passed = case_passed(result)
+    let status = result.status
+    let fields = [
+        ''.join(['"file":', json_string(result.filename)]),
+        ''.join(['"name":', json_string(result.name)]),
+        passed ? '"status":"pass"' : '"status":"fail"',
+        ''.join(['"exit":', status is int32 ? status.to_string() : 'null']),
+        ''.join(['"stdout":', json_string(result.stdout)]),
+        ''.join(['"stderr":', json_string(result.stderr)]),
+        ''.join(['"message":', passed ? 'null' : json_string(result.message)]),
+    ]
+    return ''.join(['{', ','.join(fields), '}'])
+
+export fn report_tests(results: list[TestOutcome], diagnostics: list[Diagnostic], filename: string) -> None:
+    let rows: list[string] = []
+    for outcome in results:
+        rows.append(case_json(outcome))
+    print(''.join(['{"schema":"sigilc.tests/1","results":[', ','.join(rows),
+                   '],"diagnostics":[', diagnostic_rows(filename, diagnostics), ']}']))

@@ -22,7 +22,7 @@ export fn location_message(issue: Diagnostic, filename: string) -> string:
     let code = issue.code == '' ? '' : ` {issue.code}`
     return `{filename}:{issue.line}:{issue.column}{code}: {issue.message}`
 
-fn json_string(value: string) -> string:
+export fn json_string(value: string) -> string:
     let parts = ['"']
     for scalar in value:
         let point = int64(scalar)
@@ -43,7 +43,7 @@ fn json_optional(value: string) -> string:
 fn json_position(value: int64) -> string:
     return value <= 0 ? 'null' : value.to_string()
 
-export fn diagnostic_json(filename: string, diagnostic_file: string, entries: list[Diagnostic]) -> string:
+export fn diagnostic_rows(diagnostic_file: string, entries: list[Diagnostic]) -> string:
     let rows: list[string] = []
     for issue in entries:
         let fields = [
@@ -60,7 +60,11 @@ export fn diagnostic_json(filename: string, diagnostic_file: string, entries: li
             ''.join(['"help":', json_optional(issue.help)]),
         ]
         rows.append(''.join(['{', ','.join(fields), '}']))
-    return ''.join(['{"schema":"sigilc.diagnostics/1","file":', json_string(filename), ',"diagnostics":[', ','.join(rows), ']}'])
+    return ','.join(rows)
+
+export fn diagnostic_json(filename: string, diagnostic_file: string, entries: list[Diagnostic]) -> string:
+    return ''.join(['{"schema":"sigilc.diagnostics/1","file":', json_string(filename),
+                    ',"diagnostics":[', diagnostic_rows(diagnostic_file, entries), ']}'])
 
 export fn diagnostic_text(filename: string, failure: SourceFailure) -> string:
     let rows: list[string] = []
