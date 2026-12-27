@@ -1,6 +1,7 @@
 import std.chrono.time as time
 import std.formats.encoding as encoding
 import std.system.process as process
+from std.system.process import ProcessError, ProcessResult
 from compiler_diagnostics import Diagnostic, diagnostic_rows, json_string, write_report
 from test_properties import PropertyReport, PropertySettings, run_property
 
@@ -43,7 +44,7 @@ fn describe_exit(status: int32) -> string:
 async fn inherit_streams(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
     let child = try await process.start(program, args, stdin=process.Stdio.Null, kill_on_drop=true)
     let status = try await process.wait(child)
-    return Ok(process.ProcessResult { status: status, stdout: [], stderr: [] })
+    return Ok(ProcessResult { status: status, stdout: [], stderr: [] })
 
 fn process_outcome(filename: string, name: string, result: Result[process.ProcessResult, process.ProcessError]) -> TestOutcome:
     return match result:

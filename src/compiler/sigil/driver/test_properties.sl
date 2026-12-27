@@ -3,6 +3,7 @@ import std.files.path as path
 import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.process as process
+from std.system.process import ProcessError, ProcessResult
 from package_git_tree import package_sha256
 
 extern 'C' fn getpid() -> int32
@@ -146,7 +147,7 @@ fn remove_temporary(filename: string) -> None:
 async fn inherited_process(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
     let child = try await process.start(program, args, stdin=process.Stdio.Null, kill_on_drop=true)
     let status = try await process.wait(child)
-    return Ok(process.ProcessResult { status: status, stdout: [], stderr: [] })
+    return Ok(ProcessResult { status: status, stdout: [], stderr: [] })
 
 async fn read_output(pipe: process.Pipe) -> Result[list[byte], process.ProcessError]:
     let ring: list[byte] = []
@@ -174,11 +175,11 @@ async fn captured_process(program: string, args: list[string]) -> Result[process
     let output = process.stdout(child)
     let errors = process.stderr(child)
     if output is not process.Pipe or errors is not process.Pipe:
-        return Err(process.ProcessError { reason: process.ProcessReason.Closed, message: 'Could not capture a test stream' })
+        return Err(ProcessError { reason: process.ProcessReason.Closed, message: 'Could not capture a test stream' })
     let stderr = spawn(read_output(errors))
     let stdout = spawn(read_output(output))
     let status = try await process.wait(child)
-    return Ok(process.ProcessResult { status: status, stdout: try await stdout, stderr: try await stderr })
+    return Ok(ProcessResult { status: status, stdout: try await stdout, stderr: try await stderr })
 
 async fn execute(program: string, args: list[string], seconds: int64, capture: bool) -> PropertyRun:
     let task = capture ? captured_process(program, args) : inherited_process(program, args)
