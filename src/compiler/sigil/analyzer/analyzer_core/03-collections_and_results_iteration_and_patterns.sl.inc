@@ -313,9 +313,13 @@
                 self.error(argument.token, 'E0306', `'{node.value}' takes no named arguments`)
                 return ''
             if argument.kind == 'SpreadExpression':
-                self.skip(argument.token)
-                return ''
-            if argument.kind != 'TypeArguments':
+                let source = argument.children.get(0)
+                if source.kind != 'TupleLiteral':
+                    self.skip(argument.token)
+                    return ''
+                for item in source.children:
+                    arguments.append(item)
+            else if argument.kind != 'TypeArguments':
                 arguments.append(argument)
         if arguments.len() != 1:
             self.error(node.token, 'E0306', `{node.value} expects one argument`)

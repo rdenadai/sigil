@@ -39,7 +39,26 @@
             if part.kind in ['SourceEnd', 'TypeArguments'] or node.kind == 'IndexedCall' and index == node.children.len() - 1:
                 continue
             if part.kind == 'SpreadExpression':
-                return Err(unsupported(part))
+                let source = part.children.get(0)
+                if source.kind == 'TupleLiteral':
+                    for item in source.children:
+                        if position >= fixed:
+                            return Err(unsupported(part))
+                        let value = try self.convert(try self.expression(item), signature.parameter_types.get(position), item)
+                        values.set(position, self.hold_argument(value))
+                        position += 1
+                else:
+                    let aggregate = self.hold_argument(try self.expression(source))
+                    let parts = tuple_parts(aggregate.kind)
+                    if not fixed_tuple_kind(aggregate.kind) or position + parts.len() > fixed:
+                        return Err(unsupported(part))
+                    for offset in 0..parts.len():
+                        let selected = self.output(`extractvalue {self.layouts.llvm_type(aggregate.kind)} {aggregate.value}, {offset}`)
+                        let item = Operand { kind: parts.get(offset), value: selected }
+                        let value = try self.convert(item, signature.parameter_types.get(position), part)
+                        values.set(position, self.hold_argument(value))
+                        position += 1
+                continue
             let parameter = position
             if part.kind == 'NamedArgument':
                 parameter := -1

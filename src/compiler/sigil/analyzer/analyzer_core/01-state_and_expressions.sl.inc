@@ -177,6 +177,8 @@ export class ScalarAnalysis:
         return inferred
 
     fn infer_expression(self, node: Node, expected: string) -> string:
+        if node.kind == 'TupleCallPart':
+            return node.value
         if node.kind == 'DerivedDefaultValue':
             let problem = self.derived_default_problem(node.value, {})
             if problem != '':
