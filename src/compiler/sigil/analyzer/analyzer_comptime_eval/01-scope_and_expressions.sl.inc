@@ -70,7 +70,7 @@ export class ConstantEvaluator:
     steps: int64 = 0
 
     fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts,
-           math_aliases: set[string], encoding_aliases: set[string]):
+           math_aliases: set[string], encoding_aliases: set[string] = {}):
         self.functions = functions
         self.globals = globals
         self.records = records
