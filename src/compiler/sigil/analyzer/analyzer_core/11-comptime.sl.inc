@@ -10,7 +10,7 @@
             let known = self.bindings.get(index)
             let value = known.integer_value
             if not known.mutable and value is int64 and integer_type(known.type_name):
-                values.set(known.name, ConstantValue { kind: known.type_name, number: value })
+                values.set(known.name, ConstantValue(known.type_name, value))
         if not only_module:
             for name in self.imported_values.keys():
                 if self.lookup(name) < 0:
@@ -18,7 +18,7 @@
                     if imported is Binding:
                         let value = imported.integer_value
                         if not imported.mutable and value is int64 and integer_type(imported.type_name):
-                            values.set(name, ConstantValue { kind: imported.type_name, number: value })
+                            values.set(name, ConstantValue(imported.type_name, value))
         return values
 
     fn comptime_expression(self, node: Node, expected: string) -> string:
@@ -26,15 +26,20 @@
         let inferred = self.expression_type(operand, expected)
         if inferred == '':
             return ''
-        if not integer_type(inferred) and not floating_type(inferred) and inferred != 'bool':
-            self.error(node.token, 'E0407', 'native comptime can currently embed numbers and booleans')
+        if (not integer_type(inferred) and not floating_type(inferred) and inferred not in ['bool', 'char', 'string', 'none'] and
+            self.records.base(inferred) not in ['list', 'array', 'tuple']):
+            self.error(node.token, 'E0407', 'native comptime cannot embed this result type yet')
             return ''
         let functions: map[string, Signature] = {}
         for name in self.functions.keys():
             let index = self.functions.get(name, -1)
             if index >= 0:
                 functions.set(name, self.signatures.get(index))
-        let evaluator = ConstantEvaluator(functions, self.comptime_environment(true))
+        let math_aliases: set[string] = {}
+        for alias in self.module_paths.keys():
+            if self.module_paths.get(alias, '') == 'std.numbers.math':
+                let _ = math_aliases.add(alias)
+        let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases)
         let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)
@@ -47,6 +52,16 @@
             Err(problem) => self.comptime_failure(node, problem)
 
     fn keep_comptime(self, node: Node, value: ConstantValue) -> string:
+        let pending = [value]
+        let size: int64 = 0
+        loop pending.len() > 0:
+            let part = pending.remove(pending.len() - 1)
+            size += 8 + part.text.len()
+            if size > 1048576 or pending.len() + part.items.len() > 131072:
+                self.error(node.token, 'E0409', 'the value is larger than 1 MiB')
+                return ''
+            for item in part.items:
+                pending.append(item)
         self.comptime_values.set(constant_site(node), value)
         return value.kind
 

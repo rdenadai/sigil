@@ -139,6 +139,7 @@ class ScalarFunction:
     constructor_scope: int64 = 0
     entry: bool = false
     kinds: map[string, Annotation] = {}
+    comptime_slots: map[string, ConstantValue] = {}
     specializations: map[string, SpecializedCall] = {}
     substitutions: map[string, string] = {}
     specialized_label: string = ''
@@ -306,19 +307,15 @@ class ScalarFunction:
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
         if node.kind == 'BooleanLiteral':
             return Ok(Operand { kind: 'bool', value: node.value.lower() })
-        let kind = self.node_kind(node)
         if node.kind == 'NoneLiteral':
             return Ok(Operand { kind: 'none', value: '0' })
         if node.kind == 'ComptimeExpression':
             let stored = self.unit.analysis.comptime_values.get(constant_site(node))
-            if stored is not ConstantValue:
-                return Err(unsupported(node))
-            if floating(stored.kind):
-                let decimal = float_constant(stored.real.to_string())
-                let floating_value = stored.kind == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
-                return Ok(Operand { kind: stored.kind, value: floating_value })
-            let value = stored.kind == 'bool' ? (stored.number == 0 ? 'false' : 'true') : stored.number.to_string()
-            return Ok(Operand { kind: stored.kind, value: value })
+            return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
+        if node.kind == 'EmbeddedComptime':
+            let stored = self.comptime_slots.remove(node.value)
+            return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
+        let kind = self.node_kind(node)
         if node.kind == 'TryExpression':
             return self.try_result(node)
         if node.kind == 'AwaitExpression':

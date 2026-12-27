@@ -1,13 +1,23 @@
 import std.numbers.math as math
+from source_text import scalar_text
 from analyzer_scalars import fits_integer, floating_type, integer_type
 
 const LOW = int64.lowest()
 const HIGH = int64.highest()
 
-export record ConstantValue:
-    kind: string
-    number: int64 = 0
-    real: float64 = 0.0
+export class ConstantValue:
+    pub kind: string
+    pub number: int64
+    pub real: float64
+    pub text: string
+    pub items: list[ConstantValue]
+
+    fn new(kind: string, number: int64 = 0, real: float64 = 0.0, text: string = '', items: list[ConstantValue] = []):
+        self.kind = kind
+        self.number = number
+        self.real = real
+        self.text = text
+        self.items = items
 
 export record ConstantProblem:
     code: string = 'E0405'
@@ -17,27 +27,49 @@ export fn constant_failure(reason: string) -> ConstantProblem:
     return ConstantProblem { code: 'E0408', message: `the evaluation failed: {reason}` }
 
 export fn boolean_value(value: bool) -> ConstantValue:
-    return ConstantValue { kind: 'bool', number: value ? 1 : 0 }
+    return ConstantValue('bool', value ? 1 : 0)
 
 export fn scalar_value(kind: string, number: int64) -> Result[ConstantValue, ConstantProblem]:
     if (kind == 'byte' and (number < 0 or number > 255)) or not fits_integer(kind, number):
         return Err(constant_failure('integer overflow'))
-    return Ok(ConstantValue { kind: kind, number: number })
+    return Ok(ConstantValue(kind, number))
 
 export fn floating_value(kind: string, value: float64) -> Result[ConstantValue, ConstantProblem]:
     let rounded = kind == 'float32' ? float64(float32(value)) : value
     if not math.is_finite(rounded):
         return Err(ConstantProblem { code: 'E0407', message: 'native comptime currently embeds only finite floating-point values' })
-    return Ok(ConstantValue { kind: kind, real: rounded })
+    return Ok(ConstantValue(kind, real=rounded))
 
 fn real_of(value: ConstantValue) -> float64:
     return floating_type(value.kind) ? value.real : float64(value.number)
 
+export fn string_value(value: string) -> ConstantValue:
+    return ConstantValue('string', text=value)
+
+export fn constant_text(value: ConstantValue) -> Result[string, ConstantProblem]:
+    if value.kind == 'string':
+        return Ok(value.text)
+    if value.kind == 'char':
+        return Ok(scalar_text(int32(value.number)))
+    if value.kind == 'none':
+        return Ok('None')
+    if value.kind == 'bool':
+        return Ok(value.number != 0 ? 'true' : 'false')
+    if integer_type(value.kind):
+        return Ok(value.number.to_string())
+    if value.kind == 'float32':
+        return Ok(float32(value.real).to_string())
+    if value.kind == 'float64':
+        return Ok(value.real.to_string())
+    return Err(ConstantProblem { message: `comptime cannot format '{value.kind}' yet` })
+
 export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
     if kind == value.kind:
         return Ok(value)
+    if kind == 'string':
+        return Ok(string_value(try constant_text(value)))
     if kind == 'bool':
-        return Ok(boolean_value(real_of(value) != 0.0))
+        return Ok(boolean_value(value.kind == 'string' ? value.text != '' : real_of(value) != 0.0))
     if floating_type(kind):
         return floating_value(kind, real_of(value))
     if integer_type(kind):
@@ -124,7 +156,23 @@ fn real_binary(operator: string, left: ConstantValue, right: ConstantValue, hint
         '!=' => Ok(boolean_value(a != b))
         _ => Err(ConstantProblem { message: `comptime evaluation does not support '{operator}' for floats yet` })
 
+fn string_binary(operator: string, left: string, right: string) -> Result[ConstantValue, ConstantProblem]:
+    if operator == '+':
+        if left.len() + right.len() > 1048576:
+            return Err(ConstantProblem { code: 'E0409', message: 'the value is larger than 1 MiB' })
+        return Ok(string_value(''.join([left, right])))
+    return match operator:
+        '<' => Ok(boolean_value(left < right))
+        '<=' => Ok(boolean_value(left <= right))
+        '>' => Ok(boolean_value(left > right))
+        '>=' => Ok(boolean_value(left >= right))
+        '==' => Ok(boolean_value(left == right))
+        '!=' => Ok(boolean_value(left != right))
+        _ => Err(ConstantProblem { message: `comptime evaluation does not support '{operator}' for strings yet` })
+
 export fn constant_binary(operator: string, left: ConstantValue, right: ConstantValue, hint: string = '') -> Result[ConstantValue, ConstantProblem]:
+    if left.kind == 'string' and right.kind == 'string':
+        return string_binary(operator, left.text, right.text)
     if operator == '/' or floating_type(left.kind) or floating_type(right.kind):
         return real_binary(operator, left, right, hint)
     let a = left.number

@@ -134,3 +134,70 @@ fn main() -> None:
         "0.3333333333333333\n0.3333333432674408\n-3\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_comptime_embeds_nested_collections_and_fresh_list_values(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn data() -> tuple[list[string], array[int32, 2]]:
+    return (['á', 'other'], ![3, 4])
+
+fn count() -> int32:
+    let fresh = comptime [1, 2]
+    fresh.append(3)
+    return int32(len(fresh))
+
+const WORD = comptime `sample {2 + 3}`
+
+fn main() -> None:
+    let (labels, values) = comptime data()
+    print(labels.get(0))
+    print(values.get(1))
+    print(WORD)
+    print(count())
+    print(count())
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "á\n4\nsample 5\n3\n3\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_builds_tables_and_text_using_std_math(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.numbers.math as maths
+
+fn table() -> array[float64, 3]:
+    const step = maths.PI / 8.0
+    return ![maths.sin(0.0), maths.sin(step), maths.sin(step * 2.0)]
+
+fn primes(limit: int32) -> string:
+    let found: list[string] = []
+    for number in 2..limit:
+        let divisor = 2
+        loop divisor * divisor <= number and number % divisor != 0:
+            divisor += 1
+        if divisor * divisor > number:
+            found.append(`{number}`)
+    return ' '.join(found)
+
+const SINES = comptime table()
+const PRIMES = comptime primes(13)
+
+fn main() -> None:
+    print(SINES.get(0))
+    print(SINES.get(1))
+    print(SINES.get(2))
+    print(PRIMES)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "0\n0.3826834323650898\n0.7071067811865475\n2 3 5 7 11\n",
+        "",
+    )
