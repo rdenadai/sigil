@@ -138,3 +138,26 @@ fn main() -> Result[None, Error]:
 
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, '["red","blue"]\n', "")
+
+
+@pytest.mark.e2e
+def test_native_calls_primitive_json_decoders_directly(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.formats.json import Json
+
+fn main() -> Result[None, Error]:
+    let greeting: Json = 'hello'
+    print(try string.from_json(value=greeting))
+    let reader = string.from_json
+    print(try reader(greeting))
+    let count: Json = 42
+    print(try int32.from_json(count))
+    match bool.from_json(greeting):
+        Ok(_) => print(false)
+        Err(_) => print(true)
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "hello\nhello\n42\ntrue\n", "")
