@@ -22,7 +22,7 @@
         let body = node.children
         if node.children.len() > 0 and node.children.get(0).kind == 'Parameters':
             let header = node.children.get(0)
-            if header.value.contains('async') or (not generic and node.children.get(3).children.len() != 0):
+            if not generic and node.children.get(3).children.len() != 0:
                 return Err(unsupported(node))
             parameters := header.children
             body := node.children.get(2).children
@@ -80,6 +80,8 @@
         let context = ','.join([kind, shape, ','.join(specialization)])
         let name = `.sigil.local{self.source_label}.{node.token.line}.{node.token.column}.{encoding.hex(encoding.utf8(context))}`
         let signature = Signature(node.value, node.token, parameters, parameter_types, parts.get(parts.len() - 1), body, GenericParameters())
+        signature.asynchronous := (node.children.len() > 0 and node.children.get(0).kind == 'Parameters' and
+                                   node.children.get(0).value.starts_with('async+'))
         return Ok(LocalCallable(signature, `@{name}`))
 
     fn local_callable_emitter(self, declared: LocalCallable, kind: string, captures: LocalCaptures,
@@ -119,7 +121,7 @@
                              siblings: list[LocalVariant] = []) -> Result[None, CodegenError]:
         let signature = declared.signature
         let emitter = self.local_callable_emitter(declared, kind, captures, siblings)
-        emitter.returns := signature.return_type
+        emitter.returns := signature.asynchronous ? task_result(signature.return_type) : signature.return_type
         if has_callable_user_effects(kind):
             emitter.effect_handlers := '%handlers'
             emitter.effect_signal := '%signal'
@@ -130,8 +132,11 @@
                 try emitter.emit_return_value(Operand { kind: 'none', value: '0' })
             else:
                 emitter.lines.append('    unreachable')
-        let header = `internal {self.layouts.llvm_type(emitter.returns)} {declared.label}({', '.join(arguments)})`
-        self.native_declarations.set(declared.label.slice(1, declared.label.len()), '\n'.join(emitter.defined_function(header, emitter.lines)))
+        let body = signature.asynchronous ? `{declared.label}.body` : declared.label
+        let header = `internal {self.layouts.llvm_type(emitter.returns)} {body}({', '.join(arguments)})`
+        self.native_declarations.set(body.slice(1, body.len()), '\n'.join(emitter.defined_function(header, emitter.lines)))
+        if signature.asynchronous:
+            self.define_local_task(declared, kind, arguments, body)
         for index in 0..signature.parameters.len():
             let parameter = signature.parameters.get(index)
             if parameter.children.len() < 2:

@@ -76,6 +76,31 @@
             try self.emit_async_entry(sections, factory, kind, initialize_environment, initializers)
         return Ok(sections)
 
+    fn define_local_task(self, declared: LocalCallable, closure_kind: string, arguments: list[string], body: string) -> None:
+        let signature = declared.signature
+        let factory = declared.label
+        let frame_types = [closure_kind]
+        let fields = [CALLABLE_VALUE]
+        let names = ['%environment']
+        for index in 0..signature.parameter_types.len():
+            let kind = signature.parameter_types.get(index)
+            frame_types.append(kind)
+            fields.append(self.layouts.payload_type(kind))
+            names.append(`%arg{index}`)
+        let frame_type = `\{ {', '.join(fields)} \}`
+        let entry = `{factory}.enter`
+        let drop_frame = `{factory}.drop_frame`
+        let kind = task_result(signature.return_type)
+        let drop_value = kind == 'none' ? 'null' : `{factory}.drop_result`
+        let sections: list[string] = []
+        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        emitter.emit_task_factory(sections, factory, ', '.join(arguments), fields, frame_types, names, frame_type,
+                                  entry, drop_frame, drop_value, local_closure=true)
+        emitter.emit_task_callbacks(sections, body, entry, drop_frame, drop_value, kind, frame_type,
+                                    frame_types, local_closure=true)
+        self.native_declarations.set(factory.slice(1, factory.len()), '\n'.join(sections))
+
     fn task_storage(self, ty: string) -> string:
         let end = self.output(`getelementptr {ty}, ptr null, i32 1`)
         let size = self.output(`ptrtoint ptr {end} to i64`)
@@ -91,21 +116,26 @@
 
     fn emit_task_factory(self, sections: list[string], factory: string, parameters: string, fields: list[string],
                          kinds: list[string], names: list[string], frame_type: string,
-                         entry: string, drop_frame: string, drop_value: string) -> None:
+                         entry: string, drop_frame: string, drop_value: string, local_closure: bool = false) -> None:
         self.lines := []
         let frame = fields.len() == 0 ? 'null' : self.task_storage(frame_type)
         for index in 0..fields.len():
             let field = self.output(`getelementptr {frame_type}, ptr {frame}, i32 0, i32 {index}`)
-            let value = self.retain(Operand { kind: kinds.get(index), value: names.get(index) })
+            let kind = kinds.get(index)
+            # Borrow the caller's closure environment and retain it while the Task owns the frame.
+            let incoming = (local_closure and index == 0 ?
+                            self.packed_callable(kind, 'null', names.get(index)).value : names.get(index))
+            let value = self.retain(Operand { kind: kind, value: incoming })
             self.lines.append(`    store {fields.get(index)} {value}, ptr {field}`)
         self.native_declarations.set('sigil_task_new', 'declare ptr @sigil_task_new(ptr, ptr, ptr, ptr)')
         let release_frame = fields.len() == 0 ? 'null' : drop_frame
         let task = self.output(`call ptr @sigil_task_new(ptr {entry}, ptr {frame}, ptr {release_frame}, ptr {drop_value})`)
         self.lines.append(`    ret ptr {task}`)
-        for line in self.defined_function(`ptr {factory}({parameters})`, self.lines):
+        let linkage = local_closure ? 'internal ' : ''
+        for line in self.defined_function(`{linkage}ptr {factory}({parameters})`, self.lines):
             sections.append(line)
 
-    fn task_frame_arguments(self, frame_type: string, kinds: list[string], release: bool) -> list[string]:
+    fn task_frame_arguments(self, frame_type: string, kinds: list[string], release: bool, local_closure: bool = false) -> list[string]:
         let arguments: list[string] = []
         for index in 0..kinds.len():
             let kind = kinds.get(index)
@@ -114,14 +144,20 @@
             let value = self.output(`load {ty}, ptr {address}`)
             if release:
                 self.track_value(Operand { kind: kind, value: value }, false)
+            else if local_closure and index == 0:
+                let environment = self.output(`extractvalue {CALLABLE_VALUE} {value}, 1`)
+                arguments.append(`ptr {environment}`)
+                arguments.append('ptr null')
+                arguments.append('ptr null')
             else:
                 arguments.append(`{ty} {value}`)
         return arguments
 
     fn emit_task_callbacks(self, sections: list[string], body: string, entry: string, drop_frame: string,
-                           drop_value: string, kind: string, frame_type: string, kinds: list[string]) -> None:
+                           drop_value: string, kind: string, frame_type: string, kinds: list[string],
+                           local_closure: bool = false) -> None:
         self.lines := []
-        let arguments = self.task_frame_arguments(frame_type, kinds, false)
+        let arguments = self.task_frame_arguments(frame_type, kinds, false, local_closure=local_closure)
         let ty = self.layouts.llvm_type(kind)
         let call = `call {ty} {body}({', '.join(arguments)})`
         if kind == 'none':

@@ -82,3 +82,26 @@ fn failed(error: process.ProcessError) -> int32:
     runtime = RuntimeParts(async_runtime=True, event_loop=True)
     result = build_and_run(native_codegen, tmp_path, runtime=runtime)
     assert (result.returncode, result.stdout, result.stderr) == (0, "0\n6\n0\n", "")
+
+
+@pytest.mark.e2e
+def test_native_local_async_task_keeps_its_captures_after_return(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """async fn echo(text: string) -> string:
+    return text
+
+fn later(text: string) -> Task[string]:
+    async fn work(suffix: string = '!') -> string:
+        let value = await echo(text)
+        return `{value}{suffix}`
+    return work()
+
+async fn main() -> None:
+    let abandoned = later('unused')
+    let work = later('hello')
+    print(await work)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(async_runtime=True))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "hello!\n", "")

@@ -13,9 +13,11 @@
         let generics = self.empty_generics
         let available = self.active_generics
         let required: list[string] = []
+        let asynchronous = headed and node.children.get(0).value == 'async++'
         if headed:
             let effects = node.children.get(4)
-            if node.children.get(0).value != '++' or effects.value != '' and effects.children.len() == 0:
+            if (node.children.get(0).value not in ['++', 'async++'] or
+                effects.value != '' and effects.children.len() == 0 or asynchronous and effects.children.len() != 0):
                 self.skip(node.token)
                 return
             let declared = self.declared_effects(effects)
@@ -24,6 +26,9 @@
             required := declared
             let header = node.children.get(3)
             if header.children.len() > 0:
+                if asynchronous:
+                    self.skip(header.token)
+                    return
                 generics := self.generic_names(header, node.token)
                 for parameter in generics.names:
                     if available.names.contains(parameter):
@@ -43,6 +48,7 @@
         let signature = Signature(name, node.token, parameters, [], 'none', block.children, generics)
         signature.module_name := self.module_name
         signature.effects := required
+        signature.asynchronous := asynchronous
         let before_signature = self.current_signature
         let before_generics = self.active_generics
         self.current_signature := signature
@@ -52,6 +58,8 @@
         self.active_generics := before_generics
         if not complete:
             return
+        if asynchronous:
+            signature.return_type := self.records.apply_type('Task', [signature.return_type])
         let parts: list[string] = []
         for kind in signature.parameter_types:
             parts.append(kind)
@@ -99,7 +107,8 @@
         self.enter_scope()
         self.scope := `{scope}.local.{signature.token.line}.{signature.token.column}`
         self.current_signature := signature
-        self.expected_return := signature.return_type
+        let output = signature.asynchronous ? self.records.arguments(signature.return_type).get(0) : signature.return_type
+        self.expected_return := output
         self.loop_depth := 0
         self.finally_depth := 0
         self.try_scope_depth := 0
@@ -128,8 +137,8 @@
                                            token: parameter.token, mutable: true, parameter: true })
             self.annotate(parameter, kind, binding_index=binding)
         let exits = self.errors.len() != before or self.statements(signature.body)
-        if signature.return_type != 'none' and not exits and self.errors.len() == before and self.unsupported is None:
-            self.error(signature.token, 'E0369', `Function '{signature.name}' must return {signature.return_type} on all paths`)
+        if output != 'none' and not exits and self.errors.len() == before and self.unsupported is None:
+            self.error(signature.token, 'E0369', `Function '{signature.name}' must return {output} on all paths`)
         self.leave_scope()
         self.scope := scope
         self.current_signature := current
