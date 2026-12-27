@@ -58,6 +58,9 @@
             self.records.import_type(concrete, target)
             locals.values.set(signature.parameters.get(index).value, try self.coerce_constant(concrete, values.get(index), depth + 1))
         let result_kind = target.substitute(signature.return_type, types)
+        if signature.native_intrinsic == 'sigil_enum_variant_at':
+            self.records.import_type(result_kind, target)
+            return self.constant_enum_variant_at(node, result_kind, values.get(0).number)
         let execution = try self.constant_call_body(signature, locals, depth, result_kind, defining_module)
         let result = execution.value
         if execution.kind == 'return' and result is ConstantValue:
@@ -67,6 +70,16 @@
         if result_kind == 'none' and execution.kind == '':
             return Ok(ConstantValue('none'))
         return Err(ConstantProblem { code: 'E0407', message: `cannot embed the result of '{signature.name}' in this comptime expression` })
+
+    fn constant_enum_variant_at(self, node: Node, kind: string, place: int64) -> Result[ConstantValue, ConstantProblem]:
+        let element = self.records.arguments(kind).get(0)
+        let enumeration = self.records.fieldless_enum(element)
+        if enumeration is not EnumLayout:
+            return Err(unsupported(node))
+        if place < 0 or place >= enumeration.variants.len():
+            return Ok(ConstantValue(kind))
+        let value = ConstantValue(element, variant=enumeration.variants.get(place))
+        return Ok(ConstantValue(kind, items=[value]))
 
     fn constant_type_arguments(self, written: Node, signature: Signature, caller: ConstantScope,
                                types: map[string, string], target: RecordLayouts) -> Result[None, ConstantProblem]:

@@ -54,7 +54,14 @@ fn real_of(value: ConstantValue) -> float64:
 export fn string_value(value: string) -> ConstantValue:
     return ConstantValue('string', text=value)
 
-export fn constant_text(value: ConstantValue) -> Result[string, ConstantProblem]:
+export fn constant_text(stored: ConstantValue) -> Result[string, ConstantProblem]:
+    let value = stored
+    loop value.kind.starts_with('Option['):
+        if value.items.len() == 0:
+            return Ok('None')
+        value := value.items.get(0)
+    if value.variant != '' and value.fields.len() == 0 and value.items.len() == 0:
+        return Ok(value.variant)
     if value.kind == 'string':
         return Ok(value.text)
     if value.kind == 'char':

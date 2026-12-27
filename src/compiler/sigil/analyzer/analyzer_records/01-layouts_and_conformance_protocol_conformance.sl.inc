@@ -15,14 +15,17 @@
         if shape in ['list', 'Option'] or shape == 'map' and self.arguments(kind).get(0) == 'string':
             let family = shape == 'Option' ? 'option' : shape
             return `{family}_from_json`
+        return self.fieldless_enum(kind) is EnumLayout ? 'enum_from_json' : ''
+
+    pub fn fieldless_enum(self, kind: string) -> Option[EnumLayout]:
         let enumeration = self.enum_type(kind)
-        if enumeration is EnumLayout and enumeration.generics.names.len() == 0:
-            for name in enumeration.variants:
-                let member = self.get(enumeration.records.get(name, ''))
-                if member is not RecordLayout or member.fields.len() != 0:
-                    return ''
-            return 'enum_from_json'
-        return ''
+        if enumeration is not EnumLayout or enumeration.generics.names.len() != 0:
+            return None
+        for name in enumeration.variants:
+            let member = self.get(enumeration.records.get(name, ''))
+            if member is not RecordLayout or member.fields.len() != 0:
+                return None
+        return enumeration
 
     fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {}) -> string:
         if visited.contains(required):

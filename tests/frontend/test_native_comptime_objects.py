@@ -119,3 +119,68 @@ fn main():
         "8080\n8080\n1\nλ\nline 1, column 7: expected a value but got '>'\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_comptime_decodes_fieldless_document_enums(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "modes.sl").write_text(
+        """export enum Mode:
+    Debug
+    Release
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.sl").write_text(
+        r"""import std.formats.json as json
+import std.formats.toml as toml
+from modes import Mode
+from std.formats.json import FromJson
+
+@derive(FromJson)
+record Settings:
+    mode: Mode
+
+fn json_mode(text: string) -> Option[Mode]:
+    return match json.parse_as[Settings](text):
+        Ok(settings) => settings.mode
+        Err(_) => None
+
+fn toml_mode(text: string) -> Option[Mode]:
+    return match toml.parse_as[Settings](text):
+        Ok(settings) => settings.mode
+        Err(_) => None
+
+fn json_error(text: string) -> string:
+    return match json.parse_as[Settings](text):
+        Ok(_) => ''
+        Err(error) => error.message
+
+fn toml_error(text: string) -> string:
+    return match toml.parse_as[Settings](text):
+        Ok(_) => ''
+        Err(error) => error.message
+
+const FROM_JSON = comptime json_mode('{"mode":"Debug"}')
+const FROM_TOML = comptime toml_mode('mode = "Release"')
+const ABSENT = comptime toml_mode('mode = "release"')
+
+fn main() -> None:
+    print(FROM_JSON)
+    print(FROM_TOML)
+    print(ABSENT)
+    print(comptime json_error('{"mode":true}'))
+    print(comptime toml_error('mode = "release"'))
+""",
+        encoding="utf-8",
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "Debug\n"
+        "Release\n"
+        "None\n"
+        "mode: expected one of 'Debug', 'Release' but got true\n"
+        "mode: expected one of 'Debug', 'Release' but got a text\n",
+        "",
+    )
