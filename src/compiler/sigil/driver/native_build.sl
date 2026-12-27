@@ -5,7 +5,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from check_command import check_failure
-from codegen_driver import compile_artifacts, compile_test
+from codegen_driver import IrFiles, compile_artifacts, compile_test
 from codegen_errors import CodegenError
 from source_project import load_project
 
@@ -34,6 +34,7 @@ class BuildOptions:
     pub program_args: list[string] = []
     pub emits: list[string] = []
     pub test_name: Option[string] = None
+    pub keep_intermediates: bool = false
 
 record BuildArtifact:
     kind: string
@@ -82,6 +83,9 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
         if not positional and argument == '--':
             positional := true
             continue
+        if not positional and argument == '--keep-intermediates':
+            options.keep_intermediates := true
+            continue
         if not positional and argument == '--optimize':
             options.optimize := true
             continue
@@ -118,6 +122,8 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
         return Err(CodegenError { message: 'A Sigil source file is required' })
     if options.emits.len() == 0:
         options.emits.append('exe')
+    if options.keep_intermediates and (args.get(0) != 'build' or options.emits != ['exe']):
+        return Err(CodegenError { message: '--keep-intermediates requires an executable build' })
     if options.emits.contains('exe') and (options.emits.contains('staticlib') or options.emits.contains('shared')):
         return Err(CodegenError { message: '--emit=exe and a library (staticlib, shared) need separate builds' })
     return Ok(options)
@@ -161,6 +167,16 @@ fn failed_compilation(plan: BuildPlan, source: string, issue: Error) -> BuildPla
     cleanup(plan)
     return stopped(check_failure(source, 'text', issue))
 
+fn intermediates(plan: BuildPlan, directory: string, name: string, optimized: bool) -> IrFiles:
+    let initial = path.join(plan.work, 'out.ll')
+    plan.artifacts.append(BuildArtifact { kind: 'intermediate', staged: initial, destination: path.join(directory, `{name}.ll`) })
+    plan.artifacts.append(BuildArtifact { kind: 'intermediate', staged: plan.object_file, destination: path.join(directory, `{name}.o`) })
+    if optimized:
+        let final_ir = path.join(plan.work, 'out_opt.ll')
+        plan.artifacts.append(BuildArtifact { kind: 'intermediate', staged: final_ir, destination: path.join(directory, `{name}_opt.ll`) })
+        return IrFiles { initial: initial, optimized: final_ir }
+    return IrFiles { initial: initial }
+
 fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
     let builds_object = options.emits != ['header']
     let archive = builds_object ? try runtime_archive() : ''
@@ -197,6 +213,7 @@ fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
             header_file := staged
         else if kind == 'shared':
             plan.version_script := path.join(work, 'exports.map')
+    let ir_files = options.keep_intermediates ? intermediates(plan, directory, name, options.optimize) : IrFiles {}
     let arguments = [plan.object_file, archive]
     for flag in options.search:
         arguments.append(flag)
@@ -209,16 +226,16 @@ fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
     for flag in ['-Wl,--gc-sections', '-lm']:
         arguments.append(flag)
     plan.linker_args := arguments
-    let compiled = match make_artifacts(plan, source, archive, options.optimize, library, header_file, options.test_name):
+    let compiled = match make_artifacts(plan, source, archive, options.optimize, library, header_file, options.test_name, ir_files):
         Ok(_) => plan
         Err(issue) => failed_compilation(plan, options.source, issue)
     return Ok(compiled)
 
 fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string,
-                  test_name: Option[string]) -> Result[None, Error]:
+                  test_name: Option[string], ir_files: IrFiles) -> Result[None, Error]:
     if test_name is string:
         return compile_test(source, plan.object_file, test_name, optimized)
-    try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script)
+    try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script, ir_files)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
             try fs.copy(archive, artifact.staged)
@@ -270,7 +287,7 @@ fn publish(artifact: BuildArtifact) -> int32:
     return 0
 
 async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
-    if artifact.kind == 'header':
+    if artifact.kind in ['header', 'intermediate']:
         return 0
     if artifact.kind == 'staticlib':
         return await invoke('ar', ['rcs', artifact.staged, plan.object_file])

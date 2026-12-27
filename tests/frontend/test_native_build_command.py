@@ -568,3 +568,29 @@ def test_standalone_rejects_parameterized_tests(standalone_linker: tuple[Path, d
     assert result.returncode != 0
     assert "does not support parameters in 'property'" in result.stderr
     assert not list(directory.iterdir())
+
+
+@pytest.mark.e2e
+def test_standalone_keeps_ir_and_object_when_requested(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "intermediate.sl"
+    source.write_text("fn main() -> int32:\n    return 17\n", encoding="utf-8")
+    destination = tmp_path / "artifacts"
+    flags = ("--keep-intermediates", "--optimize", f"--build-dir={destination}")
+    built = invoke(standalone_linker, source, "build", *flags, str(source))
+    assert built.returncode == 0, built.stderr
+    assert {item.name for item in destination.iterdir()} == {
+        "intermediate",
+        "intermediate.ll",
+        "intermediate_opt.ll",
+        "intermediate.o",
+    }
+    assert "define i32 @main" in (destination / "intermediate.ll").read_text(encoding="utf-8")
+    assert "ret i32 17" in (destination / "intermediate_opt.ll").read_text(encoding="utf-8")
+    assert (destination / "intermediate.o").read_bytes().startswith(b"\x7fELF")
+
+    before = {item.name: item.read_bytes() for item in destination.iterdir()}
+    failed = invoke(standalone_linker, source, "build", *flags, "--link-lib=sigil_missing_ir_test_library", str(source))
+    assert failed.returncode != 0 and "sigil_missing_ir_test_library" in failed.stderr
+    assert {item.name: item.read_bytes() for item in destination.iterdir()} == before

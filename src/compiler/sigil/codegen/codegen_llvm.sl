@@ -26,6 +26,7 @@ extern 'C' fn LLVMDisposeErrorMessage(error: cstring) -> None
 extern 'C' fn LLVMDisposePassBuilderOptions(options: ptr[byte]) -> None
 extern 'C' fn LLVMTargetMachineEmitToFile(machine: ptr[byte], module_ref: ptr[byte], filename: string,
                                           kind: int32, error: ptr[cstring]) -> int32
+extern 'C' fn LLVMPrintModuleToFile(module_ref: ptr[byte], filename: string, error: ptr[cstring]) -> int32
 extern 'C' fn LLVMDisposeTargetMachine(machine: ptr[byte]) -> None
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -53,20 +54,32 @@ fn optimize(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte]) -> Re
             return Err(CodegenError { message: `LLVM optimization failed: {text}` })
     return Ok(None)
 
+export record IrFiles:
+    initial: string = ''
+    optimized: string = ''
+
+fn save_ir(module_ref: ptr[byte], filename: string, error: ptr[cstring]) -> Result[None, CodegenError]:
+    unsafe:
+        if filename != '' and LLVMPrintModuleToFile(module_ref, filename, error) != 0:
+            return Err(message(error, 'LLVM IR emission failed'))
+    return Ok(None)
+
 fn generate(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte], error: ptr[cstring],
-            destination: string, optimized: bool) -> Result[None, CodegenError]:
+            destination: string, optimized: bool, ir_files: IrFiles) -> Result[None, CodegenError]:
+    try save_ir(module_ref, ir_files.initial, error)
     if optimized:
         try optimize(module_ref, machine, scratch)
     unsafe:
         if LLVMVerifyModule(module_ref, 2, ptr[cstring]()) != 0:
             let _ = LLVMVerifyModule(module_ref, 2, error)
             return Err(message(error, 'LLVM verification after optimization failed'))
+        try save_ir(module_ref, ir_files.optimized, error)
         if LLVMTargetMachineEmitToFile(machine, module_ref, destination, 1, error) != 0:
             return Err(message(error, 'LLVM object emission failed'))
     return Ok(None)
 
 fn target_module(module_ref: ptr[byte], slot: ptr[ptr[byte]], error: ptr[cstring], scratch: ptr[byte],
-                 destination: string, optimized: bool) -> Result[None, CodegenError]:
+                 destination: string, optimized: bool, ir_files: IrFiles) -> Result[None, CodegenError]:
     unsafe:
         LLVMInitializeX86TargetInfo()
         LLVMInitializeX86Target()
@@ -86,12 +99,12 @@ fn target_module(module_ref: ptr[byte], slot: ptr[ptr[byte]], error: ptr[cstring
         let layout = LLVMCreateTargetDataLayout(machine)
         LLVMSetModuleDataLayout(module_ref, layout)
         LLVMDisposeTargetData(layout)
-        let result = generate(module_ref, machine, scratch, error, destination, optimized)
+        let result = generate(module_ref, machine, scratch, error, destination, optimized, ir_files)
         LLVMDisposeTargetMachine(machine)
     return result
 
 fn lower_module(context: ptr[byte], ir: string, text: ptr[byte], scratch: ptr[byte], slot: ptr[ptr[byte]],
-                error: ptr[cstring], destination: string, optimized: bool) -> Result[None, CodegenError]:
+                error: ptr[cstring], destination: string, optimized: bool, ir_files: IrFiles) -> Result[None, CodegenError]:
     unsafe:
         let count = snprintf(text, ir.len() + 1, '%s', ir)
         if int64(count) != ir.len():
@@ -102,11 +115,11 @@ fn lower_module(context: ptr[byte], ir: string, text: ptr[byte], scratch: ptr[by
             return Err(message(error, 'LLVM could not read generated IR'))
         let module_ref = slot.read()
         let result = (LLVMVerifyModule(module_ref, 2, ptr[cstring]()) == 0 ?
-            target_module(module_ref, slot, error, scratch, destination, optimized) : Err(CodegenError { message: 'Generated LLVM IR failed verification' }))
+            target_module(module_ref, slot, error, scratch, destination, optimized, ir_files) : Err(CodegenError { message: 'Generated LLVM IR failed verification' }))
         LLVMDisposeModule(module_ref)
     return result
 
-export fn llvm_object(ir: string, destination: string, optimized: bool = true) -> Result[None, CodegenError]:
+export fn llvm_object(ir: string, destination: string, optimized: bool = true, ir_files: IrFiles = IrFiles {}) -> Result[None, CodegenError]:
     if destination == '' or destination.contains('\0'):
         return Err(CodegenError { message: 'Native codegen needs a valid object filename' })
     unsafe:
@@ -118,7 +131,7 @@ export fn llvm_object(ir: string, destination: string, optimized: bool = true) -
         let error = ptr[cstring](calloc(1, 8))
         let result = (text.is_null() or scratch.is_null() or slot.is_null() or error.is_null() ?
             Err(CodegenError { message: 'Native LLVM codegen ran out of memory' }) :
-            lower_module(context, ir, text, scratch, slot, error, destination, optimized))
+            lower_module(context, ir, text, scratch, slot, error, destination, optimized, ir_files))
         free(ptr[byte](error))
         free(ptr[byte](slot))
         free(scratch)

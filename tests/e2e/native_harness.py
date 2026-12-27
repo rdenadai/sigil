@@ -299,6 +299,13 @@ def compile_program(
 
     `limits` replaces the seconds that a case of a property test, and an attempt to shrink it, may take.
     """
+    standalone = os.environ.get("SIGIL_STANDALONE_E2E")
+    if standalone:
+        from tests.e2e.standalone_compiler import compile_program as compile_standalone
+
+        return compile_standalone(
+            Path(standalone), program, build_dir, options, input_data=input_data, timeout=HANG_SECONDS, cwd=ROOT
+        )
     arguments = [str(program), "--build-dir", str(build_dir), *options]
     with tempfile.TemporaryDirectory(prefix="sigil-compile-") as directory:
         streams = [Path(directory, name) for name in ("stdin", "stdout", "stderr")]
