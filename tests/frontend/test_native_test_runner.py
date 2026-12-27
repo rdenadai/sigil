@@ -518,3 +518,45 @@ test 'JSON preserves a checked port'(port: Port):
     assert (result.returncode, result.stderr) == (0, ""), result.stdout
     (outcome,) = json.loads(result.stdout)["results"]
     assert outcome["property"]["cases"] == 15
+
+
+@pytest.mark.e2e
+def test_standalone_samples_exact_and_bounded_real_refinements(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """type Exact = float64 where value == 0.3125
+type Interval = float32 where 0.125 <= value <= 0.375
+
+test 'sample real refinements'(point: Exact, width: Interval):
+    assert point == 0.3125
+    assert width >= 0.125 and width <= 0.375
+"""
+    )
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=15", str(source)
+    )
+    assert (result.returncode, result.stderr) == (0, ""), result.stdout
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert outcome["property"]["cases"] == 15
+
+
+@pytest.mark.e2e
+def test_standalone_shrinks_and_renders_a_refined_counterexample(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """type Port = int32 where 10 <= value <= 16
+
+test 'minimal broken port'(port: Port):
+    assert port < 13
+"""
+    )
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=30", str(source)
+    )
+    assert (result.returncode, result.stderr) == (1, ""), result.stdout
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert outcome["property"]["counterexample"] == {"port": "13"}
