@@ -127,11 +127,15 @@ export class ConstantEvaluator:
             let condition = try self.evaluate(node.children.get(0), locals, depth + 1)
             let branch = condition.number != 0 ? 1 : 2
             return self.evaluate(node.children.get(branch), locals, depth + 1, hint)
+        if node.kind in ['MatchExpression', 'MatchStatement']:
+            return self.evaluate_match(node, locals, depth + 1, hint)
         if node.kind == 'CastExpression':
             let kind = type_name(node.value)
             let source = try self.evaluate(node.children.get(0), locals, depth + 1, kind)
             return constant_cast(kind, source)
         if node.kind == 'CallExpression':
+            if node.value in ['Ok', 'Err'] and node.children.len() == 1 and not self.functions.contains(node.value):
+                return self.result_literal(node, locals, depth + 1, hint)
             return self.function_call(node, locals, depth + 1)
         if node.kind in ['ClassMemberAccess', 'ReceiverMember']:
             return self.member_expression(node, locals, depth + 1, hint)

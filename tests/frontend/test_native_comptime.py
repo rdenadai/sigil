@@ -297,3 +297,85 @@ fn main() -> None:
         "0\n0.3826834323650898\n0.7071067811865475\n2 3 5 7 11\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_comptime_matches_results_and_evaluates_only_the_selected_arm(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn choose(valid: bool) -> Result[int32, string]:
+    if valid:
+        return Ok(7)
+    return Err('invalid')
+
+fn fail() -> int32:
+    assert false
+    return 0
+
+fn examine(valid: bool) -> int32:
+    let outer = 12
+    let selected = match choose(valid):
+        Ok(outer) if outer == 0 => fail()
+        Ok(outer) if outer > 0 => outer
+        Err('invalid') => 3
+        _ => fail()
+    return outer + selected
+
+fn optional(value: bool) -> int32:
+    let choice: Option[int32] = value ? 2 : None
+    return match choice:
+        number: int32 => number
+        None => 5
+
+const FIRST = comptime examine(true)
+const SECOND = comptime examine(false)
+const PRESENT = comptime optional(true)
+const ABSENT = comptime optional(false)
+
+fn main() -> None:
+    print(FIRST)
+    print(SECOND)
+    print(PRESENT)
+    print(ABSENT)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "19\n15\n2\n5\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_matches_nested_enum_and_list_patterns(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Packet:
+    Empty
+    Data { values: list[int32] }
+
+fn score(packet: Packet) -> int64:
+    return match packet:
+        Packet.Data { values: [1 or 2, 3..=5 as second, ...rest] } => int64(second) + len(rest)
+        Packet.Data { ..._ } => -1
+        Packet.Empty => 0
+
+fn present(value: bool) -> int32:
+    let packet: Option[Packet] = value ? Packet.Empty : None
+    return match packet:
+        Packet.Empty => 10
+        None => 20
+        _ => 30
+
+const VALUE = comptime score(Packet.Data { values: [2, 4, 8, 9] })
+const PACKET = comptime present(true)
+const MISSING_PACKET = comptime present(false)
+
+fn main() -> None:
+    print(VALUE)
+    print(PACKET)
+    print(MISSING_PACKET)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "6\n10\n20\n", "")
