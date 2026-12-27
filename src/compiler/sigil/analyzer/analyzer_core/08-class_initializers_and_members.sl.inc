@@ -252,6 +252,10 @@
         let hint = expected == '' and layout.name == self.current_class ? layout.self_kind : expected
         let result = self.call_signature(node, signature, hint, explicit_types=written, origin=origin)
         if result != '':
+            if layout.name == WEAK_TYPE:
+                let issue = self.records.type_bound_issue(result, self.active_generics, (origin ?? node).token)
+                if issue is AnalysisIssue:
+                    return self.annotation_issue(issue)
             if not self.check_specialized_class_text(result, (origin ?? node).token):
                 return ''
             for ancestor in layout.order:

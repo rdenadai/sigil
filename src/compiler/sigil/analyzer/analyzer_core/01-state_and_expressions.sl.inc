@@ -1,3 +1,4 @@
+from analyzer_records import WEAK_TYPE
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, mentions_array_type, merge_class_orders

@@ -5,6 +5,20 @@
         let callee = target.native_intrinsic
         if callee.starts_with('sigil_matrix_') and target.module_name == 'std.numbers.matrix':
             return self.matrix_native_call(callee, kind, values, node)
+        if callee == 'sigil_weak_object':
+            let member = sum_parts(kind).get(0)
+            if self.layouts.reference_family(member) != 'class':
+                return Err(unsupported(node))
+            self.native_declarations.set(callee, 'declare ptr @sigil_weak_object(ptr)')
+            let cell = values.get(0).value
+            let target_object = self.output(`call ptr @sigil_weak_object(ptr {cell})`)
+            let present = self.output(`icmp ne ptr {target_object}, null`)
+            let ty = self.layouts.llvm_type(kind)
+            let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 {present}, 0`)
+            let result = self.output(`insertvalue {ty} {tagged}, ptr {target_object}, 1`)
+            return Ok(Operand { kind: kind, value: result, owned: true })
+        if callee == 'sigil_weak_cell_of' and self.layouts.reference_family(values.get(0).kind) != 'class':
+            return Err(unsupported(node))
         if callee == 'sigil_enum_variant_at':
             return self.enum_variant_at(kind, values.get(0).value, node)
         if callee == 'sigil_value_clone':

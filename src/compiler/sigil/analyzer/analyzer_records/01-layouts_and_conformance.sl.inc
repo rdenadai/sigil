@@ -8,6 +8,7 @@ from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParamete
 
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
+export const WEAK_TYPE = 'sigil_module_3_std_8_language_4_weak___Weak'
 
 # Json has a closed, recursive layout. Its name is the leaf spelling used in its list and map members.
 export const JSON_TYPE = 'sigil_module_3_std_7_formats_4_json___Json'
@@ -102,6 +103,7 @@ export class RecordLayouts:
     pub class_generics: map[string, GenericParameters] = {}
     pub class_bases: map[string, list[string]] = {}
     pub native_handles: set[string] = {}
+    pub allow_open_weak: bool = false
     applications: map[string, AppliedRecord] = {}
     finite: set[string] = {}
     empty_bindings: map[string, string] = {}
@@ -452,6 +454,14 @@ export class RecordLayouts:
                 let issue = self.type_bound_issue(argument, active, token)
                 if issue is not None:
                     return issue
+            if shape.base == WEAK_TYPE:
+                let target = shape.arguments.get(0)
+                if (target != '' and self.class_generics.get(self.base(target)) is None and
+                    not (self.allow_open_weak and target.starts_with('$'))):
+                    let shown = self.shown(target, source_types=true)
+                    return AnalysisIssue { token: token, code: 'E0372',
+                        message: `A Weak refers to an object of a class, not to {shown}`,
+                        help: 'Put the value in a field of a class, and refer to its object' }
             let parameters = self.class_generics.get(shape.base)
             if parameters is GenericParameters and parameters.bounds.len() > 0:
                 return self.validate_bounds(parameters, self.class_bindings(kind), active, token)

@@ -271,6 +271,10 @@
 
     fn lower_frozen_copy(self, layout: LoweredClass) -> list[string]:
         let name = layout.source.name
+        if name.starts_with(`{WEAK_TYPE}[`):
+            self.lines.append('    call void @sigil_class_retain(ptr %source)')
+            self.lines.append('    ret ptr %source')
+            return self.defined_function(`ptr {class_symbol(name, 'frozen_copy')}(ptr %source)`, self.lines)
         let missing = self.output('icmp eq ptr %source, null')
         self.lines.append(`    br i1 {missing}, label %absent, label %present`)
         self.lines.append('absent:')

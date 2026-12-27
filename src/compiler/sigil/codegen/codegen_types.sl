@@ -198,7 +198,7 @@ export class LoweredTypes:
     pub modules: map[string, CompileUnit] = {}
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
-    pub process_handles: map[string, string] = {}
+    pub native_handles: map[string, string] = {}
     pub protocols: map[string, LoweredProtocol] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
     pub annotation_indices: map[string, map[string, Annotation]] = {}
@@ -231,9 +231,11 @@ export class LoweredTypes:
                 if handle_kind == 'sigil_module_3_std_5_files_2_io___FileHandle':
                     self.file_handles.add(handle_kind)
                 else if handle_kind == 'sigil_module_3_std_6_system_7_process___Child':
-                    self.process_handles.set(handle_kind, 'process_child')
+                    self.native_handles.set(handle_kind, 'process_child')
                 else if handle_kind == 'sigil_module_3_std_6_system_7_process___Pipe':
-                    self.process_handles.set(handle_kind, 'stream')
+                    self.native_handles.set(handle_kind, 'stream')
+                else if handle_kind == 'sigil_module_3_std_8_language_4_weak___Cell':
+                    self.native_handles.set(handle_kind, 'weak_cell')
         if self.has_multiple_inheritance:
             let names: set[string] = {}
             for source in self.object_sources.values():
@@ -386,7 +388,7 @@ export class LoweredTypes:
             return 'enum'
         if self.file_handles.contains(kind):
             return 'file'
-        return self.process_handles.get(kind, '')
+        return self.native_handles.get(kind, '')
 
     pub fn available(self, kind: string) -> bool:
         if kind == JSON_TYPE:

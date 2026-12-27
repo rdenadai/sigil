@@ -9,7 +9,7 @@ from analyzer_ffi import is_c_pointer
 from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_scalars import compatible, integer_literal
-from analyzer_records import EnumLayout, RecordField, signed_integer_literal
+from analyzer_records import EnumLayout, RecordField, WEAK_TYPE, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
 from source_unit import CompileUnit

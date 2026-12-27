@@ -275,6 +275,9 @@
         if self.module_name == 'std.files.fs':
             self.register_filesystem(anchor)
             return
+        if self.module_name == 'std.language.weak':
+            self.register_weak(anchor)
+            return
         if self.module_name == 'std.system.process':
             self.register_process(anchor)
             return
@@ -393,9 +396,12 @@
             let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
             if declaration.kind == 'TestDeclaration' and declaration.children.len() > 1:
                 return true
-            if declaration.kind == 'FunctionDeclaration' and declaration.children.get(0).value in ['+pure+', 'async+pure+']:
+            if declaration.kind != 'FunctionDeclaration' or declaration.children.len() < 5 or declaration.children.get(0).kind != 'Parameters':
+                continue
+            if declaration.children.get(0).value in ['+pure+', 'async+pure+']:
                 return true
-            if declaration.kind == 'FunctionDeclaration' and declaration.children.get(4).value == 'explicit' and declaration.children.get(4).children.len() == 0:
+            let effects = declaration.children.get(4)
+            if effects.value == 'explicit' and effects.children.len() == 0:
                 return true
         return false
 

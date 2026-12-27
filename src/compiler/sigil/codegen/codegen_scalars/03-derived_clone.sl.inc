@@ -8,6 +8,8 @@
         let kind = operand.kind
         let instance = self.layouts.object_layout(kind)
         if instance is LoweredClass:
+            if kind.starts_with(`{WEAK_TYPE}[`):
+                return Ok(Operand { kind: kind, value: self.retain(operand), owned: true })
             if instance.method('clone') is not ClassMethod:
                 return Err(unsupported(node))
             let callee = self.object_dispatch(operand.value, instance.method_slot('clone'), 'clone')
