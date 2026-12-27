@@ -83,7 +83,7 @@ class LocalPurity:
         if not seen.add(kind):
             return true
         let family = unit.layouts.base(kind)
-        if self.contract_mode and (family == 'Matrix' or self.unit_enum(kind, unit)):
+        if self.contract_mode and family == 'Matrix' or self.unit_enum(kind, unit):
             return true
         if unit.layouts.protocol_layout(kind) is RecordLayout:
             return false
@@ -439,7 +439,7 @@ class LocalPurity:
         let info = self.info(node, module_name)
         if info is not Annotation:
             return PurityFailure { token: node.token }
-        if self.contract_mode and not writing and info.variant != '':
+        if not writing and info.variant != '':
             let unit = self.units.get(module_name)
             if unit is ModuleExports and self.unit_enum(info.inferred, unit):
                 return None
@@ -640,7 +640,8 @@ class LocalPurity:
             'IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral',
             'BooleanLiteral', 'NoneLiteral', 'AssertStatement', 'LoopStatement', 'LoopCondition', 'BreakStatement',
             'ContinueStatement', 'MatchExpression', 'MatchStatement', 'MatchArm', 'ResultPattern', 'IdentifierPattern',
-            'WildcardPattern', 'BindingPattern', 'TypePattern', 'TypeTest', 'RecordLiteral', 'NamedArgument', 'ListLiteral',
+            'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'OrPattern', 'TypeTest', 'RecordLiteral',
+            'NamedArgument', 'ListLiteral',
             'ArrayLiteral', 'TupleLiteral', 'TemplateText', 'MapEntry', 'RangeExpression', 'TryExpression',
             'CoalesceExpression']:
             return PurityFailure { token: node.token }

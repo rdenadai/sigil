@@ -1558,3 +1558,25 @@ def test_native_purity_proves_private_literal_lists_only_when_they_do_not_escape
     assert (result.returncode, result.stderr) == (0, "")
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert (not diagnostics) is accepted, diagnostics
+
+
+def test_native_pure_functions_can_match_a_fieldless_enum(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Unit:
+    Hour
+    Minute
+    Second
+
+pure fn seconds(unit: Unit) -> int64:
+    return match unit:
+        Unit.Hour => 3600
+        Unit.Minute => 60
+        _ => 1
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
