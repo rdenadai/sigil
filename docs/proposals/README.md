@@ -159,6 +159,10 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [096](096-fourier-transforms.md) | Fourier Transforms | proposed | 2026-12-26 | | | |
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | proposed | 2026-12-26 | | | |
 | [098](098-decompositions.md) | Decompositions | proposed | 2026-12-26 | | | |
+| [111](111-authenticated-encryption.md) | Authenticated Encryption | proposed | 2026-12-27 | | | |
+| [112](112-asynchronous-udp-datagrams.md) | Asynchronous UDP Datagrams | proposed | 2026-12-27 | | | |
+| [113](113-typed-dns-queries.md) | Typed DNS Queries | proposed | 2026-12-27 | | | |
+| [114](114-task-local-async-locks.md) | Task-Local Asynchronous Locks | proposed | 2026-12-27 | | | |
 
 ## Platforms
 
