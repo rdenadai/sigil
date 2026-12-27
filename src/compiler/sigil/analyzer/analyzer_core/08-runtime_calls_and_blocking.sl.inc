@@ -165,7 +165,7 @@
         if routine is Signature:
             self.track_blocking_call(node, routine)
             let result = self.call_signature(node, routine, expected_result)
-            self.annotate(node, result, binding_index=binding)
+            self.annotate(node, result, '@local-function', binding_index=binding, variant=self.local_generic_owner)
             return result
         if binding >= 0 and self.records.is_callable_kind(self.bindings.get(binding).type_name):
             return self.callable_value(node, binding)

@@ -101,6 +101,7 @@ export class ScalarAnalysis:
     functions: map[string, int64] = {}
     local_functions: map[int64, Signature] = {}
     local_function_floor: int64 = -1
+    local_generic_owner: string = ''
     finish_parameters: map[string, string] = {}
     protocol_nodes: map[string, Node] = {}
     protocol_stack: list[string] = []

@@ -55,8 +55,9 @@
         self.bind_declaration(node, closure_kind, None, immutable_pattern=true)
         self.local_functions.set(binding, signature)
         let address = generics.names.len() == 0 ? '@local-function' : '@local-generic-function'
-        self.annotate(node, closure_kind, address, binding_index=binding, variant=','.join(generics.names))
-        self.local_function_body(signature, available)
+        let parent = generics.names.len() == 0 ? '' : self.local_generic_owner
+        self.annotate(node, closure_kind, address, parent, binding_index=binding, variant=','.join(generics.names))
+        self.local_function_body(signature, available, binding)
 
     fn local_function_types(self, signature: Signature, returned: list[Node]) -> bool:
         let names: set[string] = {}
@@ -74,7 +75,7 @@
         signature.return_type := returned.len() == 0 ? 'none' : self.annotation(returned.get(0))
         return signature.return_type != ''
 
-    fn local_function_body(self, signature: Signature, available: GenericParameters) -> None:
+    fn local_function_body(self, signature: Signature, available: GenericParameters, binding: int64) -> None:
         let scope = self.scope
         let current = self.current_signature
         let returns = self.expected_return
@@ -86,6 +87,9 @@
         let known = self.known_integers
         let narrowed = self.narrowed
         let floor = self.local_function_floor
+        let generic_owner = self.local_generic_owner
+        if signature.generics.names.len() != 0:
+            self.local_generic_owner := `{binding}`
         self.enter_scope()
         self.scope := `{scope}.local.{signature.token.line}.{signature.token.column}`
         self.current_signature := signature
@@ -132,6 +136,7 @@
         self.known_integers := known
         self.narrowed := narrowed
         self.local_function_floor := floor
+        self.local_generic_owner := generic_owner
 
     fn local_function_reference(self, node: Node, binding: int64, signature: Signature, expected: string) -> string:
         self.function_references.append(FunctionReference(signature, node.token))
@@ -193,5 +198,5 @@
         let closure_kind = self.records.apply_type('Callable', [...types, returns])
         if self.capture_types:
             self.capture_specialized_call(node, [], arguments, types, substitutions)
-        self.annotate(node, closure_kind, '@local-function-reference', binding_index=binding)
+        self.annotate(node, closure_kind, '@local-function-reference', binding_index=binding, variant=self.local_generic_owner)
         return closure_kind
