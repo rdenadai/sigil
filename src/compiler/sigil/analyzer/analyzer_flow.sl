@@ -37,7 +37,7 @@ fn block_exits(body: list[Node]) -> LoopExits:
 fn statement_exits(node: Node) -> LoopExits:
     if node.kind == 'BreakStatement':
         return LoopExits { break_reachable: true, next_reachable: false }
-    if node.kind == 'ContinueStatement' or node.kind == 'ReturnStatement':
+    if node.kind in ['ContinueStatement', 'ReturnStatement', 'AbortExpression']:
         return LoopExits { next_reachable: false }
     if node.kind == 'LoopStatement' and loop_never_exits(node):
         return LoopExits { next_reachable: false }

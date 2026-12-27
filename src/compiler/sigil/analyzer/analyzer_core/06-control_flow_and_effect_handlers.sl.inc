@@ -400,6 +400,7 @@
             self.error(node.token, 'E0371', 'Effect declarations require module scope')
         else if node.kind in ['HandleExpression', 'ResumeExpression', 'AbortExpression']:
             let _ = self.expression_type(node)
+            return node.kind == 'AbortExpression'
         else if node.kind == 'AssertStatement':
             let condition = node.children.get(0)
             let kind = self.expression_type(condition)
@@ -412,7 +413,7 @@
         else if node.kind == 'BreakStatement' or node.kind == 'ContinueStatement':
             if self.loop_depth == 0:
                 self.error(node.token, 'E0370', `{node.token.value} outside loop`)
-        else if node.kind == 'ReturnStatement' and node.value in ['@handler.resume', '@handler.abort']:
+        else if node.kind == 'ReturnStatement' and self.in_handler_clause():
             self.check_handler_return(node)
             return true
         else if node.kind == 'ReturnStatement' and self.scope != '':

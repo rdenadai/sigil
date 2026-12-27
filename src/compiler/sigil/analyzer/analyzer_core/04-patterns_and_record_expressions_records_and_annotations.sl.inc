@@ -22,14 +22,17 @@
                     if field.kind == 'SpreadExpression':
                         self.error(field.token, 'E0300', `Variant '{layout.source_name}' takes no spread: the variant of a value is known only in a match`)
                         return ''
+                let parts = layout.source_name.split('.')
+                let variant = parts.get(parts.len() - 1)
                 let placed = self.expected_enum(expected, enumeration)
-                let hint = placed == '' ? '' : self.records.apply_type(layout.name, self.records.arguments(placed))
+                let arguments = placed == '' ? None : self.records.variant_arguments(enumeration, variant, placed)
+                let hint = arguments is list[string] ? self.records.apply_type(layout.name, arguments) : ''
                 let built = self.construct_record(node, layout, hint)
                 if built == '':
                     return ''
-                let parts = layout.source_name.split('.')
-                let variant = parts.get(parts.len() - 1)
-                let result = self.records.apply_type(enumeration.name, self.records.arguments(built))
+                let result = self.records.variant_result(enumeration, variant, self.records.arguments(built))
+                if not self.check_variant_destination(enumeration, variant, result, placed, node.token):
+                    return ''
                 if self.records.arguments(result).contains('Unknown'):
                     self.open_variants.append(OpenVariant { label: layout.source_name, token: node.token })
                 self.annotate(node, result, variant=variant)
@@ -79,7 +82,8 @@
             if layout.fields.len() != 0:
                 self.error(node.token, 'E0302', `Variant '{layout.source_name}' has fields`)
                 return ''
-            let result = self.expected_enum(expected, enumeration)
+            let placed = self.expected_enum(expected, enumeration)
+            let result = placed
             let written = node.children.get(node.children.len() - 1)
             if written.kind == 'TypeArguments':
                 let arity = enumeration.generics.names.len()
@@ -92,14 +96,18 @@
                     if kind == '':
                         return ''
                     arguments.append(kind)
-                result := self.records.apply_type(enumeration.name, arguments)
-            else if result == '':
-                let arguments: list[string] = []
-                for _ in enumeration.generics.names:
-                    arguments.append('Unknown')
-                result := self.records.apply_type(enumeration.name, arguments)
-                if arguments.len() > 0:
+                result := self.records.variant_result(enumeration, member.value, arguments)
+            else if result == '' or enumeration.variant_results.contains(member.value):
+                let possible = placed == '' ? None : self.records.variant_arguments(enumeration, member.value, placed)
+                let arguments = possible ?? []
+                if possible is None:
+                    for _ in enumeration.generics.names:
+                        arguments.append('Unknown')
+                result := self.records.variant_result(enumeration, member.value, arguments)
+                if self.records.arguments(result).contains('Unknown'):
                     self.open_variants.append(OpenVariant { label: layout.source_name, token: node.token })
+            if not self.check_variant_destination(enumeration, member.value, result, placed, node.token):
+                return ''
             self.annotate(node, result, variant=member.value)
             return result
         return None
@@ -127,7 +135,7 @@
         let receiver = self.current_class == '' ? '' : self.self_kind
         let result = self.records.annotation(self.resolve_array_lengths(node), generics.names, generics.aliases, receiver)
         let inferred = match result:
-            Ok(kind) => self.static_protocol_value(node, kind) ? '' : self.annotated_type(kind, generics, node.token)
+            Ok(kind) => self.static_protocol_value(node, kind) ? '' : self.annotated_type(self.gadt_kind(kind), generics, node.token)
             Err(problem) => self.annotation_issue(problem)
         self.annotate(node, inferred)
         return inferred

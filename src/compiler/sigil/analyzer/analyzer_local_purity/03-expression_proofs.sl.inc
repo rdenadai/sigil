@@ -311,7 +311,7 @@
             'IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral',
             'BooleanLiteral', 'NoneLiteral', 'AssertStatement', 'LoopStatement', 'LoopCondition', 'BreakStatement',
             'ContinueStatement', 'MatchExpression', 'MatchStatement', 'MatchArm', 'ResultPattern', 'IdentifierPattern',
-            'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'ShorthandPattern',
+            'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'StructPattern', 'ShorthandPattern',
             'OrPattern', 'TypeTest', 'RecordLiteral',
             'NamedArgument', 'ListLiteral',
             'ArrayLiteral', 'TupleLiteral', 'TemplateText', 'MapEntry', 'RangeExpression', 'TryExpression',

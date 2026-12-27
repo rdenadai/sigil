@@ -107,6 +107,7 @@ export class EnumLayout:
     pub generics: GenericParameters
     pub variants: list[string] = []
     pub records: map[string, string] = {}
+    pub variant_results: map[string, string] = {}
     pub ordered_by_fields: bool = false
 
     fn new(name: string, source_name: string, generics: GenericParameters):
@@ -268,6 +269,8 @@ export class RecordLayouts:
             let enumeration = source.enum_type(base)
             if enumeration is EnumLayout:
                 self.enums.set(base, enumeration)
+                for result in enumeration.variant_results.values():
+                    self.import_type(result, source)
                 for variant in enumeration.variants:
                     let record_name = enumeration.records.get(variant, '')
                     self.variant_owners.set(record_name, enumeration)

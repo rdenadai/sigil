@@ -3,6 +3,7 @@ from analyzer_records import ModuleExports
 from compiler_diagnostics import Diagnostic, SourceFailure, location_message
 from lexer_core import scan
 from parser_ast import Node
+from source_decorators import lower_source_decorators
 from parser_core import Parser
 
 export class CompileUnit:
@@ -73,6 +74,7 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
     let strict: set[string] = {}
     for node in nodes:
         lowered.append(verification_declaration(node, strict))
+    lowered := lower_source_decorators(lowered)
     analyzed.analyze(lowered)
     if analyzed.errors.len() != 0:
         let entries: list[Diagnostic] = []

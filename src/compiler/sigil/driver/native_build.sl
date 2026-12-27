@@ -8,7 +8,7 @@ import std.system.process as process
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests
 from codegen_errors import CodegenError
-from compiler_diagnostics import Diagnostic, SourceFailure
+from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_text, write_report
 from lexer_core import source_lines
 from package_fetch import prepare_packages_for_build
 from project_manifest import read_metadata
@@ -16,7 +16,7 @@ from source_project import load_project
 from source_targets import directory_sources
 from source_unit import CompileUnit
 from test_properties import PropertySettings, property_failure_file, property_seed
-from verification_command import needs_strict_verification, verify_source_units
+from verification_command import needs_strict_verification, property_refutations, verify_source_units
 from test_report import TestOutcome, case_passed, report_case, report_tests, run_case, run_property_case
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
@@ -31,7 +31,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const USAGE = 'usage: sigil {build,run} [--build-dir DIR] [--optimize] [--verify] [link options] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -88,6 +88,8 @@ class NativeTestFile:
     pub source: string
     pub cases: list[NativeTestCase]
     pub build: BuildPlan
+    pub verification_units: list[CompileUnit] = []
+    pub suggestions: map[string, list[list[int64]]] = {}
 
     fn new(filename: string, source: string, cases: list[NativeTestCase], build: BuildPlan):
         self.filename = filename
@@ -166,7 +168,7 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
         if not positional and testing and argument == '--fail-fast':
             options.fail_fast := true
             continue
-        if not positional and not testing and argument == '--verify':
+        if not positional and argument == '--verify':
             options.verify := true
             continue
         if not positional and argument == '--optimize':
@@ -502,7 +504,10 @@ fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
             cases.append(NativeTestCase { name: declaration.value, parameterized: parameters.len() != 0 })
     if names.len() > 0:
         let plan = try make_plan(options, tests=TestCompilation(units, names))
-        suite.tests.append(NativeTestFile(test_display(source), source, cases, plan))
+        let file = NativeTestFile(test_display(source), source, cases, plan)
+        if options.verify:
+            file.verification_units := units
+        suite.tests.append(file)
     return Ok(None)
 
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
@@ -563,6 +568,31 @@ export fn prepare_tests(args: list[string]) -> TestPlan:
         Ok(options) => setup_tests(options, suite)
         Err(problem) => test_option_error(suite, problem.message)
 
+async fn find_property_arguments(suite: TestPlan) -> bool:
+    for file in suite.tests:
+        if file.verification_units.len() == 0:
+            continue
+        let names: list[string] = []
+        for item in file.cases:
+            if item.parameterized:
+                names.append(item.name)
+        let findings = await property_refutations(file.verification_units, names)
+        let problem: Option[Diagnostic] = match findings:
+            Ok(values) => None
+            Err(issue) => issue
+        if problem is Diagnostic:
+            let diagnostic = Diagnostic { ...problem, filename: file.filename }
+            suite.diagnostics.append(diagnostic)
+            if not suite.json:
+                let failure = SourceFailure { filename: file.filename, message: '', lines: [], entries: [diagnostic] }
+                write_report(2, diagnostic_text(file.filename, failure))
+            return false
+        match findings:
+            Ok(values) => file.suggestions := values
+            Err(_) => None
+        file.verification_units := []
+    return true
+
 async fn link_test_files(files: list[NativeTestFile]) -> int32:
     for file in files:
         let status = await link_artifact(file.build, file.build.artifacts.get(0))
@@ -576,6 +606,12 @@ export async fn finish_tests(suite: TestPlan) -> int32:
         if suite.json and suite.status != 2:
             report_tests(results, suite.diagnostics, suite.diagnostic_file)
         return suite.status
+    if not await find_property_arguments(suite):
+        for file in suite.tests:
+            cleanup(file.build)
+        if suite.json:
+            report_tests(results, suite.diagnostics, suite.diagnostic_file)
+        return 1
     let linked = await link_test_files(suite.tests)
     if linked != 0:
         for file in suite.tests:
@@ -593,7 +629,8 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             let program = file.build.artifacts.get(0).staged
             let result = (item.parameterized ?
                 await run_property_case(program, file.filename, item.name, index, suite.capture, suite.properties,
-                                        property_failure_file(path.parent(file.build.work), file.source, item.name)) :
+                                        property_failure_file(path.parent(file.build.work), file.source, item.name),
+                                        file.suggestions.get(item.name, [])) :
                 await run_case(program, file.filename, item.name, index, suite.capture))
             if case_passed(result):
                 passed += 1

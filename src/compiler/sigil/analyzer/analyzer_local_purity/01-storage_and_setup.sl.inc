@@ -89,11 +89,8 @@ class LocalPurity:
         if self.contract_mode and family == 'Matrix' or self.unit_enum(kind, unit):
             return true
         let enumeration = unit.layouts.enum_type(kind)
-        if enumeration is EnumLayout and enumeration.generics.names.len() == 0:
-            for payload in enumeration.records.values():
-                if not self.structural(payload, unit, seen):
-                    return false
-            return true
+        if enumeration is EnumLayout:
+            return self.structural_enum(enumeration, kind, unit, seen)
         if unit.layouts.protocol_layout(kind) is RecordLayout:
             return false
         let layout = unit.layouts.get(kind)
@@ -109,6 +106,24 @@ class LocalPurity:
         for offset in 0..(family == 'array' ? 1 : parts.len()):
             if not self.structural(parts.get(offset), unit, seen):
                 return false
+        return true
+
+    fn structural_enum(self, enumeration: EnumLayout, subject: string, unit: ModuleExports, seen: set[string]) -> bool:
+        for variant in enumeration.variants:
+            let arguments = unit.layouts.variant_arguments(enumeration, variant, subject)
+            if arguments is None and subject.contains('$'):
+                let result = enumeration.variant_results.get(variant, '')
+                arguments := unit.layouts.variant_arguments(enumeration, variant, result)
+            if arguments is None:
+                continue
+            let layout = unit.layouts.get(enumeration.records.get(variant, ''))
+            if layout is not RecordLayout:
+                return false
+            let held = unit.layouts.apply_type(layout.name, arguments ?? [])
+            let bindings = unit.layouts.bindings(layout, held)
+            for field in layout.fields:
+                if not self.structural(unit.layouts.substitute(field.kind, bindings), unit, seen):
+                    return false
         return true
 
     fn imported_value(self, info: Annotation, node: Node, writing: bool) -> Option[PurityFailure]:

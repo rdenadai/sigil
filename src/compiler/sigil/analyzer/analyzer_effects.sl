@@ -162,3 +162,85 @@ fn clause_prefix(node: Node, allow_try: bool = false) -> bool:
         if not clause_prefix(child, allow_try):
             return false
     return true
+
+fn resume_site(node: Node) -> string:
+    return `{node.token.line}:{node.token.column}`
+
+fn has_resume(node: Node, consumed: set[string] = {}) -> bool:
+    if node.kind == 'ResumeExpression' and not consumed.contains(resume_site(node)):
+        return true
+    if node.kind in ['FunctionDeclaration', 'LambdaExpression']:
+        return false
+    if node.kind == 'HandleExpression':
+        return has_resume(node.children.get(0), consumed)
+    for child in node.children:
+        if has_resume(child, consumed):
+            return true
+    return false
+
+fn note_last_value(node: Node, resumed: bool, found: set[string]) -> None:
+    if node.kind == 'ResumeExpression':
+        if not resumed and not has_resume(node.children.get(0)):
+            found.add(resume_site(node))
+    else if node.kind == 'Parenthesized':
+        note_last_value(node.children.get(0), resumed, found)
+    else if node.kind == 'TernaryExpression':
+        let earlier = resumed or has_resume(node.children.get(0))
+        for index in 1..node.children.len():
+            note_last_value(node.children.get(index), earlier, found)
+    else if node.kind == 'MatchExpression':
+        let earlier = resumed or has_resume(node.children.get(0))
+        for index in 1..node.children.len():
+            let arm = node.children.get(index)
+            let value = arm.children.len() - 1
+            for part in 0..value:
+                earlier := earlier or has_resume(arm.children.get(part))
+            note_last_value(arm.children.get(value), earlier, found)
+
+fn resumes_after_branch(node: Node, resumed: bool, found: set[string]) -> bool:
+    let earlier = resumed
+    let branches_resume = false
+    for branch in node.children:
+        let body = branch.children
+        if branch.kind != 'ElseStatement':
+            earlier := earlier or has_resume(body.get(0))
+            body := body.get(1).children
+        let after = resumes_after_block(body, earlier, found)
+        branches_resume := branches_resume or after
+    return earlier or branches_resume
+
+fn resumes_after_try(node: Node, resumed: bool, found: set[string]) -> bool:
+    for clause in node.children:
+        if clause.kind == 'FinallyClause':
+            return resumed or has_resume(node)
+    let body = node.children.get(0)
+    let after = resumes_after_block(body.children, resumed, found)
+    let can_fail = resumed or has_resume(body, found)
+    for index in 1..node.children.len():
+        let clause = node.children.get(index)
+        let catch_body = clause.children.get(clause.children.len() - 1)
+        let caught = resumes_after_block(catch_body.children, can_fail, found)
+        after := after or caught
+    return after
+
+fn resumes_after_block(statements: list[Node], resumed: bool, found: set[string]) -> bool:
+    let earlier = resumed
+    for statement in statements:
+        if statement.kind == 'ReturnStatement':
+            if statement.children.len() != 0:
+                note_last_value(statement.children.get(0), earlier, found)
+            return false
+        if statement.kind == 'AbortExpression':
+            return false
+        if statement.kind == 'ConditionalStatement':
+            earlier := resumes_after_branch(statement, earlier, found)
+        else if statement.kind == 'TryStatement':
+            earlier := resumes_after_try(statement, earlier, found)
+        else:
+            earlier := earlier or has_resume(statement)
+    return earlier
+
+export fn last_resumes(statements: list[Node]) -> set[string]:
+    let found: set[string] = {}
+    let _ = resumes_after_block(statements, false, found)
+    return found

@@ -11,8 +11,13 @@
         let slot = kind == 'none' ? '' : self.entry_slot(result_type)
         for index in 1..node.children.len():
             let arm = node.children.get(index)
+            if not self.viable_enum_arm(arm.children.get(0), subject.kind):
+                continue
             let next_arm = `match_next{group}.{index}`
+            let outside = self.substitutions
+            self.substitutions := self.variant_arm_substitutions(arm.children.get(0), subject.kind)
             try self.emit_match_arm(arm, subject, kind, slot, next_arm, join_label)
+            self.substitutions := outside
             self.lines.append(`{next_arm}:`)
         self.lines.append(node.kind == 'MatchStatement' ? `    br label %{join_label}` : '    unreachable')
         self.lines.append(`{join_label}:`)
@@ -21,6 +26,21 @@
             return Ok(Operand { kind: 'none', value: '' })
         let result = self.output(`load {result_type}, ptr {slot}`)
         return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
+
+    fn viable_enum_arm(self, pattern: Node, kind: string) -> bool:
+        let enumeration = self.layouts.enum_layout(kind)
+        let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
+        if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
+            return enumeration.records.get(annotation.variant, '') != ''
+        return true
+
+    fn variant_arm_substitutions(self, pattern: Node, kind: string) -> map[string, string]:
+        let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
+        if annotation is not Annotation or annotation.variant == '' or not annotation.inferred.contains('$__variant_'):
+            return self.substitutions
+        let bound = self.substitutions.clone()
+        let _ = self.unit.analysis.records.infer(annotation.inferred, kind, self.substitutions, bound)
+        return bound
 
     fn emit_match_arm(self, arm: Node, subject: Operand, kind: string, slot: string,
                       next_arm: string, join_label: string) -> Result[None, CodegenError]:

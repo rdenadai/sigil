@@ -534,9 +534,7 @@ test 'sample real refinements'(point: Exact, width: Interval):
     assert width >= 0.125 and width <= 0.375
 """
     )
-    result = invoke(
-        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=15", str(source)
-    )
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=15", str(source))
     assert (result.returncode, result.stderr) == (0, ""), result.stdout
     (outcome,) = json.loads(result.stdout)["results"]
     assert outcome["property"]["cases"] == 15
@@ -554,9 +552,48 @@ test 'minimal broken port'(port: Port):
     assert port < 13
 """
     )
-    result = invoke(
-        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=30", str(source)
-    )
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=30", str(source))
     assert (result.returncode, result.stderr) == (1, ""), result.stdout
     (outcome,) = json.loads(result.stdout)["results"]
     assert outcome["property"]["counterexample"] == {"port": "13"}
+
+
+@pytest.mark.e2e
+def test_standalone_property_executes_a_solver_candidate_before_random_cases(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """test 'edge'(value: int32):
+    assert_ne(value, 7654321)
+
+test 'recheck'(value: int32):
+    assert value != 7654322
+""",
+        encoding="utf-8",
+    )
+    solver = tmp_path / "z3"
+    solver.write_text(
+        """#!/bin/sh
+if [ "$1" = '--version' ]; then
+    printf 'Z3 version 4.13.3\n'
+else
+    /bin/cat >/dev/null
+    printf 'sat\n((v1 7654321))\n'
+fi
+""",
+        encoding="utf-8",
+    )
+    solver.chmod(0o755)
+    executable, environment = standalone_linker
+    compiler = executable, environment | {"PATH": f"{tmp_path}:{environment['PATH']}"}
+    checked = invoke(
+        compiler, source, "test", "--verify", "--format=json", "--seed=42", "--cases=3", "--max-shrinks=0", str(source)
+    )
+    assert (checked.returncode, checked.stderr) == (1, "")
+    report = json.loads(checked.stdout)
+    assert report["diagnostics"] == []
+    edge, recheck = report["results"]
+    assert (edge["status"], edge["property"]["solved"]) == ("fail", True)
+    assert edge["property"]["counterexample"] == {"value": "7654321"}
+    assert (recheck["status"], recheck["property"]["solved"], recheck["property"]["cases"]) == ("pass", False, 3)

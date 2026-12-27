@@ -84,11 +84,19 @@ fn selects_variant(pattern: Node, enumeration: EnumLayout, variant: string) -> b
     return name == variant
 
 fn covers_variant(pattern: Node, subject: string, enumeration: EnumLayout, variant: string, records: RecordLayouts) -> bool:
-    if not selects_variant(pattern, enumeration, variant):
+    if not selects_variant(pattern, enumeration, variant) or not records.variant_viable(enumeration, variant, subject):
         return false
     let layout = records.get(enumeration.records.get(variant, ''))
     if layout is RecordLayout:
-        let kind = records.apply_type(layout.name, records.arguments(subject))
+        let arguments = records.variant_arguments(enumeration, variant, subject)
+        if arguments is not list[string]:
+            if not subject.contains('$'):
+                return false
+            let shaped = enumeration.variant_results.get(variant, '')
+            arguments := records.variant_arguments(enumeration, variant, shaped)
+            if arguments is not list[string]:
+                return false
+        let kind = records.apply_type(layout.name, arguments ?? [])
         let substitutions = records.bindings(layout, kind)
         for field in pattern.children:
             if field.kind == 'RestPattern':
@@ -115,6 +123,8 @@ export fn unreachable_variant(pattern: Node, subject: string, enumeration: EnumL
     let current: list[Node] = []
     gather_choices(pattern, current)
     for variant in enumeration.variants:
+        if not records.variant_viable(enumeration, variant, subject):
+            continue
         for choice in current:
             if selects_variant(choice, enumeration, variant) and not covered.contains(variant):
                 return false
@@ -202,7 +212,11 @@ export fn covers_match(subject: string, patterns: list[Node], records: RecordLay
         gather_choices(pattern, choices)
     let enumeration = records.enum_type(subject)
     if enumeration is EnumLayout:
-        return enum_coverage(subject, enumeration, choices, records).len() == enumeration.variants.len()
+        let covered = enum_coverage(subject, enumeration, choices, records)
+        for variant in enumeration.variants:
+            if not covered.contains(variant) and records.variant_viable(enumeration, variant, subject):
+                return false
+        return true
     if records.base(subject) == 'Option':
         let payload = records.arguments(subject).get(0)
         let variants = records.enum_type(payload)

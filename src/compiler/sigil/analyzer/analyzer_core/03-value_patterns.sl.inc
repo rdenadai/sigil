@@ -155,8 +155,19 @@
             if pattern.kind == 'StructPattern' and layout.fields.len() == 0:
                 self.error(pattern.token, 'E0308', `Variant '{layout.source_name}' has no fields`)
                 return false
+            let arguments = self.records.variant_arguments(enumeration, variant, subject)
+            if arguments is not list[string]:
+                if self.records.variant_viable(enumeration, variant, subject):
+                    self.skip(pattern.token)
+                    return false
+                let template = enumeration.variant_results.get(variant, '')
+                let result = self.records.shown(template, source_types=true)
+                let given = self.records.shown(subject, source_types=true)
+                self.error(pattern.token, 'E0321', `{variant} builds {result}, so it never matches a value of {given}`,
+                           help='Remove the pattern: the match needs no arm for this variant')
+                return false
             self.annotate(pattern, subject, variant=variant, selects_member=selects_member)
-            let record_type = self.records.apply_type(layout.name, self.records.arguments(subject))
+            let record_type = self.records.apply_type(layout.name, arguments)
             return self.record_pattern_fields(pattern, record_type, layout, names)
         if pattern.kind == 'StructPattern':
             self.error(pattern.token, 'E0362', `Enum '{enumeration.source_name}' has no variant '{variant}'`)

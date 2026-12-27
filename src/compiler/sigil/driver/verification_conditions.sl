@@ -61,6 +61,7 @@ fn negated(value: string) -> string:
 
 class VerificationConditions:
     kinds: map[string, string] = {}
+    comparison_checks: set[string] = {}
     values: map[string, ProofTerm] = {}
     original: map[string, ProofTerm] = {}
     facts: list[string] = []
@@ -75,7 +76,10 @@ class VerificationConditions:
 
     fn new(unit: CompileUnit):
         for annotation in unit.analysis.annotations:
-            self.kinds.set(proof_site(annotation.kind, annotation.token, annotation.value), annotation.inferred)
+            let site = proof_site(annotation.kind, annotation.token, annotation.value)
+            self.kinds.set(site, annotation.inferred)
+            if annotation.reference_module == '@assert-comparison':
+                self.comparison_checks.add(site)
 
     fn unsupported_at(self, node: Node, reason: string) -> ProofTerm:
         if self.unsupported is None:
@@ -116,6 +120,13 @@ class VerificationConditions:
             return self.binary(node, depth + 1)
         else if node.kind == 'TernaryExpression':
             return self.ternary(node, depth + 1)
+        else if node.kind == 'CastExpression' and node.children.len() == 1:
+            let value = self.term(node.children.get(0), depth + 1)
+            let kind = self.kind_of(node)
+            if integer_type(kind) and integer_type(value.kind):
+                if (kind != value.kind and (kind in ['byte', 'int8'] or value.kind == 'int64')):
+                    return self.checked_number(node, kind, value.value, 'conversion')
+                return ProofTerm { kind: kind, value: value.value }
         return self.unsupported_at(node, `it uses {node.kind}`)
 
     fn unary(self, node: Node, depth: int64) -> ProofTerm:
@@ -151,10 +162,27 @@ class VerificationConditions:
                 _ => operator
             return ProofTerm { kind: 'bool', value: `({op} {left.value} {right.value})` }
         let kind = self.kind_of(node)
-        if operator in ['+', '-', '*'] and integer_type(kind) and integer_type(left.kind) and integer_type(right.kind):
-            let action = operator == '+' ? 'sum' : operator == '-' ? 'difference' : 'product'
-            return self.checked_number(node, kind, `({operator} {left.value} {right.value})`, action)
+        if integer_type(kind) and integer_type(left.kind) and integer_type(right.kind):
+            if operator in ['+', '-', '*']:
+                let action = operator == '+' ? 'sum' : operator == '-' ? 'difference' : 'product'
+                return self.checked_number(node, kind, `({operator} {left.value} {right.value})`, action)
+            if operator in ['//', '%']:
+                return self.integer_division(node, kind, left.value, right.value)
         return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
+
+    fn integer_division(self, node: Node, kind: string, left: string, right: string) -> ProofTerm:
+        let anchor = Token { ...node.token, end_column: 0 }
+        let quotient = node.token.kind == '//'
+        self.check(anchor, 'cannot prove that this divisor is not 0', `(distinct {right} 0)`)
+        if quotient and kind != 'byte':
+            let lowest = proof_limit(kind, true)
+            self.check(anchor, `cannot prove that this quotient fits {kind}`,
+                       `(not (and (= {left} {lowest}) (= {right} (- 1))))`)
+        let operator = quotient ? 'div' : 'mod'
+        let positive = `({operator} {left} {right})`
+        let inverted = `({operator} (- {left}) (- {right}))`
+        let negative = quotient ? inverted : `(- {inverted})`
+        return self.named_term(ProofTerm { kind: kind, value: `(ite (> {right} 0) {positive} {negative})` })
 
     fn ternary(self, node: Node, depth: int64) -> ProofTerm:
         let condition = self.term(node.children.get(0), depth)
@@ -224,6 +252,14 @@ class VerificationConditions:
             if value.kind == 'bool':
                 self.check(node.token, 'cannot prove the assertion', value.value)
             return value.kind == 'bool'
+        if self.comparison_checks.contains(proof_site(node.kind, node.token, node.value)):
+            let left = self.term(node.children.get(0))
+            let right = self.term(node.children.get(1))
+            if (left.kind == 'bool' and right.kind == 'bool') or (integer_type(left.kind) and integer_type(right.kind)):
+                let comparator = node.value == 'assert_eq' ? '=' : 'distinct'
+                self.check(node.token, 'cannot prove the assertion', `({comparator} {left.value} {right.value})`)
+                return true
+            return false
         if node.kind == 'ReturnStatement':
             let value = node.children.len() == 0 ? ProofTerm { kind: 'none', value: '' } : self.term(node.children.get(0))
             if value.kind == '':

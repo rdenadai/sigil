@@ -65,8 +65,8 @@ export async fn run_case(program: string, filename: string, name: string, index:
         Err(_) => TestOutcome { filename: filename, name: name, message: `timed out after {TIMEOUT}s` }
 
 export async fn run_property_case(program: string, filename: string, name: string, index: int64, capture: bool,
-                                  settings: PropertySettings, failures: string) -> TestOutcome:
-    let property = await run_property(program, index, settings, capture, failures)
+                                  settings: PropertySettings, failures: string, candidates: list[list[int64]] = []) -> TestOutcome:
+    let property = await run_property(program, index, settings, capture, failures, candidates)
     let finished = property.process
     if finished is process.ProcessResult:
         let outcome = finished_outcome(filename, name, finished)
@@ -98,6 +98,8 @@ export fn report_case(result: TestOutcome) -> None:
         if property is PropertyReport:
             if property.saved:
                 write_report(1, 'property failed on the counterexample saved by an earlier run\n')
+            else if property.solved:
+                write_report(1, 'property failed on a counterexample of the solver\n')
             else:
                 write_report(1, `property failed after {property.cases} cases with seed {property.seed}\n`)
             for argument in property.counterexample:
@@ -111,7 +113,7 @@ fn property_json(report: PropertyReport) -> string:
     return ''.join([
         '{"seed":', report.seed, ',"cases":', report.cases.to_string(),
         ',"shrinks":', report.shrinks.to_string(), ',"counterexample":', example, ',"flaky":', report.flaky ? 'true' : 'false',
-        ',"saved":', report.saved ? 'true' : 'false', ',"solved":false}',
+        ',"saved":', report.saved ? 'true' : 'false', ',"solved":', report.solved ? 'true' : 'false', '}',
     ])
 
 fn case_json(result: TestOutcome) -> string:

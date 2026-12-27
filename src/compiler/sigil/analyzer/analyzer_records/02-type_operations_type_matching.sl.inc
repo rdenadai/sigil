@@ -190,6 +190,13 @@
                       self_type: string = '') -> Result[string, AnalysisIssue]:
         if node.kind == 'TypeAnnotation':
             let name = node.value
+            if name.lower() == 'classvalue':
+                if node.children.len() != 1:
+                    return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'ClassValue expects one class type argument' })
+                let instance = try self.annotation(node.children.get(0), parameters, aliases, self_type)
+                if not instance.starts_with('$') and self.class_ancestors.get(self.base(instance)) is None:
+                    return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'ClassValue expects a class type' })
+                return Ok(self.apply_type('ClassValue', [instance]))
             if name == '<row>':
                 return self.row_type(node, parameters, aliases, self_type)
             if node.children.len() == 0:

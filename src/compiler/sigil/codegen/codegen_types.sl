@@ -222,6 +222,7 @@ export class LoweredTypes:
     protocols: map[string, LoweredProtocol] = {}
     protocol_modules: map[string, string] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
+    enum_modules: map[string, string] = {}
     pub annotation_indices: map[string, map[string, Annotation]] = {}
     pub specialization_indices: map[string, map[string, SpecializedCall]] = {}
     pub specializations: list[FunctionSpecialization] = []
@@ -245,6 +246,7 @@ export class LoweredTypes:
                     self.has_multiple_inheritance := true
             for layout in unit.analysis.records.local_enums:
                 self.enum_sources.set(layout.name, layout)
+                self.enum_modules.set(layout.name, unit.analysis.module_name)
                 if layout.generics.names.len() == 0:
                     self.enums.set(layout.name, layout)
             for name, layout in unit.analysis.records.protocols:
@@ -372,9 +374,14 @@ export class LoweredTypes:
             return None
         let layout = EnumLayout(kind, source.source_name, source.generics)
         let suffix = kind.slice(bracket, kind.len())
+        let unit = self.modules.get(self.enum_modules.get(source.name, ''))
         for variant in source.variants:
             let record_name = source.records.get(variant, '')
-            layout.add(variant, `{record_name}{suffix}`)
+            if unit is CompileUnit and source.variant_results.contains(variant):
+                let arguments = unit.analysis.records.variant_arguments(source, variant, kind)
+                layout.add(variant, arguments is list[string] ? `{record_name}[{', '.join(arguments)}]` : '')
+            else:
+                layout.add(variant, `{record_name}{suffix}`)
         self.enums.set(kind, layout)
         return layout
 
@@ -518,6 +525,8 @@ export class LoweredTypes:
         return self.native_handles.get(kind, '')
 
     pub fn available(self, kind: string) -> bool:
+        if kind.starts_with('ClassValue['):
+            return self.object_layout(kind.slice('ClassValue['.len(), kind.len() - 1)) is LoweredClass
         if kind.starts_with('.refined.'):
             return self.available(refinement_storage(kind))
         if kind == JSON_TYPE:
@@ -603,6 +612,8 @@ export class LoweredTypes:
         return kind == 'none' ? 'i8' : self.llvm_type(kind)
 
     pub fn llvm_type(self, kind: string) -> string:
+        if kind.starts_with('ClassValue['):
+            return 'ptr'
         if kind.starts_with('.refined.'):
             return self.llvm_type(refinement_storage(kind))
         if self.protocol_layout(kind) is LoweredProtocol:

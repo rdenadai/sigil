@@ -236,7 +236,7 @@
             let value = arm.children.get(arm.children.len() - 1)
             let empty = node.kind == 'MatchExpression' and self.needs_collection_context(value, direct=true)
             self.narrowed := self.copy_narrowing(before)
-            let kind = self.match_arm(arm, subject, operand, empty and place != '' ? place : expected, empty and place == '')
+            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, empty and place == '')
             outcomes.append(self.narrowed)
             self.narrowed := before
             if arm.children.len() == 3:
@@ -309,6 +309,8 @@
         if result == '' and self.errors.len() == 0 and self.unsupported is None:
             result := self.join_disjoint_branches(results, node.token)
         if result == '':
+            return ''
+        if not self.check_arm_parts_do_not_escape(result, node.token):
             return ''
         if pending.len() != 0:
             let hint = self.collection_context(result)

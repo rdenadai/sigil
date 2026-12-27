@@ -142,8 +142,13 @@ export class ScalarAnalysis:
     expected_return: string = ''
     handler_operation_result: string = ''
     handler_computation_result: string = ''
+    handler_scope: string = ''
+    handler_lambda_depth: int64 = 0
+    handler_subject_depth: int64 = 0
+    effect_subject_depth: int64 = 0
     empty_generics: GenericParameters = GenericParameters()
     active_generics: GenericParameters = GenericParameters()
+    gadt_equalities: map[string, string] = {}
     parent_scopes: list[LexicalScope] = []
     loop_depth: int64 = 0
     known_integers: map[int64, int64] = {}
@@ -196,6 +201,25 @@ export class ScalarAnalysis:
         return inferred
 
     fn infer_expression(self, node: Node, expected: string) -> string:
+        if node.kind == 'ClassValueExpression':
+            let kind = self.records.class_types.get(node.value, '')
+            if kind != '':
+                return self.records.apply_type('ClassValue', [kind])
+            self.error(node.token, 'E0361', `Decorated class '{node.value}' is not declared`)
+            return ''
+        if node.kind == 'ClassDecoratorGuard':
+            return self.expression_type(node.children.get(0), expected)
+        if node.kind == 'DecoratorValue':
+            let target = self.annotation(node.children.get(0))
+            let expression = node.children.get(1)
+            let actual = self.expression_type(expression, target)
+            if actual == '' or target == '':
+                return ''
+            if not self.records.accepts(target, actual):
+                let kind = self.records.base(self.records.arguments(target).get(0)) == 'ClassValue' ? 'Class' : 'Function'
+                self.error(expression.token, 'E0384', `{kind} decorator must accept and return the same {kind.lower()} value type`)
+                return ''
+            return actual
         if node.kind == 'TupleCallPart':
             return node.value
         if node.kind == 'DerivedDefaultValue':
@@ -337,8 +361,9 @@ export class ScalarAnalysis:
                 if routine is Signature:
                     return self.local_function_reference(node, binding, routine)
                 let original = self.bindings.get(binding).type_name
-                let inferred = self.narrowed.get(binding, original)
-                self.annotate(node, inferred, inferred == original ? '' : '@narrowed', binding_index=binding)
+                let narrowed = self.narrowed.get(binding, original)
+                let inferred = self.gadt_kind(narrowed)
+                self.annotate(node, inferred, narrowed == original ? '' : '@narrowed', binding_index=binding)
                 return inferred
             let imported = self.imported_values.get(node.value)
             if imported is Binding:
@@ -415,9 +440,7 @@ export class ScalarAnalysis:
         if node.kind == 'HandleExpression':
             return self.handle_effect(node, expected)
         if node.kind in ['ResumeExpression', 'AbortExpression']:
-            let verb = node.kind == 'ResumeExpression' ? 'resume' : 'abort'
-            self.error(node.token, 'E0375', `{verb} requires a handler clause`)
-            return ''
+            return self.handler_action_type(node)
         if node.kind == 'SafeMemberExpression':
             return self.safe_member_expression(node, expected)
         if node.kind == 'TernaryExpression':

@@ -15,6 +15,7 @@ extern 'C' fn unlink(filename: string) -> int32
 
 const OUTPUT_LIMIT: int64 = 65536
 const MAX_CHOICES: int64 = 65536
+const SHRINK_NEIGHBORS: int64 = 8
 const PASSED: int64 = -1
 const NO_VALUE: int64 = -2
 const SAVED_HEADER = 'sigil-property-v1'
@@ -36,6 +37,7 @@ export record PropertyReport:
     value_failed: bool = false
     flaky: bool = false
     saved: bool = false
+    solved: bool = false
     shrinks: int64 = 0
     counterexample: list[PropertyArgument] = []
 
@@ -282,7 +284,7 @@ fn simpler(left: list[int64], right: list[int64]) -> bool:
 fn can_try(search: ShrinkSearch) -> bool:
     return search.remaining > 0 and search.started.elapsed().seconds() < 60.0
 
-async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool) -> PropertyReplay:
+async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool, mode: string = 'replay') -> PropertyReplay:
     let written = await io.write_bytes(search.input_file, encode_choices(choices), atomic=true)
     let ready = match written:
         Ok(_) => true
@@ -290,7 +292,7 @@ async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool)
     if not ready:
         return PropertyReplay { execution: PropertyRun {} }
     let shown_file = show ? search.shown_file : ''
-    let args = [search.index, 'replay', search.owner, shown_file, search.status_file, search.input_file]
+    let args = [search.index, mode, search.owner, shown_file, search.status_file, search.input_file]
     let execution = await execute(search.program, args, show ? 10 : 1, true)
     let words = read_bytes(search.status_file, (MAX_CHOICES + 1) * 8)
     let position = status_word(words, 0) ?? NO_VALUE
@@ -315,63 +317,157 @@ async fn try_smaller(search: ShrinkSearch, choices: list[int64]) -> bool:
         return true
     return false
 
-async fn replace_choice(search: ShrinkSearch, index: int64, value: int64) -> bool:
-    if index >= search.best.len() or not unsigned_less(value, search.best.get(index)):
-        return false
+async fn replace_choices(search: ShrinkSearch, indices: list[int64], value: int64) -> bool:
     let candidate = search.best.clone()
-    candidate.set(index, value)
+    for index in indices:
+        if index >= candidate.len():
+            return false
+        candidate.set(index, value)
     return await try_smaller(search, candidate)
 
-async fn lower_choice(search: ShrinkSearch, index: int64) -> None:
+fn previous_word(word: int64) -> int64:
+    return word == int64.lowest() ? int64.highest() : word - 1
+
+async fn lower_choices(search: ShrinkSearch, indices: list[int64]) -> None:
+    let index = indices.get(0)
     let original = search.best.get(index)
     if original == 0:
         return
     for small in [int64(0), int64(1), int64(2)]:
-        if await replace_choice(search, index, small):
+        if await replace_choices(search, indices, small):
             return
-    if original < 0:
-        let _ = await replace_choice(search, index, original >> 1)
-        if index >= search.best.len() or search.best.get(index) < 0:
-            return
-    let high = search.best.get(index)
-    let low = high & 1
-    loop high - low > 2 and can_try(search):
-        let middle = low + ((high - low) // 4) * 2
-        if middle == low:
-            break
-        if await replace_choice(search, index, middle):
+    # The top bit of an unsigned choice does not belong to its sign. Keep
+    # arithmetic on its upper 63 bits in range and preserve its low bit.
+    let parity = original & 1
+    let low: int64 = 0
+    let high = (original >> 1) & int64.highest()
+    loop high - low > 1 and can_try(search):
+        let middle = low + ((high - low) // 2)
+        if await replace_choices(search, indices, (middle << 1) | parity):
             high := middle
         else:
             low := middle
-    if high > 0:
-        let _ = await replace_choice(search, index, high - 1)
+    let last = (high << 1) | parity
+    if last != 0:
+        let _ = await replace_choices(search, indices, previous_word(last))
+
+fn without_block(choices: list[int64], start: int64, size: int64) -> list[int64]:
+    let remaining: list[int64] = []
+    for index in 0..choices.len():
+        if index < start or index >= start + size:
+            remaining.append(choices.get(index))
+    return remaining
 
 async fn remove_blocks(search: ShrinkSearch) -> None:
     let size = search.best.len() // 2
     loop size > 0 and can_try(search):
         let start = search.best.len() - size
         loop start >= 0 and can_try(search):
-            let candidate: list[int64] = []
-            for index in 0..search.best.len():
-                if index < start or index >= start + size:
-                    candidate.append(search.best.get(index))
-            if await try_smaller(search, candidate):
-                let last = search.best.len() - size
-                start := start < last ? start : last
-            else:
-                start -= 1
-        size := size // 2
+            let candidate = without_block(search.best, start, size)
+            if not await try_smaller(search, candidate):
+                if start > 0 and candidate.get(start - 1) != 0:
+                    candidate.set(start - 1, previous_word(candidate.get(start - 1)))
+                    let _ = await try_smaller(search, candidate)
+                start -= size <= SHRINK_NEIGHBORS ? 1 : size // 2
+            start := min(start, search.best.len() - size)
+        size := size <= SHRINK_NEIGHBORS ? size - 1 : size // 2
+
+async fn clear_blocks(search: ShrinkSearch) -> None:
+    for size in [SHRINK_NEIGHBORS, int64(4), int64(2)]:
+        let start = search.best.len() - size
+        loop start >= 0 and can_try(search):
+            let indices: list[int64] = []
+            for index in start..(start + size):
+                indices.append(index)
+            let _ = await replace_choices(search, indices, 0)
+            start -= size
+
+async fn lower_equal_choices(search: ShrinkSearch) -> None:
+    let counts: map[int64, int64] = {}
+    for choice in search.best:
+        if choice != 0:
+            counts.set(choice, counts.get(choice, 0) + 1)
+    let repeated: list[int64] = []
+    for choice, count in counts:
+        if count > 1:
+            repeated.append(choice ^ int64.lowest())
+    repeated.sort()
+    let next = repeated.len()
+    loop next > 0 and can_try(search):
+        next -= 1
+        let value = repeated.get(next) ^ int64.lowest()
+        let indices: list[int64] = []
+        for index in 0..search.best.len():
+            if search.best.get(index) == value:
+                indices.append(index)
+        if indices.len() > 1:
+            await lower_choices(search, indices)
+
+async fn exchange_choices(search: ShrinkSearch) -> None:
+    let first: int64 = 0
+    loop first < search.best.len() and can_try(search):
+        let second = first + 1
+        loop second < search.best.len() and second <= first + SHRINK_NEIGHBORS and can_try(search):
+            let left = search.best.get(first)
+            let right = search.best.get(second)
+            if unsigned_less(right, left):
+                let candidate = search.best.clone()
+                candidate.set(first, right)
+                candidate.set(second, left)
+                let _ = await try_smaller(search, candidate)
+            second += 1
+        first += 1
+
+async fn move_between_choices(search: ShrinkSearch) -> None:
+    let first: int64 = 0
+    loop first < search.best.len() and can_try(search):
+        let second = first + 1
+        loop second < search.best.len() and second <= first + SHRINK_NEIGHBORS and can_try(search):
+            let step = search.best.get(first)
+            loop step > 0 and second < search.best.len() and can_try(search):
+                let left = search.best.get(first)
+                let right = search.best.get(second)
+                if step <= left and right > 0 and step <= int64.highest() - right:
+                    let candidate = search.best.clone()
+                    candidate.set(first, left - step)
+                    candidate.set(second, right + step)
+                    if await try_smaller(search, candidate):
+                        continue
+                step := step // 2
+            second += 1
+        first += 1
+
+async fn remove_elements(search: ShrinkSearch) -> None:
+    let index: int64 = 0
+    loop index < search.best.len() and can_try(search):
+        for size in int64(1)..int64(5):
+            let start = index + 1 + size
+            loop index < search.best.len() and start + size <= search.best.len() and can_try(search):
+                let count = search.best.get(index)
+                if count <= 0:
+                    break
+                let remaining = without_block(search.best, start, size)
+                remaining.set(index, count - 1)
+                if not await try_smaller(search, remaining):
+                    start += size
+        index += 1
 
 async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
     let previous: int64 = -1
     loop can_try(search) and previous != search.shrinks:
         previous := search.shrinks
         await remove_blocks(search)
+        await clear_blocks(search)
         let count = search.best.len()
         loop count > 0 and can_try(search):
             count -= 1
             if count < search.best.len():
-                await lower_choice(search, count)
+                await lower_choices(search, [count])
+        await lower_equal_choices(search)
+        await exchange_choices(search)
+        await move_between_choices(search)
+        if previous == search.shrinks:
+            await remove_elements(search)
     return await replay_property(search, search.best, true)
 
 async fn saved_property(program: string, index: string, owner: string, settings: PropertySettings,
@@ -395,8 +491,25 @@ async fn saved_property(program: string, index: string, owner: string, settings:
         remove_temporary(filename)
     return None
 
+async fn solved_property(program: string, index: string, owner: string, settings: PropertySettings,
+                         filename: string, candidates: list[list[int64]]) -> Option[PropertyResult]:
+    for arguments in candidates:
+        let search = ShrinkSearch(program, index, owner, [], settings.max_shrinks, '')
+        let initial = await replay_property(search, arguments, true, mode='try')
+        if not initial.failed or initial.used.len() == 0 or initial.used.len() >= MAX_CHOICES:
+            continue
+        search.best := initial.used
+        search.failure := failure_key(initial.execution)
+        let reduced = await shrink_property(search)
+        if reduced.failed:
+            let report = PropertyReport { seed: settings.seed, cases: 1, counterexample: reduced.shown,
+                                          shrinks: search.shrinks, solved: true }
+            await write_failure(filename, report, search.best)
+            return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
+    return None
+
 export async fn run_property(program: string, index: int64, settings: PropertySettings, capture: bool,
-                             failures: string = '') -> PropertyResult:
+                             failures: string = '', candidates: list[list[int64]] = []) -> PropertyResult:
     let folder = path.parent(program)
     let status_file = path.join(folder, 'property-status')
     let shown_file = path.join(folder, 'property-values')
@@ -406,6 +519,10 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
         let saved = await saved_property(program, index_text, owner, settings, failures)
         if saved is PropertyResult:
             return saved
+    if candidates.len() != 0:
+        let solved = await solved_property(program, index_text, owner, settings, failures, candidates)
+        if solved is PropertyResult:
+            return solved
     let args = [index_text, 'run', owner, '', status_file, settings.seed, '0', settings.count.to_string()]
     let initial = await execute(program, args, 60, capture)
     let words = read_bytes(status_file, 16)

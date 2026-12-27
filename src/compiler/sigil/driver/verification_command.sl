@@ -175,3 +175,45 @@ export async fn verify_source_units(input: string, format: string, units: list[C
     if not text:
         print(diagnostic_json(filename, filename, diagnostics))
     return failed and text ? 1 : 0
+
+
+fn solver_diagnostic(problem: SolverProblem) -> Diagnostic:
+    return Diagnostic { stage: 'verify', code: 'E0429', message: problem.message, help: problem.help }
+
+export async fn property_refutations(units: list[CompileUnit], names: list[string]) -> Result[map[string, list[list[int64]]], Diagnostic]:
+    let unit = units.get(units.len() - 1)
+    let selection: Result[VerificationSolver, Diagnostic] = match await configured_solver(unit, false):
+        Ok(value) => Ok(value)
+        Err(problem) => Err(solver_diagnostic(problem))
+    let solver = try selection
+    let selected: map[string, string] = {}
+    for node in unit.nodes:
+        if node.kind == 'TestDeclaration' and names.contains(node.value):
+            selected.set(node.children.get(0).value, node.value)
+    let findings: map[string, list[list[int64]]] = {}
+    for routine in unit.analysis.signatures:
+        let name = selected.get(routine.name)
+        if name is not string or routine.parameters.len() == 0 or routine.test_generators.len() != 0:
+            continue
+        let proof = verification_conditions(unit, routine)
+        if proof.unsupported is not None:
+            continue
+        let candidates: list[list[int64]] = []
+        for obligation in proof.obligations:
+            if obligation.consistency:
+                continue
+            let result: Result[SolverAnswer, Diagnostic] = match await ask_verification_solver(solver, query_for(proof, obligation), CHECK_RESOURCES):
+                Ok(value) => Ok(value)
+                Err(problem) => Err(solver_diagnostic(problem))
+            let answer = try result
+            if answer.state != 'sat':
+                continue
+            let values: list[int64] = []
+            for name in proof.names:
+                let value = answer.values.get(name)
+                if value is int64:
+                    values.append(value)
+            if values.len() == proof.names.len() and not candidates.contains(values):
+                candidates.append(values)
+        findings.set(name, candidates)
+    return Ok(findings)

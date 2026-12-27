@@ -79,8 +79,6 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     if test_flags and not testing:
         return legacy_error('Error: test options require --test')
     if verifying:
-        if testing:
-            return legacy_error('Error: native sigilc test verification is not implemented', 2)
         if checking:
             check_options.append('--verify')
         else:

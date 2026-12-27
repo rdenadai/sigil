@@ -64,6 +64,8 @@
         return Ok(None)
 
     fn perform_effect(self, node: Node) -> Result[Operand, CodegenError]:
+        if self.replaced_perform == node.token:
+            return Ok(Operand { kind: self.performed_value, value: '%answer' })
         if self.effect_signal == 'null':
             return Err(unsupported(node))
         let reference = node.children.get(node.children.len() - 1)
@@ -93,6 +95,10 @@
         return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
 
     fn handle_effect(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if single_shot_clause(clause) is None:
+                return self.handle_single_suspension(node, clause, kind)
         let outer = self.effect_handlers
         let previous_signal = self.effect_signal
         if previous_signal == 'null':

@@ -4,7 +4,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod, has_method_postcondition
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, priority_queue_ranked, sort_arguments
-from analyzer_effects import EffectOperations, callable_effects, single_shot_clause
+from analyzer_effects import EffectOperations, callable_effects, last_resumes, single_shot_clause
 from analyzer_ffi import is_c_pointer
 from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
@@ -180,6 +180,14 @@ class ListRestBinding:
         self.source = source
         self.prefix = prefix
 
+record EffectResumption:
+    callback: string
+    argument: string
+    returned: string
+    handlers: string
+    signal: string
+    original_used: string
+
 class ScalarFunction:
     lines: list[string] = []
     allocations: list[string] = []
@@ -199,6 +207,10 @@ class ScalarFunction:
     current_measure: string = ''
     effect_returns: bool = false
     effect_clause_output: Option[EffectClauseOutput] = None
+    effect_resumption: Option[EffectResumption] = None
+    consuming_resumes: set[string] = {}
+    replaced_perform: Option[Token] = None
+    performed_value: string = ''
     effect_catch_kind: string = ''
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
@@ -399,6 +411,16 @@ class ScalarFunction:
         return Ok(self.output(`trunc {from_type} {operand.value} to {to_type}`))
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'DecoratorValue':
+            return self.expression(node.children.get(1))
+        if node.kind == 'ClassValueExpression':
+            return Ok(self.class_value(self.node_kind(node)))
+        if node.kind == 'ClassDecoratorGuard':
+            let actual = try self.expression(node.children.get(0))
+            let expected = self.class_value(self.node_kind(node))
+            let different = self.output(`icmp ne ptr {actual.value}, {expected.value}`)
+            self.check_decorator_value(different, node, 'class_decorator_identity', 'a class decorator must return the same class')
+            return Ok(actual)
         if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
             node.children.get(0).kind == 'CustomNumericLiteral'):
             let expanded = self.unit.analysis.numeric_expansions.get(constant_site(node))
@@ -446,6 +468,8 @@ class ScalarFunction:
             return self.pipe_expression(node)
         if node.kind == 'HandleExpression':
             return self.handle_effect(node, kind)
+        if node.kind == 'ResumeExpression':
+            return self.resume_effect_stage(node)
         if node.kind == 'PerformExpression':
             return self.perform_effect(node)
         if node.kind == 'ImplicitFloat':

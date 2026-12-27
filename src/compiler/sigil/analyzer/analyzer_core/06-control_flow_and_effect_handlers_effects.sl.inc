@@ -130,7 +130,38 @@
         self.annotate(node, contract.return_type, '@effect-operation', identity)
         return contract.return_type
 
+    fn in_handler_clause(self) -> bool:
+        return (self.handler_computation_result != '' and self.handler_scope == self.scope and
+                self.handler_lambda_depth == self.lambda_depth)
+
+    fn handler_action_type(self, node: Node) -> string:
+        let resumes = node.kind == 'ResumeExpression'
+        let verb = resumes ? 'resume' : 'abort'
+        if self.finally_depth != 0:
+            self.error(node.token, 'E0375', `{verb} is not allowed inside finally`)
+            return ''
+        if not self.in_handler_clause():
+            self.error(node.token, 'E0375', `{verb} requires a handler clause`)
+            return ''
+        if resumes and self.effect_subject_depth > self.handler_subject_depth:
+            self.error(node.token, 'E0430', '\'resume\' is not allowed in the computation of a `handle`',
+                       help='Bind the value of the `resume` with a `let` before this statement')
+            return ''
+        let wanted = resumes ? self.handler_operation_result : self.handler_computation_result
+        let value = node.children.get(0)
+        let actual = self.expression_type(value, wanted)
+        if actual == '':
+            return ''
+        if not self.can_store(wanted, actual, value):
+            let reason = resumes ? 'resume value does not match operation return type' : 'abort value does not match handle result type'
+            self.error(node.token, 'E0375', reason)
+            return ''
+        return self.handler_computation_result
+
     fn check_handler_return(self, node: Node) -> None:
+        if self.finally_depth != 0:
+            self.error(node.token, 'E0370', 'return is not allowed inside finally')
+            return
         let resumes = node.value == '@handler.resume'
         let wanted = resumes ? self.handler_operation_result : self.handler_computation_result
         let value = node.children.len() == 0 ? node : node.children.get(0)
@@ -161,7 +192,9 @@
                 return ''
             clauses.append(contract)
         self.effect_coverage.append(coverage)
+        self.effect_subject_depth += 1
         let result = self.expression_type(subject, expected)
+        self.effect_subject_depth -= 1
         let _ = self.effect_coverage.pop()
         if result == '':
             return ''
@@ -175,9 +208,15 @@
             let count = clause.children.len()
             let bindings = clause.children.get(count - 1)
             let contract = clauses.get(index - 1)
-            let body = single_shot_clause(clause)
-            if body is not list[Node] or block_falls_through(body):
-                self.skip(clause.token)
+            let lowered = single_shot_clause(clause)
+            let body: list[Node] = []
+            if lowered is list[Node]:
+                body := lowered
+            else:
+                for statement in 0..(count - 2):
+                    body.append(clause.children.get(statement))
+            if bindings.value != 'short' and block_falls_through(body):
+                self.error(clause.token, 'E0375', 'Handler clause must return a handle result or abort')
                 return ''
             self.enter_scope()
             for part in 0..bindings.children.len():
@@ -190,12 +229,27 @@
             let enclosing_loop = self.loop_depth
             let outer_operation = self.handler_operation_result
             let outer_computation = self.handler_computation_result
+            let outer_scope = self.handler_scope
+            let outer_lambda = self.handler_lambda_depth
+            let outer_subject = self.handler_subject_depth
             self.loop_depth := 0
             self.handler_operation_result := contract.return_type
             self.handler_computation_result := result
-            let _ = self.statements(body)
+            self.handler_scope := self.scope
+            self.handler_lambda_depth := self.lambda_depth
+            self.handler_subject_depth := self.effect_subject_depth
+            let aborted = false
+            for statement in body:
+                if aborted:
+                    self.error(statement.token, 'E0375', 'abort is terminal within a handler clause')
+                    break
+                let _ = self.statement(statement)
+                aborted := statement.kind == 'AbortExpression'
             self.handler_operation_result := outer_operation
             self.handler_computation_result := outer_computation
+            self.handler_scope := outer_scope
+            self.handler_lambda_depth := outer_lambda
+            self.handler_subject_depth := outer_subject
             self.loop_depth := enclosing_loop
             self.leave_scope()
             self.annotate(clause, result, '@effect-clause', clause.children.get(count - 2).value)

@@ -352,10 +352,6 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     if layouts.has_classes():
         for line in class_runtime():
             sections.append(line)
-    if layouts.enums.len() != 0:
-        for line in enum_runtime():
-            sections.append(line)
-        emit_enum_constants(layouts, sections)
     if layouts.has_protocols():
         sections.append(global_text('.protocol_field_write', 'a record field cannot be assigned through a protocol'))
         sections.append(global_text('.protocol_self_mismatch', 'the two values of a protocol method have different types'))
@@ -530,6 +526,10 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             operations.emit_element_operations(kind)
         for line in operations.lines:
             sections.append(line)
+    if layouts.enums.len() != 0:
+        for line in enum_runtime():
+            sections.append(line)
+        emit_enum_constants(layouts, sections)
     if library:
         for name in ['sigil_process_wait_for_stop', 'sigil_process_finish_within']:
             if external.get(name) is string:

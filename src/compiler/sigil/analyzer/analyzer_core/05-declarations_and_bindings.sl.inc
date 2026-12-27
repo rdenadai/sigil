@@ -60,7 +60,7 @@
                         let variant = node.children.get(index)
                         let layout = self.records.get(variant.value)
                         if layout is RecordLayout:
-                            self.define_record(variant, layout)
+                            self.define_enum_variant(variant, enumeration, layout)
                             for field in layout.fields:
                                 if self.records.growing_enum_field(field.kind, enumeration):
                                     self.error(node.token, 'E0379', `The type of field '{field.name}' of '{variant.value}' has no end`)
@@ -71,10 +71,6 @@
         for parameter in header.children:
             if parameter.children.len() > 0:
                 return
-        for index in 1..node.children.len():
-            for child in node.children.get(index).children:
-                if child.kind == 'VariantResult':
-                    return
         if self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.imported_name(node.value):
             self.error(node.token, 'E0360', `Enum '{node.value}' already declared`)
             return

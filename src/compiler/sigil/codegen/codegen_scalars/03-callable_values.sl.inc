@@ -55,6 +55,9 @@
         let start = self.managed_slots.len()
         let closure = self.hold_argument(self.load_slot(slot, closure_kind))
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
+        if node.value.starts_with('.decorator.') and node.value.ends_with('.slot'):
+            let missing = self.output(`icmp eq ptr {target}, null`)
+            self.check_decorator_value(missing, node, 'decorator_before_initialization', 'decorated function called before initialization')
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
         let effectful = has_callable_user_effects(closure_kind)
         if effectful and self.effect_signal == 'null':
