@@ -757,10 +757,14 @@
         let persistent = node.kind == 'CallExpression' and self.records.persistent_collection(self.records.class_types.get(node.value, ''))
         if node.kind == 'CallExpression' and node.value not in ['Ok', 'Err'] and not persistent:
             return false
+        if node.kind == 'CastExpression':
+            let target = type_name(node.token.kind)
+            if target not in ['byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64'] or node.children.len() != 1:
+                return false
         if node.kind not in ['IntegerLiteral', 'FloatLiteral', 'StringLiteral', 'BooleanLiteral', 'NoneLiteral',
             'ByteLiteral', 'CharLiteral', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'SetLiteral',
             'MapLiteral', 'MapEntry', 'Parenthesized', 'BinaryExpression', 'LogicalExpression', 'RangeExpression',
-            'UnaryExpression', 'CallExpression']:
+            'UnaryExpression', 'CallExpression', 'CastExpression']:
             return false
         if node.kind == 'UnaryExpression' and node.token.kind not in ['-', 'NOT', '~']:
             return false

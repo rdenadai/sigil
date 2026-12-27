@@ -312,6 +312,9 @@
         if self.module_name == 'std.files.gzip':
             self.register_gzip(anchor)
             return
+        if self.module_name == 'std.files.archive.shared':
+            self.register_archive(anchor)
+            return
         if self.module_name == 'std.files.fs':
             self.register_filesystem(anchor)
             return

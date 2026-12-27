@@ -34,7 +34,7 @@
                 return Err(unsupported(node))
             let ty = self.layouts.llvm_type(value.kind)
             if (value.kind == 'bool' and callee in ['sigil_sqlite_connection_new', 'sigil_gzip_pack', 'sigil_gzip_problem',
-                'sigil_tls_connect', 'sigil_tls_listen', 'sigil_net_connect', 'sigil_net_listen']):
+                'sigil_tls_connect', 'sigil_tls_listen', 'sigil_net_connect', 'sigil_net_listen', 'sigil_archive_pack']):
                 let flag = self.output(`zext i1 {value.value} to i8`)
                 parameters.append('i8')
                 arguments.append(`i8 {flag}`)
@@ -64,7 +64,8 @@
         let aggregate = parts.len() > 0
         let slot = ''
         let ty = self.layouts.llvm_type(kind)
-        let result_type = callee in ['sigil_draw_bool', 'sigil_sqlite_finished', 'sigil_regex_match', 'sigil_digest_same'] ? 'i8' : ty
+        let result_type = callee in ['sigil_draw_bool', 'sigil_sqlite_finished', 'sigil_regex_match', 'sigil_digest_same',
+            'sigil_archive_can_lock'] ? 'i8' : ty
         if aggregate:
             slot := callee.starts_with('sigil_linalg_') ? self.matrix_result_slot(ty) : self.entry_slot(ty)
             parameters.append('ptr')
