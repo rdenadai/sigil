@@ -621,3 +621,26 @@ def test_native_purity_tracks_fresh_lists_across_helper_calls(
     assert (checked.returncode, checked.stderr) == (0, "")
     diagnostics = json.loads(checked.stdout)["diagnostics"]
     assert (not diagnostics) is allowed, diagnostics
+
+
+@pytest.mark.parametrize(("result", "allowed"), [("[]", True), ("borrowed", False)])
+def test_native_purity_checks_each_path_that_returns_a_list(
+    native_check_binary: Path, tmp_path: Path, result: str, allowed: bool
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "import std.formats.encoding as encoding\n"
+        "pure fn decoded(text: string, borrowed: list[byte]) -> list[byte]:\n"
+        "    return match encoding.from_hex(text):\n"
+        "        Ok(data) => data\n"
+        f"        Err(_) => {result}\n"
+        "pure fn append_zero(text: string, borrowed: list[byte]) -> list[byte]:\n"
+        "    let data = decoded(text, borrowed)\n"
+        "    data.append(byte(0))\n"
+        "    return data\n",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert (not diagnostics) is allowed, diagnostics

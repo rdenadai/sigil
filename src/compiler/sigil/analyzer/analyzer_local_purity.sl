@@ -135,7 +135,8 @@ class LocalPurity:
             let initializer: int64 = first.kind == 'TypeAnnotation' ? 1 : 0
             if info is Annotation and info.binding_index >= 0 and initializer < node.children.len():
                 let value = node.children.get(initializer)
-                if value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']:
+                let collection_literal = value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']
+                if collection_literal or (info.inferred.starts_with('list[') and self.fresh_list_source(value, module_name, {}, {})):
                     self.fresh_literals.add(`{module_name}:{info.binding_index}`)
         else if node.kind == 'AssignmentExpression':
             let target = node.children.get(0)
@@ -145,6 +146,59 @@ class LocalPurity:
                     self.assigned.add(`{module_name}:{info.binding_index}`)
         for child in node.children:
             self.collect_local_storage(child, module_name)
+
+    fn pattern_storage(self, token: Token, name: string) -> string:
+        return `{token.line}:{token.column}:{name}`
+
+    fn fresh_list_source(self, node: Node, module_name: string, patterns: set[string], visited: set[string]) -> bool:
+        if node.kind == 'ListLiteral':
+            return true
+        let info = self.info(node, module_name)
+        if node.kind == 'Identifier':
+            if info is Annotation:
+                let binding = self.binding(info.binding_index, module_name)
+                if binding is Binding and binding.pattern_name:
+                    return patterns.contains(self.pattern_storage(binding.token, binding.name))
+            return false
+        if node.kind == 'Parenthesized':
+            return self.fresh_list_source(node.children.get(0), module_name, patterns, visited)
+        if node.kind == 'MatchExpression':
+            let fresh = self.fresh_list_source(node.children.get(0), module_name, patterns, visited)
+            for index in 1..node.children.len():
+                let arm = node.children.get(index)
+                let pattern = arm.children.get(0)
+                let available = patterns
+                if fresh and pattern.kind == 'ResultPattern' and pattern.value == 'Ok':
+                    let payload = pattern.children.get(0)
+                    if payload.kind == 'IdentifierPattern':
+                        available := patterns.clone()
+                        available.add(self.pattern_storage(payload.token, payload.value))
+                if not self.fresh_list_source(arm.children.get(arm.children.len() - 1), module_name, available, visited):
+                    return false
+            return true
+        if node.kind == 'CallExpression' and node.value in ['Ok', 'Err'] and node.children.len() == 1:
+            return node.value == 'Err' or self.fresh_list_source(node.children.get(0), module_name, patterns, visited)
+        if info is not Annotation or node.kind not in ['CallExpression', 'ClassMemberAccess']:
+            return false
+        let address = info.reference_module == '' ? module_name : info.reference_module
+        let name = info.reference_module == '' ? node.value : info.reference_name
+        let unit = self.units.get(address)
+        if info.binding_index >= 0 or unit is not ModuleExports:
+            return false
+        let signature = unit.proof_functions.get(name)
+        if signature is not Signature:
+            return false
+        if signature.native_intrinsic in ['sigil_string_encode_utf8', 'sigil_encoding_from_hex', 'sigil_encoding_from_base64']:
+            return true
+        if signature.body.len() != 1:
+            return false
+        let body = signature.body.get(0)
+        let key = `{address}:{name}`
+        if body.kind != 'ReturnStatement' or body.children.len() != 1 or not visited.add(key):
+            return false
+        let result = self.fresh_list_source(body.children.get(0), address, {}, visited)
+        let _ = visited.remove(key)
+        return result
 
     fn local_collection(self, index: int64, module_name: string) -> bool:
         let name = `{module_name}:{index}`
