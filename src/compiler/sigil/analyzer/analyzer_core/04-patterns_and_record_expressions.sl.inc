@@ -816,7 +816,9 @@
                 let noun = self.records.owner_of_variant(layout.name) is None ? 'Record' : 'Variant'
                 self.error(member.token, 'E0381', `{noun} field cannot store '{self.records.shown(unsupported)}'`)
                 return
-            if self.records.stores_c_pointer(kind):
+            if not layout.c_layout and self.records.stores_c_pointer(kind):
                 self.stored_pointer_error(`Field '{member.value}' of '{layout.source_name}'`, kind, node.token)
                 return
             layout.add(RecordField { name: member.value, kind: kind, has_default: has_default })
+        if layout.c_layout:
+            self.validate_c_record(node, layout)

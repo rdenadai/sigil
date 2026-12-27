@@ -37,8 +37,8 @@ export fn record_templates(units: list[CompileUnit]) -> map[string, LoweredRecor
             layouts.set(layout.name, template)
         for parsed in unit.nodes:
             let node = parsed
-            loop node.kind == 'DerivedAttribute' or node.kind == 'ExportDeclaration' and node.value == 'declaration':
-                node := node.children.get(node.kind == 'DerivedAttribute' ? 1 : 0)
+            loop node.kind in ['DerivedAttribute', 'ReprAttribute'] or node.kind == 'ExportDeclaration' and node.value == 'declaration':
+                node := node.children.get(node.kind in ['DerivedAttribute', 'ReprAttribute'] ? 1 : 0)
             if node.kind == 'RecordDeclaration':
                 register_record_defaults(unit, node, layouts)
             else if node.kind == 'EnumDeclaration':

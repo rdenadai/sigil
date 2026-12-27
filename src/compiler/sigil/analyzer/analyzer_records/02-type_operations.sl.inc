@@ -347,15 +347,28 @@
                     return cycle
         return ''
 
-    pub fn stores_c_pointer(self, kind: string) -> bool:
+    pub fn c_memory_kind(self, kind: string) -> bool:
+        if is_c_scalar(kind) or is_c_pointer(kind):
+            return true
+        let layout = self.get(kind)
+        return layout is RecordLayout and layout.c_layout
+
+    pub fn stores_c_pointer(self, kind: string, seen: set[string] = {}) -> bool:
         if kind == JSON_TYPE:
             return false
         if is_c_pointer(kind):
             return true
+        let layout = self.get(kind)
+        if layout is RecordLayout and layout.c_layout:
+            if not seen.add(kind):
+                return false
+            for field in layout.fields:
+                if self.stores_c_pointer(field.kind, seen):
+                    return true
         let family = self.base(kind)
         if family in ['list', 'set', 'array', 'map', 'Option', 'Result', 'tuple', 'Entry', 'any', 'all', 'Union', 'Iterator', 'Task'] or self.contains(kind) or self.class_layouts.get(family) is not None or self.enum_type(kind) is not None:
             for argument in self.arguments(kind):
-                if self.stores_c_pointer(argument):
+                if self.stores_c_pointer(argument, seen):
                     return true
         return false
 

@@ -1,23 +1,29 @@
     fn unwrap_derived(self, node: Node) -> Node:
         let subject = node
         let publicly = false
+        let c_layout = false
         let names: list[Node] = []
-        loop subject.kind == 'DerivedAttribute' or subject.kind == 'ExportDeclaration' and subject.value == 'declaration':
+        loop subject.kind in ['DerivedAttribute', 'ReprAttribute'] or subject.kind == 'ExportDeclaration' and subject.value == 'declaration':
             if subject.kind == 'ExportDeclaration':
                 publicly := true
                 subject := subject.children.get(0)
             else:
-                names := subject.children.get(0).children
+                if subject.kind == 'ReprAttribute':
+                    c_layout := true
+                else:
+                    names := subject.children.get(0).children
                 subject := subject.children.get(1)
-        if names.len() == 0:
+        if c_layout and subject.kind == 'RecordDeclaration':
+            self.c_records.add(subject.value)
+        if names.len() == 0 and not c_layout:
             return node
-        if subject.kind == 'RecordDeclaration':
-            let sqlite = self.modules.get('std.data.sqlite')
-            if sqlite is not ModuleExports and self.modules.get(JSON_MODULE) is not ModuleExports:
+        if names.len() != 0:
+            if subject.kind == 'RecordDeclaration':
+                if self.modules.get('std.data.sqlite') is None and self.modules.get(JSON_MODULE) is None:
+                    return node
+            else if subject.kind != 'ClassDeclaration':
                 return node
-        else if subject.kind != 'ClassDeclaration':
-            return node
-        self.derived_names.set(subject.value, names)
+            self.derived_names.set(subject.value, names)
         return publicly ? Node('ExportDeclaration', 'declaration', node.token, [subject]) : subject
 
     fn derived_members(self, requested: string) -> list[string]:

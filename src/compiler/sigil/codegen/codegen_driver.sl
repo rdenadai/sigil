@@ -26,7 +26,8 @@ export fn compile_artifacts(filename: string, object_file: string, optimized: bo
     if header_file != '' or version_script != '':
         let exports = c_exports(units)
         if header_file != '':
-            try fs.write_text(header_file, c_header(path.stem(filename), exports))
+            let header = try c_header(path.stem(filename), exports, units)
+            try fs.write_text(header_file, header)
         if version_script != '':
             try fs.write_text(version_script, c_version_script(exports))
     if object_file != '':

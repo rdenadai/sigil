@@ -114,6 +114,7 @@ export class ScalarAnalysis:
     protocol_stack: list[string] = []
     protocol_cycles: set[string] = {}
     defined_protocols: set[string] = {}
+    c_records: set[string] = {}
     derived_names: map[string, list[Node]] = {}
     scope: string = ''
     expected_return: string = ''

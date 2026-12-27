@@ -49,7 +49,7 @@
                        help='The compiler cannot check that the pointer is valid; mark the code with unsafe:')
             return ''
         let pointee = self.records.arguments(receiver).get(0)
-        if not is_c_scalar(pointee) and not is_c_pointer(pointee):
+        if not self.records.c_memory_kind(pointee):
             self.error(member.token, 'E0354', `{receiver}.{name} needs a C type in memory, but {pointee} is not one`,
                        help='Cast the pointer first, as in ptr[byte](pointer)')
             return ''

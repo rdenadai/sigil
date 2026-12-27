@@ -1,4 +1,4 @@
-from analyzer_ffi import is_c_pointer
+from analyzer_ffi import is_c_pointer, is_c_scalar
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_effects import EffectOperations, callable_effect_family, callable_effects
 from lexer_core import Token
@@ -66,6 +66,7 @@ export class RecordLayout:
     pub token: Token
     pub generics: GenericParameters
     pub fields: list[RecordField] = []
+    pub c_layout: bool = false
     pub invariants: list[Node] = []
     pub methods: map[string, ClassMethod] = {}
     pub static_methods: map[string, Signature] = {}

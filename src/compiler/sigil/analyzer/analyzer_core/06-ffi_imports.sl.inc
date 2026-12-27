@@ -182,3 +182,22 @@
                        help='The result may point into the temporary C string; pass a C-owned buffer instead')
             return ''
         return actual
+
+    fn validate_c_record(self, node: Node, layout: RecordLayout) -> None:
+        let problems: list[string] = []
+        if layout.generics.names.len() != 0:
+            problems.append('cannot be generic')
+        if layout.fields.len() == 0:
+            problems.append('needs at least one field')
+        if reserved_c_name(node.value):
+            problems.append('has a name that C reserves')
+        for field in layout.fields:
+            if reserved_c_name(field.name):
+                problems.append(`has field '{field.name}', a name that C reserves`)
+            if not self.records.c_memory_kind(field.kind):
+                let shown = self.records.shown(field.kind, source_types=true)
+                problems.append(`has field '{field.name}' of type {shown}, which is not a C type`)
+        for problem in problems:
+            let token = Token { ...node.token, end_column: 0 }
+            self.error(token, 'E0352', `@repr(C) record '{node.value}' {problem}`,
+                       help='A C struct field is a C scalar, ptr[T], cstring or another @repr(C) record')

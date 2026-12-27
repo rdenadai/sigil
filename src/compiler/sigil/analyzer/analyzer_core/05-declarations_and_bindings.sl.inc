@@ -11,6 +11,10 @@
                     self.error(node.token, 'E0360', `Record '{node.value}' already declared`)
                     return
                 self.records.declare(node.value, node.token, generics, self.record_identity(node.value))
+                if self.c_records.contains(node.value):
+                    let layout = self.records.get(node.value)
+                    if layout is RecordLayout:
+                        layout.c_layout := true
             else:
                 if self.records.protocol_layout(node.value) is not None:
                     self.skip(node.token)
@@ -351,8 +355,8 @@
         let open_result_start = self.open_results.len()
         let diagnostics = self.errors.len()
         let actual = self.expression_type(initializer, written)
-        if (not is_c_pointer(actual) and self.records.stores_c_pointer(actual) or
-            not is_c_pointer(written) and self.records.stores_c_pointer(written)):
+        if (not self.records.c_memory_kind(actual) and self.records.stores_c_pointer(actual) or
+            not self.records.c_memory_kind(written) and self.records.stores_c_pointer(written)):
             self.stored_pointer_error('A value', written == '' ? actual : written, node.token)
             return
         if actual == '':
