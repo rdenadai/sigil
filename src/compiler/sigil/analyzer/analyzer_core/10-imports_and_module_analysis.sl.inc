@@ -587,7 +587,7 @@
 
     fn assertion_pattern(self, node: Node) -> string:
         if self.lookup(node.value) >= 0 or self.functions.contains(node.value) or self.imported_functions.contains(node.value):
-            self.error(node.token, 'E0360', "assert_matches is a builtin that takes a pattern; rename the program's function")
+            self.error(node.token, 'E0360', 'assert_matches is a builtin that takes a pattern; rename the program\'s function')
             return ''
         let kind = self.expression_type(node.children.get(0))
         if kind == '':
