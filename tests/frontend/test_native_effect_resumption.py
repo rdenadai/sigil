@@ -152,3 +152,67 @@ fn main():
 """,
         expected,
     )
+
+
+@pytest.mark.e2e
+def test_multishot_resumes_a_standalone_none_operation(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Log:
+    fn queued(value: int32) -> None:
+        ...
+
+fn choose(value: int32) -> int32 & {Log}:
+    let saved = value + 1
+    try:
+        perform Log.queued(saved)
+        print('continuation')
+        return saved
+    finally:
+        print('cleanup')
+
+fn main():
+    let result = handle choose(3):
+        effect Log.queued(value):
+            print(value)
+            let left = resume print('first operand')
+            let right = resume None
+            return left + right
+    print(result)
+""",
+        "4\nfirst operand\ncontinuation\ncleanup\ncontinuation\ncleanup\ncleanup\n8\n",
+    )
+
+
+@pytest.mark.e2e
+def test_later_multishot_does_not_replay_a_standalone_none_prefix(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Signal:
+    fn prepare() -> None:
+        ...
+    fn notify() -> None:
+        ...
+
+fn choose() -> int32 & {Signal}:
+    perform Signal.prepare()
+    perform Signal.notify()
+    return 3
+
+fn main():
+    let result = handle choose():
+        effect Signal.prepare() => resume print('prefix')
+        effect Signal.notify():
+            let left = resume None
+            let right = resume None
+            return left + right
+    print(result)
+""",
+        "prefix\n6\n",
+    )

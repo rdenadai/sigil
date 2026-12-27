@@ -60,6 +60,13 @@
             if statement.kind == 'CallExpression' and statement.value == 'print' and self.suspension_input_call(statement):
                 prefix.append(statement)
                 continue
+            if statement.kind == 'PerformExpression':
+                if self.suspension_prefix_perform(statement, prefix_operations):
+                    prefix_performs := true
+                    prefix.append(statement)
+                    continue
+                request_node := statement
+                break
             if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
                 return Err(unsupported(clause))
             let value = statement.children.get(statement.children.len() - 1)
@@ -128,7 +135,7 @@
 
     fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension) -> Result[Operand, CodegenError]:
         let operation = suspension.operation
-        if not self.suspension_type(operation.return_type):
+        if operation.return_type != 'none' and not self.suspension_type(operation.return_type):
             return Err(unsupported(clause))
         for parameter in operation.parameter_types:
             if not self.suspension_type(parameter):
