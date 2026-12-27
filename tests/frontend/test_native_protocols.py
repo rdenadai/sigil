@@ -222,6 +222,7 @@ fn main() -> Result[None, Error]:
     print(match calculate(-2):
         Ok(_) => 'unexpected success'
         Err(error) => describe(error))
+    print(calculate(-2))
     let _ = try checked(-9)
     return Ok(None)
 """
@@ -229,7 +230,7 @@ fn main() -> Result[None, Error]:
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (
         1,
-        "5\n-2\nfailed -2 (-2)\n",
+        "5\n-2\nfailed -2 (-2)\nErr(Invalid { message: failed -2, code: -2 })\n",
         "error: failed -9\n",
     )
 

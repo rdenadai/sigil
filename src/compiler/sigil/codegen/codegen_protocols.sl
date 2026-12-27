@@ -38,6 +38,9 @@ export class LoweredProtocol:
                 return PROTOCOL_HEADER_SLOTS + self.methods.len() + 2 * self.source.fields.len() + index
         return -1
 
+    pub fn text_slot(self) -> int64:
+        return PROTOCOL_HEADER_SLOTS + self.methods.len() + 2 * self.source.fields.len() + self.parents.len()
+
 export fn protocol_return_kind(kind: string, receiver: string) -> string:
     if kind == '$Self':
         return receiver

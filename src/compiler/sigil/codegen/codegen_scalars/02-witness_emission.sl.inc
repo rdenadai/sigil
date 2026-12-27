@@ -1,5 +1,6 @@
     fn emit_protocol_witnesses(self, sections: list[string]) -> Result[None, CodegenError]:
         let boxes: set[string] = {}
+        let writers: set[string] = {}
         for witness, binding in self.layouts.witnesses:
             let layout = self.layouts.protocol_layout(binding.requirement)
             let concrete = binding.concrete
@@ -61,8 +62,32 @@
             for parent in layout.parents:
                 let parent_table = protocol_witness_name(parent, concrete)
                 entries.append(`ptr {parent_table}`)
+            if layout.source.methods.get('to_string') is None:
+                let writer = `{tag}.text`
+                if writers.add(writer):
+                    self.emit_protocol_value_writer(sections, writer, concrete, concrete_record)
+                entries.append(`ptr {writer}`)
             sections.append(`{witness} = private constant [{entries.len()} x ptr] [{', '.join(entries)}]`)
         return Ok(None)
+
+    fn emit_protocol_value_writer(self, sections: list[string], writer: string, concrete: string,
+                                  record_type: Option[LoweredRecord]) -> None:
+        self.lines := []
+        self.allocations := []
+        if record_type is LoweredRecord:
+            if self.supports_protocol_text(concrete, {}):
+                let address = self.output('getelementptr { i64, ptr, i64 }, ptr %data, i32 1')
+                self.lines.append(`    call void {self.text_printer(concrete)}(ptr {address})`)
+            else:
+                self.put_text(record_type.source_name)
+        else:
+            let slot = self.entry_slot('ptr')
+            self.lines.append(`    store ptr %data, ptr {slot}`)
+            self.write_object_text(slot)
+        self.lines.append('    ret void')
+        for line in self.defined_function(`internal void {writer}(ptr %data)`, self.lines):
+            sections.append(line)
+        self.allocations := []
 
     fn emit_protocol_text(self, sections: list[string], adapter: string, concrete: string,
                           node: Node, boxed: bool) -> Result[None, CodegenError]:

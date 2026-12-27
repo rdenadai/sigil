@@ -105,6 +105,9 @@
         if self.layouts.object_layout(kind) is LoweredClass:
             self.write_object_text(address)
             return Ok(None)
+        let protocol = self.layouts.protocol_layout(kind)
+        if protocol is LoweredProtocol:
+            return self.write_protocol_value(protocol, address)
         if fixed_tuple_kind(kind):
             let parts = tuple_parts(kind)
             self.put_text('(')
@@ -205,10 +208,13 @@
         self.lines.append(`    call void @sigil_put(ptr {name})`)
         self.lines.append('    br label %done')
         self.lines.append('custom_text:')
+        self.call_text_method(writer, value)
+        self.lines.append('    br label %done')
+        self.lines.append('done:')
+
+    fn call_text_method(self, writer: string, value: string) -> None:
         self.native_declarations.set('sigil_text_pause', 'declare ptr @sigil_text_pause()')
         self.native_declarations.set('sigil_text_resume', 'declare void @sigil_text_resume(ptr, ptr)')
         let paused = self.output('call ptr @sigil_text_pause()')
         let text = self.output(`call ptr {writer}(ptr {value})`)
         self.lines.append(`    call void @sigil_text_resume(ptr {paused}, ptr {text})`)
-        self.lines.append('    br label %done')
-        self.lines.append('done:')
