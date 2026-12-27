@@ -244,6 +244,8 @@ class ScalarFunction:
             return self.try_result(node)
         if node.kind == 'AwaitExpression':
             return self.await_task(node)
+        if node.kind == 'PipeExpression':
+            return self.pipe_expression(node)
         if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         if node.value == 'super':

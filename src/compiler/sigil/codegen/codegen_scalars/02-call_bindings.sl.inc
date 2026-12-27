@@ -1,3 +1,22 @@
+    fn pipe_expression(self, node: Node) -> Result[Operand, CodegenError]:
+        let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is not Annotation or info.reference_module not in ['@pipe-call', '@pipe-member']:
+            return Err(unsupported(node))
+        let value = node.children.get(0)
+        let stage = node.children.get(1)
+        let token = info.reference_module == '@pipe-member' ? stage.token : node.token
+        return self.expression(self.pipe_invocation(stage, value, token))
+
+    fn pipe_invocation(self, stage: Node, value: Node, token: Token) -> Node:
+        # Match the synthetic call shape and source keys annotated by the analyzer.
+        if stage.kind == 'ClassMemberAccess' and stage.children.len() == 1:
+            let next = stage.children.get(0)
+            return Node(stage.kind, stage.value, stage.token, [self.pipe_invocation(next, value, next.token)])
+        let arguments: list[Node] = [value]
+        for part in stage.children:
+            arguments.append(part)
+        return Node('CallExpression', stage.value, token, arguments)
+
     fn hold_argument(self, value: Operand) -> Operand:
         if self.needs_storage(value.kind):
             self.hold_temporary(Operand { ...value, value: self.retain(value), owned: true })
