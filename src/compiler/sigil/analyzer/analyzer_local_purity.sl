@@ -29,6 +29,7 @@ class LocalPurity:
     borrowed_inputs: bool = false
     allowed_effect: string = ''
     contract_mode: bool = false
+    type_arguments: map[string, string] = {}
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
         self.units.set(home, entry)
@@ -56,9 +57,13 @@ class LocalPurity:
             return None
         return self.index(unit, module_name).get(expression_key(node.kind, node.token, node.value))
 
+    fn resolved_type(self, kind: string, module_name: string) -> string:
+        let unit = self.units.get(module_name)
+        return unit is ModuleExports and self.type_arguments.len() != 0 ? unit.layouts.substitute(kind, self.type_arguments) : kind
+
     fn kind(self, node: Node, module_name: string) -> string:
         let info = self.info(node, module_name)
-        return info is Annotation ? info.inferred : ''
+        return info is Annotation ? self.resolved_type(info.inferred, module_name) : ''
 
     fn unit_enum(self, kind: string, unit: ModuleExports) -> bool:
         let enumeration = unit.layouts.enum_type(kind)
@@ -159,7 +164,15 @@ class LocalPurity:
             if failure is PurityFailure or self.allocated.len() == count:
                 return failure
 
-    fn routine(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
+    fn routine(self, signature: Signature, module_name: string, owner: string,
+               types: map[string, string] = {}) -> Option[PurityFailure]:
+        let previous = self.type_arguments
+        self.type_arguments := types
+        let result = self.check_routine(signature, module_name, owner)
+        self.type_arguments := previous
+        return result
+
+    fn check_routine(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
         if signature.native_intrinsic != '':
             let unit = self.units.get(module_name)
             if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
@@ -173,6 +186,12 @@ class LocalPurity:
                     return PurityFailure { token: signature.token }
                 return impurity_at(Node('FunctionDeclaration', signature.name, signature.token, []), 'can perform another effect')
         let key = `{module_name}:{owner}:{signature.name}`
+        if self.type_arguments.len() != 0:
+            let names = self.type_arguments.keys()
+            names.sort()
+            for name in names:
+                let resolved = self.type_arguments.get(name, '')
+                key := `{key}:{name}={resolved}`
         if self.checked.contains(key) or not self.active.add(key):
             return None
         if self.borrowed_inputs:
@@ -198,8 +217,9 @@ class LocalPurity:
                 return failure
         return None
 
-    fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node) -> Option[PurityFailure]:
-        let failure = self.routine(signature, module_name, owner)
+    fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node,
+                    types: map[string, string] = {}) -> Option[PurityFailure]:
+        let failure = self.routine(signature, module_name, owner, types)
         if failure is not PurityFailure:
             return None
         if failure.description == '':
@@ -210,23 +230,34 @@ class LocalPurity:
         return PurityFailure { token: site.token, description: `{action}, which {failure.reason}`,
                                action: action, reason: failure.reason, note: steps }
 
-    fn constructor(self, layout: ClassLayout, site: Node) -> Option[PurityFailure]:
+    fn constructor(self, layout: ClassLayout, site: Node, module_name: string, kind: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: site.token }
+        let previous = self.type_arguments
         self.allocated.add(layout.name)
         for ancestor in layout.order:
             let part = self.classes.get(ancestor)
             if part is not ClassLayout:
+                self.type_arguments := previous
                 return PurityFailure { token: site.token }
+            let projected = unit.layouts.class_as(kind, ancestor)
+            let types = unit.layouts.class_bindings(projected)
+            self.type_arguments := types
             for field in part.fields.values():
                 if field.initialized:
                     let start = field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
                     let failure = self.node(field.node.children.get(start), part.module_name, part.name)
                     if failure is PurityFailure:
+                        self.type_arguments := previous
                         return failure
             let method = part.methods.get('new')
             if method is ClassMethod:
-                let failure = self.through_call(method.signature, part.module_name, part.name, site)
+                let failure = self.through_call(method.signature, part.module_name, part.name, site, types)
                 if failure is PurityFailure:
+                    self.type_arguments := previous
                     return failure
+        self.type_arguments := previous
         return None
 
     fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
@@ -245,7 +276,8 @@ class LocalPurity:
         let unit = self.units.get(module_name)
         if unit is not ModuleExports:
             return PurityFailure { token: site.token }
-        let base = unit.layouts.base(info.variant)
+        let receiver = self.resolved_type(info.variant, module_name)
+        let base = unit.layouts.base(receiver)
         if self.classes.get(base) is None:
             return PurityFailure { token: site.token }
         let targets: set[string] = {}
@@ -263,7 +295,10 @@ class LocalPurity:
                 if method.is_static or method.is_abstract or method.derived != '':
                     return PurityFailure { token: site.token }
                 if targets.add(target.name):
-                    let failure = self.through_call(method.signature, target.module_name, target.name, site)
+                    let source = concrete.name == base ? receiver : concrete.self_kind
+                    let target_kind = unit.layouts.class_as(source, target.name)
+                    let types = unit.layouts.class_bindings(target_kind)
+                    let failure = self.through_call(method.signature, target.module_name, target.name, site, types)
                     if failure is PurityFailure and rejected is None:
                         rejected := failure
                 break
@@ -285,7 +320,7 @@ class LocalPurity:
         if address == '@new':
             let layout = self.classes.get(info.reference_name)
             if layout is ClassLayout:
-                return self.constructor(layout, site)
+                return self.constructor(layout, site, module_name, self.resolved_type(info.inferred, module_name))
             return PurityFailure { token: site.token }
         if address == '@static-receiver':
             let member = self.info(invocation, module_name)
@@ -369,7 +404,7 @@ class LocalPurity:
             if info.reference_module == '@collection':
                 if self.borrowed_inputs and not owned_collection and mutates_collection(node.value):
                     return PurityFailure { token: node.token }
-                if self.collection(node, info.reference_name, module_name):
+                if self.collection(node, self.resolved_type(info.reference_name, module_name), module_name):
                     return None
             if info.reference_module == '@text-member':
                 return None
@@ -415,7 +450,7 @@ class LocalPurity:
             return PurityFailure { token: node.token }
         let failure = self.storage(subject, node, writing)
         return failure is PurityFailure ? failure : self.selector(node.children.get(0), module_name, owner, writing,
-            subject.type_name, self.local_collection(info.binding_index, module_name))
+            self.resolved_type(subject.type_name, module_name), self.local_collection(info.binding_index, module_name))
 
     fn identifier(self, node: Node, module_name: string, writing: bool) -> Option[PurityFailure]:
         let info = self.info(node, module_name)
