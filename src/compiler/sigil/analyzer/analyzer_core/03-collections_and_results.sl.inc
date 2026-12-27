@@ -308,6 +308,25 @@
             return self.records.apply_type('Entry', self.records.arguments(source))
         return base in ['Iterator', 'list', 'set', 'array', 'range', 'tuple...'] ? self.records.arguments(source).get(0) : ''
 
+    fn list_spread_type(self, item: Node, expected_element: string) -> string:
+        let expected = expected_element == '' ? '' : self.records.apply_type('list', [expected_element])
+        let source = self.expression_type(item.children.get(0), expected)
+        if source == '':
+            return ''
+        let family = self.records.base(source)
+        if family == 'list':
+            self.annotate(item, source)
+            return self.records.arguments(source).get(0)
+        if family == 'map':
+            self.error(item.token, 'E0300', 'List spread requires a list source',
+                       help='Spread `iter(values)` for its entries, or `values.keys()`')
+        else if (self.iterator_element(source) != '' or family in ['Matrix', 'Union'] or
+                 source.starts_with('$') or self.core_class_method(source, 'iter') is not None):
+            self.skip(item.token)
+        else:
+            self.error(item.token, 'E0300', 'List spread requires a list source')
+        return ''
+
     fn check_iteration_element(self, kind: string, token: Token) -> bool:
         if self.records.contains_complex(kind):
             self.error(token, 'E0381', 'Complex values are not supported as collection elements')

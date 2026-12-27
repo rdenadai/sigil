@@ -1016,3 +1016,15 @@ def test_numeric_chain_literals_keep_one_type(
         code,
         message,
     )
+
+
+def test_spreading_a_map_requires_explicit_entries_or_keys(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text("fn main():\n    let values = {'a': 1}\n    print([...values])\n")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["message"], diagnostic["help"]) == (
+        "E0300",
+        "List spread requires a list source",
+        "Spread `iter(values)` for its entries, or `values.keys()`",
+    )

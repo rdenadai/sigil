@@ -619,10 +619,11 @@
                 hint := element
         let element = hint
         for item in node.children:
-            let actual = self.expression_type(item, hint)
+            let spread = item.kind == 'SpreadExpression' and family == 'list'
+            let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, hint)
             if actual == '':
                 return ''
-            let placed = hint == '' ? actual : self.collection_placement(hint, actual, item)
+            let placed = spread or hint == '' ? actual : self.collection_placement(hint, actual, item)
             if placed == '':
                 return ''
             if family == 'array' and hint != '' and not self.can_store(hint, placed, item):

@@ -8,6 +8,27 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_list_spread_retains_objects_and_preserves_order(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Label:
+    pub text: string
+    fn new(text: string):
+        self.text = text
+fn merge(values: list[Label]) -> list[Label]:
+    return [Label('first'), ...values, ...[Label('last')]]
+fn main():
+    let values = [Label('middle'.upper())]
+    let copied = merge(values)
+    values.clear()
+    for item in copied:
+        print(item.text)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "first\nMIDDLE\nlast\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_evaluates_membership_left_to_right(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """let current = ''

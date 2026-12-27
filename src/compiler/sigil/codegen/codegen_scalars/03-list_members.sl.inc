@@ -44,6 +44,15 @@
             self.hold_temporary(list_value)
             let slot = self.entry_slot(self.layouts.element_storage_type(element))
             for item in node.children:
+                if item.kind == 'SpreadExpression':
+                    let spread = try self.expression(item.children.get(0))
+                    if list_element(spread.kind) != element:
+                        return Err(unsupported(item))
+                    self.native_declarations.set('sigil_list_extend', 'declare i8 @sigil_list_extend(ptr, ptr)')
+                    let status = self.output(`call i8 @sigil_list_extend(ptr {pointer}, ptr {spread.value})`)
+                    self.release(spread)
+                    self.check_status(status, item.token)
+                    continue
                 let value = try self.convert(try self.expression(item), element, item)
                 self.store_element(slot, element, value.value)
                 let status = self.output(`call i8 @sigil_list_append(ptr {pointer}, ptr {slot})`)
