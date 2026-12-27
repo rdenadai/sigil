@@ -376,6 +376,8 @@ class LocalPurity:
                 node.value in ['rank', 'size', 'dtype', 'shape', 'get', 'to_flat_list', 'convert', 'all', 'any']):
                 return None
             return PurityFailure { token: node.token }
+        if info.reference_module == '@entry-field' and not writing:
+            return node.children.len() == 0 ? None : self.selector(node.children.get(0), module_name, owner, false, info.inferred)
         if node.kind != 'ClassMemberAccess' or node.children.len() > 1 or info.reference_module != '':
             return PurityFailure { token: node.token }
         return node.children.len() == 0 ? None : self.selector(node.children.get(0), module_name, owner, writing, info.inferred)
