@@ -207,6 +207,28 @@ jobs:
           uv run coverage combine --rcfile=.forgejo/ci/coverage.ini "${data[@]}"
           uv run coverage report --rcfile=.forgejo/ci/coverage.ini
 
+      - name: Rebuild Sigil and run a property test without Python
+        if: env.NATIVE == 'true'
+        run: |
+          if [[ "$(uname -m)" != x86_64 ]]; then
+            printf '%s\n' 'The self-hosting build currently targets Linux x86-64.'
+            exit 0
+          fi
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          test -f "$llvm"
+          workspace=$(mktemp -d)
+          trap 'rm -rf -- "$workspace"' EXIT
+          uv run python -m src.frontend.build --unoptimized --llvm-library "$llvm" "$workspace/seed"
+          mkdir "$workspace/toolchain"
+          for tool in ar as basename cc cmp cp dirname ld ln mkdir mktemp mv pkg-config realpath rm xargs; do
+            ln -s "$(command -v "$tool")" "$workspace/toolchain/$tool"
+          done
+          export PATH="$workspace/toolchain"
+          /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/runtime.a"
+          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" "$workspace/installed"
+          "$workspace/installed/sigil" test --seed=42 --cases=20 --filter 'split then join' \
+            --build-dir "$workspace/test" tests/properties/text_test.sl
+
       # Time limits fail when other tests compete for the CPU, so these run alone without coverage.
       - name: Run compiler performance tests
         if: ${{ !cancelled() && steps.fast.outcome != 'skipped' }}
