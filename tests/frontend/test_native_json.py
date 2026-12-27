@@ -87,11 +87,11 @@ enum Zone:
 
 @derive(FromJson, ToJson)
 record Address:
-    port: Port
+    port: Port = 443
     zone: Zone = Zone.Europe
 
 fn main() -> Result[None, Error]:
-    let address = try json.parse_as[Address]('{"port": 443}')
+    let address = try json.parse_as[Address]('{}')
     let encoded = try json.dump(address)
     print(encoded)
     print((try json.parse_as[Address](encoded)) == address)
