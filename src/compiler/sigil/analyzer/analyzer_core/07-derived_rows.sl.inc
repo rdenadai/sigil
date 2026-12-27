@@ -25,13 +25,17 @@
             for request in self.derived_names.get(node.value, []):
                 let derived_protocol = self.records.protocol_layout(request.value)
                 if derived_protocol is not RecordLayout or derived_protocol.name not in [
-                    'sigil_module_3_std_4_data_6_sqlite___FromRow', FROM_JSON, TO_JSON
+                    'sigil_module_3_std_4_data_6_sqlite___FromRow', FROM_JSON, TO_JSON, CORE_DEFAULT
                 ]:
                     self.skip(request.token)
                     return generated
                 if not collected.add(derived_protocol.name):
                     self.error(request.token, 'E0410', `'{request.value}' is already in this @derive`, help='Remove one of the two')
                     return generated
+                if derived_protocol.name == CORE_DEFAULT:
+                    for routine in self.record_default_functions(node, layout, request):
+                        generated.append(routine)
+                    continue
                 if derived_protocol.name == FROM_JSON or derived_protocol.name == TO_JSON:
                     for routine in self.json_record_functions(node, layout, request, derived_protocol.name):
                         generated.append(routine)
@@ -49,7 +53,7 @@
             if node.kind == 'RecordDeclaration' and self.derived_names.get(node.value) is not None:
                 let layout = self.records.get(node.value)
                 if layout is RecordLayout:
-                    for name in ['from_row', 'from_json', 'to_json']:
+                    for name in ['from_row', 'from_json', 'to_json', 'default']:
                         let index = self.functions.get(record_static_name(node.value, name), -1)
                         if index >= 0:
                             let routine = self.signatures.get(index)

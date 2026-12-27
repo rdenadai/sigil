@@ -182,6 +182,12 @@
             return self.list_literal(Node('ListLiteral', '', node.token, []), kind)
         if family in ['map', 'set']:
             return self.hashed_literal(Node('MapLiteral', '', node.token, []), kind)
+        let record = self.layouts.record_layout(kind)
+        if record is LoweredRecord:
+            let name = record_static_name(record.source_name, 'default')
+            let signature = self.signatures.get(qualified(record.scope, name))
+            if signature is Signature:
+                return Ok(self.object_invoke(symbol(record.scope, name), kind, []))
         let target = self.layouts.object_layout(kind)
         if target is LoweredClass and target.source.methods.get('default') is ClassMethod:
             return Ok(self.object_invoke(class_symbol(kind, 'method.default'), kind, []))

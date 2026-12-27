@@ -380,6 +380,8 @@ class ScalarFunction:
         return Ok(self.output(`trunc {from_type} {operand.value} to {to_type}`))
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'DerivedDefaultValue':
+            return self.default_operand(self.resolve_kind(node.value), node)
         if node.kind == 'BooleanLiteral':
             let kind = self.node_kind(node)
             let value = Operand { kind: 'bool', value: node.value.lower() }

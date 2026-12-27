@@ -19,7 +19,11 @@
             return node
         if names.len() != 0:
             if subject.kind == 'RecordDeclaration':
-                if self.modules.get('std.data.sqlite') is None and self.modules.get(JSON_MODULE) is None:
+                let defaults = false
+                for requested in names:
+                    let shape = self.records.protocol_layout(requested.value)
+                    defaults := defaults or shape is RecordLayout and shape.name == CORE_DEFAULT
+                if not defaults and self.modules.get('std.data.sqlite') is None and self.modules.get(JSON_MODULE) is None:
                     return node
             else if subject.kind != 'ClassDeclaration':
                 return node
@@ -224,6 +228,14 @@
         if (text_scalar(kind) and kind != 'complex' or kind == 'none' or kind.contains('$') or
             self.records.base(kind) in ['Option', 'list', 'map', 'set']):
             return ''
+        let record = self.records.get(kind)
+        if record is RecordLayout:
+            if record.static_methods.get('default') is Signature:
+                return ''
+            for request in self.derived_names.get(record.source_name, []):
+                let shape = self.records.protocol_layout(request.value)
+                if shape is RecordLayout and shape.name == CORE_DEFAULT and record.generics.names.len() == 0:
+                    return ''
         let owner = self.classes.get(self.records.base(kind))
         if owner is not ClassLayout:
             return `Values of type {self.records.shown(kind)} have no default`
