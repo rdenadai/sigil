@@ -153,6 +153,9 @@
             return self.lower_derived_method(layout, method)
         let signature = method.signature
         self.substitutions := layout.bindings
+        let name = class_symbol(layout.source.name, `method.{signature.name}`)
+        if signature.generator_element != '':
+            return self.lower_generator(signature, name, method.is_static ? '' : layout.source.name)
         self.constructing := signature.name == 'new'
         self.returns := self.constructing ? 'none' : signature.return_type
         let parameters: list[string] = []
@@ -189,7 +192,6 @@
                 self.lines.append('    ret void')
             else:
                 return Err(unsupported(method.node))
-        let name = class_symbol(layout.source.name, `method.{signature.name}`)
         return Ok(self.defined_function(`{self.layouts.llvm_type(self.returns)} {name}({', '.join(parameters)})`, self.lines))
 
     fn allocate_instance(self, layout: LoweredClass, frozen_identity: string = '') -> Operand:

@@ -105,3 +105,22 @@ fn main() -> Result[None, PipelineError]:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "ready\nconverting Bia\n!Bia\n", "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_keeps_pipeline_closure_captures_alive(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn selected(prefix: string) -> Iterator[string]:
+    let cutoff: int32 = 1
+    return [1, 2, 3] |> filter(lambda value => value > cutoff) |> transform(lambda value => `{prefix}{value}`)
+
+fn main() -> Result[None, PipelineError]:
+    let labelled = try to_list(selected('row-'))
+    print(labelled.get(0))
+    print(labelled.get(1))
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "row-2\nrow-3\n", "")

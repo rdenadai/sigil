@@ -111,7 +111,10 @@
         let name = `.sigil.lambda{self.source_label}.{node.token.line}.{node.token.column}.{encoding.hex(encoding.utf8(context))}`
         if self.native_declarations.get(name) is None:
             try self.define_lambda(name, parameters, body, parts, shape, names, slots)
-        let environment = names.len() == 0 ? 'null' : self.lambda_environment(name, shape, slots)
+        let values: list[Operand] = []
+        for slot in slots:
+            values.append(self.load_slot(slot, slot.kind))
+        let environment = self.capture_environment(name, shape, values)
         return Ok(self.packed_callable(kind, `@{name}`, environment))
 
     fn define_lambda(self, name: string, parameters: list[Node], body: Node, parts: list[string], shape: string,
@@ -142,13 +145,15 @@
         self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(None)
 
-    fn lambda_environment(self, name: string, shape: string, slots: list[StorageSlot]) -> string:
+    fn capture_environment(self, name: string, shape: string, values: list[Operand]) -> string:
+        if values.len() == 0:
+            return 'null'
         let destructor_name = `@{name}.release`
         if self.native_declarations.get(destructor_name) is None:
             let destructor = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                             self.element_types, self.native_declarations, self.global_slots)
-            for index in 0..slots.len():
-                let kind = slots.get(index).kind
+            for index in 0..values.len():
+                let kind = values.get(index).kind
                 if destructor.needs_storage(kind):
                     let address = destructor.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)
                     destructor.release_slot(StorageSlot { kind: kind, address: address })
@@ -158,9 +163,9 @@
         self.native_declarations.set('sigil_closure_alloc', 'declare ptr @sigil_closure_alloc(i64, ptr)')
         let size = `ptrtoint (ptr getelementptr ({shape}, ptr null, i32 1) to i64)`
         let environment = self.output(`call ptr @sigil_closure_alloc(i64 {size}, ptr {destructor_name})`)
-        for index in 0..slots.len():
-            let slot = slots.get(index)
-            let value = self.retain(self.load_slot(slot, slot.kind))
+        for index in 0..values.len():
+            let operand = values.get(index)
+            let value = self.retain(operand)
             let address = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {index}`)
-            self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {address}`)
+            self.lines.append(`    store {self.layouts.payload_type(operand.kind)} {value}, ptr {address}`)
         return environment

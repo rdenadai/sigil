@@ -156,8 +156,6 @@ fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
     return signature.generics.names.len() == 0 and supported_body_signature(signature, layouts)
 
 fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool:
-    if signature.generator_element != '':
-        return false
     for requirement in signature.effects:
         if requirement != 'Blocking':
             return false

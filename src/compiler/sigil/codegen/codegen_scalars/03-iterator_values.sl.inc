@@ -1,3 +1,18 @@
+    fn collection_iterator_element(self, kind: string) -> string:
+        let listed = list_element(kind)
+        if listed != '':
+            return listed
+        let member = set_element(kind)
+        if member != '':
+            return member
+        let fixed = array_parts(kind)
+        if fixed.len() == 2:
+            return fixed.get(0)
+        let tuple_element = variadic_tuple_element(kind)
+        if tuple_element != '':
+            return tuple_element
+        return kind == 'string' ? 'char' : ''
+
     fn range_iterator(self, source: Node, element: string) -> Result[string, CodegenError]:
         let bounds = try self.range_source(source)
         let inclusive = self.output(`zext i1 {bounds.inclusive} to i8`)
@@ -136,13 +151,13 @@
         self.release_temporaries(start)
         return Ok(Operand { kind: kind, value: result, owned: true })
 
-    fn iterator_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
+    fn iterator_for(self, node: Node, source: Node, element: string, delegate: bool = false) -> Result[bool, CodegenError]:
         if not self.returns.starts_with('Result['):
             return Err(unsupported(node))
         let iterator = try self.source_iterator(source, element)
         self.hold_temporary(iterator)
         let storage = self.entry_slot(self.layouts.element_storage_type(element))
-        let indexed = node.children.get(0).children.len() == 2
+        let indexed = not delegate and node.children.get(0).children.len() == 2
         let index_slot = indexed ? self.entry_slot('i64') : ''
         if indexed:
             self.lines.append(`    store i64 0, ptr {index_slot}`)
@@ -161,13 +176,18 @@
         try self.emit_return_value(Operand { kind: self.returns, value: returned, owned: true })
         self.lines.append(`{body}:`)
         let value = self.load_element(storage, element)
-        let operands = [Operand { kind: element, value: value, owned: true }]
-        if indexed:
-            let index = self.output(`load i64, ptr {index_slot}`)
-            let next = self.output(`add i64 {index}, 1`)
-            self.lines.append(`    store i64 {next}, ptr {index_slot}`)
-            operands.insert(0, Operand { kind: 'int64', value: index })
-        try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len() }, operands)
+        let item = Operand { kind: element, value: value, owned: true }
+        if delegate:
+            try self.yield_value(item, source)
+            self.lines.append(`    br label %{condition}`)
+        else:
+            let operands = [item]
+            if indexed:
+                let index = self.output(`load i64, ptr {index_slot}`)
+                let next = self.output(`add i64 {index}, 1`)
+                self.lines.append(`    store i64 {next}, ptr {index_slot}`)
+                operands.insert(0, Operand { kind: 'int64', value: index })
+            try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len() }, operands)
         self.lines.append(`{done}:`)
         let _ = self.managed_slots.pop()
         self.release(iterator)
@@ -177,27 +197,27 @@
         if node.children.len() != 2:
             return Err(unsupported(node))
         let callback = node.children.get(1)
-        let info = self.kinds.get(key(callback.kind, callback.token, callback.value))
-        if info is not Annotation or info.reference_name == '' or info.reference_module.starts_with('@'):
+        let parts = callable_parts(self.node_kind(callback))
+        if parts.len() != 2 or parts.get(1) == 'none':
             return Err(unsupported(callback))
-        let target = self.signatures.get(qualified(info.reference_module, info.reference_name))
-        if (target is not Signature or target.c_import_name != '' or target.native_intrinsic != '' or
-            target.parameter_types.len() != 1 or target.return_type == 'none'):
-            return Err(unsupported(callback))
-        let input = target.parameter_types.get(0)
+        let input = parts.get(0)
         let output_kind = iterator_element(kind)
         let filter_values = node.value == 'filter'
         let iterator = try self.source_iterator(node.children.get(0), input)
+        let start = self.managed_slots.len()
+        self.hold_temporary(iterator)
+        let closure = self.hold_argument(try self.expression(callback))
+        let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
+        let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
         self.element_types.add(input)
         self.element_types.add(output_kind)
-        let adapter = self.iterator_callback_adapter(input, target.return_type, filter_values)
+        let adapter = self.iterator_callback_adapter(input, parts.get(1), filter_values)
         let callee = `sigil_{node.value}_iterator_new`
         let parameters = filter_values ? 'ptr, ptr, ptr, ptr, ptr' : 'ptr, ptr, ptr, ptr, ptr, ptr'
         self.native_declarations.set(callee, `declare ptr @{callee}({parameters})`)
         let output_ops = filter_values ? '' : `ptr @{element_operations(output_kind)}, `
-        let callback_symbol = symbol(target.module_name, target.name)
-        let result = self.output(`call ptr @{callee}(ptr {iterator.value}, ptr @{element_operations(input)}, {output_ops}ptr @{adapter}, ptr {callback_symbol}, ptr null)`)
-        self.release(iterator)
+        let result = self.output(`call ptr @{callee}(ptr {iterator.value}, ptr @{element_operations(input)}, {output_ops}ptr @{adapter}, ptr {target}, ptr {environment})`)
+        self.release_temporaries(start)
         return Ok(Operand { kind: kind, value: result, owned: true })
 
     fn iterator_callback_adapter(self, input: string, result: string, filter_values: bool) -> string:
@@ -207,7 +227,7 @@
             let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                          self.element_types, self.native_declarations, self.global_slots)
             let value = emitter.load_element('%input', input)
-            let converted = emitter.output(`call {self.layouts.llvm_type(result)} %function({self.layouts.llvm_type(input)} {value})`)
+            let converted = emitter.output(`call {self.layouts.llvm_type(result)} %function(ptr %environment, {self.layouts.payload_type(input)} {value})`)
             if filter_values:
                 let status = emitter.output(`zext i1 {converted} to i8`)
                 emitter.lines.append(`    ret i8 {status}`)

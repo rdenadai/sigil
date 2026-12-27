@@ -74,6 +74,7 @@ class ScalarFunction:
     values: map[string, StorageSlot] = {}
     global_slots: map[string, StorageSlot]
     returns: string = ''
+    generator_kind: string = ''
     constructing: bool = false
     entry: bool = false
     kinds: map[string, Annotation] = {}

@@ -79,6 +79,9 @@
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
         if node.kind == 'ReturnStatement':
+            if self.generator_kind != '':
+                try self.generator_finished()
+                return Ok(true)
             if self.constructing:
                 # Constructors can only return self. The factory owns and returns it.
                 self.release_function_values()
@@ -121,6 +124,11 @@
             return self.loop_statement(node)
         if node.kind == 'ForStatement':
             return self.for_statement(node)
+        if self.generator_kind != '' and node.kind == 'YieldStatement':
+            try self.emit_yield(node)
+            return Ok(false)
+        if self.generator_kind != '' and node.kind == 'YieldFromStatement':
+            return self.emit_yield_from(node)
         if node.kind in ['BreakStatement', 'ContinueStatement'] and self.loops.len() > 0:
             let labels = self.loops.get(self.loops.len() - 1)
             let target = node.kind == 'BreakStatement' ? labels.exit : labels.entry
@@ -241,6 +249,9 @@
         return Ok(Operand { kind: 'string', value: result, owned: true })
 
     pub fn lower(self, signature: Signature, initialize_environment: bool, initializers: list[string]) -> Result[list[string], CodegenError]:
+        let label = self.specialized_label == '' ? symbol(self.scope, signature.name) : self.specialized_label
+        if signature.generator_element != '':
+            return self.lower_generator(signature, label)
         self.entry := signature.name == 'main'
         self.returns := signature.return_type
         let parameters: list[string] = []
@@ -251,7 +262,6 @@
             parameters.append(parameter)
         try self.lower_body(signature)
         let result = self.entry ? 'i32' : self.layouts.llvm_type(self.returns)
-        let label = self.specialized_label == '' ? symbol(self.scope, signature.name) : self.specialized_label
         let header = `{result} {label}({', '.join(parameters)})`
         return Ok(self.defined_function(header, self.lines))
 
