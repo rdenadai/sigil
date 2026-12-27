@@ -3,6 +3,8 @@ from parser_ast import Node
 from analyzer_scalars import compatible
 from analyzer_records import RecordLayouts
 
+export const MATRIX_ERROR_KIND = 'sigil_module_3_std_7_numbers_6_matrix___MatrixError'
+
 export fn matrix_element(kind: string) -> bool:
     return kind in ['bool', 'int8', 'int32', 'int64', 'float32', 'float64']
 

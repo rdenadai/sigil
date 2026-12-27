@@ -465,6 +465,28 @@ fn main():
     assert json.loads(checked.stdout)["diagnostics"] == []
 
 
+def test_native_matrix_conversions_find_the_error_type_without_an_import(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    entry = tmp_path / "main.sl"
+    source = """fn main():
+    let items = m![[1, 2], [3, 4]]
+    let converted = items.convert[int8]()
+    let flat = items.to_flat_list()
+    let rows = items.to_rows()
+"""
+    entry.write_text(source, encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+    entry.write_text(source + "\nfn names_error(issue: MatrixError):\n    return\n", encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [hidden_name] = json.loads(checked.stdout)["diagnostics"]
+    assert (hidden_name["line"], hidden_name["column"]) == (7, 23)
+
+
 def test_native_project_root_and_package_modules(
     native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

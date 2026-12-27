@@ -20,6 +20,15 @@ const MAX_PROJECT_BYTES: int64 = 104857600
 const MAX_MODULES: int64 = 256
 const ENTRY = '$entry'
 const CORE = 'std.language.core'
+const MATRIX = 'std.numbers.matrix'
+
+fn uses_matrices(nodes: list[Node]) -> bool:
+    for node in nodes:
+        if node.kind == 'MatrixLiteral' or node.token.kind == 'IDENTIFIER' and node.token.value == 'Matrix':
+            return true
+        if uses_matrices(node.children):
+            return true
+    return false
 
 fn module_failure(message: string, filename: string, lines: list[string], line: int64 = 0, column: int64 = 0,
                   code: string = 'E0387', help: string = '') -> SourceFailure:
@@ -206,6 +215,10 @@ class SourceProject:
         for node in nodes:
             if node.kind == 'ImportStatement':
                 try self.load_import(name, filename, lines, node)
+        if (name != MATRIX and self.analyzed.get(MATRIX) is None and (text.contains('m![') or text.contains('Matrix')) and
+            uses_matrices(nodes)):
+            let dependency = Node('ImportStatement', MATRIX, nodes.get(0).token, [])
+            try self.load_import(name, filename, lines, dependency)
         let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types)
         self.analyzed.set(name, compiled.analysis.exports)
         if self.capture_types:
