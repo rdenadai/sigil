@@ -74,7 +74,8 @@ export async fn compile_verified_artifacts(units: list[CompileUnit], filename: s
         try llvm_object(ir, object_file, optimized=optimized, ir_files=ir_files)
     return Ok(None)
 
-export fn compile_tests(units: list[CompileUnit], destination: string, names: list[string], optimized: bool) -> Result[None, Error]:
+export fn compile_tests(units: list[CompileUnit], destination: string, names: list[string], optimized: bool,
+                        sanitize: bool) -> Result[None, Error]:
     let cases = try find_test_cases(units.get(units.len() - 1), names)
     let ir = try emit_scalar_ir(units, test_cases=cases)
-    return Ok(try llvm_object(ir, destination, optimized=optimized))
+    return Ok(try llvm_object(ir, destination, optimized=optimized, sanitize=sanitize))

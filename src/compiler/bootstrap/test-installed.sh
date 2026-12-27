@@ -14,6 +14,8 @@ runner_source=tests/frontend/standalone/runner.sl
 mkdir -- "$output/diagnostics"
 "$output/tools/diagnostic_cases" "$compiler" tests/frontend/standalone/cases/gadt-diagnostics.json "$output/diagnostics"
 "$compiler" test --seed 466 --cases 25 --build-dir "$output/tests" tests/properties
+"$compiler" test --sanitize=address --seed 466 --cases 10 --filter 'split then join' \
+    --build-dir "$output/sanitized-tests" tests/properties/text_test.sl
 "$compiler" build --build-dir "$output/tools" tests/benchmarks/native/compare.sl
 "$output/tools/compare" validate "$compiler" "$output/benchmarks"
 package=docs/examples/02-intermediate/21-packages

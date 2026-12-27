@@ -41,6 +41,9 @@ entries=$(tar -tzf "$workspace/archive")
 if [[ $'\n'"${entries}"$'\n' == *$'\n'"${prefix}/sigilc"$'\n'* ]]; then
     components+=(sigilc)
 fi
+if [[ $'\n'"${entries}"$'\n' == *$'\n'"${prefix}/sigil.runtime.asan.a"$'\n'* ]]; then
+    components+=(sigil.runtime.asan.a)
+fi
 for file in "${components[@]}" SHA256SUMS; do
     tar -xOzf "$workspace/archive" -- "$prefix/$file" > "$contents/$file"
 done
@@ -57,6 +60,9 @@ done
         chmod 755 -- sigilc
     fi
     chmod 644 -- sigil.runtime.a LICENSE BUILD-INFO SHA256SUMS
+    if [[ -f sigil.runtime.asan.a ]]; then
+        chmod 644 -- sigil.runtime.asan.a
+    fi
 )
 
 mv -nT -- "$contents" "$destination"

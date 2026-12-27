@@ -300,9 +300,12 @@ Each kind of error has one report. [Objects left behind](#objects-left-behind) a
 the leak report leaves them out, with all that they hold. A cycle that `allow_cycles()` permits is no leak either. Only a
 cycle in another worker, which the first search does not see, is a leak.
 
-A loop runs about seven times slower, and the first build compiles the C runtime once more. It needs `opt` of LLVM,
-and the libraries of the C compiler: `sudo dnf install libasan libubsan` on Fedora, while Debian and Ubuntu have them
-with `gcc`. `ASAN_OPTIONS` and `UBSAN_OPTIONS` change the
+The native Linux bundle includes `sigil.runtime.asan.a`. The compiler runs the LLVM AddressSanitizer pass in its
+own process and links tests with that archive. Use `SIGIL_SANITIZED_RUNTIME_ARCHIVE` to point to an instrumented
+archive stored elsewhere. The Python compiler uses `opt` and builds its own instrumented runtime.
+
+Both compilers need the C driver's sanitizer libraries. Fedora provides them in `libasan` and `libubsan`. On
+Debian and Ubuntu they come with `gcc`. `ASAN_OPTIONS` and `UBSAN_OPTIONS` change the
 [options of the sanitizers](https://github.com/google/sanitizers/wiki/AddressSanitizerFlags).
 
 ## Running tests

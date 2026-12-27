@@ -27,11 +27,12 @@ repo="$output/source"
 bootstrap="$repo/src/compiler/bootstrap"
 export LD_LIBRARY_PATH="$llvm_directory${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export XDG_CACHE_HOME="$output/cache"
-unset SIGIL_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
+unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
 
 bash "$bootstrap/install-bundle.sh" "$seed_archive" "$3" "$4" "$output/seed"
 bash "$bootstrap/build-runtime.sh" "$repo" "$output/runtime.a"
 bash "$bootstrap/rebuild.sh" "$repo" "$output/seed/sigil" "$output/runtime.a" "$llvm" "$output/compiler" --portable
+bash "$bootstrap/build-runtime.sh" "$repo" "$output/compiler/sigil.runtime.asan.a" --sanitize=address
 
 release="$output/sigil-linux-x86_64.tar.gz"
 bash "$bootstrap/bundle.sh" "$repo" "$output/compiler" "$revision" "$epoch" "$release"

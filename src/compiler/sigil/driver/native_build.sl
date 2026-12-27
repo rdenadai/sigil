@@ -32,7 +32,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 const BUILD_USAGE = 'usage: sigil build [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--emit KIND] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file'
 const RUN_USAGE = 'usage: sigil run [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--sanitize=address] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -48,6 +48,8 @@ class BuildOptions:
     pub program_args: list[string] = []
     pub emits: list[string] = []
     pub test_filter: string = ''
+    pub sanitize: bool = false
+    pub sanitizer_archive: string = ''
     pub fail_fast: bool = false
     pub capture: bool = true
     pub output_format: string = 'text'
@@ -197,8 +199,9 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
             let flag = equals is int64 ? argument.slice(0, equals) : argument
             let test_filter = testing and flag == '--filter'
             let test_format = testing and flag == '--format'
+            let test_sanitizer = testing and flag == '--sanitize'
             let property_flag = testing and flag in ['--cases', '--seed', '--max-shrinks']
-            if not test_filter and not test_format and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
+            if not test_filter and not test_format and not test_sanitizer and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
                 return Err(CodegenError { message: `Unknown option '{flag}'` })
             let value = ''
             if equals is int64:
@@ -214,6 +217,10 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
                 if value not in ['text', 'json']:
                     return Err(CodegenError { message: 'Expected --format=text or --format=json' })
                 options.output_format := value
+            else if test_sanitizer:
+                if value != 'address':
+                    return Err(CodegenError { message: 'Expected --sanitize=address' })
+                options.sanitize := true
             else if test_filter:
                 options.test_filter := value
             else if flag == '--build-dir':
@@ -257,15 +264,18 @@ fn temporary_directory(parent: string) -> Result[string, CodegenError]:
             return Err(CodegenError { message: `Could not create a temporary build directory in '{parent}'` })
         return Ok(directory)
 
-fn runtime_archive() -> Result[string, Error]:
-    let configured = env.get('SIGIL_RUNTIME_ARCHIVE') ?? ''
+fn runtime_archive(sanitize: bool = false) -> Result[string, Error]:
+    let variable = sanitize ? 'SIGIL_SANITIZED_RUNTIME_ARCHIVE' : 'SIGIL_RUNTIME_ARCHIVE'
+    let configured = env.get(variable) ?? ''
     let filename = configured
     if configured == '':
         let executable = try fs.read_link('/proc/self/exe')
-        filename := `{executable}.runtime.a`
+        filename := sanitize ? `{executable}.runtime.asan.a` : `{executable}.runtime.a`
     else:
         filename := try path.absolute(configured)
     if not fs.is_file(filename):
+        if sanitize:
+            return Err(CodegenError { message: `Sanitized runtime archive '{filename}' is missing. Install the sanitizer archive or set {variable}.` })
         return Err(CodegenError { message: `Runtime archive '{filename}' is missing. Bootstrap with --with-runtime or set SIGIL_RUNTIME_ARCHIVE.` })
     return Ok(filename)
 
@@ -293,7 +303,9 @@ fn intermediates(plan: BuildPlan, directory: string, name: string, optimized: bo
 
 fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Result[BuildPlan, Error]:
     let builds_object = options.emits != ['header']
-    let archive = builds_object ? try runtime_archive() : ''
+    let archive = options.sanitizer_archive
+    if builds_object and archive == '':
+        archive := try runtime_archive()
     let source = try path.absolute(options.source)
     if tests is None:
         try prepare_packages_for_build(source)
@@ -331,6 +343,8 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
             plan.version_script := path.join(work, 'exports.map')
     let ir_files = options.keep_intermediates ? intermediates(plan, directory, name, options.optimize) : IrFiles {}
     let arguments = [plan.object_file, archive]
+    if options.sanitize:
+        arguments.append('-fsanitize=address,undefined,float-cast-overflow')
     for flag in options.search:
         arguments.append(flag)
     for flag in options.libraries:
@@ -343,7 +357,7 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
         arguments.append(flag)
     plan.linker_args := arguments
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
-    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize) :
+    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize) :
                     make_artifacts(plan, source, archive, options, library, header_file, ir_files, cache_object))
     return match compiled:
         Ok(_) => Ok(plan)
@@ -586,6 +600,12 @@ fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
     suite.json := options.output_format == 'json'
     if suite.json and not suite.capture:
         return test_option_error(suite, '--no-capture cannot be combined with --format=json')
+    if options.sanitize:
+        match runtime_archive(sanitize=true):
+            Ok(archive) => options.sanitizer_archive := archive
+            Err(problem) => suite.status := bad_test_source(suite, options.source, problem)
+        if suite.status != 0:
+            return suite
     suite.status := match collect_tests(options, suite):
         Ok(_) => suite.status
         Err(problem) => bad_test_source(suite, options.source, problem)

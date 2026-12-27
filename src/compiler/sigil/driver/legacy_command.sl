@@ -54,7 +54,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
         else if argument.starts_with('-'):
             let equals = argument.find('=')
             let flag = equals is int64 ? argument.slice(0, equals) : argument
-            let test_option = flag in ['--filter', '--cases', '--seed', '--max-shrinks']
+            let test_option = flag in ['--filter', '--cases', '--seed', '--max-shrinks', '--sanitize']
             if flag not in ['--format', '--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit'] and not test_option:
                 return legacy_error(`Unknown sigilc option '{flag}'`, 2)
             if equals is None and index >= args.len():

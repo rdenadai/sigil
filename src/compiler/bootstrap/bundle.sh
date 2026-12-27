@@ -42,11 +42,16 @@ install -m 755 -- "$installed/sigil" "$contents/sigil"
 install -m 755 -- "$repo/src/compiler/bootstrap/sigilc" "$contents/sigilc"
 install -m 644 -- "$installed/sigil.runtime.a" "$contents/sigil.runtime.a"
 install -m 644 -- "$repo/LICENSE" "$contents/LICENSE"
+components=(sigil sigil.runtime.a LICENSE BUILD-INFO sigilc)
+if [[ -f "$installed/sigil.runtime.asan.a" ]]; then
+    install -m 644 -- "$installed/sigil.runtime.asan.a" "$contents/sigil.runtime.asan.a"
+    components+=(sigil.runtime.asan.a)
+fi
 (
     cd -- "$contents"
     umask 022
     printf 'source_revision=%s\nsource_date_epoch=%s\ntarget=linux-x86_64\n' "$revision" "$epoch" > BUILD-INFO
-    sha256sum -- sigil sigil.runtime.a LICENSE BUILD-INFO sigilc > SHA256SUMS
+    sha256sum -- "${components[@]}" > SHA256SUMS
 )
 
 tar --format=ustar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
