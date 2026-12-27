@@ -317,7 +317,8 @@ class ScalarFunction:
             return Ok(Operand { ...operand, kind: target })
         if callable_kind(operand.kind) and callable_kind(target):
             return Ok(Operand { ...operand, kind: target })
-        if fixed_tuple_kind(operand.kind) and fixed_tuple_kind(target) and tuple_parts(operand.kind) == tuple_parts(target):
+        if (not target.starts_with('.refined.') and fixed_tuple_kind(operand.kind) and fixed_tuple_kind(target) and
+            tuple_parts(operand.kind) == tuple_parts(target)):
             return Ok(Operand { ...operand, kind: target })
         if operand.kind.starts_with('Union['):
             return self.convert_union(operand, target, node)

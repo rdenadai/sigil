@@ -3,7 +3,7 @@ from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_effects import EffectOperations, callable_effect_family, callable_effects
 from lexer_core import Token
 from parser_ast import Node
-from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, refinement_storage, type_name
+from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, refinement_name, refinement_storage, type_name
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature
 
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
@@ -161,7 +161,7 @@ export class RecordLayouts:
         self.resolved_names.set(name, kind)
         if self.base(kind) == 'Union':
             self.union_aliases.set(kind, name)
-        else if self.get(kind) is RecordLayout:
+        else if not kind.starts_with('.refined.') and self.get(kind) is RecordLayout:
             self.aliases.set(name, self.base(kind))
 
     pub fn declare_alias(self, node: Node) -> None:
@@ -195,7 +195,7 @@ export class RecordLayouts:
         return self.get(name) is not None
 
     pub fn get(self, name: string) -> Option[RecordLayout]:
-        let base = self.base(name)
+        let base = self.base(refinement_storage(name))
         let canonical = self.aliases.get(base, base)
         let position = self.positions.get(canonical, -1)
         return position < 0 ? self.foreign_layouts.get(canonical) : self.ordered.get(position)
@@ -219,11 +219,14 @@ export class RecordLayouts:
                 self.aliases.set(`{alias}.{variant}`, enumeration.records.get(variant, ''))
 
     pub fn import_type(self, kind: string, source: RecordLayouts) -> None:
-        if kind.starts_with('.refined.') and self.refinements.get(kind) is None:
-            let refinement = source.refinements.get(kind)
-            if refinement is RefinementLayout:
-                self.refinements.set(kind, refinement)
-                self.import_type(refinement.parent, source)
+        if kind.starts_with('.refined.'):
+            if self.refinements.get(kind) is None:
+                let refinement = source.refinements.get(kind)
+                if refinement is RefinementLayout:
+                    self.refinements.set(kind, refinement)
+                    self.import_type(refinement.parent, source)
+                    self.import_type(refinement_storage(kind), source)
+            return
         let shape = source.applications.get(kind)
         if shape is AppliedRecord and self.applications.get(kind) is None:
             self.applications.set(kind, shape)
@@ -762,7 +765,8 @@ export class RecordLayouts:
     pub fn base(self, kind: string) -> string:
         if self.applications.len() == 0:
             return kind
-        return match self.applications.get(kind):
+        let shape = kind.starts_with('.refined.tuple%') ? refinement_storage(kind) : kind
+        return match self.applications.get(shape):
             applied: AppliedRecord => applied.base
             None => kind
 
@@ -842,7 +846,8 @@ export class RecordLayouts:
         return kind == 'none' and self.base(place) == 'Option'
 
     pub fn arguments(self, kind: string) -> list[string]:
-        return match self.applications.get(kind):
+        let shape = kind.starts_with('.refined.tuple%') ? refinement_storage(kind) : kind
+        return match self.applications.get(shape):
             applied: AppliedRecord => applied.arguments
             None => []
 

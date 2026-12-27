@@ -1,7 +1,8 @@
+from analyzer_scalars import refinement_storage
 from codegen_types import element_storage_type, floating, scalar
 
 export fn list_access_name(kind: string, operation: string) -> string:
-    return scalar(kind) and kind != 'string' ? `.sigil.list.{operation}.{element_storage_type(kind)}` : `sigil_list_{operation}`
+    return scalar(kind) and refinement_storage(kind) != 'string' ? `.sigil.list.{operation}.{element_storage_type(kind)}` : `sigil_list_{operation}`
 
 fn plain_accessor(kind: string, writing: bool) -> list[string]:
     let ty = element_storage_type(kind)

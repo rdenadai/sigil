@@ -101,22 +101,8 @@
         originals.set('refinement_verified', Node('VerifiedRefinement', layout.kind, declaration.token, [checked]))
         source.append('    return Ok(refinement_verified)')
         source.append('')
-        source.append('pure fn refinement_parse(text: string) -> Result[GeneratedRefined, string]:')
-        if immediate_base is RefinementLayout:
-            let parser_name = self.refinement_symbol(immediate_base, 'parse')
-            let imported = immediate_base.parsing
-            if imported is Signature:
-                let owner = self.modules.get(imported.module_name)
-                if owner is ModuleExports:
-                    self.records.import_type(imported.return_type, owner.layouts)
-                self.imported_functions.set(parser_name, imported)
-            names.set('parse_refinement_base', parser_name)
-            source.append('    let parsed_value = try parse_refinement_base(text)')
-        else:
-            source.append(`    let parsed_value = try {raw}.parse(text)`)
-        source.append('    return match refinement_from(parsed_value):')
-        source.append('        Ok(result) => Ok(result)')
-        source.append('        Err(problem) => Err(`{problem.type_name} {problem.message}`)')
+        if numeric_type(raw) or raw in ['bool', 'char', 'string']:
+            self.refinement_parse_source(source, names, immediate_base, raw)
         let scanned = scan(source)
         let parsed = Parser(scanned.tokens).parse()
         if scanned.errors.len() != 0 or parsed.errors.len() != 0:
@@ -133,6 +119,24 @@
             routines.append(self.derived_source_node(routine, names, originals, offset))
         return routines
 
+    fn refinement_parse_source(self, source: list[string], names: map[string, string], immediate_base: Option[RefinementLayout], raw: string) -> None:
+        source.append('pure fn refinement_parse(text: string) -> Result[GeneratedRefined, string]:')
+        if immediate_base is RefinementLayout:
+            let parser_name = self.refinement_symbol(immediate_base, 'parse')
+            let imported = immediate_base.parsing
+            if imported is Signature:
+                let owner = self.modules.get(imported.module_name)
+                if owner is ModuleExports:
+                    self.records.import_type(imported.return_type, owner.layouts)
+                self.imported_functions.set(parser_name, imported)
+            names.set('parse_refinement_base', parser_name)
+            source.append('    let parsed_value = try parse_refinement_base(text)')
+        else:
+            source.append(`    let parsed_value = try {raw}.parse(text)`)
+        source.append('    return match refinement_from(parsed_value):')
+        source.append('        Ok(result) => Ok(result)')
+        source.append('        Err(problem) => Err(`{problem.type_name} {problem.message}`)')
+
     fn bind_refinement_functions(self, nodes: list[Node]) -> None:
         for node in nodes:
             if node.kind != 'RefinementDeclaration':
@@ -142,10 +146,11 @@
                 let predicate = self.functions.get(self.refinement_symbol(layout, 'predicate'), -1)
                 let conversion = self.functions.get(self.refinement_symbol(layout, 'from'), -1)
                 let parsing = self.functions.get(self.refinement_symbol(layout, 'parse'), -1)
-                if predicate >= 0 and conversion >= 0 and parsing >= 0:
+                if predicate >= 0 and conversion >= 0:
                     layout.predicate := self.signatures.get(predicate)
                     layout.conversion := self.signatures.get(conversion)
-                    layout.parsing := self.signatures.get(parsing)
+                    if parsing >= 0:
+                        layout.parsing := self.signatures.get(parsing)
 
     fn refinement_member(self, node: Node, member: Node, layout: RefinementLayout, expected: string) -> string:
         if member.kind != 'CallExpression' or member.value not in ['from', 'parse']:
@@ -157,7 +162,7 @@
             return ''
         let conversion = member.value == 'from' ? layout.conversion : layout.parsing
         if conversion is not Signature:
-            self.skip(member.token)
+            self.error(member.token, 'E0362', `The type '{layout.source_name}' has no member '{member.value}'`)
             return ''
         let owner = self.modules.get(conversion.module_name)
         if owner is ModuleExports:

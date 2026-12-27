@@ -3,9 +3,18 @@
 export const INT32_MIN: int64 = -2147483648
 export const INT32_MAX: int64 = 2147483647
 
-# A nominal refinement keeps its storage type in its internal name.
+# A nominal refinement keeps its storage type in its internal name. Escape type grammar separators.
+export fn refinement_name(storage: string, canonical: string) -> string:
+    let encoded = storage.replace('%', '%25').replace('.', '%2E').replace('[', '%5B').replace(']', '%5D').replace(',', '%2C').replace(' ', '%20')
+    return `.refined.{encoded}.{canonical}`
+
 export fn refinement_storage(kind: string) -> string:
-    return kind.starts_with('.refined.') ? kind.split('.').get(2) : kind
+    if not kind.starts_with('.refined.'):
+        return kind
+    let storage = kind.split('.').get(2)
+    if not storage.contains('%'):
+        return storage
+    return storage.replace('%20', ' ').replace('%2C', ',').replace('%5D', ']').replace('%5B', '[').replace('%2E', '.').replace('%25', '%')
 
 export fn fits_int32(value: int64) -> bool:
     return value >= INT32_MIN and value <= INT32_MAX

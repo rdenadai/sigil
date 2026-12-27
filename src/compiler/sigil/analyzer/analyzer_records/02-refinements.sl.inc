@@ -4,16 +4,29 @@
     fn resolve_refinement(self, layout: RefinementLayout, declared: Result[string, AnalysisIssue]) -> Result[string, AnalysisIssue]:
         let base = try declared
         let storage = refinement_storage(base)
-        if self.base(storage) in ['tuple', 'tuple...'] or self.contains(storage):
-            return Err(AnalysisIssue { token: layout.node.token, code: '', message: '' })
-        if storage == 'complex' or (not numeric_type(storage) and storage not in ['bool', 'char', 'string']):
-            return Err(AnalysisIssue { token: layout.node.token, code: 'E0400',
-                message: `A refinement cannot have the base '{self.shown(base, source_types=true)}'` })
-        let kind = `.refined.{storage}.{layout.canonical}`
+        let forbidden = self.changing_refinement_part(storage)
+        if forbidden != '':
+            let note = forbidden == storage ? '' : `The part '{self.shown(forbidden, source_types=true)}' cannot be in it`
+            return Err(AnalysisIssue { token: layout.node.children.get(0).token, code: 'E0400',
+                message: `A refinement cannot have the base '{self.shown(base, source_types=true)}'`, note: note })
+        let kind = refinement_name(storage, layout.canonical)
         layout.kind := kind
         layout.parent := base.starts_with('.refined.') ? base : ''
         self.refinements.set(kind, layout)
         return Ok(kind)
+
+    fn changing_refinement_part(self, kind: string) -> string:
+        let storage = refinement_storage(kind)
+        if storage != 'complex' and (numeric_type(storage) or storage in ['bool', 'char', 'string']):
+            return ''
+        if self.base(storage) in ['tuple', 'tuple...']:
+            for item in self.arguments(storage):
+                let changing = self.changing_refinement_part(item)
+                if changing != '':
+                    return changing
+            return ''
+        # The same deep snapshot used for every record value protects its refinement predicate.
+        return self.contains(storage) and self.owner_of_variant(self.base(storage)) is None ? '' : storage
 
     pub fn named_refinement(self, name: string) -> Option[RefinementLayout]:
         if not self.named_type(name):

@@ -335,3 +335,81 @@ fn main():
     assert result.stdout == "6\n"
     assert "contract violated: Even requires even(value)" in result.stderr
     assert "blame: conversion" in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_record_and_tuple_refinements_reuse_the_base_representation(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "geometry.sl").write_text(
+        """module geometry
+
+export record Span[T]:
+    label: string
+    low: T
+    high: T
+
+export type Ordered = Span[int32] where value.low <= value.high
+export type Nonempty = tuple[int32, string] where true
+export type Empty = tuple[int32, string] where false
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """from geometry import Span, Ordered, Nonempty, Empty
+
+fn width(span: Ordered) -> int32:
+    return span.high - span.low
+
+fn show(span: Span[int32]) -> string:
+    return span.label
+
+fn main():
+    let span = Ordered(Span { label: 'ação', low: 3, high: 10 })
+    print(width(span))
+    print(show(span))
+    print(Ordered.from(Span { label: 'zero', low: 10, high: 3 }))
+    print(span)
+    let pair = Nonempty((2, 'yes'))
+    let (number, text) = pair
+    print(`{number}: {text}`)
+    print(Empty.from((0, '')))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "7\nação\nErr(RefinementError { type_name: Ordered, message: requires value.low <= value.high })\n"
+        "Span { label: ação, low: 3, high: 10 }\n2: yes\n"
+        "Err(RefinementError { type_name: Empty, message: requires false })\n",
+        "",
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("type Invalid = tuple[int32, list[int32]] where true", "E0400: A refinement cannot have the base"),
+        (
+            "type Checked = tuple[int32, string] where true\n\nfn main():\n    let coerced: Checked = (1, 'unverified')",
+            "E0300: Cannot use tuple[int32, string] as Checked without a check",
+        ),
+        (
+            "type Checked = tuple[int32, string] where true\n\nfn main():\n    print(Checked.parse('1'))",
+            "E0362: The type 'Checked' has no member 'parse'",
+        ),
+    ],
+)
+def test_native_refinement_aggregates_keep_checked_entries(
+    native_codegen: Path, tmp_path: Path, text: str, message: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(text + "\n")
+    output = tmp_path / "program.o"
+    result = subprocess.run(
+        [native_codegen, "compile-object", source, output],
+        text=True,
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, "PATH": ""},
+    )
+    assert result.returncode == 2, result.stderr
+    assert message in result.stdout
+    assert not output.exists()

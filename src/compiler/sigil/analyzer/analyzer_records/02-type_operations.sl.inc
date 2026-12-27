@@ -776,7 +776,7 @@
         if layout.generics.names.len() == 0:
             return self.empty_bindings
         let bound: map[string, string] = {}
-        let arguments = self.arguments(kind)
+        let arguments = self.arguments(refinement_storage(kind))
         for index in 0..arguments.len():
             let argument = arguments.get(index)
             if not concrete_only or not argument.contains('$'):

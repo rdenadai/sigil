@@ -55,7 +55,7 @@ export fn task_result(kind: string) -> string:
     return kind.starts_with('Task[') and kind.ends_with(']') ? kind.slice(5, kind.len() - 1) : ''
 
 export fn element_storage_type(kind: string) -> string:
-    return kind == 'bool' ? 'i8' : scalar_llvm_type(kind)
+    return refinement_storage(kind) == 'bool' ? 'i8' : scalar_llvm_type(kind)
 
 export fn option_part(kind: string) -> string:
     if kind == JSON_TYPE:
@@ -77,13 +77,15 @@ export fn tagged_parts(kind: string) -> list[string]:
     return kind.starts_with('Union[') ? union_parts(kind) : sum_parts(kind)
 
 export fn tuple_parts(kind: string) -> list[string]:
-    return fixed_tuple_kind(kind) and kind.ends_with(']') ? type_arguments(kind, 6) : []
+    let storage = refinement_storage(kind)
+    return fixed_tuple_kind(storage) and storage.ends_with(']') ? type_arguments(storage, 6) : []
 
 export fn fixed_tuple_kind(kind: string) -> bool:
-    return kind.starts_with('tuple[') or kind.starts_with('Entry[')
+    return kind.starts_with('tuple[') or kind.starts_with('.refined.tuple%5B') or kind.starts_with('Entry[')
 
 export fn variadic_tuple_element(kind: string) -> string:
-    return kind.starts_with('tuple...[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
+    let storage = kind.starts_with('.refined.tuple%2E') ? refinement_storage(kind) : kind
+    return storage.starts_with('tuple...[') and storage.ends_with(']') ? storage.slice(9, storage.len() - 1) : ''
 
 fn type_arguments(kind: string, start: int64) -> list[string]:
     let parts: list[string] = []
@@ -284,6 +286,8 @@ export class LoweredTypes:
                         pending.append(above)
 
     pub fn record_layout(self, kind: string) -> Option[LoweredRecord]:
+        if kind.starts_with('.refined.'):
+            return self.record_layout(refinement_storage(kind))
         let loaded = self.records.get(kind)
         if loaded is LoweredRecord:
             return loaded
@@ -413,6 +417,8 @@ export class LoweredTypes:
         return self.native_handles.get(kind, '')
 
     pub fn available(self, kind: string) -> bool:
+        if kind.starts_with('.refined.'):
+            return self.available(refinement_storage(kind))
         if kind == JSON_TYPE:
             return true
         let element = list_element(kind)
@@ -491,6 +497,8 @@ export class LoweredTypes:
         return kind == 'none' ? 'i8' : self.llvm_type(kind)
 
     pub fn llvm_type(self, kind: string) -> string:
+        if kind.starts_with('.refined.'):
+            return self.llvm_type(refinement_storage(kind))
         if self.protocols.get(kind) is LoweredProtocol:
             return PROTOCOL_VALUE
         if callable_kind(kind):
