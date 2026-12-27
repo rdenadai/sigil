@@ -75,12 +75,10 @@
             return Err(unsupported(written))
         for index in 0..written.children.len():
             let argument = written.children.get(index)
-            let name = argument.kind == 'TypeNamedArgument' ?
-                signature.generics.aliases.get(argument.value, argument.value) : names.get(index)
-            if not names.contains(name):
+            if argument.kind == 'TypeNamedArgument':
                 return Err(unsupported(argument))
-            let annotation = argument.kind == 'TypeNamedArgument' ? argument.children.get(0) : argument
-            let kind = self.bound_annotation(annotation, caller)
+            let name = names.get(index)
+            let kind = self.bound_annotation(argument, caller)
             if kind == '' or kind.contains('$'):
                 return Err(unsupported(argument))
             target.import_type(kind, self.records)

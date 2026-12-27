@@ -26,7 +26,7 @@ from helpers import collect
 fn main() -> None:
     print(comptime helpers.first[int64](22))
     print(comptime helpers.first[string]('sigil'))
-    print(comptime collect[T=string]('generic').get(0))
+    print(comptime collect[string]('generic').get(0))
     print(comptime collect(18).get(0))
 """,
         encoding="utf-8",
