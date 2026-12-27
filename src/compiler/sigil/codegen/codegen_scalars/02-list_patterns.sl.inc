@@ -25,7 +25,7 @@
             if tail.value != '_':
                 if rests is not list[ListRestBinding]:
                     return Err(unsupported(tail))
-                rests.append(ListRestBinding { pattern: tail, source: value, prefix: prefix })
+                rests.append(ListRestBinding(tail, value, prefix))
         return Ok(None)
 
     fn copy_pattern_tail(self, binding: ListRestBinding) -> Operand:
