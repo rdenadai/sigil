@@ -1,5 +1,5 @@
     fn class_method_value(self, node: Node, receiver: string, member: Node, binding: int64, owner: ClassLayout,
-                          method: ClassMethod, on_class: bool) -> string:
+                          method: ClassMethod, on_class: bool, expected: string = '') -> string:
         let name = member.value
         if not self.can_access_class_member(owner, method.public, member, 'method'):
             return ''
@@ -11,7 +11,7 @@
             return ''
         self.depend_on_class(owner)
         let signature = self.member_signature(receiver, owner, method)
-        let kind = self.method_value_type(node, member, method.signature, signature)
+        let kind = self.method_value_type(node, member, method.signature, signature, expected)
         if on_class:
             self.annotate(node, kind, '@static-method-value', owner.name, variant=receiver)
         else:
@@ -21,7 +21,7 @@
 
     fn protocol_method_value(self, node: Node, receiver: string, member: Node, binding: int64,
                              interface_layout: RecordLayout, method: ClassMethod) -> string:
-        if method.is_static or method.signature.asynchronous:
+        if method.is_static or method.signature.asynchronous or method.signature.generics.names.len() != 0:
             self.skip(member.token)
             return ''
         if not self.bound_receiver_available(node, receiver, member, binding):
@@ -45,17 +45,95 @@
             return false
         return true
 
-    fn method_value_type(self, node: Node, member: Node, declared: Signature, signature: Signature) -> string:
+    fn method_value_type(self, node: Node, member: Node, declared: Signature, signature: Signature, expected: string = '') -> string:
         if declared.finish_parameter == 'self':
             let name = member.value
             self.error(member.token, 'E0371', `The method '{name}' ends its object, so it cannot be a value: it could be called twice`,
                        help=''.join(['Call it, `', name, '()`']))
             return ''
-        if declared.generics.names.len() != 0 or declared.effects.len() != 0 or member.children.len() != 0:
+        if (declared.effects.len() != 0 or member.children.len() > 1 or
+            (member.children.len() == 1 and member.children.get(0).kind != 'TypeArguments')):
             self.skip(member.token)
             return ''
-        self.function_references.append(FunctionReference(declared, member.token))
-        self.method_value_reads.set(purity_site(node), member.value)
         let parameters = signature.parameter_types.clone()
         parameters.append(signature.return_type)
-        return self.records.apply_type('Callable', parameters)
+        let template = self.records.apply_type('Callable', parameters)
+        let kind = template
+        if signature.generics.names.len() != 0 or member.children.len() != 0:
+            kind := self.specialized_method_value(member, signature, template, expected)
+        if kind != '':
+            self.function_references.append(FunctionReference(declared, member.token))
+            self.method_value_reads.set(purity_site(node), member.value)
+        return kind
+
+    fn specialized_method_value(self, member: Node, signature: Signature, template: string, expected: string) -> string:
+        let names = signature.generics.names
+        let bindings = signature.class_bindings.clone()
+        let arguments: list[string] = []
+        if member.children.len() == 0:
+            let context = expected
+            loop self.records.base(context) == 'Option':
+                context := self.records.arguments(context).get(0)
+            if self.records.is_callable_kind(context):
+                let conflict = self.records.infer(template, context, bindings, bindings)
+                if conflict != '':
+                    self.error(member.token, 'E0373', conflict)
+                    return ''
+        else:
+            let written = member.children.get(0).children
+            if written.len() != names.len():
+                self.error(member.token, 'E0372', `Method '{member.value}' expects {names.len()} type argument(s), got {written.len()}`)
+                return ''
+            for index in 0..written.len():
+                let kind = self.annotation(written.get(index))
+                if kind == '':
+                    return ''
+                bindings.set(`${names.get(index)}`, kind)
+        for name in names:
+            let kind = bindings.get(`${name}`, '')
+            if kind == '':
+                self.error(member.token, 'E0372', `Cannot infer the type arguments of method '{member.value}'`,
+                           help=''.join(['Write them, `', member.value, '[...]`, or give the variable a type']))
+                return ''
+            if self.records.stores_c_pointer(kind):
+                self.error(member.token, 'E0338', `Type argument {name} of '{member.value}' is {kind}; a C pointer cannot be a type argument`,
+                           help='Pass the C pointer to a function that is not generic')
+                return ''
+            arguments.append(kind)
+        let failure = self.records.validate_bounds(signature.generics, bindings, self.active_generics, member.token)
+        if failure is AnalysisIssue:
+            return self.annotation_issue(failure)
+        if signature.generics.bounds.len() > 0:
+            self.bound_checks.append(BoundUse(signature.generics, bindings, self.active_generics, member.token))
+        for kind in signature.type_uses:
+            if self.checked_collection(self.records.substitute(kind, bindings), member.token) == '':
+                return ''
+        for kind in signature.hash_uses:
+            if not self.check_hashed_value(self.records.substitute(kind, bindings), member.token):
+                return ''
+        self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(),
+                                                       signature.hash_uses.len(), member.token))
+        for kind in signature.comparison_uses:
+            if not self.supports_comparing_tasks(self.records.substitute(kind, bindings), member.token):
+                return ''
+        for kind in signature.iteration_uses:
+            if not self.check_iteration_element(self.records.substitute(kind, bindings), member.token):
+                return ''
+        if not self.validate_print_uses(signature, bindings, member.token):
+            return ''
+        let kind = self.records.substitute(template, bindings)
+        if self.capture_types:
+            let types: list[string] = []
+            for parameter in signature.parameter_types:
+                types.append(self.records.substitute(parameter, bindings))
+            self.capture_specialized_call(member, [], arguments, types, bindings)
+        return kind
+
+    fn builtin_method_value(self, node: Node, receiver: string, member: Node, binding: int64, parts: list[string]) -> string:
+        if not self.bound_receiver_available(node, receiver, member, binding):
+            return ''
+        let kind = self.records.apply_type('Callable', parts)
+        self.method_value_reads.set(purity_site(node), member.value)
+        self.annotate(member, kind, '@bound-builtin-method-value', receiver)
+        self.annotate(node, kind, binding_index=binding)
+        return kind

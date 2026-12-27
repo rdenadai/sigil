@@ -527,7 +527,7 @@
             if not calling and name != 'new':
                 let method = opposite.methods.get(name)
                 if method is ClassMethod:
-                    return self.class_method_value(node, receiver, member, binding, opposite, method, on_class)
+                    return self.class_method_value(node, receiver, member, binding, opposite, method, on_class, expected)
             self.skip(member.token)
             return ''
         if not on_class and calling and name == 'to_string' and storage is None:

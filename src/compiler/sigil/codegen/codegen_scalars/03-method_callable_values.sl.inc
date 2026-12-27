@@ -10,7 +10,19 @@
             let layout = self.layouts.object_layout(receiver.kind)
             if layout is not LoweredClass:
                 return Err(unsupported(member))
-            target := self.object_dispatch(receiver.value, layout.method_slot(member.value), member.value)
+            let method = layout.method(member.value)
+            if method is ClassMethod and method.signature.generics.names.len() != 0:
+                let owner = layout.methods.get(member.value)
+                if owner is not ClassLayout:
+                    return Err(unsupported(member))
+                let parts = callable_parts(kind)
+                let request = try self.method_request(owner, method, member, parts.get(parts.len() - 1))
+                target := self.method_dispatch_label(layout.source.name, request, from_super=false)
+            else:
+                target := self.object_dispatch(receiver.value, layout.method_slot(member.value), member.value)
+        return self.pack_bound_method(receiver, member, kind, target)
+
+    fn pack_bound_method(self, receiver: Operand, member: Node, kind: string, target: string) -> Result[Operand, CodegenError]:
         let shape = `\{ {self.layouts.payload_type(receiver.kind)}, ptr \}`
         let name = try self.method_value_thunk(kind, receiver.kind, shape, '', member)
         let operands = [receiver, Operand { kind: 'ptr[byte]', value: target }]
@@ -26,9 +38,15 @@
         if owner is not LoweredClass:
             return Err(unsupported(node))
         let member = node
-        loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
+        loop member.kind == 'ClassMemberAccess' and member.children.len() > 0 and member.children.get(0).kind == 'ClassMemberAccess':
             member := member.children.get(0)
         let callee = class_symbol(owner.source.name, `method.{member.value}`)
+        let method = owner.source.methods.get(member.value)
+        if method is ClassMethod and method.signature.generics.names.len() != 0:
+            let parts = callable_parts(kind)
+            let request = try self.method_request(owner.source, method, member, parts.get(parts.len() - 1))
+            self.layouts.register_specialization(request)
+            callee := request.label
         let name = try self.method_value_thunk(kind, '', '', callee, member)
         return Ok(self.packed_callable(kind, `@{name}`, 'null'))
 

@@ -112,6 +112,11 @@
         return kind
 
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
+        if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+            if receiver == 'string' and member.value == 'join':
+                return self.builtin_method_value(node, receiver, member, binding, ['list[string]', 'string'])
+            if self.records.base(receiver) == 'list' and member.value == 'append':
+                return self.builtin_method_value(node, receiver, member, binding, [self.records.arguments(receiver).get(0), 'none'])
         let interface_layout = self.records.protocol_layout(receiver)
         if interface_layout is RecordLayout:
             return self.protocol_member(node, receiver, member, interface_layout, binding)

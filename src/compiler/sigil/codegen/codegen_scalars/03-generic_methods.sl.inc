@@ -1,6 +1,6 @@
-    fn method_request(self, owner: ClassLayout, method: ClassMethod, node: Node) -> Result[FunctionSpecialization, CodegenError]:
+    fn method_request(self, owner: ClassLayout, method: ClassMethod, node: Node, returned: string = '') -> Result[FunctionSpecialization, CodegenError]:
         let label = class_symbol(owner.name, `method.{method.signature.name}`)
-        let specialization = try self.specialize_function(method.signature, node, self.node_kind(node), label)
+        let specialization = try self.specialize_function(method.signature, node, returned == '' ? self.node_kind(node) : returned, label)
         specialization.signature.module_name := owner.module_name
         specialization.receiver := owner.name
         specialization.method := method

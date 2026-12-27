@@ -410,6 +410,8 @@ class ScalarFunction:
             return self.assert_matches(node)
         if object_call is Annotation and object_call.reference_module in ['@new', '@static-receiver', '@bound-static', '@priority-queue']:
             return self.object_call(node, object_call)
+        if object_call is Annotation and object_call.reference_module == '@primitive-method-value':
+            return self.primitive_method_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module == '@class-arithmetic':
@@ -589,6 +591,8 @@ class ScalarFunction:
         let method_value = self.kinds.get(key(member.kind, member.token, member.value))
         if method_value is Annotation and method_value.reference_module == '@bound-method-value':
             return self.bound_method_value(receiver, member, self.resolve_kind(method_value.inferred))
+        if method_value is Annotation and method_value.reference_module == '@bound-builtin-method-value':
+            return self.bound_builtin_method_value(receiver, member, self.resolve_kind(method_value.inferred))
         if member.kind == 'CallExpression' and member.value == 'to_string':
             let info = self.kinds.get(key(member.kind, member.token, member.value))
             if info is Annotation and info.reference_module == '@provided-text':
