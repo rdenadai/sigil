@@ -25,7 +25,8 @@
     fn emit_match_arm(self, arm: Node, subject: Operand, kind: string, slot: string,
                       next_arm: string, join_label: string) -> Result[None, CodegenError]:
         let names: map[string, Operand] = {}
-        try self.test_pattern(arm.children.get(0), subject, next_arm, names)
+        let rests: list[ListRestBinding] = []
+        try self.test_pattern(arm.children.get(0), subject, next_arm, names, rests)
         let outer = self.values
         let start = self.managed_slots.len()
         self.values := {}
@@ -33,6 +34,8 @@
             self.values.set(name, storage)
         for name, value in names:
             self.bind(name, value)
+        for binding in rests:
+            self.bind(binding.pattern.value, self.copy_pattern_tail(binding))
         if arm.children.len() == 3:
             let condition = try self.condition(arm.children.get(1))
             let label = self.next_label()
@@ -56,7 +59,7 @@
         return Ok(None)
 
     fn test_pattern(self, pattern: Node, value: Operand, rejected: string,
-                    names: map[string, Operand]) -> Result[None, CodegenError]:
+                    names: map[string, Operand], rests: Option[list[ListRestBinding]] = None) -> Result[None, CodegenError]:
         if pattern.kind == 'WildcardPattern':
             return Ok(None)
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
@@ -65,18 +68,18 @@
             let kind = annotation.reference_name
             self.require_pattern(self.protocol_matches(value, kind), rejected)
             let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
-            return self.test_pattern(inner, self.protocol_unbox(value, kind), rejected, names)
+            return self.test_pattern(inner, self.protocol_unbox(value, kind), rejected, names, rests)
         if self.union_kind(value.kind) != '' and annotation is Annotation and annotation.selects_member:
             let selected = self.resolve_kind(annotation.inferred)
             self.require_pattern(self.union_matches(value, selected), rejected)
             let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
-            return self.test_pattern(inner, self.union_payload(value, selected), rejected, names)
+            return self.test_pattern(inner, self.union_payload(value, selected), rejected, names, rests)
         let enumeration = self.layouts.enums.get(value.kind)
         if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
-            return self.test_enum_pattern(pattern, value, rejected, names, enumeration, annotation.variant)
+            return self.test_enum_pattern(pattern, value, rejected, names, enumeration, annotation.variant, rests)
         if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern']:
             if pattern.kind == 'BindingPattern':
-                try self.test_pattern(pattern.children.get(0), value, rejected, names)
+                try self.test_pattern(pattern.children.get(0), value, rejected, names, rests)
             names.set(pattern.value, value)
             return Ok(None)
         let parts = sum_parts(value.kind)
@@ -88,14 +91,16 @@
             self.require_pattern(matches, rejected)
             let index: int64 = success ? 0 : 1
             let payload = self.output(`extractvalue {ty} {value.value}, {index + 1}`)
-            return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(index), value: payload }, rejected, names)
+            return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(index), value: payload }, rejected, names, rests)
         if pattern.kind == 'TypePattern' and parts.len() == 1 and parts.get(0) == self.node_kind(pattern):
             let present = self.output(`extractvalue {ty} {value.value}, 0`)
             self.require_pattern(present, rejected)
             let payload = self.output(`extractvalue {ty} {value.value}, 1`)
-            return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(0), value: payload }, rejected, names)
+            return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(0), value: payload }, rejected, names, rests)
         if pattern.kind == 'TuplePattern' and fixed_tuple_kind(value.kind):
-            return self.test_tuple_pattern(pattern, value, rejected, names)
+            return self.test_tuple_pattern(pattern, value, rejected, names, rests)
+        if pattern.kind == 'ListPattern':
+            return self.test_list_pattern(pattern, value, rejected, names, rests)
         if pattern.kind == 'StructPattern':
             let layout = self.layouts.record_layout(value.kind)
             if layout is not LoweredRecord:
@@ -109,7 +114,7 @@
                 if field.kind != 'MapEntry' or index < 0:
                     return Err(unsupported(field))
                 let selected = self.output(`extractvalue {ty} {value.value}, {index}`)
-                try self.test_pattern(field.children.get(0), Operand { kind: layout.fields.get(index).kind, value: selected }, rejected, names)
+                try self.test_pattern(field.children.get(0), Operand { kind: layout.fields.get(index).kind, value: selected }, rejected, names, rests)
             return Ok(None)
         if pattern.kind == 'RangePattern' and signed(value.kind):
             let lower = try self.expression(pattern.children.get(0))
@@ -169,7 +174,8 @@
         self.lines.append(`{matched}:`)
 
     fn test_enum_pattern(self, pattern: Node, value: Operand, rejected: string,
-                         names: map[string, Operand], enumeration: EnumLayout, variant: string) -> Result[None, CodegenError]:
+                         names: map[string, Operand], enumeration: EnumLayout, variant: string,
+                         rests: Option[list[ListRestBinding]]) -> Result[None, CodegenError]:
         let index: int64 = 0
         loop index < enumeration.variants.len() and enumeration.variants.get(index) != variant:
             index += 1
@@ -195,5 +201,5 @@
             let kind = layout.fields.get(field_index).kind
             let field_slot = self.output(`getelementptr {record_ty}, ptr {fields}, i32 0, i32 {field_index}`)
             let loaded = self.output(`load {self.layouts.llvm_type(kind)}, ptr {field_slot}`)
-            try self.test_pattern(field.children.get(0), Operand { kind: kind, value: loaded }, rejected, names)
+            try self.test_pattern(field.children.get(0), Operand { kind: kind, value: loaded }, rejected, names, rests)
         return Ok(None)

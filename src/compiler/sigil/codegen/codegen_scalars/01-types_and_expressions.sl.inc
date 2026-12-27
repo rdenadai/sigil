@@ -170,6 +170,11 @@ class ConstructorChain:
         self.order = order
         self.visited.add(order.get(0))
 
+record ListRestBinding:
+    pattern: Node
+    source: Operand
+    prefix: int64
+
 class ScalarFunction:
     lines: list[string] = []
     allocations: list[string] = []

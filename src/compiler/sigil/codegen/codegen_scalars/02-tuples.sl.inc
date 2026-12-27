@@ -61,7 +61,7 @@
         return Ok(Operand { kind: kind, value: contents, owned: true })
 
     fn test_tuple_pattern(self, pattern: Node, value: Operand, rejected: string,
-                          names: map[string, Operand]) -> Result[None, CodegenError]:
+                          names: map[string, Operand], rests: Option[list[ListRestBinding]]) -> Result[None, CodegenError]:
         let fields = tuple_parts(value.kind)
         let count = pattern.children.len()
         let prefix = tuple_pattern_prefix(pattern)
@@ -71,7 +71,7 @@
         let ty = self.layouts.llvm_type(value.kind)
         for index in 0..prefix:
             let payload = self.output(`extractvalue {ty} {value.value}, {index}`)
-            try self.test_pattern(pattern.children.get(index), Operand { kind: fields.get(index), value: payload }, rejected, names)
+            try self.test_pattern(pattern.children.get(index), Operand { kind: fields.get(index), value: payload }, rejected, names, rests)
         if rest:
             let tail = pattern.children.get(prefix)
             if tail.value != '_':
