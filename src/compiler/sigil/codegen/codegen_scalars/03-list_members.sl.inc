@@ -30,6 +30,21 @@
         let value = self.output(`load {self.layouts.element_storage_type(kind)}, ptr {slot}`)
         return kind == 'bool' ? self.output(`trunc i8 {value} to i1`) : value
 
+    fn list_spread(self, item: Node, kind: string, element: string) -> Result[Operand, CodegenError]:
+        let source = item.children.get(0)
+        let source_kind = self.node_kind(source)
+        if list_element(source_kind) == element:
+            return self.expression(source)
+        if list_element(self.node_kind(item)) != element:
+            return Err(unsupported(item))
+        let iterator = try self.source_iterator(source, element)
+        if iterator_element(source_kind) != '':
+            let collected = self.collect_iterator(iterator, `Result[{kind}, {PIPELINE_ERROR_KIND}]`, element, item.token)
+            return self.propagate_result(collected, item)
+        self.native_declarations.set('sigil_iterator_to_list', 'declare ptr @sigil_iterator_to_list(ptr, ptr)')
+        let value = self.output(`call ptr @sigil_iterator_to_list(ptr {iterator.value}, ptr @{element_operations(element)})`)
+        return Ok(Operand { kind: kind, value: value, owned: true })
+
     fn list_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let element = list_element(kind)
         if element == '':
@@ -45,9 +60,7 @@
             let slot = self.entry_slot(self.layouts.element_storage_type(element))
             for item in node.children:
                 if item.kind == 'SpreadExpression':
-                    let spread = try self.expression(item.children.get(0))
-                    if list_element(spread.kind) != element:
-                        return Err(unsupported(item))
+                    let spread = try self.list_spread(item, kind, element)
                     self.native_declarations.set('sigil_list_extend', 'declare i8 @sigil_list_extend(ptr, ptr)')
                     let status = self.output(`call i8 @sigil_list_extend(ptr {pointer}, ptr {spread.value})`)
                     self.release(spread)

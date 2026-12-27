@@ -314,13 +314,23 @@
         if source == '':
             return ''
         let family = self.records.base(source)
-        if family == 'list':
-            self.annotate(item, source)
-            return self.records.arguments(source).get(0)
+        if source == 'string' or family in ['list', 'set', 'array', 'range', 'tuple...', 'Iterator']:
+            let element = self.iterator_element(source)
+            if not self.check_iteration_element(element, item.token):
+                return ''
+            if family == 'Iterator':
+                if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:
+                    self.error(item.token, 'E0369', 'A spread of an iterator requires a return type Result[..., PipelineError] or Result[..., Error]')
+                    return ''
+                if self.finally_depth != 0:
+                    self.error(item.token, 'E0300', 'try in finally requires an exhaustive catch')
+                    return ''
+            self.annotate(item, self.records.apply_type('list', [element]))
+            return element
         if family == 'map':
             self.error(item.token, 'E0300', 'List spread requires a list source',
                        help='Spread `iter(values)` for its entries, or `values.keys()`')
-        else if (self.iterator_element(source) != '' or family in ['Matrix', 'Union'] or
+        else if (family in ['Matrix', 'Union'] or
                  source.starts_with('$') or self.core_class_method(source, 'iter') is not None):
             self.skip(item.token)
         else:

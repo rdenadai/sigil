@@ -136,6 +136,42 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_list_spread_consumes_built_in_sources(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main() -> Result[None, PipelineError]:
+    let fixed: array[int32, 2] = ![3, 4]
+    let frozen: tuple[int32, ...] = (5, 6)
+    let numbers = [0, ...range(1, 3), ...fixed, ...frozen, ...iter([7, 8])]
+    for number in numbers:
+        print(number)
+    let text = [...'é𝄞']
+    for scalar in text:
+        print(scalar)
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0\n1\n2\n3\n4\n5\n6\n7\n8\né\n𝄞\n", "")
+
+
+@pytest.mark.e2e
+def test_native_list_spread_propagates_iterator_failures(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main() -> Result[None, Error]:
+    let items = ['before']
+    let cursor = iter(items)
+    items.append('after')
+    let _ = ['first'.upper(), ...cursor]
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "source mutated during iteration" in result.stderr
+
+
+@pytest.mark.e2e
 def test_native_codegen_evaluates_membership_left_to_right(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """let current = ''
