@@ -293,6 +293,9 @@
         if self.module_name == 'std.numbers.linalg':
             self.register_linalg_natives(anchor)
             return
+        if self.module_name == 'std.numbers.random':
+            self.register_random_natives(anchor)
+            return
         if self.module_name == 'std.files.io':
             self.register_file_io(anchor)
             return
