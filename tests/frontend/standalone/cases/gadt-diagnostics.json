@@ -1,0 +1,239 @@
+[
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f(a: E[list[int32]]) -> list[int32]:\n    return match a:\n        L { items } => items\n        O { v } => v\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](a: E[T], y: T) -> T:\n    return match a:\n        L { items: [x, ..._] } => [x, ...y]\n        S { items } => items\n        _ => y\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](a: P[T, T]) -> T:\n    return match a:\n        Same => f(a)\n        Turn { a, b } => true ? a : b\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f(a: P[int32, string]) -> int32:\n    return match a:\n        Turn { b } => b\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T, U](p: P[T, U], x: T, y: U) -> U:\n    return match p:\n        Same => x\n        Turn { a } => a\n        Deep { a } => [a, x]\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](e: E[T], x: T) -> bool:\n    return match (x, e):\n        ([], L) => true\n        (true, B) => true\n        _ => false\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](a: E[list[T]], y: T) -> T:\n    return match a:\n        L { items: [x, ..._] } => x\n        O { v: [x, ..._] } => x\n        _ => y\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](a: P[T, list[T]]) -> int32:\n    return match a:\n        Same => 1\n        _ => 2\n",
+    "reference": [
+      "E0321"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](a: E[T], b: E[T]) -> int32:\n    return match (a, b):\n        (L, S) => 1\n        _ => 2\n",
+    "reference": [
+      "E0321"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f(a: P[int32, list[int32]]) -> int32:\n    return match a:\n        Turn => 1\n",
+    "reference": [
+      "E0320"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](e: E[T], y: T) -> T:\n    return match e:\n        L { items } => [1]\n        _ => y\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T, U](p: P[T, U], x: T, y: U) -> U:\n    return match p:\n        Turn { b } => b\n        _ => y\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a: E[list[int64]] = E.L { items: [1] }\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a: E[list[string]] = E.L { items: [] }\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a: P[string, int32] = P.Turn { a: 1, b: 'x' }\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a = P[string, int32].Turn { a: 1, b: 'x' }\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a: P[int64, int64] = P.Same\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a: E[int32] = E.L { items: [1] }\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a: P[int64, int32] = P.Same\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a: E[list[string]] = E.L { items: [1] }\n",
+    "reference": [
+      "E0303"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nlet a = P.Same\n",
+    "reference": [
+      "E0373"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](e: E[T]) -> int32:\n    let x = match e:\n        L { items } => items\n        _ => []\n    return 1\n",
+    "reference": [
+      "E0373"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](e: E[T]) -> int32:\n    let best = None\n    match e:\n        L { items } => best := items\n        _ => print(1)\n    return 1\n",
+    "reference": [
+      "E0373"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn may[T](e: E[T]) -> Result[int32, E[T]]:\n    return Err(e)\nfn f(e: E[list[int32]]) -> Result[int32, E[list[int32]]]:\n    try:\n        return Ok(try may(e))\n    catch L { items }:\n        return Ok(1)\n    return Ok(2)\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn may[T](e: E[T]) -> Result[int32, E[T]]:\n    return Err(e)\nfn f[T](e: E[T]) -> Result[int32, E[T]]:\n    try:\n        return Ok(try may(e))\n    catch L { items }:\n        return Ok(1)\n    return Ok(2)\n",
+    "reference": [
+      "E0435"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: T = again ? x : match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    \n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: T = again ? x : match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    \n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: list[T] = [x, match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    ]\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: list[T] = [x, match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    ]\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: map[string, T] = {'k': match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    }\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: map[string, T] = {'k': match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    }\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: tuple[bool, T] = (true, match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: tuple[bool, T] = (true, match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: Option[T] = match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    \n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: Option[T] = match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    \n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: T = same(match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: T = same(match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y = same[T](match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y = same[T](match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y = both(x, match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y = both(x, match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n    )\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: E[T] = E.O { v: match e:\n        N { value } => value\n        L { items: [z, ..._] } => [z]\n        _ => x\n     }\n",
+    "reference": []
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn same[X](value: X) -> X:\n    return value\nfn both[X](value: X, other: X) -> bool:\n    return true\nfn f[T](e: E[T], x: T, again: bool) -> None:\n    let y: E[T] = E.O { v: match e:\n        N { value } => true\n        L { items: [z, ..._] } => [z]\n        _ => x\n     }\n",
+    "reference": [
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum E[T]:\n    N { value: int64 } -> E[int64]\n    B -> E[bool]\n    L { items: list[T] } -> E[list[T]]\n    S { items: set[T] } -> E[set[T]]\n    M { table: map[string, T] } -> E[map[string, T]]\n    O { v: T }\nenum P[A, B]:\n    Same -> P[A, A]\n    Turn { a: A, b: B } -> P[B, A]\n    Deep { a: A } -> P[A, list[A]]\nfn f[T](e: E[T], x: T) -> T:\n    return match e:\n        N { value } => 'a'\n        L => x + 1\n        _ => x\n",
+    "reference": [
+      "E0300",
+      "E0300"
+    ]
+  },
+  {
+    "source": "enum D[T]:\n    End { v: T }\n    Pop { inner: D[T] } -> D[list[T]]\nfn depth[T](d: D[T]) -> int64:\n    return match d:\n        End => 0\n        Pop { inner } => 1 + depth(inner)\nprint(depth(D.Pop { inner: D.End { v: 1 } }))\n",
+    "reference": []
+  },
+  {
+    "source": "enum D[T]:\n    End { v: T }\n    Pop { inner: D[T] } -> D[list[T]]\nfn grow[T](d: D[T]) -> int64:\n    return match d:\n        End => grow(D.Pop { inner: d })\n        _ => 0\nprint(grow(D.End { v: 1 }))\n",
+    "reference": [
+      "E0379"
+    ]
+  },
+  {
+    "source": "enum D[T]:\n    End { v: T }\n    Push { inner: D[list[T]] }\n    Pop { inner: D[T] } -> D[list[T]]\n",
+    "reference": [
+      "E0379"
+    ]
+  }
+]

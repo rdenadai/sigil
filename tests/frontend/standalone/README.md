@@ -13,6 +13,16 @@ timeout 60 "$scratch/runner/runner" "$sigil_native" "$PWD/tests/frontend/standal
 
 The runner also accepts the Python reference CLI during the transition. The complete parity suite remains in the Python tests during the port.
 
+`diagnostic_cases.sl` checks ordered diagnostic codes through `sigil check --format=json`.
+The GADT fixture captures the Python reference expectations from
+`tests/analyzer/enums/test_gadts.py` and `test_gadt_structure.py`, including cases that must be accepted.
+
+```sh
+mkdir "$scratch/diagnostics"
+"$sigil_native" build --build-dir "$scratch/runner" tests/frontend/standalone/diagnostic_cases.sl
+"$scratch/runner/diagnostic_cases" "$sigil_native" tests/frontend/standalone/cases/gadt-diagnostics.json "$scratch/diagnostics"
+```
+
 The native test command runs plain, async and property tests declared in Sigil.
 To run the maintained property fixtures with a reproducible seed:
 

@@ -45,6 +45,9 @@ compiler="$output/installed/sigil"
 runner_source=tests/frontend/standalone/runner.sl
 "$compiler" build --build-dir "$output/tools" "$runner_source"
 "$output/tools/runner" "$compiler" "$repo/tests/frontend/standalone/cases" "$output/smoke"
+"$compiler" build --build-dir "$output/tools" tests/frontend/standalone/diagnostic_cases.sl
+mkdir -- "$output/diagnostics"
+"$output/tools/diagnostic_cases" "$compiler" tests/frontend/standalone/cases/gadt-diagnostics.json "$output/diagnostics"
 "$compiler" test --seed 466 --cases 25 --build-dir "$output/tests" tests/properties
 "$compiler" build --build-dir "$output/tools" tests/benchmarks/native/compare.sl
 "$output/tools/compare" validate "$compiler" "$output/benchmarks"
