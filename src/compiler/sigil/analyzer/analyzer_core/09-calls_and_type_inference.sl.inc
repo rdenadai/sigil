@@ -429,6 +429,22 @@
             return self.place_numeric_literals(target, actual, value) ? target : ''
         return self.record_numeric_literal(target, actual, value)
 
+    fn json_literal_tree(self, node: Node) -> bool:
+        if node.kind in ['BooleanLiteral', 'FloatLiteral', 'IntegerLiteral', 'NoneLiteral', 'StringLiteral']:
+            return true
+        if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-']:
+            return node.children.get(0).kind in ['FloatLiteral', 'IntegerLiteral']
+        if node.kind not in ['ListLiteral', 'MapLiteral']:
+            return false
+        for child in node.children:
+            if node.kind == 'MapLiteral':
+                if (child.kind != 'MapEntry' or child.children.get(0).kind != 'StringLiteral' or
+                    not self.json_literal_tree(child.children.get(1))):
+                    return false
+            else if not self.json_literal_tree(child):
+                return false
+        return true
+
     fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node, inherited_precondition: Option[Signature]) -> string:
         for kind in signature.parameter_types:
             if self.records.contains_junction(kind):
@@ -461,17 +477,26 @@
                 let written = signature.parameter_types.get(index)
                 let argument = arguments.get(position)
                 let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let resolved = self.records.substitute(written, bindings)
+                # Contextualize a collection of JSON literals before generic inference visits its mixed elements.
+                let json = (written == resolved and written.starts_with('$') and
+                            value.kind in ['ListLiteral', 'MapLiteral'] and
+                            signature.generics.bounds.get(written.slice(1, written.len()), []).contains(TO_JSON) and
+                            self.json_literal_tree(value))
                 if infer_remaining and (value.kind == 'LambdaExpression' or
-                    written.contains('$') and self.needs_collection_context(value)):
+                    not json and written.contains('$') and self.needs_collection_context(value)):
                     dependent.append(index)
                     actual_types.append('')
                     continue
-                let resolved = self.records.substitute(written, bindings)
-                let hint = value.kind == 'MatrixLiteral' and matrix_context(resolved, self.records).starts_with('$') ? '' : resolved
+                let hint = json ? JSON_TYPE :
+                    (value.kind == 'MatrixLiteral' and matrix_context(resolved, self.records).starts_with('$') ? '' : resolved)
                 actual := self.expression_type(value, hint)
                 if actual == '':
                     return ''
-                if infer_remaining:
+                if json:
+                    bindings.set(written, JSON_TYPE)
+                    fixed.set(written, JSON_TYPE)
+                else if infer_remaining:
                     self.collect_numeric_hints(written, actual, value, numeric_hints, numeric_ranks)
             actual_types.append(actual)
         if infer_remaining:
