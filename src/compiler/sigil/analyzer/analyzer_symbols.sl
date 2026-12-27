@@ -86,6 +86,7 @@ export class Signature:
     pub blocking: bool = false
     pub generator_element: string = ''
     pub pure: bool = false
+    pub proof_only: bool = false
     pub effects: list[string] = []
     pub finish_parameter: string = ''
     pub c_import_name: string = ''

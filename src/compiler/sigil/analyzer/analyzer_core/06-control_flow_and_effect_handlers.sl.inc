@@ -333,6 +333,13 @@
             self.apply_condition_facts(condition, true)
 
     fn statement(self, node: Node) -> bool:
+        let previous = self.current_statement
+        self.current_statement := node
+        let terminated = self.analyze_statement(node)
+        self.current_statement := previous
+        return terminated
+
+    fn analyze_statement(self, node: Node) -> bool:
         if self.constructor and node.kind == 'MatchStatement':
             self.skip(node.token)
             return false

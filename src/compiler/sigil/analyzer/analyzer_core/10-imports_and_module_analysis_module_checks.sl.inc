@@ -24,7 +24,7 @@
     fn has_pure_signature(self, node: Node) -> bool:
         if node.kind != 'FunctionDeclaration' or node.children.len() < 5 or node.children.get(0).kind != 'Parameters':
             return false
-        if node.children.get(0).value in ['+pure+', 'async+pure+']:
+        if node.children.get(0).value in ['+pure+', '+pure+lemma', 'async+pure+']:
             return true
         let effects = node.children.get(4)
         return effects.value == 'explicit' and effects.children.len() == 0
@@ -60,13 +60,17 @@
             return
         let failure = original.description == '' ? prove_local_purity(signature, self.module_name, self.exports, self.modules, owner=owner) : original
         if failure is PurityFailure:
+            let subject = signature.proof_only ? `The lemma '{signature.name}' is only a proof, but it` : `'{signature.name}' is declared pure but`
             if failure.description == '':
                 self.skip(original.token)
+            else if signature.proof_only:
+                self.error(failure.token, failure.code == '' ? 'E0390' : failure.code, `{subject} {failure.description}`,
+                           note=failure.note, help='Remove the statement: no program runs a lemma')
             else if failure.code == 'E0391':
-                self.error(failure.token, failure.code, `'{signature.name}' is declared pure but {failure.description}`,
+                self.error(failure.token, failure.code, `{subject} {failure.description}`,
                            note=failure.note, help='Change a copy that has a name of its own, or finish the changes of a new object before you store it, or drop `pure`')
             else:
-                self.error(failure.token, 'E0390', `'{signature.name}' is declared pure but {failure.description}`,
+                self.error(failure.token, 'E0390', `{subject} {failure.description}`,
                            note=failure.note, help='Remove the statement, or drop `pure`')
 
     fn check_purity_promises(self) -> None:
@@ -528,6 +532,7 @@
                 self.check_pure_protocol_dispatch()
                 self.check_purity_promises()
                 self.check_contract_proofs()
+                self.check_lemma_arguments()
                 self.check_property_generators()
             self.validate_static_initialization()
             self.report_large_floats()

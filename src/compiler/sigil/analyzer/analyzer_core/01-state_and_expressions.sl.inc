@@ -43,6 +43,14 @@ class ContractProofRequest:
         self.clause = clause
         self.subject = subject
 
+class LemmaArgument:
+    pub subject: string
+    pub value: Node
+
+    fn new(subject: string, value: Node):
+        self.subject = subject
+        self.value = value
+
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
     pub errors: list[AnalysisIssue] = []
@@ -90,6 +98,9 @@ export class ScalarAnalysis:
     receiver_aliases: set[int64] = {}
     receiver_values: set[int64] = {}
     current_signature: Option[Signature] = None
+    current_statement: Option[Node] = None
+    lemma_arguments: list[LemmaArgument] = []
+    pub erased_lemma_statements: set[string] = {}
     checking_default: bool = false
     assigned_fields: set[string] = {}
     initialized_fields: set[string] = {}

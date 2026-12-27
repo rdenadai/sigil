@@ -513,3 +513,34 @@ def test_native_collection_invariant_runs_before_the_last_test(
     assert result.stdout == "7\n8\n"
     assert "contract violated: invariant count < 2" in result.stderr
     assert "blame: loop" in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_leaves_lemma_bodies_and_arguments_out_of_executables(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "proofs.sl").write_text(
+        """export lemma fn identity(value: int32) -> None:
+    ensures value == value
+    return
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from proofs import identity
+import proofs
+
+pure fn divide(number: int32) -> int32:
+    return 12 // number
+
+fn main() -> None:
+    let zero = 0
+    identity(divide(zero))
+    proofs.identity(divide(zero))
+    print(7)
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\n", "")

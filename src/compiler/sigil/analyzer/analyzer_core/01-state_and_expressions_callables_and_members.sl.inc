@@ -99,6 +99,10 @@
         return self.records.apply_type(family, types)
 
     fn named_function_value(self, node: Node, candidate: Signature, expected: string = '') -> string:
+        if candidate.proof_only:
+            self.error(node.token, 'E0436', `The lemma '{candidate.name}' can only be called: it is not a value`,
+                       help='No program has the code of a lemma')
+            return ''
         let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         if not callable_effects(target).contains('Blocking'):
             self.function_references.append(FunctionReference(candidate, node.token))

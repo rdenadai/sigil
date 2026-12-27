@@ -29,6 +29,8 @@
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
                       obligation_anchor: Option[Token] = None, origin: Option[Node] = None,
                       inherited_precondition: Option[Signature] = None) -> string:
+        if signature.proof_only and not self.check_lemma_call(node, signature, origin):
+            return ''
         if self.check_recursion:
             self.track_recursive_call(node, signature)
         if signature.c_import_name != '' and self.unsafe_depth == 0:

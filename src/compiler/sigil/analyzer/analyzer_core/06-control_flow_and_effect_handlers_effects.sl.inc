@@ -243,17 +243,19 @@
         let asynchronous = false
         let pure = false
         let required_effects: list[string] = []
+        let proof_only = false
         let generics = self.empty_generics
         if body.len() != 0 and body.get(0).kind == 'Parameters':
             let params = body.get(0)
             let returns = body.get(1)
             let effects = body.get(4)
             asynchronous := params.value.starts_with('async+')
-            pure := params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit' and effects.children.len() == 0
+            proof_only := params.value == '+pure+lemma'
+            pure := proof_only or params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit' and effects.children.len() == 0
             if asynchronous and body.get(4).children.len() != 0:
                 self.error(node.token, 'E0374', 'async functions cannot declare effects')
                 return
-            if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or pure and effects.children.len() != 0:
+            if params.value not in ['++', '+pure+', '+pure+lemma', 'async++', 'async+pure+'] or pure and effects.children.len() != 0:
                 self.skip(node.token)
                 return
             let declared = self.declared_effects(effects)
@@ -316,6 +318,7 @@
         signature.asynchronous := asynchronous
         signature.generator_element := generator_element
         signature.pure := pure
+        signature.proof_only := proof_only
         signature.effects := required_effects
         signature.finish_parameter := self.finish_parameters.get(name, '')
         signature.module_name := self.module_name

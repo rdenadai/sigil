@@ -282,7 +282,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
         let signature = functions.get(qualified(unit.analysis.module_name, node.value))
         if signature is not Signature:
             return Err(unsupported(node))
-        if signature.generics.names.len() != 0:
+        if signature.proof_only or signature.generics.names.len() != 0:
             continue
         let initialize_environment = functions.get(qualified('std.system.env', 'args')) is Signature
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)

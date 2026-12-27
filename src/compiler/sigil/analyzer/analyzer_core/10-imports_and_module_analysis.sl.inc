@@ -195,7 +195,7 @@
                 if signature is Signature:
                     self.import_signature_types(signature, exported.layouts)
                     self.track_blocking_call(member, signature)
-                    let result = self.call_signature(member, signature, expected)
+                    let result = self.call_signature(member, signature, expected, origin=signature.proof_only ? node : None)
                     self.annotate(member, result, signature.module_name, signature.name)
                     self.annotate(node, result, signature.module_name, signature.name)
                     return result

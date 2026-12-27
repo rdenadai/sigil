@@ -301,6 +301,30 @@ class Loud(Counter):
             None,
             [],
         ),
+        (
+            "lemma fn proof(n: int32) -> None:\n    ensures n == n\n    return\n"
+            "fn main() -> None:\n    let item = proof(1)\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "lemma fn proof(n: int32) -> None:\n    ensures n == n\n    return\n"
+            "fn main() -> None:\n    let item = 1\n    proof(item := 2)\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "lemma fn proof(n: int32) -> None:\n    ensures n == n\n    print(n)\n",
+            None,
+            ["analyzer"],
+        ),
+        (
+            "lemma fn proof(n: int32) -> None:\n    ensures n == n\n    return\n"
+            "fn noisy() -> int32:\n    print(1)\n    return 1\n"
+            "fn main() -> None:\n    proof(noisy())\n",
+            None,
+            ["analyzer"],
+        ),
         (LINEAR_LIST, None, []),
         (CONTRACT_ON_VIRTUAL_READ, None, []),
         (CONTRACT_ON_VIRTUAL_READ + IMPURE_OVERRIDE, None, ["analyzer"]),

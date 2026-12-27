@@ -9,6 +9,8 @@
     fn evaluate_signature(self, node: Node, signature: Signature, caller: ConstantScope,
                           depth: int64, defining_module: string,
                           fixed: map[string, string] = {}) -> Result[ConstantValue, ConstantProblem]:
+        if signature.proof_only:
+            return Ok(ConstantValue('none'))
         if signature.c_import_name != '':
             return Err(ConstantProblem { message: `comptime cannot call '{signature.name}', because the compiler does not have the C function` })
         if signature.asynchronous or signature.blocking or signature.effects.len() != 0 or signature.generator_element != '':
