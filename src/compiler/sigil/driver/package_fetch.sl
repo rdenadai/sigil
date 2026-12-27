@@ -2,6 +2,7 @@ import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
 import std.formats.encoding as encoding
+from std.files.io import IoError
 from compiler_diagnostics import SourceFailure
 from lexer_core import source_lines
 from project_lock import LockEntry, read_lock, render_lock
@@ -41,7 +42,7 @@ fn publish_lock(work: string, target: string, text: string, mode: int32) -> Resu
         Ok(_) => install_lock(work, staged, target, mode)
         Err(issue) => abandon_lock(work, staged, issue)
 
-fn abandon_lock(work: string, staged: string, issue: Error) -> Result[None, Error]:
+fn abandon_lock(work: string, staged: string, issue: IoError) -> Result[None, Error]:
     unsafe:
         let _ = unlink(staged)
         let _ = rmdir(work)
