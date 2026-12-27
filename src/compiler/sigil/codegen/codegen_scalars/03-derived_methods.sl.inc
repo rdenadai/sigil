@@ -207,12 +207,23 @@
                           self.object_dispatch(receiver.value, layout.method_slot(name), name))
             return self.invoke_method(callee, signature, args, self.managed_slots.len(), node, receiver.value)
         if name == 'negate':
+            if kind == 'complex':
+                let (real, imag) = self.complex_parts(receiver.value)
+                let a = self.output(`fneg double {real}`)
+                let b = self.output(`fneg double {imag}`)
+                return Ok(Operand { kind: kind, value: self.pack_complex(a, b) })
             if floating(kind):
                 return Ok(Operand { kind: kind, value: self.output(`fneg {self.layouts.llvm_type(kind)} {receiver.value}`) })
             if signed(kind):
                 return Ok(Operand { kind: kind, value: self.checked('ssub', kind, '0', receiver.value, node.token) })
             return Err(unsupported(node))
         let operator = name == 'add' ? '+' : name == 'subtract' ? '-' : name == 'multiply' ? '*' : '/'
+        if kind == 'complex':
+            return self.complex_binary(node, operator, receiver.value, args.get(0).value)
+        if kind == 'byte' and operator != '/':
+            let wording = operator == '+' ? 'uadd' : operator == '-' ? 'usub' : 'umul'
+            let value = self.checked(wording, kind, receiver.value, args.get(0).value, node.token)
+            return Ok(Operand { kind: kind, value: value })
         if floating(kind):
             return self.float_binary(node, kind, operator, receiver.value, args.get(0).value)
         if signed(kind) and operator != '/':

@@ -408,7 +408,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     for operator in ['sadd', 'ssub', 'smul']:
         for ty in ['i8', 'i32', 'i64']:
             sections.append(`declare \{ {ty}, i1 \} @llvm.{operator}.with.overflow.{ty}({ty}, {ty})`)
-    for operator in ['uadd', 'usub']:
+    for operator in ['uadd', 'usub', 'umul']:
         sections.append(`declare \{ i8, i1 \} @llvm.{operator}.with.overflow.i8(i8, i8)`)
     let element_types: set[string] = {}
     let globals: map[string, StorageSlot] = {}

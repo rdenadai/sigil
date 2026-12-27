@@ -29,6 +29,11 @@
                     return member.value == 'hash' ? self.provided_hash(receiver, member) : self.provided_equals(receiver, member)
         if method_value is Annotation and method_value.reference_module == '@json-value':
             return self.lower_json_encoder(receiver, member)
+        if method_value is Annotation and method_value.reference_module == '@primitive-arithmetic':
+            let arguments: list[Operand] = []
+            if member.children.len() != 0:
+                arguments.append(try self.single_member_argument(receiver.kind, member.children.get(0)))
+            return self.lower_core_arithmetic(receiver, member.value, arguments, member)
         if (method_value is Annotation and method_value.reference_module == '@bound-method' and
             method_value.reference_name == TO_JSON and self.layouts.object_layout(receiver.kind) is None and
             self.layouts.protocol_layout(receiver.kind) is None):

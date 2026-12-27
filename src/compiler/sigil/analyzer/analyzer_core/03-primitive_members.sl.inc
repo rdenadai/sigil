@@ -19,6 +19,19 @@
         self.annotate(node, actual, '@array-default')
         return actual
 
+    fn primitive_arithmetic_member(self, node: Node, member: Node, kind: string, binding: int64, expected: string) -> string:
+        let unary = member.value == 'negate'
+        if unary and kind == 'byte' or member.value == 'divide' and integer_type(kind):
+            self.error(member.token, 'E0362', `Type '{kind}' has no member '{member.value}'`)
+            return ''
+        let parameter = Node('Parameter', 'other', member.token, [Node('TypeAnnotation', kind, member.token, [])])
+        let signature = Signature(member.value, member.token, unary ? [] : [parameter], unary ? [] : [kind],
+                                  kind, [], self.empty_generics)
+        let actual = self.call_signature(member, signature, expected)
+        self.annotate(member, actual, '@primitive-arithmetic')
+        self.annotate(node, actual, binding_index=binding)
+        return actual
+
     fn primitive_static_member(self, node: Node, kind: string, expected: string) -> string:
         let member = node.children.get(0)
         let name = member.value

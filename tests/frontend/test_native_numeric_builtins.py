@@ -9,6 +9,38 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_compiler_keeps_the_numeric_arithmetic_method_type(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let total: int64 = 10
+    print(total.add(other=3))
+    print(byte(51).multiply(byte(5)))
+    let ratio: float64 = 3.0
+    print(ratio.divide(2) == 1.5)
+    let value = complex(2.0, 3.0)
+    print(value.negate() == complex(-2.0, -3.0))
+    print(value.multiply(complex(2.0, 0.0)) == complex(4.0, 6.0))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "13\n255\ntrue\ntrue\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_byte_arithmetic_method_traps_on_overflow(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let value: byte = byte(200)
+    print(value.add(byte(56)))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert result.returncode == -signal.SIGILL
+    assert result.stdout == ""
+    assert "integer overflow" in result.stderr
+
+
+@pytest.mark.e2e
 def test_native_codegen_evaluates_numeric_builtins(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """fn item(number: int32) -> string:
