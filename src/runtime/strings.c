@@ -45,6 +45,10 @@ static uint64_t count_scalars(const uint8_t *bytes, uint64_t length) {
     uint64_t count = 0;
     uint32_t scalar;
     while (offset < length) {
+        uint64_t start = offset;
+        while (offset < length && bytes[offset] < 0x80) ++offset;
+        count += offset - start;
+        if (offset == length) break;
         uint64_t before = offset;
         int status = decode_scalar(bytes, length, &offset, &scalar);
         if (status < 0) return UINT64_MAX;
@@ -84,6 +88,11 @@ sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint6
     if (byte_length > 0) memcpy(value->bytes, bytes, (size_t)byte_length);
     if (scalar_length == UINT64_MAX) value->scalar_length = count_scalars(value->bytes, byte_length);
     return value;
+}
+
+/* Decode the bytes to measure the scalar length. */
+sigil_string *sigil_string_measured(const uint8_t *bytes, uint64_t byte_length) {
+    return sigil_string_new(bytes, byte_length, UINT64_MAX);
 }
 
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length) {
@@ -330,7 +339,7 @@ sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *se
     do {
         next = find_bytes(bytes, length, separator);
         uint64_t size = next == NULL ? length : (uint64_t)(next - bytes);
-        sigil_string *part = sigil_string_new(bytes, size, UINT64_MAX);
+        sigil_string *part = sigil_string_measured(bytes, size);
         if (!sigil_list_append(parts, &part)) sigil_abort_oom();
         sigil_string_release(part);
         if (next != NULL) {
@@ -347,8 +356,8 @@ uint8_t sigil_string_split_once(const sigil_string *value, const sigil_string *s
     const uint8_t *found = find_bytes(value->bytes, value->byte_length, separator);
     if (found == NULL) return SIGIL_MEMBER_UNCHANGED;
     const uint8_t *rest = found + separator->byte_length;
-    parts[0] = sigil_string_new(value->bytes, (uint64_t)(found - value->bytes), UINT64_MAX);
-    parts[1] = sigil_string_new(rest, (uint64_t)(value->bytes + value->byte_length - rest), UINT64_MAX);
+    parts[0] = sigil_string_measured(value->bytes, (uint64_t)(found - value->bytes));
+    parts[1] = sigil_string_measured(rest, (uint64_t)(value->bytes + value->byte_length - rest));
     return SIGIL_MEMBER_CHANGED;
 }
 
@@ -363,7 +372,7 @@ sigil_list *sigil_string_lines(const sigil_string *value, const sigil_type_ops *
         uint64_t size = end == NULL ? rest : (uint64_t)(end - start);
         uint64_t taken = end == NULL ? rest : size + 1;
         if (end != NULL && size != 0 && start[size - 1] == '\r') --size;
-        sigil_string *line = sigil_string_new(start, size, UINT64_MAX);
+        sigil_string *line = sigil_string_measured(start, size);
         if (!sigil_list_append(lines, &line)) sigil_abort_oom();
         sigil_string_release(line);
         start += taken;
@@ -417,7 +426,7 @@ static sigil_string *trimmed(const sigil_string *value, int from_start, int from
         if (!sigil_char_is_space(scalar)) break;
         end = previous;
     }
-    return end > start ? sigil_string_new(value->bytes + start, end - start, UINT64_MAX) : sigil_string_new(NULL, 0, 0);
+    return end > start ? sigil_string_measured(value->bytes + start, end - start) : sigil_string_new(NULL, 0, 0);
 }
 
 sigil_string *sigil_string_trim(const sigil_string *value) { return trimmed(value, 1, 1); }
