@@ -63,6 +63,7 @@ export class ScalarAnalysis:
     text_evaluations: map[string, string] = {}
     protocol_placements: list[ProtocolPlacement] = []
     function_references: list[FunctionReference] = []
+    method_value_reads: map[string, string] = {}
     pub class_order: list[ClassLayout] = []
     current_class: string = ''
     constructor: bool = false

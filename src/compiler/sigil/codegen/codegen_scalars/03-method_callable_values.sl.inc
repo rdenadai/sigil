@@ -1,0 +1,65 @@
+    fn bound_method_value(self, receiver: Operand, member: Node, kind: string) -> Result[Operand, CodegenError]:
+        let target = ''
+        let interface_layout = self.layouts.protocols.get(receiver.kind)
+        if interface_layout is LoweredProtocol:
+            let index = interface_layout.slot(member.value)
+            if index < 0:
+                return Err(unsupported(member))
+            target := self.protocol_slot(self.protocol_part(receiver, 1), index)
+        else:
+            let layout = self.layouts.object_layout(receiver.kind)
+            if layout is not LoweredClass:
+                return Err(unsupported(member))
+            target := self.object_dispatch(receiver.value, layout.method_slot(member.value), member.value)
+        let shape = `\{ {self.layouts.payload_type(receiver.kind)}, ptr \}`
+        let name = try self.method_value_thunk(kind, receiver.kind, shape, '', member)
+        let operands = [receiver, Operand { kind: 'ptr[byte]', value: target }]
+        let environment = self.capture_environment(name, shape, operands)
+        return Ok(self.packed_callable(kind, `@{name}`, environment))
+
+    fn static_method_value(self, node: Node, info: Annotation, kind: string) -> Result[Operand, CodegenError]:
+        let layout = self.layouts.object_layout(self.resolve_kind(info.variant))
+        if layout is not LoweredClass:
+            return Err(unsupported(node))
+        let owner_name = layout.projections.get(info.reference_name, layout.source.name)
+        let owner = self.layouts.object_layout(owner_name)
+        if owner is not LoweredClass:
+            return Err(unsupported(node))
+        let member = node
+        loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
+            member := member.children.get(0)
+        let callee = class_symbol(owner.source.name, `method.{member.value}`)
+        let name = try self.method_value_thunk(kind, '', '', callee, member)
+        return Ok(self.packed_callable(kind, `@{name}`, 'null'))
+
+    fn method_value_thunk(self, kind: string, receiver_kind: string, shape: string, static_target: string,
+                          member: Node) -> Result[string, CodegenError]:
+        let parts = callable_parts(kind)
+        if parts.len() == 0:
+            return Err(unsupported(member))
+        let context = qualified(qualified(kind, receiver_kind), static_target)
+        let name = `.sigil.method_value.{encoding.hex(encoding.utf8(context))}`
+        if self.native_declarations.get(name) is None:
+            let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                         self.element_types, self.native_declarations, self.global_slots)
+            let parameters = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
+            let arguments: list[Operand] = []
+            for index in 0..parts.len() - 1:
+                let parameter = parts.get(index)
+                let value = `%arg{index}`
+                parameters.append(`{self.layouts.payload_type(parameter)} {value}`)
+                arguments.append(Operand { kind: parameter, value: value })
+            let receiver = ''
+            let target = static_target
+            if static_target == '':
+                let value = Operand { kind: receiver_kind, value: emitter.load_element('%environment', receiver_kind) }
+                receiver := self.layouts.protocols.get(receiver_kind) is LoweredProtocol ? emitter.protocol_part(value, 0) : value.value
+                let stored = emitter.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 1`)
+                target := emitter.output(`load ptr, ptr {stored}`)
+            let returns = parts.get(parts.len() - 1)
+            let output = emitter.object_invoke(target, returns, arguments, receiver)
+            let ty = self.layouts.llvm_type(returns)
+            emitter.lines.append(returns == 'none' ? '    ret void' : `    ret {ty} {output.value}`)
+            let header = `internal {ty} @{name}({', '.join(parameters)})`
+            self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return Ok(name)

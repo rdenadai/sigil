@@ -778,6 +778,12 @@
         self.annotate(node, output)
 
     fn check_discarded_value(self, node: Node, result: string, match_arm: bool = false) -> None:
+        let read = self.method_value_reads.get(purity_site(node))
+        if read is string:
+            let name = node.kind == 'ClassMemberAccess' ? `{node.value}.{read}` : read
+            let call = self.records.arguments(result).len() == 1 ? `{name}()` : `{name}(...)`
+            self.error(node.token, 'E0371', `The method '{read}' is not called`, help=''.join(['Did you mean `', call, '`?']))
+            return
         let target = node.kind == 'PipeExpression' ? node.children.get(1) : node
         let spawned = target.kind in ['CallExpression', 'Identifier'] and target.value == 'spawn' and self.lookup('spawn') < 0 and self.functions.get('spawn') is None
         let task = self.records.base(result) == 'Task'

@@ -98,6 +98,9 @@
             return output
         let field = interface_layout.field(member.value)
         if field is not RecordField:
+            let method = interface_layout.methods.get(member.value)
+            if method is ClassMethod:
+                return self.protocol_method_value(node, receiver, member, binding, interface_layout, method)
             self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
             return ''
         if member.children.len() != 0:

@@ -397,6 +397,8 @@ class ScalarFunction:
             if node.kind == 'ClassMemberAccess':
                 return self.super_method_call(node)
         let object_call = self.kinds.get(key(node.kind, node.token, node.value))
+        if object_call is Annotation and object_call.reference_module == '@static-method-value':
+            return self.static_method_value(node, object_call, kind)
         if object_call is Annotation and object_call.reference_module == '@local-function-reference':
             let slot = self.local_callable_slot(node, object_call)
             if slot is StorageSlot:
@@ -584,6 +586,9 @@ class ScalarFunction:
         if member.kind == 'CallExpression' and member.value == 'to_string':
             let info = self.kinds.get(key(member.kind, member.token, member.value))
             if info is Annotation and info.reference_module == '@provided-text':
+        let method_value = self.kinds.get(key(member.kind, member.token, member.value))
+        if method_value is Annotation and method_value.reference_module == '@bound-method-value':
+            return self.bound_method_value(receiver, member, self.resolve_kind(method_value.inferred))
                 return self.format_text(receiver, member)
         if member.kind == 'CallExpression' and member.value in ['clone', 'compare', 'equals', 'hash']:
             let info = self.kinds.get(key(member.kind, member.token, member.value))
