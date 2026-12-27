@@ -38,6 +38,15 @@
             let value = self.object_invoke(label, field.kind, [])
             aggregate := self.insert_record_field(ty, aggregate, index, value, false)
             self.lines.append(`    store {ty} {aggregate}, ptr {storage}`)
+        if layout.has_invariants:
+            let arguments: list[string] = []
+            for index in 0..layout.fields.len():
+                let field = layout.fields.get(index)
+                let value = self.output(`extractvalue {ty} {aggregate}, {index}`)
+                arguments.append(`{self.layouts.payload_type(field.kind)} {value}`)
+            let checker = symbol(layout.scope, `.record.invariant.{layout.name}`)
+            self.mark_contract_call(node)
+            self.lines.append(`    call void {checker}({', '.join(arguments)})`)
         let _ = self.managed_slots.pop()
         return Ok(Operand { kind: kind, value: aggregate, owned: true })
 

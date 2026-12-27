@@ -312,7 +312,12 @@
             self.skip(node.token)
             return false
         if node.kind == 'ContractClause':
-            self.check_precondition(node)
+            if node.value == 'ensures':
+                self.check_postcondition(node)
+            else if node.value == 'invariant':
+                self.check_invariant(node)
+            else:
+                self.check_precondition(node)
         else if node.kind == 'FunctionDeclaration':
             self.local_function(node)
         else if node.kind == 'TypeAliasDeclaration':

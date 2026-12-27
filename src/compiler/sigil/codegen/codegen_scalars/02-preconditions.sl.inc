@@ -39,15 +39,11 @@
     fn precondition(self, node: Node) -> Result[bool, CodegenError]:
         if node.value != 'requires':
             return Err(unsupported(node))
-        let viewport = node.children.get(1).token
-        let first = node.token.line
-        let text: list[string] = []
-        for line in first..viewport.line + 1:
-            let source = self.unit.source.get(line - 1)
-            let start = line == first ? node.token.column - 1 : 0
-            let end = line == viewport.line ? viewport.end_column - 1 : source.len()
-            text.append(source.slice(start, end).trim())
-        let expression = ' '.join(text)
+        try self.contract_check(node, 'caller', 'caller', self.contract_caller)
+        return Ok(false)
+
+    fn contract_check(self, node: Node, origin: string, blame: string, caller: string) -> Result[None, CodegenError]:
+        let expression = self.source_text(node.token, node.children.get(1).token)
         let place = self.contract_location(node.token)
         let condition = node.children.get(0)
         let outer = ''
@@ -65,11 +61,12 @@
         self.lines.append(`requires_failed{label}:`)
         let message = node.children.len() == 3 ? `: {try decode_text(node.children.get(2).value)}` : ''
         let report = self.contract_text(`{expression}{message}\n  --> {place}`)
-        let caller = self.contract_text('caller')
-        self.lines.append(`    call void @sigil_contract_fail(ptr {report}, ptr {caller}, ptr {self.contract_caller}, ptr {caller})`)
+        let origin_text = self.contract_text(origin)
+        let blame_text = self.contract_text(blame)
+        self.lines.append(`    call void @sigil_contract_fail(ptr {report}, ptr {origin_text}, ptr {caller}, ptr {blame_text})`)
         self.lines.append('    unreachable')
         self.lines.append(`requires_ok{label}:`)
-        return Ok(false)
+        return Ok(None)
 
     fn has_precondition(self, signature: Signature) -> bool:
         for node in signature.body:

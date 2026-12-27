@@ -44,6 +44,7 @@ export class RecordLayout:
     pub token: Token
     pub generics: GenericParameters
     pub fields: list[RecordField] = []
+    pub invariants: list[Node] = []
     pub methods: map[string, ClassMethod] = {}
     pub parents: list[string] = []
     positions: map[string, int64] = {}

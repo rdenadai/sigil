@@ -138,6 +138,8 @@ class ScalarFunction:
     effect_exits: list[EffectExit] = []
     effect_handlers: string = 'null'
     effect_signal: string = 'null'
+    postconditions: list[Node] = []
+    postcondition_values: map[string, StorageSlot] = {}
     effect_returns: bool = false
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}

@@ -407,6 +407,10 @@
             let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
             if declaration.kind == 'TestDeclaration' and declaration.children.len() > 1:
                 return true
+            if declaration.kind == 'RecordDeclaration':
+                for field in declaration.children:
+                    if field.kind == 'ContractClause':
+                        return true
             if declaration.kind != 'FunctionDeclaration' or declaration.children.len() < 5 or declaration.children.get(0).kind != 'Parameters':
                 continue
             if declaration.children.get(0).value in ['+pure+', 'async+pure+']:
@@ -742,6 +746,7 @@
                 self.register_extern(node)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
+        self.analyze_record_invariants()
         for layout in self.class_order:
             for field in layout.static_fields.values():
                 if field.eager:

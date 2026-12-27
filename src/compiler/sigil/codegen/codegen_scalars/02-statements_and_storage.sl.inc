@@ -124,6 +124,11 @@
         if node.kind == 'AssertStatement':
             return self.assertion(node)
         if node.kind == 'ContractClause':
+            if node.value == 'ensures':
+                return Ok(false)
+            if node.value == 'invariant':
+                try self.contract_check(node, 'literal', 'record literal', self.contract_caller)
+                return Ok(false)
             return self.precondition(node)
         if node.kind == 'UnsafeBlock':
             return self.block(node.children, scoped=false)
@@ -299,8 +304,9 @@
         return initialize_environment ? ['i32 %argc', 'ptr %argv'] : []
 
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
-        if self.has_precondition(signature):
+        if self.has_precondition(signature) or signature.name.starts_with('.record.invariant.'):
             self.contract_caller := self.take_contract_caller()
+        self.prepare_postconditions(signature)
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
             if self.returns != 'none':

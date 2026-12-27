@@ -773,6 +773,9 @@
         for member in node.children:
             if member.kind == 'TypeParameters':
                 continue
+            if member.kind == 'ContractClause' and member.value == 'invariant':
+                layout.invariants.append(member)
+                continue
             if member.kind != 'RecordField':
                 self.skip(member.token)
                 return

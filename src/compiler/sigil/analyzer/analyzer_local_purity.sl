@@ -448,7 +448,7 @@ class LocalPurity:
             return self.call(node, node, module_name, owner)
         if node.kind in ['TypeAnnotation', 'TypeArguments', 'SourceEnd', 'ForBindings']:
             return None
-        if node.kind == 'ContractClause' and node.value == 'requires':
+        if node.kind == 'ContractClause' and node.value in ['requires', 'ensures', 'invariant']:
             return self.node(node.children.get(0), module_name, owner)
         if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
             let target = node.children.get(0)

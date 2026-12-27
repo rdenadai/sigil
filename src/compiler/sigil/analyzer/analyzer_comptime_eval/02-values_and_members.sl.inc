@@ -155,7 +155,7 @@
 
     fn record_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
         let layout = self.records.get(node.value)
-        if layout is not RecordLayout:
+        if layout is not RecordLayout or layout.invariants.len() != 0:
             return Err(unsupported(node))
         let enumeration = self.records.owner_of_variant(layout.name)
         let result = enumeration is EnumLayout ? enumeration.name : layout.name

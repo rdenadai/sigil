@@ -221,6 +221,15 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
         let lowered = try emitter.lower_globals(declarations, module_initializer(unit.analysis.module_name))
         for line in lowered:
             sections.append(line)
+    for layout in unit.analysis.records.ordered:
+        if layout.invariants.len() != 0:
+            let name = qualified(unit.analysis.module_name, `.record.invariant.{layout.name}`)
+            let invariant = functions.get(name)
+            if invariant is not Signature:
+                return Err(CodegenError { message: `Missing invariant for {layout.source_name}` })
+            let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+            for line in try emitter.lower(invariant, false, []):
+                sections.append(line)
     for parsed in unit.nodes:
         if parsed.kind in ['ImportStatement', 'ModuleDeclaration', 'RecordDeclaration'] or parsed.kind == 'ExportDeclaration' and parsed.value == 'names':
             continue
