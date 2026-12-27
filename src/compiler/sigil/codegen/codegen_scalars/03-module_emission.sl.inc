@@ -189,7 +189,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
                 sections.append(line)
     for method in layout.source.methods.values():
         let required = layout.source.precondition_owners.get(method.signature.name, '')
-        if layout.projections.get(required, required) == layout.source.name:
+        if method.signature.generics.names.len() == 0 and layout.projections.get(required, required) == layout.source.name:
             let checks = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
             for line in try checks.lower_virtual_precondition(layout, method):
                 sections.append(line)

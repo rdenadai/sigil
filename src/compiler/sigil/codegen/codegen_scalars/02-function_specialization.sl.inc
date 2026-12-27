@@ -40,6 +40,8 @@
             let layout = self.layouts.object_layout(specialization.receiver)
             if layout is not LoweredClass or user_effects(signature):
                 return Err(unsupported(method.node))
+            if specialization.precondition:
+                return self.lower_virtual_precondition(layout, method, specialization)
             return self.lower_method(layout, method, specialization)
         self.specialized_label := specialization.label
         self.substitutions := specialization.bindings

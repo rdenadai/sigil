@@ -73,6 +73,7 @@
         let specialization = FunctionSpecialization(`{label}.types.{suffix}`, signature, bindings)
         specialization.receiver := owner.source.name
         specialization.method := method
+        specialization.arguments := dispatch.arguments
         self.layouts.register_specialization(specialization)
         dispatch.targets.set(target.layout.source.name, specialization.label)
         return Ok(None)

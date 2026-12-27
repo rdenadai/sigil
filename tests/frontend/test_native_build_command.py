@@ -816,3 +816,43 @@ fn main():
         "  caller: main.sl:10:19\n"
         "  blame: caller\n",
     )
+
+
+@pytest.mark.e2e
+def test_native_precondition_specializes_an_abstract_generic_method(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.system.env as env
+
+abstract class Selection:
+    pub fn choose[T](self, items: list[T], index: int64) -> T:
+        requires 0 <= index < items.len()
+        pass
+
+class Picker(Selection):
+    pub override fn choose[U](self, items: list[U], index: int64) -> U:
+        return items.get(index)
+
+fn invoke_picker(picker: Selection, index: int64):
+    print(picker.choose(['first'.upper(), 'second'.upper()], index))
+    print(picker.choose([10, 20], index))
+
+fn main():
+    let picker = Picker()
+    for argument in env.args():
+        invoke_picker(picker, int64(argument))
+"""
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "1")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "SECOND\n20\n", "")
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "2")
+    assert (rejected.returncode, rejected.stdout, rejected.stderr) == (
+        134,
+        "",
+        "contract violated: requires 0 <= index < items.len()\n"
+        "  --> main.sl:5:9\n"
+        "  caller: main.sl:13:18\n"
+        "  blame: caller\n",
+    )

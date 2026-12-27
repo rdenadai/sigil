@@ -348,7 +348,7 @@
                     self.error(part.token, 'E0400', 'A constructor takes only `requires`: a class has no invariant',
                                help='Use a record with an `invariant`, or a function that builds the object and has the `ensures`')
                     return
-                if part.value != 'requires' or method_types.names.len() != 0 or asynchronous or effects.children.len() != 0:
+                if part.value != 'requires' or asynchronous or effects.children.len() != 0:
                     self.skip(part.token)
                     return
         let finishing = member.children.len() > 2 and member.children.get(2).kind == 'FinishingReceiver'

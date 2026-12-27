@@ -141,7 +141,7 @@
             let type_arguments = match written_types:
                 written: Node => written.children
                 None => []
-            return self.specialize_call(node, signature, arguments, bound, type_arguments, expected_result, exact_arity, origin ?? node)
+            return self.specialize_call(node, signature, arguments, bound, type_arguments, expected_result, exact_arity, origin ?? node, inherited_precondition)
         if self.capture_types and parent_call:
             let names: list[string] = []
             let types: list[string] = []
@@ -427,7 +427,7 @@
             return self.place_numeric_literals(target, actual, value) ? target : ''
         return self.record_numeric_literal(target, actual, value)
 
-    fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node) -> string:
+    fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node, inherited_precondition: Option[Signature]) -> string:
         for kind in signature.parameter_types:
             if self.records.contains_junction(kind):
                 self.skip(node.token)
@@ -641,7 +641,7 @@
                     bindings.set(key, signature.class_bindings.get(key, ''))
             self.capture_specialized_call(origin, positions, resolved, types, bindings)
         if self.errors.len() == 0:
-            self.check_known_preconditions(origin, signature, arguments, positions, bindings)
+            self.check_known_preconditions(origin, signature, arguments, positions, bindings, inherited=inherited_precondition)
         return result
 
     fn validate_print_uses(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:

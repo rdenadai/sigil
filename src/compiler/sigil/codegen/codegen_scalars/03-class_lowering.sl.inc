@@ -224,7 +224,7 @@
         else if not self.constructing and not method.is_static:
             let required = layout.source.precondition_owners.get(signature.name)
             if required is string:
-                try self.run_virtual_preconditions(layout, signature, parameters, required)
+                try self.run_virtual_preconditions(layout, signature, parameters, required, specialization)
                 loop first < statements.len() and statements.get(first).kind == 'ContractClause' and statements.get(first).value == 'requires':
                     first += 1
         if self.constructing and layout.parent_constructor != '':

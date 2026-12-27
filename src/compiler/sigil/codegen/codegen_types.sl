@@ -155,6 +155,7 @@ export class FunctionSpecialization:
     pub arguments: list[string] = []
     pub receiver: string = ''
     pub method: Option[ClassMethod] = None
+    pub precondition: bool = false
 
     fn new(label: string, signature: Signature, bindings: map[string, string]):
         self.label = label
