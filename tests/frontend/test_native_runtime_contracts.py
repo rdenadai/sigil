@@ -1,5 +1,6 @@
-"""Exercise native contract checks on actual return values and record literals."""
+"""Exercise native function, record and loop contracts."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -174,3 +175,278 @@ fn main() -> None:
     assert result.returncode != 0
     assert "contract violated: decreases number: the value did not get smaller" in result.stderr
     assert "caller: " in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_precondition_reports_the_caller(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    (tmp_path / "limits.sl").write_text(
+        """module limits
+
+export pure fn scale(value: int32, factor: int32 = 2) -> int32:
+    requires value >= 0, 'value must be nonnegative'
+    requires factor > 0
+    requires value + 1 > 0
+    return value * factor
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from limits import scale
+import std.system.env as env
+
+fn main() -> None:
+    for argument in env.args():
+        print(scale(int32(argument)))
+""",
+        encoding="utf-8",
+    )
+    accepted = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "21")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "42\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "-1")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert rejected.stderr == (
+        "contract violated: requires value >= 0: value must be nonnegative\n"
+        "  --> limits.sl:4:5\n"
+        "  caller: main.sl:6:15\n"
+        "  blame: caller\n"
+    )
+
+    overflow = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "2147483647")
+    assert overflow.returncode != 0
+    assert "integer overflow" in overflow.stderr
+    assert "inside contract: requires value + 1 > 0\n  --> limits.sl:6:5" in overflow.stderr
+
+
+@pytest.mark.e2e
+def test_native_precondition_calls_a_pure_predicate(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.system.env as env
+
+record Balance:
+    amount: int64
+
+fn has_funds(initial: Balance, amount: int64) -> bool:
+    return initial.amount >= amount
+
+fn withdraw(initial: Balance, amount: int64) -> int64:
+    requires has_funds(initial, amount), 'balance too low'
+    return initial.amount - amount
+
+fn main():
+    for argument in env.args():
+        print(withdraw(Balance { amount: 10 }, int64(argument)))
+"""
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "4")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "6\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "11")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert rejected.stderr == (
+        "contract violated: requires has_funds(initial, amount): balance too low\n"
+        "  --> main.sl:10:5\n"
+        "  caller: main.sl:15:15\n"
+        "  blame: caller\n"
+    )
+
+
+@pytest.mark.e2e
+def test_native_constructor_precondition_keeps_the_call_site(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "limits.sl").write_text(
+        """module limits
+
+fn default_value(value: int32) -> int32:
+    requires value >= 0
+    return value
+
+export class Scale[T]:
+    pub saved: T
+    initial: int32 = default_value(1)
+    fn new(saved: T, factor: int32 = 2):
+        requires factor > 0, 'factor must be positive'
+        self.saved = saved
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from limits import Scale
+import std.system.env as env
+
+fn main() -> None:
+    for argument in env.args():
+        let value = Scale(42, int32(argument))
+        print(value.saved)
+""",
+        encoding="utf-8",
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "2")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "42\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "-1")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert rejected.stderr == (
+        "contract violated: requires factor > 0: factor must be positive\n"
+        "  --> limits.sl:11:9\n"
+        "  caller: main.sl:6:21\n"
+        "  blame: caller\n"
+    )
+
+
+@pytest.mark.e2e
+def test_native_constructor_precondition_runs_before_explicit_super(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.system.env as env
+
+class Base:
+    fn new(value: int32):
+        requires value != 0
+        let _ = value
+
+class Child(Base):
+    fn new(value: int32):
+        requires value > 0
+        super(value)
+
+fn main() -> None:
+    for argument in env.args():
+        let thing = Child(int32(argument))
+        print('constructed')
+""",
+        encoding="utf-8",
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "2")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "constructed\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "0")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert "requires value > 0" in rejected.stderr
+
+
+def test_native_constructor_precondition_rejects_known_default(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "limits.sl").write_text(
+        """module limits
+export class Bounded[T]:
+    pub value: T
+    fn new(value: T, limit: int32 = 0):
+        requires 0 < limit <= 10
+        self.value = value
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from limits import Bounded
+fn main() -> None:
+    let value = Bounded(42)
+""",
+        encoding="utf-8",
+    )
+    checked = invoke(standalone_linker, source, "check", "--format=json", str(source))
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["line"], diagnostic["code"], diagnostic["message"]) == (
+        3,
+        "E0401",
+        "This call breaks the contract of 'new': requires 0 < limit <= 10",
+    )
+
+
+@pytest.mark.e2e
+def test_native_override_runs_the_precondition_from_its_generic_abstract_base(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "base.sl").write_text(
+        """module base
+
+export abstract class Wallet[T]:
+    pub credits: int64 = 10
+
+    pub fn debit(self, amount: int64) -> int64:
+        requires 0 < amount, 'debit must be positive'
+        requires amount <= self.credits, 'not enough credit'
+        pass
+"""
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from base import Wallet
+import std.system.env as env
+
+class Pocket(Wallet[string]):
+    pub override fn debit(self, amount: int64) -> int64:
+        self.credits -= amount
+        return self.credits
+
+fn debit(wallet: Wallet[string], amount: int64) -> int64:
+    return wallet.debit(amount)
+
+fn main():
+    let wallet = Pocket()
+    for argument in env.args():
+        print(debit(wallet, int64(argument)))
+"""
+    )
+    accepted = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "3")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "7\n", "")
+    rejected = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "11")
+    assert (rejected.returncode, rejected.stdout, rejected.stderr) == (
+        134,
+        "",
+        "contract violated: requires amount <= self.credits: not enough credit\n"
+        "  --> base.sl:8:9\n"
+        "  caller: main.sl:10:19\n"
+        "  blame: caller\n",
+    )
+
+
+@pytest.mark.e2e
+def test_native_precondition_specializes_an_abstract_generic_method(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.system.env as env
+
+abstract class Selection:
+    pub fn choose[T](self, items: list[T], index: int64) -> T:
+        requires 0 <= index < items.len()
+        pass
+
+class Picker(Selection):
+    pub override fn choose[U](self, items: list[U], index: int64) -> U:
+        return items.get(index)
+
+fn invoke_picker(picker: Selection, index: int64):
+    print(picker.choose(['first'.upper(), 'second'.upper()], index))
+    print(picker.choose([10, 20], index))
+
+fn main():
+    let picker = Picker()
+    for argument in env.args():
+        invoke_picker(picker, int64(argument))
+"""
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "1")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "SECOND\n20\n", "")
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "2")
+    assert (rejected.returncode, rejected.stdout, rejected.stderr) == (
+        134,
+        "",
+        "contract violated: requires 0 <= index < items.len()\n"
+        "  --> main.sl:5:9\n"
+        "  caller: main.sl:13:18\n"
+        "  blame: caller\n",
+    )
