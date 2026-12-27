@@ -32,9 +32,7 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize(("level", "status"), [("", 0), ("allow", 0), ("warn", 0), ("deny", 1)])
-def test_native_pure_candidate_is_opt_in(
-    native_codegen: Path, tmp_path: Path, level: str, status: int
-) -> None:
+def test_native_pure_candidate_is_opt_in(native_codegen: Path, tmp_path: Path, level: str, status: int) -> None:
     manifest = '[package]\nname = "pure_example"\nversion = "1.0.0"\n'
     if level:
         manifest += f'\n[lint]\n{level} = ["pure-candidate"]\n'

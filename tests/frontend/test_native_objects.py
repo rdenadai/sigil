@@ -245,6 +245,7 @@ fn main():
     result = build_and_run(native_codegen, tmp_path, files=True)
     assert (result.returncode, result.stdout, result.stderr) == (0, "2\nλ\n0\ntrue\ntrue\n", "")
 
+
 @pytest.mark.e2e
 def test_native_codegen_accesses_and_rearranges_matrices(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
@@ -280,7 +281,9 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
     assert (result.returncode, result.stderr) == (0, "")
-    assert result.stdout == """2
+    assert (
+        result.stdout
+        == """2
 4
 int64
 [2, 2]
@@ -309,6 +312,7 @@ value
 true
 [16777218, 0.25]
 """
+    )
 
 
 @pytest.mark.e2e
@@ -330,7 +334,9 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
     assert (result.returncode, result.stderr) == (0, "")
-    assert result.stdout == """[0, 0.25, 0.5, 0.75, 1]
+    assert (
+        result.stdout
+        == """[0, 0.25, 0.5, 0.75, 1]
 [[1, 1, 4, 4],
  [1, 1, 4, 4]]
 Ok([[5, 5],
@@ -341,6 +347,7 @@ Ok([[8, 8],
  [1, 1]]
 Err(MatrixError { reason: Shape, message: matrix.add: the shapes [2, 2] and [3] do not fit together: axis 1 of the result would need length 2 and 3 })
 """
+    )
 
 
 @pytest.mark.e2e
@@ -377,7 +384,9 @@ fn main() -> Result[None, MatrixError]:
     )
     result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
     assert (result.returncode, result.stderr) == (0, "")
-    assert result.stdout == """10
+    assert (
+        result.stdout
+        == """10
 [[4, 6]]
 2.5
 [[1.5],
@@ -410,3 +419,4 @@ float64
 [[1, 2], [3, 4]]
 [1, 2, 3, 4]
 """
+    )

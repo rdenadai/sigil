@@ -803,7 +803,11 @@ def test_standalone_generates_compound_property_arguments(
         encoding="utf-8",
     )
     result = invoke(standalone_linker, source, "test", "--cases=20", "--seed=42", str(source))
-    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS compound (20 cases)\n1 passed, 0 failed\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "PASS compound (20 cases)\n1 passed, 0 failed\n",
+        "",
+    )
 
 
 @pytest.mark.e2e

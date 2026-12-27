@@ -236,7 +236,10 @@ fn main() -> Result[None, PipelineError]:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stderr) == (0, "")
-    assert result.stdout == """[1, 2]
+    assert (
+        result.stdout
+        == """[1, 2]
 [5000000000, 2]
 {Ana: adult}
 """
+    )

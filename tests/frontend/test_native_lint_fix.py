@@ -16,8 +16,16 @@ from tests.frontend.test_native_lint_names import ROOT, UTIL
     ("original", "changed", "extra"),
     [
         ("from util import triple as ignored, double, Point", "from util import double", ""),
-        ("from util import double, triple,  Point", "from util import double, Point", "    print(Point { x: 1, y: 2 }.x)\n"),
-        ("from util import triple, double,  Point", "from util import double,  Point", "    print(Point { x: 1, y: 2 }.x)\n"),
+        (
+            "from util import double, triple,  Point",
+            "from util import double, Point",
+            "    print(Point { x: 1, y: 2 }.x)\n",
+        ),
+        (
+            "from util import triple, double,  Point",
+            "from util import double,  Point",
+            "    print(Point { x: 1, y: 2 }.x)\n",
+        ),
     ],
 )
 def test_native_lint_fix_keeps_other_bytes(
