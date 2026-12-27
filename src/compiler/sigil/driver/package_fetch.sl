@@ -9,7 +9,7 @@ from package_git_fetch import GitRequest, materialize, read_git_index
 from package_versions import release_after, version_matches
 from project_lock import LockEntry, pinned_commit, pinned_source, read_lock, render_lock
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata, read_package_manifest
-from project_packages import cache_folder, pinned_request, request_identity, resolve_fetch_roots
+from project_packages import FetchResolution, cache_folder, pinned_request, request_identity, resolve_fetch_roots
 from project_registry import RegistryVersion, parse_registry_index
 from project_paths import canonical_path
 from script_manifest import source_manifest
@@ -66,8 +66,6 @@ fn fetch_manifest(target: string) -> Result[Option[ProjectManifest], Error]:
     let folder = fs.is_dir(absolute) ? absolute : path.parent(absolute)
     let declared = try find_manifest(folder)
     if declared is ProjectManifest:
-        if declared.lock_root != '' and declared.lock_root != declared.root:
-            return Ok(try read_package_manifest(declared.lock_root, path.join(declared.lock_root, 'sigil.toml')))
         return Ok(declared)
     if path.extension(absolute).lower() != '.sl' or not fs.is_file(absolute):
         return Ok(None)
@@ -75,6 +73,17 @@ fn fetch_manifest(target: string) -> Result[Option[ProjectManifest], Error]:
     if text is string:
         return Ok(try source_manifest(folder, path.name(absolute), source_lines(text), None))
     return Ok(None)
+
+export fn package_target(target: string) -> Result[ProjectManifest, Error]:
+    let project = try fetch_manifest(target)
+    if project is not ProjectManifest:
+        return Err(manifest_failure(target, `no sigil.toml or '# /// sigil' script block at '{target}'`, code='E0343'))
+    return Ok(project)
+
+fn lock_project(project: ProjectManifest) -> Result[ProjectManifest, SourceFailure]:
+    if project.lock_root != '' and project.lock_root != project.root:
+        return read_package_manifest(project.lock_root, path.join(project.lock_root, 'sigil.toml'))
+    return Ok(project)
 
 fn member_error(project: ProjectManifest, member: string, message: string) -> SourceFailure:
     return manifest_failure(project.filename, `workspace member '{member}': {message}`, code='E0343')
@@ -197,7 +206,13 @@ fn fetch_remote(request: GitRequest) -> Result[LockEntry, Error]:
     return Ok(LockEntry { source: package.source, version: package.version,
                           checksum: package.checksum, repository: '' })
 
-fn sync_packages(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
+export record PackageSync:
+    roots: list[ProjectManifest]
+    resolution: FetchResolution
+
+export fn sync_packages(selected_project: ProjectManifest, locked: bool = false, verify_registry: bool = false,
+                        refresh: list[string] = [], refresh_all: bool = false) -> Result[PackageSync, Error]:
+    let project = try lock_project(selected_project)
     let folder = project.lock_root == '' ? project.root : project.lock_root
     let display = project.lock_name
     let target = path.join(folder, display)
@@ -211,10 +226,10 @@ fn sync_packages(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
     let selected: map[string, LockEntry] = {}
     for name in old.keys():
         let entry = old.get(name)
-        if entry is LockEntry:
+        if entry is LockEntry and not refresh_all and not refresh.contains(name):
             selected.set(name, entry)
     let verified: set[string] = {}
-    let resolution = try resolve_fetch_roots(project, roots, selected, verified, locked)
+    let resolution = try resolve_fetch_roots(project, roots, selected, verified, locked, verify_registry=verify_registry)
     let attempted: set[string] = {}
     loop resolution.missing is not None:
         let missing = resolution.missing
@@ -230,23 +245,30 @@ fn sync_packages(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
                     verified.add(request_identity(pinned_request(missing.name, entry)))
             else:
                 verified.add(key)
-            resolution := try resolve_fetch_roots(project, roots, selected, verified, locked)
+            resolution := try resolve_fetch_roots(project, roots, selected, verified, locked, verify_registry=verify_registry)
+    for member in roots:
+        if member.root != folder:
+            let own_lock = path.join(member.root, 'sigil.lock')
+            if fs.exists(own_lock):
+                let _ = io.stderr().write_line(`warning: '{own_lock}' is not used; the workspace has one lock file`)
+    let synced = PackageSync { roots: roots, resolution: resolution }
     let entries = resolution.entries
     if locked:
         let changes = lock_changes(old, entries)
         if changes.len() != 0:
             let detail = '\n  '.join(changes)
             return Err(manifest_failure(display, `{display} does not match the manifest; run 'sigil fetch' and commit it:\n  {detail}`, code='E0343'))
-        return Ok(false)
+        return Ok(synced)
     if entries.len() == 0 and prior is not string:
-        return Ok(false)
+        return Ok(synced)
     let rewritten = render_lock(entries)
     if prior == rewritten:
-        return Ok(false)
+        return Ok(synced)
     let mode = try publication_mode(target, display)
     let work = try temporary_folder(folder)
     try publish_lock(work, target, rewritten, mode)
-    return Ok(true)
+    let _ = io.stderr().write_line(`Updated {display}`)
+    return Ok(synced)
 
 fn publication_mode(target: string, display: string) -> Result[int32, SourceFailure]:
     return match fs.info(target, follow=false):
@@ -254,11 +276,8 @@ fn publication_mode(target: string, display: string) -> Result[int32, SourceFail
         Err(_) => Ok(-1)
 
 fn fetch(target: string, locked: bool) -> Result[None, Error]:
-    let project = try fetch_manifest(target)
-    if project is not ProjectManifest:
-        return Err(manifest_failure(target, `no sigil.toml or '# /// sigil' script block at '{target}'`, code='E0343'))
-    if try sync_packages(project, locked):
-        let _ = io.stderr().write_line(`Updated {project.lock_name}`)
+    let project = try package_target(target)
+    let _ = try sync_packages(project, locked=locked, verify_registry=true)
     return Ok(None)
 
 export fn fetch_command(args: list[string]) -> int32:

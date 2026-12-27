@@ -272,6 +272,7 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
 
 export record FetchResolution:
     entries: map[string, LockEntry]
+    manifests: map[string, ProjectManifest]
     missing: Option[GitRequest]
 
 export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest],
@@ -286,4 +287,4 @@ export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManif
         let entry = resolved.remote.get(name)
         if entry is LockEntry:
             resolved.local.set(name, entry)
-    return Ok(FetchResolution { entries: resolved.local, missing: resolved.missing_remote })
+    return Ok(FetchResolution { entries: resolved.local, manifests: resolved.available, missing: resolved.missing_remote })

@@ -1,0 +1,146 @@
+"""Standalone package commands preserve the Python CLI's project and lock formats."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from src.packages.lock import parse_lock
+from tests.frontend.test_native_fetch import ROOT, package
+
+
+
+def native(binary: Path, *args: str, search_path: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(binary), *args], env={**os.environ, "PATH": search_path}, capture_output=True, text=True, timeout=30
+    )
+
+
+def reference(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "src.cli", *args], cwd=ROOT, capture_output=True, text=True, timeout=30
+    )
+
+
+def test_native_new_matches_python_templates(native_codegen: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "departments" / "my_app"
+    native_result = native(native_codegen, "new", str(folder))
+    assert (native_result.returncode, native_result.stderr) == (0, "")
+    assert native_result.stdout == f"Created package 'my_app' in {folder}\n"
+    templates = {path.name: path.read_bytes() for path in folder.iterdir()}
+    assert set(templates) == {".gitignore", "sigil.toml", "main.sl"}
+    existing = native(native_codegen, "new", str(folder))
+    assert existing.returncode == 1
+    assert "already exists" in existing.stderr
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == templates
+    shutil.rmtree(folder)
+    expected = reference("new", str(folder))
+    assert expected.returncode == 0, expected.stderr
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == templates
+
+    bad = tmp_path / "invalid-package"
+    refused = native(native_codegen, "new", str(bad))
+    assert refused.returncode == 1
+    assert "not a package name" in refused.stderr
+    assert not bad.exists()
+    dangling = tmp_path / "some_package"
+    dangling.symlink_to(tmp_path / "missing")
+    refused = native(native_codegen, "new", str(dangling))
+    assert refused.returncode == 1
+    assert "already exists" in refused.stderr
+    assert dangling.is_symlink()
+
+
+def test_native_tree_matches_python_order_and_transitive_repeats(native_codegen: Path, tmp_path: Path) -> None:
+    root = tmp_path / "app"
+    package(root, "app", {"z": '{ path = "../z" }', "b": '{ path = "../b" }'})
+    package(tmp_path / "z", "z", {"shared": '{ path = "../shared" }'})
+    package(tmp_path / "b", "b", {"shared": '{ path = "../shared" }'})
+    package(tmp_path / "shared", "shared", {"leaf": '{ path = "../leaf" }'})
+    package(tmp_path / "leaf", "leaf")
+    result = native(native_codegen, "tree", str(root))
+    assert (result.returncode, result.stderr) == (0, "Updated sigil.lock\n")
+    assert "  z 1.2.3 (path+../z)\n" in result.stdout
+    assert "    shared 1.2.3 (path+../shared) (*)\n" in result.stdout
+    lock = root / "sigil.lock"
+    prior = lock.read_bytes()
+    lock.unlink()
+    expected = reference("tree", str(root))
+    assert (result.returncode, result.stdout, result.stderr) == (expected.returncode, expected.stdout, expected.stderr)
+    assert lock.read_bytes() == prior
+
+
+def test_native_tree_from_workspace_member_uses_shared_lock(native_codegen: Path, tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    member = root / "member"
+    package(root, "workspace", workspace='["member"]')
+    package(member, "member", {"local": '{ path = "../local" }'})
+    package(root / "local", "local")
+    result = native(native_codegen, "tree", str(member))
+    assert (result.returncode, result.stderr) == (0, "Updated sigil.lock\n")
+    expected = reference("tree", str(member))
+    assert expected.returncode == 0, expected.stderr
+    assert result.stdout == expected.stdout == "member 1.2.3\n  local 1.2.3 (path+local)\n"
+    assert (root / "sigil.lock").exists()
+    assert not (member / "sigil.lock").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the fetch uses Git as its transport")
+def test_native_update_refreshes_only_requested_packages(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def git(folder: Path, *args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *args], cwd=folder, check=True
+        )
+
+    def release(folder: Path, version: str) -> None:
+        (folder / "version").write_text(version)
+        git(folder, "add", ".")
+        git(folder, "commit", "-qm", version)
+        git(folder, "tag", f"v{version}")
+
+    dependencies = {}
+    for name in ["alpha", "beta"]:
+        folder = tmp_path / name
+        package(folder, name)
+        git(folder, "init", "--quiet")
+        release(folder, "1.0.0")
+        dependencies[name] = f'{{ git = "{folder.as_uri()}", version = "1" }}'
+    root = tmp_path / "app"
+    package(root, "app", dependencies)
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(shutil.which("git"))
+    fetched = native(native_codegen, "fetch", str(root), search_path=str(tools))
+    assert fetched.returncode == 0, fetched.stderr
+    lock = root / "sigil.lock"
+    original = lock.read_bytes()
+    for name in dependencies:
+        release(tmp_path / name, "1.1.0")
+
+    result = native(native_codegen, "update", "alpha", "--target", str(root), search_path=str(tools))
+    assert (result.returncode, result.stderr) == (0, "Updated sigil.lock\n")
+    updated = lock.read_bytes()
+    entries = parse_lock(updated.decode(), str(lock))
+    assert entries["alpha"].version == "1.1.0"
+    assert entries["beta"].version == "1.0.0"
+    lock.write_bytes(original)
+    expected = reference("update", "alpha", "--target", str(root))
+    assert expected.returncode == 0, expected.stderr
+    assert lock.read_bytes() == updated
+
+    refused = native(native_codegen, "update", "unknown", "--target", str(root), search_path=str(tools))
+    assert refused.returncode == 1
+    assert "'unknown' is not a dependency" in refused.stderr
+    assert lock.read_bytes() == updated
+    result = native(native_codegen, "update", f"--target={root}", search_path=str(tools))
+    assert (result.returncode, result.stderr) == (0, "Updated sigil.lock\n")
+    assert parse_lock(lock.read_text(), str(lock))["beta"].version == "1.1.0"

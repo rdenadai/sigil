@@ -86,7 +86,7 @@ export fn read_metadata(filename: string, display: string, discover: bool,
         Ok(text) => Ok(text)
         Err(issue) => Err(manifest_failure(display, `cannot read {document}: {issue.message}`, code=document == 'project file' ? '' : 'E0343'))
 
-fn identifier(text: string) -> bool:
+export fn package_identifier(text: string) -> bool:
     if text == '':
         return false
     let first = true
@@ -119,7 +119,7 @@ fn package_details(filename: string, text: string, tables: map[string, Json]) ->
     let package = tables.get('package', absent)
     if package is map[string, Json]:
         let name = package.get('name', absent)
-        if name is string and identifier(name):
+        if name is string and package_identifier(name):
             let version = package.get('version', absent)
             if not package.contains('version'):
                 return Ok((name, ''))
@@ -184,7 +184,7 @@ fn invalid_dependency(filename: string, text: string, item: ProjectDependency, p
 
 fn dependency_at(filename: string, text: string, item: ProjectDependency, value: Json,
                  registries: map[string, string]) -> Result[ProjectDependency, SourceFailure]:
-    if not identifier(item.name) or item.name == 'std':
+    if not package_identifier(item.name) or item.name == 'std':
         return Err(invalid_dependency(filename, text, item, 'a dependency key must be an identifier other than \'std\''))
     if value is string:
         return with_range(filename, text, item, value)
@@ -276,7 +276,7 @@ fn read_registries(filename: string, text: string, tables: map[string, Json],
     let locations = section_lines(text, 'registries')
     for name, url in section:
         let line = field_line(locations, name, offset)
-        if not identifier(name) or url is not string or url == '':
+        if not package_identifier(name) or url is not string or url == '':
             let message = `registry '{name}' must be an identifier set to a git URL`
             return Err(manifest_failure(filename, message, text, line=line, code='E0343'))
         let problem = git_url_problem(url)

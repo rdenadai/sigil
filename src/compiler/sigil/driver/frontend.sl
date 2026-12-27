@@ -7,9 +7,9 @@ from check_command import check_command
 from codegen_driver import compile_object, emit_object
 from codegen_errors import CodegenError
 from formatter_command import format_command, format_input_packet
-from native_build import finish_build, finish_tests, prepare_build, prepare_tests
-from package_fetch import fetch_command
 from lexer_core import Token, scan, source_lines
+from native_build import finish_build, finish_tests, prepare_build, prepare_tests
+from package_commands import is_package_command, package_command
 from parser_ast import Node
 from parser_core import Parser
 
@@ -100,8 +100,8 @@ fn compile_before_executor() -> int32:
         return format_command(args, packet)
     if args.len() > 0 and args.get(0) == 'check':
         return check_command(args)
-    if args.len() > 0 and args.get(0) == 'fetch':
-        return fetch_command(args)
+    if args.len() > 0 and is_package_command(args.get(0)):
+        return package_command(args)
     if args.len() == 2 and args.get(0) == 'emit-object':
         return match packet:
             Ok(source) => object_status(source, '<stdin>', args.get(1))
@@ -118,7 +118,7 @@ const test_plan = prepare_tests(env.args())
 
 async fn main() -> Result[None, Error]:
     let args = env.args()
-    if args.len() > 0 and args.get(0) in ['check', 'fetch', 'fmt']:
+    if args.len() > 0 and (args.get(0) in ['check', 'fmt'] or is_package_command(args.get(0))):
         process.exit(project_status)
     if args.len() > 0 and args.get(0) == 'test':
         process.exit(await finish_tests(test_plan))
