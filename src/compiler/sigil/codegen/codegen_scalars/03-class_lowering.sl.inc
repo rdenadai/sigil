@@ -66,7 +66,7 @@
         if annotation.reference_module == '@bound-static':
             let selector = node.children.get(0)
             let reference = self.kinds.get(key(selector.kind, selector.token, selector.value))
-            let reader = self.unit.analysis.records.builtin_json_reader(kind)
+            let reader = self.json_reader_name(kind)
             if reference is Annotation and reference.reference_name == FROM_JSON and reader != '':
                 return self.lower_builtin_json_reader(selector, kind, reader)
             let template = self.layouts.record_layout(kind)

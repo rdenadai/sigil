@@ -1,3 +1,22 @@
+    fn json_reader_name(self, kind: string) -> string:
+        let family = self.json_collection_family(kind)
+        return family == '' ? self.unit.analysis.records.builtin_json_reader(kind) : `{family}_from_json`
+
+    fn json_collection_family(self, kind: string) -> string:
+        if list_element(kind) != '':
+            return 'list'
+        if map_parts(kind).len() == 2 and map_parts(kind).get(0) == 'string':
+            return 'map'
+        if kind != JSON_TYPE and option_part(kind) != '':
+            return 'option'
+        return ''
+
+    fn json_collection_element(self, kind: string) -> string:
+        if list_element(kind) != '':
+            return list_element(kind)
+        let members = map_parts(kind)
+        return members.len() == 2 ? members.get(1) : option_part(kind)
+
     fn lower_builtin_json_reader(self, node: Node, kind: string, name: string) -> Result[Operand, CodegenError]:
         let declared = self.signatures.get(qualified(JSON_MODULE, name))
         if declared is not Signature:
@@ -20,11 +39,10 @@
             target := record_static_name(layout.source_name, 'to_json')
             scope := layout.scope
         else:
-            let family = records.base(receiver.kind)
-            if family not in ['list', 'map', 'Option']:
+            let family = self.json_collection_family(receiver.kind)
+            if family == '':
                 return Err(unsupported(node))
-            let name = family == 'Option' ? 'option' : family
-            target := `{name}_to_json`
+            target := `{family}_to_json`
         let declared = self.signatures.get(qualified(scope, target))
         if declared is not Signature:
             return Err(unsupported(node))
@@ -40,7 +58,7 @@
         let callee = symbol(declared.module_name, declared.name)
         if declared.generics.names.len() != 0:
             let records = self.unit.analysis.records
-            let parameter = records.arguments(kind).get(records.base(kind) == 'map' ? 1 : 0)
+            let parameter = self.json_collection_element(kind)
             let bindings = {'$T': parameter}
             let returns = records.substitute(declared.return_type, bindings)
             signature := Signature(declared.name, declared.token, declared.parameters, declared.parameter_types,

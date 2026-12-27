@@ -125,7 +125,7 @@
             Err(problem) => self.annotation_issue(problem)
         names.set('GeneratedRefinementError', issue)
         for routine in parsed.nodes:
-            routines.append(self.rewrite_generated_node(routine, names, originals, offset))
+            routines.append(self.derived_source_node(routine, names, originals, offset))
         return routines
 
     fn bind_refinement_functions(self, nodes: list[Node]) -> None:
