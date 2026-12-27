@@ -70,11 +70,10 @@
                     (owner is ModuleExports ? owner.comptime_paths : {})
         let label = node.value
         let member = node.children.get(0)
-        let address = paths.get(label, '')
-        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1 and address == '':
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
             label := `{label}.{member.value}`
-            address := paths.get(label, '')
             member := member.children.get(0)
+        let address = paths.get(label, '')
         return address == '' ? None : Node('ClassMemberAccess', address, node.token, [member])
 
     fn module_expression(self, route: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
