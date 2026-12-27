@@ -119,6 +119,10 @@
         return changed ? Node(node.kind, node.value, node.token, parts) : node
 
     fn annotation(self, node: Node, scope: Option[GenericParameters] = None) -> string:
+        if node.kind == 'GroupedReturnType':
+            let kind = self.annotation(node.children.get(0), scope)
+            self.annotate(node, kind)
+            return kind
         let generics = scope ?? self.active_generics
         let receiver = self.current_class == '' ? '' : self.self_kind
         let result = self.records.annotation(self.resolve_array_lengths(node), generics.names, generics.aliases, receiver)

@@ -209,15 +209,16 @@
         let irrefutable_arm = false
         let patterns: list[Node] = []
         let family = self.records.base(subject)
+        let union_subject = family == 'Union' or (family == 'Option' and self.records.base(self.records.arguments(subject).get(0)) == 'Union')
         if family == 'tuple' and (not self.fixed_tuple_matchable(subject) or self.records.frozen_class_cycle(subject) != ''):
             self.skip(node.token)
             return ''
         let optional_class = family == 'Option' and self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout
-        if (family not in ['Result', 'tuple'] and not optional_class and self.records.contains_class(subject)) or (self.class_order.len() != 0 and self.composite_enum_match(subject)):
+        if ((family not in ['Result', 'tuple'] and not optional_class and not union_subject and self.records.contains_class(subject)) or
+            (self.class_order.len() != 0 and self.composite_enum_match(subject))):
             self.skip(node.token)
             return ''
         let enumeration = self.records.enum_type(subject)
-        let union_subject = family == 'Union' or (family == 'Option' and self.records.base(self.records.arguments(subject).get(0)) == 'Union')
         if union_subject:
             for member in self.union_members(subject):
                 if self.records.enum_type(member) is not None:

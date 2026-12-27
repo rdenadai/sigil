@@ -226,6 +226,12 @@
         return false
 
     fn place_protocol(self, node: Node, concrete: string, target: string, interface_layout: RecordLayout, anchor: Token, checked: bool = false) -> None:
+        if self.records.base(concrete) == 'Union':
+            for member in self.records.arguments(concrete):
+                self.place_protocol(node, member, target, interface_layout, anchor, checked)
+                if self.errors.len() != 0 or self.unsupported is not None:
+                    return
+            return
         if self.records.protocol_layout(concrete) is not None:
             let failure = self.records.value_conformance(concrete, target, self.active_generics)
             if failure != '':

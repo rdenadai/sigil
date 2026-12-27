@@ -100,6 +100,47 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_protocol_uses_the_witness_of_the_active_union_member(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Named:
+    fn name(self) -> string
+
+class Cat:
+    value: string = 'cat'.upper()
+    pub fn name(self) -> string:
+        return self.value
+
+class Dog:
+    value: string = 'dog'.upper()
+    pub fn name(self) -> string:
+        return self.value
+
+fn pick(cat: bool) -> (Union[Cat, Dog]):
+    if cat:
+        return Cat()
+    return Dog()
+
+fn name(value: Named) -> string:
+    return value.name()
+
+fn by_pattern(value: Union[Cat, Dog]) -> string:
+    return match value:
+        cat: Cat => cat.name()
+        dog: Dog => dog.name()
+
+fn main():
+    let stored = pick(true)
+    print(name(stored))
+    print(name(pick(false)))
+    print(by_pattern(stored))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "CAT\nDOG\nCAT\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_propagates_protocol_errors_across_modules(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "checks.sl").write_text(
         """module checks

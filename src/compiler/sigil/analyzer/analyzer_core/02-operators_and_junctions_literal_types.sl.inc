@@ -130,11 +130,13 @@
                 hint := element
         let element = hint
         let deferred: list[Node] = []
+        let spreads = false
         for item in node.children:
             if hint == '' and self.needs_collection_context(item, direct=true):
                 deferred.append(item)
                 continue
             let spread = item.kind == 'SpreadExpression' and family == 'list'
+            spreads := spreads or spread
             let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, hint)
             if actual == '':
                 return ''
@@ -151,7 +153,11 @@
                 self.error(item.token, 'E0300', `Cannot assign {placed} to {hint}`)
                 return ''
             if element != '' and element != placed:
-                # Joining heterogeneous or widened collection elements is a separate semantic path.
+                if family == 'list' and hint == '' and not spreads:
+                    let joined = self.widen_scalar_union(element, placed)
+                    if joined != '':
+                        element := joined
+                        continue
                 self.skip(item.token)
                 return ''
             element := placed
@@ -167,6 +173,19 @@
                 return ''
         let shape = family == 'array' ? [element, string(node.children.len())] : [element]
         return self.checked_collection(self.records.apply_type(family, shape), node.token)
+
+    fn widen_scalar_union(self, left: string, right: string) -> string:
+        if self.records.base(left) != 'Union' and self.records.base(right) != 'Union':
+            return ''
+        let joined = self.records.union_type([left, right])
+        let members = self.records.arguments(joined)
+        for member in members:
+            if member not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
+                return ''
+            for other in members:
+                if other != member and self.records.accepts(other, member):
+                    return ''
+        return joined
 
     fn check_key_conversion(self, target: string, source: string, value: Node) -> bool:
         if not self.records.merges_key_values(target, source):

@@ -1,4 +1,10 @@
     fn protocol_value_issue(self, concrete: string, target: string, generics: GenericParameters, token: Token) -> Option[AnalysisIssue]:
+        if self.records.base(concrete) == 'Union':
+            for member in self.records.arguments(concrete):
+                let issue = self.protocol_value_issue(member, target, generics, token)
+                if issue is AnalysisIssue:
+                    return issue
+            return None
         if target in [CORE_EQUATABLE, CORE_HASHABLE]:
             let protocol_name = target == CORE_HASHABLE ? 'Hashable' : 'Equatable'
             let base = self.records.base(concrete)
