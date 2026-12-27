@@ -439,18 +439,20 @@
 
     pub fn install_prelude(self, catalog: map[string, Node]) -> None:
         self.records.prelude := catalog
-        for source_name in ['Error', 'Stringable']:
+        let error_entry = catalog.get('Error')
+        if error_entry is Node:
+            let name = 'sigil_module_3_std_8_language_4_core___Error'
+            self.records.declare_protocol(name, error_entry.token, self.empty_generics, 'Error')
+            let layout = self.records.protocol_layout(name)
+            if layout is RecordLayout:
+                self.define_protocol(error_entry, layout)
+        for source_name in ['Equatable', 'Hashable', 'Stringable']:
             let entry = catalog.get(source_name)
             if entry is Node:
-                let name = `sigil_module_3_std_8_language_4_core___{source_name}`
-                self.records.declare_protocol(name, entry.token, self.empty_generics, source_name)
-                let layout = self.records.protocol_layout(name)
-                if layout is RecordLayout:
-                    self.define_protocol(entry, layout)
-        for source_name in ['Equatable', 'Hashable']:
-            let entry = catalog.get(source_name)
-            if entry is Node:
-                let canonical = source_name == 'Equatable' ? CORE_EQUATABLE : CORE_HASHABLE
+                let canonical = match source_name:
+                    'Equatable' => CORE_EQUATABLE
+                    'Hashable' => CORE_HASHABLE
+                    _ => CORE_STRINGABLE
                 self.records.declare_protocol(canonical, entry.token, self.empty_generics)
                 let layout = self.records.protocol_layout(canonical)
                 if layout is RecordLayout:

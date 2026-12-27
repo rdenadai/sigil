@@ -17,6 +17,9 @@
             return ''
         let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         let contextual = self.records.is_callable_kind(target) ? self.records.arguments(target) : []
+        let pure_callback = self.records.base(target) == 'PureCallable' and required.len() == 0
+        if pure_callback and not self.capture_types:
+            self.capture_purity := true
         let types: list[string] = []
         for index in 0..params.children.len():
             let param = params.children.get(index)
@@ -52,6 +55,7 @@
         self.effect_coverage := []
         self.finally_depth := 0
         let scope = self.scope
+        let first_binding = self.bindings.len()
         self.scope := `{scope}.lambda`
         for index in 0..params.children.len():
             let param = params.children.get(index)
@@ -62,6 +66,7 @@
             self.bindings.append(Binding { name: param.value, type_name: kind, mutable: true, parameter: true,
                                            scope: self.scope, token: param.token })
         let value = body.get(0)
+        let first_annotation = self.annotations.len()
         let inferred = self.expression_type(value, result)
         self.scope := scope
         self.lambda_depth -= 1
@@ -74,8 +79,21 @@
         if result != '' and result != 'none' and not self.can_store(result, inferred, value):
             self.error(value.token, 'E0300', `Cannot return {self.records.shown(inferred)} from lambda returning {self.records.shown(result)}`)
             return ''
-        types.append(result == '' ? inferred : result)
-        let family = required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)
+        let returned = result == '' ? inferred : result
+        if pure_callback:
+            for index in first_annotation..self.annotations.len():
+                let info = self.annotations.get(index)
+                let binding = info.binding_index
+                if binding >= 0 and binding < first_binding and self.bindings.get(binding).scope != 'module':
+                    self.skip(info.token)
+                    return ''
+            let name = `<lambda:{node.token.line}:{node.token.column}>`
+            let body = [Node('ReturnStatement', '', value.token, [value])]
+            let signature = Signature(name, node.token, params.children, types.clone(), returned, body, self.empty_generics)
+            signature.module_name := self.module_name
+            self.pure_callbacks.append(FunctionReference(signature, node.token))
+        types.append(returned)
+        let family = pure_callback ? 'PureCallable' : required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)
         return self.records.apply_type(family, types)
 
     fn named_function_value(self, node: Node, candidate: Signature) -> string:
@@ -210,11 +228,7 @@
             if needed != actual:
                 self.place_protocol(value, actual, needed, interface_layout, placement ?? value.token)
             return true
-        if (self.records.base(needed) == 'PureCallable' and
-            (self.records.base(actual).starts_with('fn:') or self.records.base(actual) == 'Lambda') and
-            self.records.arguments(needed) == self.records.arguments(actual)):
-            # This callable still needs a contextual purity proof before it can occupy this slot.
-            self.skip(value.token)
+        if self.defer_pure_callback(needed, actual, value):
             return true
         if self.records.accepts(target, actual):
             if target != actual and self.records.base(target) == 'tuple...' and self.records.base(actual) in ['tuple', 'tuple...']:
@@ -224,6 +238,25 @@
             let number = self.integer_constant(value)
             return number is not None and fits_integer(target, number ?? 0)
         return false
+
+    fn defer_pure_callback(self, target: string, actual: string, value: Node) -> bool:
+        if self.records.base(target) != 'PureCallable':
+            return false
+        let family = self.records.base(actual)
+        if (not (family.starts_with('fn:') or family == 'Lambda') or
+            self.records.arguments(target) != self.records.arguments(actual) or callable_effects(actual).len() != 0):
+            return false
+        let source = value
+        loop source.kind == 'Parenthesized':
+            source := source.children.get(0)
+        for reference in self.function_references:
+            if reference.token == source.token:
+                let routine = reference.target
+                if routine.module_name != '' and not routine.class_callable and routine.generics.names.len() == 0:
+                    self.pure_callbacks.append(reference)
+                    return true
+        self.skip(source.token)
+        return true
 
     fn place_protocol(self, node: Node, concrete: string, target: string, interface_layout: RecordLayout, anchor: Token, checked: bool = false) -> None:
         if self.records.base(concrete) == 'Union':
@@ -240,21 +273,35 @@
         if concrete.contains('$'):
             self.skip(node.token)
             return
+        let pure_witness = false
         for method in interface_layout.methods.values():
-            if (method.is_static or method.signature.pure or method.signature.asynchronous and
+            if (method.is_static or method.signature.asynchronous and
                 (method.signature.return_type.contains('$Self') or method.signature.parameter_types.contains('$Self'))):
                 self.skip(node.token)
                 return
+            if method.signature.pure:
+                let implementation = self.classes.get(self.records.base(concrete))
+                if (self.module_name != '$entry' or implementation is not ClassLayout or
+                    implementation.module_name != '$entry' or implementation.generics.names.len() != 0):
+                    self.skip(node.token)
+                    return
+                pure_witness := true
         if not checked:
             let failure = self.protocol_value_issue(concrete, target, self.active_generics, anchor)
             if failure is AnalysisIssue:
                 let _ = self.annotation_issue(failure)
                 return
+            if target == CORE_STRINGABLE and self.records.get(concrete) is RecordLayout:
+                let display = self.records.shown(concrete, source_types=true)
+                if not self.check_composite_text(concrete, anchor, 'E0305', `Type '{display}' has no text`, {}):
+                    return
             self.protocol_placements.append(ProtocolPlacement(concrete, target, self.active_generics, anchor))
         let witness = ProtocolWitness { concrete: concrete, requirement: target }
         if self.protocol_witnesses.contains(witness):
             return
         self.protocol_witnesses.append(witness)
+        if pure_witness:
+            self.pure_protocol_placements.append(ProtocolPlacement(concrete, target, self.active_generics, anchor))
         let bindings = self.records.bindings(interface_layout, target)
         for parent in interface_layout.parents:
             let requirement = self.records.substitute(parent, bindings)

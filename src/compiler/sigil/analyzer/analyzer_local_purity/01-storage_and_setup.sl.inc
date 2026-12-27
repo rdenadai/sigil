@@ -214,7 +214,10 @@ class LocalPurity:
             return PurityFailure { token: signature.token }
         for kind in signature.parameter_types:
             if not text_scalar(kind) and kind != 'none':
-                if not self.structural(kind, unit, {}):
+                let pure_callable = unit.layouts.base(kind) == 'PureCallable'
+                let interface_layout = unit.layouts.protocol_layout(kind)
+                let method_only = interface_layout is RecordLayout and interface_layout.fields.len() == 0
+                if not pure_callable and not method_only and not self.structural(kind, unit, {}):
                     return PurityFailure { token: signature.token }
                 self.borrowed_inputs := true
         # Discoveries in one branch can supply a new dynamic receiver to an earlier branch.

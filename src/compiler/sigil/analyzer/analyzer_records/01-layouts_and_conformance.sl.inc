@@ -8,6 +8,7 @@ from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParamete
 
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
+export const CORE_STRINGABLE = 'sigil_module_3_std_8_language_4_core___Stringable'
 export const CORE_DEFAULT = 'sigil_module_3_std_8_language_4_core___Default'
 export const CORE_PARSABLE = 'sigil_module_3_std_8_language_4_core___Parsable'
 export const CORE_BOUNDED = 'sigil_module_3_std_8_language_4_core___Bounded'
@@ -308,6 +309,7 @@ export class RecordLayouts:
         let builtin = match name:
             'Equatable' => CORE_EQUATABLE
             'Hashable' => CORE_HASHABLE
+            'Stringable' => CORE_STRINGABLE
             _ => ''
         return self.protocols.get(builtin) is RecordLayout ? builtin : name
 

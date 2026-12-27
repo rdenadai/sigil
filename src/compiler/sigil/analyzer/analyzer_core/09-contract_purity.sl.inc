@@ -1,8 +1,12 @@
-    fn has_contract_clause(self, node: Node) -> bool:
-        if node.kind == 'ContractClause':
+    fn needs_proof_annotations(self, node: Node) -> bool:
+        if node.kind == 'ContractClause' or self.has_pure_signature(node):
             return true
+        if node.kind == 'TypeAnnotation' and node.value == 'CALLABLE' and node.children.len() > 0:
+            let written = node.children.get(node.children.len() - 1)
+            if written.kind == 'EffectList' and written.value == 'explicit' and written.children.len() == 0:
+                return true
         for part in node.children:
-            if self.has_contract_clause(part):
+            if self.needs_proof_annotations(part):
                 return true
         return false
 

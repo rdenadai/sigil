@@ -35,6 +35,12 @@
             let failure = self.sequence(node.children, module_name, owner)
             if failure is PurityFailure:
                 return failure
+            if info.reference_module == '@protocol-method' and unit is ModuleExports:
+                let interface_layout = unit.layouts.protocol_layout(self.resolved_type(info.reference_name, module_name))
+                if interface_layout is RecordLayout:
+                    let method = interface_layout.methods.get(node.value)
+                    if method is ClassMethod and method.signature.pure:
+                        return None
             if info.reference_module in ['@method', '@method-fallback', '@super']:
                 return self.dispatch(node, info, module_name)
             if info.reference_module == '@collection':

@@ -280,6 +280,12 @@
             return None
         if address == '@alias-cast':
             return self.cast_arguments(invocation, module_name)
+        if address == '' and info.binding_index >= 0:
+            let binding = self.binding(info.binding_index, module_name)
+            let unit = self.units.get(module_name)
+            if (binding is Binding and unit is ModuleExports and
+                unit.layouts.base(self.resolved_type(binding.type_name, module_name)) == 'PureCallable'):
+                return self.storage(binding, site, writing=false)
         if address != '' and address != '@builtin-spread' or info.binding_index >= 0:
             return PurityFailure { token: site.token }
         if invocation.value == 'super' and owner != '':

@@ -32,7 +32,12 @@
                 let adapter = `{witness}.method.{encoding.hex(encoding.utf8(method_name))}`
                 if required is not ClassMethod or required.is_static or required.signature.asynchronous:
                     return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
-                if concrete_class is LoweredClass:
+                let provided_text = (layout.name == CORE_STRINGABLE and method_name == 'to_string' and
+                    (concrete_record is LoweredRecord or concrete_class is LoweredClass and concrete_class.method(method_name) is None))
+                if provided_text:
+                    try self.emit_protocol_text(sections, adapter, concrete, required.node, concrete_record is LoweredRecord)
+                    entries.append(`ptr {adapter}`)
+                else if concrete_class is LoweredClass:
                     let actual = concrete_class.method(method_name)
                     if actual is not ClassMethod or not self.witness_method_matches(concrete_class, required.signature, actual):
                         return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
@@ -57,6 +62,18 @@
                 let parent_table = protocol_witness_name(parent, concrete)
                 entries.append(`ptr {parent_table}`)
             sections.append(`{witness} = private constant [{entries.len()} x ptr] [{', '.join(entries)}]`)
+        return Ok(None)
+
+    fn emit_protocol_text(self, sections: list[string], adapter: string, concrete: string,
+                          node: Node, boxed: bool) -> Result[None, CodegenError]:
+        self.lines := []
+        self.allocations := []
+        let value = boxed ? self.boxed_record('%data', concrete) : '%data'
+        let text = try self.format_text(Operand { kind: concrete, value: value }, node)
+        self.lines.append(`    ret ptr {text.value}`)
+        for line in self.defined_function(`internal ptr {adapter}(ptr %data)`, self.lines):
+            sections.append(line)
+        self.allocations := []
         return Ok(None)
 
     fn witness_method_matches(self, concrete: LoweredClass, required: Signature, method: ClassMethod) -> bool:

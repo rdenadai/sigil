@@ -75,6 +75,9 @@
             if object_layout is ClassLayout and self.root_method(actual, 'clone') is None:
                 return `Protocol 'Cloneable' requires method 'clone'`
             return bound_failure(self.shown(actual), 'Cloneable')
+        if protocol_name == CORE_STRINGABLE and (layout is RecordLayout or
+            object_layout is ClassLayout and self.root_method(actual, 'to_string') is None):
+            return ''
         if required_layout is RecordLayout:
             if required_layout.parents.len() > 0:
                 let bindings = self.bindings(required_layout, required)
@@ -125,7 +128,7 @@
         let accepts = match protocol_name:
             'Hashable' => self.hashable(actual, active, 0)
             'Comparable' => numeric_type(actual) and actual != 'complex' or actual in ['string', 'char']
-            'Sized' => actual == 'string' or self.base(actual) == 'list'
+            'Sized' => actual == 'string' or self.base(actual) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']
             'Addable' => numeric_type(actual) or actual == 'string'
             'Subtractable' => numeric_type(actual)
             'Multipliable' => numeric_type(actual)

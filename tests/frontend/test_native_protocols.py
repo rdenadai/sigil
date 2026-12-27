@@ -11,6 +11,36 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_result_carries_a_class_error_through_a_protocol(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Unavailable:
+    pub message: string
+    pub waited: int64
+
+    fn new(message: string, waited: int64):
+        self.message = message
+        self.waited = waited
+
+fn fail() -> Result[int64, Error]:
+    return Err(Unavailable('temporarily unavailable'.upper(), 7))
+
+fn describe(issue: Error) -> string:
+    return match issue:
+        temporary: Unavailable => `{temporary.message}: {temporary.waited}`
+        _ => issue.message
+
+fn main():
+    match fail():
+        Ok(value) => print(value)
+        Err(issue) => print(describe(issue))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "TEMPORARILY UNAVAILABLE: 7\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_forwards_an_existing_error_protocol_value(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "relay.sl").write_text(
         """module relay
@@ -138,6 +168,29 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "CAT\nDOG\nCAT\n", "")
+
+
+@pytest.mark.e2e
+def test_native_stringable_witness_formats_a_record_and_a_default_class(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Plain:
+    pub n: int32 = 1
+
+record Item:
+    n: int32
+    text: string
+
+fn show(value: Stringable) -> string:
+    return value.to_string()
+
+fn main():
+    print(show(Plain()))
+    print(show(Item { n: 42, text: 'sigil'.upper() }))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "Plain\nItem { n: 42, text: SIGIL }\n", "")
 
 
 @pytest.mark.e2e

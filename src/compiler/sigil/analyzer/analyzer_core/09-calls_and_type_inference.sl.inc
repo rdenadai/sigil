@@ -229,7 +229,7 @@
                 if needed != actual:
                     self.place_protocol(value, actual, needed, protocol_target, value.token)
                 continue
-            if actual != '' and not self.records.accepts(wanted, actual):
+            if actual != '' and not self.records.accepts(wanted, actual) and not self.defer_pure_callback(needed, actual, value):
                 let message = parent_pool ? `Super argument '{signature.parameters.get(part).value}' type mismatch` : `Argument {part + 1} expects {self.records.shown(wanted)}, got {self.records.shown(actual)}`
                 let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(part).value}' is declared as {wanted}`
                 let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`

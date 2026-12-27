@@ -1,6 +1,15 @@
     fn purity_annotations_needed(self, nodes: list[Node]) -> bool:
         if self.module_name != '$entry':
             return self.module_name != ''
+        for unit in self.modules.values():
+            for signature in unit.functions.values():
+                for parameter in signature.parameter_types:
+                    if parameter.contains('PureCallable['):
+                        return true
+            for layout in unit.layouts.protocols.values():
+                for method in layout.methods.values():
+                    if method.signature.pure:
+                        return true
         for parsed in nodes:
             let node = self.unwrap_derived(parsed)
             let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
@@ -8,15 +17,8 @@
                 return true
             if declaration.kind == 'TestDeclaration' and declaration.children.len() > 1:
                 return true
-            if self.has_contract_clause(declaration):
+            if self.needs_proof_annotations(declaration):
                 return true
-            if self.has_pure_signature(declaration):
-                return true
-            if declaration.kind == 'ClassDeclaration':
-                for part in declaration.children:
-                    let method = part.kind == 'FinishingMethod' ? part.children.get(0) : part
-                    if method.kind == 'ClassMethod' and self.has_pure_signature(method.children.get(1)):
-                        return true
         return false
 
     fn has_pure_signature(self, node: Node) -> bool:
@@ -90,6 +92,73 @@
                             continue
                 if method.signature.pure and not method.is_abstract:
                     self.check_purity(method.signature, `{layout.node.value}.{name}`, fields, owner=layout.name)
+
+    fn check_pure_callbacks(self) -> None:
+        for reference in self.pure_callbacks:
+            let routine = reference.target
+            let name = routine.name.starts_with('<lambda:') ? 'This function' : `'{routine.name}'`
+            let note = 'A pure function is needed because the type that receives it ends with `& {}`'
+            if routine.blocking:
+                self.error(reference.token, 'E0393', `{name} is not pure: it can block`, note=note)
+                continue
+            if (routine.asynchronous or routine.effects.len() != 0 or routine.generator_element != '' or
+                routine.finish_parameter != '' or routine.c_import_name != ''):
+                self.skip(reference.token)
+                continue
+            if routine.pure:
+                continue
+            let address = routine.module_name
+            let home = address == self.module_name ? self.exports : self.modules.get(address)
+            if home is not ModuleExports or routine.native_intrinsic != '':
+                self.skip(reference.token)
+                continue
+            let quick = address == self.module_name ? self.initial_purity(routine, routine.name, {}) : PurityFailure { token: routine.token }
+            let failure = quick is PurityFailure and quick.description == '' ? prove_local_purity(routine, address, home, self.modules) : quick
+            if failure is PurityFailure:
+                if failure.description == '':
+                    self.skip(reference.token)
+                else:
+                    let where = address == self.module_name ? `See line {failure.token.line}. ` : ''
+                    self.error(reference.token, 'E0393', `{name} is not pure: it {failure.description}`, note=`{where}{note}`)
+
+    fn check_pure_protocol_dispatch(self) -> None:
+        for placement in self.pure_protocol_placements:
+            let required = self.records.protocol_layout(placement.requirement)
+            let base = self.classes.get(placement.concrete)
+            if required is not RecordLayout or base is not ClassLayout:
+                self.skip(placement.token)
+                continue
+            let checked: set[string] = {}
+            for instance in self.class_order:
+                if instance.is_abstract or not instance.order.contains(base.name):
+                    continue
+                if instance.generics.names.len() != 0:
+                    self.skip(placement.token)
+                    break
+                for name, requirement in required.methods:
+                    if not requirement.signature.pure:
+                        continue
+                    let owner = self.find_class_owner(instance, name, method=true)
+                    if owner is not ClassLayout or owner.module_name != self.module_name:
+                        self.skip(placement.token)
+                        break
+                    let implementation = owner.methods.get(name)
+                    if implementation is not ClassMethod:
+                        self.skip(placement.token)
+                        break
+                    if not checked.add(`{owner.name}.{name}`):
+                        continue
+                    let failure = prove_local_purity(implementation.signature, self.module_name, self.exports,
+                                                       self.modules, owner=owner.name)
+                    if failure is not PurityFailure:
+                        continue
+                    if failure.description == '':
+                        self.skip(placement.token)
+                    else:
+                        let subject = `'{base.node.value}' does not fit '{required.source_name}': '{owner.node.value}.{name}' is not pure`
+                        let note = `See line {failure.token.line}. A pure function is needed because the protocol declares '{name}' pure`
+                        self.error(placement.token, 'E0393', `{subject}: it {failure.description}`, note=note)
+                    break
 
     fn strip_finishes(self, node: Node) -> Node:
         if node.kind == 'ClassDeclaration':
@@ -449,6 +518,8 @@
             if self.module_name != '':
                 self.publish_readonly_lists(nodes)
                 self.publish_purity()
+                self.check_pure_callbacks()
+                self.check_pure_protocol_dispatch()
                 self.check_purity_promises()
                 self.check_contract_proofs()
                 self.check_property_generators()
