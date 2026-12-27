@@ -67,9 +67,7 @@
         if kind == 'NoneLiteral':
             return Ok(value.kind == 'none' or family == 'Option' and value.items.len() == 0)
         if kind == 'TypePattern':
-            let wanted = match self.records.annotation(pattern.children.get(1)):
-                Ok(kind) => kind
-                Err(_) => ''
+            let wanted = self.bound_annotation(pattern.children.get(1), scope)
             if wanted == '':
                 return Err(unsupported(pattern))
             let selected = value

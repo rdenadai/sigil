@@ -47,9 +47,7 @@
             return Err(unsupported(node))
         let kind = ''
         if size == 2:
-            kind := match self.records.annotation(node.children.get(0)):
-                Ok(written) => written
-                Err(_) => ''
+            kind := self.bound_annotation(node.children.get(0), locals)
             if kind == '':
                 return Err(unsupported(node))
         let value = try self.evaluate(node.children.get(size - 1), locals, depth, kind)

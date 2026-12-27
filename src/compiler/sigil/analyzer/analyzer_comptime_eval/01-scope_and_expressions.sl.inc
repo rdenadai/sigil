@@ -33,11 +33,14 @@ class ConstantScope:
     pub writable: bool
     pub method_class: string = ''
     pub constructing: bool = false
+    pub types: map[string, string] = {}
 
     fn new(values: map[string, ConstantValue], parent: Option[ConstantScope] = None, writable: bool = true):
         self.values = values
         self.parent = parent
         self.writable = writable
+        if parent is ConstantScope:
+            self.types := parent.types
 
     pub fn owner(self, name: string) -> Option[ConstantScope]:
         if self.values.contains(name):
