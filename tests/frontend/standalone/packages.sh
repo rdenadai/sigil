@@ -30,7 +30,7 @@ cmp -- sigil.lock "$scratch/lock.toml"
 
 "$compiler" fmt --check main.sl
 diagnostics=$("$compiler" lint --format=json main.sl)
-[[ "$diagnostics" == *'"diagnostics":[]}' ]]
+[[ "$diagnostics" =~ \"diagnostics\":[[:space:]]*\[\] ]]
 [[ $("$compiler" run --build-dir "$scratch/build" main.sl) == 'hello, world' ]]
 "$compiler" remove library
 cmp -- sigil.toml "$scratch/original.toml"
