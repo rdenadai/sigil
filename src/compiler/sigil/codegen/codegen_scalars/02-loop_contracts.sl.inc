@@ -5,7 +5,7 @@
             if clause.value == 'decreases':
                 previous := self.entry_slot('i64')
                 self.lines.append(`    store i64 -1, ptr {previous}`)
-            checks.append(LoopContract { clause: clause, previous: previous })
+            checks.append(LoopContract(clause, previous))
         return checks
 
     fn loop_contract_names(self, node: Node, name: string) -> bool:

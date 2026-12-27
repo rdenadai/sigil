@@ -102,9 +102,13 @@ record LoopLabels:
     exit: string
     scope_start: int64
 
-record LoopContract:
-    clause: Node
-    previous: string = ''
+class LoopContract:
+    pub clause: Node
+    pub previous: string
+
+    fn new(clause: Node, previous: string):
+        self.clause = clause
+        self.previous = previous
 
 record RangeBounds:
     start: string
