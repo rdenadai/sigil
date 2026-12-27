@@ -107,7 +107,7 @@ export fn read_lock(folder: string, display: string) -> Result[map[string, LockE
         Ok(tables) => lock_entries(tables, display)
         Err(issue) => Err(bad_lock(display, issue.message))
 
-fn quote_toml(text: string) -> string:
+export fn quote_toml(text: string) -> string:
     let pieces: list[string] = ['"']
     let digits = '0123456789abcdef'
     for letter in text:

@@ -144,3 +144,68 @@ def test_native_update_refreshes_only_requested_packages(
     result = native(native_codegen, "update", f"--target={root}", search_path=str(tools))
     assert (result.returncode, result.stderr) == (0, "Updated sigil.lock\n")
     assert parse_lock(lock.read_text(), str(lock))["beta"].version == "1.1.0"
+
+
+def test_native_add_remove_preserves_manifest_and_rolls_back_failed_resolution(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    root = tmp_path / "app"
+    dependency = tmp_path / "library"
+    package(root, "app")
+    package(dependency, "library")
+    manifest = root / "sigil.toml"
+    manifest.write_text(manifest.read_text() + '\n[dependencies]\n# This comment stays.\n\n[lint]\nunused = false\n')
+    manifest.chmod(0o640)
+    original = manifest.read_bytes()
+    lock = root / "sigil.lock"
+
+    def command(*args: str, python: bool = False) -> subprocess.CompletedProcess[str]:
+        argv = [sys.executable, "-m", "src.cli", *args] if python else [str(native_codegen), *args]
+        env = {**os.environ, "PATH": os.environ["PATH"] if python else "", "PYTHONPATH": str(ROOT)}
+        return subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, timeout=30)
+
+    added = command("add", "library", "--path", "../library")
+    assert (added.returncode, added.stderr) == (0, "Updated sigil.lock\n")
+    after = manifest.read_bytes()
+    assert after == original.replace(b"# This comment stays.\n", b'# This comment stays.\nlibrary = { path = "../library" }\n')
+    prior = lock.read_bytes()
+    assert manifest.stat().st_mode & 0o777 == 0o640
+
+    failed = command("add", "absent", "--path", "../missing")
+    assert failed.returncode == 1
+    assert "path dependency 'absent' not found" in failed.stderr
+    assert manifest.read_bytes() == after and lock.read_bytes() == prior
+
+    removed = command("remove", "library")
+    assert (removed.returncode, removed.stderr) == (0, "Updated sigil.lock\n")
+    assert manifest.read_bytes() == original
+    empty = lock.read_bytes()
+    lock.unlink()
+    assert command("add", "library", "--path", "../library", python=True).returncode == 0
+    assert manifest.read_bytes() == after and lock.read_bytes() == prior
+    assert command("remove", "library", python=True).returncode == 0
+    assert manifest.read_bytes() == original and lock.read_bytes() == empty
+
+
+def test_native_remove_workspace_member_dependency_updates_shared_lock(native_codegen: Path, tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    member = workspace / "member"
+    package(workspace, "workspace", workspace='["consumer", "member"]')
+    package(workspace / "consumer", "consumer", {"member": '{ path = "../member" }'})
+    package(member, "member", {"extra": '{ path = "../extra" }'})
+    package(workspace / "extra", "extra")
+    locked = native(native_codegen, "fetch", str(workspace))
+    assert locked.returncode == 0, locked.stderr
+    lock = workspace / "sigil.lock"
+    assert set(parse_lock(lock.read_text(), str(lock))) == {"member", "extra"}
+    removed = subprocess.run(
+        [native_codegen, "remove", "extra"],
+        cwd=member,
+        env={**os.environ, "PATH": ""},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert (removed.returncode, removed.stderr) == (0, "Updated sigil.lock\n")
+    assert set(parse_lock(lock.read_text(), str(lock))) == {"member"}
+    assert not (member / "sigil.lock").exists()

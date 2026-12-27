@@ -1,6 +1,7 @@
 import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
+from package_edit import edit_package_command
 from package_fetch import PackageSync, fetch_command, package_target, sync_packages
 from project_lock import pinned_source
 from project_manifest import ProjectManifest, manifest_failure, package_identifier
@@ -154,7 +155,7 @@ fn update_command(args: list[string]) -> int32:
         Err(issue) => command_error(issue.message)
 
 export fn is_package_command(name: string) -> bool:
-    return name in ['new', 'fetch', 'tree', 'update']
+    return name in ['new', 'fetch', 'tree', 'update', 'add', 'remove']
 
 export fn package_command(args: list[string]) -> int32:
     return match args.get(0):
@@ -162,4 +163,6 @@ export fn package_command(args: list[string]) -> int32:
         'fetch' => fetch_command(args)
         'tree' => tree_command(args)
         'update' => update_command(args)
+        'add' => edit_package_command(args, true)
+        'remove' => edit_package_command(args, false)
         _ => 2

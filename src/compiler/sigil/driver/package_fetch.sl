@@ -88,7 +88,7 @@ fn lock_project(project: ProjectManifest) -> Result[ProjectManifest, SourceFailu
 fn member_error(project: ProjectManifest, member: string, message: string) -> SourceFailure:
     return manifest_failure(project.filename, `workspace member '{member}': {message}`, code='E0343')
 
-fn workspace_roots(project: ProjectManifest) -> Result[list[ProjectManifest], SourceFailure]:
+fn workspace_roots(project: ProjectManifest, replacement: Option[ProjectManifest]) -> Result[list[ProjectManifest], SourceFailure]:
     let members = project.members
     if members is not list[string]:
         return Ok([project])
@@ -104,7 +104,8 @@ fn workspace_roots(project: ProjectManifest) -> Result[list[ProjectManifest], So
             return Err(member_error(project, member, 'not a folder'))
         if canonical_path(folder) != folder:
             return Err(member_error(project, member, 'a member cannot be reached through a symlink'))
-        let manifest = try read_package_manifest(folder, path.join(member, 'sigil.toml'))
+        let manifest = replacement is ProjectManifest and (canonical_path(replacement.root) ?? replacement.root) == folder ?
+                       replacement : try read_package_manifest(folder, path.join(member, 'sigil.toml'))
         if manifest.members is not None:
             return Err(member_error(project, member, 'a member cannot be a workspace'))
         let previous = names.get(manifest.name)
@@ -206,19 +207,66 @@ fn fetch_remote(request: GitRequest) -> Result[LockEntry, Error]:
     return Ok(LockEntry { source: package.source, version: package.version,
                           checksum: package.checksum, repository: '' })
 
+export record ManifestEdit:
+    filename: string
+    before: string
+    after: string
+
+fn replace_manifest_text(edit: ManifestEdit, restore: bool = false) -> Result[None, Error]:
+    let expected = restore ? edit.after : edit.before
+    let desired = restore ? edit.before : edit.after
+    let actual = try read_metadata(edit.filename, edit.filename, false)
+    if expected != actual:
+        return Err(manifest_failure(edit.filename, `'{edit.filename}' changed during the package command`))
+    if expected == desired:
+        return Ok(None)
+    let mode = try publication_mode(edit.filename, edit.filename)
+    let work = try temporary_folder(path.parent(edit.filename))
+    return publish_lock(work, edit.filename, desired, mode)
+
+fn report_rollback(edit: ManifestEdit, issue: Result[None, Error], message: string) -> Result[None, Error]:
+    return match replace_manifest_text(edit, restore=true):
+        Ok(_) => issue
+        Err(problem) => Err(manifest_failure(edit.filename, `{message}; could not restore '{edit.filename}': {problem.message}`))
+
+fn publish_edited_lock(work: string, target: string, edit: ManifestEdit, text: string, mode: int32) -> Result[None, Error]:
+    let staged = path.join(work, 'lock')
+    let written = fs.write_text(staged, text)
+    let staged_ok = match written:
+        Ok(_) => Ok(None)
+        Err(issue) => abandon_lock(work, staged, issue)
+    try staged_ok
+    let installed = replace_manifest_text(edit)
+    let changed = match installed:
+        Ok(_) => Ok(None)
+        Err(_) => clear_staged_lock(work, staged, installed)
+    try changed
+    let final = install_lock(work, staged, target, mode)
+    return match final:
+        Ok(_) => final
+        Err(issue) => report_rollback(edit, final, issue.message)
+
+fn clear_staged_lock(work: string, staged: string, issue: Result[None, Error]) -> Result[None, Error]:
+    unsafe:
+        let _ = unlink(staged)
+        let _ = rmdir(work)
+    return issue
+
 export record PackageSync:
     roots: list[ProjectManifest]
     resolution: FetchResolution
 
 export fn sync_packages(selected_project: ProjectManifest, locked: bool = false, verify_registry: bool = false,
-                        refresh: list[string] = [], refresh_all: bool = false) -> Result[PackageSync, Error]:
+                        refresh: list[string] = [], refresh_all: bool = false,
+                        edit: Option[ManifestEdit] = None) -> Result[PackageSync, Error]:
     let project = try lock_project(selected_project)
     let folder = project.lock_root == '' ? project.root : project.lock_root
     let display = project.lock_name
     let target = path.join(folder, display)
     let prior = try read_metadata(target, display, false, document=`'{display}'`)
     let old = try read_lock(folder, display)
-    let roots = try workspace_roots(project)
+    let replacement: Option[ProjectManifest] = edit is ManifestEdit ? selected_project : None
+    let roots = try workspace_roots(project, replacement)
     if locked and prior is not string:
         for member in roots:
             if member.dependencies.len() != 0:
@@ -229,7 +277,7 @@ export fn sync_packages(selected_project: ProjectManifest, locked: bool = false,
         if entry is LockEntry and not refresh_all and not refresh.contains(name):
             selected.set(name, entry)
     let verified: set[string] = {}
-    let resolution = try resolve_fetch_roots(project, roots, selected, verified, locked, verify_registry=verify_registry)
+    let resolution = try resolve_fetch_roots(project, roots, selected, verified, locked, verify_registry=verify_registry, replacement=replacement)
     let attempted: set[string] = {}
     loop resolution.missing is not None:
         let missing = resolution.missing
@@ -245,7 +293,7 @@ export fn sync_packages(selected_project: ProjectManifest, locked: bool = false,
                     verified.add(request_identity(pinned_request(missing.name, entry)))
             else:
                 verified.add(key)
-            resolution := try resolve_fetch_roots(project, roots, selected, verified, locked, verify_registry=verify_registry)
+            resolution := try resolve_fetch_roots(project, roots, selected, verified, locked, verify_registry=verify_registry, replacement=replacement)
     for member in roots:
         if member.root != folder:
             let own_lock = path.join(member.root, 'sigil.lock')
@@ -259,14 +307,17 @@ export fn sync_packages(selected_project: ProjectManifest, locked: bool = false,
             let detail = '\n  '.join(changes)
             return Err(manifest_failure(display, `{display} does not match the manifest; run 'sigil fetch' and commit it:\n  {detail}`, code='E0343'))
         return Ok(synced)
-    if entries.len() == 0 and prior is not string:
-        return Ok(synced)
     let rewritten = render_lock(entries)
-    if prior == rewritten:
+    if (entries.len() == 0 and prior is not string) or prior == rewritten:
+        if edit is ManifestEdit:
+            try replace_manifest_text(edit)
         return Ok(synced)
     let mode = try publication_mode(target, display)
     let work = try temporary_folder(folder)
-    try publish_lock(work, target, rewritten, mode)
+    if edit is ManifestEdit:
+        try publish_edited_lock(work, target, edit, rewritten, mode)
+    else:
+        try publish_lock(work, target, rewritten, mode)
     let _ = io.stderr().write_line(`Updated {display}`)
     return Ok(synced)
 

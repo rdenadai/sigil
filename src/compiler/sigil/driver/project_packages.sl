@@ -36,7 +36,7 @@ fn source_conflict(origin: ProjectManifest, item: ProjectDependency, wanted: str
     let message = `version conflict for package '{item.name}': this requires {wanted}, but another requirement chose {chosen}`
     return dependency_error(origin, item, message, 'E0340')
 
-fn choose_path(resolved: PackageResolution, project: ProjectManifest, origin: ProjectManifest, item: ProjectDependency) -> Result[Option[ProjectManifest], SourceFailure]:
+fn choose_path(resolved: PackageResolution, project: ProjectManifest, origin: ProjectManifest, item: ProjectDependency, replacement: Option[ProjectManifest]) -> Result[Option[ProjectManifest], SourceFailure]:
     if origin.cached:
         return Err(dependency_error(origin, item, `a git package cannot have the path dependency '{item.name}'`, 'E0343'))
     let base = project.root
@@ -54,7 +54,8 @@ fn choose_path(resolved: PackageResolution, project: ProjectManifest, origin: Pr
     if not fs.is_dir(folder):
         let message = `path dependency '{item.name}' not found at '{relative}'`
         return Err(dependency_error(origin, item, message, 'E0343'))
-    let manifest = try read_package_manifest(folder, from_folder(base, path.join(folder, 'sigil.toml')))
+    let manifest = replacement is ProjectManifest and (canonical_path(replacement.root) ?? replacement.root) == folder ?
+                   replacement : try read_package_manifest(folder, from_folder(base, path.join(folder, 'sigil.toml')))
     if manifest.name == '':
         let message = `dependency '{item.name}' is a workspace without a package; name the folder of a member`
         return Err(dependency_error(origin, item, message, 'E0343'))
@@ -232,7 +233,8 @@ export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution
 # Fetch uses a queue containing every workspace root, while check starts with the entry package.
 fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roots: list[ProjectManifest],
                       lock: map[string, LockEntry], owners: map[string, string], verified: set[string],
-                      fetch: bool = false, verify_registry: bool = false, allow_unlocked: bool = false) -> Result[None, SourceFailure]:
+                      fetch: bool = false, verify_registry: bool = false, allow_unlocked: bool = false,
+                      replacement: Option[ProjectManifest] = None) -> Result[None, SourceFailure]:
     let queue: list[ProjectManifest] = []
     for member in roots:
         queue.append(member)
@@ -245,7 +247,7 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
         for name in names:
             let item = origin.dependencies.get(name)
             if item is ProjectDependency:
-                let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item) :
+                let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item, replacement) :
                      try choose_remote(resolved, project, origin, item, lock, verified, verify_cached=fetch,
                                        verify_registry=verify_registry, allow_unlocked=allow_unlocked))
                 if resolved.missing_remote is not None:
@@ -276,13 +278,15 @@ export record FetchResolution:
     missing: Option[GitRequest]
 
 export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest],
-                              lock: map[string, LockEntry], verified: set[string], locked: bool, verify_registry: bool = true) -> Result[FetchResolution, SourceFailure]:
+                              lock: map[string, LockEntry], verified: set[string], locked: bool, verify_registry: bool = true,
+                              replacement: Option[ProjectManifest] = None) -> Result[FetchResolution, SourceFailure]:
     let resolved = PackageResolution()
     let owners: map[string, string] = {}
     for member in roots:
         if member.name != '':
             owners.set(member.name, canonical_path(member.root) ?? member.root)
-    try visit_dependencies(resolved, project, roots, lock, owners, verified, fetch=true, verify_registry=verify_registry, allow_unlocked=not locked)
+    try visit_dependencies(resolved, project, roots, lock, owners, verified, fetch=true, verify_registry=verify_registry, allow_unlocked=not locked,
+                           replacement=replacement)
     for name in resolved.remote.keys():
         let entry = resolved.remote.get(name)
         if entry is LockEntry:

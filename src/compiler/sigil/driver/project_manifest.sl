@@ -379,10 +379,14 @@ export fn find_manifest(start: string) -> Result[Option[ProjectManifest], Source
                 return Ok(ProjectManifest { ...project, lock_root: workspace.root })
     return Ok(ProjectManifest { ...project, lock_root: project.root })
 
+export fn parse_package_manifest(folder: string, display: string, text: string) -> Result[ProjectManifest, SourceFailure]:
+    let found = try read_declared_manifest(folder, display, text)
+    if found is ProjectManifest:
+        return Ok(found)
+    return Err(manifest_failure(display, `package has no manifest '{display}'`, code='E0343'))
+
 export fn read_package_manifest(folder: string, display: string) -> Result[ProjectManifest, SourceFailure]:
     let text = try read_metadata(path.join(folder, MANIFEST), display, false)
     if text is string:
-        let found = try read_declared_manifest(folder, display, text)
-        if found is ProjectManifest:
-            return Ok(found)
+        return parse_package_manifest(folder, display, text)
     return Err(manifest_failure(display, `package has no manifest '{display}'`, code='E0343'))
