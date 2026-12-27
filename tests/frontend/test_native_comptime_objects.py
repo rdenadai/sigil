@@ -55,3 +55,57 @@ fn main() -> None:
 
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "12\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_reads_nested_json_and_toml_documents(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        r"""import std.formats.json as json
+import std.formats.toml as toml
+from std.formats.json import FromJson
+
+@derive(FromJson)
+record Server:
+    port: int64
+    note: string
+
+@derive(FromJson)
+record Config:
+    server: Server
+
+fn json_port(text: string) -> int64:
+    return match json.parse_as[Config](text):
+        Ok(config) => config.server.port
+        Err(error) => -1
+
+fn toml_port(text: string) -> int64:
+    return match toml.parse_as[Config](text):
+        Ok(config) => config.server.port
+        Err(error) => -1
+
+fn json_error_line(text: string) -> int64:
+    return match json.parse_value(text):
+        Ok(_) => -1
+        Err(error) => error.line
+
+fn toml_note(text: string) -> string:
+    return match toml.parse_as[Config](text):
+        Ok(config) => config.server.note
+        Err(error) => error.message
+
+const JSON_PORT = comptime json_port('{"server":{"port":8080,"note":"json"}}')
+const TOML_PORT = comptime toml_port('[server]\nport = 8080\nnote = "toml"\n')
+const ERROR_LINE = comptime json_error_line('{"server":')
+const TOML_NOTE = comptime toml_note('[server]\nport = 8080\nnote = "\\u03bb"\n')
+
+fn main():
+    print(JSON_PORT)
+    print(TOML_PORT)
+    print(ERROR_LINE)
+    print(TOML_NOTE)
+""",
+        encoding="utf-8",
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "8080\n8080\n1\nλ\n", "")
