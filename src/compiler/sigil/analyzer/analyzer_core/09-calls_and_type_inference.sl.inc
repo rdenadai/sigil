@@ -590,6 +590,8 @@
                 return ''
         if matrix and not self.matrix_elements_valid(signature.name, bindings.get('$T', ''), self.matrix_operation_requirement(signature.name), node.token):
             return ''
+        if signature.native_intrinsic == 'sigil_worker_channel' and not self.worker_sendable(bindings.get('$T', ''), node.token):
+            return ''
         if signature.native_intrinsic != '' and not signature.class_callable and signature.native_intrinsic not in [
             'sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once',
             'sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal', 'sigil_value_clone'

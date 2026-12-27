@@ -109,7 +109,7 @@
         return (layout is ClassLayout and layout.module_name == 'std.data.collections' and
                 layout.node.value in ['PersistentMap', 'PersistentSet', 'PersistentVector', 'MapNode', 'Node'])
 
-    fn standard_value_class(self, kind: string) -> bool:
+    pub fn standard_value_class(self, kind: string) -> bool:
         let layout = self.class_layouts.get(self.base(kind))
         if layout is not ClassLayout:
             return false

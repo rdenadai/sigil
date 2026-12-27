@@ -84,6 +84,9 @@
         let output = routine.asynchronous ? self.records.arguments(routine.return_type).get(0) : routine.return_type
         let result = self.records.arguments(output)
         let given = (self.records.base(output) == 'Result' and result.get(1) in ['sigil_module_3_std_8_language_4_core___Error', error_type] ? result.get(0) : output)
+        for kind in [...routine.parameter_types, given]:
+            if not self.worker_sendable(kind, node.token):
+                return ''
         let callback = self.records.apply_type(`fn:{routine.name}`, [...routine.parameter_types, routine.return_type])
         self.annotate(entry, callback, routine.module_name, routine.name)
         let worker = self.records.apply_type('sigil_module_3_std_10_concurrent_6_worker___Worker', [given])

@@ -48,3 +48,42 @@ fi
     query = (tmp_path / "query.smt2").read_text(encoding="utf-8")
     assert "(set-option :rlimit 1000000)" in query
     assert "(get-value (v1))" in query
+
+
+def test_native_verification_keeps_branch_conditions_in_obligations(native_check_binary: Path, tmp_path: Path) -> None:
+    source = tmp_path / "guard.sl"
+    source.write_text(
+        """@verify(strict)
+pure fn guarded(value: int32) -> int32:
+    if value == 2147483647:
+        return value
+    return value + 1
+""",
+        encoding="utf-8",
+    )
+    solver = tmp_path / "z3"
+    solver.write_text(
+        """#!/bin/sh
+if [ "$1" = '--version' ]; then
+    printf 'Z3 version 4.13.3\n'
+else
+    /bin/cat > query.smt2
+    printf 'unsat\n'
+fi
+""",
+        encoding="utf-8",
+    )
+    solver.chmod(0o755)
+    checked = subprocess.run(
+        [native_check_binary, "check", "--verify", "--format=json", source.name],
+        cwd=tmp_path,
+        env=os.environ | {"PATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+    query = (tmp_path / "query.smt2").read_text(encoding="utf-8")
+    assert "(=> (not (= v1 2147483647))" in query

@@ -8,6 +8,10 @@ record ProofTerm:
     kind: string
     value: string
 
+record ProofBranch:
+    condition: string
+    values: map[string, ProofTerm]
+
 export record ProofObligation:
     token: Token
     message: string
@@ -37,6 +41,23 @@ fn proof_limit(kind: string, lower: bool) -> string:
 
 fn bounds(kind: string, value: string) -> string:
     return `(and (<= {proof_limit(kind, true)} {value}) (<= {value} {proof_limit(kind, false)}))`
+
+fn both(left: string, right: string) -> string:
+    if left == 'false' or right == 'false':
+        return 'false'
+    if left == 'true':
+        return right
+    return right == 'true' ? left : `(and {left} {right})`
+
+fn either(left: string, right: string) -> string:
+    if left == 'true' or right == 'true':
+        return 'true'
+    if left == 'false':
+        return right
+    return right == 'false' ? left : `(or {left} {right})`
+
+fn negated(value: string) -> string:
+    return value == 'true' ? 'false' : value == 'false' ? 'true' : `(not {value})`
 
 class VerificationConditions:
     kinds: map[string, string] = {}
@@ -93,6 +114,8 @@ class VerificationConditions:
             return self.unary(node, depth + 1)
         else if node.kind in ['BinaryExpression', 'ComparisonExpression', 'LogicalExpression']:
             return self.binary(node, depth + 1)
+        else if node.kind == 'TernaryExpression':
+            return self.ternary(node, depth + 1)
         return self.unsupported_at(node, `it uses {node.kind}`)
 
     fn unary(self, node: Node, depth: int64) -> ProofTerm:
@@ -113,8 +136,8 @@ class VerificationConditions:
             return left
         let previous = self.path_condition
         if operator in ['AND', 'OR']:
-            let predicate = operator == 'AND' ? left.value : `(not {left.value})`
-            self.path_condition := `(and {previous} {predicate})`
+            let predicate = operator == 'AND' ? left.value : negated(left.value)
+            self.path_condition := both(previous, predicate)
         let right = self.term(node.children.get(1), depth)
         self.path_condition := previous
         if right.kind == '':
@@ -132,6 +155,22 @@ class VerificationConditions:
             let action = operator == '+' ? 'sum' : operator == '-' ? 'difference' : 'product'
             return self.checked_number(node, kind, `({operator} {left.value} {right.value})`, action)
         return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
+
+    fn ternary(self, node: Node, depth: int64) -> ProofTerm:
+        let condition = self.term(node.children.get(0), depth)
+        if condition.kind != 'bool':
+            return self.unsupported_at(node, 'it has a condition outside the modeled types')
+        let previous = self.path_condition
+        self.path_condition := both(previous, condition.value)
+        let yes = self.term(node.children.get(1), depth)
+        self.path_condition := both(previous, negated(condition.value))
+        let no = self.term(node.children.get(2), depth)
+        self.path_condition := previous
+        let kind = self.kind_of(node)
+        if ((kind == 'bool' and yes.kind == 'bool' and no.kind == 'bool') or
+            (integer_type(kind) and integer_type(yes.kind) and integer_type(no.kind))):
+            return self.named_term(ProofTerm { kind: kind, value: `(ite {condition.value} {yes.value} {no.value})` })
+        return self.unsupported_at(node, 'it has alternatives outside the modeled types')
 
     fn checked_number(self, node: Node, kind: string, expression: string, action: string) -> ProofTerm:
         self.check(Token { ...node.token, end_column: 0 }, `cannot prove that this {action} fits {kind}`, bounds(kind, expression))
@@ -163,15 +202,22 @@ class VerificationConditions:
     fn statement(self, node: Node, postconditions: list[Node]) -> bool:
         if node.kind == 'PassStatement':
             return true
+        if node.kind == 'ConditionalStatement':
+            return self.conditional(node, postconditions)
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'AssignmentExpression']:
             let assigning = node.kind == 'AssignmentExpression'
             let variable = assigning ? node.children.get(0).value : node.value
             if assigning and (node.token.kind != ':=' or node.children.get(0).kind != 'Identifier' or self.values.get(variable) is None):
                 let _ = self.unsupported_at(node, 'it uses an assignment outside the modeled local bindings')
                 return false
+            if not assigning and self.values.contains(variable):
+                let _ = self.unsupported_at(node, 'it shadows a modeled local binding')
+                return false
             let value = self.term(node.children.get(node.children.len() - 1))
             if value.kind != '':
-                self.values.set(variable, value)
+                let existing = self.values.get(variable)
+                let kind = existing is ProofTerm ? existing.kind : value.kind
+                self.values.set(variable, ProofTerm { ...value, kind: kind })
             return value.kind != ''
         if node.kind == 'AssertStatement':
             let value = self.term(node.children.get(0))
@@ -182,6 +228,7 @@ class VerificationConditions:
             let value = node.children.len() == 0 ? ProofTerm { kind: 'none', value: '' } : self.term(node.children.get(0))
             if value.kind == '':
                 return false
+            let locals = self.values
             self.values := self.original.clone()
             self.values.set('result', value)
             for clause in postconditions:
@@ -189,9 +236,62 @@ class VerificationConditions:
                 if value.kind != 'bool':
                     return false
                 self.check(clause.token, 'cannot prove the postcondition', value.value)
+            self.values := locals
+            self.path_condition := 'false'
             return true
         let _ = self.unsupported_at(node, `it uses {node.kind}`)
         return false
+
+    fn block(self, statements: list[Node], postconditions: list[Node]) -> bool:
+        for node in statements:
+            if node.kind == 'ContractClause':
+                continue
+            if self.path_condition == 'false':
+                return true
+            if not self.statement(node, postconditions):
+                if self.unsupported is None:
+                    let _ = self.unsupported_at(node, 'it has a value outside the modeled types')
+                return false
+        return true
+
+    fn conditional(self, node: Node, postconditions: list[Node]) -> bool:
+        let outer = self.values
+        let remaining = self.path_condition
+        let continued: list[ProofBranch] = []
+        for branch in node.children:
+            if remaining == 'false':
+                break
+            self.values := outer.clone()
+            self.path_condition := remaining
+            let body = branch.children
+            if branch.kind == 'ElseStatement':
+                remaining := 'false'
+            else:
+                let condition = self.term(branch.children.get(0))
+                if condition.kind != 'bool':
+                    return false
+                self.path_condition := both(remaining, condition.value)
+                remaining := both(remaining, negated(condition.value))
+                body := branch.children.get(1).children
+            if not self.block(body, postconditions):
+                return false
+            if self.path_condition != 'false':
+                continued.append(ProofBranch { condition: self.path_condition, values: self.values })
+        self.values := outer
+        self.path_condition := remaining
+        for branch in continued:
+            self.path_condition := either(self.path_condition, branch.condition)
+        for name, inherited in outer.clone():
+            let merged = inherited
+            for branch in continued:
+                let value = branch.values.get(name, inherited)
+                if merged.value != value.value:
+                    merged := self.named_term(ProofTerm {
+                        kind: inherited.kind,
+                        value: `(ite {branch.condition} {value.value} {merged.value})`,
+                    })
+            self.values.set(name, merged)
+        return true
 
     fn result(self) -> FunctionProof:
         return FunctionProof {
@@ -226,18 +326,8 @@ class VerificationConditions:
             self.obligations.append(ProofObligation {
                 token: precondition, message: 'the preconditions contradict one another', facts: self.facts.len(), consistency: true,
             })
-        let returned = false
-        for node in signature.body:
-            if node.kind == 'ContractClause':
-                continue
-            if not self.statement(node, postconditions):
-                if self.unsupported is None:
-                    let _ = self.unsupported_at(node, 'it has a value outside the modeled types')
-                break
-            if node.kind == 'ReturnStatement':
-                returned := true
-                break
-        if not returned and postconditions.len() != 0 and self.unsupported is None:
+        if (self.block(signature.body, postconditions) and self.path_condition != 'false' and
+            postconditions.len() != 0 and self.unsupported is None):
             let _ = self.unsupported_at(postconditions.get(0), 'it has a postcondition on an implicit return')
         return self.result()
 

@@ -1,6 +1,9 @@
 """Exercise the native compiler's worker and channel ABI across threads."""
 
+import json
+import os
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -46,3 +49,31 @@ async fn main() -> Result[None, WorkerError]:
         runtime=RuntimeParts(async_runtime=True, event_loop=True, workers=True),
     )
     assert (run.returncode, run.stdout) == (0, "[5]\n[6]\n5\n6\n2\n"), run.stderr
+
+
+def test_worker_rejects_an_object_nested_in_a_channel(native_check_binary: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.concurrent.worker as worker
+
+class Job:
+    value: int32 = 0
+
+fn main() -> None:
+    let _ = worker.channel[list[Job]](1)
+""",
+        encoding="utf-8",
+    )
+    checked = subprocess.run(
+        [native_check_binary, "check", "--format=json", source.name],
+        cwd=tmp_path,
+        env=os.environ | {"PATH": ""},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert (checked.returncode, checked.stderr) == (0, "")
+    (diagnostic,) = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == "E0329"
+    assert diagnostic["message"] == "Type 'list[Job]' is not sendable between workers: it holds 'Job'"

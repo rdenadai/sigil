@@ -325,8 +325,10 @@
                 owner := `{owner}.{member.value}`
                 member := member.children.get(0)
             return member.kind == 'ClassMemberAccess' and member.children.len() == 0 and self.records.enum_type(owner) is EnumLayout
-        let persistent = node.kind == 'CallExpression' and self.records.persistent_collection(self.records.class_types.get(node.value, ''))
-        if node.kind == 'CallExpression' and node.value not in ['Ok', 'Err'] and not persistent:
+        let constructor = self.records.class_types.get(node.value, '')
+        let value_constructor = node.kind == 'CallExpression' and (
+            self.records.persistent_collection(constructor) or self.records.standard_value_class(constructor))
+        if node.kind == 'CallExpression' and node.value not in ['Ok', 'Err'] and not value_constructor:
             return false
         if node.kind == 'CastExpression':
             let target = type_name(node.token.kind)
@@ -340,7 +342,7 @@
         if node.kind == 'UnaryExpression' and node.token.kind not in ['-', 'NOT', '~']:
             return false
         for child in node.children:
-            if persistent and child.kind == 'TypeArguments':
+            if value_constructor and child.kind == 'TypeArguments':
                 continue
             if not self.literal_field_default(child):
                 return false
