@@ -262,8 +262,13 @@ export pure fn is_token(text: string) -> bool:
     for letter in encoding.utf8(text):
         let small = byte(letter | 0x20)
         let plain = small >= b'a' and small <= b'z' or letter >= b'0' and letter <= b'9'
-        if not plain and not encoding.utf8('!#$%&\'*+-.^_`|~').contains(letter):
-            return false
+        if not plain:
+            let punctuation = match letter:
+                b'!' or b'#' or b'$' or b'%' or b'&' or b'\'' or b'*' => true
+                b'+' or b'-' or b'.' or b'^' or b'_' or b'`' or b'|' or b'~' => true
+                _ => false
+            if not punctuation:
+                return false
     return text != ''
 
 # How a message shows where its body ends

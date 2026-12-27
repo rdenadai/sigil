@@ -128,6 +128,13 @@ def test_the_parts_of_a_request(server: Server) -> None:
     assert body(answer).startswith("PUT|/show|[(a, 1), (a, 2), (b,  )]|127.0.0.1|é!|host=h|x-name=two words|x-name=b|")
 
 
+def test_request_target_escapes_utf8_and_preserves_existing_percent_escapes(server: Server) -> None:
+    target = "GET /sh%6Fw?q=café[1] HTTP/1.1\r\nHost: localhost\r\nX-Probe~: ok\r\n".encode()
+    answer = talk(server.port, target + LAST)
+    assert body(answer).startswith("GET|/sh%6Fw|[(q, café[1])]|")
+    assert "|x-probe~=ok|" in body(answer)
+
+
 @pytest.mark.parametrize(
     "ending",
     [
