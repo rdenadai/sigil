@@ -6,6 +6,7 @@ from analyzer_graph import analyze_graph
 from check_command import check_command
 from codegen_driver import compile_object, emit_object
 from codegen_errors import CodegenError
+from formatter_command import format_command, format_input_packet
 from native_build import finish_build, finish_tests, prepare_build, prepare_tests
 from package_fetch import fetch_command
 from lexer_core import Token, scan, source_lines
@@ -74,6 +75,8 @@ fn parse_source(source: string, detail: string) -> Result[int32, Error]:
 # Read the source before the executor starts. The frontend receives one request per process.
 fn input_packet() -> Result[string, Error]:
     let args = env.args()
+    if args.len() > 0 and args.get(0) == 'fmt':
+        return format_input_packet(args)
     if args.len() != 2 or args.get(0) not in ['parse-wire', 'semantic-wire', 'emit-object']:
         return Ok('')
     return Ok(try io.stdin().read_text())
@@ -93,6 +96,8 @@ fn object_status(source: string, filename: string, destination: string) -> int32
 
 fn compile_before_executor() -> int32:
     let args = env.args()
+    if args.len() > 0 and args.get(0) == 'fmt':
+        return format_command(args, packet)
     if args.len() > 0 and args.get(0) == 'check':
         return check_command(args)
     if args.len() > 0 and args.get(0) == 'fetch':
@@ -113,7 +118,7 @@ const test_plan = prepare_tests(env.args())
 
 async fn main() -> Result[None, Error]:
     let args = env.args()
-    if args.len() > 0 and args.get(0) in ['check', 'fetch']:
+    if args.len() > 0 and args.get(0) in ['check', 'fetch', 'fmt']:
         process.exit(project_status)
     if args.len() > 0 and args.get(0) == 'test':
         process.exit(await finish_tests(test_plan))
