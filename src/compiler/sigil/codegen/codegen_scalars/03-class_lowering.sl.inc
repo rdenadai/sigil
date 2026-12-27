@@ -34,6 +34,8 @@
             let values = try self.call_arguments(invocation, signature, owner.module_name, callee_name, instance, bindings=bindings)
             if target == '':
                 target := self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value)
+            if layout.source.precondition_owners.get(invocation.value) is not None:
+                self.mark_contract_call(member)
             let result = self.object_invoke(target, signature.return_type, values, held.value)
             self.release_temporaries(start)
             return Ok(result)
@@ -104,7 +106,7 @@
             bindings := specialization.bindings
             callee := specialization.label
         let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings)
-        if creating and self.has_precondition(signature):
+        if self.has_precondition(signature):
             self.mark_contract_call(node)
         let result = self.object_invoke(callee, creating ? layout.source.name : signature.return_type, values)
         self.release_temporaries(start)
@@ -212,6 +214,14 @@
             loop first < statements.len() and statements.get(first).kind == 'ContractClause':
                 try self.precondition(statements.get(first))
                 first += 1
+        else if method.is_static and self.has_precondition(signature):
+            self.contract_caller := self.take_contract_caller()
+        else if not self.constructing and not method.is_static:
+            let required = layout.source.precondition_owners.get(signature.name)
+            if required is string:
+                try self.run_virtual_preconditions(layout, signature, parameters, required)
+                loop first < statements.len() and statements.get(first).kind == 'ContractClause' and statements.get(first).value == 'requires':
+                    first += 1
         if self.constructing and layout.parent_constructor != '':
             let head = first == statements.len() ? None : statements.get(first)
             if head is not Node or head.kind != 'CallExpression' or head.value != 'super':

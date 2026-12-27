@@ -224,6 +224,7 @@
         let signature = Signature(template.name, template.token, template.parameters, types,
                                   self.records.substitute(template.return_type, bound), template.body, method_types)
         signature.class_callable := true
+        signature.module_name := owner.module_name
         signature.class_bindings := bound
         signature.class_instantiation := receiver
         signature.asynchronous := template.asynchronous
@@ -326,9 +327,12 @@
             self.error(member.token, 'E0378', `Constructor 'new' must return its class type`)
             return
         let body = header.get(2).children
+        let executable: int64 = 0
+        loop executable < body.len() and body.get(executable).kind == 'ContractClause':
+            executable += 1
         let abstract_body = false
-        if body.len() == 1:
-            let only = body.get(0)
+        if body.len() - executable == 1:
+            let only = body.get(executable)
             abstract_body := only.kind == 'EllipsisLiteral' or only.kind == 'Identifier' and only.value == 'pass' or only.kind == 'ReturnStatement' and only.children.len() == 0
         if abstract_body:
             if not layout.is_abstract:
@@ -344,7 +348,7 @@
                     self.error(part.token, 'E0400', 'A constructor takes only `requires`: a class has no invariant',
                                help='Use a record with an `invariant`, or a function that builds the object and has the `ensures`')
                     return
-                if not constructor or part.value != 'requires':
+                if part.value != 'requires' or method_types.names.len() != 0 or asynchronous or effects.children.len() != 0:
                     self.skip(part.token)
                     return
         let finishing = member.children.len() > 2 and member.children.get(2).kind == 'FinishingReceiver'
@@ -373,6 +377,7 @@
                 return
         let output = asynchronous ? self.records.apply_type('Task', [result]) : constructor ? layout.self_kind : result
         let signature = Signature(member.value, member.token, parameters, kinds, output, body, method_types)
+        signature.module_name := layout.module_name
         signature.asynchronous := asynchronous
         signature.generator_element := element
         signature.finish_parameter := finishing ? 'self' : ''
@@ -480,6 +485,7 @@
                 return
         if not self.consistent_class_bases(layout):
             return
+        self.validate_virtual_preconditions(layout)
         self.validate_static_names(layout)
         self.validate_inherited_members(layout)
         let constructor = layout.methods.get('new')

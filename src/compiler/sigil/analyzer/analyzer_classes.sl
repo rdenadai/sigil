@@ -49,6 +49,7 @@ export class ClassLayout:
     pub fields: map[string, ClassField] = {}
     pub static_fields: map[string, ClassField] = {}
     pub methods: map[string, ClassMethod] = {}
+    pub precondition_owners: map[string, string] = {}
     pub derived_fields: list[string] = []
     pub ready: bool = false
     pub resolving: bool = false
@@ -58,6 +59,14 @@ export class ClassLayout:
     fn new(node: Node, name: string):
         self.node = node
         self.name = name
+
+export fn first_method_precondition(signature: Signature) -> Option[Node]:
+    for part in signature.body:
+        if part.kind != 'ContractClause':
+            break
+        if part.value == 'requires':
+            return part
+    return None
 
 export class StaticTarget:
     pub layout: ClassLayout

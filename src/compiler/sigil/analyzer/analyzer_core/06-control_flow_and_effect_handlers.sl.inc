@@ -298,11 +298,11 @@
 
     fn check_precondition(self, node: Node) -> None:
         let signature = self.current_signature
-        if signature is Signature and signature.name == 'main':
+        if signature is Signature and signature.name == 'main' and self.current_class == '':
             self.error(node.token, 'E0400', '`main` has no caller, so it takes no contract')
             return
         if (node.value != 'requires' or signature is not Signature or signature.asynchronous or
-            signature.generator_element != '' or self.current_class != '' and not self.constructor):
+            signature.generator_element != ''):
             self.skip(node.token)
             return
         let condition = node.children.get(0)

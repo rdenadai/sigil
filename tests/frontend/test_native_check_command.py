@@ -1375,3 +1375,75 @@ def test_class_membership_checks_effects(
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == code
     assert "contains" in (diagnostic["message"] + (diagnostic["note"] or ""))
+
+
+def test_native_inherited_precondition_rejects_a_literal_call(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Wallet:
+    pub fn debit(self, amount: int64) -> int64:
+        requires 0 < amount, 'debit must be positive'
+        return amount
+
+class Pocket(Wallet):
+    pub override fn debit(self, amount: int64) -> int64:
+        return amount - 1
+
+fn main():
+    print(Pocket().debit(0))
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["message"], diagnostic["note"]) == (
+        "E0401",
+        "This call breaks the contract of 'debit': requires 0 < amount",
+        "debit must be positive",
+    )
+
+
+def test_native_override_cannot_add_a_precondition(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Wallet:
+    pub fn debit(self, amount: int64) -> int64:
+        return amount
+
+class Pocket(Wallet):
+    pub override fn debit(self, amount: int64) -> int64:
+        requires amount > 0
+        return amount - 1
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["message"]) == (
+        "E0400",
+        7,
+        "An override cannot add a `requires`: code that calls 'debit' through a base does not know it",
+    )
+
+
+def test_native_combining_bases_checks_precondition_compatibility(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class First:
+    pub fn debit(self, amount: int64) -> int64:
+        requires amount > 0
+        return amount
+
+class Second:
+    pub fn debit(self, amount: int64) -> int64:
+        return amount
+
+class Both(First, Second):
+    pub override fn debit(self, amount: int64) -> int64:
+        return amount
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["message"]) == (
+        "E0400",
+        "The bases 'First' and 'Second' of 'Both' require different things for 'debit'",
+    )

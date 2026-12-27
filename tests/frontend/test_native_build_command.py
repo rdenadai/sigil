@@ -768,3 +768,51 @@ def test_standalone_build_and_run_sync_the_workspace_lock_but_check_does_not(
     ran = invoke(standalone_linker, source, "run", str(source))
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "== workspace ==\n", "Updated sigil.lock\n")
     assert b'version = "5.0.0"' in lock.read_bytes()
+
+
+@pytest.mark.e2e
+def test_native_override_runs_the_precondition_from_its_generic_abstract_base(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "base.sl").write_text(
+        """module base
+
+export abstract class Wallet[T]:
+    pub credits: int64 = 10
+
+    pub fn debit(self, amount: int64) -> int64:
+        requires 0 < amount, 'debit must be positive'
+        requires amount <= self.credits, 'not enough credit'
+        pass
+"""
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from base import Wallet
+import std.system.env as env
+
+class Pocket(Wallet[string]):
+    pub override fn debit(self, amount: int64) -> int64:
+        self.credits -= amount
+        return self.credits
+
+fn debit(wallet: Wallet[string], amount: int64) -> int64:
+    return wallet.debit(amount)
+
+fn main():
+    let wallet = Pocket()
+    for argument in env.args():
+        print(debit(wallet, int64(argument)))
+"""
+    )
+    accepted = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "3")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "7\n", "")
+    rejected = invoke(standalone_linker, source, "run", "--optimize", str(source), "--", "11")
+    assert (rejected.returncode, rejected.stdout, rejected.stderr) == (
+        134,
+        "",
+        "contract violated: requires amount <= self.credits: not enough credit\n"
+        "  --> base.sl:8:9\n"
+        "  caller: main.sl:10:19\n"
+        "  blame: caller\n",
+    )

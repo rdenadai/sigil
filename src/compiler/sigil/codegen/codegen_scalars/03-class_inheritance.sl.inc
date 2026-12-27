@@ -42,6 +42,8 @@
         let arguments = try self.call_arguments(member, signature, ancestor.source.module_name, callee, instance, bindings=bindings)
         if target == callee and self.layouts.has_multiple_inheritance:
             target := self.super_dispatch(instance.value, current.source.name, member.value, callee)
+        if ancestor.source.precondition_owners.get(member.value) is not None:
+            self.mark_contract_call(member)
         let result = self.object_invoke(target, signature.return_type, arguments, instance.value)
         self.release_temporaries(start)
         return Ok(result)

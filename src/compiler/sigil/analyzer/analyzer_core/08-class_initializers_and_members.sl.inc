@@ -106,7 +106,9 @@
                         self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
             else if member.kind == 'ClassMethod':
                 let method = layout.methods.get(member.value)
-                if method is ClassMethod and not method.is_abstract:
+                if method is ClassMethod and method.is_abstract:
+                    self.analyze_abstract_preconditions(layout, method)
+                else if method is ClassMethod:
                     self.constructor := member.value == 'new'
                     let initial_errors = self.errors.len()
                     if self.constructor:
@@ -388,7 +390,9 @@
                     self.error(member.token, 'E0377', `super method '{member.value}' is abstract in '{owner.node.value}'`)
                     return ''
                 self.track_blocking_call(member, method.signature)
-                let result = self.call_signature(member, self.member_signature(layout.self_kind, owner, method), expected)
+                let precondition = self.method_precondition_signature(layout.self_kind, owner, member.value)
+                let result = self.call_signature(member, self.member_signature(layout.self_kind, owner, method), expected,
+                                                 inherited_precondition=precondition)
                 self.annotate(member, result, '@super', owner.name, variant=layout.self_kind)
                 return result
         self.error(member.token, 'E0362', `Unknown super member '{member.value}'`)
@@ -482,8 +486,9 @@
                     let root = node
                     loop root.kind == 'ReceiverMember':
                         root := root.children.get(0)
+                    let precondition = self.method_precondition_signature(receiver, owner, name)
                     let result = self.call_signature(invocation, self.member_signature(receiver, owner, method), expected,
-                                                     obligation_anchor=root.token)
+                                                     obligation_anchor=root.token, inherited_precondition=precondition)
                     self.annotate(member, result, fallback ? '@method-fallback' : '@method', owner.name, variant=receiver)
                     if on_class:
                         self.annotate(node, result, '@static-receiver', layout.name, variant=receiver)

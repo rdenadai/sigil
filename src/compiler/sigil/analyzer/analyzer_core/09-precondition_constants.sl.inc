@@ -76,14 +76,16 @@
         return ' '.join(parts)
 
     fn check_known_preconditions(self, call: Node, signature: Signature, arguments: list[Node], positions: list[int64],
-                                 bindings: map[string, string] = {}) -> None:
-        if (signature.body.len() == 0 or signature.body.get(0).kind != 'ContractClause' or
+                                 bindings: map[string, string] = {}, inherited: Option[Signature] = None) -> None:
+        let contract = inherited ?? signature
+        if (contract.body.len() == 0 or contract.body.get(0).kind != 'ContractClause' or
             signature.asynchronous or signature.generator_element != ''):
             return
         let integers: map[string, int64] = {}
         let booleans: map[string, bool] = {}
         for index in 0..positions.len():
             let parameter = signature.parameters.get(index)
+            let name = contract.parameters.get(index).value
             let at = positions.get(index)
             if at < 0 and parameter.children.len() < 2:
                 continue
@@ -93,15 +95,15 @@
             if kind in ['int8', 'int32', 'int64']:
                 let number = self.contract_integer(value, {})
                 if number is int64 and fits_integer(kind, number):
-                    integers.set(parameter.value, number)
+                    integers.set(name, number)
             else if kind == 'bool':
                 let truth = self.contract_truth(value, {}, {})
                 if truth is bool:
-                    booleans.set(parameter.value, truth)
-        let owner = self.modules.get(signature.module_name)
-        let lines = (signature.module_name == self.module_name ? self.exports.contract_lines :
+                    booleans.set(name, truth)
+        let owner = self.modules.get(contract.module_name)
+        let lines = (contract.module_name == self.module_name ? self.exports.contract_lines :
                     owner is ModuleExports ? owner.contract_lines : [])
-        for clause in signature.body:
+        for clause in contract.body:
             if clause.kind != 'ContractClause':
                 return
             if clause.value != 'requires':

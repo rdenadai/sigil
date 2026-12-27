@@ -93,6 +93,7 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
     concrete.is_abstract := template.is_abstract
     concrete.static_fields := template.static_fields
     concrete.derived_fields := template.derived_fields
+    concrete.precondition_owners := template.precondition_owners
     if bindings.len() == 0:
         concrete.fields := template.fields
         concrete.methods := template.methods

@@ -27,7 +27,8 @@
 
     fn call_signature(self, node: Node, signature: Signature, expected_result: string, parent_call: bool = false,
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
-                      obligation_anchor: Option[Token] = None, origin: Option[Node] = None) -> string:
+                      obligation_anchor: Option[Token] = None, origin: Option[Node] = None,
+                      inherited_precondition: Option[Signature] = None) -> string:
         if self.check_recursion:
             self.track_recursive_call(node, signature)
         if signature.c_import_name != '' and self.unsafe_depth == 0:
@@ -220,7 +221,7 @@
             self.annotate(node, result, '@junction-call', ','.join(indices))
             return result
         if not parent_pool and self.errors.len() == 0:
-            self.check_known_preconditions(node, signature, arguments, bound)
+            self.check_known_preconditions(node, signature, arguments, bound, inherited=inherited_precondition)
         return signature.return_type
 
     fn junction_task_error(self, token: Token) -> string:
