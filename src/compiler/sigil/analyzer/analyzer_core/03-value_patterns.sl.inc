@@ -195,6 +195,7 @@
             return None
         let parameter = self.active_generics.aliases.get(name, name)
         let known = (self.active_generics.names.contains(parameter) or self.records.named_type(name) or
+                    (name == 'PipelineError' and self.records.contains(PIPELINE_ERROR_KIND)) or
                     self.records.contains(name) or self.records.enum_type(name) is not None or
                     self.records.class_types.get(name) is not None or self.records.protocol_layout(name) is not None)
         return known ? Node('TypeAnnotation', name, target.token, arguments) : None
