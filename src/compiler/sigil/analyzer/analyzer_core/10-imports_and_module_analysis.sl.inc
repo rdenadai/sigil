@@ -375,6 +375,12 @@
             let bytes = self.records.apply_type('list', ['byte'])
             self.register_std_native(anchor, 'zone_file', 'sigil_clock_zone_file', ['path'], ['string'], bytes)
             return
+        if self.module_name == 'std.concurrent.tasks':
+            let generics = GenericParameters()
+            generics.names.append('T')
+            let work = self.records.apply_type('Task', ['$T'])
+            self.register_std_native(anchor, 'run_group', 'sigil_task_run_group', ['work'], [work], 'none', generics=generics)
+            return
         if self.module_name == 'std.formats.document':
             let generics = GenericParameters()
             generics.names.append('T')

@@ -41,6 +41,10 @@
             else:
                 parameters.append(ty)
                 arguments.append(`{ty} {value.value}`)
+        if callee == 'sigil_task_run_group':
+            let fallible = sum_parts(task_result(values.get(0).kind)).len() == 2
+            parameters.append('i8')
+            arguments.append(fallible ? 'i8 1' : 'i8 0')
         if callee == 'llvm.ctpop' and kind == 'int64':
             callee := 'llvm.ctpop.i64'
         else if callee.starts_with('llvm.'):
