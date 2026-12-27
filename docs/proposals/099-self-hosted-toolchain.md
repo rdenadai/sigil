@@ -1,0 +1,130 @@
+---
+sep: 099
+status: proposed
+proposed: 2026-12-27
+approved:
+implemented:
+superseded-by:
+---
+
+# Self-hosted toolchain
+
+> **Status:** proposed
+
+## Motivation
+
+A Sigil installation should build and test programs with one compiler executable
+and the native libraries those programs need. The same distribution should be
+able to rebuild the compiler from source. This reduces installation requirements
+and lets us measure improvements to compile time and memory against the
+versioned Python compiler.
+
+## Compiler and command interface
+
+The lexer, parser, analyzer, LLVM code generator and command driver have separate
+directories under `src/compiler/sigil`. They compile into one executable. The
+driver passes source, AST and semantic data between stages in memory. The code
+generator verifies and optimizes IR and emits objects through the LLVM C API in
+the same process. The existing runtime remains in C, and the platform linker
+links programs and libraries. Module roots, standard imports and project
+dependencies follow the existing compiler's rules.
+
+The installed `sigil` command keeps the existing entry points. `sigilc`
+preserves the legacy build and check invocation, including the JSON diagnostics
+consumed by editors. This proposal changes the implementation of these commands.
+The grammar, project metadata and lockfile formats remain governed by their
+existing specifications.
+
+```sh
+sigil fetch --locked path/to/workspace
+sigil build --optimize --build-dir build path/to/project
+sigil check --format=json path/to/project/src/main.sl
+sigil test --seed 466 --cases 100 tests/properties
+sigilc --check --format=json path/to/project/src/main.sl
+```
+
+Support the existing registry, Git and local sources, script and workspace
+dependencies, offline resolution and publish commands. Read previously written
+manifests and lockfiles. Preserve CLI exit statuses, diagnostic stages, codes and
+spans, test discovery, reproducible property seeds, and the separate options for
+static verification and proven-check removal. Format and lint use the same native
+source pipeline.
+
+## Bootstrap and distribution
+
+1. Use a pinned Python and llvmlite toolchain to produce the first native seed.
+   Record the source revision, platform, runtime and LLVM versions of the build.
+2. Publish native seeds with their source revisions and archive digests. Verify
+   the digest against trusted release metadata before using a seed, and check its
+   revision, platform and runtime compatibility. Record the seed used in the
+   resulting release record.
+3. Archive the exact target source revision. Build the C runtime and prepare the
+   compiler sources using the Sigil build tools. Build stage 1 using the seed,
+   then stage 2 using stage 1 against the same inputs. Compare emitted compiler
+   objects and check native program behavior.
+4. Package the compiler, runtime archive and release metadata. Use a fixed source
+   timestamp and deterministic archive settings. Under the same platform and
+   pinned toolchain, repeated packaging must produce the same digest. Install the
+   verified bundle and test it from a fresh directory.
+5. Run the supported build, install, test, CI and release workflows without
+   Python, uv, pytest or llvmlite. The platform toolchain provides LLVM and the
+   linker. Optional libraries follow [SEP-094](094-native-dependencies.md).
+
+The native build is authoritative only after the release gates below. During the
+transition the pinned Python implementation can serve as stage 0 and as an
+independent comparison. After promotion it remains available through the pinned
+reference revision. A rollback can publish the previous supported distribution
+and use its seed for the next reconstruction.
+
+## Release gates
+
+| Area | Required evidence |
+| --- | --- |
+| Compiler | Compare tokens, ASTs, semantic results and diagnostics, including spans. Match successful program output, return status and relevant runtime guarantees, including ASan tests for ownership and effects. Cover verification, compile-time evaluation, FFI and all implemented language features. |
+| CLI and packages | Exercise build, run, check, format, lint, test and every shipped package command. Test locked, unlocked and offline resolution, malformed inputs, local, Git and registry sources, cache integrity and clean installs. |
+| Tests and benchmarks | Run the maintained regression suite in Sigil, including negative cases. Keep timing opt-in. Compare both compilers with the same pinned corpus, inputs, toolchain and worker counts. Record passing, failing, skipped and unsupported cases, time by phase and peak RSS. |
+| Bootstrap | Verify that the published seed builds a compiler that can build itself. Compare native-stage objects and repeated release packages for each supported platform. Run the downstream smoke checks from a fresh directory using the installed bundle. |
+| CI and rollout | Make the Python-free workflows ordinary required jobs. Record exact revisions and CI results. Change the default only after the other gates pass and the published artifact passes installation checks. |
+
+Cold and warm builds use identified cache states. Compare process startup,
+compilation, LLVM emission, linking and the generated programs separately.
+Performance claims must name the measured corpus, platform, optimization mode and
+sample count. Retain the data so later releases can repeat the comparison.
+
+## Alternatives considered
+
+- Keeping the Python frontend with Sigil subprocesses can provide incremental
+  evidence. It keeps Python in the normal workflow and requires a wire format
+  between compiler stages.
+- Generating textual LLVM IR or calling LLVM executables for each stage helps
+  inspect and test ported code. The production driver uses the LLVM C API to
+  share one compilation process from parsing through object emission.
+- Rewriting the runtime would introduce separate ABI and performance work.
+  The migration uses the current native runtime and keeps its compatibility
+  checks in the rollout.
+
+## Open questions
+
+- Confirm the published seed and availability of a Python-free CI runner for
+  each supported platform before promotion.
+- Decide how long to publish compatibility seeds and which previous release is
+  used for the rollback gate after the first native release.
+- Set performance budgets after a complete matched reference run. The current
+  example measurements provide a baseline for those workloads.
+
+## Status
+
+The draft migration in [PR #657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657)
+builds the native compiler and executes the documentation corpus. Local Linux
+x86-64 runs have reproduced and installed a native release bundle. The full
+regression gates and hosted native release validation remain open. Track the
+latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
+
+## See also
+
+- [Package manager](039-package-manager.md)
+- [Property-based testing](054-property-based-testing.md)
+- [Static verification](055-static-verification.md)
+- [Native compiler development](../development/native-frontend.md)
+- [Native bootstrap and validation](../../src/compiler/bootstrap/README.md)
+- [SEP index](README.md#sep-index)

@@ -159,6 +159,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [096](096-fourier-transforms.md) | Fourier Transforms | proposed | 2026-12-26 | | | |
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | proposed | 2026-12-26 | | | |
 | [098](098-decompositions.md) | Decompositions | proposed | 2026-12-26 | | | |
+| [099](099-self-hosted-toolchain.md) | Self-hosted toolchain | proposed | 2026-12-27 | | | |
 
 ## Platforms
 
