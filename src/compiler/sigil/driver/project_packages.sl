@@ -189,6 +189,9 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
         resolved.pending.set(item.name, `package '{item.name}' has no matching lock entry; {FETCH_HINT}`)
         return Ok(None)
     if entry.checksum.starts_with(OLD_CHECKSUM):
+        if allow_unlocked:
+            resolved.missing_remote := pinned_request(item.name, entry)
+            return Ok(None)
         resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
         resolved.pending.set(item.name, `sigil.lock uses an older checksum format; {FETCH_HINT} to lock it again`)
         return Ok(None)

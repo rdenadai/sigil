@@ -2,11 +2,12 @@
 import std.files.fs as fs
 import std.files.path as path
 import std.formats.encoding as encoding
+from std.files.io import File, IoError, IoReason
 from compiler_diagnostics import SourceFailure
 from package_git_source import git_url_problem
-from package_git_tree import git_tree_checksum
+from package_git_tree import git_tree_checksum, package_sha256
 from package_versions import release_after, release_version, version_matches
-from project_lock import cache_leaf
+from project_lock import OLD_CHECKSUM, cache_leaf
 from project_manifest import manifest_failure
 from project_paths import xdg_directory
 
@@ -15,9 +16,14 @@ extern 'C' fn free(memory: ptr[byte]) -> None
 extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
 extern 'C' fn mkdtemp(pattern: ptr[byte]) -> cstring
 extern 'C' fn chmod(filename: string, mode: int32) -> int32
+extern 'C' fn close(descriptor: int32) -> int32
+extern 'C' fn flock(descriptor: int32, operation: int32) -> int32
+extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
 extern 'C' fn rename(source: string, destination: string) -> int32
 extern 'C' fn sigilc_publish_test(executable: string, build: string, tree: string) -> int32
 extern 'C' fn sigilc_git_run(arguments: ptr[byte], count: int64, size: int64, input: string, output: string) -> int32
+
+const LOCK_EX: int32 = 2
 
 record BlobEntry:
     mode: string
@@ -173,6 +179,52 @@ fn git(source: GitRequest, work: string, operation: string, args: list[string],
     if status != 0:
         return Err(git_error(source, `git {operation} failed with exit status {status}`))
     return Ok(try fs.read_bytes(stdout))
+
+
+fn mirror_path(source: GitRequest, url: string) -> Result[string, Error]:
+    let cache = xdg_directory('XDG_CACHE_HOME', '.cache')
+    if cache is not string:
+        return Err(git_error(source, 'cannot name the Git mirror cache'))
+    let parent = path.join(cache, 'sigil/git')
+    try fs.make_dir(parent, parents=true)
+    return Ok(path.join(parent, try package_sha256(url)))
+
+fn close_new_lock(file: File, filename: string) -> Result[None, IoError]:
+    let restricted = fs.set_mode(filename, 384)
+    let closed = file.close()
+    try restricted
+    return closed
+
+fn open_mirror_lock(source: GitRequest, mirror: string) -> Result[int32, Error]:
+    let filename = `{mirror}.lock`
+    let created = fs.create_new(filename)
+    let closed = match created:
+        Ok(file) => close_new_lock(file, filename)
+        Err(_) => Ok(None)
+    try closed
+    unsafe:
+        let descriptor = sigilc_open_regular(filename, 1)
+        if descriptor < 0:
+            return Err(git_error(source, `could not open Git mirror lock '{filename}'`))
+        if flock(descriptor, LOCK_EX) != 0:
+            let _ = close(descriptor)
+            return Err(git_error(source, `could not lock Git mirror '{mirror}'`))
+        return Ok(descriptor)
+
+fn initialize_mirror(source: GitRequest, work: string, mirror: string) -> Result[None, Error]:
+    let regular = match fs.info(mirror, follow=false):
+        Ok(details) => details.kind == 'directory'
+        Err(issue) => issue.reason == IoReason.NotFound
+    if not regular:
+        return Err(git_error(source, `Git mirror '{mirror}' is not a directory`))
+    let head = match fs.info(path.join(mirror, 'HEAD'), follow=false):
+        Ok(details) => details.kind == 'file' ? 'present' : 'invalid'
+        Err(issue) => issue.reason == IoReason.NotFound ? 'missing' : 'invalid'
+    if head == 'invalid':
+        return Err(git_error(source, `Git mirror '{mirror}' has an invalid HEAD`))
+    if head == 'missing':
+        let _ = try git(source, work, 'init', ['init', '--bare', '--quiet', '--', mirror])
+    return Ok(None)
 
 fn entries(source: GitRequest, raw: list[byte]) -> Result[list[BlobEntry], Error]:
     let text = try encoding.from_utf8(raw)
@@ -330,13 +382,22 @@ fn choose_commit(source: GitRequest, repo: Repository, work: string, mirror: str
         return Err(git_error(source, 'Git did not resolve the requested commit'))
     return Ok(CommitChoice { commit: commit, version: version })
 
-fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string) -> Result[CommitChoice, Error]:
-    let mirror = path.join(work, 'repository.git')
-    let _ = try git(source, work, 'init', ['init', '--bare', '--quiet', '--', mirror])
+fn select_repository_commit(source: GitRequest, repo: Repository, work: string, mirror: string) -> Result[CommitChoice, Error]:
+    try initialize_mirror(source, work, mirror)
+    if source.checksum != '':
+        let cached = choose_commit(source, repo, work, mirror)
+        let found: Option[CommitChoice] = match cached:
+            Ok(selected) => selected
+            Err(_) => None
+        if found is CommitChoice:
+            return Ok(found)
     let _ = try git(source, work, 'fetch',
-                          ['--git-dir', mirror, 'fetch', '--quiet', '--force', '--prune', '--', repo.url,
-                           '+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'])
-    let chosen = try choose_commit(source, repo, work, mirror)
+                   ['--git-dir', mirror, 'fetch', '--quiet', '--force', '--prune', '--', repo.url,
+                    '+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'])
+    return choose_commit(source, repo, work, mirror)
+
+fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string, mirror: string) -> Result[CommitChoice, Error]:
+    let chosen = try select_repository_commit(source, repo, work, mirror)
     let commit = chosen.commit
     let ref = repo.subtree == '' ? commit : `{commit}:{repo.subtree}`
     if repo.subtree != '':
@@ -356,7 +417,7 @@ fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string
 
 fn publish_tree(source: GitRequest, stage: string, parent: string) -> Result[string, Error]:
     let actual = try git_tree_checksum(stage)
-    if source.checksum != '' and actual != source.checksum:
+    if source.checksum != '' and not source.checksum.starts_with(OLD_CHECKSUM) and actual != source.checksum:
         let message = `checksum changed: sigil.lock has {source.checksum}, the fetched files have {actual}`
         return Err(git_error(source, message))
     let leaf = cache_leaf(actual)
@@ -372,13 +433,20 @@ fn publish_tree(source: GitRequest, stage: string, parent: string) -> Result[str
         return Err(git_error(source, `could not publish the verified cache tree at '{target}'`))
     return Ok(actual)
 
-fn fetch_tree(source: GitRequest, repo: Repository, work: string, parent: string) -> Result[FetchedGit, Error]:
+fn fetch_tree(source: GitRequest, repo: Repository, work: string, parent: string, mirror: string) -> Result[FetchedGit, Error]:
     let stage = path.join(work, 'tree')
     try fs.make_dir(stage)
-    let chosen = try export_tree(source, repo, work, stage)
+    let chosen = try export_tree(source, repo, work, stage, mirror)
     let checksum = try publish_tree(source, stage, parent)
     let pinned = source.checksum == '' ? `{source.source}#{chosen.commit}` : source.source
     return Ok(FetchedGit { source: pinned, version: chosen.version, checksum: checksum })
+
+fn fetch_tree_under_lock(source: GitRequest, repo: Repository, work: string, parent: string, mirror: string) -> Result[FetchedGit, Error]:
+    let descriptor = try open_mirror_lock(source, mirror)
+    let result = fetch_tree(source, repo, work, parent, mirror)
+    unsafe:
+        let _ = close(descriptor)
+    return result
 
 export fn materialize(source: GitRequest) -> Result[FetchedGit, Error]:
     let repo = try repository(source)
@@ -386,9 +454,10 @@ export fn materialize(source: GitRequest) -> Result[FetchedGit, Error]:
     if cache is not string:
         return Err(git_error(source, 'cannot name the package cache tree'))
     let parent = path.join(cache, 'sigil/src')
+    let mirror = try mirror_path(source, repo.url)
     try fs.make_dir(parent, parents=true)
     let work = try temporary_folder(parent, source)
-    let result = fetch_tree(source, repo, work, parent)
+    let result = fetch_tree_under_lock(source, repo, work, parent, mirror)
     let _ = fs.remove_dir(work, recursive=true)
     return result
 
@@ -396,18 +465,32 @@ export record GitIndex:
     commit: string
     content: string
 
-fn read_index(request: GitRequest, url: string, commit: string, work: string) -> Result[GitIndex, Error]:
-    let mirror = path.join(work, 'index.git')
-    let _ = try git(request, work, 'init index', ['init', '--bare', '--quiet', '--', mirror])
-    let _ = try git(request, work, 'fetch index',
-                    ['--git-dir', mirror, 'fetch', '--quiet', '--force', '--', url, '+HEAD:refs/sigil/index'])
-    let ref = commit == '' ? 'refs/sigil/index' : commit
+fn index_commit(request: GitRequest, work: string, mirror: string, ref: string) -> Result[string, Error]:
     let requested = ''.join([ref, '^{commit}'])
     let resolved = try git(request, work, 'resolve index',
                            ['--git-dir', mirror, 'rev-parse', '--verify', '--quiet', '--end-of-options', requested])
-    let chosen = (try encoding.from_utf8(resolved)).trim()
-    if not hex_oid(chosen) or (commit != '' and chosen != commit):
+    let commit = (try encoding.from_utf8(resolved)).trim()
+    if not hex_oid(commit):
         return Err(git_error(request, 'Git did not resolve the requested index commit'))
+    return Ok(commit)
+
+fn select_index_commit(request: GitRequest, url: string, commit: string, work: string, mirror: string) -> Result[string, Error]:
+    try initialize_mirror(request, work, mirror)
+    if commit != '':
+        let cached = match index_commit(request, work, mirror, commit):
+            Ok(resolved) => resolved
+            Err(_) => ''
+        if cached == commit:
+            return Ok(cached)
+    let _ = try git(request, work, 'fetch index',
+                    ['--git-dir', mirror, 'fetch', '--quiet', '--force', '--', url, '+HEAD:refs/sigil/index'])
+    let chosen = try index_commit(request, work, mirror, commit == '' ? 'refs/sigil/index' : commit)
+    if commit != '' and chosen != commit:
+        return Err(git_error(request, 'Git did not resolve the requested index commit'))
+    return Ok(chosen)
+
+fn read_index(request: GitRequest, url: string, commit: string, work: string, mirror: string) -> Result[GitIndex, Error]:
+    let chosen = try select_index_commit(request, url, commit, work, mirror)
     let filename = `{request.name}.toml`
     let listing = try git(request, work, 'list index',
                           ['--git-dir', mirror, 'ls-tree', '--end-of-options', chosen, '--', filename])
@@ -418,6 +501,13 @@ fn read_index(request: GitRequest, url: string, commit: string, work: string) ->
     let content = try encoding.from_utf8(bytes)
     return Ok(GitIndex { commit: chosen, content: content })
 
+fn read_index_under_lock(request: GitRequest, url: string, commit: string, work: string, mirror: string) -> Result[GitIndex, Error]:
+    let descriptor = try open_mirror_lock(request, mirror)
+    let result = read_index(request, url, commit, work, mirror)
+    unsafe:
+        let _ = close(descriptor)
+    return result
+
 export fn read_git_index(name: string, url: string, commit: string = '') -> Result[GitIndex, Error]:
     let source = GitRequest { name: name, source: `registry+{url}`, checksum: '' }
     if git_url_problem(url) is not None or not valid_name(name) or name.contains('/') or (commit != '' and not hex_oid(commit)):
@@ -427,8 +517,9 @@ export fn read_git_index(name: string, url: string, commit: string = '') -> Resu
         return Err(git_error(source, 'cannot name the index cache'))
     let parent = path.join(cache, 'sigil/src')
     try fs.make_dir(parent, parents=true)
+    let mirror = try mirror_path(source, url)
     let work = try temporary_folder(parent, source)
-    let result = read_index(source, url, commit, work)
+    let result = read_index_under_lock(source, url, commit, work, mirror)
     let _ = fs.remove_dir(work, recursive=true)
     return result
 

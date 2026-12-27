@@ -7,7 +7,7 @@ from compiler_diagnostics import SourceFailure
 from lexer_core import source_lines
 from package_git_fetch import GitRequest, materialize, read_git_index
 from package_versions import release_after, version_matches
-from project_lock import LockEntry, pinned_commit, pinned_source, read_lock, render_lock
+from project_lock import OLD_CHECKSUM, LockEntry, pinned_commit, pinned_source, read_lock, render_lock
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata, read_package_manifest
 from project_packages import FetchResolution, cache_folder, pinned_request, request_identity, resolve_fetch_roots
 from project_registry import RegistryVersion, parse_registry_index
@@ -204,7 +204,8 @@ fn fetch_remote(request: GitRequest) -> Result[LockEntry, Error]:
     if request.source.starts_with('registry+'):
         return fetch_registry(request)
     let package = try materialize(request)
-    return Ok(LockEntry { source: package.source, version: package.version,
+    let version = request.checksum.starts_with(OLD_CHECKSUM) ? request.version : package.version
+    return Ok(LockEntry { source: package.source, version: version,
                           checksum: package.checksum, repository: '' })
 
 export record ManifestEdit:
@@ -290,7 +291,7 @@ export fn sync_packages(selected_project: ProjectManifest, locked: bool = false,
                 return Err(manifest_failure(display, `dependency resolution did not settle for '{missing.name}'`, code='E0340'))
             attempted.add(key)
             let entry = try fetch_remote(missing)
-            if missing.checksum == '':
+            if missing.checksum == '' or missing.checksum.starts_with(OLD_CHECKSUM):
                 selected.set(missing.name, entry)
                 if entry.source.starts_with('registry+'):
                     verified.add(request_identity(pinned_request(missing.name, entry)))

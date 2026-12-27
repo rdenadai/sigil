@@ -128,6 +128,7 @@ def test_native_fetch_leaves_lock_untouched_on_failure(
     compiler_path: Path, tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     root = tmp_path / "app"
     dependencies = {"remote": {"a": '{ git = "file:///unavailable" }'}, "registry": {"a": '"1"'}}
     package(root, "app", dependencies.get(kind, {}))
@@ -208,7 +209,7 @@ def test_native_fetch_rechecks_pinned_git_tree(
     shutil.rmtree(tree)
     ran = fetch(compiler_path, root, "--locked")
     assert ran.returncode == 1
-    assert "cannot run git init" in ran.stderr
+    assert "cannot run git" in ran.stderr
     assert lock.read_bytes() == previous
 
 
@@ -465,6 +466,18 @@ def test_native_fetch_registry_checks_index_before_materializing(
     assert expected.returncode == 0, expected.stderr
     assert lock.read_bytes() == previous
 
+    # A mirror populated by the Python CLI also suffices for a fresh native checkout.
+    moved_index = index.rename(tmp_path / "moved-index")
+    moved_repository = repository.rename(tmp_path / "moved-repository")
+    shutil.rmtree(tree)
+    try:
+        offline = native("--locked")
+        assert (offline.returncode, offline.stdout, offline.stderr) == (0, "", "")
+        assert (tree / "version").read_text() == "1.2.0"
+    finally:
+        moved_index.rename(index)
+        moved_repository.rename(repository)
+
     versions[1] = replace(versions[1], yanked=True)
     index_commit()
     checked = native("--locked")
@@ -484,6 +497,15 @@ def test_native_fetch_registry_checks_index_before_materializing(
     clean = native("--locked")
     assert clean.returncode == 0, clean.stderr
     assert "library' 1.2.0 was yanked" in clean.stderr
+    assert lock.read_bytes() == previous
+    assert (tree / "version").read_text() == "1.2.0"
+
+    # The Python CLI can also reuse a mirror populated by native fetch.
+    index.rename(tmp_path / "moved-index")
+    repository.rename(tmp_path / "moved-repository")
+    shutil.rmtree(tree)
+    offline = reference(root)
+    assert offline.returncode == 0, offline.stderr
     assert lock.read_bytes() == previous
     assert (tree / "version").read_text() == "1.2.0"
 
@@ -519,3 +541,63 @@ def test_native_fetch_rejects_link_that_leaves_package(
     assert "symlink 'link' leaves the package" in result.stderr
     assert not (root / "sigil.lock").exists()
     assert list((cache / "sigil" / "src").iterdir()) == []
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the fetch uses Git as its transport")
+def test_native_fetch_migrates_legacy_checksum_without_moving_the_commit(
+    compiler_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repository"
+    package(repository, "words")
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *args],
+            cwd=repository,
+            check=True,
+        )
+
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "fixture")
+    git("tag", "v1.0.0")
+    root = tmp_path / "project"
+    package(root, "app", {"words": f'{{ git = "{repository.as_uri()}", version = "1" }}'})
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    expected = reference(root)
+    assert expected.returncode == 0, expected.stderr
+    lock = root / "sigil.lock"
+    modern = lock.read_bytes()
+    original = parse_lock(modern.decode(), str(lock))["words"]
+    assert original.checksum is not None
+    legacy = modern.replace(original.checksum.encode(), b"sha256:" + b"0" * 64)
+    lock.write_bytes(legacy)
+    (repository / "change").write_text("newer release")
+    git("add", ".")
+    git("commit", "-qm", "newer")
+    git("tag", "v1.1.0")
+    shutil.rmtree(cache / "sigil" / "src")
+
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(shutil.which("git"))
+
+    def native(*flags: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(compiler_path), "fetch", *flags, str(root)],
+            env={**os.environ, "PATH": str(tools)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    refused = native("--locked")
+    assert refused.returncode == 1
+    assert "older checksum format" in refused.stderr
+    assert lock.read_bytes() == legacy
+    updated = native()
+    assert (updated.returncode, updated.stderr) == (0, "Updated sigil.lock\n")
+    assert lock.read_bytes() == modern
+    [tree] = list((cache / "sigil" / "src").iterdir())
+    assert not (tree / "change").exists()
