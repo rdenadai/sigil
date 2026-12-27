@@ -210,115 +210,31 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         return False
 
     def _emit_for_range(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
-        """Lower a `for i in <range>` loop.
-
-        Handles RANGE_EXPRESSION without explicit step and CALL_EXPRESSION
-        returning a struct of {start, stop, step}.
-        """
-        iterable_type = self._analysis["node_types"][id(iterable_node)]
-        element_type = iterable_type.element
-        inclusive = getattr(iterable_type, "inclusive", False)
-        if iterable_node.type == ASTType.RANGE_EXPRESSION:
-            start = self._emit_expression(iterable_node.children[0], element_type)
-            stop = self._emit_expression(iterable_node.children[1], element_type)
-            if element_type == BYTE:
-                start = self._builder.zext(start, ir.IntType(32))
-                stop = self._builder.zext(stop, ir.IntType(32))
-        else:
-            start = ir.Constant(self._llvm_type(element_type), 0)
-            range_struct = self._emit_expression(iterable_node)
-            range_struct_value = self._builder.load(range_struct, name="range_value")
-            start = self._builder.extract_value(range_struct_value, 0, name="range_start")
-            stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
-            step = self._builder.extract_value(range_struct_value, 2, name="range_step")
-            inclusive = self._builder.extract_value(range_struct_value, 3, name="range_inclusive")
-            if not self._junction_expression_is_borrowed(iterable_node):  # type: ignore[attr-defined]
-                self._release_expression_temporary(range_struct, iterable_type)  # type: ignore[attr-defined]
-            return self._emit_for_range_dispatch(
-                iterators,
-                iterable_node,
-                node,
-                iterable_index,
-                function_name,
-                is_main,
-                element_type,
-                start,
-                stop,
-                step,
-                inclusive,
-            )
-        is_negative = self._builder.icmp_signed(">", start, stop, name="range_neg")
-        default_step_neg = ir.Constant(start.type, -1)
-        default_step_pos = ir.Constant(start.type, 1)
-        step = self._builder.select(is_negative, default_step_neg, default_step_pos, name="range_step")
-        return self._emit_for_range_dispatch(
-            iterators,
-            iterable_node,
-            node,
-            iterable_index,
-            function_name,
-            is_main,
-            element_type,
-            start,
-            stop,
-            step,
-            inclusive,
-        )
-
-    def _emit_for_range_dispatch(
-        self,
-        iterators,
-        iterable_node,
-        node,
-        iterable_index,
-        function_name,
-        is_main,
-        element_type,
-        start,
-        stop,
-        step,
-        inclusive=False,
-    ) -> bool:
-        self._drain_expression_temporaries()  # type: ignore[attr-defined]
+        """Lower a `for i in <range>` loop."""
         iterator = iterators[0]
-        induction_slot = self._entry_alloca(start.type, "for_induction")
-        self._builder.store(start, induction_slot)
+        range_type = self._analysis["node_types"][id(iterable_node)]
+        element_type = range_type.element
+        start, step, entered, more = self._emit_range_trip(iterable_node, range_type)
+        self._drain_expression_temporaries()  # type: ignore[attr-defined]
         element_llvm_type = self._llvm_type(element_type)
         binding_slot = self._entry_alloca(element_llvm_type, iterator.value)
         self._locals[iterator.value] = binding_slot
         self._local_semantic_types[iterator.value] = element_type
+        entry = self._builder.block
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
         step_block = self._builder.function.append_basic_block("for_step")
         exit_block = self._builder.function.append_basic_block("for_exit")
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
-        step_zero = self._builder.icmp_signed("==", step, ir.Constant(step.type, 0), name="step_zero")
-        cond_eval_block = self._builder.function.append_basic_block("for_cond_eval")
-        self._builder.cbranch(step_zero, self._trap_target("zero_step"), cond_eval_block)  # type: ignore[attr-defined]
-        self._builder.position_at_end(cond_eval_block)
-        current = self._builder.load(induction_slot, name="for_current")
+        current = self._builder.phi(start.type, name="for_current")
+        remaining = self._builder.phi(start.type, name="for_more")
+        active = self._builder.phi(entered.type, name="for_active")
+        current.add_incoming(start, entry)
+        remaining.add_incoming(more, entry)
+        active.add_incoming(entered, entry)
         self._emit_range_checks(node, current, binding_slot)  # type: ignore[attr-defined]
-        step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")
-        if isinstance(inclusive, ir.Value):
-            is_inclusive = self._builder.icmp_unsigned("!=", inclusive, ir.Constant(inclusive.type, 0))
-            cond_pos = self._builder.select(
-                is_inclusive,
-                self._builder.icmp_signed("<=", current, stop),
-                self._builder.icmp_signed("<", current, stop),
-            )
-            cond_neg = self._builder.select(
-                is_inclusive,
-                self._builder.icmp_signed(">=", current, stop),
-                self._builder.icmp_signed(">", current, stop),
-            )
-        else:
-            positive_operator = "<=" if inclusive else "<"
-            negative_operator = ">=" if inclusive else ">"
-            cond_pos = self._builder.icmp_signed(positive_operator, current, stop, name="for_cond_pos")
-            cond_neg = self._builder.icmp_signed(negative_operator, current, stop, name="for_cond_neg")
-        cond = self._builder.select(step_positive, cond_pos, cond_neg, name="for_cond")
-        self._builder.cbranch(cond, body_block, exit_block)
+        self._builder.cbranch(active, body_block, exit_block)
         self._builder.position_at_end(body_block)
         value = self._builder.trunc(current, element_llvm_type) if current.type != element_llvm_type else current
         self._builder.store(value, binding_slot)
@@ -335,29 +251,69 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         else:
             self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
-        current_for_step = self._builder.load(induction_slot, name="for_current")
-        overflow_type = ir.LiteralStructType([current_for_step.type, ir.IntType(1)])
-        add_name = f"llvm.sadd.with.overflow.i{current_for_step.type.width}"
-        add_runtime = self.module.globals.get(add_name) or ir.Function(
-            self.module, ir.FunctionType(overflow_type, (current_for_step.type, current_for_step.type)), name=add_name
-        )
-        stepped = self._builder.call(add_runtime, (current_for_step, step), name="for_step_result")
-        incremented = self._builder.extract_value(stepped, 0, name="for_step_value")
-        overflowed = self._builder.extract_value(stepped, 1, name="for_step_overflow")
-        next_block = self._builder.function.append_basic_block("for_step_next")
-        overflow_block = exit_block
         if checks_of(node):
-            overflow_block = self._builder.function.append_basic_block("for_step_overflow")
-        self._builder.cbranch(overflowed, overflow_block, next_block)
-        if checks_of(node):
-            self._builder.position_at_end(overflow_block)
+            # The final check sees the first value outside the range, if that value fits.
+            stepped = self._builder.sadd_with_overflow(current, step)
+            following = self._builder.extract_value(stepped, 0)
+            overflow = self._builder.function.append_basic_block("for_step_overflow")
+            next_block = self._builder.function.append_basic_block("for_step_next")
+            self._builder.cbranch(self._builder.extract_value(stepped, 1), overflow, next_block)
+            self._builder.position_at_end(overflow)
             self._emit_loop_checks(node, value=False)  # type: ignore[attr-defined]
             self._builder.branch(exit_block)
-        self._builder.position_at_end(next_block)
-        self._builder.store(incremented, induction_slot)
+            self._builder.position_at_end(next_block)
+        else:
+            # Only the unused value after the last iteration can wrap.
+            following = self._builder.add(current, step, name="for_step_value")
+        current.add_incoming(following, self._builder.block)
+        remaining.add_incoming(self._builder.sub(remaining, ir.Constant(start.type, 1)), self._builder.block)
+        active.add_incoming(
+            self._builder.icmp_unsigned("!=", remaining, ir.Constant(start.type, 0)), self._builder.block
+        )
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)
-        return body_terminated and False
+        return False
+
+    def _emit_range_trip(self, node, range_type) -> tuple[ir.Value, ir.Value, ir.Value, ir.Value]:
+        """Emit the start of a range, its step, whether it has a value, and how many values follow the first.
+
+        Counting the values after the first fits in an unsigned integer even for the full inclusive
+        range. LLVM can then see the trip count without testing the direction at each step.
+        """
+        builder = self._builder
+        if node.type == ASTType.RANGE_EXPRESSION:
+            start, stop = (self._emit_expression(bound, range_type.element) for bound in node.children)
+            if range_type.element == BYTE:
+                start, stop = (builder.zext(bound, ir.IntType(32)) for bound in (start, stop))
+            down = builder.icmp_signed(">", start, stop, name="range_down")
+            step = builder.select(down, ir.Constant(start.type, -1), ir.Constant(start.type, 1), name="range_step")
+            distance = builder.select(down, builder.sub(start, stop), builder.sub(stop, start), name="range_distance")
+            if range_type.inclusive:
+                return start, step, ir.Constant(ir.IntType(1), 1), distance
+            zero, one = ir.Constant(start.type, 0), ir.Constant(start.type, 1)
+            return start, step, builder.icmp_unsigned("!=", distance, zero), builder.sub(distance, one)
+        place = self._enter_source_place(node)  # type: ignore[attr-defined]
+        if node.type == ASTType.CALL_EXPRESSION and node.value == "range" and self._is_builtin_call(node.value, node):  # type: ignore[attr-defined]
+            start, stop, step = self._emit_range_arguments(node)  # type: ignore[attr-defined]
+            inclusive = ir.Constant(ir.IntType(8), 0)
+        else:
+            pointer = self._emit_expression(node)
+            fields = builder.load(pointer, name="range_value")
+            start, stop, step, inclusive = (builder.extract_value(fields, index) for index in range(4))
+            if not self._junction_expression_is_borrowed(node):  # type: ignore[attr-defined]
+                self._release_expression_temporary(pointer, range_type)  # type: ignore[attr-defined]
+        self._check_range_step(step)  # type: ignore[attr-defined]
+        self._source_place = place
+        zero = ir.Constant(step.type, 0)
+        up = builder.icmp_signed(">", step, zero, name="range_up")
+        low, high = builder.select(up, start, stop), builder.select(up, stop, start)
+        # Subtract one before dividing for an exclusive stop. Unsigned arithmetic handles
+        # both a distance across zero and a step equal to the most negative integer.
+        exclusive = builder.icmp_unsigned("==", inclusive, ir.Constant(inclusive.type, 0), name="range_exclusive")
+        entered = builder.select(exclusive, builder.icmp_signed("<", low, high), builder.icmp_signed("<=", low, high))
+        distance = builder.sub(builder.sub(high, low), builder.zext(exclusive, step.type), name="range_distance")
+        stride = builder.select(up, step, builder.sub(zero, step))
+        return start, step, entered, builder.udiv(distance, stride)
 
     def _emit_for_collection(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         """Lower `for x in list[T]`, `for idx, val in list[T]`, `for key in map[K, V]`, or `for key, value in map[K, V]`."""

@@ -456,6 +456,10 @@ class BuiltinsCodegenMixin(
 
     def _emit_builtin_range(self, node) -> ir.Value:
         """Lower range(stop), range(start, stop), or range(start, stop, step)."""
+        return self._emit_range_value(*self._emit_range_arguments(node), ir.Constant(ir.IntType(8), 0))
+
+    def _emit_range_arguments(self, node) -> tuple[ir.Value, ir.Value, ir.Value]:
+        """Emit the start, the stop and the step of a call of `range`."""
         element = self._node_semantic_type(node).element  # type: ignore[attr-defined]
         bound = ir.IntType(64 if element == INT64 else 32)
         zero = ir.Constant(bound, 0)
@@ -486,11 +490,14 @@ class BuiltinsCodegenMixin(
             start = self._emit_expression(node.children[0], element)
             stop = self._emit_expression(node.children[1], element)
             step = self._emit_expression(node.children[2], element)
-        return self._emit_range_value(start, stop, step, ir.Constant(ir.IntType(8), 0))
+        return start, stop, step
 
-    def _emit_range_value(self, start: ir.Value, stop: ir.Value, step: ir.Value, inclusive: ir.Value) -> ir.Value:
+    def _check_range_step(self, step: ir.Value) -> None:
         if not isinstance(step, ir.Constant) or step.constant == 0:
             self._trap_if(self._builder.icmp_signed("==", step, ir.Constant(step.type, 0)), "zero_step")  # type: ignore[attr-defined]
+
+    def _emit_range_value(self, start: ir.Value, stop: ir.Value, step: ir.Value, inclusive: ir.Value) -> ir.Value:
+        self._check_range_step(step)
         pointer = ir.IntType(8).as_pointer()
         wide_range = start.type == ir.IntType(64)
         runtime_name = "sigil_range_new_i64" if wide_range else "sigil_range_new"

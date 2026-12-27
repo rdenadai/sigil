@@ -251,16 +251,21 @@ def test_codegen_handles_managed_local_in_empty_loop() -> None:
     binding.parse_assembly(ir_text).verify()
 
 
-def test_codegen_exits_after_inclusive_range_endpoint_overflow() -> None:
+def test_codegen_range_loop_only_counts_down() -> None:
+    """A step of the loop tests neither the direction nor the end of the type, so LLVM can vectorize it."""
     ir_text = _generate(
         """
-        fn main() -> None:
-            for value in 2147483647..=2147483647:
+        fn walk(first: int64, last: int64) -> None:
+            for value in first..=last:
                 print(value)
+        fn main() -> None:
+            walk(1, 2)
         """
     )
     binding.parse_assembly(ir_text).verify()
-    assert 'br i1 %"for_step_overflow", label %"for_exit", label %"for_step_next"' in ir_text
+    loop = ir_text.split("\nfor_cond:", 1)[1].split("\n}", 1)[0]
+    assert loop.count("icmp") == 1
+    assert "select" not in loop and "with.overflow" not in loop
 
 
 def test_codegen_complex_add() -> None:
@@ -343,7 +348,7 @@ def test_codegen_for_range_exclusive() -> None:
 
 
 def test_codegen_for_range_inclusive() -> None:
-    """0..=3 stops at 3 (inclusive bound increments stop by 1)."""
+    """0..=3 stops at 3."""
     ir_text = _generate(
         """
         fn main() -> None:
@@ -355,7 +360,7 @@ def test_codegen_for_range_inclusive() -> None:
 
 
 def test_codegen_for_range_function_form() -> None:
-    """range(5) constructs an inline sigil.range struct."""
+    """A loop over range(5) builds no range."""
     ir_text = _generate(
         """
         fn main() -> None:
@@ -363,7 +368,7 @@ def test_codegen_for_range_function_form() -> None:
                 print(i)
         """
     )
-    assert "sigil.range" in ir_text
+    assert "sigil_range_new" not in ir_text
 
 
 def test_codegen_for_range_function_form_three_args() -> None:
@@ -374,7 +379,7 @@ def test_codegen_for_range_function_form_three_args() -> None:
                 print(i)
         """
     )
-    assert "sigil.range" in ir_text
+    assert "sigil_range_new" not in ir_text
 
 
 def test_codegen_for_wildcard_binding() -> None:
