@@ -194,10 +194,13 @@
             return self.refinement_assignment_error(target, node.token)
         let spelling = node.token.kind
         let matrix = self.records.base(target) == 'Matrix'
-        if not matrix and (not numeric_type(target) or not numeric_type(actual)):
+        let operation = spelling.slice(0, spelling.len() - 1)
+        let method = arithmetic_method(operation)
+        let protocol_operation = method != '' and (target.starts_with('$') or
+                                  self.records.has_core_method(target, method, allow_user_effects=true))
+        if not matrix and not protocol_operation and (not numeric_type(target) or not numeric_type(actual)):
             self.skip(node.token)
             return ''
-        let operation = spelling.slice(0, spelling.len() - 1)
         let token = Token { ...node.token, kind: operation, value: operation }
         let expression = Node('BinaryExpression', operation, token, node.children)
         let result = matrix ? self.matrix_binary(expression, target, actual) : self.scalar_binary(expression, target, actual)

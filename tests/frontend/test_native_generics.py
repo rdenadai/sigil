@@ -1,6 +1,8 @@
 """Exercise concrete instances of generic Sigil functions in the native backend."""
 
 from pathlib import Path
+import json
+import subprocess
 
 import pytest
 
@@ -8,6 +10,71 @@ from src.frontend.process import NativeFrontend
 from src.module_graph import STD_MODULE_ROOT
 from src.runtime_sources import RuntimeParts
 from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_arithmetic_bounds_specialize_class_and_scalar_operations(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub value: int64
+
+    fn new(value: int64):
+        self.value = value
+
+    pub fn add(self, other: Self) -> Self:
+        return Counter(self.value + other.value)
+
+class Account:
+    pub balance: Counter = Counter(1)
+
+fn combine[T: Addable](a: T, b: T, c: T) -> T:
+    let result = a + b
+    result += c
+    return result
+
+fn main():
+    let first = Counter(19)
+    print(combine(first, Counter(20), Counter(3)).value)
+    first += Counter(1)
+    print(first.value)
+    print(combine(19, 20, 3))
+    let account = Account()
+    account.balance += first
+    print(account.balance.value)
+    let row: Matrix[int32] = m![1, 2]
+    print(combine(row, row, row))
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
+    assert (run.returncode, run.stdout, run.stderr) == (0, "42\n20\n42\n21\n[3, 6]\n", "")
+
+
+def test_native_arithmetic_bound_rejects_wrong_operand_type(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Counter:
+    pub fn add(self, other: int64) -> Self:
+        return Counter()
+
+fn combine[T: Addable](a: T, b: T) -> T:
+    return a + b
+
+fn main():
+    print(combine(Counter(), Counter()))
+""",
+        encoding="utf-8",
+    )
+    run = subprocess.run(
+        [native_codegen, "check", "--format=json", source],
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=20,
+    )
+    issues = json.loads(run.stdout)["diagnostics"]
+    assert len(issues) == 1
+    assert (issues[0]["code"], issues[0]["line"]) == ("E0304", 9)
 
 
 @pytest.mark.e2e

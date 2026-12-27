@@ -251,12 +251,7 @@
                 return ''
             return 'bool'
         if self.records.contains_class(left) or self.records.contains_class(right):
-            let method = match operator:
-                '+' => 'add'
-                '-' => 'subtract'
-                '*' => 'multiply'
-                '/' => 'divide'
-                _ => ''
+            let method = arithmetic_method(operator)
             let owner = self.records.root_method(left, method)
             if owner is ClassLayout and self.records.has_core_method(left, method, allow_user_effects=true):
                 let declared = owner.methods.get(method)
@@ -297,6 +292,7 @@
                 '/' => 'Divisible'
                 _ => ''
             if bound != '' and self.records.covers(left, bound, self.active_generics):
+                self.annotate(node, left, '@generic-arithmetic', arithmetic_method(operator))
                 return left
         if left != right or not numeric_type(left):
             self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {left} and {right}`)

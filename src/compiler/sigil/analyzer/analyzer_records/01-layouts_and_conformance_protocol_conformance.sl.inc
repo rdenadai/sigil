@@ -121,6 +121,23 @@
                 return ''
             return self.has_core_method(actual, 'compare') ? bound_failure(self.shown(actual), protocol_name) :
                    `Protocol 'Comparable' requires method 'compare'`
+        let arithmetic = match protocol_name:
+            'Addable' => 'add'
+            'Subtractable' => 'subtract'
+            'Multipliable' => 'multiply'
+            'Divisible' => 'divide'
+            _ => ''
+        if arithmetic != '' and object_layout is ClassLayout:
+            let owner = self.root_method(actual, arithmetic)
+            if owner is ClassLayout and owner.name == object_layout.name and self.has_core_method(actual, arithmetic):
+                let implementation = owner.methods.get(arithmetic)
+                if implementation is ClassMethod and not implementation.signature.blocking and not implementation.signature.asynchronous:
+                    return ''
+            return bound_failure(self.shown(actual), protocol_name)
+        if arithmetic != '' and self.base(actual) == 'Matrix':
+            let element = self.arguments(actual).get(0)
+            if arithmetic != 'divide' or floating_type(element) or element == 'complex':
+                return ''
         if protocol_name == 'Comparable' and self.base(actual) in ['tuple', 'tuple...'] and self.orderable(actual, active):
             return ''
         if protocol_name == 'Stringable' or protocol_name == 'Equatable':

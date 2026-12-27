@@ -216,18 +216,25 @@
                 return self.float_binary(node, kind, operated, before, '1.000000e+00')
             return Err(unsupported(node))
         let child = node.children.get(1)
+        let operator = spelling in ['=', ':='] ? '' : spelling.slice(0, spelling.len() - 1)
+        let method = arithmetic_method(operator)
+        if method != '' and self.layouts.object_layout(kind) is LoweredClass:
+            let start = self.managed_slots.len()
+            let receiver = self.hold_argument(Operand { kind: kind, value: before })
+            let argument = self.hold_argument(try self.expression(child))
+            let result = try self.lower_core_arithmetic(receiver, method, [argument], node)
+            self.release_temporaries(start)
+            return Ok(result)
         if matrix_element_kind(kind) != '' and spelling not in ['=', ':=']:
             let start = self.managed_slots.len()
             let left = self.hold_argument(Operand { kind: kind, value: before })
             let right = self.hold_argument(try self.expression(child))
-            let operator = spelling.slice(0, spelling.len() - 1)
             let result = try self.matrix_operation(node, kind, operator, left, right)
             self.release_temporaries(start)
             return Ok(result)
         let operand = try self.expression(child)
         if spelling in ['=', ':=']:
             return self.convert(operand, kind, child)
-        let operator = spelling.slice(0, spelling.len() - 1)
         if operator == '/' and operand.kind != kind and (kind == 'byte' or operand.kind == 'byte'):
             return self.mixed_integer_division(node, Operand { kind: kind, value: before }, operand)
         let right = try self.coerce(operand, kind, child)

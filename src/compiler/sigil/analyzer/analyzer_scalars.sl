@@ -177,3 +177,10 @@ export fn fitting_decimal(text: string, kind: string) -> bool:
     return match parsed:
         Ok(value) => kind == 'float64' or float64(float32(value)) <= 3.4028234663852886e38
         Err(_) => false
+export fn arithmetic_method(operator: string) -> string:
+    return match operator:
+        '+' => 'add'
+        '-' => 'subtract'
+        '*' => 'multiply'
+        '/' => 'divide'
+        _ => ''

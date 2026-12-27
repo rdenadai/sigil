@@ -9,7 +9,7 @@ from analyzer_ffi import is_c_pointer
 from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_pipes import replace_pipe_placeholder
-from analyzer_scalars import compatible, integer_literal, minimum_integer_magnitude, refinement_storage
+from analyzer_scalars import arithmetic_method, compatible, integer_literal, minimum_integer_magnitude, refinement_storage
 from analyzer_records import CORE_BOUNDED, CORE_DEFAULT, CORE_PARSABLE, CORE_STRINGABLE, EnumLayout, FROM_JSON, JSON_MODULE, JSON_TYPE, RecordField, RefinementLayout, TO_JSON, WEAK_TYPE, record_static_name, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
@@ -489,7 +489,8 @@ class ScalarFunction:
             return self.cast(node, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
-        if object_call is Annotation and object_call.reference_module == '@class-arithmetic':
+        if object_call is Annotation and (object_call.reference_module == '@class-arithmetic' or
+            object_call.reference_module == '@generic-arithmetic' and self.layouts.object_layout(kind) is LoweredClass):
             let start = self.managed_slots.len()
             let receiver = self.hold_argument(try self.expression(node.children.get(0)))
             let arguments: list[Operand] = []
