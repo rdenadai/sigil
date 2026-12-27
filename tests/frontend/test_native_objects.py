@@ -323,7 +323,7 @@ fn main():
     print(matrix.concatenate([a, b], 1))
     print(matrix.add(a, b))
     print(matrix.matmul(a, b))
-    print(matrix.where(matrix.equal(a, a), a, b))
+    print(matrix.where(matrix.equal(a, 1), a, 3))
     let bad: Matrix[int32] = m![1, 2, 3]
     print(matrix.add(a, bad))
 """

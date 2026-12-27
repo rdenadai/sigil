@@ -263,6 +263,10 @@ class ScalarFunction:
             return self.convert_union(operand, target, node)
         if target.starts_with('Union['):
             return self.inject_union(operand, target, node)
+        if matrix_element_kind(target) != '' and scalar(operand.kind):
+            let annotation = self.kinds.get(key(node.kind, node.token, node.value))
+            if annotation is Annotation and annotation.reference_module == '@matrix-scalar':
+                return self.matrix_from_scalar(operand, target, node)
         let protocol_layout = self.layouts.protocols.get(target)
         if protocol_layout is LoweredProtocol:
             return self.convert_protocol(operand, target, protocol_layout, node)

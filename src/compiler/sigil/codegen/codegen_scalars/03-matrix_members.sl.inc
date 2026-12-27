@@ -109,43 +109,7 @@
         return Node('', '', member.token, [])
 
     fn matrix_indices(self, node: Node) -> Result[Operand, CodegenError]:
-        return self.widen_matrix_indices(try self.expression(node), node)
-
-    fn widen_matrix_indices(self, source: Operand, node: Node) -> Result[Operand, CodegenError]:
-        if source.kind == 'list[int64]':
-            return Ok(source)
-        let element = list_element(source.kind)
-        if element not in ['int8', 'int32']:
-            return Err(unsupported(node))
-        self.element_types.add('int64')
-        let operations = element_operations('int64')
-        let target = self.output(`call ptr @sigil_list_new(ptr @{operations}, ptr null, i64 0)`)
-        let failed = self.output(`icmp eq ptr {target}, null`)
-        self.guard(failed, '.out_of_memory', node.token)
-        let length = self.list_length(source.value)
-        let original = self.entry_slot(self.layouts.element_storage_type(element))
-        let converted = self.entry_slot('i64')
-        let index_slot = self.entry_slot('i64')
-        let label = self.next_label()
-        self.lines.append(`    store i64 0, ptr {index_slot}`)
-        self.lines.append(`    br label %matrix_indices{label}`)
-        self.lines.append(`matrix_indices{label}:`)
-        let index = self.output(`load i64, ptr {index_slot}`)
-        let available = self.output(`icmp ult i64 {index}, {length}`)
-        self.lines.append(`    br i1 {available}, label %matrix_index{label}, label %matrix_indices_end{label}`)
-        self.lines.append(`matrix_index{label}:`)
-        self.lines.append(`    call i8 @sigil_list_get(ptr {source.value}, i64 {index}, ptr {original})`)
-        let item = self.load_element(original, element)
-        let widened = try self.coerce(Operand { kind: element, value: item }, 'int64', node)
-        self.store_element(converted, 'int64', widened)
-        let appended = self.output(`call i8 @sigil_list_append(ptr {target}, ptr {converted})`)
-        self.check_status(appended, node.token)
-        let next = self.output(`add nuw i64 {index}, 1`)
-        self.lines.append(`    store i64 {next}, ptr {index_slot}`)
-        self.lines.append(`    br label %matrix_indices{label}`)
-        self.lines.append(`matrix_indices_end{label}:`)
-        self.release(source)
-        return Ok(Operand { kind: 'list[int64]', value: target, owned: true })
+        return self.convert(try self.expression(node), 'list[int64]', node)
 
     fn matrix_written_address(self, matrix: string, element: string, positions: list[string], writing: bool, token: Token) -> string:
         let label = self.next_label()

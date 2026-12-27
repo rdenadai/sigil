@@ -96,3 +96,14 @@
         self.native_declarations.set('sigil_matrix_operate', 'declare ptr @sigil_matrix_operate(i32, ptr, ptr, ptr)')
         let result = self.output(`call ptr @sigil_matrix_operate(i32 {action}, ptr {a}, ptr {b}, ptr {scalar})`)
         return Ok(Operand { kind: kind, value: result, owned: true })
+
+    fn matrix_from_scalar(self, operand: Operand, kind: string, node: Node) -> Result[Operand, CodegenError]:
+        let element = matrix_element_kind(kind)
+        let dtype = self.matrix_dtype(element)
+        if dtype < 0 or dtype > 5:
+            return Err(unsupported(node))
+        let place = self.entry_slot(self.layouts.element_storage_type(element))
+        self.store_element(place, element, try self.coerce(operand, element, node))
+        self.native_declarations.set('sigil_matrix_literal', 'declare ptr @sigil_matrix_literal(i32, i64, ptr, ptr)')
+        let value = self.output(`call ptr @sigil_matrix_literal(i32 {dtype}, i64 0, ptr null, ptr {place})`)
+        return Ok(Operand { kind: kind, value: value, owned: true })

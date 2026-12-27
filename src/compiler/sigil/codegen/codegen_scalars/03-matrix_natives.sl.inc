@@ -41,13 +41,15 @@
             let leaf = values.get(1).kind
             let depth: int64 = 0
             let arrays: int64 = 0
-            loop depth < 63:
+            loop true:
                 let listed = list_element(leaf)
                 let fixed = array_parts(leaf)
                 if listed != '':
                     leaf := listed
                 else if fixed.len() == 2:
-                    arrays := arrays | (1 << depth)
+                    # The runtime only reads the mask after checking the maximum supported rank.
+                    if depth < 32:
+                        arrays := arrays | (int64(1) << depth)
                     leaf := fixed.get(0)
                 else:
                     break
