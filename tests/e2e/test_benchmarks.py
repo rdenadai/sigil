@@ -1,4 +1,4 @@
-"""Each program of `benchmarks/` prints what its Python model says, at a small size. Nothing is measured here."""
+"""Each program of `tests/benchmarks/` prints what its Python model says, at a small size. Nothing is measured here."""
 
 import json
 import subprocess
@@ -7,12 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.models import WORKLOADS
+from tests.benchmarks.models import WORKLOADS
 from tests.e2e.native_harness import E2E_SKIP, HANG_SECONDS, ROOT, compile_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-PROGRAMS = ROOT / "benchmarks/programs"
+BENCHMARKS = ROOT / "tests/benchmarks"
+PROGRAMS = BENCHMARKS / "programs"
 
 
 def test_every_program_is_a_workload() -> None:
@@ -38,7 +39,7 @@ def test_kept_versions_stay_as_they_were_and_a_single_one_changes_in_place(tmp_p
     """The programs and the runner stop when an element of any version is wrong."""
     report = tmp_path / "versions.json"
     sizes = ["--size", "2100", "--rounds", "8", "--updates", "1", "2100", "--repeats", "1", "--output", str(report)]
-    command = [sys.executable, "benchmarks/persistent_versions/run.py", *sizes]
+    command = [sys.executable, BENCHMARKS / "persistent_versions/run.py", *sizes]
 
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=HANG_SECONDS)
 
@@ -53,7 +54,7 @@ def test_kept_versions_stay_as_they_were_and_a_single_one_changes_in_place(tmp_p
 
 def test_the_phases_of_a_build_show_what_each_cache_saves(tmp_path: Path) -> None:
     report = tmp_path / "phases.json"
-    command = [sys.executable, "benchmarks/run.py", "--phases", "calls", "--repeats", "1", "--output", str(report)]
+    command = [sys.executable, BENCHMARKS / "run.py", "--phases", "calls", "--repeats", "1", "--output", str(report)]
 
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=HANG_SECONDS)
 

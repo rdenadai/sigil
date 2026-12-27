@@ -33,8 +33,8 @@ Each program takes its size as an argument, so the compiler cannot compute the r
 From the root of the repository, on Linux or macOS:
 
 ```sh
-uv run python benchmarks/run.py --flag=--optimize --output new.json
-uv run python benchmarks/run.py collatz nbody --repeats 20
+uv run python tests/benchmarks/run.py --flag=--optimize --output new.json
+uv run python tests/benchmarks/run.py collatz nbody --repeats 20
 ```
 
 Ten samples of everything take about two minutes. In each round the runner compiles and runs every program once, in a
@@ -52,7 +52,7 @@ machine in each round. It does not have the name of the machine or of the user.
 `--phases` shows where the time of a build goes. It takes the names of programs, and also paths:
 
 ```sh
-uv run python benchmarks/run.py --phases collatz docs/examples/02-intermediate/33-archives.sl --repeats 5
+uv run python tests/benchmarks/run.py --phases collatz docs/examples/02-intermediate/33-archives.sl --repeats 5
 ```
 
 It builds each program in three cases, in a random order:
@@ -87,8 +87,8 @@ tool has its own tests: `tests/cli/test_build_cache.py`, `tests/e2e/test_cli_bui
 To compare two commits, or two sets of flags, measure both in one run:
 
 ```sh
-uv run python benchmarks/run.py --flag=--optimize --old-compiler ../main
-uv run python benchmarks/run.py --flag=--optimize --old-flags ""
+uv run python tests/benchmarks/run.py --flag=--optimize --old-compiler ../main
+uv run python tests/benchmarks/run.py --flag=--optimize --old-flags ""
 ```
 
 `--old-compiler` is another checkout, which compiles the programs of this one. `--old-flags` has the other flags, `""`
@@ -103,8 +103,8 @@ less than ten repeats, chance alone can do that. Two equal builds gave `noise` i
 When the two sides cannot run together, compare two files:
 
 ```sh
-uv run python benchmarks/run.py --flag=--optimize --output new.json
-uv run python benchmarks/run.py --compare old.json new.json
+uv run python tests/benchmarks/run.py --flag=--optimize --output new.json
+uv run python tests/benchmarks/run.py --compare old.json new.json
 ```
 
 Here `noise` means that the middle halves of the two sets of samples overlap, or that the medians differ by less than
@@ -117,8 +117,8 @@ so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 
 `persistent_versions/` compares a `PersistentVector[int64]` with a `list[int64]` that is cloned for each version to keep:
 
 ```sh
-uv run python benchmarks/persistent_versions/run.py
-uv run python benchmarks/persistent_versions/run.py --size 1000000 --rounds 16 --updates 1 1000 --output versions.json
+uv run python tests/benchmarks/persistent_versions/run.py
+uv run python tests/benchmarks/persistent_versions/run.py --size 1000000 --rounds 16 --updates 1 1000 --output versions.json
 ```
 
 Each round changes some elements, `updates`, spread over the collection. With `one` version nothing else holds the

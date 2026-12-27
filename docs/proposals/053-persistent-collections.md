@@ -351,7 +351,7 @@ about 60% copied nodes, most of it counting one more reference for each child, a
 allocated and freed them, and less than 5% hashed and compared keys. Reuse removes the
 first two. What is left for `set` on a large vector is the way to a scattered element.
 
-The table has one version at a time. `benchmarks/persistent_versions` compares versions that
+The table has one version at a time. `tests/benchmarks/persistent_versions` compares versions that
 are kept with clones of a list: the vector wins, in time and memory, while a version changes
 less than about one element in a hundred.
 

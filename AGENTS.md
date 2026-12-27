@@ -42,6 +42,7 @@ src/
 packages/        official packages in Sigil, each with its own `*_test.sl`
 tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
+  benchmarks/       standalone programs and runners for comparing builds
   properties/       tests of the language in Sigil, run by e2e/properties
   test_examples.py  example pipeline gate; known gaps are strict xfails
 docs/
