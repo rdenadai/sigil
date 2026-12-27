@@ -1,4 +1,4 @@
-from analyzer_scalars import minimum_integer_magnitude
+from analyzer_scalars import minimum_integer_magnitude, refinement_storage
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
@@ -79,7 +79,7 @@ class LocalPurity:
         return true
 
     fn structural(self, kind: string, unit: ModuleExports, seen: set[string]) -> bool:
-        if kind == 'none' or text_scalar(kind):
+        if kind == 'none' or text_scalar(refinement_storage(kind)):
             return true
         if not seen.add(kind):
             return true
@@ -118,7 +118,7 @@ class LocalPurity:
             let verb = writing ? 'changes' : 'reads'
             return impurity_at(node, `{verb} the module variable '{binding.name}'`)
         let unit = self.units.get(binding.module_name)
-        if text_scalar(binding.type_name) or unit is ModuleExports and unit.private_readonly_lists.contains(binding.name):
+        if text_scalar(refinement_storage(binding.type_name)) or unit is ModuleExports and unit.private_readonly_lists.contains(binding.name):
             return None
         return PurityFailure { token: node.token }
 

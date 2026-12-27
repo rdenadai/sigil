@@ -672,3 +672,22 @@ fn main() -> None:
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"]
+
+
+def test_native_purity_handles_nominal_scalar_storage(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Word = string where value.len() != 0
+
+pure fn count_a(word: Word) -> int64:
+    let count: int64 = 0
+    let text: string = word
+    for letter in text:
+        if letter == c'a':
+            count += 1
+    return count
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
