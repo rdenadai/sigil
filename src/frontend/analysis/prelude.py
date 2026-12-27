@@ -12,8 +12,8 @@ def native_prelude_protocols(tables, types, concrete_symbols):
         for name, descriptor in table["protocols"].items()
         if name in table["prelude_protocols"]
     }
-    for name in descriptors:
-        types.setdefault(name, ProtocolType(name))
+    for name, descriptor in descriptors.items():
+        types.setdefault(name, ProtocolType(name, descriptor["parameters"]))
     protocols = {}
     for name, descriptor in descriptors.items():
         local = name.rsplit("___", 1)[1]
@@ -22,18 +22,20 @@ def native_prelude_protocols(tables, types, concrete_symbols):
             for field, raw in descriptor["fields"].items()
         }
         methods = {}
-        for method, (returns, _, pure, names, raw_parameters, effects) in descriptor["methods"].items():
-            parameters = (TypeParameterType("Self"), *(wire_type(raw, types) for raw in raw_parameters))
-            signature = FunctionType(
-                method, parameters, wire_type(returns, types), ("self", *names), pure=pure, effects=effects
-            )
-            methods[method] = FunctionSymbol(method, signature, signature=signature)
+        for method, (returns, static, pure, names, raw_parameters, effects) in descriptor["methods"].items():
+            parameters = tuple(wire_type(raw, types) for raw in raw_parameters)
+            if not static:
+                parameters = (TypeParameterType("Self"), *parameters)
+                names = ("self", *names)
+            signature = FunctionType(method, parameters, wire_type(returns, types), names, pure=pure, effects=effects)
+            methods[method] = FunctionSymbol(method, signature, signature=signature, is_static=static)
         protocols[name] = ProtocolSymbol(
             local,
             types[name],
             codegen_name=name,
             attributes=attributes,
             methods=methods,
+            type_parameters=descriptor["parameters"],
             parents=tuple(wire_type(parent, types) for parent in descriptor["parents"]),
         )
     for table in tables.values():

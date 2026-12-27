@@ -2,7 +2,7 @@ from analyzer_effects import EffectOperations
 from analyzer_symbols import Signature
 from analyzer_core import ScalarAnalysis
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
-from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, ModuleExports, RecordLayout
+from analyzer_records import CORE_BOUNDED, CORE_DEFAULT, CORE_EQUATABLE, CORE_HASHABLE, CORE_PARSABLE, ModuleExports, RecordLayout
 from lexer_core import scan, source_lines
 from parser_ast import Node
 from parser_core import Parser
@@ -55,7 +55,8 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                         print('\t'.join(fields))
         for name in analysis.records.protocols.keys():
             let interface_layout = analysis.records.protocol_layout(name)
-            let prelude = name in [CORE_EQUATABLE, CORE_HASHABLE, 'sigil_module_3_std_8_language_4_core___Error',
+            let prelude = name in [CORE_BOUNDED, CORE_DEFAULT, CORE_EQUATABLE, CORE_HASHABLE, CORE_PARSABLE,
+                                   'sigil_module_3_std_8_language_4_core___Closeable', 'sigil_module_3_std_8_language_4_core___Error',
                                    'sigil_module_3_std_8_language_4_core___Stringable']
             if interface_layout is RecordLayout and (analysis.records.local_protocols.contains(name) or prelude):
                 let fields = [prelude ? 'PRELUDE_PROTOCOL' : 'QUALIFIED_PROTOCOL', hex_text(name)]
