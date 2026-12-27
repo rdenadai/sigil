@@ -69,6 +69,8 @@
             invocation := invocation.children.get(0)
         if invocation.kind not in ['CallExpression', 'IndexedCall']:
             return Err(unsupported(node))
+        if annotation.reference_module == '@priority-queue':
+            invocation := priority_queue_ranked(invocation)
         let info = self.kinds.get(key(invocation.kind, invocation.token, invocation.value))
         let owner = layout
         if not creating and info is Annotation and info.reference_module == '@method':

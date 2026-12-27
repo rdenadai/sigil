@@ -6,6 +6,7 @@ import pytest
 
 from src.frontend.process import NativeFrontend
 from src.module_graph import STD_MODULE_ROOT
+from src.runtime_sources import RuntimeParts
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -113,6 +114,35 @@ fn ordinary_get(items: Lookup[int32, string]) -> Option[string]:
     assert (reply.returncode, reply.stderr) == (0, b"")
     assert b"UNSUPPORTED\t" not in reply.stdout
     assert b"SEMANTIC\t" not in reply.stdout
+
+
+@pytest.mark.e2e
+def test_native_priority_queue_infers_order_and_accepts_default_keys(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.data.collections as collections
+from std.data.collections import PriorityQueue
+
+record Job:
+    name: string
+    due: int32
+
+fn first[T: Comparable](items: list[T]) -> Option[T]:
+    return PriorityQueue[T](items).pop()
+
+fn main():
+    let jobs = PriorityQueue[Job](by=lambda job => job.due)
+    jobs.add(Job { name: 'later', due: 9 })
+    jobs.add(Job { name: 'now', due: 1 })
+    print((jobs.pop() ?? Job { name: 'empty', due: 0 }).name)
+    let numbers = collections.PriorityQueue[int32]([3, 1, 2], descending=true)
+    print(numbers.pop() ?? -1)
+    print(first(['second', 'first']) ?? 'empty')
+    let names = PriorityQueue[string](['b', 'a'], lambda name => name)
+    print(names.pop() ?? 'empty')
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(generators=True))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "now\n3\nfirst\na\n", "")
 
 
 @pytest.mark.e2e

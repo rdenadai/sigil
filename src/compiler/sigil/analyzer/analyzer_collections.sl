@@ -20,6 +20,29 @@ export fn collection_get_fallback(call: Node) -> Node:
         arguments.append(arguments.get(0).kind == 'NamedArgument' ? Node('NamedArgument', 'fallback', call.token, [absent]) : absent)
     return Node(call.kind, 'get_or', call.token, arguments)
 
+# PriorityQueue chooses a concrete Ranked class from the caller's key type.
+# Both analyzer and codegen use the same synthetic call for argument placement.
+export fn priority_queue_ranked(call: Node) -> Node:
+    let args: list[Node] = []
+    let has_key = false
+    for index in 0..call.children.len():
+        let arg = call.children.get(index)
+        if arg.kind == 'TypeArguments' or (call.kind == 'IndexedCall' and index == call.children.len() - 1):
+            continue
+        if arg.kind == 'NamedArgument' and arg.value == 'by' or arg.kind != 'NamedArgument' and args.len() == 1:
+            has_key := true
+        args.append(arg)
+    if not has_key:
+        let token = call.token
+        let param = Node('Parameter', '$priority-item', token, [Node('Unannotated', '', token, [])])
+        let value = Node('Identifier', param.value, token, [])
+        let key_function = Node('LambdaExpression', '<lambda>', token, [
+            Node('Parameters', '', token, [param]), Node('ReturnType', '', token, []), Node('Block', '', token, [value]),
+            Node('TypeParameters', '', token, []), Node('EffectList', '', token, [])
+        ])
+        args.append(Node('NamedArgument', 'by', token, [key_function]))
+    return Node('CallExpression', 'ranked', call.token, args)
+
 export class SortArguments:
     pub callback: Option[Node]
     pub descending: Option[Node]

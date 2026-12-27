@@ -172,6 +172,8 @@
             if member.kind == 'CallExpression':
                 let layout = self.classes.get(exported.class_names.get(member.value, ''))
                 if layout is ClassLayout:
+                    if layout.module_name == 'std.data.collections.queues' and layout.node.value == 'PriorityQueue':
+                        return self.construct_class(member, layout, expected, origin=node)
                     let result = self.construct_class(member, layout, expected)
                     self.annotate(node, result, '@new', layout.name)
                     return result

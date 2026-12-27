@@ -224,8 +224,36 @@
         self.error(member.token, 'E0367', `Field '{name}' read before constructor initialization`)
         return false
 
+    fn construct_priority_queue(self, node: Node, layout: ClassLayout, expected: string, written: Option[Node], origin: Node) -> string:
+        let types = written
+        if types is None and node.children.len() != 0:
+            let last = node.children.get(node.children.len() - 1)
+            if last.kind == 'TypeArguments':
+                types := last
+        let arity = types is Node ? types.children.len() : 0
+        if types is not Node or arity != 1:
+            self.error(origin.token, 'E0372', `PriorityQueue expects 1 type argument, got {arity}`,
+                       help='Write `PriorityQueue[T](...)`, with a type in place of T')
+            return ''
+        let element = self.annotation(types.children.get(0))
+        if element == '':
+            return ''
+        let ranked = layout.methods.get('ranked')
+        if ranked is not ClassMethod:
+            self.skip(origin.token)
+            return ''
+        let receiver = self.records.apply_type(layout.name, [element])
+        let invocation = priority_queue_ranked(origin.kind == 'IndexedCall' ? origin : node)
+        let signature = self.member_signature(receiver, layout, ranked)
+        let kind = self.call_signature(invocation, signature, expected)
+        self.annotate(invocation, kind, '@method', layout.name, variant=receiver)
+        self.annotate(origin, kind, '@priority-queue', layout.name, variant=receiver)
+        return kind
+
     fn construct_class(self, node: Node, layout: ClassLayout, expected: string = '', written: Option[Node] = None, origin: Option[Node] = None) -> string:
         self.depend_on_class(layout)
+        if layout.module_name == 'std.data.collections.queues' and layout.node.value == 'PriorityQueue':
+            return self.construct_priority_queue(node, layout, expected, written, origin ?? node)
         if layout.is_abstract:
             self.error(node.token, 'E0377', `Cannot construct abstract class '{layout.node.value}'`)
             return ''
