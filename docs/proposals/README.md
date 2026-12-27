@@ -159,6 +159,11 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [096](096-fourier-transforms.md) | Fourier Transforms | proposed | 2026-12-26 | | | |
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | proposed | 2026-12-26 | | | |
 | [098](098-decompositions.md) | Decompositions | proposed | 2026-12-26 | | | |
+| [100](100-typed-command-line-options.md) | Typed Command-Line Options | proposed | 2026-12-27 | | | |
+| [101](101-lazy-iterator-adapters.md) | Lazy Iterator Adapters | proposed | 2026-12-27 | | | |
+| [102](102-scalar-math-and-checked-integers.md) | Scalar Math and Checked Integer Helpers | proposed | 2026-12-27 | | | |
+| [103](103-seeded-random-distributions.md) | Seeded Random Distributions | proposed | 2026-12-27 | | | |
+| [104](104-ip-addresses-and-cidr.md) | IP Addresses and CIDR Networks | proposed | 2026-12-27 | | | |
 
 ## Platforms
 
