@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -133,7 +134,7 @@ def test_native_fetch_leaves_lock_untouched_on_failure(compiler_path: Path, tmp_
     assert result.returncode == 1
     assert {
         "symlink": "not a regular file",
-        "remote": "cannot verify or materialize remote dependency",
+        "remote": "native fetch currently requires a pinned Git package in the cache",
         "invalid": "invalid lock file",
     }[kind] in result.stderr
     assert target.read_bytes() == existing
@@ -158,3 +159,46 @@ def test_native_fetch_writes_script_lock(compiler_path: Path, tmp_path: Path) ->
     checked = reference(script)
     assert checked.returncode == 0, checked.stderr
     assert lock.read_bytes() == expected
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the reference fetch uses git")
+def test_native_fetch_rechecks_pinned_git_tree(
+    compiler_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "dependency"
+    package(repository, "words")
+    (repository / "words.sl").write_text("module words.words\nexport const answer = 42\n")
+    (repository / "script").write_bytes(b"#!/bin/sh\n")
+    (repository / "script").chmod(0o755)
+    (repository / "binary").write_bytes(bytes(range(256)))
+    (repository / "link").symlink_to("binary")
+    (repository / "ação").write_bytes(b"utf-8 path\n")
+    for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "fixture"]):
+        subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *command],
+            cwd=repository,
+            check=True,
+        )
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    root = tmp_path / "project"
+    package(root, "project", {"words": f'{{ git = "{repository.as_uri()}", rev = "{commit}" }}'})
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    fetched = reference(root)
+    assert fetched.returncode == 0, fetched.stderr
+    lock = root / "sigil.lock"
+    previous = lock.read_bytes()
+    ran = fetch(compiler_path, root, "--locked")
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
+    assert lock.read_bytes() == previous
+    [tree] = (cache / "sigil" / "src").iterdir()
+    (tree / "script").chmod(0o644)
+    ran = fetch(compiler_path, root, "--locked")
+    assert ran.returncode == 1
+    assert "do not match sha256v2:" in ran.stderr
+    assert lock.read_bytes() == previous
+    shutil.rmtree(tree)
+    ran = fetch(compiler_path, root, "--locked")
+    assert ran.returncode == 1
+    assert "native fetch currently requires a pinned Git package in the cache" in ran.stderr
+    assert lock.read_bytes() == previous

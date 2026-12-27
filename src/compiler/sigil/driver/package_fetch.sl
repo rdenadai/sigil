@@ -7,7 +7,7 @@ from compiler_diagnostics import SourceFailure
 from lexer_core import source_lines
 from project_lock import LockEntry, read_lock, render_lock
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata, read_package_manifest
-from project_packages import resolve_local_roots
+from project_packages import resolve_fetch_roots
 from project_paths import canonical_path
 from script_manifest import source_manifest
 
@@ -123,7 +123,7 @@ fn lock_changes(old: map[string, LockEntry], entries: map[string, LockEntry]) ->
             changes.append(`'{name}' is locked as {describe(before)}, but it is {describe(current)}`)
     return changes
 
-fn sync_local(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
+fn sync_cached(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
     let folder = project.lock_root == '' ? project.root : project.lock_root
     let display = project.lock_name
     let target = path.join(folder, display)
@@ -134,7 +134,7 @@ fn sync_local(project: ProjectManifest, locked: bool) -> Result[bool, Error]:
         for member in roots:
             if member.dependencies.len() != 0:
                 return Err(manifest_failure(display, `no {display}; run 'sigil fetch' and commit it`, code='E0343'))
-    let entries = try resolve_local_roots(project, roots)
+    let entries = try resolve_fetch_roots(project, roots, old)
     if locked:
         let changes = lock_changes(old, entries)
         if changes.len() != 0:
@@ -160,7 +160,7 @@ fn fetch(target: string, locked: bool) -> Result[None, Error]:
     let project = try fetch_manifest(target)
     if project is not ProjectManifest:
         return Err(manifest_failure(target, `no sigil.toml or '# /// sigil' script block at '{target}'`, code='E0343'))
-    if try sync_local(project, locked):
+    if try sync_cached(project, locked):
         let _ = io.stderr().write_line(`Updated {project.lock_name}`)
     return Ok(None)
 

@@ -42,7 +42,9 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
         for path in sorted(stage.iterdir()):
             if path.is_file() and path.suffix == ".sl":
                 source = path
-                if path.name == "native_build.sl" and (not llvm or not sys.platform.startswith("linux")):
+                if path.name in {"native_build.sl", "package_git_tree.sl"} and (
+                    not llvm or not sys.platform.startswith("linux")
+                ):
                     source = path.with_suffix(".sl.inc")
                 shutil.copyfile(source, destination / path.name)
             elif path.is_dir():
@@ -160,6 +162,11 @@ def main() -> int:
         except OSError as error:
             parser.error(str(error))
         llvm_args = _llvm_link_args(library, embed_search_path=args.self_host or args.with_runtime)
+        if sys.platform.startswith("linux"):
+            from src.cli.toolchain import openssl_flags
+
+            _, openssl = openssl_flags()
+            llvm_args += openssl.args
         options.extend(f"--link-arg={argument}" for argument in llvm_args)
     with TemporaryDirectory(prefix="sigil-frontend-") as workspace:
         source = Path(workspace)

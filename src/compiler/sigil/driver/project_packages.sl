@@ -2,6 +2,7 @@ import std.files.fs as fs
 import std.files.path as path
 from compiler_diagnostics import Diagnostic, SourceFailure
 from package_git_source import is_local_git
+from package_git_tree import git_tree_checksum
 from package_versions import release_version, version_matches
 from project_lock import OLD_CHECKSUM, LockEntry, cache_leaf, pinned_source, read_lock
 from project_manifest import ProjectDependency, ProjectManifest, read_package_manifest
@@ -135,7 +136,7 @@ fn requirement_label(item: ProjectDependency) -> string:
     return item.version_range == '' ? item.source : `{item.source.slice(4, item.source.len())} {item.version_range}`
 
 fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: ProjectManifest,
-                 requirement: ProjectDependency, lock: map[string, LockEntry]) -> Result[Option[ProjectManifest], SourceFailure]:
+                 requirement: ProjectDependency, lock: map[string, LockEntry], verify_cached: bool = false) -> Result[Option[ProjectManifest], SourceFailure]:
     let item = try remote_request(resolved, origin, requirement)
     let wanted = requirement_label(item)
     let existing = resolved.remote.get(item.name)
@@ -169,10 +170,23 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
     if folder is not string:
         resolved.pending.set(item.name, `package '{item.name}' is not fetched; {FETCH_HINT}`)
         return Ok(None)
+    if verify_cached:
+        try verify_cached_tree(origin, item, entry, folder)
     let cached = try attach_cached(resolved, origin, item, folder)
     if not release_version(entry.version):
         resolved.remote.set(item.name, LockEntry { ...entry, version: cached.version })
     return Ok(cached)
+
+fn verify_cached_tree(origin: ProjectManifest, item: ProjectDependency, entry: LockEntry,
+                      folder: string) -> Result[None, SourceFailure]:
+    let digest = git_tree_checksum(folder)
+    let matched = match digest:
+        Ok(actual) => actual == entry.checksum
+        Err(_) => false
+    if not matched:
+        let message = `the cached files of package '{item.name}' at {folder} do not match {entry.checksum}; delete that folder and run the command again`
+        return Err(dependency_error(origin, item, message, 'E0342'))
+    return Ok(None)
 
 export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution, SourceFailure]:
     let resolved = PackageResolution()
@@ -186,7 +200,7 @@ export fn resolve_packages(project: ProjectManifest) -> Result[PackageResolution
 
 # Fetch uses a queue containing every workspace root, while check starts with the entry package.
 fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roots: list[ProjectManifest],
-                      lock: map[string, LockEntry], owners: map[string, string], local_only: bool = false) -> Result[None, SourceFailure]:
+                      lock: map[string, LockEntry], owners: map[string, string], fetch: bool = false) -> Result[None, SourceFailure]:
     let queue: list[ProjectManifest] = []
     for member in roots:
         queue.append(member)
@@ -199,29 +213,37 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
         for name in names:
             let item = origin.dependencies.get(name)
             if item is ProjectDependency:
-                if local_only and item.local_path == '':
+                if fetch and item.local_path == '' and not item.source.starts_with('git+'):
                     let message = `native fetch cannot verify or materialize remote dependency '{name}' yet`
                     return Err(dependency_error(origin, item, message, 'E0343'))
                 let added = (item.local_path != '' ? try choose_path(resolved, project, origin, item) :
-                     try choose_remote(resolved, project, origin, item, lock))
+                     try choose_remote(resolved, project, origin, item, lock, verify_cached=fetch))
+                if fetch and resolved.pending.contains(name):
+                    let reason = resolved.pending.get(name, 'package is not fetched')
+                    let message = `{reason}; native fetch currently requires a pinned Git package in the cache`
+                    return Err(dependency_error(origin, item, message, 'E0342'))
                 if added is ProjectManifest:
                     let owner = owners.get(name)
                     if owner is string and added.root != owner:
                         let wanted = `path+{from_folder(project.root, added.root)}`
                         let message = `version conflict for package '{name}': this requires {wanted}, but the package at '{owner}' has that name`
                         return Err(dependency_error(origin, item, message, 'E0340'))
-                    if local_only:
+                    if fetch and item.local_path != '':
                         let relative = from_folder(project.root, added.root)
                         let entry = LockEntry { version: added.version, source: `path+{relative}`, checksum: '', repository: '' }
                         resolved.local.set(name, entry)
                     queue.append(added)
     return Ok(None)
 
-export fn resolve_local_roots(project: ProjectManifest, roots: list[ProjectManifest]) -> Result[map[string, LockEntry], SourceFailure]:
+export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest], lock: map[string, LockEntry]) -> Result[map[string, LockEntry], SourceFailure]:
     let resolved = PackageResolution()
     let owners: map[string, string] = {}
     for member in roots:
         if member.name != '':
             owners.set(member.name, canonical_path(member.root) ?? member.root)
-    try visit_dependencies(resolved, project, roots, {}, owners, local_only=true)
+    try visit_dependencies(resolved, project, roots, lock, owners, fetch=true)
+    for name in resolved.remote.keys():
+        let entry = resolved.remote.get(name)
+        if entry is LockEntry:
+            resolved.local.set(name, entry)
     return Ok(resolved.local)
