@@ -299,6 +299,10 @@ class ScalarFunction:
             let stored = self.unit.analysis.comptime_values.get(constant_site(node))
             if stored is not ConstantValue:
                 return Err(unsupported(node))
+            if floating(stored.kind):
+                let decimal = float_constant(stored.real.to_string())
+                let floating_value = stored.kind == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
+                return Ok(Operand { kind: stored.kind, value: floating_value })
             let value = stored.kind == 'bool' ? (stored.number == 0 ? 'false' : 'true') : stored.number.to_string()
             return Ok(Operand { kind: stored.kind, value: value })
         if node.kind == 'TryExpression':

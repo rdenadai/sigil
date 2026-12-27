@@ -1,18 +1,20 @@
-from analyzer_scalars import fits_integer, integer_type
+import std.numbers.math as math
+from analyzer_scalars import fits_integer, floating_type, integer_type
 
 const LOW = int64.lowest()
 const HIGH = int64.highest()
 
 export record ConstantValue:
     kind: string
-    number: int64
+    number: int64 = 0
+    real: float64 = 0.0
 
 export record ConstantProblem:
     code: string = 'E0405'
     message: string
 
 export fn constant_failure(reason: string) -> ConstantProblem:
-    return ConstantProblem { code: 'E0408', message: `cannot evaluate this comptime expression: {reason}` }
+    return ConstantProblem { code: 'E0408', message: `the evaluation failed: {reason}` }
 
 export fn boolean_value(value: bool) -> ConstantValue:
     return ConstantValue { kind: 'bool', number: value ? 1 : 0 }
@@ -21,6 +23,30 @@ export fn scalar_value(kind: string, number: int64) -> Result[ConstantValue, Con
     if (kind == 'byte' and (number < 0 or number > 255)) or not fits_integer(kind, number):
         return Err(constant_failure('integer overflow'))
     return Ok(ConstantValue { kind: kind, number: number })
+
+export fn floating_value(kind: string, value: float64) -> Result[ConstantValue, ConstantProblem]:
+    let rounded = kind == 'float32' ? float64(float32(value)) : value
+    if not math.is_finite(rounded):
+        return Err(ConstantProblem { code: 'E0407', message: 'native comptime currently embeds only finite floating-point values' })
+    return Ok(ConstantValue { kind: kind, real: rounded })
+
+fn real_of(value: ConstantValue) -> float64:
+    return floating_type(value.kind) ? value.real : float64(value.number)
+
+export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
+    if kind == value.kind:
+        return Ok(value)
+    if kind == 'bool':
+        return Ok(boolean_value(real_of(value) != 0.0))
+    if floating_type(kind):
+        return floating_value(kind, real_of(value))
+    if integer_type(kind):
+        if floating_type(value.kind):
+            if value.real < -9223372036854775808.0 or value.real >= 9223372036854775808.0:
+                return Err(constant_failure('the float value does not fit the integer type'))
+            return scalar_value(kind, int64(value.real))
+        return scalar_value(kind, value.number)
+    return Err(ConstantProblem { code: 'E0407', message: `native comptime cannot embed '{kind}' yet` })
 
 fn product(left: int64, right: int64) -> Result[int64, ConstantProblem]:
     if left == 0 or right == 0:
@@ -77,7 +103,30 @@ fn arithmetic(operator: string, left: int64, right: int64, kind: string) -> Resu
         return power(left, right, kind)
     return Err(ConstantProblem { message: `comptime evaluation does not support '{operator}' yet` })
 
-export fn constant_binary(operator: string, left: ConstantValue, right: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
+fn real_binary(operator: string, left: ConstantValue, right: ConstantValue, hint: string) -> Result[ConstantValue, ConstantProblem]:
+    let a = real_of(left)
+    let b = real_of(right)
+    let wider = hint == 'float64' or left.kind in ['int64', 'float64'] or right.kind in ['int64', 'float64']
+    let kind = wider ? 'float64' : 'float32'
+    if operator == '/':
+        if b == 0.0:
+            return Err(constant_failure('division by zero'))
+        return floating_value(kind, a / b)
+    return match operator:
+        '+' => floating_value(kind, a + b)
+        '-' => floating_value(kind, a - b)
+        '*' => floating_value(kind, a * b)
+        '<' => Ok(boolean_value(a < b))
+        '<=' => Ok(boolean_value(a <= b))
+        '>' => Ok(boolean_value(a > b))
+        '>=' => Ok(boolean_value(a >= b))
+        '==' => Ok(boolean_value(a == b))
+        '!=' => Ok(boolean_value(a != b))
+        _ => Err(ConstantProblem { message: `comptime evaluation does not support '{operator}' for floats yet` })
+
+export fn constant_binary(operator: string, left: ConstantValue, right: ConstantValue, hint: string = '') -> Result[ConstantValue, ConstantProblem]:
+    if operator == '/' or floating_type(left.kind) or floating_type(right.kind):
+        return real_binary(operator, left, right, hint)
     let a = left.number
     let b = right.number
     if operator == '==' or operator == '!=':
@@ -102,6 +151,8 @@ export fn constant_unary(operator: string, value: ConstantValue) -> Result[Const
     if operator == '+':
         return Ok(value)
     if operator == '-':
+        if floating_type(value.kind):
+            return floating_value(value.kind, -value.real)
         if value.number == LOW:
             return Err(constant_failure('integer overflow'))
         return scalar_value(value.kind, -value.number)

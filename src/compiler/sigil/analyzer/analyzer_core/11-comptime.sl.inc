@@ -26,8 +26,8 @@
         let inferred = self.expression_type(operand, expected)
         if inferred == '':
             return ''
-        if not integer_type(inferred) and inferred != 'bool':
-            self.error(node.token, 'E0407', 'native comptime can currently embed integers and booleans')
+        if not integer_type(inferred) and not floating_type(inferred) and inferred != 'bool':
+            self.error(node.token, 'E0407', 'native comptime can currently embed numbers and booleans')
             return ''
         let functions: map[string, Signature] = {}
         for name in self.functions.keys():
@@ -35,13 +35,13 @@
             if index >= 0:
                 functions.set(name, self.signatures.get(index))
         let evaluator = ConstantEvaluator(functions, self.comptime_environment(true))
-        let result = evaluator.expression(operand, self.comptime_environment(false))
+        let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)
             Err(problem) => self.comptime_failure(node, problem)
 
     fn record_comptime(self, node: Node, kind: string, value: ConstantValue) -> string:
-        let converted = scalar_value(kind, value.number)
+        let converted = constant_cast(kind, value)
         return match converted:
             Ok(named) => self.keep_comptime(node, named)
             Err(problem) => self.comptime_failure(node, problem)

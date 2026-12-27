@@ -72,3 +72,65 @@ def test_native_comptime_rejects_unavailable_effectful_and_unbounded_values(
     diagnostics = json.loads(checked.stdout)["diagnostics"]
     assert [(entry["code"], entry["stage"]) for entry in diagnostics] == [(code, "analyzer")]
     assert message in diagnostics[0]["message"]
+
+
+@pytest.mark.e2e
+def test_native_comptime_executes_local_assignments_and_ranges(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn tally(limit: int32) -> int32:
+    let total = 0
+    for value in 1..=limit:
+        if value == 3:
+            continue
+        if value == 7:
+            break
+        total += value
+    let remaining = 2
+    loop remaining > 0:
+        total += remaining
+        remaining -= 1
+    return total
+
+fn descending() -> int32:
+    let total = 0
+    for value in 4..=2:
+        total += value
+    return total
+
+const TOTAL = comptime tally(12)
+const DOWN = comptime descending()
+
+fn main() -> None:
+    print(TOTAL)
+    print(DOWN)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "21\n9\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_emits_rounded_float32_and_float64(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn fraction(numerator: float64, denominator: float64) -> float64:
+    return numerator / denominator
+
+const WIDE = comptime fraction(1.0, 3.0)
+const NARROW = comptime (1.0 / 3.0)
+
+fn main() -> None:
+    print(WIDE)
+    print(float64(NARROW))
+    print(comptime int64(float64(-3.75)))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "0.3333333333333333\n0.3333333432674408\n-3\n",
+        "",
+    )

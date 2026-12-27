@@ -282,10 +282,11 @@
                 self.error(node.token, 'E0380', 'Division by zero')
                 return ''
             if rhs.kind == 'FloatLiteral':
-                if not distributed or not finite_decimal(rhs.value):
-                    self.skip(rhs.token)
-                    return ''
-                if float64(rhs.value) == 0.0:
+                let spelling = rhs.value.replace('_', '')
+                let zero = match float64.parse(spelling):
+                    Ok(number) => number == 0.0
+                    Err(_) => false
+                if zero:
                     self.error(node.token, 'E0380', 'Division by zero')
                     return ''
             if operator == '/' and integer_type(left):
