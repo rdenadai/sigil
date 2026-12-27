@@ -69,6 +69,11 @@
             return self.constant_enum_variant_at(node, result_kind, values.get(0).number)
         if signature.native_intrinsic == 'sigil_string_decode_part' and defining_module == 'std.formats.csv':
             return self.constant_utf8_part(values.get(0), values.get(1).number, values.get(2).number)
+        if defining_module == 'std.formats.regex' and signature.pure:
+            if signature.native_intrinsic == 'sigil_regex_compile':
+                return self.constant_regex_compile(values.get(0), result_kind)
+            if signature.native_intrinsic == 'sigil_regex_match':
+                return self.constant_regex_match(node, values.get(0), values.get(1))
         let execution = try self.constant_call_body(signature, locals, depth, result_kind, defining_module)
         let result = execution.value
         if execution.kind == 'return' and result is ConstantValue:

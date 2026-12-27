@@ -20,8 +20,9 @@
 
     fn comptime_expression(self, node: Node, expected: string) -> string:
         let operand = node.children.get(0)
+        let errors = self.errors.len()
         let inferred = self.expression_type(operand, expected)
-        if inferred == '':
+        if inferred == '' or self.errors.len() != errors:
             return ''
         if (not integer_type(inferred) and not floating_type(inferred) and inferred not in ['bool', 'char', 'string', 'none'] and
             self.records.base(inferred) not in ['list', 'array', 'tuple', 'map', 'set', 'Option'] and
@@ -64,6 +65,9 @@
         let size: int64 = 0
         loop pending.len() > 0:
             let part = pending.remove(pending.len() - 1)
+            if part.regex_program is not None:
+                self.error(node.token, 'E0407', 'native comptime cannot embed a compiled regex program')
+                return ''
             if self.records.base(part.kind) == 'Result':
                 self.error(node.token, 'E0407', 'native comptime cannot embed a Result inside this value yet')
                 return ''
@@ -80,5 +84,5 @@
         return value.kind
 
     fn comptime_failure(self, node: Node, issue: ConstantProblem) -> string:
-        self.error(node.token, issue.code, issue.message)
+        self.error(node.token, issue.code, issue.message, note=issue.note)
         return ''

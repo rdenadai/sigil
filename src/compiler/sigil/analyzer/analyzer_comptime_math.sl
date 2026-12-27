@@ -1,4 +1,5 @@
 import std.numbers.math as math
+from std.formats.regex import Regex
 from source_text import scalar_text
 from analyzer_scalars import fits_integer, floating_type, integer_type
 
@@ -15,6 +16,7 @@ export class ConstantValue:
     pub variant: string
     pub frozen: bool
     pub revision: int64 = 0
+    pub regex_program: Option[Regex] = None
 
     fn new(kind: string, number: int64 = 0, real: float64 = 0.0, text: string = '', items: list[ConstantValue] = [],
            fields: list[string] = [], variant: string = '', frozen: bool = false):
@@ -30,6 +32,7 @@ export class ConstantValue:
 export record ConstantProblem:
     code: string = 'E0405'
     message: string
+    note: string = ''
 
 export fn constant_failure(reason: string) -> ConstantProblem:
     return ConstantProblem { code: 'E0408', message: `the evaluation failed: {reason}` }
