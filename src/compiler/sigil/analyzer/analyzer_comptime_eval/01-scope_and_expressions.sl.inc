@@ -1,6 +1,6 @@
 import std.numbers.math as math
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
-from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, type_name
+from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, type_name
 from analyzer_symbols import Signature
 from analyzer_records import EnumLayout, RecordField, RecordLayout, RecordLayouts
 from analyzer_text_literals import byte_literal_value
@@ -112,7 +112,10 @@ export class ConstantEvaluator:
         if node.kind in ['Parenthesized', 'ComptimeExpression']:
             return self.evaluate(node.children.get(0), locals, depth + 1, hint)
         if node.kind == 'UnaryExpression':
-            let value = try self.evaluate(node.children.get(0), locals, depth + 1, hint)
+            let child = node.children.get(0)
+            if node.token.kind == '-' and child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
+                return Ok(ConstantValue('int64', int64.lowest()))
+            let value = try self.evaluate(child, locals, depth + 1, hint)
             return constant_unary(node.token.kind, value)
         if node.kind in ['BinaryExpression', 'LogicalExpression']:
             return self.binary_expression(node, locals, depth + 1, hint)

@@ -63,7 +63,12 @@ export fn signed_integer_literal(node: Node) -> Option[int64]:
     if node.kind == 'IntegerLiteral':
         return integer_literal(node.value)
     if node.kind == 'UnaryExpression' and (node.token.kind == '-' or node.token.kind == '+'):
-        let operand = signed_integer_literal(node.children.get(0))
+        let child = node.children.get(0)
+        if node.token.kind == '-' and child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
+            return int64.lowest()
+        let operand = signed_integer_literal(child)
+        if node.token.kind == '-' and operand is int64 and operand == int64.lowest():
+            return None
         if operand is not None:
             return node.token.kind == '-' ? -(operand ?? 0) : operand
     return None

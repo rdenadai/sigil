@@ -85,3 +85,22 @@ def test_native_codegen_rounds_literals_like_python(native_codegen: Path, tmp_pa
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "true\n" * 6, "")
+
+
+@pytest.mark.e2e
+def test_native_codegen_accepts_int64_minimum_literals(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let decimal = -9_223_372_036_854_775_808
+    let hex = -0x8000_0000_0000_0000
+    let octal = -0o1000000000000000000000
+    let binary = -0b1_0000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000
+    let constant = comptime -9223372036854775808
+    print(decimal)
+    print(hex == decimal and octal == decimal and binary == decimal)
+    print(constant == decimal)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "-9223372036854775808\ntrue\ntrue\n", "")

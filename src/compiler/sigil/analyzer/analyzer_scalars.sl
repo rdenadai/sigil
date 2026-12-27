@@ -40,6 +40,26 @@ export fn integer_literal(text: string) -> Option[int64]:
         result := result * base + digit
     return result
 
+# Its magnitude has no positive int64 representation, but the signed literal is valid.
+export fn minimum_integer_magnitude(text: string) -> bool:
+    if text.len() < 18:
+        return false
+    let digits = text.replace('_', '').lower()
+    let limit = '9223372036854775808'
+    if digits.starts_with('0x'):
+        digits := digits.slice(2, digits.len())
+        limit := '8000000000000000'
+    else if digits.starts_with('0o'):
+        digits := digits.slice(2, digits.len())
+        limit := '1000000000000000000000'
+    else if digits.starts_with('0b'):
+        digits := digits.slice(2, digits.len())
+        limit := '1' + '0'.repeat(63)
+    let start: int64 = 0
+    loop start < digits.len() and digits.slice(start, start + 1) == '0':
+        start += 1
+    return digits.slice(start, digits.len()) == limit
+
 export fn integer_type(kind: string) -> bool:
     return kind == 'byte' or kind == 'int8' or kind == 'int32' or kind == 'int64'
 

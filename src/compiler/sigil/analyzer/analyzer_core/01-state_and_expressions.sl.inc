@@ -20,7 +20,7 @@ from analyzer_pipes import replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
 from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, JSON_TYPE, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
-from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, numeric_type, type_name
+from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, minimum_integer_magnitude, numeric_type, type_name
 
 from analyzer_standard_math import math_intrinsics
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
@@ -598,7 +598,12 @@ export class ScalarAnalysis:
             let constant = self.bindings.get(index).integer_value
             return constant is not None ? constant : self.known_integers.get(index)
         if node.kind == 'UnaryExpression' and (node.token.kind == '-' or node.token.kind == '+'):
-            let inner = self.integer_constant(node.children.get(0))
+            let operand = node.children.get(0)
+            if node.token.kind == '-' and operand.kind == 'IntegerLiteral' and minimum_integer_magnitude(operand.value):
+                return int64.lowest()
+            let inner = self.integer_constant(operand)
+            if node.token.kind == '-' and inner is int64 and inner == int64.lowest():
+                return None
             return node.token.kind == '+' or inner is None ? inner : -(inner ?? 0)
         if node.kind == 'BinaryExpression':
             let lhs = self.integer_constant(node.children.get(0))
@@ -689,6 +694,9 @@ export class ScalarAnalysis:
         return false
 
     fn unary_type(self, node: Node, expected: string = '') -> string:
+        let child = node.children.get(0)
+        if node.token.kind == '-' and child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
+            return 'int64'
         if node.token.kind in ['++', '--']:
             let operand = node.children.get(0)
             let target = self.static_target(operand)

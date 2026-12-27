@@ -9,7 +9,7 @@ from analyzer_ffi import is_c_pointer
 from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_pipes import replace_pipe_placeholder
-from analyzer_scalars import compatible, integer_literal
+from analyzer_scalars import compatible, integer_literal, minimum_integer_magnitude
 from analyzer_records import EnumLayout, RecordField, WEAK_TYPE, record_static_name, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
@@ -372,6 +372,10 @@ class ScalarFunction:
         if node.kind == 'EmbeddedComptime':
             let stored = self.comptime_slots.remove(node.value)
             return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
+        if node.kind == 'UnaryExpression' and node.token.kind == '-':
+            let child = node.children.get(0)
+            if child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
+                return Ok(Operand { kind: 'int64', value: '-9223372036854775808' })
         let kind = self.node_kind(node)
         if node.kind == 'TryExpression':
             return self.try_result(node)
