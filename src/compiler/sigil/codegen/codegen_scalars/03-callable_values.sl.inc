@@ -44,17 +44,24 @@
 
     fn call_value(self, node: Node, slot: StorageSlot) -> Result[Operand, CodegenError]:
         let parts = callable_parts(slot.kind)
-        if parts.len() != node.children.len() + 1:
+        let declared = self.local_callables.get(slot.address)
+        if declared is None and parts.len() != node.children.len() + 1:
             return Err(unsupported(node))
         let start = self.managed_slots.len()
         let closure = self.hold_argument(self.load_slot(slot, slot.kind))
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
         let arguments = [`ptr {environment}`]
-        for index in 0..node.children.len():
-            let argument = node.children.get(index)
-            let value = self.hold_argument(try self.convert(try self.expression(argument), parts.get(index), argument))
-            arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
+        if declared is LocalCallable:
+            let supplied = try self.call_arguments(node, declared.signature, self.scope, declared.label,
+                                                    closure_environment=environment)
+            for value in supplied:
+                arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
+        else:
+            for index in 0..node.children.len():
+                let argument = node.children.get(index)
+                let value = self.hold_argument(try self.convert(try self.expression(argument), parts.get(index), argument))
+                arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let kind = parts.get(parts.len() - 1)
         let call = `call {self.layouts.llvm_type(kind)} {target}({', '.join(arguments)})`
         let value = '0'
@@ -65,18 +72,21 @@
         self.release_temporaries(start)
         return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
 
-    fn collect_lambda_captures(self, node: Node, excluded: set[string], captures: set[string]) -> None:
+    fn collect_lambda_captures(self, node: Node, excluded: set[string], captures: set[string], before_binding: int64 = -1) -> None:
         if node.kind == 'LambdaExpression':
             let nested = excluded.clone()
             for parameter in node.children.get(0).children:
                 nested.add(parameter.value)
-            self.collect_lambda_captures(node.children.get(2).children.get(0), nested, captures)
+            self.collect_lambda_captures(node.children.get(2).children.get(0), nested, captures, before_binding)
             return
         if (node.kind in ['Identifier', 'CallExpression', 'ClassMemberAccess'] and
             not excluded.contains(node.value) and self.values.get(node.value) is StorageSlot):
-            captures.add(node.value)
+            let found = self.kinds.get(key(node.kind, node.token, node.value))
+            let binding = found is Annotation ? found.binding_index : -1
+            if before_binding < 0 or binding < 0 or binding < before_binding:
+                captures.add(node.value)
         for child in node.children:
-            self.collect_lambda_captures(child, excluded, captures)
+            self.collect_lambda_captures(child, excluded, captures, before_binding)
 
     fn lambda_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let parts = callable_parts(kind)
@@ -123,9 +133,7 @@
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.substitutions := self.substitutions
         emitter.returns := parts.get(parts.len() - 1)
-        for index in 0..names.len():
-            let address = emitter.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)
-            emitter.values.set(names.get(index), StorageSlot { kind: slots.get(index).kind, address: address })
+        self.install_captures(emitter, names, slots, shape)
         let arguments = ['ptr %environment']
         for index in 0..parameters.len():
             let kind = parts.get(index)

@@ -48,6 +48,14 @@ record Operand:
     value: string
     owned: bool = false
 
+class LocalCallable:
+    pub signature: Signature
+    pub label: string
+
+    fn new(signature: Signature, label: string):
+        self.signature = signature
+        self.label = label
+
 record StorageSlot:
     kind: string
     address: string
@@ -131,6 +139,7 @@ class ScalarFunction:
     effect_signal: string = 'null'
     effect_returns: bool = false
     values: map[string, StorageSlot] = {}
+    local_callables: map[string, LocalCallable] = {}
     global_slots: map[string, StorageSlot]
     returns: string = ''
     generator_kind: string = ''

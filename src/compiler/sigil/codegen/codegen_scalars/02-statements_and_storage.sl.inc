@@ -78,6 +78,9 @@
         return Ok(false)
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
+        if node.kind == 'FunctionDeclaration':
+            try self.declare_local_callable(node)
+            return Ok(false)
         if node.kind == 'ReturnStatement':
             if self.generator_kind != '':
                 try self.generator_finished()

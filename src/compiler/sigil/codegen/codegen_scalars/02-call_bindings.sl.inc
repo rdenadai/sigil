@@ -25,7 +25,7 @@
     fn call_arguments(self, node: Node, signature: Signature, scope: string, callee: string,
                       receiver: Operand = Operand { kind: '', value: '' }, implicit_parent: Option[LoweredClass] = None,
                       forward_parameters: bool = false, bindings: map[string, string] = {},
-                      forwarded: map[string, Operand] = {}) -> Result[list[Operand], CodegenError]:
+                      forwarded: map[string, Operand] = {}, closure_environment: string = '') -> Result[list[Operand], CodegenError]:
         let values: list[Operand] = []
         let fixed = signature.parameters.len()
         for kind in signature.parameter_types:
@@ -79,6 +79,10 @@
                 continue
             if parameter.children.len() < 2 or callee == '':
                 return Err(unsupported(node))
+            if closure_environment != '':
+                let fallback = try self.call_local_default(signature, callee, closure_environment, values, index, node)
+                values.set(index, self.hold_argument(fallback))
+                continue
             let prefix: list[Operand] = []
             let initializer = parameter.children.get(1)
             let label = `{callee}.default.{index}`

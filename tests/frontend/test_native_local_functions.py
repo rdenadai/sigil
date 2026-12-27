@@ -1,0 +1,43 @@
+"""Exercise lexical closures in the native backend."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_local_functions_capture_escape_and_recurse(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub value: int32 = 0
+fn make(offset: int32) -> Callable[int32, int32]:
+    fn add(value: int32) -> int32:
+        return offset + value
+    return add
+fn main():
+    let prefix = 'count: '
+    let counter = Counter()
+    fn bump(by: int32) -> int32:
+        counter.value += by
+        return counter.value
+    fn recurse(count: int32) -> int32:
+        if count == 0:
+            return 0
+        return count + recurse(count - 1)
+    fn announce():
+        print(prefix)
+    fn twice(by: int32) -> int32:
+        print(bump(by))
+        return bump(by)
+    let moved = make(8)
+    announce()
+    print(moved(3))
+    print(recurse(4))
+    print(twice(2))
+    print(counter.value)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "count: \n11\n10\n2\n4\n4\n", "")
