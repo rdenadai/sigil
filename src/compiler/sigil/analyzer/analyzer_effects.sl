@@ -5,9 +5,9 @@ export class EffectOperations:
     pub canonical: string
     pub operations: map[string, Signature] = {}
 
-    fn new(name: string, module_name: string):
+    fn new(name: string, canonical: string):
         self.name = name
-        self.canonical = module_name == '' ? name : `{module_name}.{name}`
+        self.canonical = canonical
 
 export class HandlerCoverage:
     pub operations: map[string, set[string]] = {}

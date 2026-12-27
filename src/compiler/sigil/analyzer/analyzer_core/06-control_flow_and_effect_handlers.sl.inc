@@ -460,7 +460,8 @@
                 if node.value == 'Blocking' or self.effect_catalog.get(node.value) is not None or self.records.named_type(node.value) or self.imported_name(node.value):
                     self.error(node.token, 'E0360', `Effect '{node.value}' is reserved or already declared`)
                 else:
-                    let effect = EffectOperations(node.value, self.module_name)
+                    let identity = self.module_name == '' ? node.value : `{self.module_name}.{node.value}`
+                    let effect = EffectOperations(node.value, identity)
                     self.effect_catalog.set(node.value, effect)
                     self.exports.effect_catalog.set(effect.canonical, effect)
 
