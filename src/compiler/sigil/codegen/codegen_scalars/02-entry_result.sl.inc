@@ -52,7 +52,7 @@
         return Ok(None)
 
     fn emit_return_value(self, value: Operand) -> Result[None, CodegenError]:
-        if self.try_frames.len() == 0 and self.pending_exits.len() == 0:
+        if self.try_frames.len() == 0 and self.pending_exits.len() == 0 and self.task_scopes.len() == 0:
             return self.emit_immediate_return(value)
         let owned = Operand { ...value, value: self.retain(value), owned: true }
         return self.emit_control_exit(ControlExit { payload: owned })

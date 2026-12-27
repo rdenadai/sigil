@@ -80,7 +80,8 @@
                 operands.append(Operand { kind: 'none', value: '' })
             else:
                 operands.insert(0, Operand { kind: 'int64', value: index })
-        try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len() }, operands)
+        try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len(),
+                                            task_scope_depth: self.task_scopes.len() }, operands)
         self.lines.append(`{step}:`)
         let position = self.output(`load i64, ptr {index_slot}`)
         let next = self.output(`add i64 {position}, 1`)
@@ -128,7 +129,8 @@
             let following = self.output(`add i64 {index}, 1`)
             self.lines.append(`    store i64 {following}, ptr {index_slot}`)
             operands.insert(0, Operand { kind: 'int64', value: index })
-        try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len() }, operands)
+        try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len(),
+                                            task_scope_depth: self.task_scopes.len() }, operands)
         self.lines.append(`{done}:`)
         let _ = self.managed_slots.pop()
         self.release(owned)
@@ -253,7 +255,8 @@
         try self.check_loop_entry(checks)
         self.values := outer
         let value = element == 'int64' ? current : self.output(`trunc i64 {current} to {self.layouts.llvm_type(element)}`)
-        try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len() },
+        try self.for_body(node, LoopLabels { entry: step, exit: done, scope_start: self.managed_slots.len(),
+                                            task_scope_depth: self.task_scopes.len() },
                           [Operand { kind: element, value: value }])
         self.lines.append(`{step}:`)
         let old = self.output(`load i64, ptr {position}`)

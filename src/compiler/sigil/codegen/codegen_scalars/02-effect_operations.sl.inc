@@ -56,7 +56,8 @@
             self.lines.append(`    br i1 {matches}, label %effect_leave{label}.{index}, label %effect_next{label}.{index}`)
             self.lines.append(`effect_leave{label}.{index}:`)
             try self.emit_control_exit(ControlExit { payload: Operand { kind: 'none', value: '0' },
-                label: exit.label, scope_start: exit.scope_start, try_depth: exit.try_depth, loop_depth: exit.loop_depth })
+                label: exit.label, scope_start: exit.scope_start, try_depth: exit.try_depth, loop_depth: exit.loop_depth,
+                task_scope_depth: exit.task_scope_depth })
             self.lines.append(`effect_next{label}.{index}:`)
         if self.effect_returns:
             let value = self.returns == 'none' ? '0' : 'zeroinitializer'
@@ -98,6 +99,24 @@
         return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
 
     fn handle_effect(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        if not self.in_task_body or not self.spawns_task(node):
+            return self.handle_effect_value(node, kind)
+        self.native_declarations.set('sigil_task_scope_open', 'declare ptr @sigil_task_scope_open()')
+        let scope = self.output('call ptr @sigil_task_scope_open()')
+        self.task_scopes.append(scope)
+        let result = try self.handle_effect_value(node, kind)
+        let _ = self.task_scopes.pop()
+        let status = self.close_task_scope(scope)
+        let cancelled = self.output(`icmp ne i8 {status}, 0`)
+        let label = self.next_label()
+        self.lines.append(`    br i1 {cancelled}, label %scope_cancel{label}, label %scope_joined{label}`)
+        self.lines.append(`scope_cancel{label}:`)
+        self.release(result)
+        try self.emit_control_exit(ControlExit { payload: Operand { kind: 'none', value: '0' }, task_cancelled: true })
+        self.lines.append(`scope_joined{label}:`)
+        return Ok(result)
+
+    fn handle_effect_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if single_shot_clause(clause) is None:
@@ -115,7 +134,8 @@
         let aborted = `effect_abort{label}`
         let done = `effect_join{label}`
         let exit = EffectExit { key: identity, label: aborted, scope_start: self.managed_slots.len(),
-                               try_depth: self.try_frames.len(), loop_depth: self.loops.len() }
+                               try_depth: self.try_frames.len(), loop_depth: self.loops.len(),
+                               task_scope_depth: self.task_scopes.len() }
         self.effect_exits.append(exit)
         for index in 1..node.children.len():
             let clause = node.children.get(index)

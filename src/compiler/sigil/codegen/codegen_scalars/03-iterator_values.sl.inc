@@ -200,7 +200,8 @@
                 operands.append(Operand { kind: 'int64', value: index })
             if not map_loop:
                 operands.append(item)
-            try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len() }, operands)
+            try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len(),
+                                                task_scope_depth: self.task_scopes.len() }, operands)
         self.lines.append(`{done}:`)
         let _ = self.managed_slots.pop()
         self.release(iterator)

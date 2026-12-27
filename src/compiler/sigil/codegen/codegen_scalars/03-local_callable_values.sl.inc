@@ -121,6 +121,7 @@
                              siblings: list[LocalVariant] = []) -> Result[None, CodegenError]:
         let signature = declared.signature
         let emitter = self.local_callable_emitter(declared, kind, captures, siblings)
+        emitter.in_task_body := signature.asynchronous
         emitter.returns := signature.asynchronous ? task_result(signature.return_type) : signature.return_type
         if has_callable_user_effects(kind):
             emitter.effect_handlers := '%handlers'

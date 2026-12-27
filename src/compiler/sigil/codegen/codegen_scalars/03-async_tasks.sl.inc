@@ -1,3 +1,19 @@
+    fn spawns_task(self, node: Node) -> bool:
+        if node.kind in ['FunctionDeclaration', 'LambdaExpression']:
+            return false
+        if node.kind == 'CallExpression' and node.value == 'spawn':
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '@task-builtin':
+                return true
+        for child in node.children:
+            if self.spawns_task(child):
+                return true
+        return false
+
+    fn close_task_scope(self, scope: string) -> string:
+        self.native_declarations.set('sigil_task_scope_close', 'declare i8 @sigil_task_scope_close(ptr, i8)')
+        return self.output(`call i8 @sigil_task_scope_close(ptr {scope}, i8 0)`)
+
     fn await_task(self, node: Node) -> Result[Operand, CodegenError]:
         let task = try self.expression(node.children.get(0))
         let kind = task_result(task.kind)
@@ -55,7 +71,9 @@
         for index in 0..signature.parameter_types.len():
             kinds.append(signature.parameter_types.get(index))
             names.append(`%p{index}`)
+        self.in_task_body := true
         try self.lower_body(signature)
+        self.in_task_body := false
         let joined = ', '.join(parameters)
         let body = `{factory}.body`
         let result_type = self.layouts.llvm_type(kind)

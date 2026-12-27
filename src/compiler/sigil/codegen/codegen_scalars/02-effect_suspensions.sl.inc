@@ -227,7 +227,8 @@
         let ty = self.layouts.llvm_type(kind)
         let result_slot = self.entry_slot(ty)
         let exit = EffectExit { key: identity, label: aborted, scope_start: self.managed_slots.len(),
-                               try_depth: self.try_frames.len(), loop_depth: self.loops.len() }
+                               try_depth: self.try_frames.len(), loop_depth: self.loops.len(),
+                               task_scope_depth: self.task_scopes.len() }
         self.effect_exits.append(exit)
         for index in 1..node.children.len():
             let other = node.children.get(index)

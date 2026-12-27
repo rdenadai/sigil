@@ -54,7 +54,8 @@
         self.effect_handlers := frame
         let done = `tail_effect_capture{self.next_label()}`
         self.effect_exits.append(EffectExit { key: exit_key, label: done, scope_start: self.managed_slots.len(),
-                                             try_depth: self.try_frames.len(), loop_depth: self.loops.len() })
+                                              try_depth: self.try_frames.len(), loop_depth: self.loops.len(),
+                                              task_scope_depth: self.task_scopes.len() })
         if closure is StorageSlot:
             self.release(try self.call_value(subject, closure, closure.kind))
         else:

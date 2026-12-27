@@ -103,6 +103,7 @@ record LoopLabels:
     entry: string
     exit: string
     scope_start: int64
+    task_scope_depth: int64
 
 class LoopContract:
     pub clause: Node
@@ -126,6 +127,7 @@ record ControlExit:
     scope_start: int64 = 0
     try_depth: int64 = 0
     loop_depth: int64 = 0
+    task_scope_depth: int64 = 0
     task_cancelled: bool = false
 
 class TryFrame:
@@ -133,15 +135,18 @@ class TryFrame:
     pub cleanup: list[Node]
     pub scope_start: int64
     pub loop_depth: int64
+    pub task_scope_depth: int64
     pub kind: string = ''
     pub dispatch: string = ''
     pub address: string = ''
 
-    fn new(variables: map[string, StorageSlot], cleanup: list[Node], scope_start: int64, loop_depth: int64):
+    fn new(variables: map[string, StorageSlot], cleanup: list[Node], scope_start: int64,
+           loop_depth: int64, task_scope_depth: int64):
         self.variables = variables
         self.cleanup = cleanup
         self.scope_start = scope_start
         self.loop_depth = loop_depth
+        self.task_scope_depth = task_scope_depth
 
 record ConstructorParameter:
     owner: string
@@ -154,6 +159,7 @@ record EffectExit:
     scope_start: int64
     try_depth: int64
     loop_depth: int64
+    task_scope_depth: int64
 
 record EffectClauseOutput:
     operation_kind: string
@@ -290,6 +296,8 @@ class ScalarFunction:
     generator_kind: string = ''
     constructing: bool = false
     constructor_chain: Option[ConstructorChain] = None
+    in_task_body: bool = false
+    task_scopes: list[string] = []
     constructor_exit: string = ''
     constructor_scope: int64 = 0
     entry: bool = false

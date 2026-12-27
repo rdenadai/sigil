@@ -6,7 +6,8 @@
                 let converted = try self.convert(error, frame.kind, node)
                 let payload = Operand { ...converted, value: self.retain(converted), owned: true }
                 let destination = ControlExit { payload: payload, label: frame.dispatch, address: frame.address,
-                                               scope_start: frame.scope_start, try_depth: depth, loop_depth: frame.loop_depth }
+                                               scope_start: frame.scope_start, try_depth: depth, loop_depth: frame.loop_depth,
+                                               task_scope_depth: frame.task_scope_depth }
                 return self.emit_control_exit(destination)
             depth -= 1
         let parts = sum_parts(self.returns)
@@ -24,10 +25,24 @@
         loop keep > 0 and self.try_frames.get(keep - 1).loop_depth >= depth:
             keep -= 1
         let transfer = ControlExit { payload: Operand { kind: 'none', value: '0' }, label: target,
-                                     scope_start: loop_labels.scope_start, try_depth: keep, loop_depth: depth }
+                                     scope_start: loop_labels.scope_start, try_depth: keep, loop_depth: depth,
+                                     task_scope_depth: loop_labels.task_scope_depth }
         return self.emit_control_exit(transfer)
 
     fn emit_control_exit(self, transfer: ControlExit) -> Result[None, CodegenError]:
+        if self.task_scopes.len() <= transfer.task_scope_depth:
+            return self.emit_control_exit_path(transfer)
+        let outer = self.task_scopes
+        self.task_scopes := outer.clone()
+        loop self.task_scopes.len() > transfer.task_scope_depth:
+            let scope = self.task_scopes.get(self.task_scopes.len() - 1)
+            let _ = self.task_scopes.pop()
+            let _ = self.close_task_scope(scope)
+        let result = self.emit_control_exit_path(transfer)
+        self.task_scopes := outer
+        return result
+
+    fn emit_control_exit_path(self, transfer: ControlExit) -> Result[None, CodegenError]:
         if self.try_frames.len() == transfer.try_depth and self.pending_exits.len() == 0:
             return self.emit_exit_target(transfer)
         # This branch may exit while other paths still need the current lexical state.
@@ -97,7 +112,7 @@
         let start = self.managed_slots.len()
         let label = self.next_label()
         let done = `try_cleanup{label}`
-        let frame = TryFrame(self.values, cleanup, start, self.loops.len())
+        let frame = TryFrame(self.values, cleanup, start, self.loops.len(), self.task_scopes.len())
         if catchers.len() != 0:
             let parts = sum_parts(self.returns)
             let kind = parts.len() == 2 ? parts.get(1) : self.effect_catch_kind
@@ -150,7 +165,7 @@
                 self.bind(name, value)
             for binding in rests:
                 self.bind(binding.pattern.value, self.copy_pattern_tail(binding))
-            self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth))
+            self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth, frame.task_scope_depth))
             let returned = try self.block(clause.children.get(clause.children.len() - 1).children, scoped=false)
             let _ = self.try_frames.pop()
             if not returned:
@@ -164,7 +179,7 @@
                 return Ok(all_return)
             self.lines.append(`{rejected}:`)
         # Run this try's finally before forwarding an unmatched error.
-        self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth))
+        self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth, frame.task_scope_depth))
         try self.emit_error(Operand { ...borrowed, owned: true }, clauses.get(clauses.len() - 1))
         let _ = self.try_frames.pop()
         return Ok(all_return)

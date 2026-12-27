@@ -69,7 +69,8 @@
         let statements = node.children.get(1).children
         let clauses = leading_contracts(statements)
         let checks = self.prepare_loop_contracts(clauses)
-        let labels = LoopLabels { entry: `loop{group}`, exit: `exit{group}`, scope_start: self.managed_slots.len() }
+        let labels = LoopLabels { entry: `loop{group}`, exit: `exit{group}`, scope_start: self.managed_slots.len(),
+                                  task_scope_depth: self.task_scopes.len() }
         let body = `body{group}`
         self.lines.append(`    br label %{labels.entry}`)
         self.lines.append(`{labels.entry}:`)
