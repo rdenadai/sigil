@@ -757,13 +757,12 @@ def test_standalone_replays_saved_property_failures_and_forgets_fixed_cases(
     source.write_text("test 'property'(value: int32):\n    assert value != value\n", encoding="utf-8")
     directory = tmp_path / "artifacts"
     flags = ("test", "--format=json", "--cases=2", "--max-shrinks=0", f"--build-dir={directory}")
-    storage = directory / ".property-failures"
 
     seeded = invoke(standalone_linker, source, *flags, "--seed=42", str(source))
     assert seeded.returncode == 1
     original = json.loads(seeded.stdout)["results"][0]["property"]
     assert original["saved"] is False
-    (entry,) = storage.iterdir()
+    (entry,) = directory.glob(".sigil-property-*.failure")
 
     replayed = invoke(standalone_linker, source, *flags, str(source))
     assert replayed.returncode == 1

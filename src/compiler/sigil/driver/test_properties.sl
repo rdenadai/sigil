@@ -1,5 +1,4 @@
 import std.chrono.time as time
-import std.files.fs as fs
 import std.files.path as path
 import std.files.io as io
 import std.formats.encoding as encoding
@@ -89,7 +88,7 @@ record SavedProperty:
 export fn property_failure_file(build_directory: string, source: string, name: string) -> string:
     let key = `{source.len()}:{source}{name}`
     return match package_sha256(key):
-        Ok(digest) => path.join(path.join(build_directory, '.property-failures'), digest)
+        Ok(digest) => path.join(build_directory, `.sigil-property-{digest}.failure`)
         Err(_) => ''
 
 fn pid_text() -> string:
@@ -220,11 +219,6 @@ fn is_decimal(text: string, maximum: string) -> bool:
 fn read_failure(filename: string) -> Option[SavedProperty]:
     if filename == '':
         return None
-    let directory = match fs.info(path.parent(filename), follow=false):
-        Ok(details) => details.kind == 'directory'
-        Err(_) => false
-    if not directory:
-        return None
     let bytes = read_bytes(filename, MAX_CHOICES * 8 + 64)
     let head: list[byte] = []
     let breaks: int64 = 0
@@ -248,14 +242,6 @@ fn read_failure(filename: string) -> Option[SavedProperty]:
 
 async fn write_failure(filename: string, report: PropertyReport, choices: list[int64]) -> None:
     if filename == '' or choices.len() >= MAX_CHOICES:
-        return
-    let directory = path.parent(filename)
-    let ready = match fs.make_dir(directory, parents=true):
-        Ok(_) => match fs.info(directory, follow=false):
-            Ok(details) => details.kind == 'directory'
-            Err(_) => false
-        Err(_) => false
-    if not ready:
         return
     let bytes = encoding.utf8(`{SAVED_HEADER}\n{report.seed}\n{report.cases}\n`)
     for part in encode_choices(choices):
