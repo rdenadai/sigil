@@ -3,6 +3,8 @@
         if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         let callee = target.native_intrinsic
+        if callee.starts_with('sigil_matrix_'):
+            return Err(unsupported(node))
         if callee == 'sigil_enum_variant_at':
             return self.enum_variant_at(kind, values.get(0).value, node)
         if callee == 'sigil_value_clone':

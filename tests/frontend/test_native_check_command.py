@@ -447,6 +447,24 @@ def test_native_reports_invalid_matrix_members(
     assert message in diagnostic["message"]
 
 
+def test_native_resolves_matrix_standard_library_signatures(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
+
+fn main():
+    let vector = matrix.ones[int32]([3])
+    let copied: Matrix[int32] = matrix.full_like(vector, 4)
+    let raw = matrix.from_rows[int8, list[list[int32]]]([[1, 2], [3, 4]])
+    let sum: Result[Matrix[int32], MatrixError] = matrix.add(vector, copied)
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
 def test_native_project_root_and_package_modules(
     native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

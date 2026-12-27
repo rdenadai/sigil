@@ -13,7 +13,7 @@
             return true
         if base in ['array', 'ptr'] and self.records.arguments(kind).len() > 0:
             return self.portable_type(self.records.arguments(kind).get(0))
-        if (base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'tuple...', 'Entry', 'Iterator', 'range', 'Task', 'any', 'all', 'Union'] or
+        if (base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'tuple...', 'Entry', 'Iterator', 'Matrix', 'range', 'Task', 'any', 'all', 'Union'] or
             self.records.contains(kind) or self.records.enum_type(kind) is not None or self.records.protocol_layout(kind) is RecordLayout):
             for argument in self.records.arguments(kind):
                 if not self.portable_type(argument):
@@ -245,6 +245,9 @@
         if self.module_name == 'std.formats.json':
             self.records.install_json()
             self.exports.named_types.set('Json', JSON_TYPE)
+            return
+        if self.module_name == 'std.numbers.matrix':
+            self.register_matrix_natives(anchor)
             return
         if self.module_name == 'std.files.io':
             self.register_file_io(anchor)
