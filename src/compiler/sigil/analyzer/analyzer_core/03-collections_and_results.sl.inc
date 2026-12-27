@@ -523,6 +523,32 @@
                 return ''
         return self.records.apply_type('Iterator', [element])
 
+    fn reversed_call(self, node: Node) -> string:
+        if node.children.len() != 1 or node.children.get(0).kind == 'NamedArgument':
+            self.error(node.token, 'E0306', 'reversed expects exactly one value')
+            return ''
+        let source = node.children.get(0)
+        if source.kind == 'SpreadExpression':
+            self.error(node.token, 'E0381', 'reversed cannot spread its argument')
+            return ''
+        if source.kind == 'TypeArguments':
+            self.skip(node.token)
+            return ''
+        let kind = self.expression_type(source)
+        if kind == '':
+            return ''
+        let family = self.records.base(kind)
+        if kind == 'string' or family in ['list', 'array', 'range', 'tuple...']:
+            let element = self.iterator_element(kind)
+            return self.check_iteration_element(element, node.token) ? self.records.apply_type('Iterator', [element]) : ''
+        if kind.starts_with('$') or self.classes.get(family) is ClassLayout or self.records.protocol_layout(kind) is RecordLayout:
+            self.skip(node.token)
+            return ''
+        let help = family == 'Matrix' ? 'Use `to_flat_list()` for its elements, or `to_rows()` for its rows' :
+                   'Use a list, an array, a tuple[T, ...], a string, or a range'
+        self.error(node.token, 'E0307', `reversed does not support {self.records.shown(kind)}`, help=help)
+        return ''
+
     fn in_async_function(self) -> bool:
         let signature = self.current_signature
         return signature is Signature and signature.asynchronous and self.lambda_depth == 0 and not self.checking_default

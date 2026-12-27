@@ -136,6 +136,10 @@
         let iterator = try self.source_iterator(source, element)
         if node.value == 'iter':
             return Ok(iterator)
+        if node.value == 'reversed':
+            self.native_declarations.set('sigil_iterator_reverse', 'declare void @sigil_iterator_reverse(ptr)')
+            self.lines.append(`    call void @sigil_iterator_reverse(ptr {iterator.value})`)
+            return Ok(iterator)
         if node.value == 'next':
             return self.iterator_next(iterator, kind, element, node)
         if node.value == 'to_list':

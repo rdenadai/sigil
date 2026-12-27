@@ -202,6 +202,8 @@
             return self.builtin_range(node)
         if index < 0 and binding < 0 and node.value in ['transform', 'filter']:
             return self.iterator_callback(node)
+        if index < 0 and binding < 0 and node.value == 'reversed':
+            return self.reversed_call(node)
         if index < 0 and binding < 0 and node.value in ['iter', 'next', 'take', 'skip', 'to_list']:
             for argument in node.children:
                 if argument.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:

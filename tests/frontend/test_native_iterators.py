@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from src.runtime_sources import RuntimeParts
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -46,6 +47,38 @@ def test_native_codegen_pulls_and_collects_built_in_iterators(native_codegen: Pa
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
         "one\ntwo\nthree\nempty\n0\n4\n2\n2\ntrue\nfalse\n𝄞\né\n7\n8\n9\n10\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_native_codegen_reverses_built_in_iterables(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn nested() -> Iterator[int32]:
+    for offset in reversed(range(0, 7, 3)):
+        yield from reversed([offset, offset + 1])
+
+fn main() -> Result[None, PipelineError]:
+    for scalar in reversed('𝄞é'):
+        print(scalar)
+    let fixed: array[int32, 2] = ![7, 8]
+    for number in reversed(fixed):
+        print(number)
+    let frozen: tuple[int32, ...] = (9, 10)
+    for number in reversed(frozen):
+        print(number)
+    for number in reversed(5..=1):
+        print(number)
+    for number in nested():
+        print(number)
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(generators=True))
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "é\n𝄞\n8\n7\n10\n9\n1\n2\n3\n4\n5\n7\n6\n4\n3\n1\n0\n",
         "",
     )
 
