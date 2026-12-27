@@ -51,14 +51,17 @@ fn main() -> Result[None, cli.CliError]:
     let program = cli.program('greet', about='Greet someone')
     let name = try program.argument[string]('name', help='Who to greet')
     let count = try program.option[int32]('count', short='n', help='Number of greetings')
-    match try program.parse(env.args()):
-        cli.Parsed.Help { text }:
-            print(text)
-        cli.Parsed.Values { args }:
-            let times = (try args.option(count)) ?? 1
-            let person = try args.argument(name)
-            for _ in 0..times:
-                print(`Hello, {person}`)
+    return match try program.parse(env.args()):
+        Help { text } => show_help(text)
+        Values { args } => greet(try args.argument(name), (try args.option(count)) ?? 1)
+
+fn show_help(text: string) -> Result[None, cli.CliError]:
+    print(text)
+    return Ok(None)
+
+fn greet(person: string, times: int32) -> Result[None, cli.CliError]:
+    for _ in 0..times:
+        print(`Hello, {person}`)
     return Ok(None)
 ```
 
