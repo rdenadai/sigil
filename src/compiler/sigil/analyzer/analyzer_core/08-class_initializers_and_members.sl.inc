@@ -738,12 +738,18 @@
             return ''
         let callee = target.children.get(0)
         let index = target.children.get(1)
-        if callee.kind != 'Identifier' or index.kind != 'Identifier' or index.children.len() != 0 or self.lookup(callee.value) >= 0:
+        if callee.kind != 'Identifier' or index.kind != 'Identifier' or index.children.len() != 0:
             self.skip(node.token)
             return ''
-        let index_in_module = self.functions.get(callee.value, -1)
-        let signature = index_in_module < 0 ? self.imported_functions.get(callee.value) : self.signatures.get(index_in_module)
-        let pointer = callee.value == 'ptr' and self.builtin_pointer_name()
+        let lexical = self.lookup(callee.value)
+        let routine = self.local_functions.get(lexical)
+        if lexical >= 0 and routine is not Signature:
+            self.skip(node.token)
+            return ''
+        let index_in_module = lexical >= 0 ? -1 : self.functions.get(callee.value, -1)
+        let signature = routine is Signature ? routine :
+            index_in_module < 0 ? self.imported_functions.get(callee.value) : self.signatures.get(index_in_module)
+        let pointer = lexical < 0 and callee.value == 'ptr' and self.builtin_pointer_name()
         let class_name = signature is None ? self.records.class_types.get(callee.value, '') : ''
         let layout = self.classes.get(class_name)
         if (not pointer and (signature is not Signature or signature.generics.names.len() == 0) and
@@ -767,6 +773,9 @@
             if index_in_module >= 0:
                 self.statics.depend(`function:{signature.name}`)
             let inferred = self.call_signature(call, signature, expected, origin=node)
-            self.annotate(node, inferred, signature.module_name, signature.name)
+            if routine is Signature:
+                self.annotate(node, inferred, '@local-function', binding_index=lexical, variant=self.local_generic_owner)
+            else:
+                self.annotate(node, inferred, signature.module_name, signature.name)
             return inferred
         return ''

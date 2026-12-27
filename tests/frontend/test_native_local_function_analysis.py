@@ -92,9 +92,9 @@ def test_native_local_generic_references_and_calls_record_concrete_arguments(nat
     fn identity[T](value: T) -> T:
         return value
     let written: Callable[int32, int32] = identity[int32]
-    let inferred: Callable[string, string] = identity
+    let text_identity: Callable[string, string] = identity[string]
     print(written(3))
-    print(inferred('text'))
+    print(text_identity('text'))
     print(identity(true))
 """
     prelude = (STD_MODULE_ROOT / "language/core.sl").read_bytes().hex()
@@ -105,13 +105,19 @@ def test_native_local_generic_references_and_calls_record_concrete_arguments(nat
     assert b"SEMANTIC\t" not in result.stdout
     lines = [line.split(b"\t") for line in result.stdout.splitlines()]
     specializations = {
-        (fields[1], int(fields[2]), int(fields[3]), bytes.fromhex(fields[5].decode()), bytes.fromhex(fields[8].decode()))
+        (
+            fields[1],
+            int(fields[2]),
+            int(fields[3]),
+            bytes.fromhex(fields[5].decode()),
+            bytes.fromhex(fields[8].decode()),
+        )
         for fields in lines
         if fields[0] == b"SPECIALIZED_CALL"
     }
     assert specializations == {
         (b"Identifier", 4, body.splitlines()[3].index("identity") + 1, b"identity", b"int32"),
-        (b"Identifier", 5, body.splitlines()[4].index("identity") + 1, b"identity", b"string"),
+        (b"Identifier", 5, body.splitlines()[4].rindex("identity") + 1, b"identity", b"string"),
         (b"CallExpression", 8, body.splitlines()[7].index("identity") + 1, b"identity", b"bool"),
     }
 
@@ -126,3 +132,64 @@ def test_native_rejects_an_expanding_recursive_local_specialization(native_front
 """,
     )
     assert diagnostic["code"] == "E0379"
+
+
+def test_native_requires_explicit_specialization_for_a_local_generic_value(
+    native_frontend: None, tmp_path: Path
+) -> None:
+    [diagnostic] = check_local_functions(
+        tmp_path,
+        """fn main():
+    fn identity[T](value: T) -> T:
+        return value
+    let callable_value: Callable[string, string] = identity
+""",
+    )
+    assert (diagnostic["code"], diagnostic["message"]) == (
+        "E0372",
+        "Generic function 'identity' requires explicit specialization",
+    )
+
+
+def test_native_records_the_owner_of_nested_generic_specializations(native_frontend: None) -> None:
+    frontend = NativeFrontend.configured()
+    assert frontend is not None
+    body = """fn main():
+    fn identity[T](value: T) -> T:
+        return value
+    fn twice[S](value: S) -> S:
+        fn forward[V](copy: V) -> V:
+            return identity[V](copy)
+        let callback: Callable[S, S] = identity[S]
+        return forward[S](callback(value))
+    print(twice(9))
+"""
+    prelude = (STD_MODULE_ROOT / "language/core.sl").read_bytes().hex()
+    packet = f"sigil-native-analysis/1\n{prelude}\n$entry\t{body.encode().hex()}"
+    result = frontend.run("semantic-wire", ["-"], packet.encode(), "<locals>")
+    assert (result.returncode, result.stderr) == (0, b"")
+    assert b"UNSUPPORTED\t" not in result.stdout
+    assert b"SEMANTIC\t" not in result.stdout
+    details = {}
+    for line in result.stdout.decode().splitlines():
+        fields = line.split("\t")
+        if fields[0] != "NODE":
+            continue
+        address = bytes.fromhex(fields[7]).decode()
+        if address not in {"@local-function", "@local-generic-function", "@local-function-reference"}:
+            continue
+        details[int(fields[2])] = (
+            address,
+            fields[1],
+            int(fields[9]),
+            int(bytes.fromhex(fields[10]) or b"-1") if address != "@local-generic-function" else -1,
+            int(bytes.fromhex(fields[8]) or b"-1") if fields[8] else -1,
+        )
+    identity = details[2][2]
+    twice = details[4][2]
+    forward = details[5][2]
+    assert details[5][-1] == twice
+    assert details[6][:4] == ("@local-function", "IndexedCall", identity, forward)
+    assert details[7][:4] == ("@local-function-reference", "IndexExpression", identity, twice)
+    assert details[8][:4] == ("@local-function", "IndexedCall", forward, twice)
+    assert details[9][:4] == ("@local-function", "CallExpression", twice, -1)

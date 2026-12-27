@@ -138,30 +138,26 @@
         self.local_function_floor := floor
         self.local_generic_owner := generic_owner
 
-    fn local_function_reference(self, node: Node, binding: int64, signature: Signature, expected: string) -> string:
+    fn local_function_reference(self, node: Node, binding: int64, signature: Signature, origin: Option[Node] = None) -> string:
         self.function_references.append(FunctionReference(signature, node.token))
         let template = self.bindings.get(binding).type_name
         let parameters = signature.generics.names
         if parameters.len() == 0 and node.children.len() == 0:
             self.annotate(node, template, binding_index=binding)
             return template
-        let substitutions: map[string, string] = {}
         if node.children.len() == 0:
-            if self.records.is_callable_kind(expected):
-                let conflict = self.records.infer(template, expected, {}, substitutions)
-                if conflict != '':
-                    self.error(node.token, 'E0373', conflict)
-                    return ''
-        else:
-            let written = node.children.get(0).children
-            if written.len() != parameters.len():
-                self.error(node.token, 'E0372', `Function '{node.value}' expects {parameters.len()} type argument(s), got {written.len()}`)
+            self.error(node.token, 'E0372', `Generic function '{node.value}' requires explicit specialization`)
+            return ''
+        let substitutions: map[string, string] = {}
+        let written = node.children.get(0).children
+        if written.len() != parameters.len():
+            self.error(node.token, 'E0372', `Function '{node.value}' expects {parameters.len()} type argument(s), got {written.len()}`)
+            return ''
+        for index in 0..written.len():
+            let kind = self.annotation(written.get(index))
+            if kind == '':
                 return ''
-            for index in 0..written.len():
-                let kind = self.annotation(written.get(index))
-                if kind == '':
-                    return ''
-                substitutions.set(`${parameters.get(index)}`, kind)
+            substitutions.set(`${parameters.get(index)}`, kind)
         let arguments: list[string] = []
         for name in parameters:
             let kind = substitutions.get(`${name}`, '')
@@ -197,6 +193,6 @@
         let returns = self.records.substitute(signature.return_type, substitutions)
         let closure_kind = self.records.apply_type('Callable', [...types, returns])
         if self.capture_types:
-            self.capture_specialized_call(node, [], arguments, types, substitutions)
-        self.annotate(node, closure_kind, '@local-function-reference', binding_index=binding, variant=self.local_generic_owner)
+            self.capture_specialized_call(origin ?? node, [], arguments, types, substitutions)
+        self.annotate(origin ?? node, closure_kind, '@local-function-reference', binding_index=binding, variant=self.local_generic_owner)
         return closure_kind

@@ -267,7 +267,7 @@ export class ScalarAnalysis:
             let binding = self.lookup(node.value)
             let routine = self.local_functions.get(binding)
             if routine is Signature:
-                return self.local_function_reference(node, binding, routine, expected)
+                return self.local_function_reference(node, binding, routine)
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`)
@@ -278,7 +278,7 @@ export class ScalarAnalysis:
             if binding >= 0:
                 let routine = self.local_functions.get(binding)
                 if routine is Signature:
-                    return self.local_function_reference(node, binding, routine, expected)
+                    return self.local_function_reference(node, binding, routine)
                 let original = self.bindings.get(binding).type_name
                 let inferred = self.narrowed.get(binding, original)
                 self.annotate(node, inferred, inferred == original ? '' : '@narrowed', binding_index=binding)
@@ -319,7 +319,17 @@ export class ScalarAnalysis:
         if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
             return self.hash_collection_type(node, self.collection_literal_hint(node, expected))
         if node.kind == 'IndexExpression':
-            let source = self.expression_type(node.children.get(0))
+            let receiver = node.children.get(0)
+            let index = node.children.get(1)
+            if receiver.kind == 'Identifier' and receiver.children.len() == 0 and index.kind == 'Identifier' and index.children.len() == 0:
+                let binding = self.lookup(receiver.value)
+                let routine = self.local_functions.get(binding)
+                if routine is Signature and routine.generics.names.len() != 0:
+                    let written = Node('TypeAnnotation', index.value, index.token, [])
+                    let arguments = Node('TypeArguments', '', node.token, [written])
+                    let reference = Node('Identifier', receiver.value, receiver.token, [arguments])
+                    return self.local_function_reference(reference, binding, routine, origin=node)
+            let source = self.expression_type(receiver)
             if self.records.junction(source):
                 let index = self.expression_type(node.children.get(1))
                 if index == '':
