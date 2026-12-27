@@ -39,9 +39,9 @@
                 if payload != '' and not self.supports_protocol_text(payload, seen):
                     return false
             return true
-        let protocol = self.layouts.protocol_layout(kind)
-        if protocol is LoweredProtocol:
-            let method = protocol.source.methods.get('to_string')
+        let protocol_layout = self.layouts.protocol_layout(kind)
+        if protocol_layout is LoweredProtocol:
+            let method = protocol_layout.source.methods.get('to_string')
             return method is not ClassMethod or self.protocol_string_method(method)
         if self.layouts.object_layout(kind) is LoweredClass or junction_kind(kind):
             return true

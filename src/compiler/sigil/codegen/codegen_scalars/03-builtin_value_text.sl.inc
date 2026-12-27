@@ -105,9 +105,9 @@
         if self.layouts.object_layout(kind) is LoweredClass:
             self.write_object_text(address)
             return Ok(None)
-        let protocol = self.layouts.protocol_layout(kind)
-        if protocol is LoweredProtocol:
-            return self.write_protocol_value(protocol, address)
+        let protocol_layout = self.layouts.protocol_layout(kind)
+        if protocol_layout is LoweredProtocol:
+            return self.write_protocol_value(protocol_layout, address)
         if fixed_tuple_kind(kind):
             let parts = tuple_parts(kind)
             self.put_text('(')
