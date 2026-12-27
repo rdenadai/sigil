@@ -1,7 +1,13 @@
 from analyzer_symbols import Signature
 
 export class EffectOperations:
+    pub name: string
+    pub canonical: string
     pub operations: map[string, Signature] = {}
+
+    fn new(name: string, module_name: string):
+        self.name = name
+        self.canonical = module_name == '' ? name : `{module_name}.{name}`
 
 export class HandlerCoverage:
     pub operations: map[string, set[string]] = {}

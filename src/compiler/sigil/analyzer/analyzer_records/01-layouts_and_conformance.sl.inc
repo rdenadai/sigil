@@ -1,5 +1,6 @@
 from analyzer_ffi import is_c_pointer
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
+from analyzer_effects import EffectOperations
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, numeric_type, type_name

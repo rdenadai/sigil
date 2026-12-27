@@ -8,7 +8,9 @@
 
     fn effect_key(self, reference: Node) -> string:
         let operation = reference.children.get(0).value
-        let qualified_name = qualified(self.scope, `{reference.value}.{operation}`)
+        let effect = self.unit.analysis.effect_catalog.get(reference.value)
+        let holder = effect is EffectOperations ? effect.canonical : qualified(self.scope, reference.value)
+        let qualified_name = `{holder}.{operation}`
         let label = `.sigil.effect.key.{encoding.hex(encoding.utf8(qualified_name))}`
         self.constants.set(label, qualified_name)
         return `@{label}`
@@ -152,7 +154,8 @@
         for name in substitutions:
             types.append(self.substitutions.get(name, ''))
         let encoding_types = encoding.hex(encoding.utf8(', '.join([kind, ', '.join(types)])))
-        let label = `.sigil.effect.action{self.source_label}.{clause.token.line}.{clause.token.column}.{encoding_types}`
+        let operation = encoding.hex(encoding.utf8(`{reference.value}.{contract.name}`))
+        let label = `.sigil.effect.action{self.source_label}.{clause.token.line}.{clause.token.column}.{operation}.{encoding_types}`
         if self.native_declarations.get(label) is None:
             try self.define_effect_handler(label, action, contract, bindings, kind, shape, names, slots)
         let environment = self.entry_slot(shape)

@@ -460,7 +460,9 @@
                 if node.value == 'Blocking' or self.effect_catalog.get(node.value) is not None or self.records.named_type(node.value) or self.imported_name(node.value):
                     self.error(node.token, 'E0360', `Effect '{node.value}' is reserved or already declared`)
                 else:
-                    self.effect_catalog.set(node.value, EffectOperations())
+                    let effect = EffectOperations(node.value, self.module_name)
+                    self.effect_catalog.set(node.value, effect)
+                    self.exports.effect_catalog.set(effect.canonical, effect)
 
     fn declare_effect(self, node: Node) -> None:
         let catalog = self.effect_catalog.get(node.value)
@@ -504,7 +506,9 @@
         if self.checking_default or self.lambda_depth > 0 or current is None and self.current_class != '':
             self.skip(token)
             return false
-        if current is Signature and current.effects.contains(effect_name):
+        let catalog = self.effect_catalog.get(effect_name) ?? self.exports.effect_catalog.get(effect_name)
+        let identity = catalog is EffectOperations ? catalog.canonical : effect_name
+        if current is Signature and current.effects.contains(identity):
             return true
         if effect_name == 'Blocking':
             if self.in_async_function():
@@ -513,19 +517,19 @@
                 self.skip(token)
             return false
         if operation != '':
-            if self.covered_operation(effect_name, operation):
+            if self.covered_operation(identity, operation):
                 return true
         else:
-            let catalog = self.effect_catalog.get(effect_name)
             if catalog is EffectOperations and self.effect_coverage.len() != 0:
                 let all_covered = true
                 for name in catalog.operations.keys():
-                    if not self.covered_operation(effect_name, name):
+                    if not self.covered_operation(identity, name):
                         all_covered := false
                         break
                 if all_covered:
                     return true
-        self.error(token, 'E0375', `Unhandled effect '{effect_name}'`)
+        let display = catalog is EffectOperations and effect_name == identity ? catalog.name : effect_name
+        self.error(token, 'E0375', `Unhandled effect '{display}'`)
         return false
 
     fn get_operation(self, reference: Node, token: Token) -> Option[Signature]:
@@ -569,7 +573,7 @@
         let coverage = HandlerCoverage()
         let clauses: list[Signature] = []
         let subject = node.children.get(0)
-        if self.in_async_function() or subject.kind not in ['CallExpression', 'PerformExpression']:
+        if self.in_async_function():
             self.skip(subject.token)
             return ''
         for index in 1..node.children.len():
@@ -580,7 +584,9 @@
             let contract = self.get_operation(references, clause.token)
             if contract is not Signature:
                 return ''
-            if not coverage.add(references.value, contract.name):
+            let effect = self.effect_catalog.get(references.value)
+            let identity = effect is EffectOperations ? effect.canonical : references.value
+            if not coverage.add(identity, contract.name):
                 self.error(clause.token, 'E0360', `Duplicate handler for '{references.value}.{contract.name}'`)
                 return ''
             if bindings.children.len() != contract.parameters.len():
@@ -658,13 +664,14 @@
                 self.skip(node.token)
                 return
             for effect_node in effects.children:
-                if self.effect_catalog.get(effect_node.value) is None and effect_node.value != 'Blocking':
-                    self.error(node.token, 'E0361', `Unknown effect '{effect_node.value}'`)
-                    return
                 if effect_node.value == 'Blocking':
                     self.skip(node.token)
                     return
-                required_effects.append(effect_node.value)
+                let effect = self.effect_catalog.get(effect_node.value)
+                if effect is not EffectOperations:
+                    self.error(node.token, 'E0361', `Unknown effect '{effect_node.value}'`)
+                    return
+                required_effects.append(effect.canonical)
             if node.kind == 'MainDeclaration' and required_effects.len() != 0:
                 self.skip(node.token)
                 return

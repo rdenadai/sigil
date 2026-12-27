@@ -221,6 +221,42 @@ def test_standalone_header_only_needs_no_runtime_archive(native_codegen: Path, t
 
 
 @pytest.mark.e2e
+def test_native_handlers_match_imported_effects_by_module_identity(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    for name in ("first", "second"):
+        (tmp_path / f"{name}.sl").write_text(
+            """effect Lookup:
+    fn query(number: int32) -> int32:
+        ...
+export Lookup
+
+export fn ask(number: int32) -> int32 & {Lookup}:
+    return perform Lookup.query(number)
+""",
+            encoding="utf-8",
+        )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from first import Lookup as First, ask as left
+from second import Lookup as Second, ask as right
+
+fn compute() -> int32 & {First, Second}:
+    return left(1) + right(2)
+
+fn main() -> None:
+    let answer = handle compute():
+        effect First.query(number) => resume number * 10
+        effect Second.query(number) => resume number * 100
+    print(answer)
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "210\n", "")
+
+
+@pytest.mark.e2e
 def test_native_union_values_cross_modules(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
     (tmp_path / "messages.sl").write_text(
         """module messages

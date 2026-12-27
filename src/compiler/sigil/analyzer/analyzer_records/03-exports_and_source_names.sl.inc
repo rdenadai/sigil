@@ -45,6 +45,8 @@ export class ModuleExports:
     pub c_exports: map[string, Signature] = {}
     pub values: map[string, Binding] = {}
     pub functions: map[string, Signature] = {}
+    pub effects: map[string, EffectOperations] = {}
+    pub effect_catalog: map[string, EffectOperations] = {}
     pub record_types: map[string, string] = {}
     pub named_types: map[string, string] = {}
     pub class_names: map[string, string] = {}

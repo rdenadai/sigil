@@ -27,8 +27,9 @@
         let binding = exported.values.get(name)
         let record_type = exported.record_types.get(name, '')
         let class_type = exported.class_names.get(name, '')
+        let effect = exported.effects.get(name)
         let named_type = exported.named_types.get(name, '')
-        if (fn_symbol is None and binding is None and record_type == '' and class_type == '' and named_type == '' and
+        if (fn_symbol is None and binding is None and record_type == '' and class_type == '' and named_type == '' and effect is None and
                 not exported.other_names.contains(name)):
             if exported.incomplete:
                 self.skip(item.token)
@@ -49,6 +50,10 @@
         else if binding is Binding:
             self.records.import_type(binding.type_name, exported.layouts)
             self.imported_values.set(alias, binding)
+        else if effect is EffectOperations:
+            self.effect_catalog.set(alias, effect)
+            self.imported_types.add(alias)
+            self.import_effect_types(effect, exported.layouts)
         else:
             self.imported_types.add(alias)
             if class_type != '':
@@ -63,6 +68,15 @@
             self.records.class_types.set(`{alias}.{name}`, exported.class_names.get(name, ''))
         for name in exported.record_types.keys():
             self.records.import_alias(`{alias}.{name}`, exported.record_types.get(name, ''), exported.layouts)
+        for name, effect in exported.effects:
+            self.effect_catalog.set(`{alias}.{name}`, effect)
+            self.import_effect_types(effect, exported.layouts)
+
+    fn import_effect_types(self, effect: EffectOperations, source: RecordLayouts) -> None:
+        for operation in effect.operations.values():
+            self.records.import_type(operation.return_type, source)
+            for kind in operation.parameter_types:
+                self.records.import_type(kind, source)
 
     fn import_class_catalog(self, exported: ModuleExports) -> None:
         for qualified in exported.class_catalog.keys():
@@ -107,6 +121,8 @@
                 self.skip(node.token)
                 return
             self.import_class_catalog(exported)
+            for effect in exported.effect_catalog.values():
+                self.exports.effect_catalog.set(effect.canonical, effect)
             if node.children.len() > 0 and node.children.get(0).kind == 'ImportedName':
                 let initial = self.errors.len()
                 for item in node.children:
@@ -193,6 +209,10 @@
             self.publish_pattern(child)
 
     fn publish(self, name: string, token: Token) -> None:
+        let effect = self.effect_catalog.get(name)
+        if effect is EffectOperations:
+            self.exports.effects.set(name, effect)
+            return
         if self.records.named_type(name):
             let kind = match self.records.alias_type(name):
                 Ok(underlying) => underlying
